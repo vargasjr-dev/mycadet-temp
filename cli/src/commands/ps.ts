@@ -17,6 +17,7 @@ import {
   isProcessAlive,
   loadAllAssistants,
   loadGuardianToken,
+  probeGatewayReadiness,
   readCloudToken,
   resolveEnvironmentName,
   resolveLogDir,
@@ -447,7 +448,8 @@ function formatAssistantListRow(
 
 /** A local assistant whose gateway process is gone is asleep, not down —
  * and likewise a docker assistant whose container isn't running, answered
- * from `docker inspect` without dialing a dead port. */
+ * from `docker inspect` without dialing a dead port. If the gateway does
+ * answer, the assistant behind it can still be dead, so ask `/readyz`. */
 async function assistantListHealth(
   entry: LockfileAssistant,
 ): Promise<GatewayHealth> {
@@ -465,7 +467,15 @@ async function assistantListHealth(
       return { status: "sleeping", authenticated: true };
     }
   }
-  return checkHealth(entry);
+  const health = await checkHealth(entry);
+  if (
+    (entry.cloud === "local" || entry.cloud === "docker") &&
+    health.version !== undefined &&
+    (await probeGatewayReadiness(getGatewayUrl(entry))) === "unreachable"
+  ) {
+    return { ...health, status: "assistant down" };
+  }
+  return health;
 }
 
 /** The container's `State.Status`, or null when docker can't answer. */
