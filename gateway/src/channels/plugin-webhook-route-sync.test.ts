@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 
 import "../__tests__/test-preload.js";
 import {
@@ -12,15 +12,54 @@ import {
 } from "../db/connection.js";
 import { pluginIngressApprovals, webhookIngressRoutes } from "../db/schema.js";
 import { listWebhookIngressRoutes } from "../db/webhook-ingress-route-store.js";
-import { resolvePluginIngress } from "./plugin-ingress-approvals.js";
 import {
   PLUGIN_INGRESS_MANIFEST_RELPATH,
   PluginIngressCache,
 } from "./plugin-ingress.js";
-import {
-  reconcilePluginWebhookRoutes,
-  watchPluginIngressForWebhookRoutes,
-} from "./plugin-webhook-route-sync.js";
+
+// The watcher and reconcile run exactly as imported — no options to fake — so
+// the module mocks below only redirect the cache plumbing they bind to: the
+// shared ingress cache becomes a per-test fixture cache (zero TTL, scratch
+// workspace) and the store's settle is wrapped to count settles and fail one
+// on demand.
+const actualApprovals = await import("./plugin-ingress-approvals.js");
+const actualStore = await import("../db/webhook-ingress-route-store.js");
+// Snapshot the function before the mock below patches the module's live
+// namespace, so the wrapper's call-through reaches the real store.
+const actualReconcileStore = actualStore.reconcilePluginWebhookIngressRoutes;
+
+let fixtureCache = new PluginIngressCache({ workspaceDir: "", ttlMs: 0 });
+let settles = 0;
+let failNextSettle = false;
+
+mock.module("./plugin-ingress-approvals.js", () => ({
+  ...actualApprovals,
+  resolveCachedPluginIngress: () => {
+    // The fixture cache is the notification source: its gets re-scan the
+    // scratch workspace and fire on fingerprint changes. The resolution
+    // itself comes from the real resolver against the same workspace.
+    fixtureCache.get();
+    return actualApprovals.resolvePluginIngress({ workspaceDir });
+  },
+  subscribeToPluginIngressChanges: (cb: () => void) =>
+    fixtureCache.onChange(cb),
+}));
+mock.module("../db/webhook-ingress-route-store.js", () => ({
+  ...actualStore,
+  reconcilePluginWebhookIngressRoutes: (
+    ...args: Parameters<typeof actualStore.reconcilePluginWebhookIngressRoutes>
+  ) => {
+    settles += 1;
+    if (failNextSettle) {
+      failNextSettle = false;
+      throw new Error("transient");
+    }
+    return actualReconcileStore(...args);
+  },
+}));
+
+const { reconcilePluginWebhookRoutes, startPluginIngressWebhookRouteWatcher } =
+  await import("./plugin-webhook-route-sync.js");
 
 const created: string[] = [];
 let workspaceDir = "";
@@ -59,6 +98,9 @@ beforeEach(async () => {
 
   workspaceDir = mkdtempSync(join(tmpdir(), "plugin-route-sync-"));
   created.push(workspaceDir);
+  fixtureCache = new PluginIngressCache({ workspaceDir, ttlMs: 0 });
+  settles = 0;
+  failNextSettle = false;
 });
 
 afterEach(() => {
@@ -71,28 +113,17 @@ afterEach(() => {
   }
 });
 
-describe("watchPluginIngressForWebhookRoutes", () => {
-  function watch(cache: PluginIngressCache): () => void {
-    return watchPluginIngressForWebhookRoutes({
-      subscribe: (cb) => cache.onChange(cb),
-      resolve: () => resolvePluginIngress({ workspaceDir }),
-      // Every case but the polling one drives the refresh itself.
-      refresh: () => {},
-      pollIntervalMs: 60_000,
-    });
-  }
-
+describe("startPluginIngressWebhookRouteWatcher", () => {
   it("claims a route a plugin installed while the gateway runs", async () => {
     // A `signer: "cadet"` route is served without a guardian decision, so no
     // approval or revocation is coming to settle the registry for it.
-    const cache = new PluginIngressCache({ workspaceDir, ttlMs: 0 });
-    const unwatch = watch(cache);
-    cache.get();
+    const unwatch = startPluginIngressWebhookRouteWatcher();
+    fixtureCache.get();
     await settle();
     expect(listWebhookIngressRoutes()).toEqual([]);
 
     writePlugin("meeting-bot");
-    cache.get();
+    fixtureCache.get();
     await settle();
 
     expect(
@@ -108,17 +139,16 @@ describe("watchPluginIngressForWebhookRoutes", () => {
 
   it("releases the routes of a plugin uninstalled while the gateway runs", async () => {
     writePlugin("meeting-bot");
-    reconcilePluginWebhookRoutes(() => resolvePluginIngress({ workspaceDir }));
+    reconcilePluginWebhookRoutes();
     expect(listWebhookIngressRoutes()).toHaveLength(2);
 
-    const cache = new PluginIngressCache({ workspaceDir, ttlMs: 0 });
-    const unwatch = watch(cache);
-    cache.get();
+    const unwatch = startPluginIngressWebhookRouteWatcher();
+    fixtureCache.get();
     rmSync(join(workspaceDir, "plugins", "meeting-bot"), {
       recursive: true,
       force: true,
     });
-    cache.get();
+    fixtureCache.get();
     await settle();
 
     expect(listWebhookIngressRoutes()).toEqual([]);
@@ -126,15 +156,7 @@ describe("watchPluginIngressForWebhookRoutes", () => {
   });
 
   it("re-reads discovery on a timer, since an unclaimed route draws no request", async () => {
-    const cache = new PluginIngressCache({ workspaceDir, ttlMs: 0 });
-    const unwatch = watchPluginIngressForWebhookRoutes({
-      subscribe: (cb) => cache.onChange(cb),
-      resolve: () => resolvePluginIngress({ workspaceDir }),
-      refresh: () => {
-        cache.get();
-      },
-      pollIntervalMs: 5,
-    });
+    const unwatch = startPluginIngressWebhookRouteWatcher(5);
 
     writePlugin("meeting-bot");
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -144,25 +166,17 @@ describe("watchPluginIngressForWebhookRoutes", () => {
   });
 
   it("settles a burst of changes once", async () => {
-    const cache = new PluginIngressCache({ workspaceDir, ttlMs: 0 });
-    let reconciles = 0;
-    const unwatch = watchPluginIngressForWebhookRoutes({
-      subscribe: (cb) => cache.onChange(cb),
-      resolve: () => {
-        reconciles += 1;
-        return resolvePluginIngress({ workspaceDir });
-      },
-      refresh: () => {},
-      pollIntervalMs: 60_000,
-    });
+    const unwatch = startPluginIngressWebhookRouteWatcher();
+    await settle();
+    const baseline = settles;
 
     writePlugin("meeting-bot");
-    cache.get();
+    fixtureCache.get();
     writePlugin("notes");
-    cache.get();
+    fixtureCache.get();
     await settle();
 
-    expect(reconciles).toBe(1);
+    expect(settles - baseline).toBe(1);
     expect(listWebhookIngressRoutes()).toHaveLength(4);
     unwatch();
   });
@@ -171,23 +185,12 @@ describe("watchPluginIngressForWebhookRoutes", () => {
     // The cache commits its fingerprint before the settle runs, so without a
     // retained retry a reconcile that failed once would stay stale until the
     // next declaration change or restart.
-    const cache = new PluginIngressCache({ workspaceDir, ttlMs: 0 });
-    let fail = true;
-    const unwatch = watchPluginIngressForWebhookRoutes({
-      subscribe: (cb) => cache.onChange(cb),
-      resolve: () => {
-        if (fail) {
-          fail = false;
-          throw new Error("transient");
-        }
-        return resolvePluginIngress({ workspaceDir });
-      },
-      refresh: () => {},
-      pollIntervalMs: 10,
-    });
+    const unwatch = startPluginIngressWebhookRouteWatcher(10);
+    await settle();
 
+    failNextSettle = true;
     writePlugin("meeting-bot");
-    cache.get();
+    fixtureCache.get();
     await settle();
     expect(listWebhookIngressRoutes()).toEqual([]);
 
@@ -200,36 +203,27 @@ describe("watchPluginIngressForWebhookRoutes", () => {
     // An approval handler reconciles directly after persisting the grant. If
     // that settle fails, the poll owns the retry even though no declaration
     // change ever reaches the watcher.
-    writePlugin("meeting-bot");
-    let calls = 0;
-    const resolve = () => {
-      calls += 1;
-      if (calls === 1) {
-        throw new Error("transient");
-      }
-      return resolvePluginIngress({ workspaceDir });
-    };
-    expect(reconcilePluginWebhookRoutes(resolve)).toBe(false);
+    const unwatch = startPluginIngressWebhookRouteWatcher(10);
+    await settle();
     expect(listWebhookIngressRoutes()).toEqual([]);
 
-    const unwatch = watchPluginIngressForWebhookRoutes({
-      subscribe: () => () => {},
-      resolve,
-      refresh: () => {},
-      pollIntervalMs: 10,
-    });
-    await new Promise((r) => setTimeout(r, 30));
+    writePlugin("meeting-bot");
+    failNextSettle = true;
+    expect(reconcilePluginWebhookRoutes()).toBe(false);
+    expect(listWebhookIngressRoutes()).toEqual([]);
 
+    await new Promise((r) => setTimeout(r, 30));
     expect(listWebhookIngressRoutes()).toHaveLength(2);
     unwatch();
   });
 
   it("stops reconciling once unsubscribed", async () => {
-    const cache = new PluginIngressCache({ workspaceDir, ttlMs: 0 });
-    watch(cache)();
+    const unwatch = startPluginIngressWebhookRouteWatcher();
+    await settle();
+    unwatch();
 
     writePlugin("meeting-bot");
-    cache.get();
+    fixtureCache.get();
     await settle();
 
     expect(listWebhookIngressRoutes()).toEqual([]);

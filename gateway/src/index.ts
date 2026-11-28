@@ -5,10 +5,7 @@ import { loadConfig } from "./config.js";
 import { startCredentialWatcher } from "./credential-watcher.js";
 import { initTrustRuleCache } from "./risk/trust-rule-cache.js";
 import { initAdmissionPolicyCache } from "./risk/admission-policy-cache.js";
-import {
-  reconcilePluginWebhookRoutes,
-  watchPluginIngressForWebhookRoutes,
-} from "./channels/plugin-webhook-route-sync.js";
+import { startPluginIngressWebhookRouteWatcher } from "./channels/plugin-webhook-route-sync.js";
 import {
   getLogger,
   initLogger,
@@ -69,14 +66,6 @@ async function main() {
   initTrustRuleCache();
   initAdmissionPolicyCache();
 
-  // Plugin rows in the webhook registry are derived from the declarations the
-  // ingress gate currently serves, so startup recomputes them from what is
-  // installed and approved right now rather than trusting whatever the last
-  // run left behind. Anything that moved while the gateway was down settles
-  // here, and the watch below keeps them settling while it runs.
-  reconcilePluginWebhookRoutes();
-  watchPluginIngressForWebhookRoutes();
-
   const stopServer = await startServer();
 
   const tasks: (() => StopTask | Promise<StopTask>)[] = [
@@ -85,6 +74,10 @@ async function main() {
     startConfigFileWatcher,
     startSleepWakeDetector,
     startInboundEventExpirationCleanup,
+    // Owns the webhook registry's plugin rows: recomputes them at startup
+    // from what is installed and approved right now, then keeps settling
+    // them as discovery changes or a failed settle's retry comes due.
+    startPluginIngressWebhookRouteWatcher,
     startTelegram,
     startWhatsapp,
     startEmail,

@@ -2,21 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 
 import "../../__tests__/test-preload.js";
-import {
-  ingressDeclarationDigest,
-  resolvePluginIngress,
-} from "../../channels/plugin-ingress-approvals.js";
+import { ingressDeclarationDigest } from "../../channels/plugin-ingress-approvals.js";
 import {
   PLUGIN_INGRESS_MANIFEST_RELPATH,
   type IngressRoute,
 } from "../../channels/plugin-ingress.js";
-import {
-  reconcilePluginWebhookRoutes,
-  watchPluginIngressForWebhookRoutes,
-} from "../../channels/plugin-webhook-route-sync.js";
 import {
   getGatewayDb,
   initGatewayDb,
@@ -35,13 +28,40 @@ import {
   reconcilePluginWebhookIngressRoutes,
   registerWebhookIngressRoute,
 } from "../../db/webhook-ingress-route-store.js";
-import {
+
+// The handlers and the route-sync module run exactly as imported — no
+// options to fake — so the store mock below, which can fail one settle on
+// demand, is installed before they load, and they are imported after it.
+const actualStore = await import("../../db/webhook-ingress-route-store.js");
+// Snapshot the function before the mock below patches the module's live
+// namespace, so the wrapper's call-through reaches the real store.
+const actualReconcileStore = actualStore.reconcilePluginWebhookIngressRoutes;
+
+let failNextSettle = false;
+
+mock.module("../../db/webhook-ingress-route-store.js", () => ({
+  ...actualStore,
+  reconcilePluginWebhookIngressRoutes: (
+    ...args: Parameters<typeof actualStore.reconcilePluginWebhookIngressRoutes>
+  ) => {
+    if (failNextSettle) {
+      failNextSettle = false;
+      throw new Error("transient");
+    }
+    return actualReconcileStore(...args);
+  },
+}));
+
+const {
   handleChannelIngressApprove,
   handleChannelIngressList,
   handleChannelIngressRevoke,
-} from "./channel-ingress.js";
+} = await import("./channel-ingress.js");
+const { reconcilePluginWebhookRoutes, startPluginIngressWebhookRouteWatcher } =
+  await import("../../channels/plugin-webhook-route-sync.js");
 
 const created: string[] = [];
+const ambientWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
 let workspaceDir = "";
 
 const ROUTES = [
@@ -54,19 +74,18 @@ const ROUTES = [
   },
 ];
 
-// Resolve against this test's scratch workspace rather than the ambient one.
-// Another suite mocks `paths.js` process-wide, so reading the env here would
-// make these assertions depend on test file ordering.
-const testResolver = () => resolvePluginIngress({ workspaceDir });
+// The handlers resolve against the workspace the gateway lays out, so each
+// test points CADET_WORKSPACE_DIR at its scratch workspace (beforeEach) and
+// invokes them with no arguments.
 const approve = (
   req: Parameters<typeof handleChannelIngressApprove>[0],
   source: string,
-) => handleChannelIngressApprove(req, source, testResolver);
+) => handleChannelIngressApprove(req, source);
 const revoke = (
   req: Parameters<typeof handleChannelIngressRevoke>[0],
   source: string,
-) => handleChannelIngressRevoke(req, source, testResolver);
-const list = () => handleChannelIngressList(testResolver);
+) => handleChannelIngressRevoke(req, source);
+const list = () => handleChannelIngressList();
 
 function writePlugin(plugin: string, routes: unknown = ROUTES): void {
   const pluginDir = join(workspaceDir, "plugins", plugin);
@@ -102,10 +121,16 @@ beforeEach(async () => {
 
   workspaceDir = mkdtempSync(join(tmpdir(), "channel-ingress-"));
   created.push(workspaceDir);
+  process.env.CADET_WORKSPACE_DIR = workspaceDir;
 });
 
 afterEach(() => {
   resetGatewayDb();
+  if (ambientWorkspaceDir === undefined) {
+    delete process.env.CADET_WORKSPACE_DIR;
+  } else {
+    process.env.CADET_WORKSPACE_DIR = ambientWorkspaceDir;
+  }
   while (created.length > 0) {
     const dir = created.pop();
     if (dir) {
@@ -245,24 +270,12 @@ describe("approve", () => {
     // change follows an approval, so a settle that throws would strand the
     // approved routes unless the failure arms the poll's retry.
     writePlugin("meeting-bot");
-    const resolve = () => resolvePluginIngress({ workspaceDir });
     // Start from a settled registry, so the retry below is this failure's.
-    expect(reconcilePluginWebhookRoutes(resolve)).toBe(true);
+    expect(reconcilePluginWebhookRoutes()).toBe(true);
+    const unwatch = startPluginIngressWebhookRouteWatcher(10);
 
-    let calls = 0;
-    const approveThenFail = (
-      req: Parameters<typeof handleChannelIngressApprove>[0],
-      source: string,
-    ) =>
-      handleChannelIngressApprove(req, source, () => {
-        calls += 1;
-        if (calls > 1) {
-          throw new Error("transient");
-        }
-        return resolve();
-      });
-
-    const res = await approveThenFail(
+    failNextSettle = true;
+    const res = await approve(
       approveRequest({ digest: ingressDeclarationDigest(ROUTES) }),
       "meeting-bot",
     );
@@ -272,12 +285,6 @@ describe("approve", () => {
     expect(getPluginIngressApproval("meeting-bot")).toBeDefined();
     expect(listWebhookIngressRoutes()).toEqual([]);
 
-    const unwatch = watchPluginIngressForWebhookRoutes({
-      subscribe: () => () => {},
-      resolve,
-      refresh: () => {},
-      pollIntervalMs: 10,
-    });
     // The watcher polls every 10ms, so the retry normally lands in tens of
     // milliseconds — but a fixed sleep races the poll under CI contention
     // and starves it. Wait on a deadline instead: exit as soon as the routes

@@ -4,6 +4,10 @@
  * store, and otherwise show back exactly what it wrote.
  */
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import {
   afterAll,
   beforeAll,
@@ -11,6 +15,7 @@ import {
   describe,
   expect,
   it,
+  mock,
 } from "bun:test";
 
 import "../__tests__/test-preload.js";
@@ -27,8 +32,30 @@ import {
   resetGatewayDb,
 } from "../db/connection.js";
 import { webhookIngressRoutes } from "../db/schema.js";
-import { watchPluginIngressForWebhookRoutes } from "../channels/plugin-webhook-route-sync.js";
 import { webhookRouteRoutes } from "./webhook-route-handlers.js";
+
+// The watcher runs exactly as imported — no options to fake — so the store
+// mock below, which counts its settles, is installed before it loads and it
+// is imported after.
+const actualStore = await import("../db/webhook-ingress-route-store.js");
+// Snapshot the function before the mock below patches the module's live
+// namespace, so the wrapper's call-through reaches the real store.
+const actualReconcileStore = actualStore.reconcilePluginWebhookIngressRoutes;
+
+let settles = 0;
+
+mock.module("../db/webhook-ingress-route-store.js", () => ({
+  ...actualStore,
+  reconcilePluginWebhookIngressRoutes: (
+    ...args: Parameters<typeof actualStore.reconcilePluginWebhookIngressRoutes>
+  ) => {
+    settles += 1;
+    return actualReconcileStore(...args);
+  },
+}));
+
+const { startPluginIngressWebhookRouteWatcher } =
+  await import("../channels/plugin-webhook-route-sync.js");
 
 const PATH = "/webhooks/telegram";
 
@@ -44,13 +71,23 @@ const unregister = (params: Record<string, unknown>) =>
   route("unregister_webhook_route").handler(params);
 const list = () => route("list_webhook_routes").handler();
 
+const ambientWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
+const workspaceDir = mkdtempSync(join(tmpdir(), "webhook-route-handlers-"));
+
 beforeAll(async () => {
+  process.env.CADET_WORKSPACE_DIR = workspaceDir;
   resetGatewayDb();
   await initGatewayDb();
 });
 
 afterAll(() => {
+  if (ambientWorkspaceDir === undefined) {
+    delete process.env.CADET_WORKSPACE_DIR;
+  } else {
+    process.env.CADET_WORKSPACE_DIR = ambientWorkspaceDir;
+  }
   resetGatewayDb();
+  rmSync(workspaceDir, { recursive: true, force: true });
 });
 
 beforeEach(() => {
@@ -167,35 +204,32 @@ describe("unregister_webhook_route", () => {
     // route, so its removal arms the poll to settle the namespace again. The
     // poll only runs a settle while armed, so settle invocations are the
     // observable. A non-namespace removal is the control: it must arm nothing.
-    const emptyResolution = {
-      approved: [],
-      pending: [],
-      problems: [],
-    } as never;
-    const pollSettles = async (): Promise<number> => {
-      let settles = 0;
-      const unwatch = watchPluginIngressForWebhookRoutes({
-        subscribe: () => () => {},
-        resolve: () => {
-          settles += 1;
-          return emptyResolution;
-        },
-        refresh: () => {},
-        pollIntervalMs: 10,
-      });
+    const pollSettles = async (arm: () => void): Promise<number> => {
+      const unwatch = startPluginIngressWebhookRouteWatcher(10);
+      // The watcher reconciles once at startup; measure only what the poll
+      // does from here, so the arm has to happen after that.
+      await new Promise((r) => setTimeout(r, 5));
+      const baseline = settles;
+      arm();
       await new Promise((r) => setTimeout(r, 30));
       unwatch();
-      return settles;
+      return settles - baseline;
     };
 
     register({ path: PATH, type: "telegram" });
-    expect(unregister({ path: PATH })).toEqual({ removed: true });
-    expect(await pollSettles()).toBe(0);
+    expect(
+      await pollSettles(() => {
+        expect(unregister({ path: PATH })).toEqual({ removed: true });
+      }),
+    ).toBe(0);
 
     const claimed = "/webhooks/plugins/meeting-bot/realtime";
     register({ path: claimed, type: "plugin_meeting-bot_realtime_ab12cd34" });
-    expect(unregister({ path: claimed })).toEqual({ removed: true });
-    expect(await pollSettles()).toBeGreaterThan(0);
+    expect(
+      await pollSettles(() => {
+        expect(unregister({ path: claimed })).toEqual({ removed: true });
+      }),
+    ).toBeGreaterThan(0);
   });
 
   it("still revokes and lists", () => {
