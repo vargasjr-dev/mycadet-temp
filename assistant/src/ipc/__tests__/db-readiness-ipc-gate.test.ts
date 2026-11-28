@@ -16,17 +16,13 @@ import {
   setDbMigrationFailed,
   setDbReady,
 } from "../../daemon/daemon-readiness.js";
-import { AssistantIpcServer, type IpcResponse } from "../assistant-server.js";
-
-/**
- * `dbMigrationGateResponse` is private; access it through an interface cast so
- * the test exercises the real production path without exporting a test-only API
- * (same pattern as route-error-envelope.test.ts).
- */
+import {
+  buildDbMigrationGateResponse,
+  type IpcResponse,
+} from "../assistant-server.js";
 
 function gate(method: string): IpcResponse | null {
-  const server = new AssistantIpcServer();
-  return server["dbMigrationGateResponse"](method, "req-1");
+  return buildDbMigrationGateResponse(method, "req-1");
 }
 
 describe("AssistantIpcServer DB migration readiness gate", () => {

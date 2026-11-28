@@ -668,7 +668,7 @@ function assertWithinWorkspace(filePath: string): string {
   );
 }
 
-function handleAttachmentRegister({ body = {} }: RouteHandlerArgs) {
+export function handleAttachmentRegister({ body = {} }: RouteHandlerArgs) {
   const request = parseBody(attachmentRegisterRequestSchema, body);
   const { path, mimeType, filename } = request;
 
@@ -713,7 +713,7 @@ function handleAttachmentRegister({ body = {} }: RouteHandlerArgs) {
   );
 }
 
-function handleAttachmentLookup({ body = {} }: RouteHandlerArgs) {
+export function handleAttachmentLookup({ body = {} }: RouteHandlerArgs) {
   const request = parseBody(attachmentLookupRequestSchema, body);
   const { sourcePath, conversationId } = request;
 

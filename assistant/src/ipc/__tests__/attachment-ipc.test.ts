@@ -1,20 +1,23 @@
 /**
- * Integration tests for the attachment IPC routes.
+ * Unit tests for the attachment routes' handler semantics.
  *
- * Exercises the full IPC round-trip: AssistantIpcServer + cliIpcCall over
- * the Unix domain socket, with the real SQLite attachment store backing
- * the route handlers.
+ * Exercises the same real SQLite attachment store the routes back, invoking
+ * the exported route handlers directly (no socket): the handlers are shared
+ * by the HTTP and IPC transports, and the envelope/framing layers around
+ * them are covered by route-error-envelope and the gateway suites.
  */
 
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { initializeDb } from "../../persistence/db-init.js";
+import {
+  handleAttachmentLookup,
+  handleAttachmentRegister,
+} from "../../runtime/routes/attachment-routes.js";
 import { getWorkspaceDir } from "../../util/layout.js";
-import { AssistantIpcServer } from "../assistant-server.js";
-import { cliIpcCall } from "../cli-client.js";
 
 // ---------------------------------------------------------------------------
 // DB setup (attachment store needs SQLite)
@@ -26,7 +29,6 @@ await initializeDb();
 // Helpers
 // ---------------------------------------------------------------------------
 
-let server: AssistantIpcServer | null = null;
 const tempFiles: string[] = [];
 
 /** Create a temp file inside the workspace directory. */
@@ -49,17 +51,7 @@ function createOutsideFile(content: string, filename?: string): string {
   return filePath;
 }
 
-beforeEach(async () => {
-  server = new AssistantIpcServer();
-  await server.start();
-  // Allow the server socket to bind.
-  await new Promise((resolve) => setTimeout(resolve, 50));
-});
-
 afterEach(() => {
-  server?.stop();
-  server = null;
-
   // Clean up temp files.
   for (const filePath of tempFiles) {
     try {
@@ -72,204 +64,172 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-interface StoredAttachmentResult {
-  id: string;
-  originalFilename: string;
-  mimeType: string;
-  sizeBytes: number;
-  kind: string;
-  createdAt: number;
-}
-
-// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
-describe("attachment IPC routes", () => {
+describe("attachment routes", () => {
   // -- attachment_register success ----------------------------------------
 
-  test("attachment_register returns stored attachment for valid file", async () => {
+  test("attachment_register returns stored attachment for valid file", () => {
     const filePath = createWorkspaceFile("hello world");
 
-    const result = await cliIpcCall<StoredAttachmentResult>(
-      "attachment_register",
-      {
-        body: {
-          path: filePath,
-          mimeType: "text/plain",
-        },
+    const result = handleAttachmentRegister({
+      body: {
+        path: filePath,
+        mimeType: "text/plain",
       },
-    );
+    });
 
-    expect(result.ok).toBe(true);
-    expect(result.result).toBeDefined();
-    expect(typeof result.result!.id).toBe("string");
-    expect(result.result!.id.length).toBeGreaterThan(0);
-    expect(result.result!.originalFilename).toContain("test-attachment-");
-    expect(result.result!.mimeType).toBe("text/plain");
-    expect(result.result!.sizeBytes).toBe(11); // "hello world".length
-    expect(result.result!.kind).toBe("document");
-    expect(typeof result.result!.createdAt).toBe("number");
+    expect(typeof result.id).toBe("string");
+    expect(result.id.length).toBeGreaterThan(0);
+    expect(result.originalFilename).toContain("test-attachment-");
+    expect(result.mimeType).toBe("text/plain");
+    expect(result.sizeBytes).toBe(11); // "hello world".length
+    expect(result.kind).toBe("document");
+    expect(typeof result.createdAt).toBe("number");
   });
 
-  test("attachment_register uses custom filename when provided", async () => {
+  test("attachment_register uses custom filename when provided", () => {
     const filePath = createWorkspaceFile("custom name test");
 
-    const result = await cliIpcCall<StoredAttachmentResult>(
-      "attachment_register",
-      {
-        body: {
-          path: filePath,
-          mimeType: "image/png",
-          filename: "screenshot.png",
-        },
+    const result = handleAttachmentRegister({
+      body: {
+        path: filePath,
+        mimeType: "image/png",
+        filename: "screenshot.png",
       },
-    );
+    });
 
-    expect(result.ok).toBe(true);
-    expect(result.result!.originalFilename).toBe("screenshot.png");
-    expect(result.result!.mimeType).toBe("image/png");
-    expect(result.result!.kind).toBe("image");
+    expect(result.originalFilename).toBe("screenshot.png");
+    expect(result.mimeType).toBe("image/png");
+    expect(result.kind).toBe("image");
   });
 
   // -- attachment_register workspace restriction --------------------------
 
-  test("attachment_register rejects paths outside workspace", async () => {
+  test("attachment_register rejects paths outside workspace", () => {
     const filePath = createOutsideFile("sensitive data");
 
-    const result = await cliIpcCall("attachment_register", {
-      body: {
-        path: filePath,
-        mimeType: "text/plain",
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("must be within the workspace directory");
+    expect(() =>
+      handleAttachmentRegister({
+        body: {
+          path: filePath,
+          mimeType: "text/plain",
+        },
+      }),
+    ).toThrow(/must be within the workspace directory/);
   });
 
-  test("attachment_register rejects absolute paths outside workspace", async () => {
-    const result = await cliIpcCall("attachment_register", {
-      body: {
-        path: "/etc/passwd",
-        mimeType: "text/plain",
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("must be within the workspace directory");
+  test("attachment_register rejects absolute paths outside workspace", () => {
+    expect(() =>
+      handleAttachmentRegister({
+        body: {
+          path: "/etc/passwd",
+          mimeType: "text/plain",
+        },
+      }),
+    ).toThrow(/must be within the workspace directory/);
   });
 
-  test("attachment_register rejects traversal attempts", async () => {
+  test("attachment_register rejects traversal attempts", () => {
     const workspaceDir = getWorkspaceDir();
     const traversalPath = join(workspaceDir, "..", "..", "etc", "passwd");
 
-    const result = await cliIpcCall("attachment_register", {
-      body: {
-        path: traversalPath,
-        mimeType: "text/plain",
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("must be within the workspace directory");
+    expect(() =>
+      handleAttachmentRegister({
+        body: {
+          path: traversalPath,
+          mimeType: "text/plain",
+        },
+      }),
+    ).toThrow(/must be within the workspace directory/);
   });
 
   // -- attachment_register errors -----------------------------------------
 
-  test("attachment_register errors when file does not exist", async () => {
+  test("attachment_register errors when file does not exist", () => {
     const workspaceDir = getWorkspaceDir();
 
-    const result = await cliIpcCall("attachment_register", {
-      body: {
-        path: join(
-          workspaceDir,
-          "nonexistent-file-that-should-not-exist-12345.txt",
-        ),
-        mimeType: "text/plain",
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("File not found");
+    expect(() =>
+      handleAttachmentRegister({
+        body: {
+          path: join(
+            workspaceDir,
+            "nonexistent-file-that-should-not-exist-12345.txt",
+          ),
+          mimeType: "text/plain",
+        },
+      }),
+    ).toThrow(/File not found/);
   });
 
-  test("attachment_register rejects missing path", async () => {
-    const result = await cliIpcCall("attachment_register", {
-      body: {
-        mimeType: "text/plain",
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+  test("attachment_register rejects missing path", () => {
+    expect(() =>
+      handleAttachmentRegister({
+        body: {
+          mimeType: "text/plain",
+        },
+      }),
+    ).toThrow();
   });
 
-  test("attachment_register rejects missing mimeType", async () => {
+  test("attachment_register rejects missing mimeType", () => {
     const filePath = createWorkspaceFile("missing mime type");
 
-    const result = await cliIpcCall("attachment_register", {
-      body: {
-        path: filePath,
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+    expect(() =>
+      handleAttachmentRegister({
+        body: {
+          path: filePath,
+        },
+      }),
+    ).toThrow();
   });
 
   // -- attachment_lookup workspace restriction ----------------------------
 
-  test("attachment_lookup rejects paths outside workspace", async () => {
-    const result = await cliIpcCall("attachment_lookup", {
-      body: {
-        sourcePath: "/etc/passwd",
-        conversationId: "some-conversation-id",
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("must be within the workspace directory");
+  test("attachment_lookup rejects paths outside workspace", () => {
+    expect(() =>
+      handleAttachmentLookup({
+        body: {
+          sourcePath: "/etc/passwd",
+          conversationId: "some-conversation-id",
+        },
+      }),
+    ).toThrow(/must be within the workspace directory/);
   });
 
   // -- attachment_lookup errors -------------------------------------------
 
-  test("attachment_lookup errors when no attachment matches", async () => {
+  test("attachment_lookup errors when no attachment matches", () => {
     const workspaceDir = getWorkspaceDir();
 
-    const result = await cliIpcCall("attachment_lookup", {
-      body: {
-        sourcePath: join(workspaceDir, "nonexistent", "path", "file.txt"),
-        conversationId: "nonexistent-conversation-id",
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("No attachment found");
+    expect(() =>
+      handleAttachmentLookup({
+        body: {
+          sourcePath: join(workspaceDir, "nonexistent", "path", "file.txt"),
+          conversationId: "nonexistent-conversation-id",
+        },
+      }),
+    ).toThrow(/No attachment found/);
   });
 
-  test("attachment_lookup rejects missing sourcePath", async () => {
-    const result = await cliIpcCall("attachment_lookup", {
-      body: {
-        conversationId: "some-conversation-id",
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+  test("attachment_lookup rejects missing sourcePath", () => {
+    expect(() =>
+      handleAttachmentLookup({
+        body: {
+          conversationId: "some-conversation-id",
+        },
+      }),
+    ).toThrow();
   });
 
-  test("attachment_lookup rejects missing conversationId", async () => {
-    const result = await cliIpcCall("attachment_lookup", {
-      body: {
-        sourcePath: "/some/path",
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+  test("attachment_lookup rejects missing conversationId", () => {
+    expect(() =>
+      handleAttachmentLookup({
+        body: {
+          sourcePath: "/some/path",
+        },
+      }),
+    ).toThrow();
   });
 });
