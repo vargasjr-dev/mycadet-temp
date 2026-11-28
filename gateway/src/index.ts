@@ -2,7 +2,6 @@ import { initSigningKey } from "./auth/token-service.js";
 import { logAuthBypassState } from "./http/middleware/auth.js";
 import { startConfigFileWatcher } from "./config-file-watcher.js";
 import { loadConfig } from "./config.js";
-import { getCredentials } from "./credential-cache.js";
 import { startCredentialWatcher } from "./credential-watcher.js";
 import { initTrustRuleCache } from "./risk/trust-rule-cache.js";
 import { initAdmissionPolicyCache } from "./risk/admission-policy-cache.js";
@@ -17,7 +16,6 @@ import {
   pruneOldLogFiles,
   type LogFileConfig,
 } from "./logger.js";
-import { bindCloudIdentityCredentialCache } from "./cloud-identity.js";
 import { startDiscordGateway } from "./discord/lifecycle.js";
 import { startSlackGateway } from "./slack/lifecycle.js";
 import { startSleepWakeDetector } from "./sleep-wake-detector.js";
@@ -79,21 +77,6 @@ async function main() {
   reconcilePluginWebhookRoutes();
   watchPluginIngressForWebhookRoutes();
 
-  // ── TTL caches ──
-  // Instantiate caches for credential and config file reads.
-  // Handlers read dynamic credentials and config.json values from these
-  // caches at call time, with automatic TTL refresh.
-  //
-  // The cloud-identity resolver shares this cache so a vault outage can
-  // still retry its validate call with last-good secrets; binding it here
-  // (where the cache is built) keeps that dependency at the composition
-  // root. The warm-up itself is startServer's — see server.ts.
-  const credentialCache = getCredentials();
-  bindCloudIdentityCredentialCache(credentialCache);
-
-  // Bind the HTTP server as a lifecycle task: startServer binds, completes
-  // the post-assistant-ready work (so /healthz and /readyz observe the bound
-  // process throughout), and returns the thunk the drain window calls last.
   const stopServer = await startServer();
 
   const tasks: (() => StopTask | Promise<StopTask>)[] = [

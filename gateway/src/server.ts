@@ -65,7 +65,6 @@ import { checkAuthRateLimit } from "./http/middleware/rate-limit.js";
 import { dispatchRoute, type GetClientIp } from "./http/router.js";
 import { refreshRouteSchema } from "./ipc/route-schema-cache.js";
 import { runPostAssistantReady } from "./post-assistant-ready.js";
-import { ensureCloudIdentityIds } from "./cloud-identity.js";
 import {
   APP_VERSION,
   VERSION_HEADER_NAME,
@@ -474,15 +473,6 @@ export async function startServer(): Promise<() => void> {
   }
 
   void refreshRouteSchema();
-
-  // Warm the platform identity binding (assistant ↔ owner ids) while the
-  // server is up but routes are still closed: the first authenticated
-  // request then reads an in-memory id instead of paying the validate
-  // round-trip. Self-gating — a gateway with no assistant API key and no
-  // platform base URL does zero cloud I/O — so this stays remote-agnostic.
-  // Fire-and-forget: single-flight inside, and any resolve that beats it
-  // awaits the same promise.
-  void ensureCloudIdentityIds();
 
   log.info({ port: server.port }, "Gateway HTTP server listening");
 

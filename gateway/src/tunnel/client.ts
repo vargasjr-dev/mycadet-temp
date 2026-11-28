@@ -12,10 +12,7 @@ import { getCredentials } from "../credential-cache.js";
 import { credentialKey } from "../credential-key.js";
 import { mutateConfigFile } from "../config-file-utils.js";
 import { getLogger } from "../logger.js";
-import {
-  ensureCloudIdentityIds,
-  peekCloudAssistantId,
-} from "../cloud-identity.js";
+import { resolveCloudAssistantId } from "../cloud-identity.js";
 import { ExponentialBackoff } from "../util/exponential-backoff.js";
 import { listWebhookIngressRoutes } from "../db/webhook-ingress-route-store.js";
 import {
@@ -340,8 +337,7 @@ export class TunnelClient {
       this.scheduleReconnect();
       return;
     }
-    await ensureCloudIdentityIds();
-    const expectedAssistantId = peekCloudAssistantId();
+    const expectedAssistantId = await resolveCloudAssistantId();
 
     let registerUrl: string;
     try {

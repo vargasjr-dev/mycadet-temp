@@ -15,7 +15,7 @@
  * with the old owner.
  */
 
-import type { CredentialCache } from "./credential-cache.js";
+import { getCredentials } from "./credential-cache.js";
 import { credentialKey } from "./credential-key.js";
 import { readCredentialResult } from "./credential-reader.js";
 import { fetchImpl } from "./fetch.js";
@@ -42,11 +42,9 @@ export type StoredCloudUserId = {
 };
 
 let cloudAssistantIdOverride: string | undefined;
-let cloudOrganizationIdOverride: string | undefined;
 let platformUserIdOverride: string | undefined;
 let identityBoundToFingerprint: string | undefined;
 let lastAttemptFingerprint: string | undefined;
-let credentialCache: CredentialCache | undefined;
 let ensureInFlight: Promise<void> | null = null;
 let nextEnsureAttemptAt = 0;
 let lastEnsureUnreachable = false;
@@ -67,10 +65,6 @@ function getCloudAssistantId(): string {
   return (cloudAssistantIdOverride ?? "").trim();
 }
 
-function getCloudOrganizationId(): string {
-  return (cloudOrganizationIdOverride ?? "").trim();
-}
-
 function getCloudUserId(): string {
   return (platformUserIdOverride ?? "").trim();
 }
@@ -85,7 +79,6 @@ function identityFingerprint(apiKey: string, baseUrl: string): string {
 
 function clearCloudIdentityOverrides(): void {
   cloudAssistantIdOverride = undefined;
-  cloudOrganizationIdOverride = undefined;
   platformUserIdOverride = undefined;
 }
 
@@ -93,32 +86,17 @@ export function applyCloudIdentityIds(ids: CloudIdentityIds): void {
   if (ids.assistantId) {
     cloudAssistantIdOverride = ids.assistantId;
   }
-  if (ids.organizationId) {
-    cloudOrganizationIdOverride = ids.organizationId;
-  }
   if (ids.userId) {
     platformUserIdOverride = ids.userId;
   }
 }
 
-/**
- * Use the gateway credential cache for API key / base URL lookups so a
- * vault outage can still retry validate with last-good secrets.
- */
-export function bindCloudIdentityCredentialCache(
-  cache: CredentialCache | undefined,
-): void {
-  credentialCache = cache;
-}
-
 /** @internal Test-only: drop in-memory identity and in-flight ensure state. */
 export function _resetCloudIdentityForTests(): void {
   cloudAssistantIdOverride = undefined;
-  cloudOrganizationIdOverride = undefined;
   platformUserIdOverride = undefined;
   identityBoundToFingerprint = undefined;
   lastAttemptFingerprint = undefined;
-  credentialCache = undefined;
   ensureInFlight = null;
   nextEnsureAttemptAt = 0;
   lastEnsureUnreachable = false;
@@ -183,6 +161,7 @@ async function readCredentialOrEnv(
   account: string,
   envValue: string,
 ): Promise<{ value: string; unreachable: boolean }> {
+  const credentialCache = getCredentials();
   if (credentialCache) {
     const cached = (await credentialCache.get(account))?.trim() ?? "";
     if (cached) {
@@ -268,14 +247,7 @@ export async function ensureCloudIdentityIds(): Promise<void> {
         applyCloudIdentityIds(ids);
         identityBoundToFingerprint = fingerprint;
         nextEnsureAttemptAt = 0;
-        log.info(
-          {
-            hasAssistantId: Boolean(getCloudAssistantId()),
-            hasOrganizationId: Boolean(getCloudOrganizationId()),
-            hasUserId: Boolean(getCloudUserId()),
-          },
-          "Loaded platform identity from platform validate",
-        );
+        log.info(ids, "Loaded platform identity from platform validate");
       } finally {
         ensureInFlight = null;
       }
@@ -289,11 +261,7 @@ export async function resolveCloudAssistantId(): Promise<string> {
   return getCloudAssistantId();
 }
 
-export function peekCloudAssistantId(): string | undefined {
-  const id = getCloudAssistantId();
-  return id || undefined;
-}
-
+// TODO: delete this method and only use `resolveCloudAssistantId`
 export async function resolveCloudAssistantIdOrUndefined(): Promise<
   string | undefined
 > {

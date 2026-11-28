@@ -38,7 +38,6 @@ const { reconcileTelegramWebhook } =
   await import("../telegram/webhook-manager.js");
 const {
   applyCloudIdentityIds,
-  bindCloudIdentityCredentialCache,
   _resetCloudIdentityForTests,
 } = await import("../cloud-identity.js");
 
@@ -102,10 +101,6 @@ function makeCaches(
     get: async (key: string) => credentialMap[key],
     invalidate: () => {},
   } as unknown as CredentialCache;
-  // Mirror index.ts: the cloud-identity resolver reads the api key through
-  // the gateway credential cache. Without the binding, managed mode dials
-  // the real CES socket path.
-  bindCloudIdentityCredentialCache(credentials);
   if (cloudAssistantId) {
     applyCloudIdentityIds({
       assistantId: cloudAssistantId,
