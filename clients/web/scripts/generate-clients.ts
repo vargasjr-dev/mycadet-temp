@@ -46,9 +46,13 @@ const PATH_PARAM_THROW = `      if (value === undefined || value === null || val
 function patchPathSerializerGuards(): void {
   for (const client of ["daemon", "gateway"]) {
     const file = resolve(WEB_ROOT, `src/generated/${client}/core/utils.gen.ts`);
-    if (!existsSync(file)) continue;
+    if (!existsSync(file)) {
+      continue;
+    }
     const raw = readFileSync(file, "utf-8");
-    if (raw.includes(PATH_PARAM_THROW)) continue;
+    if (raw.includes(PATH_PARAM_THROW)) {
+      continue;
+    }
     if (!raw.includes(PATH_PARAM_SKIP)) {
       throw new Error(
         `[generate-clients] ${client}: hey-api's defaultPathSerializer template drifted — re-anchor the path-param guard patch`,
