@@ -5,9 +5,10 @@
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
+import { mockTrustContext } from "../../__tests__/helpers/mock-actor-context.js";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import * as configLoader from "../../config/loader.js";
-import type { AssistantConfig } from "../../config/schema.js";
+import { AssistantConfigSchema } from "../../config/schema.js";
 import * as disabledState from "../../plugins/disabled-state.js";
 import {
   __clearRegistryForTesting,
@@ -19,9 +20,6 @@ import { ToolDefinition } from "../../tools/tool-types.js";
 import type { Tool } from "../../tools/types.js";
 import type { Conversation } from "../conversation.js";
 import { createResolveToolsCallback } from "../conversation-tool-setup.js";
-
-type SkillProjectionCache =
-  import("../conversation-skill-tools.js").SkillProjectionCache;
 
 function def(name: string): ToolDefinition {
   return { name, description: name, input_schema: { type: "object" } };
@@ -46,17 +44,15 @@ function pluginTool(name: string): Tool {
 function makeCtx(overrides: Partial<Conversation> = {}): Conversation {
   return asConversation({
     skillProjectionState: new Map(),
-    skillProjectionCache: { fingerprints: new Map() } as SkillProjectionCache,
+    skillProjectionCache: {},
     toolsDisabledDepth: 0,
     ...overrides,
   });
 }
 
 function withExclude(exclude: string[]) {
-  const stub: Partial<AssistantConfig> = { tools: { exclude } };
-  return spyOn(configLoader, "getConfig").mockReturnValue(
-    stub as AssistantConfig,
-  );
+  const stub = AssistantConfigSchema.parse({ tools: { exclude } });
+  return spyOn(configLoader, "getConfig").mockReturnValue(stub);
 }
 
 let getConfigSpy: ReturnType<typeof withExclude> | undefined;
@@ -140,13 +136,11 @@ describe("createResolveToolsCallback — config.tools.exclude", () => {
   });
 
   test("memory.enabled=false hides remember but keeps recall available", () => {
-    const stub: Partial<AssistantConfig> = {
-      memory: { enabled: false } as AssistantConfig["memory"],
+    const stub = AssistantConfigSchema.parse({
+      memory: { enabled: false },
       tools: { exclude: [] },
-    };
-    getConfigSpy = spyOn(configLoader, "getConfig").mockReturnValue(
-      stub as AssistantConfig,
-    );
+    });
+    getConfigSpy = spyOn(configLoader, "getConfig").mockReturnValue(stub);
     const resolver = createResolveToolsCallback(
       [def("remember"), def("recall"), def("file_read")],
       makeCtx(),
@@ -257,7 +251,7 @@ test("managed browser guidance follows each turn without changing native or shar
     conversationId: "conv-browser-guidance",
     transportInterface: "web",
     currentTurnClientOs: "web",
-    trustContext: { trustClass: "guardian" } as Conversation["trustContext"],
+    trustContext: mockTrustContext(),
     getTurnActorPrincipalId: () => "user-123",
   });
   const resolve = createResolveToolsCallback([bash], ctx)!;

@@ -1,3 +1,4 @@
+import { Socket } from "node:net";
 /**
  * `injectLocalActorHeader` resolves the IPC caller's identity. Routes that
  * elevate trust gate on `"local"`, so a gateway-proxied remote request must
@@ -10,8 +11,9 @@
  * fields that carry those (`x-cadet-subject`, `rawUrl`) are dropped rather
  * than passed through from a caller that can reach the socket.
  */
-
 import { describe, expect, test } from "bun:test";
+
+import { IpcFrameReader } from "@mycadet/ipc-server-utils";
 
 import type { RouteHandlerArgs } from "../../runtime/routes/types.js";
 import {
@@ -84,28 +86,20 @@ describe("injectLocalActorHeader identity sanitation", () => {
  * route-error-envelope.test.ts) and hand it a destroyed socket, which makes
  * the response write a no-op.
  */
-type PrivateApi = {
-  methods: Map<string, (args: RouteHandlerArgs) => unknown>;
-  handleEnvelope(
-    socket: unknown,
-    reader: unknown,
-    envelope: unknown,
-    binary: Uint8Array | undefined,
-  ): void;
-};
-
 describe("IPC dispatch", () => {
   test("a spoofed subject and rawUrl never reach the handler", () => {
-    const server = new AssistantIpcServer() as unknown as PrivateApi;
+    const server = new AssistantIpcServer();
     let received: RouteHandlerArgs | undefined;
-    server.methods.set("identity_probe", (args) => {
+    server["methods"].set("identity_probe", (args) => {
       received = args;
       return null;
     });
 
-    server.handleEnvelope(
-      { destroyed: true },
-      { isLegacy: false },
+    const socket = new Socket();
+    socket.destroy();
+    server["handleEnvelope"](
+      socket,
+      new IpcFrameReader(() => {}),
       {
         id: "req-1",
         method: "identity_probe",

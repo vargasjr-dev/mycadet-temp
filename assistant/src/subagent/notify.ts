@@ -24,7 +24,7 @@ import { startAfterTurnFinalization } from "../daemon/turn-finalization.js";
 import { deliverSubagentNotificationToLiveVoice } from "../live-voice/live-voice-manager.js";
 import { getSubagentRecordByConversationId } from "../persistence/subagent-store.js";
 import { getLogger } from "../util/logger.js";
-import { type SubagentStatus, TERMINAL_STATUSES } from "./types.js";
+import { TERMINAL_STATUSES } from "./types.js";
 
 const log = getLogger("subagent-notify");
 
@@ -179,7 +179,10 @@ export function notifyParentFromChild(
   // Cosmetic metadata only — a tampered record can at most mislabel a
   // notification to the child's own (routing is fixed to the live parent above).
   const record = getSubagentRecordByConversationId(childConversationId);
-  if (record && TERMINAL_STATUSES.has(record.status as SubagentStatus)) {
+  if (
+    record &&
+    [...TERMINAL_STATUSES].some((status) => status === record.status)
+  ) {
     return false;
   }
   const label = record?.label ?? "subagent";

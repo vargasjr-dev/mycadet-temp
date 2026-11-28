@@ -136,7 +136,7 @@ export class ExtensionCdpClient implements ScopedCdpClient {
           parsedError !== null &&
           "message" in parsedError &&
           typeof parsedError.message === "string" &&
-          (parsedError as { message: string }).message) ||
+          parsedError.message) ||
         `CDP error for ${method}`;
 
       // Detect structured transport error envelopes from the

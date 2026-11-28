@@ -1,3 +1,4 @@
+import { Socket } from "node:net";
 /**
  * Unit tests for how `AssistantIpcServer.sendResult` handles a binary or
  * streaming handler result over the IPC transport.
@@ -10,6 +11,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { IpcFrameReader } from "@mycadet/ipc-server-utils";
+
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { RouteResponse } from "../../runtime/routes/types.js";
 import { AssistantIpcServer } from "../assistant-server.js";
@@ -18,33 +21,23 @@ import { AssistantIpcServer } from "../assistant-server.js";
  * `sendResult` is private; access it through an interface cast so the test
  * exercises the real production path without a test-only API on the class.
  */
-type PrivateApi = {
-  sendResult(
-    socket: unknown,
-    reader: unknown,
-    requestId: string,
-    value: unknown,
-  ): void;
-};
-
 /**
  * Drive `sendResult` with a capturing socket in legacy (newline-delimited
  * JSON) mode — the same wire shape the gateway's IPC client speaks — and
  * return the parsed response envelope.
  */
 function captureSendResult(value: unknown): Record<string, unknown> {
-  const server = new AssistantIpcServer() as unknown as PrivateApi;
+  const server = new AssistantIpcServer();
   const writes: string[] = [];
-  const socket = {
-    destroyed: false,
-    write: (chunk: string) => {
-      writes.push(chunk);
-      return true;
-    },
+  const socket = new Socket();
+  socket.write = (chunk: unknown) => {
+    writes.push(String(chunk));
+    return true;
   };
-  const reader = { isLegacy: true };
+  const reader = new IpcFrameReader(() => {});
+  reader.isLegacy = true;
 
-  server.sendResult(socket, reader, "req-1", value);
+  server["sendResult"](socket, reader, "req-1", value);
 
   expect(writes).toHaveLength(1);
   return jsonObjectSchema.parse(JSON.parse(writes[0]));

@@ -78,17 +78,15 @@ export function isHostProxyInterfaceId(id: string): id is HostProxyInterfaceId {
   return id === "macos" || id === "windows" || id === "linux";
 }
 
+const capabilitiesByInterface = new Map(Object.entries(HOST_PROXY_SUPPORT));
+
 /**
  * Capabilities the interface provides, empty when it provides none.
  *
- * `Object.hasOwn`, not `in`: `in` walks the prototype chain, so an id like
- * "toString" or "constructor" would resolve to an inherited function rather
- * than a capability list, and the caller's `.includes` would throw.
+ * The lookup contains only declared interface IDs.
  */
 export function hostProxyCapabilities(
   id: string,
 ): readonly HostProxyCapability[] {
-  return Object.hasOwn(HOST_PROXY_SUPPORT, id)
-    ? HOST_PROXY_SUPPORT[id as keyof typeof HOST_PROXY_SUPPORT]
-    : [];
+  return capabilitiesByInterface.get(id) ?? [];
 }

@@ -8,11 +8,7 @@
  */
 
 import { truncate } from "../util/truncate.js";
-import {
-  DEFAULT_SUBAGENT_ROLE,
-  SUBAGENT_ROLE_REGISTRY,
-  type SubagentRole,
-} from "./types.js";
+import { DEFAULT_SUBAGENT_ROLE, type SubagentRole } from "./types.js";
 
 export interface ResolvedSubagentRole {
   /** The type the child actually runs as. */
@@ -77,8 +73,8 @@ export function resolveSubagentRole(
   // reaches inherited members and would resolve to something that is not a
   // role at all.
   const key = trimmed.toLowerCase();
-  if (Object.hasOwn(SUBAGENT_ROLE_REGISTRY, key)) {
-    return { role: key as SubagentRole };
+  if (key === "researcher" || key === "builder" || key === "advisor") {
+    return { role: key };
   }
   if (Object.hasOwn(ROLE_ALIASES, key)) {
     return { role: ROLE_ALIASES[key], alias: key };

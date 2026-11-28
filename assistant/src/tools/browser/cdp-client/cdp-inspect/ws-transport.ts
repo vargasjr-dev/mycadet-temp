@@ -35,6 +35,8 @@
  *                        (`{id, error: {code, message}}`).
  */
 
+import { getObjectProperty } from "../../../../util/object.js";
+
 export type CdpWsTransportErrorCode =
   | "closed"
   | "aborted"
@@ -173,7 +175,6 @@ interface WsLike {
     type: "message",
     listener: (ev: { data: unknown }) => void,
   ): void;
-  removeEventListener?: (type: string, listener: unknown) => void;
 }
 
 // WebSocket.readyState constants. We avoid depending on the global
@@ -202,11 +203,7 @@ export async function connectCdpWsTransport(
   }
 
   // bun's global `WebSocket` is API-compatible with the browser one.
-  const WebSocketCtor: new (url: string) => WsLike = (
-    globalThis as unknown as {
-      WebSocket: new (url: string) => WsLike;
-    }
-  ).WebSocket;
+  const WebSocketCtor = globalThis.WebSocket;
   if (typeof WebSocketCtor !== "function") {
     throw new CdpWsTransportError(
       "transport_error",
@@ -347,9 +344,7 @@ function createTransport(ws: WsLike): CdpWsTransport {
       raw = ev.data;
     } else if (ev.data instanceof ArrayBuffer) {
       raw = new TextDecoder().decode(ev.data);
-    } else if (
-      typeof (ev.data as { toString?: () => string })?.toString === "function"
-    ) {
+    } else if (typeof getObjectProperty(ev.data, "toString") === "function") {
       raw = String(ev.data);
     } else {
       // Unknown binary payload — CDP is always JSON text, so drop it.

@@ -1,11 +1,18 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
+import { z } from "zod";
+
 import { getDataDir } from "../../util/layout.js";
 import { getLogger } from "../../util/logger.js";
+import { getObjectProperty, isObjectRecord } from "../../util/object.js";
 import { authSessionCache } from "./auth-cache.js";
 import type { CdpClientKind } from "./cdp-client/types.js";
 import type { ExtractedCredential } from "./network-recording-types.js";
+import {
+  openPageCdpSession,
+  type PlaywrightCdpSession,
+} from "./playwright-cdp.js";
 import { importPlaywright } from "./runtime-check.js";
 
 const log = getLogger("browser-manager");
@@ -93,6 +100,8 @@ export function withTimeout<T>(
 export type DownloadInfo = { path: string; filename: string };
 
 type BrowserContext = {
+  on?(event: "close", handler: () => void): void;
+  off?(event: "close", handler: () => void): void;
   newPage(): Promise<Page>;
   pages?(): Page[];
   close(): Promise<void>;
@@ -173,16 +182,6 @@ export type Page = {
   on(event: string, handler: (...args: unknown[]) => void): void;
 };
 
-type CDPSession = {
-  send(method: string, params?: Record<string, unknown>): Promise<unknown>;
-  on(event: string, handler: (params: Record<string, unknown>) => void): void;
-  detach(): Promise<void>;
-};
-
-type RawPlaywrightPage = {
-  context(): { newCDPSession(page: unknown): Promise<CDPSession> };
-};
-
 type LaunchFn = (
   userDataDir: string,
   options: { headless: boolean },
@@ -204,7 +203,7 @@ class BrowserManager {
   private contextCloseHandler: ((...args: unknown[]) => void) | null = null;
   private pages = new Map<string, Page>();
   private rawPages = new Map<string, unknown>();
-  private cdpSessions = new Map<string, CDPSession>();
+  private cdpSessions = new Map<string, PlaywrightCdpSession>();
   /**
    * CDP backendNodeId lookup per conversation, populated by the
    * AX-tree-based `executeBrowserSnapshot`. Click/type/hover/etc. tools
@@ -222,7 +221,7 @@ class BrowserManager {
    * closed.
    */
   private preferredBackendKinds = new Map<string, CdpClientKind>();
-  private browserCdpSession: CDPSession | null = null;
+  private browserCdpSession: PlaywrightCdpSession | null = null;
   private browserWindowId: number | null = null;
   private interactiveModeSessions = new Set<string>();
   private handoffResolvers = new Map<string, () => void>();
@@ -360,10 +359,7 @@ class BrowserManager {
 
       // Listen for browser disconnection so we can reset state
       // instead of leaving a stale context reference.
-      const rawCtx = this.context as unknown as {
-        on?: (event: string, handler: (...args: unknown[]) => void) => void;
-        off?: (event: string, handler: (...args: unknown[]) => void) => void;
-      };
+      const rawCtx = this.context;
       if (typeof rawCtx.on === "function") {
         this.contextCloseHandler = () => {
           log.warn("Browser context closed unexpectedly, resetting state");
@@ -423,8 +419,7 @@ class BrowserManager {
     // from page-level CDP sessions.
     if (!this.browserCdpSession) {
       try {
-        const rawPage = page as unknown as RawPlaywrightPage;
-        this.browserCdpSession = await rawPage.context().newCDPSession(rawPage);
+        this.browserCdpSession = await openPageCdpSession(page);
         await this.ensureBrowserWindowId();
       } catch (err) {
         log.warn(
@@ -510,9 +505,7 @@ class BrowserManager {
       // Remove the close listener before intentional close to avoid
       // the handler firing and clearing state we're already cleaning up.
       if (this.contextCloseHandler) {
-        const rawCtx = this.context as unknown as {
-          off?: (event: string, handler: (...args: unknown[]) => void) => void;
-        };
+        const rawCtx = this.context;
         if (typeof rawCtx.off === "function") {
           rawCtx.off("close", this.contextCloseHandler);
         }
@@ -629,24 +622,31 @@ class BrowserManager {
       return this.browserWindowId;
     }
     try {
-      const targets = (await this.browserCdpSession.send(
-        "Target.getTargets",
-      )) as {
-        targetInfos: Array<{ targetId: string; type: string }>;
-      };
-      const pageTarget = targets.targetInfos.find(
-        (t: { type: string }) => t.type === "page",
-      );
-      if (!pageTarget) {
+      const targets = await this.browserCdpSession.send("Target.getTargets");
+      const targetInfos = getObjectProperty(targets, "targetInfos");
+      const pageTarget = Array.isArray(targetInfos)
+        ? targetInfos.find(
+            (target: unknown) =>
+              isObjectRecord(target) && target.type === "page",
+          )
+        : undefined;
+      if (
+        !isObjectRecord(pageTarget) ||
+        typeof pageTarget.targetId !== "string"
+      ) {
         return null;
       }
-      const result = (await this.browserCdpSession.send(
+      const result = await this.browserCdpSession.send(
         "Browser.getWindowForTarget",
         {
           targetId: pageTarget.targetId,
         },
-      )) as { windowId: number };
-      this.browserWindowId = result.windowId;
+      );
+      const windowId = getObjectProperty(result, "windowId");
+      if (typeof windowId !== "number") {
+        return null;
+      }
+      this.browserWindowId = windowId;
       log.debug(
         { windowId: this.browserWindowId },
         "Got browser window ID via CDP",
@@ -835,21 +835,21 @@ class BrowserManager {
       return [];
     }
     try {
-      const result = (await this.browserCdpSession.send(
-        "Network.getAllCookies",
-      )) as {
-        cookies: Array<{
-          name: string;
-          value: string;
-          domain: string;
-          path: string;
-          httpOnly: boolean;
-          secure: boolean;
-          expires: number;
-        }>;
-      };
-
-      let cookies = result.cookies ?? [];
+      const result = await this.browserCdpSession.send("Network.getAllCookies");
+      const rawCookies = getObjectProperty(result, "cookies");
+      let cookies = z
+        .array(
+          z.looseObject({
+            name: z.string(),
+            value: z.string(),
+            domain: z.string(),
+            path: z.string(),
+            httpOnly: z.boolean(),
+            secure: z.boolean(),
+            expires: z.number(),
+          }),
+        )
+        .parse(rawCookies ?? []);
       if (domain) {
         cookies = cookies.filter(
           (c) =>
@@ -876,21 +876,30 @@ class BrowserManager {
 
   private setupDownloadTracking(conversationId: string, page: Page): void {
     page.on("download", async (download: unknown) => {
-      const dl = download as {
-        suggestedFilename(): string;
-        path(): Promise<string | null>;
-        saveAs(path: string): Promise<void>;
-        failure(): Promise<string | null>;
-      };
+      if (
+        !isObjectRecord(download) ||
+        typeof download.suggestedFilename !== "function" ||
+        typeof download.saveAs !== "function"
+      ) {
+        return;
+      }
       try {
-        const filename = sanitizeDownloadFilename(dl.suggestedFilename());
+        const suggestedFilename: unknown = download.suggestedFilename();
+        if (typeof suggestedFilename !== "string") {
+          throw new TypeError("Browser download returned an invalid filename");
+        }
+        const filename = sanitizeDownloadFilename(suggestedFilename);
         const downloadsDir = getDownloadsDir();
         const destPath = resolve(downloadsDir, `${Date.now()}-${filename}`);
         const relPath = relative(resolve(downloadsDir), destPath);
         if (relPath.startsWith("..") || isAbsolute(relPath)) {
           throw new Error("Resolved download path escaped downloads directory");
         }
-        await withTimeout(dl.saveAs(destPath), 120_000, "Download save");
+        await withTimeout(
+          Promise.resolve(download.saveAs(destPath)),
+          120_000,
+          "Download save",
+        );
         const info: DownloadInfo = { path: destPath, filename };
 
         // Resolve a pending waiter if one exists, otherwise store for later retrieval
@@ -912,11 +921,14 @@ class BrowserManager {
           "Download completed",
         );
       } catch (err) {
-        const failure = await withTimeout(
-          dl.failure(),
-          5_000,
-          "Download failure check",
-        ).catch(() => null);
+        const failure =
+          typeof download.failure === "function"
+            ? await withTimeout(
+                Promise.resolve(download.failure()),
+                5_000,
+                "Download failure check",
+              ).catch(() => null)
+            : null;
         log.warn({ err, failure, conversationId }, "Download failed");
 
         // Reject any pending waiters

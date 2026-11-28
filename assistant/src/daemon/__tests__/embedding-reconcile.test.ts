@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
 
+import { AssistantConfigSchema } from "../../config/schema.js";
 import { AssistantConfig } from "../../config/schema.js";
 import type { ReconcileAction } from "../../persistence/embeddings/reconcile-decision.js";
 import {
@@ -53,17 +54,17 @@ function delegate<F extends (...args: never[]) => unknown>(
 }
 
 function fakeConfig(
-  provider = "auto",
+  provider: AssistantConfig["memory"]["embeddings"]["provider"] = "auto",
   opts: { enabled?: boolean; v2Enabled?: boolean } = {},
 ): AssistantConfig {
-  return {
+  return AssistantConfigSchema.parse({
     memory: {
       enabled: opts.enabled ?? true,
       v2: { enabled: opts.v2Enabled ?? true },
       embeddings: { provider },
       qdrant: { vectorSize: 384 },
     },
-  } as unknown as AssistantConfig;
+  });
 }
 
 /**
@@ -370,12 +371,12 @@ describe("reconcileEmbeddingIdentity", () => {
       probeDim: 768,
     });
 
-    await reconcileEmbeddingIdentity(fakeConfig("voyage"), deps);
+    await reconcileEmbeddingIdentity(fakeConfig("openai"), deps);
 
     expect(deps.decideEmbeddingReconcile).toHaveBeenCalledWith({
       committedDim: 384,
       probeDim: 768,
-      configuredProvider: "voyage",
+      configuredProvider: "openai",
     });
   });
 });

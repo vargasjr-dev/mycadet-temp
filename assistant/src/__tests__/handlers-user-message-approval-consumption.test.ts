@@ -74,9 +74,9 @@ describe("handleConfirmationResponse guardian status sync", () => {
 
     handleConfirmationResponse(msg);
 
-    expect(
-      (conversationObj.handleConfirmationResponse as any).mock.calls.length,
-    ).toBe(1);
+    expect(conversationObj).toMatchObject({
+      handleConfirmationResponse: { mock: { calls: { length: 1 } } },
+    });
     expect(
       (conversationObj.handleConfirmationResponse as any).mock.calls[0],
     ).toEqual([

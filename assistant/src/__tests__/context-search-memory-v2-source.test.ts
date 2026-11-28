@@ -25,6 +25,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { AssistantConfig } from "../config/schema.js";
+import { AssistantConfigSchema } from "../config/schema.js";
 import type { RecallSearchContext } from "../plugins/defaults/memory/context-search/types.js";
 import type { EdgeIndex } from "../plugins/defaults/memory/substrate/edge-index.js";
 import type { ConceptPage } from "../plugins/defaults/memory/substrate/types.js";
@@ -129,7 +130,7 @@ function writeConceptPage(root: string, slug: string, body: string): void {
 }
 
 function makeConfig(): AssistantConfig {
-  return {
+  return AssistantConfigSchema.parse({
     memory: {
       v2: {
         enabled: true,
@@ -139,13 +140,13 @@ function makeConfig(): AssistantConfig {
         hops: 2,
         epsilon: 0.05,
         d: 0.5,
-        c_user: 1,
-        c_assistant: 0.5,
-        c_now: 0.5,
+        c_user: 0.25,
+        c_assistant: 0.125,
+        c_now: 0.125,
         top_k: 8,
       },
     },
-  } as unknown as AssistantConfig;
+  });
 }
 
 function makeContext(workingDir: string): RecallSearchContext {

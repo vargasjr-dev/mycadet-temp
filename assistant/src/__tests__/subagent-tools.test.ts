@@ -4,6 +4,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { asConversation } from "./helpers/mock-conversation.js";
 import { setConfig } from "./helpers/set-config.js";
 
 // Seed the non-catalog inference profiles these tests exercise: `disabled`
@@ -134,11 +135,13 @@ const findTool = (name: string) =>
 
 /**
  * Inject a fake subagent into the singleton manager so tool executors
- * can find it. Uses the same private-internals trick as the notify tests.
+ * can find it.
  *
  * `rehydrated` is a manager-entry property rather than a state field, so it is
  * passed alongside the state overrides and applied to the entry.
  */
+const testDrainStates = new WeakMap<object, QueuedTurnDrainState>();
+
 function injectSubagent(
   manager: SubagentManager,
   subagentId: string,
@@ -146,19 +149,6 @@ function injectSubagent(
   status: SubagentState["status"] = "running",
   overrides: Partial<SubagentState> & { rehydrated?: boolean } = {},
 ): SubagentState {
-  const internals = manager as unknown as {
-    subagents: Map<
-      string,
-      {
-        conversation: unknown;
-        state: SubagentState;
-        parentSendToClient: () => void;
-        rehydrated?: boolean;
-      }
-    >;
-    parentToChildren: Map<string, Set<string>>;
-    labelIndex: Map<string, string>;
-  };
   const { rehydrated, ...stateOverrides } = overrides;
   const state: SubagentState = {
     config: {
@@ -174,13 +164,14 @@ function injectSubagent(
     usage: { inputTokens: 0, outputTokens: 0, estimatedCost: 0 },
     ...stateOverrides,
   };
-  const fakeConversation = {
+  const drain: QueuedTurnDrainState = { processing: false, queueDepth: 0 };
+  const fakeConversation = asConversation({
     abort: () => {},
     dispose: () => {},
     messages: [],
     sendToClient: () => {},
     usageStats: { inputTokens: 0, outputTokens: 0, estimatedCost: 0 },
-    enqueueMessage: () => ({ queued: false }),
+    enqueueMessage: () => ({ queued: false, requestId: "test-request" }),
     persistUserMessage: async () => ({ id: "msg-1", deduplicated: false }),
     runAgentLoop: async () => {},
     // The live counters a retained conversation keeps, seeded to agree with
@@ -200,13 +191,11 @@ function injectSubagent(
     // Drain state, as the queued-turn settle wait observes it. Idle here, so
     // an injected subagent reads as having nothing left to run; a test that
     // wants a follow-up turn in flight drives it through `queuedFollowUpTurn`.
-    processing: false,
-    queueDepth: 0,
     isProcessing(): boolean {
-      return this.processing;
+      return drain.processing;
     },
     hasQueuedMessages(): boolean {
-      return this.queueDepth > 0;
+      return drain.queueDepth > 0;
     },
     async waitForIdle({ timeoutMs }: { timeoutMs: number }): Promise<boolean> {
       // Resolve in slices rather than sitting on the caller's whole budget, so
@@ -215,25 +204,26 @@ function injectSubagent(
       await new Promise((resolve) =>
         setTimeout(resolve, Math.min(timeoutMs, 5)),
       );
-      return !this.processing;
+      return !drain.processing;
     },
-  };
+  });
+  testDrainStates.set(fakeConversation, drain);
   // A rehydrated entry is metadata rebuilt from the durable row, so it never
   // has a live conversation behind it.
-  internals.subagents.set(subagentId, {
+  manager["subagents"].set(subagentId, {
     conversation: rehydrated ? null : fakeConversation,
     state,
     parentSendToClient: () => {},
     ...(rehydrated ? { rehydrated: true } : {}),
   });
-  if (!internals.parentToChildren.has(parentConversationId)) {
-    internals.parentToChildren.set(parentConversationId, new Set());
+  if (!manager["parentToChildren"].has(parentConversationId)) {
+    manager["parentToChildren"].set(parentConversationId, new Set());
   }
-  internals.parentToChildren.get(parentConversationId)!.add(subagentId);
+  manager["parentToChildren"].get(parentConversationId)!.add(subagentId);
 
   // Populate label index so label-based lookups work in tests.
   const label = state.config.label;
-  internals.labelIndex.set(
+  manager["labelIndex"].set(
     `${parentConversationId}:${label.toLowerCase().trim()}`,
     subagentId,
   );
@@ -250,21 +240,7 @@ function liveToolStats(
   manager: SubagentManager,
   subagentId: string,
 ): { calls: number; succeeded: number; filesWritten: Set<string> } {
-  const internals = manager as unknown as {
-    subagents: Map<
-      string,
-      {
-        conversation: {
-          subagentToolStats: {
-            calls: number;
-            succeeded: number;
-            filesWritten: Set<string>;
-          };
-        } | null;
-      }
-    >;
-  };
-  return internals.subagents.get(subagentId)!.conversation!.subagentToolStats;
+  return manager["subagents"].get(subagentId)!.conversation!.subagentToolStats;
 }
 
 /** The drain state a test drives to stand in for a queued follow-up turn. */
@@ -288,18 +264,14 @@ function queuedFollowUpTurn(
   manager: SubagentManager,
   subagentId: string,
 ): QueuedTurnDrainState {
-  const internals = manager as unknown as {
-    subagents: Map<
-      string,
-      {
-        conversation: QueuedTurnDrainState | null;
-        hadEnqueuedMessages?: boolean;
-      }
-    >;
-  };
-  const managed = internals.subagents.get(subagentId)!;
+  const managed = manager["subagents"].get(subagentId)!;
   managed.hadEnqueuedMessages = true;
-  const drain = managed.conversation!;
+  const drain = managed.conversation
+    ? testDrainStates.get(managed.conversation)
+    : undefined;
+  if (!drain) {
+    throw new Error("Expected a subagent conversation with a test drain state");
+  }
   drain.queueDepth = 1;
   return drain;
 }
@@ -640,15 +612,11 @@ describe("Subagent spawn success and failure", () => {
     const subagentId = "sub-cancelled-mid-setup";
     const parentConversationId = "sess-spawn-midsetup";
     const controller = new AbortController();
-    const internals = manager as unknown as {
-      setUpSubagent: (...args: unknown[]) => Promise<unknown>;
-      subagents: Map<string, { state: SubagentRecord | SubagentState }>;
-    };
-    const originalSetUp = internals.setUpSubagent;
-    internals.setUpSubagent = async () => {
+    const originalSetUp = manager["setUpSubagent"];
+    manager["setUpSubagent"] = async () => {
       injectSubagent(manager, subagentId, parentConversationId);
       controller.abort();
-      return { subagentId, managed: internals.subagents.get(subagentId) };
+      return { subagentId, managed: manager["subagents"].get(subagentId)! };
     };
 
     try {
@@ -664,9 +632,11 @@ describe("Subagent spawn success and failure", () => {
       expect(result.content).not.toContain("pending");
       expect(result.content).toContain("was not spawned");
       expect(result.isError).toBe(false);
-      expect(internals.subagents.get(subagentId)?.state.status).toBe("aborted");
+      expect(manager["subagents"].get(subagentId)?.state.status).toBe(
+        "aborted",
+      );
     } finally {
-      internals.setUpSubagent = originalSetUp;
+      manager["setUpSubagent"] = originalSetUp;
     }
   });
 
@@ -3317,7 +3287,7 @@ describe("Subagent advisor-role consult", () => {
     const manager = getSubagentManager();
     const subagentId = "advisor-one-shot";
     const originalGetState = manager.getState.bind(manager);
-    manager.getState = ((id: string) =>
+    manager.getState = (id) =>
       id === subagentId
         ? {
             config: {
@@ -3328,15 +3298,18 @@ describe("Subagent advisor-role consult", () => {
               role: "advisor",
             },
             status: "running",
+            conversationId: `conv-${subagentId}`,
+            isFork: false,
+            createdAt: Date.now(),
+            usage: { inputTokens: 0, outputTokens: 0, estimatedCost: 0 },
           }
-        : originalGetState(id)) as typeof manager.getState;
+        : originalGetState(id);
     // The refusal itself is the manager's, so every caller gets it, not just
     // this tool (see the manager-level test in subagent-spawn-and-await). What
     // is asserted here is that the tool turns it into something the model can
     // act on rather than a bare failure.
     const originalSend = manager.sendMessage.bind(manager);
-    manager.sendMessage = (async () =>
-      "one_shot") as unknown as typeof manager.sendMessage;
+    manager.sendMessage = async () => "one_shot";
     try {
       const result = await executeSubagentMessage(
         { subagent_id: subagentId, content: "also consider the queue" },
@@ -3701,15 +3674,15 @@ describe("Advisor role is read-only", () => {
       description: "",
       input_schema: { type: "object" },
     }));
-    const ctx = {
+    const ctx = asConversation({
       skillProjectionState: new Map<string, string>(),
-      skillProjectionCache: new Map(),
+      skillProjectionCache: {},
       toolsDisabledDepth: 0,
       subagentAllowedTools: new Set<string>(advisorAllowed),
       // Default (absent) gate mode is "wire": the allowlist filters the wire
       // tool list.
       isSubagent: true,
-    } as unknown as Parameters<typeof createResolveToolsCallback>[1];
+    });
 
     const resolve = createResolveToolsCallback(toolDefs, ctx);
     expect(resolve).toBeDefined();

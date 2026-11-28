@@ -353,10 +353,9 @@ describe("preactivateHostProxySkills logging", () => {
     preactivateHostProxySkills(target, "macos", "user-1");
 
     const { fields } = loggedInfoCalls[0];
-    expect(
-      (fields.decisions as Record<string, { shouldAttach: boolean }>)
-        .host_cu_annotate.shouldAttach,
-    ).toBe(true);
+    expect(fields).toMatchObject({
+      decisions: { host_cu_annotate: { shouldAttach: true } },
+    });
     expect(fields.preactivatedSkillIds).toContain("screen-annotation");
   });
 

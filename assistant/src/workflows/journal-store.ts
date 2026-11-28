@@ -13,21 +13,23 @@
  * This module is pure persistence — no `workflows` feature-flag logic. Callers
  * (the engine, a later PR) own gating.
  */
-
 import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { z } from "zod";
 
 import { getDb } from "../persistence/db-connection.js";
 import { rawChanges } from "../persistence/raw-query.js";
 import { workflowJournal } from "../persistence/schema/workflows.js";
 import { workflowRuns } from "../persistence/schema/workflows.js";
 
-export type WorkflowRunStatus =
-  | "running"
-  | "completed"
-  | "failed"
-  | "aborted"
-  | "cap_exceeded"
-  | "interrupted";
+const workflowRunStatusSchema = z.enum([
+  "running",
+  "completed",
+  "failed",
+  "aborted",
+  "cap_exceeded",
+  "interrupted",
+]);
+export type WorkflowRunStatus = z.infer<typeof workflowRunStatusSchema>;
 
 /**
  * The journal records leaf-agent calls (`"agent"`) and nested `workflow()`
@@ -36,7 +38,8 @@ export type WorkflowRunStatus =
  * the original launch did, even if the saved workflow was since edited or
  * deleted. The column stays TEXT so adding kinds later needs no migration.
  */
-export type WorkflowJournalKind = "agent" | "workflow";
+const journalKindSchema = z.enum(["agent", "workflow"]);
+export type WorkflowJournalKind = z.infer<typeof journalKindSchema>;
 
 /** A persisted workflow run row, with JSON columns parsed into values. */
 export interface WorkflowRun {
@@ -156,7 +159,7 @@ function rowToRun(row: WorkflowRunRow): WorkflowRun {
     scriptHash: row.scriptHash,
     args: parseJsonColumn(row.argsJson),
     capabilities: parseJsonColumn(row.capabilitiesJson),
-    status: row.status as WorkflowRunStatus,
+    status: workflowRunStatusSchema.parse(row.status),
     conversationId: row.conversationId,
     trust: parseJsonColumn(row.trustJson),
     agentsSpawned: row.agentsSpawned,
@@ -175,7 +178,7 @@ function rowToJournalEntry(row: WorkflowJournalRow): WorkflowJournalEntry {
     runId: row.runId,
     seq: row.seq,
     callHash: row.callHash,
-    kind: row.kind as WorkflowJournalKind,
+    kind: journalKindSchema.parse(row.kind),
     request: parseJsonColumn(row.requestJson),
     result: parseJsonColumn(row.resultJson),
     status: row.status,

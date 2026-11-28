@@ -1,5 +1,7 @@
 import { type ContentBlock, resolveMediaSourceData } from "@mycadet/plugin-api";
 
+import { isObjectRecord } from "../../../util/object.js";
+
 /**
  * Media-block extraction over stored message content (a JSON content-block
  * array), for the plugin's media indexing and embedding paths. Parses via the
@@ -29,11 +31,32 @@ export function extractMediaBlocks(raw: string): Array<{
       index: number;
     }> = [];
     for (let i = 0; i < parsed.length; i++) {
-      const block = parsed[i] as ContentBlock;
-      if (block.type === "image") {
+      const block: unknown = parsed[i];
+      if (isObjectRecord(block) && block.type === "image") {
         // The source may be inline base64 or a workspace reference;
         // resolveMediaSourceData resolves both to base64 bytes.
-        const resolved = resolveMediaSourceData(block.source);
+        const source = block.source;
+        if (!isObjectRecord(source) || typeof source.media_type !== "string") {
+          continue;
+        }
+        const mediaType = source.media_type;
+        const resolved =
+          source.type === "base64" && typeof source.data === "string"
+            ? resolveMediaSourceData({
+                type: "base64",
+                data: source.data,
+                media_type: mediaType,
+              })
+            : source.type === "workspace_ref" &&
+                typeof source.attachmentId === "string" &&
+                typeof source.sizeBytes === "number"
+              ? resolveMediaSourceData({
+                  type: "workspace_ref",
+                  attachmentId: source.attachmentId,
+                  sizeBytes: source.sizeBytes,
+                  media_type: mediaType,
+                })
+              : null;
         if (!resolved) {
           continue;
         }
@@ -65,8 +88,8 @@ export function extractMediaBlockMeta(
     }
     const results: Array<{ type: "image"; index: number }> = [];
     for (let i = 0; i < parsed.length; i++) {
-      const block = parsed[i] as { type?: string };
-      if (block.type === "image") {
+      const block: unknown = parsed[i];
+      if (isObjectRecord(block) && block.type === "image") {
         results.push({ type: "image" as const, index: i });
       }
     }

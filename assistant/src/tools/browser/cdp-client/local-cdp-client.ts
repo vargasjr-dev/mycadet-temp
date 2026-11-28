@@ -1,5 +1,6 @@
 import { getLogger } from "../../../util/logger.js";
 import { browserManager } from "../browser-manager.js";
+import { openPageCdpSession } from "../playwright-cdp.js";
 import { CdpError } from "./errors.js";
 import type { CdpClientKind, ScopedCdpClient } from "./types.js";
 
@@ -14,17 +15,6 @@ const log = getLogger("local-cdp-client");
 interface PlaywrightCdpSession {
   send(method: string, params?: Record<string, unknown>): Promise<unknown>;
   detach(): Promise<void>;
-}
-
-/**
- * Minimal shape of the Playwright Page we use for CDP session
- * creation. Intentionally narrow so we never have to import the
- * Playwright types directly from this module.
- */
-interface RawPlaywrightPage {
-  context(): {
-    newCDPSession(page: unknown): Promise<PlaywrightCdpSession>;
-  };
 }
 
 /**
@@ -81,8 +71,7 @@ export class LocalCdpClient implements ScopedCdpClient {
     const page = await browserManager.getOrCreateSessionPage(
       this.conversationId,
     );
-    const rawPage = page as unknown as RawPlaywrightPage;
-    const session = await rawPage.context().newCDPSession(rawPage);
+    const session = await openPageCdpSession(page);
     log.debug(
       { conversationId: this.conversationId },
       "Created Playwright CDP session for LocalCdpClient",

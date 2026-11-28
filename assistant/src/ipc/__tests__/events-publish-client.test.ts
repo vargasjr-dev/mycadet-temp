@@ -32,7 +32,8 @@ function event(): AssistantEventEnvelope {
     emittedAt: "2026-01-01T00:00:00.000Z",
     message: {
       type: "sync_changed",
-    } as unknown as AssistantEventEnvelope["message"],
+      tags: ["settings"],
+    },
   };
 }
 

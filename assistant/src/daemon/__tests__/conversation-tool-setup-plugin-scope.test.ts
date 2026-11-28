@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import * as configLoader from "../../config/loader.js";
-import type { AssistantConfig } from "../../config/schema.js";
+import { AssistantConfigSchema } from "../../config/schema.js";
 import {
   __clearRegistryForTesting,
   registerPluginTools,
@@ -19,9 +19,6 @@ import { ToolDefinition } from "../../tools/tool-types.js";
 import type { Tool } from "../../tools/types.js";
 import type { Conversation } from "../conversation.js";
 import { createResolveToolsCallback } from "../conversation-tool-setup.js";
-
-type SkillProjectionCache =
-  import("../conversation-skill-tools.js").SkillProjectionCache;
 
 function def(name: string): ToolDefinition {
   return { name, description: name, input_schema: { type: "object" } };
@@ -38,7 +35,7 @@ function pluginTool(name: string): Tool {
 function makeCtx(overrides: Partial<Conversation> = {}): Conversation {
   return asConversation({
     skillProjectionState: new Map(),
-    skillProjectionCache: { fingerprints: new Map() } as SkillProjectionCache,
+    skillProjectionCache: {},
     toolsDisabledDepth: 0,
     ...overrides,
   });
@@ -50,10 +47,8 @@ beforeEach(() => {
   __clearRegistryForTesting();
   // Resolver reads getConfig().tools.exclude; stub to an empty exclude so the
   // test isolates the plugin-scope filter.
-  const stub: Partial<AssistantConfig> = { tools: { exclude: [] } };
-  getConfigSpy = spyOn(configLoader, "getConfig").mockReturnValue(
-    stub as AssistantConfig,
-  );
+  const stub = AssistantConfigSchema.parse({ tools: { exclude: [] } });
+  getConfigSpy = spyOn(configLoader, "getConfig").mockReturnValue(stub);
 });
 
 afterEach(() => {

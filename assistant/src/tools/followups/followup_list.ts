@@ -4,7 +4,8 @@ import {
   getOverdueFollowUps,
   listFollowUps,
 } from "../../followups/followup-store.js";
-import type { FollowUp, FollowUpStatus } from "../../followups/types.js";
+import type { FollowUp } from "../../followups/types.js";
+import { followUpStatusSchema } from "../../followups/types.js";
 import {
   invalidToolInputResult,
   nullAsOmitted,
@@ -53,14 +54,15 @@ export async function executeFollowupList(
   if (!parsedInput.success) {
     return invalidToolInputResult("followup_list", parsedInput.error);
   }
-  const status = input.status as FollowUpStatus | undefined;
+  const rawStatus = followUpStatusSchema.safeParse(input.status);
+  const status = rawStatus.success ? rawStatus.data : undefined;
   const channel = parsedInput.data.channel;
   const contactId = parsedInput.data.contact_id;
   const overdueOnly = parsedInput.data.overdue_only;
 
-  if (status && !VALID_STATUSES.includes(status)) {
+  if (input.status && !rawStatus.success) {
     return {
-      content: `Error: Invalid status "${status}". Must be one of: ${VALID_STATUSES.join(
+      content: `Error: Invalid status "${String(input.status)}". Must be one of: ${VALID_STATUSES.join(
         ", ",
       )}`,
       isError: true,

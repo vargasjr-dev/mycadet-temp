@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ensureBun } from "../../util/bun-runtime.js";
 import { getExternalDir } from "../../util/layout.js";
 import { getLogger } from "../../util/logger.js";
+import { isObjectRecord } from "../../util/object.js";
 
 const log = getLogger("runtime-check");
 
@@ -24,8 +25,8 @@ function resolveChromium(
   if (pw.chromium) {
     return pw;
   }
-  const def = pw.default as Record<string, unknown> | undefined;
-  if (def?.chromium) {
+  const def = pw.default;
+  if (isObjectRecord(def) && def.chromium) {
     return def;
   }
   return undefined;

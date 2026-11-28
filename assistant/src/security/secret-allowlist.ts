@@ -170,7 +170,11 @@ function validateAllowlist(
     try {
       new RegExp(p);
     } catch (err) {
-      errors.push({ index: i, pattern: p, message: (err as Error).message });
+      errors.push({
+        index: i,
+        pattern: p,
+        message: err instanceof Error ? err.message : String(err),
+      });
     }
   }
   return errors;

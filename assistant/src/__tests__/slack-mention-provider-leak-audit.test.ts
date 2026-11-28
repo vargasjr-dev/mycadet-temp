@@ -86,12 +86,13 @@ async function sendAndCapture(
 
 describe("provider serializer leak audit", () => {
   test("rider fields on a text block never reach the wire", async () => {
+    const augmented = {
+      type: "text" as const,
+      text: "transcribed words",
+      _ingressAugmentation: "transcription",
+    };
     const sent = await sendAndCapture([
-      {
-        type: "text",
-        text: "transcribed words",
-        _ingressAugmentation: "transcription",
-      } as unknown as ContentBlock,
+      augmented,
       { type: "text", text: "caption body" },
     ]);
 

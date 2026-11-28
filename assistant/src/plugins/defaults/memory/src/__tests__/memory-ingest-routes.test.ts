@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { AssistantConfig } from "../../../../../config/schema.js";
+import { AssistantConfigSchema } from "../../../../../config/schema.js";
 import { RouteError } from "../../../../../runtime/routes/errors.js";
 
 class FakeIngestLockedError extends Error {
@@ -48,13 +48,13 @@ mock.module("../../substrate/ingest.js", () => ({
 const { handleMemoryIngest, ROUTES } =
   await import("../memory-ingest-routes.js");
 
-const CONCEPT_PAGE_CONFIG = {
+const CONCEPT_PAGE_CONFIG = AssistantConfigSchema.parse({
   memory: { enabled: true, v3: { live: true } },
-} as unknown as AssistantConfig;
+});
 
-const V1_CONFIG = {
-  memory: { enabled: true },
-} as unknown as AssistantConfig;
+const V1_CONFIG = AssistantConfigSchema.parse({
+  memory: { enabled: true, v2: { enabled: false }, v3: { live: false } },
+});
 
 const PAGE = { slug: "alice", content: "---\nedges: []\n---\nBody.\n" };
 

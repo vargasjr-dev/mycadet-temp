@@ -706,9 +706,8 @@ export class SubagentManager {
     // Store the cloud subagent early so the wrapper can read the mutable
     // parentSendToClient reference — this ensures reconnects are picked up.
     const managed: CloudSubagent = {
-      // Placeholder — replaced with the real Conversation a few lines below, before
-      // any code reads this field. Using null! avoids the `as unknown as` cast.
-      conversation: null! as Conversation,
+      // Filled after the conversation is created.
+      conversation: null,
       state,
       parentSendToClient,
       ...(opts?.synchronous ? { synchronous: true } : {}),
@@ -1994,7 +1993,9 @@ export class SubagentManager {
     // subagent regardless of what finishes first.
     const labelClaimedBy = new Map<string, SpawnKey>();
     for (const rec of records) {
-      const wasInFlight = !TERMINAL_STATUSES.has(rec.status as SubagentStatus);
+      const wasInFlight = ![...TERMINAL_STATUSES].some(
+        (status) => status === rec.status,
+      );
       if (wasInFlight) {
         interrupted++;
       }

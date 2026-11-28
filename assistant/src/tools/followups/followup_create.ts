@@ -79,9 +79,7 @@ export async function executeFollowupCreate(
   const contactId = parsed.contact_id;
   // Loose passthrough (see schema doc comment) — the bespoke check below
   // owns every malformed shape.
-  const expectedResponseHours = input.expected_response_hours as
-    | number
-    | undefined;
+  const expectedResponseHours = input.expected_response_hours;
   const reminderScheduleId = parsed.reminder_schedule_id;
 
   // Validate contact exists if provided
