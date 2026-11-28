@@ -14,7 +14,15 @@
  * filter sees the synthetic header.
  */
 
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
@@ -24,14 +32,10 @@ const clientListSchema = z.looseObject({
   clients: z.array(z.looseObject({ clientId: z.string() })),
 });
 
-let fakeHttpAuthDisabled = false;
 let fakeLocalPrincipalId: string | undefined = "guardian-local";
 
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => fakeHttpAuthDisabled,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
-
+// isHttpAuthDisabled reads the env at call time — drive it through the real
+// config module instead of a mock.
 mock.module("../../runtime/local-actor-identity.js", () => ({
   findLocalGuardianPrincipalIdFromStore: () => fakeLocalPrincipalId,
 }));
@@ -87,9 +91,13 @@ function listClients() {
 }
 
 beforeEach(() => {
-  fakeHttpAuthDisabled = false;
+  delete process.env.DISABLE_HTTP_AUTH;
   fakeLocalPrincipalId = "guardian-local";
   clearHub();
+});
+
+afterEach(() => {
+  delete process.env.DISABLE_HTTP_AUTH;
 });
 
 afterAll(() => {
@@ -130,7 +138,7 @@ describe("assistant clients list over IPC — same-user filter", () => {
   });
 
   test("dev-bypass mode returns all clients regardless of principal", () => {
-    fakeHttpAuthDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
     registerClient({
       clientId: "client-self",
       actorPrincipalId: "guardian-local",
