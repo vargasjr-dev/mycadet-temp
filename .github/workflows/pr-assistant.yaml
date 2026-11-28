@@ -66,9 +66,8 @@ jobs:
         run: bun run format:check
 
       - name: Type check
-        # The package's own script — tsgo. A bare `bunx tsc` resolves the
-        # renderer-hostile module graph differently in a cold CI cache and
-        # reports phantom unresolved modules the package's check never sees.
+        # The package's own script (tsgo) — the package owns its check, not
+        # the workflow.
         run: bun run typecheck
 
       - name: Test
