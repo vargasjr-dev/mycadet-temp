@@ -4,6 +4,34 @@ import {
   type ComposerConfiguration,
 } from "@/domains/chat/hooks/use-composer-configuration";
 
+/** The identity a composer selection flow writes against. */
+export interface ComposerIdentity {
+  assistantId: string;
+  conversationId: string | undefined;
+}
+
+const ComposerIdentityContextImpl = createContext<ComposerIdentity | null>(
+  null,
+);
+
+export const ComposerIdentityContext = ComposerIdentityContextImpl;
+
+/**
+ * The identity a selection flow needs, provided alongside the configuration
+ * so standalone selection hooks (use-autonomy-selection) read it from context
+ * instead of threading ids through props or re-deriving them from stores that
+ * can disagree with the conversation the composer is rendering.
+ */
+export function useComposerIdentity(): ComposerIdentity {
+  const identity = useContext(ComposerIdentityContextImpl);
+  if (!identity) {
+    throw new Error(
+      "useComposerIdentity() called outside <ComposerConfigurationProvider>.",
+    );
+  }
+  return identity;
+}
+
 const ConfigurationContext = createContext<ComposerConfiguration | null>(null);
 
 function ConnectedComposerConfigurationProvider({
@@ -17,9 +45,13 @@ function ConnectedComposerConfigurationProvider({
 }) {
   const configuration = useComposerConfiguration(assistantId, conversationId);
   return (
-    <ConfigurationContext.Provider value={configuration}>
-      {children}
-    </ConfigurationContext.Provider>
+    <ComposerIdentityContextImpl.Provider
+      value={{ assistantId, conversationId }}
+    >
+      <ConfigurationContext.Provider value={configuration}>
+        {children}
+      </ConfigurationContext.Provider>
+    </ComposerIdentityContextImpl.Provider>
   );
 }
 

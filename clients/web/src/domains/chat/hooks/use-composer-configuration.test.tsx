@@ -147,15 +147,11 @@ test("draft autonomy remains scoped and defaults snapshot only once", async () =
   expect(
     useConversationStore.getState().pendingDraftProfiles.get("draft-1"),
   ).toBe("quality-optimized");
-  await act(async () => {
-    await hook.result.current.selectAutonomy("none");
-  });
   expect(
     useConversationStore.getState().pendingDraftAutonomy.get("draft-1"),
-  ).toBe("none");
+  ).toBe("low");
   expect(setGlobal).not.toHaveBeenCalled();
   expect(setOverride).not.toHaveBeenCalled();
-  expect(prefs.lastAutonomy).toBe("none");
 });
 test("a failed capability probe keeps a draft pending until saved choices can load", async () => {
   supported = undefined;
@@ -212,7 +208,7 @@ test.each([false, true])(
     ).toBe(knownSupport ? "low" : undefined);
   },
 );
-test.each(["draft model", "conversation model", "conversation autonomy"])(
+test.each(["draft model", "conversation model"])(
   "a %s selection waits for unknown capability support before saving preferences",
   async (scenario) => {
     supported = undefined;
@@ -231,10 +227,7 @@ test.each(["draft model", "conversation model", "conversation autonomy"])(
     await waitFor(() => expect(hook.result.current.autonomy).toBe("medium"));
     let selection!: Promise<boolean>;
     act(() => {
-      selection =
-        scenario === "conversation autonomy"
-          ? hook.result.current.selectAutonomy("none")
-          : hook.result.current.selectMode("quality-optimized");
+      selection = hook.result.current.selectMode("quality-optimized");
     });
     await waitFor(() => expect(probeCapability).toHaveBeenCalledTimes(1));
     expect(patch).not.toHaveBeenCalled();
@@ -243,13 +236,8 @@ test.each(["draft model", "conversation model", "conversation autonomy"])(
       resolveSupport(true);
       expect(await selection).toBe(true);
     });
-    if (scenario === "conversation autonomy") {
-      expect(overrides.get("conv-1")).toBe("none");
-      expect(prefs.lastAutonomy).toBe("none");
-    } else {
-      expect(prefs.lastModeId).toBe("quality-optimized");
-      expect(prefs.favoriteModeIds).toContain("quality-optimized");
-    }
+    expect(prefs.lastModeId).toBe("quality-optimized");
+    expect(prefs.favoriteModeIds).toContain("quality-optimized");
     expect(patch).toHaveBeenCalledTimes(1);
   },
 );
@@ -293,15 +281,6 @@ test("existing conversations never inherit last-used settings on open", async ()
   expect(hook.result.current.autonomy).toBe("medium");
   expect(put).not.toHaveBeenCalled();
   expect(setOverride).not.toHaveBeenCalled();
-});
-test("an existing chat gets an explicit override even when matching the global default", async () => {
-  const hook = setup();
-  await waitFor(() => expect(hook.result.current.autonomyReady).toBe(true));
-  await act(async () => {
-    await hook.result.current.selectAutonomy("medium");
-  });
-  expect(setOverride).toHaveBeenCalledWith("assistant-1", "conv-1", "medium");
-  expect(setGlobal).not.toHaveBeenCalled();
 });
 test("rapid mode changes are serialized and the latest choice wins", async () => {
   let release!: () => void;
@@ -483,73 +462,37 @@ test("a save finishing in another chat cannot replace its selection", async () =
   expect(hook.result.current.mode).toBe("balanced");
   expect(modes.get("conv-2")).toBeUndefined();
 });
-test.each(["mode", "autonomy"] as const)(
-  "last-used %s follows selection order across composer remounts",
-  async (kind) => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    if (kind === "mode") {
-      put.mockImplementationOnce(async ({ path, body }) => {
-        await gate;
-        modes.set(path.id, body.profile);
-        return { data: {} };
-      });
-    } else {
-      setOverride.mockImplementationOnce(async (_assistant, id, threshold) => {
-        await gate;
-        overrides.set(id, threshold);
-      });
-    }
-    const first = setup();
-    await waitFor(() => expect(first.result.current.autonomyReady).toBe(true));
-    let earlier!: Promise<boolean>;
-    act(() => {
-      earlier =
-        kind === "mode"
-          ? first.result.current.selectMode("os-beta")
-          : first.result.current.selectAutonomy("none");
-    });
-    await waitFor(() =>
-      expect(kind === "mode" ? put : setOverride).toHaveBeenCalledTimes(1),
-    );
-    first.unmount();
-    const second = setup("conv-2", first.client);
-    await waitFor(() => expect(second.result.current.autonomyReady).toBe(true));
-    let later!: Promise<boolean>;
-    act(() => {
-      later =
-        kind === "mode"
-          ? second.result.current.selectMode("latency-optimized")
-          : second.result.current.selectAutonomy("high");
-    });
-    await waitFor(() => {
-      expect(
-        kind === "mode" ? modes.get("conv-2") : overrides.get("conv-2"),
-      ).toBe(kind === "mode" ? "latency-optimized" : "high");
-    });
-    await act(async () => {
-      release();
-      expect(await Promise.all([earlier, later])).toEqual([true, true]);
-    });
-    if (kind === "mode") {
-      expect(prefs.lastModeId).toBe("latency-optimized");
-      expect(prefs.favoriteModeIds).toContain("os-beta");
-    } else {
-      expect(prefs.lastAutonomy).toBe("high");
-    }
-  },
-);
-test("legacy assistants retain existing-chat controls without calling the preferences endpoint", async () => {
-  supported = false;
-  const hook = setup();
-  await waitFor(() => expect(hook.result.current.autonomyReady).toBe(true));
-  await act(async () => {
-    await hook.result.current.selectAutonomy("low");
+test("last-used mode follows selection order across composer remounts", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
   });
-  expect(setOverride).toHaveBeenCalled();
-  expect(patch).not.toHaveBeenCalled();
+  put.mockImplementationOnce(async ({ path, body }) => {
+    await gate;
+    modes.set(path.id, body.profile);
+    return { data: {} };
+  });
+  const first = setup();
+  await waitFor(() => expect(first.result.current.autonomyReady).toBe(true));
+  let earlier!: Promise<boolean>;
+  act(() => {
+    earlier = first.result.current.selectMode("os-beta");
+  });
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  first.unmount();
+  const second = setup("conv-2", first.client);
+  await waitFor(() => expect(second.result.current.autonomyReady).toBe(true));
+  let later!: Promise<boolean>;
+  act(() => {
+    later = second.result.current.selectMode("latency-optimized");
+  });
+  await waitFor(() => expect(modes.get("conv-2")).toBe("latency-optimized"));
+  await act(async () => {
+    release();
+    expect(await Promise.all([earlier, later])).toEqual([true, true]);
+  });
+  expect(prefs.lastModeId).toBe("latency-optimized");
+  expect(prefs.favoriteModeIds).toContain("os-beta");
 });
 test("a newly created model is saved as a favorite from the current config cache", async () => {
   const hook = setup();

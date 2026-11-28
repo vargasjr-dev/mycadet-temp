@@ -36,6 +36,7 @@ import {
 } from "@/assistant/profile-pickers";
 import type { useComposerAttachmentPickers } from "@/domains/chat/components/chat-composer/use-composer-attachment-pickers";
 import { type ComposerConfiguration } from "@/domains/chat/hooks/use-composer-configuration";
+import { useAutonomySelection } from "@/domains/chat/hooks/use-autonomy-selection";
 import { useProfileQuickAdd } from "@/components/profile-quick-add-provider";
 import { useSupportsCompleteProfileSnapshots } from "@/lib/backwards-compat/complete-profile-snapshots";
 import {
@@ -117,17 +118,21 @@ function NewModeButton({
 }
 
 /**
- * The autonomy segment control. Its own component so the selection mounts
- * only when the autonomy group's content renders.
+ * The autonomy segment control. Its own component so the selection flow's
+ * hooks mount only when the autonomy group's content renders; the selection
+ * rides useAutonomySelection directly, not the configuration.
  */
 function AutonomySelection({
-  configuration,
+  autonomy,
+  autonomyReady,
   mobile,
 }: {
-  configuration: ComposerConfiguration;
+  autonomy: Autonomy | null;
+  autonomyReady: boolean;
   mobile: boolean;
 }) {
   const { t } = useTranslation("chat");
+  const { selectAutonomy } = useAutonomySelection();
   return (
     <SegmentControl
       ariaLabel={t("composerConfiguration.autonomyTitle")}
@@ -136,10 +141,10 @@ function AutonomySelection({
         value: level,
         label: t(AUTONOMY_COPY[level].label),
         icon: mobile ? <AutonomyIcon value={level} /> : undefined,
-        disabled: !configuration.autonomyReady,
+        disabled: !autonomyReady,
       }))}
-      value={configuration.autonomy}
-      onChange={(value) => void configuration.selectAutonomy(value)}
+      value={autonomy}
+      onChange={(value) => void selectAutonomy(value)}
     />
   );
 }
@@ -373,7 +378,8 @@ export function ComposerConfigurationContent({
               <Collapsible.Content>
                 <div className="composer-config-expanded">
                   <AutonomySelection
-                    configuration={configuration}
+                    autonomy={configuration.autonomy}
+                    autonomyReady={configuration.autonomyReady}
                     mobile={mobile}
                   />
                   <p

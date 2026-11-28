@@ -8,7 +8,8 @@ import { composerConfigurationFixture } from "@/domains/chat/components/composer
 
 // The menu invokes the quick-add hook directly (the newMode unwind), so the
 // tests observe the flow through the hook's mock rather than a spied
-// configuration field.
+// configuration field. The autonomy control does the same through
+// useAutonomySelection.
 interface QuickAddInvite {
   existingNames: string[];
   onCreated: (name: string) => void;
@@ -17,10 +18,17 @@ const openProfileQuickAdd = mock<(invite: QuickAddInvite) => void>(() => {});
 mock.module("@/components/profile-quick-add-provider", () => ({
   useProfileQuickAdd: () => ({ openProfileQuickAdd }),
 }));
+const selectAutonomy = mock<(value: string) => Promise<boolean>>(
+  async () => true,
+);
+mock.module("@/domains/chat/hooks/use-autonomy-selection", () => ({
+  useAutonomySelection: () => ({ selectAutonomy }),
+}));
 
 afterEach(() => {
   cleanup();
   openProfileQuickAdd.mockClear();
+  selectAutonomy.mockClear();
 });
 describe("composer configuration menu", () => {
   test.each(["ctrlKey", "metaKey"])(
@@ -74,19 +82,17 @@ describe("composer configuration menu", () => {
   test.each([false, true])(
     "Hands-off selects immediately (mobile: %s)",
     (mobile) => {
-      const configuration = composerConfigurationFixture();
-      configuration.selectAutonomy = mock(async () => true);
       render(
         <ComposerConfigurationContent
-          configuration={configuration}
+          configuration={composerConfigurationFixture()}
           mobile={mobile}
           attachments={null}
         />,
       );
       fireEvent.click(screen.getByRole("button", { name: "Autonomy" }));
       fireEvent.click(screen.getByRole("radio", { name: "Hands-off" }));
-      expect(configuration.selectAutonomy).toHaveBeenCalledWith("high");
-      expect(configuration.selectAutonomy).toHaveBeenCalledTimes(1);
+      expect(selectAutonomy).toHaveBeenCalledWith("high");
+      expect(selectAutonomy).toHaveBeenCalledTimes(1);
       expect(
         screen.queryByRole("button", { name: "Use Hands-off" }),
       ).toBeNull();

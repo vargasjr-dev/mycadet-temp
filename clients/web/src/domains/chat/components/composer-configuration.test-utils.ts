@@ -32,6 +32,5 @@ export function composerConfigurationFixture(): ComposerConfiguration {
     autonomyReady: true,
     readyForDraft: true,
     selectMode: async () => true,
-    selectAutonomy: async () => true,
   };
 }

@@ -53,6 +53,10 @@ import {
   setConversationOverride,
 } from "@/lib/threshold-api";
 import { useComposerStore } from "@/domains/chat/composer-store";
+import {
+  useComposerSelectionStore,
+  type SelectionKind,
+} from "@/domains/chat/composer-selection-store";
 import { useConversationStore } from "@/stores/conversation-store";
 import { badRequestMessage } from "@/utils/api-errors";
 import { findConversation } from "@/utils/conversation-cache";
@@ -120,11 +124,7 @@ export function useComposerConfiguration(
     () => composerProfiles(profiles, profileOrder),
     [profiles, profileOrder],
   );
-  const [optimistic, setOptimistic] = useState<{
-    scope: string;
-    mode?: string;
-    autonomy?: Autonomy;
-  }>({ scope });
+  const optimistic = useComposerSelectionStore.use.optimistic();
   const local = optimistic.scope === scope ? optimistic : undefined;
   const mode =
     local?.mode ??
@@ -153,13 +153,12 @@ export function useComposerConfiguration(
     visibleProfiles,
     mode,
   );
-  const [saving, setSaving] = useState<Record<string, number>>({});
+  const saving = useComposerSelectionStore.use.saving();
   const [open, setOpen] = useState(false);
   const currentScope = useRef(scope);
   useLayoutEffect(() => {
     currentScope.current = scope;
   }, [scope]);
-  const revision = useRef({ mode: 0, autonomy: 0 });
   useEffect(() => {
     setOpen(false);
   }, [scope]);
@@ -298,92 +297,43 @@ export function useComposerConfiguration(
     [assistantId, queryClient, sessionGeneration],
   );
 
-  const select = async (kind: "mode" | "autonomy", value: string) => {
-    if (
-      !id ||
-      !config.isSuccess ||
-      (kind === "autonomy" && (!autonomy || (!hasRow && !supportsPreferences)))
-    ) {
+  const select = async (value: string) => {
+    if (!id || !config.isSuccess) {
       return false;
     }
     const target = id;
-    setSaving((current) => ({
-      ...current,
-      [scope]: (current[scope] ?? 0) + 1,
-    }));
-    const version = ++revision.current[kind];
-    if (kind === "mode") {
-      setOptimistic((prev) => ({
-        ...(prev.scope === scope ? prev : {}),
-        scope,
-        mode: value,
-      }));
-    } else if (
-      value === "none" ||
-      value === "low" ||
-      value === "medium" ||
-      value === "high"
-    ) {
-      setOptimistic((prev) => ({
-        ...(prev.scope === scope ? prev : {}),
-        scope,
-        autonomy: value,
-      }));
-    }
+    const kind: SelectionKind = "mode";
+    const selectionStore = useComposerSelectionStore.getState();
+    const version = selectionStore.beginSelection(scope, kind);
+    selectionStore.setOptimistic(scope, { mode: value });
     try {
       const selection = (async () => {
         if (!hasRow) {
-          const store = useConversationStore.getState();
-          if (kind === "mode") {
-            store.setPendingDraftProfile(target, value);
-          } else if (
-            value === "none" ||
-            value === "low" ||
-            value === "medium" ||
-            value === "high"
-          ) {
-            store.setPendingDraftAutonomy(target, value);
-          }
+          useConversationStore.getState().setPendingDraftProfile(target, value);
         } else {
           await serializeComposerWrite(
             `${assistantId}:${target}:${kind}`,
             async () => {
               await persistSelection(kind, value, target);
-              const store = useConversationStore.getState();
-              if (kind === "mode") {
-                store.clearPendingDraftProfile(target);
-              } else {
-                store.clearPendingDraftAutonomy(target);
-              }
+              useConversationStore.getState().clearPendingDraftProfile(target);
             },
           );
         }
       })();
       const preferencesSaved = savePreferences(selection, (current) => {
-        if (kind === "mode") {
-          const llm = queryClient.getQueryData<ConfigGetResponse>(
-            configGetQueryKey({ path: { assistant_id: assistantId } }),
-          )?.llm;
-          const catalog = llm?.profiles
-            ? composerProfiles(llm.profiles, llm.profileOrder ?? [])
-            : allProfiles;
-          return {
-            lastModeId: value,
-            favoriteModeIds: favoriteModes(
-              current.favoriteModeIds,
-              catalog,
-              value,
-            ).map((entry) => entry.name),
-          };
-        }
+        const llm = queryClient.getQueryData<ConfigGetResponse>(
+          configGetQueryKey({ path: { assistant_id: assistantId } }),
+        )?.llm;
+        const catalog = llm?.profiles
+          ? composerProfiles(llm.profiles, llm.profileOrder ?? [])
+          : allProfiles;
         return {
-          lastAutonomy:
-            value === "none" ||
-            value === "low" ||
-            value === "medium" ||
-            value === "high"
-              ? value
-              : null,
+          lastModeId: value,
+          favoriteModeIds: favoriteModes(
+            current.favoriteModeIds,
+            catalog,
+            value,
+          ).map((entry) => entry.name),
         };
       }).catch(() => {
         if (
@@ -396,9 +346,11 @@ export function useComposerConfiguration(
       if (
         currentScope.current === scope &&
         useComposerStore.getState().sessionGeneration === sessionGeneration &&
-        revision.current[kind] === version
+        useComposerSelectionStore.getState().revisions[kind] === version
       ) {
-        setOptimistic((prev) => ({ ...prev, [kind]: undefined }));
+        useComposerSelectionStore
+          .getState()
+          .clearOptimistic(scope, kind, version);
       }
       await preferencesSaved;
       return true;
@@ -406,19 +358,18 @@ export function useComposerConfiguration(
       if (
         currentScope.current === scope &&
         useComposerStore.getState().sessionGeneration === sessionGeneration &&
-        revision.current[kind] === version
+        useComposerSelectionStore.getState().revisions[kind] === version
       ) {
-        setOptimistic((prev) => ({ ...prev, [kind]: undefined }));
+        useComposerSelectionStore
+          .getState()
+          .clearOptimistic(scope, kind, version);
         toast.error(
           badRequestMessage(error) ?? t("composerConfiguration.saveFailed"),
         );
       }
       return false;
     } finally {
-      setSaving((current) => ({
-        ...current,
-        [scope]: Math.max(0, (current[scope] ?? 1) - 1),
-      }));
+      useComposerSelectionStore.getState().endSelection(scope, kind);
     }
   };
 
@@ -497,8 +448,7 @@ export function useComposerConfiguration(
         initializedDrafts.has(id!) ||
         (capabilityKnown &&
           (config.isError || globalThreshold.isError || settings.isError))),
-    selectMode: (name: string) => select("mode", name),
-    selectAutonomy: (value: Autonomy) => select("autonomy", value),
+    selectMode: (name: string) => select(name),
   };
 }
 export type ComposerConfiguration = ReturnType<typeof useComposerConfiguration>;
