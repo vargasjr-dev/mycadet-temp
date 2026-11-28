@@ -97,7 +97,10 @@ export function useComposerConfiguration(
     // path (`/v1/assistants/config`), which no surface serves — guard
     // instead of 404ing through the proxy.
     enabled: !!assistantId,
-    staleTime: 30_000,
+    // Long window: the root layout warms this cache and config PATCHes
+    // write the server's response straight in, so a send-time mount is a
+    // cache read — the send flow dials only the send API.
+    staleTime: 10 * 60_000,
   });
   const conversation = useQuery({
     ...conversationsByIdGetOptions({
@@ -117,6 +120,8 @@ export function useComposerConfiguration(
   const settings = useQuery({
     ...composerSettingsGetOptions({ path: { assistant_id: assistantId } }),
     enabled: supportsPreferences,
+    // Long window: warmed at the root layout; saves invalidate.
+    staleTime: 10 * 60_000,
   });
   const preferences = settings.data?.preferences ?? DEFAULT_PREFERENCES;
   const { profiles, profileOrder } = useStickyProfiles(

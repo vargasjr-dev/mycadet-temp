@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
 import { useAppTheme } from "@/hooks/use-app-theme";
+import { useWarmComposerCache } from "@/assistant/use-warm-composer-cache";
 import { useDownloadFeedback } from "@/hooks/use-download-feedback";
 import { useEventBusInit } from "@/hooks/use-event-bus-init";
 import { useOpenUrlDirectives } from "@/hooks/use-open-url-directives";
@@ -115,6 +116,9 @@ export function RootLayout() {
   useAppTheme();
   const keyboardOpen = useKeyboardOpen();
   const visibleViewport = useVisibleViewport();
+  // The composer's config/thresholds/preference reads warm here, at the
+  // always-mounted layer, so a send never dials them — see the hook.
+  useWarmComposerCache();
 
   const location = useLocation();
   const navigate = useNavigate();

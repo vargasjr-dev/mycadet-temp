@@ -36,6 +36,8 @@ mock.module("@/lib/diagnostics", () => ({
 }));
 
 import {
+  ASSISTANT_SUBRESOURCE_SEGMENTS,
+  assertScopedAssistantsPath,
   daemonErrorInterceptor,
   daemonRequestInterceptor,
 } from "@/lib/api-interceptors";
@@ -177,5 +179,61 @@ describe("api-interceptors / daemonErrorInterceptor", () => {
     const result = daemonErrorInterceptor(body, response, undefined, {});
     expect(result).toBe(body);
     expect(result).not.toBeInstanceOf(ApiError);
+  });
+});
+
+describe("assertScopedAssistantsPath (the transport contract)", () => {
+  test("refuses the collapsed scoped paths the QA 404s showed", () => {
+    for (const collapsed of [
+      "https://dev.mycadet.ai/v1/assistants/config",
+      "https://dev.mycadet.ai/v1/assistants/thresholds",
+      "https://dev.mycadet.ai/v1/assistants/healthz",
+      "https://dev.mycadet.ai/v1/assistants/disk-pressure/status",
+      "https://localhost:5173/v1/assistants/permissions/thresholds",
+    ]) {
+      expect(() => assertScopedAssistantsPath(collapsed)).toThrow(
+        /collapsed scoped path/,
+      );
+    }
+  });
+
+  test("allows scoped dials and the singular resolution dial", () => {
+    for (const fine of [
+      "https://dev.mycadet.ai/v1/assistants/42/config",
+      "https://dev.mycadet.ai/v1/assistants/42/permissions/thresholds",
+      "https://dev.mycadet.ai/v1/assistants/7/disk-pressure/status",
+      "https://dev.mycadet.ai/v1/assistant",
+      "https://dev.mycadet.ai/v1/something-else",
+      "https://dev.mycadet.ai/account",
+    ]) {
+      expect(() => assertScopedAssistantsPath(fine)).not.toThrow();
+    }
+  });
+
+  test("the denylist covers every first segment the generated SDKs can produce", async () => {
+    // The denylist lives by hand; this re-derives it from the generated
+    // modules so a newly generated route can't silently reintroduce the
+    // collapsed-path hole (a missing keyword would let a bad caller 404
+    // through the proxy instead of failing here).
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const generatedDir = join(import.meta.dir, "../generated");
+    const derived = new Set<string>();
+    for (const sdk of ["daemon", "gateway"]) {
+      const source = readFileSync(
+        join(generatedDir, sdk, "sdk.gen.ts"),
+        "utf8",
+      );
+      for (const match of source.matchAll(
+        /\/v1\/assistants\/\{assistant_id\}\/([a-z-]+)/g,
+      )) {
+        derived.add(match[1]);
+      }
+    }
+    expect(derived.size).toBeGreaterThan(0);
+    const missing = [...derived].filter(
+      (segment) => !ASSISTANT_SUBRESOURCE_SEGMENTS.has(segment),
+    );
+    expect(missing).toEqual([]);
   });
 });

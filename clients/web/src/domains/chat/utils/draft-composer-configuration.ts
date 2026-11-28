@@ -22,6 +22,9 @@ export function composerGlobalThresholdOptions(assistantId: string) {
   return {
     queryKey: ["globalThresholds", assistantId],
     queryFn: () => getGlobalThresholds(assistantId),
+    // Long window: the root layout warms this cache and threshold saves
+    // invalidate it, so a send-time mount is a cache read.
+    staleTime: 10 * 60_000,
   };
 }
 
