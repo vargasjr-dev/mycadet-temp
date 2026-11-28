@@ -18,7 +18,6 @@ import {
   Globe,
   Hammer,
   HardDrive,
-  HelpCircle,
   House,
   KeyRound,
   Layers,
@@ -194,6 +193,11 @@ const NAV_ITEMS: DocsNavItem[] = [
         label: "Agentic Payments",
         href: "/docs/key-concepts/agentic-payments",
         icon: icon(CreditCard),
+      },
+      {
+        label: "Getting Help",
+        href: "/docs/help",
+        icon: icon(LifeBuoy),
       },
       {
         label: "Vision",
@@ -490,27 +494,6 @@ const NAV_ITEMS: DocsNavItem[] = [
         label: "Prohibited Use",
         href: routes.docs.legal.prohibitedUse,
         icon: icon(AlertOctagon),
-      },
-    ],
-  },
-  {
-    // TODO: Delete this section, move the one remaining reference to the second to last page in Key Concepts
-    label: "Help",
-    icon: icon(LifeBuoy),
-    children: [
-      {
-        // TODO: Delete this page
-        label: "Overview",
-        href: "/docs/help",
-        icon: icon(LifeBuoy),
-      },
-      // TODO: Delete this page
-      { label: "FAQ", href: "/docs/help/faq", icon: icon(HelpCircle) },
-      {
-        // TODO: Move this page to /docs/help
-        label: "Getting Help",
-        href: "/docs/help/getting-help",
-        icon: icon(LifeBuoy),
       },
     ],
   },

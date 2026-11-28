@@ -1,13 +1,13 @@
-import { HelpContent } from "@/app/docs/_components/help-content";
+import { HelpGettingHelpContent } from "@/app/docs/_components/help-getting-help-content";
 import { createMetadata } from "@/lib/metadata";
 
 export const metadata = createMetadata({
-  title: "Help | Cadet Docs",
+  title: "Getting Help | Cadet Docs",
   description:
-    "Get help with Cadet — frequently asked questions and support channels.",
+    "How to get help with Cadet — community, GitHub issues, email support, and what information to include.",
   path: "/docs/help",
 });
 
-export default function HelpPage() {
-  return <HelpContent />;
+export default function HelpGettingHelpPage() {
+  return <HelpGettingHelpContent />;
 }

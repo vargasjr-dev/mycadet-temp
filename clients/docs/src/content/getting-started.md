@@ -20,4 +20,4 @@ Cadet checks for updates automatically in the background. When an update is avai
 - [Key Concepts](/docs/key-concepts/the-workspace) — the workspace, memory, channels, tools, scheduling. The mental model behind how your assistant works.
 - [Plugins](/docs/extensibility) — all the ways to extend your Cadet with new skills, integrations, and automations.
 - [Security best practices](/docs/trust-security/security-best-practices) — the practical guide to staying safe while giving your assistant useful access.
-- [FAQ](/docs/help/faq) — answers to the questions most people have in their first week.
+- [Getting Help](/docs/help) — where to ask when something doesn't work the way this guide says it does.
