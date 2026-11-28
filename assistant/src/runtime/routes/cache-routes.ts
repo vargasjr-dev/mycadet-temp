@@ -29,19 +29,19 @@ const CacheKeyParams = z.object({
   key: z.string().min(1),
 });
 
-function handleCacheSet({ body = {} }: RouteHandlerArgs): { key: string } {
+export function handleCacheSet({ body = {} }: RouteHandlerArgs): { key: string } {
   const { data, key, ttl_ms } = CacheSetParams.parse(body);
   return setCacheEntry(data, { key, ttlMs: ttl_ms });
 }
 
-function handleCacheGet({
+export function handleCacheGet({
   body = {},
 }: RouteHandlerArgs): { data: unknown } | null {
   const { key } = CacheKeyParams.parse(body);
   return getCacheEntry(key);
 }
 
-function handleCacheDelete({ body = {} }: RouteHandlerArgs): {
+export function handleCacheDelete({ body = {} }: RouteHandlerArgs): {
   deleted: boolean;
 } {
   const { key } = CacheKeyParams.parse(body);

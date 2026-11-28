@@ -1,184 +1,124 @@
 /**
- * Integration tests for the cache routes.
+ * Unit tests for the cache routes' handler semantics.
  *
- * Exercises the full IPC round-trip: AssistantIpcServer + cliIpcCall over
- * the Unix domain socket, with the real in-memory cache store backing
- * the route handlers.
+ * Exercises the same in-memory cache store the routes back, invoking the
+ * exported route handlers directly (no socket): the handlers are shared by
+ * the HTTP and IPC transports, and the envelope/framing layers around them
+ * are covered by route-error-envelope and the gateway suites.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import {
+  handleCacheDelete,
+  handleCacheGet,
+  handleCacheSet,
+} from "../../runtime/routes/cache-routes.js";
 import { clearCacheForTests } from "../../skills/skill-cache-store.js";
-import { AssistantIpcServer } from "../assistant-server.js";
-import { cliIpcCall } from "../cli-client.js";
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-let server: AssistantIpcServer | null = null;
-
-beforeEach(async () => {
-  clearCacheForTests();
-  server = new AssistantIpcServer();
-  await server.start();
-  await new Promise((resolve) => setTimeout(resolve, 50));
-});
-
-afterEach(() => {
-  server?.stop();
-  server = null;
-  clearCacheForTests();
-});
+beforeEach(() => clearCacheForTests());
+afterEach(() => clearCacheForTests());
 
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
-describe("cache IPC routes", () => {
-  // ── Set / Get round-trip ──────────────────────────────────────────
+describe("cache routes", () => {
+  // ── Set / Get round-trip ────────────────────────────
 
-  test("set then get returns stored data", async () => {
-    const setResult = await cliIpcCall<{ key: string }>("cache_set", {
+  test("set then get returns stored data", () => {
+    const setResult = handleCacheSet({
       body: { data: { greeting: "hello" } },
     });
+    expect(typeof setResult.key).toBe("string");
+    expect(setResult.key.length).toBeGreaterThan(0);
 
-    expect(setResult.ok).toBe(true);
-    expect(setResult.result).toBeDefined();
-    const key = setResult.result!.key;
-    expect(typeof key).toBe("string");
-    expect(key.length).toBeGreaterThan(0);
-
-    const getResult = await cliIpcCall<{ data: unknown }>("cache_get", {
-      body: { key },
-    });
-
-    expect(getResult.ok).toBe(true);
-    expect(getResult.result).toEqual({ data: { greeting: "hello" } });
+    const getResult = handleCacheGet({ body: { key: setResult.key } });
+    expect(getResult).toEqual({ data: { greeting: "hello" } });
   });
 
-  // ── Explicit key upsert ───────────────────────────────────────────
+  // ── Explicit key upsert ─────────────────────────────
 
-  test("set with explicit key upserts on second call", async () => {
-    const set1 = await cliIpcCall<{ key: string }>("cache_set", {
-      body: { data: "first", key: "my-key" },
-    });
-    expect(set1.ok).toBe(true);
-    expect(set1.result!.key).toBe("my-key");
+  test("set with explicit key upserts on second call", () => {
+    const set1 = handleCacheSet({ body: { data: "first", key: "my-key" } });
+    expect(set1.key).toBe("my-key");
 
-    const set2 = await cliIpcCall<{ key: string }>("cache_set", {
-      body: { data: "second", key: "my-key" },
-    });
-    expect(set2.ok).toBe(true);
-    expect(set2.result!.key).toBe("my-key");
+    const set2 = handleCacheSet({ body: { data: "second", key: "my-key" } });
+    expect(set2.key).toBe("my-key");
 
-    const getResult = await cliIpcCall<{ data: unknown }>("cache_get", {
-      body: { key: "my-key" },
-    });
-    expect(getResult.ok).toBe(true);
-    expect(getResult.result).toEqual({ data: "second" });
+    const getResult = handleCacheGet({ body: { key: "my-key" } });
+    expect(getResult).toEqual({ data: "second" });
   });
 
-  // ── Delete ────────────────────────────────────────────────────────
+  // ── Delete ──────────────────────────────────────────
 
-  test("delete returns deleted: true and makes later get return null", async () => {
-    const setResult = await cliIpcCall<{ key: string }>("cache_set", {
-      body: { data: 42, key: "to-delete" },
-    });
-    expect(setResult.ok).toBe(true);
+  test("delete returns deleted: true and makes later get return null", () => {
+    handleCacheSet({ body: { data: 42, key: "to-delete" } });
 
-    const delResult = await cliIpcCall<{ deleted: boolean }>("cache_delete", {
-      body: { key: "to-delete" },
-    });
-    expect(delResult.ok).toBe(true);
-    expect(delResult.result).toEqual({ deleted: true });
+    const delResult = handleCacheDelete({ body: { key: "to-delete" } });
+    expect(delResult.deleted).toBe(true);
 
-    const getResult = await cliIpcCall<null>("cache_get", {
-      body: { key: "to-delete" },
-    });
-    expect(getResult.ok).toBe(true);
-    expect(getResult.result).toBeNull();
+    const getResult = handleCacheGet({ body: { key: "to-delete" } });
+    expect(getResult).toBeNull();
   });
 
-  test("delete on non-existent key returns deleted: false", async () => {
-    const delResult = await cliIpcCall<{ deleted: boolean }>("cache_delete", {
-      body: { key: "never-existed" },
-    });
-    expect(delResult.ok).toBe(true);
-    expect(delResult.result).toEqual({ deleted: false });
+  test("delete on non-existent key returns deleted: false", () => {
+    const delResult = handleCacheDelete({ body: { key: "never-existed" } });
+    expect(delResult.deleted).toBe(false);
   });
 
-  // ── Get for non-existent key returns null ─────────────────────────
+  // ── Get for non-existent key returns null ───────────
 
-  test("get for non-existent key returns null", async () => {
-    const getResult = await cliIpcCall<null>("cache_get", {
-      body: { key: "does-not-exist" },
-    });
-    expect(getResult.ok).toBe(true);
-    expect(getResult.result).toBeNull();
+  test("get for non-existent key returns null", () => {
+    const getResult = handleCacheGet({ body: { key: "does-not-exist" } });
+    expect(getResult).toBeNull();
   });
 
-  // ── Validation errors ─────────────────────────────────────────────
+  // ── Validation errors ───────────────────────────────
 
-  test("cache_set rejects missing data field", async () => {
-    const result = await cliIpcCall("cache_set", { body: {} });
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("data is required");
+  test("cache_set rejects missing data field", () => {
+    expect(() => handleCacheSet({ body: {} })).toThrow(/data is required/);
   });
 
-  test("cache_set rejects empty key", async () => {
-    const result = await cliIpcCall("cache_set", {
-      body: { data: "value", key: "" },
-    });
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+  test("cache_set rejects empty key", () => {
+    expect(() =>
+      handleCacheSet({ body: { data: "value", key: "" } }),
+    ).toThrow();
   });
 
-  test("cache_set rejects non-positive ttl_ms", async () => {
-    const result = await cliIpcCall("cache_set", {
-      body: { data: "value", ttl_ms: 0 },
-    });
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+  test("cache_set rejects non-positive ttl_ms", () => {
+    expect(() =>
+      handleCacheSet({ body: { data: "value", ttl_ms: 0 } }),
+    ).toThrow();
   });
 
-  test("cache_set rejects negative ttl_ms", async () => {
-    const result = await cliIpcCall("cache_set", {
-      body: { data: "value", ttl_ms: -100 },
-    });
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+  test("cache_set rejects negative ttl_ms", () => {
+    expect(() =>
+      handleCacheSet({ body: { data: "value", ttl_ms: -100 } }),
+    ).toThrow();
   });
 
-  test("cache_set rejects non-integer ttl_ms", async () => {
-    const result = await cliIpcCall("cache_set", {
-      body: { data: "value", ttl_ms: 1.5 },
-    });
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+  test("cache_set rejects non-integer ttl_ms", () => {
+    expect(() =>
+      handleCacheSet({ body: { data: "value", ttl_ms: 1.5 } }),
+    ).toThrow();
   });
 
-  test("cache_get rejects empty key", async () => {
-    const result = await cliIpcCall("cache_get", { body: { key: "" } });
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+  test("cache_get rejects empty key", () => {
+    expect(() => handleCacheGet({ body: { key: "" } })).toThrow();
   });
 
-  test("cache_get rejects missing key", async () => {
-    const result = await cliIpcCall("cache_get", { body: {} });
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+  test("cache_get rejects missing key", () => {
+    expect(() => handleCacheGet({ body: {} })).toThrow();
   });
 
-  test("cache_delete rejects empty key", async () => {
-    const result = await cliIpcCall("cache_delete", { body: { key: "" } });
-    expect(result.ok).toBe(false);
-    expect(result.error).toBeDefined();
+  test("cache_delete rejects empty key", () => {
+    expect(() => handleCacheDelete({ body: { key: "" } })).toThrow();
   });
 
-  // ── Structured payloads ───────────────────────────────────────────
+  // ── Structured payloads ─────────────────────────────
 
-  test("supports nested structured data payloads", async () => {
+  test("supports nested structured data payloads", () => {
     const payload = {
       results: [
         { id: 1, name: "a", tags: ["x", "y"] },
@@ -187,25 +127,18 @@ describe("cache IPC routes", () => {
       meta: { total: 2, page: 1 },
     };
 
-    const setResult = await cliIpcCall<{ key: string }>("cache_set", {
-      body: { data: payload, key: "structured" },
-    });
-    expect(setResult.ok).toBe(true);
+    handleCacheSet({ body: { data: payload, key: "structured" } });
 
-    const getResult = await cliIpcCall<{ data: unknown }>("cache_get", {
-      body: { key: "structured" },
-    });
-    expect(getResult.ok).toBe(true);
-    expect(getResult.result).toEqual({ data: payload });
+    const getResult = handleCacheGet({ body: { key: "structured" } });
+    expect(getResult).toEqual({ data: payload });
   });
 
-  // ── TTL parameter accepted ────────────────────────────────────────
+  // ── TTL parameter accepted ──────────────────────────
 
-  test("set with valid ttl_ms succeeds", async () => {
-    const result = await cliIpcCall<{ key: string }>("cache_set", {
+  test("set with valid ttl_ms succeeds", () => {
+    const result = handleCacheSet({
       body: { data: "ephemeral", ttl_ms: 5000 },
     });
-    expect(result.ok).toBe(true);
-    expect(result.result!.key).toBeDefined();
+    expect(result.key).toBeDefined();
   });
 });

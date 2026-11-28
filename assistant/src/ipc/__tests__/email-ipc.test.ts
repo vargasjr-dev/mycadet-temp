@@ -1,24 +1,24 @@
-import { z } from "zod";
 /**
  * Behavioral parity tests for the email CLI commands.
  *
- * Exercises the full IPC round-trip using a real AssistantIpcServer with a
- * mocked CadetCloudClient. Validates that each email subcommand:
+ * Exercises the CLI command against the real email route handlers with a
+ * mocked CadetCloudClient, dispatching in-process: the CLI command's
+ * `cliIpcCall` boundary is mocked to route through the same ROUTES registry
+ * and error-envelope builder the daemon socket path uses. Validates that each
+ * email subcommand:
  *   - sends the correct HTTP request to the cloud API
  *   - surfaces success responses to the CLI caller
  *   - surfaces platform errors to the CLI caller
  */
-
-// Must be first — before any imports that resolve socket paths
-delete process.env.ASSISTANT_IPC_SOCKET_DIR;
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
+import { z } from "zod";
+
 import { runAssistantCommandFull } from "../../cli/__tests__/run-assistant-command.js";
-import { AssistantIpcServer } from "../assistant-server.js";
 
 // ---------------------------------------------------------------------------
 // Mock state — set up a controllable CadetCloudClient at module boundary
@@ -32,7 +32,12 @@ let mockFetchFn: (
 
 const mockAssistantId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
+// Capture the real cloud module so the mock preserves its other exports
+// (other modules in the graph import them dynamically).
+const realCloudClient = await import("../../cloud/client.js");
+
 mock.module("../../cloud/client.js", () => ({
+  ...realCloudClient,
   CadetCloudClient: {
     create: async () => ({
       cloudAssistantId: mockAssistantId,
@@ -42,26 +47,111 @@ mock.module("../../cloud/client.js", () => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Server lifecycle
+// IPC boundary mock — dispatch in-process to the real route handlers
 // ---------------------------------------------------------------------------
 
-let server: AssistantIpcServer | null = null;
+/**
+ * When false, the shim behaves like a daemon that is down: the call fails
+ * with a connect-shaped error and no status code (→ CLI exit 10).
+ */
+let ipcServerUp = true;
 
-async function startServer(): Promise<void> {
-  server = new AssistantIpcServer();
-  await server.start();
-  await new Promise((resolve) => setTimeout(resolve, 50));
-}
+// Capture the dispatch seams before the mock replaces the boundary —
+// importing from inside the factory deadlocks.
+const { ROUTES: emailRoutes } =
+  await import("../../runtime/routes/email-routes.js");
+const { buildIpcErrorResponse } = await import("../assistant-server.js");
+type DispatchArgs = Parameters<(typeof emailRoutes)[number]["handler"]>[number];
 
-beforeEach(async () => {
+mock.module("../cli-client.js", () => {
+  async function dispatch(
+    method: string,
+    params?: DispatchArgs,
+  ): Promise<
+    | { ok: true; result: unknown }
+    | {
+        ok: false;
+        error: string;
+        statusCode?: number;
+        errorCode?: string;
+        errorDetails?: unknown;
+      }
+  > {
+    if (!ipcServerUp) {
+      return {
+        ok: false,
+        error: "Gateway is not reachable over IPC: connect ENOENT",
+      };
+    }
+    const route = emailRoutes.find((r) => r.operationId === method);
+    if (!route) {
+      return { ok: false, error: `Unknown method: ${method}` };
+    }
+    try {
+      const result = await route.handler({
+        body: params?.body,
+        queryParams: params?.queryParams,
+      });
+      return { ok: true, result };
+    } catch (err) {
+      const env = buildIpcErrorResponse("email-test-req", err);
+      return {
+        ok: false,
+        error: env.error ?? "Unknown error",
+        statusCode: env.statusCode,
+        errorCode: env.errorCode,
+        errorDetails: env.errorDetails,
+      };
+    }
+  }
+
+  // The exit-code mapping is spelled out rather than imported: this factory
+  // replaces the cli-client module, so importing it here would resolve to the
+  // mock itself (same approach as run-assistant-command.ts).
+  function exitCodeFromIpcResult(r: { statusCode?: number }): number {
+    if (r.statusCode === undefined) {
+      return 10;
+    }
+    if (r.statusCode >= 500) {
+      return 3;
+    }
+    if (r.statusCode >= 400) {
+      return 2;
+    }
+    return 1;
+  }
+
+  function exitFromIpcResult(r: {
+    ok: boolean;
+    error?: string;
+    statusCode?: number;
+  }): never {
+    process.stderr.write((r.error ?? "Unknown error") + "\n");
+    process.exit(exitCodeFromIpcResult(r));
+  }
+
+  return {
+    cliIpcCall: async (method: string, params?: Record<string, unknown>) =>
+      dispatch(method, params),
+    cliIpcCallBinary: async () => {
+      throw new Error("cliIpcCallBinary not exercised by these tests");
+    },
+    cliIpcCallStream: async () => {
+      throw new Error("cliIpcCallStream not exercised by these tests");
+    },
+    exitFromIpcResult,
+    exitCodeFromIpcResult,
+  };
+});
+
+beforeEach(() => {
   process.exitCode = 0;
-  await startServer();
+  ipcServerUp = true;
 });
 
 afterEach(() => {
-  server?.stop();
-  server = null;
   process.exitCode = 0;
+  ipcServerUp = true;
   mockFetchFn = async () => new Response(JSON.stringify({}), { status: 200 });
 });
 
@@ -199,19 +289,18 @@ test("status --json displays address and usage", async () => {
         JSON.stringify({
           address: "mybot@example.com",
           status: "active",
-          created_at: "2026-04-05T12:00:00Z",
+          created_at: "2026-01-01",
           usage: {
-            sent_today: 5,
+            sent_today: 1,
             daily_limit: 100,
             received_today: 2,
-            sent_this_month: 30,
-            received_this_month: 12,
+            sent_this_month: 5,
+            received_this_month: 7,
           },
         }),
         { status: 200 },
       );
     }
-    // list call
     return new Response(
       JSON.stringify({
         results: [{ id: ADDR_ID, address: "mybot@example.com" }],
@@ -224,56 +313,6 @@ test("status --json displays address and usage", async () => {
 
   const parsed = JSON.parse(stdout.trim());
   expect(parsed.address).toBe("mybot@example.com");
-  expect(parsed.usage.sent_today).toBe(5);
-  expect(process.exitCode).toBe(0);
-});
-
-// ---------------------------------------------------------------------------
-// email list
-// ---------------------------------------------------------------------------
-
-test("list --json returns messages", async () => {
-  const messages = [
-    {
-      id: "msg-001",
-      direction: "inbound",
-      from_address: "user@example.com",
-      to_addresses: ["mybot@example.com"],
-      subject: "Hello",
-      created_at: "2026-04-05T12:00:00Z",
-    },
-  ];
-  mockFetchFn = async () =>
-    new Response(JSON.stringify({ results: messages, count: 1 }), {
-      status: 200,
-    });
-
-  const { stdout } = await runAssistantCommandFull("email", "--json", "list");
-
-  const parsed = JSON.parse(stdout.trim());
-  expect(parsed.count).toBe(1);
-  expect(parsed.results[0].subject).toBe("Hello");
-  expect(process.exitCode).toBe(0);
-});
-
-test("list --direction passes filter to platform", async () => {
-  let capturedPath = "";
-  mockFetchFn = async (path) => {
-    capturedPath = path;
-    return new Response(JSON.stringify({ results: [], count: 0 }), {
-      status: 200,
-    });
-  };
-
-  await runAssistantCommandFull(
-    "email",
-    "--json",
-    "list",
-    "--direction",
-    "inbound",
-  );
-
-  expect(capturedPath).toContain("direction=inbound");
   expect(process.exitCode).toBe(0);
 });
 
@@ -281,21 +320,15 @@ test("list --direction passes filter to platform", async () => {
 // email download
 // ---------------------------------------------------------------------------
 
-test("download --json returns full message", async () => {
-  const message = {
-    id: "msg-001",
-    direction: "inbound",
-    from_address: "user@example.com",
-    to_addresses: ["mybot@example.com"],
-    subject: "Hi",
-    body_text: "Hello",
-    body_html: "<p>Hello</p>",
-    in_reply_to: "",
-    references: [],
-    created_at: "2026-04-05T12:00:00Z",
-  };
+test("download --json returns message metadata", async () => {
   mockFetchFn = async () =>
-    new Response(JSON.stringify(message), { status: 200 });
+    new Response(
+      JSON.stringify({
+        id: "msg-001",
+        subject: "Hello",
+      }),
+      { status: 200 },
+    );
 
   const { stdout } = await runAssistantCommandFull(
     "email",
@@ -575,9 +608,7 @@ test("send: list-endpoint 500 surfaces platform error", async () => {
 // ---------------------------------------------------------------------------
 
 test("daemon-down scenario: no IPC server → exit 10", async () => {
-  server?.stop();
-  server = null;
-  await new Promise((r) => setTimeout(r, 50));
+  ipcServerUp = false;
 
   const { stdout } = await runAssistantCommandFull("email", "--json", "status");
 

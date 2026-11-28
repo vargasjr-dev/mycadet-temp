@@ -481,80 +481,33 @@ export class AssistantIpcServer {
     method: string,
     id: string,
   ): IpcResponse | null {
-    // `$cancel` only aborts an in-flight request and never reads the DB.
-    if (method === "$cancel" || isDbMigrationGateBypassed(method)) {
-      return null;
-    }
-    const readiness = getDbMigrationReadiness();
-    if (readiness.ready) {
-      return null;
-    }
-    return {
-      id,
-      error: `Database migrations ${readiness.state}; IPC method '${method}' is temporarily unavailable`,
-      statusCode: 503,
-      errorCode: "DB_MIGRATIONS_UNAVAILABLE",
-      errorDetails: readiness,
-    };
+    return buildDbMigrationGateResponse(method, id);
   }
 
   private buildErrorResponse(id: string, err: unknown): IpcResponse {
-    const mapped = mapGatewayIpcConnectError(err);
-    if (mapped instanceof RouteError) {
-      const response: IpcResponse = {
-        id,
-        error: mapped.message,
-        statusCode: mapped.statusCode,
-        errorCode: mapped.code,
-      };
-      if (mapped.details !== undefined) {
-        response.errorDetails = mapped.details;
-      }
-      return response;
-    }
-    return { id, error: String(mapped) };
+    return buildIpcErrorResponse(id, err);
   }
 
-  /**
-   * Route a handler result to the appropriate send path:
-   * - IpcStreamingResponse → chunked binary frames
-   * - IpcBinaryResponse → single binary frame with content-length
-   * - A raw binary/stream result (RouteResponse, Uint8Array, ...) → structured
-   *   BINARY_UNSUPPORTED_OVER_IPC error (the transport can't carry it as JSON)
-   * - Everything else → JSON response
-   */
   private sendResult(
     socket: Socket,
     reader: IpcFrameReader,
     requestId: string,
     value: unknown,
   ): void {
-    if (isIpcStreamingResponse(value)) {
-      this.sendStreamingResponse(socket, reader, requestId, value);
-    } else if (isIpcBinaryResponse(value)) {
-      const envelope: IpcResponse = {
-        id: requestId,
-        headers: {
-          ...value.headers,
-          "content-length": String(value.binary.byteLength),
-        },
-      };
-      this.sendResponse(socket, reader, envelope, value.binary);
-    } else if (isNonJsonIpcResult(value)) {
-      // A binary/streaming handler result (e.g. a file-content RouteResponse
-      // wrapping a Bun.file) cannot be carried as a JSON `result`. Report a
-      // structured error instead of silently serializing it into garbage; the
-      // gateway IPC proxy treats this code as a signal to retry over HTTP,
-      // which streams binary correctly.
-      this.sendResponse(socket, reader, {
-        id: requestId,
-        error:
-          "Binary/streaming responses are not supported over the IPC transport; use HTTP",
-        statusCode: 421,
-        errorCode: "BINARY_UNSUPPORTED_OVER_IPC",
-      });
-    } else {
-      this.sendResponse(socket, reader, { id: requestId, result: value });
+    const plan = planIpcResult(requestId, value);
+    switch (plan.kind) {
+      case "streaming":
+        this.sendStreamingResponse(socket, reader, requestId, plan.response);
+        break;
+      case "binary":
+        this.sendResponse(socket, reader, plan.envelope, plan.binary);
+        break;
+      case "binary-unsupported":
+        this.sendResponse(socket, reader, plan.envelope);
+        break;
+      case "json":
+        this.sendResponse(socket, reader, plan.envelope);
+        break;
     }
   }
 
@@ -720,6 +673,108 @@ export class AssistantIpcServer {
  * spoofable by anything that reaches the socket, and a handler that reads
  * either treats absence as the fail-closed case.
  */
+/**
+ * Build the IPC response envelope for a handler error. Extracted from the
+ * server class so tests can assert envelope shaping without instantiating
+ * the server (which would bind the live daemon socket).
+ */
+export function buildIpcErrorResponse(id: string, err: unknown): IpcResponse {
+  const mapped = mapGatewayIpcConnectError(err);
+  if (mapped instanceof RouteError) {
+    const response: IpcResponse = {
+      id,
+      error: mapped.message,
+      statusCode: mapped.statusCode,
+      errorCode: mapped.code,
+    };
+    if (mapped.details !== undefined) {
+      response.errorDetails = mapped.details;
+    }
+    return response;
+  }
+  return { id, error: String(mapped) };
+}
+
+/**
+ * Classify a handler result into the wire plan the IPC transport will send.
+ * Extracted from the server class so tests can assert the classification and
+ * envelope shaping without instantiating the server.
+ *
+ * - IpcStreamingResponse → chunked binary frames
+ * - IpcBinaryResponse → single binary frame with content-length
+ * - A raw binary/stream result (RouteResponse, Uint8Array, ...) → structured
+ *   BINARY_UNSUPPORTED_OVER_IPC error (the transport can't carry it as JSON);
+ *   the gateway IPC proxy treats this code as a signal to retry over HTTP,
+ *   which streams binary correctly
+ * - Everything else → JSON response
+ */
+export type IpcResultPlan =
+  | { kind: "streaming"; response: IpcStreamingResponse }
+  | { kind: "binary"; envelope: IpcResponse; binary: Uint8Array }
+  | { kind: "binary-unsupported"; envelope: IpcResponse }
+  | { kind: "json"; envelope: IpcResponse };
+
+export function planIpcResult(
+  requestId: string,
+  value: unknown,
+): IpcResultPlan {
+  if (isIpcStreamingResponse(value)) {
+    return { kind: "streaming", response: value };
+  }
+  if (isIpcBinaryResponse(value)) {
+    return {
+      kind: "binary",
+      envelope: {
+        id: requestId,
+        headers: {
+          ...value.headers,
+          "content-length": String(value.binary.byteLength),
+        },
+      },
+      binary: value.binary,
+    };
+  }
+  if (isNonJsonIpcResult(value)) {
+    return {
+      kind: "binary-unsupported",
+      envelope: {
+        id: requestId,
+        error:
+          "Binary/streaming responses are not supported over the IPC transport; use HTTP",
+        statusCode: 421,
+        errorCode: "BINARY_UNSUPPORTED_OVER_IPC",
+      },
+    };
+  }
+  return { kind: "json", envelope: { id: requestId, result: value } };
+}
+
+/**
+ * Build the DB-migration readiness gate response for an IPC method, or `null`
+ * when the method may proceed. Extracted from the server class so tests can
+ * exercise the gate without instantiating the server.
+ */
+export function buildDbMigrationGateResponse(
+  method: string,
+  id: string,
+): IpcResponse | null {
+  // `$cancel` only aborts an in-flight request and never reads the DB.
+  if (method === "$cancel" || isDbMigrationGateBypassed(method)) {
+    return null;
+  }
+  const readiness = getDbMigrationReadiness();
+  if (readiness.ready) {
+    return null;
+  }
+  return {
+    id,
+    error: `Database migrations ${readiness.state}; IPC method '${method}' is temporarily unavailable`,
+    statusCode: 503,
+    errorCode: "DB_MIGRATIONS_UNAVAILABLE",
+    errorDetails: readiness,
+  };
+}
+
 export function injectLocalActorHeader(
   params: Record<string, unknown> | undefined,
 ): RouteHandlerArgs {

@@ -62,7 +62,7 @@ const WatcherResponse = z.object({}).passthrough();
 
 // ── Handlers ──────────────────────────────────────────────────────────
 
-function handleWatcherCreate({ body = {} }: RouteHandlerArgs) {
+export function handleWatcherCreate({ body = {} }: RouteHandlerArgs) {
   const {
     name,
     provider: providerId,
@@ -96,7 +96,7 @@ function handleWatcherCreate({ body = {} }: RouteHandlerArgs) {
   });
 }
 
-function handleWatcherList({ body = {} }: RouteHandlerArgs) {
+export function handleWatcherList({ body = {} }: RouteHandlerArgs) {
   const { watcher_id: watcherId, enabled_only: enabledOnly } = parseBody(
     WatcherListParams,
     body,
@@ -114,7 +114,7 @@ function handleWatcherList({ body = {} }: RouteHandlerArgs) {
   return listWatchers({ enabledOnly });
 }
 
-function handleWatcherUpdate({ body = {} }: RouteHandlerArgs) {
+export function handleWatcherUpdate({ body = {} }: RouteHandlerArgs) {
   const {
     watcher_id: watcherId,
     name,
@@ -162,7 +162,7 @@ function handleWatcherUpdate({ body = {} }: RouteHandlerArgs) {
   return watcher;
 }
 
-function handleWatcherDelete({ body = {} }: RouteHandlerArgs) {
+export function handleWatcherDelete({ body = {} }: RouteHandlerArgs) {
   const { watcher_id: watcherId } = parseBody(WatcherDeleteParams, body);
 
   const watcher = getWatcher(watcherId);
@@ -178,7 +178,7 @@ function handleWatcherDelete({ body = {} }: RouteHandlerArgs) {
   return { deleted: true, name: watcher.name };
 }
 
-function handleWatcherDigest({ body = {} }: RouteHandlerArgs) {
+export function handleWatcherDigest({ body = {} }: RouteHandlerArgs) {
   const {
     watcher_id: watcherId,
     hours,

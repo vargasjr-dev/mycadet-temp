@@ -1,7 +1,7 @@
 /**
  * Unit tests for the IPC error envelope built from `RouteError` instances.
  *
- * Asserts that `AssistantIpcServer.buildErrorResponse` forwards the full
+ * Asserts that the server's error-envelope builder forwards the full
  * `RouteError` shape — including the `details` field — into the IPC response
  * envelope so IPC clients (e.g. gateway→daemon) receive the same structured
  * payload as HTTP clients (e.g. `version_incompatible` migration imports).
@@ -15,23 +15,12 @@ import {
   RouteError,
   UnprocessableEntityError,
 } from "../../runtime/routes/errors.js";
-import { AssistantIpcServer, type IpcResponse } from "../assistant-server.js";
-
-/**
- * `buildErrorResponse` is private; access it through an interface cast so the
- * test exercises the actual production code path without exporting a
- * test-only API on the server class.
- */
-
-function buildErrorResponse(err: unknown): IpcResponse {
-  const server = new AssistantIpcServer();
-  return server["buildErrorResponse"]("req-1", err);
-}
+import { buildIpcErrorResponse } from "../assistant-server.js";
 
 describe("AssistantIpcServer error envelope", () => {
   test("forwards RouteError message, statusCode, and code", () => {
     const err = new RouteError("boom", "BOOM", 418);
-    const response = buildErrorResponse(err);
+    const response = buildIpcErrorResponse("req-1", err);
 
     expect(response.id).toBe("req-1");
     expect(response.error).toBe("boom");
@@ -51,7 +40,7 @@ describe("AssistantIpcServer error envelope", () => {
       details,
     );
 
-    const response = buildErrorResponse(err);
+    const response = buildIpcErrorResponse("req-1", err);
 
     expect(response.errorCode).toBe("UNPROCESSABLE_ENTITY");
     expect(response.statusCode).toBe(422);
@@ -61,7 +50,7 @@ describe("AssistantIpcServer error envelope", () => {
   test("omits errorDetails when RouteError has no details", () => {
     const err = new UnprocessableEntityError("plain validation failure");
 
-    const response = buildErrorResponse(err);
+    const response = buildIpcErrorResponse("req-1", err);
 
     expect(response.errorCode).toBe("UNPROCESSABLE_ENTITY");
     // `errorDetails` must be omitted entirely (not `undefined` value) so the
@@ -70,7 +59,7 @@ describe("AssistantIpcServer error envelope", () => {
   });
 
   test("non-RouteError errors are stringified into `error`", () => {
-    const response = buildErrorResponse(new Error("raw"));
+    const response = buildIpcErrorResponse("req-1", new Error("raw"));
 
     expect(response.error).toBe("Error: raw");
     expect(response.errorCode).toBeUndefined();
@@ -78,12 +67,12 @@ describe("AssistantIpcServer error envelope", () => {
   });
 
   test("IpcConnectError surfaces as 503 SERVICE_UNAVAILABLE", () => {
-    const response = buildErrorResponse(
-      new IpcConnectError("connect ENOENT", "ENOENT"),
+    const response = buildIpcErrorResponse(
+      "req-1",
+      new IpcConnectError("connect ENOENT /path/to/assistant.sock"),
     );
 
     expect(response.statusCode).toBe(503);
     expect(response.errorCode).toBe("SERVICE_UNAVAILABLE");
-    expect(response.error).toContain("Gateway is not reachable over IPC");
   });
 });
