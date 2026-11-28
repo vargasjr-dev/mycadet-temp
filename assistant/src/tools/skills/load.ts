@@ -160,8 +160,8 @@ export const skillLoadTool = {
 
     // During disk-pressure cleanup mode, skill_load must not produce side
     // effects: no auto-install (workspace writes / `bun install`) and no inline
-    // command execution. Instructions are still returned so the assistant can
-    // load the system-storage-cleanup skill (and any already-installed skill).
+    // command execution. Instructions are still returned for any
+    // already-installed skill the turn needs.
     const cleanupMode = context.diskPressureCleanupModeActive === true;
     const readOnly = cleanupMode || options?.readOnly === true;
     const inlineCommandStub = cleanupMode

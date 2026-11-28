@@ -169,7 +169,7 @@ describe("disk pressure cleanup tool restrictions", () => {
     const handler = new ToolApprovalHandler();
     const result = await handler.checkPreExecutionGates(
       "skill_load",
-      { skill: "system-storage-cleanup" },
+      { skill: "app-builder" },
       {
         workingDir: "/workspace",
         conversationId: "conv-cleanup",

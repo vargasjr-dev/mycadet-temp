@@ -194,7 +194,7 @@ describe("disk-pressure-warning injector", () => {
       .run();
   });
 
-  test("emits the concise cleanup skill prompt during disk pressure cleanup mode", async () => {
+  test("emits the full cleanup contract during disk pressure cleanup mode", async () => {
     seedDiskPressure(true);
     const block = await diskPressureInjector.produce(makeContext());
 
@@ -206,20 +206,40 @@ describe("disk-pressure-warning injector", () => {
     expect(diskPressureInjector.order).toBe(
       DEFAULT_INJECTOR_ORDER.diskPressureWarning,
     );
+    // The prompt carries the whole cleanup contract (formerly the
+    // system-storage-cleanup bundled skill) — the assertions below mirror the
+    // safety-critical lines that test used to enforce on the skill body.
     expect(DISK_PRESSURE_WARNING_PROMPT).toBe(`<disk_pressure_warning>
 Storage is critically low and normal work is suspended until space is freed.
 
-Your first user-visible paragraph must warn the user that storage is critically low and normal work is suspended.
+Your first user-visible paragraph must warn the user that storage is critically low and normal work is suspended. Unrelated work remains blocked until disk usage drops below the critical threshold or the guardian explicitly overrides the lock; background processes and trusted-contact messages remain blocked while this cleanup mode is active.
 
-Before taking cleanup actions, call \`skill_load\` with \`skill: "system-storage-cleanup"\` and follow the cleanup skill.
+Your only goal: free enough storage for normal work to resume without damaging user data. Stay scoped to freeing storage — no unrelated tasks, refactors, installs, upgrades, or product changes while the lock is active.
 
-Unrelated work remains blocked until disk usage drops below the critical threshold or the guardian explicitly overrides the lock. Background processes and trusted-contact messages remain blocked while this cleanup mode is active.
+## Inspection before mutation
+
+Prefer foreground inspection with the available cleanup-safe tools before any deletion. Identify both the volume that is actually full and the workspace path first: \`df -h\` on the current workspace path and on \`CADET_WORKSPACE_DIR\` when available. In container mode \`/workspace\` is the persistent volume and should normally be the focus.
+
+Use \`du\` one level at a time, sorted by size, bounded to the volume that is actually full — no whole-filesystem scans unless the target volume cannot be isolated. Use \`host_bash\` only when the sandbox cannot see the volume that is actually full; explain why host-level inspection is needed before using it.
+
+## Approval before deleting
+
+Ask for explicit approval before deleting files, caches, logs, package caches, Docker artifacts, or any other data — unless the user has already approved that exact action. Present each proposed deletion with:
+
+- Exact path or artifact name.
+- Estimated reclaimable size.
+- Expected consequence: whether it is regenerable or may remove user-visible history.
+
+If the user approves a broad category, narrow it to exact paths or artifacts before deleting. One approved path is not approval for adjacent paths.
+
+Good candidates when clearly nonessential and user-approved: assistant-created scratch or temp downloads, generated build artifacts, old logs, stale temp directories, completed profiler runs, stale caches, large old diagnostic attachments such as spindumps, and approved package-cache or Docker cleanup.
+
+Never delete credentials, security material, workspace database files, config files, active profiler runs, migrations, skill source, app source, conversation records, memory graph nodes or segments, \`journal/\`, \`data/reflections/\`, PKB files, backups, or backup keys unless the user explicitly names that path and accepts the consequence.
+
+## SQLite: diagnosis only
+
+If \`data/db/assistant.db\` dominates disk usage, inspect it only through read-only \`sqlite3\` access — \`PRAGMA\` and \`SELECT\` diagnostics (\`page_size\`, \`page_count\`, \`freelist_count\`, \`dbstat\` breakdowns) to tell table growth from free-page bloat. Never run ad hoc \`DELETE\`, \`UPDATE\`, \`INSERT\`, \`DROP\`, \`REINDEX\`, schema changes, \`VACUUM\`, \`PRAGMA writable_schema\`, or any other mutating SQLite command from this mode. If tables are the culprit, tell the user it needs product-owned retention or maintenance work (configurable retention, attachment cleanup, disk-usage UI, scheduled vacuuming) rather than manual database editing.
 </disk_pressure_warning>`);
-    expect(DISK_PRESSURE_WARNING_PROMPT).toContain("skill_load");
-    expect(DISK_PRESSURE_WARNING_PROMPT).toContain("system-storage-cleanup");
-    expect(DISK_PRESSURE_WARNING_PROMPT).not.toContain(
-      "Prefer safe inspection steps first",
-    );
   });
 
   test("omits the prompt when no cleanup context is registered or it is inactive", async () => {
