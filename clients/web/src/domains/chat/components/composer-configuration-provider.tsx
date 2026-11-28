@@ -16,22 +16,6 @@ const ComposerIdentityContextImpl = createContext<ComposerIdentity | null>(
 
 export const ComposerIdentityContext = ComposerIdentityContextImpl;
 
-/**
- * The identity a selection flow needs, provided alongside the configuration
- * so standalone selection hooks (use-autonomy-selection) read it from context
- * instead of threading ids through props or re-deriving them from stores that
- * can disagree with the conversation the composer is rendering.
- */
-export function useComposerIdentity(): ComposerIdentity {
-  const identity = useContext(ComposerIdentityContextImpl);
-  if (!identity) {
-    throw new Error(
-      "useComposerIdentity() called outside <ComposerConfigurationProvider>.",
-    );
-  }
-  return identity;
-}
-
 const ConfigurationContext = createContext<ComposerConfiguration | null>(null);
 
 function ConnectedComposerConfigurationProvider({
