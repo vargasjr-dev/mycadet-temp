@@ -1,3 +1,5 @@
+import pino from "pino";
+
 /**
  * Shared test harness for driving the daemon's native `server_tool_complete`
  * web_search handler in isolation (ATL-727).
@@ -20,7 +22,9 @@ import type {
   EventHandlerState,
 } from "../../daemon/conversation-agent-loop-handlers.js";
 import { dispatchAgentEvent } from "../../daemon/conversation-agent-loop-handlers.js";
-import { mockUnownedModeSessions } from "./mock-conversation.js";
+import { isObjectRecord } from "../../util/object.js";
+import { asConversation } from "./mock-conversation.js";
+import { createMockProvider } from "./mock-provider.js";
 
 /** A `tool_result` `AssistantEvent` emitted by the handler. */
 export type ToolResultEvent = Extract<AssistantEvent, { type: "tool_result" }>;
@@ -43,30 +47,26 @@ export interface HandlerHarness {
 export function createHandlerDeps(reqId = "req-web-search"): HandlerHarness {
   const events: AssistantEvent[] = [];
   const warnings: LogRecord[] = [];
-  const rlog = {
-    warn: (obj: Record<string, unknown>, msg?: string) =>
-      warnings.push({ obj, msg }),
-    info: () => {},
-    error: () => {},
-    debug: () => {},
-    trace: () => {},
-    fatal: () => {},
+  const rlog = pino({ enabled: false });
+  rlog.warn = (obj: unknown, msg?: string) => {
+    if (isObjectRecord(obj)) {
+      warnings.push({ obj, msg });
+    }
   };
   const deps: EventHandlerDeps = {
-    ctx: {
+    ctx: asConversation({
       conversationId: "conv-web-search",
-      provider: { name: "anthropic" },
+      provider: createMockProvider([], "anthropic").provider,
       streamThinking: false,
       emitActivityState: () => {},
       markWorkspaceTopLevelDirty: () => {},
       currentTurnSurfaces: [],
-      modeSessions: mockUnownedModeSessions(),
-    } as unknown as EventHandlerDeps["ctx"],
+    }),
     onEvent: (msg: AssistantEvent) => events.push(msg),
     reqId,
     isFirstMessage: false,
     shouldGenerateTitle: false,
-    rlog: rlog as unknown as EventHandlerDeps["rlog"],
+    rlog,
     turnChannelContext: {
       userMessageChannel: "cadet",
       assistantMessageChannel: "cadet",

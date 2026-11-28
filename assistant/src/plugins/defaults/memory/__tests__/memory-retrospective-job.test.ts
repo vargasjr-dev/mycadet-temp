@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
+import { AssistantConfigSchema } from "../../../../config/schema.js";
 import type { AgentLoopExitReason } from "../../../../hooks/types.js";
 import { getWorkspaceDir } from "../paths.js";
 
@@ -375,7 +376,7 @@ function makeConfig(
     enabled?: boolean;
   } = {},
 ): Parameters<typeof memoryRetrospectiveJob>[1] {
-  return {
+  return AssistantConfigSchema.parse({
     memory: {
       v2: { enabled: true },
       retrospective: {
@@ -395,7 +396,7 @@ function makeConfig(
       userTimezone: overrides.userTimezone,
       detectedTimezone: overrides.detectedTimezone,
     },
-  } as unknown as Parameters<typeof memoryRetrospectiveJob>[1];
+  });
 }
 
 const stubConfig = makeConfig();

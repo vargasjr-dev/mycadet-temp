@@ -57,12 +57,9 @@ const mockSetMcpAuthError = mock(
 );
 
 mock.module("../mcp-auth-state.js", () => ({
-  setMcpAuthPending: (...args: unknown[]) =>
-    mockSetMcpAuthPending(...(args as [string, string, string, string])),
-  setMcpAuthComplete: (...args: unknown[]) =>
-    mockSetMcpAuthComplete(...(args as [string, string, string])),
-  setMcpAuthError: (...args: unknown[]) =>
-    mockSetMcpAuthError(...(args as [string, string, string, string])),
+  setMcpAuthPending: mockSetMcpAuthPending,
+  setMcpAuthComplete: mockSetMcpAuthComplete,
+  setMcpAuthError: mockSetMcpAuthError,
 }));
 
 const mockReloadMcpServers = mock(async () => ({

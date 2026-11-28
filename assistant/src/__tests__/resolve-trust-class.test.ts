@@ -6,6 +6,7 @@ import {
   resolveTrustClass,
 } from "../daemon/trust-context.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
+import { mockTrustContext } from "./helpers/mock-actor-context.js";
 
 // ── Tests ────────────────────────────────────────────────────────────
 
@@ -33,9 +34,9 @@ describe("resolveTrustClass", () => {
     // (LUM-2669). Only an unresolved (local/native) turn is elevated; see below.
     process.env.DISABLE_HTTP_AUTH = "true";
     expect(
-      resolveTrustClass({ trustClass: "trusted_contact" } as TrustContext),
+      resolveTrustClass(mockTrustContext({ trustClass: "trusted_contact" })),
     ).toBe("trusted_contact");
-    expect(resolveTrustClass({ trustClass: "unknown" } as TrustContext)).toBe(
+    expect(resolveTrustClass(mockTrustContext({ trustClass: "unknown" }))).toBe(
       "unknown",
     );
   });

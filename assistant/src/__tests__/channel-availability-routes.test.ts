@@ -183,8 +183,12 @@ describe("channels/available", () => {
     const result = channelAvailabilityResponseSchema.parse(await handler({}));
 
     for (const channel of result.channels) {
-      const expected = (CHANNEL_METADATA as any)[channel.id];
-      expect(expected).toBeDefined();
+      const expected = Object.entries(CHANNEL_METADATA).find(
+        ([id]) => id === channel.id,
+      )?.[1];
+      if (!expected) {
+        throw new Error(`Missing metadata for channel ${channel.id}`);
+      }
       // Plus `source`, which the metadata does not carry: it says who
       // contributes the row, and every row here comes from the assistant.
       expect(channel).toEqual({ ...expected, source: "default" });

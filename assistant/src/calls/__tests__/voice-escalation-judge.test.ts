@@ -80,7 +80,7 @@ describe("judgeEscalation", () => {
   const history = [text("assistant", "Hi, what can I do?")];
 
   test("escalates at or above the threshold and asks through the judge call site", async () => {
-    let seen: { body: unknown; options?: SendMessageOptions } | null = null;
+    const requests: Array<{ body: unknown; options?: SendMessageOptions }> = [];
     const judgement = await judgeEscalation({
       conversationId: "conv-1",
       history,
@@ -88,10 +88,10 @@ describe("judgeEscalation", () => {
       resolveProvider: async () =>
         fakeProvider(async (messages, options) => {
           const block = messages[0]!.content[0]!;
-          seen = {
+          requests.push({
             body: JSON.parse(block.type === "text" ? block.text : ""),
             options,
-          };
+          });
           return jevResponse(ESCALATION_JUDGE_THRESHOLD);
         }),
     });
@@ -99,19 +99,17 @@ describe("judgeEscalation", () => {
     expect(judgement.escalate).toBe(true);
     expect(judgement.outcome).toBe("escalate");
     expect(judgement.noul).toBe(ESCALATION_JUDGE_THRESHOLD);
-    const request = seen as unknown as {
-      body: {
-        state: { caller_just_said: string; recent_conversation: string };
-        questions: { answer: { type: string } };
-      };
-      options: SendMessageOptions;
-    };
-    expect(request.body.state.caller_just_said).toBe("Text my mom I'm late.");
-    expect(request.body.state.recent_conversation).toBe(
-      "assistant: Hi, what can I do?",
-    );
-    expect(request.body.questions.answer.type).toBe("noul");
-    expect(request.options.config).toHaveProperty(
+    expect(requests).toHaveLength(1);
+    const request = requests[0];
+
+    expect(request.body).toMatchObject({
+      state: {
+        caller_just_said: "Text my mom I'm late.",
+        recent_conversation: "assistant: Hi, what can I do?",
+      },
+      questions: { answer: { type: "noul" } },
+    });
+    expect(request.options?.config).toHaveProperty(
       "callSite",
       VOICE_ESCALATION_JUDGE_CALL_SITE,
     );

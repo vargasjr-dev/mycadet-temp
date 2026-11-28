@@ -5,7 +5,11 @@ import type { ToolContext, ToolExecutionResult } from "../tools/types.js";
 
 describe("forwardComputerUseProxyTool", () => {
   test("returns error when proxyToolResolver is missing", async () => {
-    const context: ToolContext = {} as ToolContext;
+    const context: ToolContext = {
+      conversationId: "conv-test",
+      workingDir: "/tmp",
+      trustClass: "guardian",
+    };
     const result = await forwardComputerUseProxyTool(
       "computer_use_click",
       { x: 100, y: 200 },

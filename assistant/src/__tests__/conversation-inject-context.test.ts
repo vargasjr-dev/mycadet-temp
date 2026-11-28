@@ -16,8 +16,9 @@ import type { Message } from "../providers/types.js";
  * injectInheritedContext() and getCurrentSystemPrompt().
  */
 function createStub(systemPrompt: string) {
+  const messages: Message[] = [];
   return {
-    messages: [] as Message[],
+    messages,
     systemPrompt,
 
     injectInheritedContext(messages: Message[]): void {

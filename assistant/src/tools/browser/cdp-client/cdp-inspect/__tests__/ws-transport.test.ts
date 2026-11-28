@@ -354,12 +354,12 @@ describe("connectCdpWsTransport", () => {
 
   test("abort mid-request rejects with aborted and drops late response", async () => {
     let deferredFrameId: number | undefined;
-    let serverWs: ServerWebSocket<undefined> | null = null;
+    const serverSocket: { current?: ServerWebSocket<undefined> } = {};
     const server = startFakeWsServer({
       onMessage(ws, frame) {
         // Hold the response indefinitely so the abort can race.
         deferredFrameId = frame.id;
-        serverWs = ws;
+        serverSocket.current = ws;
       },
     });
     try {
@@ -384,8 +384,8 @@ describe("connectCdpWsTransport", () => {
         // Now deliver a response for the dropped id. The transport
         // should silently ignore it — a subsequent send should
         // still work and MUST NOT deadlock.
-        if (deferredFrameId !== undefined && serverWs) {
-          (serverWs as ServerWebSocket<undefined>).send(
+        if (deferredFrameId !== undefined && serverSocket.current) {
+          serverSocket.current.send(
             JSON.stringify({ id: deferredFrameId, result: { late: true } }),
           );
         }

@@ -13,6 +13,7 @@ import type { AssistantEvent } from "../api/index.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import type { emitAssistantReplyNotification } from "../notifications/assistant-reply-producer.js";
 import type { Message, ProviderResponse } from "../providers/types.js";
+import { buildAssistantEvent } from "../runtime/assistant-event.js";
 import { stampAndBuffer } from "../runtime/assistant-stream-state.js";
 import { createAbortReason } from "../util/abort-reasons.js";
 import { setConfig } from "./helpers/set-config.js";
@@ -3656,7 +3657,9 @@ describe("persisted-seq anchor advance on user_message_echo", () => {
     // Mirror `broadcastMessage`'s inline stamp so `getCurrentSeq()` read
     // right after the emit is this echo's seq, as in production.
     const stampingOnEvent = (sink: AssistantEvent[]) => (e: AssistantEvent) => {
-      stampAndBuffer(e as unknown as Parameters<typeof stampAndBuffer>[0]);
+      const envelope = buildAssistantEvent(e, conversation.conversationId);
+      stampAndBuffer(envelope);
+      Object.assign(e, { seq: envelope.seq });
       sink.push(e);
     };
 

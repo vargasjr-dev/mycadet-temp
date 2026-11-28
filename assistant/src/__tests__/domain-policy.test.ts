@@ -46,9 +46,7 @@ describe("isDomainAllowed", () => {
   });
 
   test("denies when allowed list is undefined-like", () => {
-    expect(
-      isDomainAllowed("example.com", undefined as unknown as string[]),
-    ).toBe(false);
+    expect(isDomainAllowed("example.com", undefined)).toBe(false);
   });
 
   test("denies when request host is empty", () => {

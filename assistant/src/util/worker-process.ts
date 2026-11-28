@@ -521,6 +521,34 @@ async function reclaimWorkerSlot(
     : null;
 }
 
+interface WorkerChild {
+  readonly pid: number;
+  readonly exited?: Promise<unknown>;
+  unref(): void;
+  kill(): void;
+}
+
+interface WorkerSpawnOptions {
+  cmd: string[];
+  env: Record<string, string | undefined>;
+  stdio: ["ignore", "ignore", number | "inherit"];
+  detached: boolean;
+  windowsHide: boolean;
+}
+type WorkerSpawn = (options: WorkerSpawnOptions) => WorkerChild;
+
+const spawnWorker: WorkerSpawn = (options) => Bun.spawn(options);
+let workerSpawn = spawnWorker;
+
+/** @internal Override process creation while testing the worker lifecycle. */
+export function overrideWorkerSpawnForTesting(spawn: WorkerSpawn): () => void {
+  const original = workerSpawn;
+  workerSpawn = spawn;
+  return () => {
+    workerSpawn = original;
+  };
+}
+
 /**
  * Spawn a worker entry script as a background process, as a child of this
  * process, and wait for it to report readiness by writing its PID file. The
@@ -585,7 +613,7 @@ export async function spawnWorkerProcess(args: {
   // an install path containing a space (every macOS desktop install lives
   // under "Application Support") would reach bun as "Application%20Support"
   // and the entry would not be found.
-  const child = Bun.spawn({
+  const child = workerSpawn({
     cmd: resolveWorkerCommand(args.entry),
     env: workerMemoryEnv(),
     stdio: ["ignore", "ignore", stderrFd],

@@ -1657,10 +1657,8 @@ function readClientMetadataHeaders(
   if (!headers) {
     return undefined;
   }
-  const bag: ClientMetadataBag = {};
-  for (const [field, headerName] of Object.entries(
-    CLIENT_METADATA_HEADERS,
-  ) as Array<[ClientMetadataField, string]>) {
+  const bag: Record<string, string> = {};
+  for (const [field, headerName] of Object.entries(CLIENT_METADATA_HEADERS)) {
     const value = sanitizeClientMetadataValue(headers[headerName]);
     if (value) {
       bag[field] = value;

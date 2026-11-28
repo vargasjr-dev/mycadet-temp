@@ -86,7 +86,7 @@ export function createCallSession(opts: {
   fromNumber: string;
   toNumber: string;
   task?: string;
-  callMode?: string;
+  callMode?: NonNullable<CallSession["callMode"]>;
   verificationSessionId?: string;
   inviteFriendName?: string;
   inviteGuardianName?: string;
@@ -107,7 +107,7 @@ export function createCallSession(opts: {
     toNumber: opts.toNumber,
     task: opts.task ?? null,
     status: "initiated" as const,
-    callMode: (opts.callMode ?? null) as CallSession["callMode"],
+    callMode: opts.callMode ?? null,
     verificationSessionId: opts.verificationSessionId ?? null,
     inviteFriendName: opts.inviteFriendName ?? null,
     inviteGuardianName: opts.inviteGuardianName ?? null,

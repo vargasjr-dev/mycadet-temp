@@ -237,6 +237,13 @@ function setupFlowDepDefaults(): Partial<CallSetupFlowDeps> {
   };
 }
 
+function hasRequiredDeps<K extends keyof CallSetupFlowDeps>(
+  deps: Partial<CallSetupFlowDeps>,
+  names: readonly K[],
+): deps is Partial<CallSetupFlowDeps> & Required<Pick<CallSetupFlowDeps, K>> {
+  return names.every((name) => deps[name] != null);
+}
+
 /**
  * Resolve a sub-flow's dep subset, applying {@link setupFlowDepDefaults}
  * for omitted pure-logic deps and throwing a descriptive error naming any
@@ -248,7 +255,7 @@ function requireDeps<K extends keyof CallSetupFlowDeps>(
   names: readonly K[],
 ): Required<Pick<CallSetupFlowDeps, K>> {
   const defaults = setupFlowDepDefaults();
-  const resolved: Partial<Record<keyof CallSetupFlowDeps, unknown>> = {};
+  const resolved: Partial<CallSetupFlowDeps> = {};
   const missing: string[] = [];
   for (const name of names) {
     const value = deps[name] ?? defaults[name];
@@ -258,12 +265,12 @@ function requireDeps<K extends keyof CallSetupFlowDeps>(
       resolved[name] = value;
     }
   }
-  if (missing.length > 0) {
+  if (!hasRequiredDeps(resolved, names)) {
     throw new Error(
       `CallSetupFlow ${kind} deps missing: ${missing.join(", ")}`,
     );
   }
-  return resolved as Required<Pick<CallSetupFlowDeps, K>>;
+  return resolved;
 }
 
 /**

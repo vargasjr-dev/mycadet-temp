@@ -68,7 +68,9 @@ const MSG = {
   toolName: "Bash",
   input: { command: "ls" },
   riskLevel: "medium",
-} as unknown as AssistantEvent & { type: "confirmation_request" };
+  allowlistOptions: [],
+  scopeOptions: [],
+} satisfies Extract<AssistantEvent, { type: "confirmation_request" }>;
 
 describe("createGuardianRequestForConfirmation", () => {
   beforeEach(() => {

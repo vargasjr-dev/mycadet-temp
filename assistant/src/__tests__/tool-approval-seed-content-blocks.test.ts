@@ -393,7 +393,6 @@ describe("ask_question card", () => {
 describe("Slack card intent", () => {
   const base = {
     sourceEventName: "guardian.question",
-    copy: { deliveryText: "What should I dig into?" },
   };
 
   test("a question card is headed Question", () => {
@@ -406,7 +405,7 @@ describe("Slack card intent", () => {
           plainTextFallback: 'Reply "08B619 <your answer>".',
           intent: "question",
         },
-      } as never,
+      },
       "What should I dig into?",
     );
     const card = z
@@ -426,7 +425,7 @@ describe("Slack card intent", () => {
           actions: [{ id: "approve_once", label: "Approve" }],
           plainTextFallback: 'Reply "ABC123 approve".',
         },
-      } as never,
+      },
       "Approve this",
     );
     const card = z

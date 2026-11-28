@@ -17,7 +17,6 @@
  * POST   /v1/memory-nodes/delete — delete the single node matching content
  * POST   /v1/memory-nodes/update — replace content on the single node matching content
  */
-
 import type { Schemas } from "@qdrant/js-client-rest";
 import {
   and,
@@ -73,6 +72,7 @@ import type {
   MemoryType,
   NewNode,
 } from "../graph/types.js";
+import { memoryTypeSchema } from "../graph/types.js";
 import {
   findPendingEntryForContent,
   readPendingBufferEntries,
@@ -269,7 +269,7 @@ function rowToNode(row: typeof memoryGraphNodes.$inferSelect): MemoryNode {
   return {
     id: row.id,
     content: row.content,
-    type: row.type as MemoryType,
+    type: memoryTypeSchema.parse(row.type),
     created: row.created,
     lastAccessed: row.lastAccessed,
     lastConsolidated: row.lastConsolidated,

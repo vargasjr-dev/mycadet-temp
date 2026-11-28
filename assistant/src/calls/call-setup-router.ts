@@ -40,7 +40,13 @@ const log = getLogger("call-setup-router");
 
 interface SetupContext {
   callSessionId: string;
-  session: CallSession | null;
+  session: Pick<
+    CallSession,
+    | "initiatedFromConversationId"
+    | "callMode"
+    | "inviteFriendName"
+    | "verificationSessionId"
+  > | null;
   from: string;
   to: string;
   customParameters?: Record<string, string>;

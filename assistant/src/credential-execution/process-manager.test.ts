@@ -140,12 +140,12 @@ function makeRecordingLogger(): {
       const msg = typeof args[0] === "string" ? args[0] : args[1];
       calls.push({ level, msg: typeof msg === "string" ? msg : "" });
     };
-  const logger = {
+  const logger: PmLogger = {
     info: rec("info"),
     warn: rec("warn"),
     debug: rec("debug"),
     error: rec("error"),
-  } as unknown as PmLogger;
+  };
   return { calls, logger };
 }
 

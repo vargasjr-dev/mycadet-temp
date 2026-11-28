@@ -7,6 +7,8 @@
 
 import { describe, expect, mock, test } from "bun:test";
 
+import { buildAssistantEvent } from "../../assistant-event.js";
+
 const publishCalls: Array<{ event: unknown; options: unknown }> = [];
 const turnCalls: Array<{ conversationId?: string; content: unknown }> = [];
 
@@ -34,8 +36,11 @@ const { buildDeprecatedRouteContext } =
 describe("deprecated route context shim", () => {
   test("assistantEventHub.publish forwards to publishEvent", async () => {
     const ctx = buildDeprecatedRouteContext();
-    const event = { id: "e1" } as never;
-    const options = { excludeClientId: "tab-1" } as never;
+    const event = buildAssistantEvent({
+      type: "sync_changed",
+      tags: ["test:items"],
+    });
+    const options = { excludeClientId: "tab-1" };
 
     await ctx.assistantEventHub.publish(event, options);
 

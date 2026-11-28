@@ -18,7 +18,7 @@ import { pinnedListeningLanguage } from "../providers/speech-to-text/provider-ca
 import { sttCatalogKeyForRole } from "../stt/roles.js";
 import { resolveLanguageVoiceOverride } from "../tts/language-voices.js";
 import { resolveTtsConfig } from "../tts/tts-config-resolver.js";
-import type { TtsProviderId } from "../tts/types.js";
+import { TTS_PROVIDER_IDS } from "../tts/types.js";
 import { baseLanguageSubtag } from "../util/language-subtag.js";
 
 /**
@@ -81,9 +81,10 @@ export function resolveTelephonyLanguageVoice(
     return undefined;
   }
 
-  const { providerConfig } = resolveTtsConfig(
-    config,
-    providerId as TtsProviderId,
-  );
+  const provider = TTS_PROVIDER_IDS.find((id) => id === providerId);
+  if (!provider) {
+    return undefined;
+  }
+  const { providerConfig } = resolveTtsConfig(config, provider);
   return resolveLanguageVoiceOverride(providerConfig.languageVoices, language);
 }

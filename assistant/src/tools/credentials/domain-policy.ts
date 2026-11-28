@@ -23,7 +23,7 @@ import { normalizeDomain } from "../network/domain-normalize.js";
  */
 export function isDomainAllowed(
   requestHost: string,
-  allowedDomains: string[],
+  allowedDomains: readonly string[] | undefined,
 ): boolean {
   if (!allowedDomains || allowedDomains.length === 0) {
     return false;

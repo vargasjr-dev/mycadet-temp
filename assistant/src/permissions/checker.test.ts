@@ -4,8 +4,9 @@
  * that check() and classifyRisk() correctly map gateway results to the
  * existing PermissionCheckResult and RiskClassification types.
  */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { finalizeTool } from "../tools/tool-defaults.js";
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
 
@@ -181,7 +182,7 @@ import { join } from "node:path";
 
 import { buildPolicyContext } from "../tools/policy-context.js";
 import { RiskLevel } from "../tools/tool-types.js";
-import type { Tool, ToolContext } from "../tools/types.js";
+import type { ToolContext } from "../tools/types.js";
 import {
   check,
   classifyRisk,
@@ -1081,9 +1082,11 @@ describe("Permission Checker (gateway IPC)", () => {
     // fields and the grant would be dead code.
 
     /** A bare core tool — `buildPolicyContext` reads only `tool.name`/owner. */
-    const scaffoldTool = {
+    const scaffoldTool = finalizeTool({
       name: "scaffold_cloud_skill",
-    } as unknown as Tool;
+      description: "Test scaffold tool",
+      input_schema: { type: "object" },
+    });
 
     /** The ToolContext a memory-retrospective pass produces. */
     const retrospectiveToolContext: ToolContext = {

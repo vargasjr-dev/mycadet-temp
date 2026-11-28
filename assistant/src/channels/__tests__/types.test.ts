@@ -4,7 +4,6 @@ import {
   CLIENT_OS_VALUES,
   INTERACTIVE_INTERFACES,
   INTERFACE_IDS,
-  type InterfaceId,
   interfaceIdSchema,
   isInterfaceId,
   parseClientOs,
@@ -118,7 +117,7 @@ describe("supportsHostProxy", () => {
       "valueOf",
       "hasOwnProperty",
       "isPrototypeOf",
-    ] as unknown as InterfaceId[]) {
+    ]) {
       expect(supportsHostProxy(id)).toBe(false);
       expect(supportsHostProxy(id, "host_bash")).toBe(false);
     }

@@ -14,6 +14,7 @@ import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
 } from "../runtime/assistant-event-hub.js";
+import { mockAuthContext } from "./helpers/mock-actor-context.js";
 import { asConversation } from "./helpers/mock-conversation.js";
 
 const messageIdSchema = z.string();
@@ -98,13 +99,11 @@ function buildMockContext(
         : undefined,
     authContext:
       actorPrincipalId != null
-        ? ({ actorPrincipalId } as Conversation["authContext"])
+        ? mockAuthContext({ actorPrincipalId })
         : undefined,
     currentTurnAuthContext:
       actorPrincipalId != null
-        ? ({
-            actorPrincipalId,
-          } as Conversation["currentTurnAuthContext"])
+        ? mockAuthContext({ actorPrincipalId })
         : undefined,
     sendToClient: () => {},
     emit: () => {},

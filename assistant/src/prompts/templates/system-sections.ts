@@ -23,7 +23,6 @@
  * string bodies; this TS-registry shape exists purely to satisfy the
  * `--compile` bundling constraint above.
  */
-
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -31,6 +30,7 @@ import { listConnections } from "../../oauth/oauth-store.js";
 import type { OnboardingContext } from "../../types/onboarding-context.js";
 import { stripCommentLines } from "../../util/strip-comment-lines.js";
 import { normalizeOnboardingContext } from "../normalize-onboarding.js";
+import type { SectionRenderContext } from "../sections.js";
 import { isTemplateContent } from "../template-detection.js";
 
 /**
@@ -247,7 +247,7 @@ export interface BundledSection {
    * interpolation can express (e.g. `08-identity` needs to detect
    * unmodified templates and strip onboarding placeholder lines).
    */
-  transform?: (content: string, ctx: Record<string, unknown>) => string | null;
+  transform?: (content: string, ctx: SectionRenderContext) => string | null;
 }
 
 export const BUNDLED_SYSTEM_SECTIONS: readonly BundledSection[] = [
@@ -518,9 +518,7 @@ You can still be genuinely helpful — answer general questions, do research, an
       if (!content.trim()) {
         return null;
       }
-      const onboarding = ctx["onboardingContext"] as
-        | OnboardingContext
-        | undefined;
+      const onboarding = ctx.onboardingContext;
       const parts: string[] = [
         "# First-Run Ritual\n\nBOOTSTRAP.md is present — this is your first conversation. Follow its instructions.",
       ];

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Gmail watcher provider — uses the History API for efficient change detection.
  *
@@ -5,7 +7,6 @@
  * Subsequent polls use history.list with historyTypes=messageAdded to detect new messages.
  * Falls back to listing recent unread messages if the historyId has expired (404).
  */
-
 import {
   batchGetMessages,
   getProfile,
@@ -26,21 +27,25 @@ import type {
 const log = getLogger("watcher:gmail");
 
 /** Gmail History API response types */
-interface HistoryMessage {
-  id: string;
-  threadId: string;
-}
-
-interface HistoryRecord {
-  id: string;
-  messagesAdded?: Array<{ message: HistoryMessage }>;
-}
-
-interface HistoryListResponse {
-  history?: HistoryRecord[];
-  nextPageToken?: string;
-  historyId?: string;
-}
+const historyListResponseSchema = z.looseObject({
+  history: z
+    .array(
+      z.looseObject({
+        id: z.string(),
+        messagesAdded: z
+          .array(
+            z.looseObject({
+              message: z.looseObject({ id: z.string(), threadId: z.string() }),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .optional(),
+  nextPageToken: z.string().optional(),
+  historyId: z.string().optional(),
+});
+type HistoryListResponse = z.infer<typeof historyListResponseSchema>;
 
 function extractHeader(msg: GmailMessage, name: string): string {
   return (
@@ -105,7 +110,7 @@ async function fetchHistory(
     throw new Error(`Gmail History API ${resp.status}: ${body}`);
   }
 
-  return resp.body as HistoryListResponse;
+  return historyListResponseSchema.parse(resp.body);
 }
 
 class HistoryExpiredError extends Error {

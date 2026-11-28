@@ -46,6 +46,7 @@ mock.module("../daemon/doordash-steps.js", () => ({
 // ---------------------------------------------------------------------------
 
 import type { SideEffectContext } from "../daemon/tool-side-effects.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 
 const { runPostExecutionSideEffects } =
   await import("../daemon/tool-side-effects.js");
@@ -55,7 +56,7 @@ const { runPostExecutionSideEffects } =
 // ---------------------------------------------------------------------------
 
 const dummySideEffectCtx = {
-  ctx: {} as SideEffectContext["ctx"],
+  ctx: asConversation({ conversationId: "conv-test" }),
 } satisfies SideEffectContext;
 
 const READ_ONLY_TOOLS = [

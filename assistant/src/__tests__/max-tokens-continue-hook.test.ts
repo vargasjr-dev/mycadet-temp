@@ -25,7 +25,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { PluginLogger } from "../hooks/types.js";
 import { PostModelCallContext } from "../hooks/types.js";
-import { StopContext } from "../hooks/types.js";
 import { INTERNAL_NUDGE_OUTPUT_SUPPRESSION } from "../plugin-api/constants.js";
 import {
   hasMaxTokensContinueBudget,
@@ -316,7 +315,7 @@ describe("max-tokens-continue post-model-call hook", () => {
     expect(exhausted.messages).toHaveLength(1);
 
     // AND the stop hook clears the budget so the next run continues afresh.
-    await stop({ conversationId: "conv-mtc" } as StopContext);
+    await stop({ conversationId: "conv-mtc" });
     expect(hasMaxTokensContinueBudget("conv-mtc")).toBe(true);
   });
 });

@@ -5,12 +5,12 @@
  * reports the worker up) and the PID-file liveness probe, mirroring the memory
  * worker's worker-control tests.
  */
-
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { fakeSubprocess } from "../../__tests__/helpers/spawn-stub.js";
+import { overrideWorkerSpawnForTesting } from "../../util/worker-process.js";
 
 // Captured at module scope: the preload cleans up its env var between suites.
 const PRELOAD_WS = process.env.CADET_WORKSPACE_DIR!;
@@ -57,16 +57,7 @@ function stubBunSpawn(
     unref?: () => void;
   },
 ): () => void {
-  const original = Bun.spawn;
-  // Bun.spawn's type is the generic-overload pair; the worker path only ever
-  // takes the options-object form, so the double asserts through that
-  // signature and every OTHER member of the double is genuinely typed
-  // (fakeSubprocess builds a real Subprocess shape).
-  Bun.spawn = ((..._args: Parameters<typeof Bun.spawn>) =>
-    fakeSubprocess(makeChild())) as typeof Bun.spawn;
-  return () => {
-    Bun.spawn = original;
-  };
+  return overrideWorkerSpawnForTesting(() => fakeSubprocess(makeChild()));
 }
 
 function neverExits(): Promise<number> {

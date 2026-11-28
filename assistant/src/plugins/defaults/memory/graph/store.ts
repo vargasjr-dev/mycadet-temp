@@ -28,6 +28,7 @@ import type {
   NewNode,
   NewTrigger,
 } from "./types.js";
+import { memoryTypeSchema } from "./types.js";
 
 /**
  * The memory graph cluster lives in the dedicated memory database
@@ -56,7 +57,7 @@ function rowToNode(row: typeof memoryGraphNodes.$inferSelect): MemoryNode {
   return {
     id: row.id,
     content: row.content,
-    type: row.type as MemoryType,
+    type: memoryTypeSchema.parse(row.type),
     created: row.created,
     lastAccessed: row.lastAccessed,
     lastConsolidated: row.lastConsolidated,

@@ -1012,12 +1012,12 @@ describe("createToolExecutor: subagent tool-call stats", () => {
 
   /** Executor that returns an error result for the named tools, ok otherwise. */
   function makeExecutor(failing: Set<string> = new Set<string>()) {
-    return {
-      execute: async (name: string): Promise<ToolExecutionResult> =>
-        failing.has(name)
-          ? { content: "boom", isError: true }
-          : { content: "ok", isError: false },
-    } as unknown as ToolExecutor;
+    const executor = new ToolExecutor(noopPrompter);
+    executor.execute = async (name): Promise<ToolExecutionResult> =>
+      failing.has(name)
+        ? { content: "boom", isError: true }
+        : { content: "ok", isError: false };
+    return executor;
   }
 
   test("counts every dispatch but only the results that were not errors", async () => {

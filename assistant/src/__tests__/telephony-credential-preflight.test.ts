@@ -183,7 +183,7 @@ describe("resolveTelephonyCredentialReadiness", () => {
   test("TTS not-playable but a credentialed playable fallback exists → ready", async () => {
     ttsCapability = {
       status: "not-playable",
-      providerId: "compressed-only" as TtsProviderId,
+      providerId: "compressed-only",
       reason: "unsupported-format",
     };
     fallbackProviderId = "elevenlabs";
@@ -260,7 +260,7 @@ describe("resolveTelephonyCredentialReadiness", () => {
   test("TTS unsupported-format with no fallback → not-ready with a tts entry", async () => {
     ttsCapability = {
       status: "not-playable",
-      providerId: "compressed-only" as TtsProviderId,
+      providerId: "compressed-only",
       reason: "unsupported-format",
     };
 

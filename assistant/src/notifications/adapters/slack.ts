@@ -220,8 +220,16 @@ function buildRequesterIdBlock(
  *   Context — invite directive
  *   Context — guardian verification note (conditional)
  */
+type ApprovalBlockContext = Pick<
+  ChannelDeliveryPayload,
+  | "sourceEventName"
+  | "approvalContext"
+  | "accessRequestContext"
+  | "toolApprovalSource"
+>;
+
 function buildAccessRequestCardBlocks(
-  payload: ChannelDeliveryPayload,
+  payload: ApprovalBlockContext,
 ): KnownBlock[] {
   const approval = payload.approvalContext!;
   const view = buildAccessRequestCardView(payload.accessRequestContext!);
@@ -338,7 +346,7 @@ function splitAtCardBodyLimit(text: string): { head: string; tail?: string } {
  *   Section — continuation of body text exceeding the card's 200-char cap
  */
 function buildToolApprovalCardBlocks(
-  payload: ChannelDeliveryPayload,
+  payload: ApprovalBlockContext,
   messageText: string,
 ): KnownBlock[] {
   const approval = payload.approvalContext!;
@@ -406,7 +414,7 @@ function buildToolApprovalCardBlocks(
  * Exported for characterization tests of the approval-card block output.
  */
 export function buildApprovalNotificationBlocks(
-  payload: ChannelDeliveryPayload,
+  payload: ApprovalBlockContext,
   messageText: string,
 ): KnownBlock[] {
   if (

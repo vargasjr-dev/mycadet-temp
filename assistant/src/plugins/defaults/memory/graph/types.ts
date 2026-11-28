@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type {
   memoryGraphEdges,
   memoryGraphNodes,
@@ -9,15 +11,17 @@ import type {
 // ---------------------------------------------------------------------------
 
 /** Classification of what kind of memory a node represents. */
-export type MemoryType =
-  | "episodic" // specific moments, conversations, events
-  | "semantic" // facts, knowledge, understanding
-  | "procedural" // learned skills, how-to knowledge
-  | "emotional" // feelings attached to memories
-  | "prospective" // future-oriented, things to remember to do
-  | "behavioral" // things that change how the assistant acts going forward
-  | "narrative" // the story a memory becomes over time
-  | "shared"; // memories that belong to a relationship, not either party
+export const memoryTypeSchema = z.enum([
+  "episodic", // specific moments, conversations, events
+  "semantic", // facts, knowledge, understanding
+  "procedural", // learned skills, how-to knowledge
+  "emotional", // feelings attached to memories
+  "prospective", // future-oriented, things to remember to do
+  "behavioral", // things that change how the assistant acts going forward
+  "narrative", // the story a memory becomes over time
+  "shared", // memories that belong to a relationship, not either party
+]);
+export type MemoryType = z.infer<typeof memoryTypeSchema>;
 
 /** How detailed the memory is — degrades over time via consolidation. */
 export type Fidelity = typeof memoryGraphNodes.$inferSelect.fidelity;

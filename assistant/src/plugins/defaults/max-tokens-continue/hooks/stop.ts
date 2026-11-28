@@ -13,8 +13,10 @@ import type { HookFunction, StopContext } from "@mycadet/plugin-api";
 
 import { clearMaxTokensContinueBudget } from "../continue-state-store.js";
 
-const stop: HookFunction<StopContext> = async (ctx) => {
-  clearMaxTokensContinueBudget(ctx.conversationId);
-};
+const stop = (async ({
+  conversationId,
+}: Pick<StopContext, "conversationId">) => {
+  clearMaxTokensContinueBudget(conversationId);
+}) satisfies HookFunction<StopContext>;
 
 export default stop;

@@ -15,8 +15,11 @@
 import { type DesktopPresenceState } from "@mycadet/service-contracts/desktop-presence";
 
 import type { AssistantEvent } from "../api/index.js";
-import type { InterfaceId } from "../channels/types.js";
-import { HostProxyCapability } from "../types/host-capabilities.js";
+import { type InterfaceId, parseInterfaceId } from "../channels/types.js";
+import {
+  HOST_PROXY_CAPABILITIES,
+  type HostProxyCapability,
+} from "../types/host-capabilities.js";
 
 // ---------------------------------------------------------------------------
 // Message type → capability inference
@@ -230,9 +233,14 @@ export class AssistantEventHub {
    */
   subscribe(subscriber: SubscriberInput): AssistantEventSubscription {
     if (_hubSubscribeOverrideForTesting) {
-      return _hubSubscribeOverrideForTesting(
-        subscriber,
-      ) as AssistantEventSubscription;
+      const fixture = _hubSubscribeOverrideForTesting(subscriber);
+      return {
+        connectionId: fixture.connectionId ?? crypto.randomUUID(),
+        get active() {
+          return fixture.active ?? true;
+        },
+        dispose: (reason) => fixture.dispose?.(reason),
+      };
     }
     // Deduplicate: dispose stale subscribers for the same clientId.
     if (subscriber.type === "client") {
@@ -437,9 +445,9 @@ export class AssistantEventHub {
    */
   getClientById(clientId: string): ClientEntry | undefined {
     if (_hubClientsOverrideForTesting?.getClientById) {
-      return _hubClientsOverrideForTesting.getClientById(clientId) as
-        | ClientEntry
-        | undefined;
+      return clientFixture(
+        _hubClientsOverrideForTesting.getClientById(clientId),
+      );
     }
     for (const entry of this.activeClientEntries(clientId)) {
       return entry;
@@ -593,9 +601,9 @@ export class AssistantEventHub {
    */
   listClientsByCapability(capability: HostProxyCapability): ClientEntry[] {
     if (_hubClientsOverrideForTesting?.listClientsByCapability) {
-      return _hubClientsOverrideForTesting.listClientsByCapability(
-        capability,
-      ) as ClientEntry[];
+      return clientFixtures(
+        _hubClientsOverrideForTesting.listClientsByCapability(capability),
+      );
     }
     return this.clientEntries().filter((c) =>
       c.capabilities.includes(capability),
@@ -610,9 +618,11 @@ export class AssistantEventHub {
     capability: HostProxyCapability,
   ): ClientEntry | undefined {
     if (_hubClientsOverrideForTesting?.getMostRecentClientByCapability) {
-      return _hubClientsOverrideForTesting.getMostRecentClientByCapability(
-        capability,
-      ) as ClientEntry | undefined;
+      return clientFixture(
+        _hubClientsOverrideForTesting.getMostRecentClientByCapability(
+          capability,
+        ),
+      );
     }
     return this.listClientsByCapability(capability)[0];
   }
@@ -623,9 +633,9 @@ export class AssistantEventHub {
    */
   listClientsByInterface(interfaceId: InterfaceId): ClientEntry[] {
     if (_hubClientsOverrideForTesting?.listClientsByInterface) {
-      return _hubClientsOverrideForTesting.listClientsByInterface(
-        interfaceId,
-      ) as ClientEntry[];
+      return clientFixtures(
+        _hubClientsOverrideForTesting.listClientsByInterface(interfaceId),
+      );
     }
     return this.clientEntries().filter((c) => c.interfaceId === interfaceId);
   }
@@ -783,19 +793,59 @@ export function setBroadcastOverrideForTesting(fn?: BroadcastOverride): void {
  * getActorPrincipalIdForClient, listClientsByCapability,
  * getMostRecentClientByCapability); everything else stays real.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type LooseClientEntry = Record<string, any> | null;
+type HubClientFixture = Partial<
+  Omit<ClientEntry, "interfaceId" | "capabilities">
+> & {
+  id?: string;
+  interfaceId?: string;
+  capabilities?: readonly string[];
+};
+
+function clientFixture(
+  fixture: HubClientFixture | null | undefined,
+): ClientEntry | undefined {
+  if (!fixture) {
+    return undefined;
+  }
+  return {
+    filter: {},
+    callback: () => {},
+    active: true,
+    onEvict: () => {},
+    connectedAt: new Date(0),
+    lastActiveAt: new Date(0),
+    clientId: fixture.id ?? "test-client",
+    connectionId: "test-connection",
+    ...fixture,
+    type: "client",
+    interfaceId: parseInterfaceId(fixture.interfaceId) ?? "web",
+    capabilities: HOST_PROXY_CAPABILITIES.filter((capability) =>
+      fixture.capabilities?.includes(capability),
+    ),
+  };
+}
+
+function clientFixtures(fixtures: HubClientFixture[] | null): ClientEntry[] {
+  const entries: ClientEntry[] = [];
+  for (const fixture of fixtures ?? []) {
+    const entry = clientFixture(fixture);
+    if (entry) {
+      entries.push(entry);
+    }
+  }
+  return entries;
+}
 
 export interface HubClientsOverride {
-  getClientById?(clientId: string): LooseClientEntry | undefined;
+  getClientById?(clientId: string): HubClientFixture | null | undefined;
   getActorPrincipalIdForClient?(clientId: string): string | undefined;
   listClientsByCapability?(
     capability: HostProxyCapability,
-  ): LooseClientEntry[] | null;
+  ): HubClientFixture[] | null;
   getMostRecentClientByCapability?(
     capability: HostProxyCapability,
-  ): LooseClientEntry | undefined;
-  listClientsByInterface?(interfaceId: string): LooseClientEntry[];
+  ): HubClientFixture | null | undefined;
+  listClientsByInterface?(interfaceId: string): HubClientFixture[];
 }
 
 let _hubClientsOverrideForTesting: HubClientsOverride | undefined;
@@ -829,12 +879,11 @@ export function setHubPublishOverrideForTesting(
   _hubPublishOverrideForTesting = fn;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type LooseSubscription = any;
+type HubSubscribeOverride = (
+  subscriber: SubscriberInput,
+) => Partial<AssistantEventSubscription>;
 
-let _hubSubscribeOverrideForTesting:
-  | ((subscriber: LooseSubscription) => LooseSubscription)
-  | undefined;
+let _hubSubscribeOverrideForTesting: HubSubscribeOverride | undefined;
 
 /**
  * Test seam: intercept `assistantEventHub.subscribe` calls so tests can
@@ -843,7 +892,7 @@ let _hubSubscribeOverrideForTesting:
  * real subscribe.
  */
 export function setHubSubscribeOverrideForTesting(
-  fn?: (subscriber: LooseSubscription) => LooseSubscription,
+  fn?: HubSubscribeOverride,
 ): void {
   _hubSubscribeOverrideForTesting = fn;
 }

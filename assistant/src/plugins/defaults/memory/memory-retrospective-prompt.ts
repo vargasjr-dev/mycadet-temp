@@ -103,9 +103,10 @@ function substituteInstructionParts(
   template: string,
   parts: InstructionParts,
 ): string {
+  const values = new Map(Object.entries(parts));
   return template.replace(
     PLACEHOLDER_PATTERN,
-    (_match, name: string) => parts[name as keyof InstructionParts],
+    (match, name: string) => values.get(name) ?? match,
   );
 }
 

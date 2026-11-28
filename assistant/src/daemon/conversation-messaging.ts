@@ -26,10 +26,7 @@ import {
 } from "../channels/types.js";
 import { parseImageDimensions } from "../context/image-dimensions.js";
 import type { SupportedLocale } from "../i18n/index.js";
-import {
-  type ProviderMessageMetadata,
-  providerMessageMetadataSchema,
-} from "../messaging/provider-message-metadata.js";
+import { providerMessageMetadataSchema } from "../messaging/provider-message-metadata.js";
 import {
   buildSlackTimezoneMetadata,
   type SlackMessageMetadata,
@@ -795,18 +792,16 @@ export function buildSlackMetaForPersistence(params: {
  * envelope; do not extend it.
  */
 export function buildProviderMetaForPersistence(params: {
-  channelInbound: ProviderMessageMetadata | undefined;
+  channelInbound: unknown;
   turnChannel: string | undefined;
 }): string | null {
   const inbound = params.channelInbound;
-  if (!inbound) {
-    return null;
-  }
-  if (params.turnChannel !== inbound.source || inbound.source === "slack") {
-    return null;
-  }
   const parsed = providerMessageMetadataSchema.safeParse(inbound);
-  if (!parsed.success) {
+  if (
+    !parsed.success ||
+    params.turnChannel !== parsed.data.source ||
+    parsed.data.source === "slack"
+  ) {
     return null;
   }
   return JSON.stringify(parsed.data);
@@ -1286,13 +1281,7 @@ export async function persistQueuedMessageBody(
       clientOsFromRequest: _rawClientOsFromRequest,
       modeSession: _rawModeSession,
       ...metadataWithoutSlackInbound
-    } = (metadata ?? {}) as Record<string, unknown> & {
-      slackInbound?: SlackInboundMessageMetadata;
-      channelInbound?: ProviderMessageMetadata;
-      scripted?: unknown;
-      clientOsFromRequest?: unknown;
-      modeSession?: unknown;
-    };
+    } = metadata ?? {};
     const slackMeta = buildSlackMetaForPersistence({
       slackInbound: rawSlackInbound,
       turnChannel: turnCtx?.userMessageChannel,

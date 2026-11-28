@@ -1,3 +1,6 @@
+import { z } from "zod";
+
+import { getObjectProperty } from "../../../util/object.js";
 /**
  * Pure transformer that converts a raw CDP `Accessibility.getFullAXTree`
  * result into a typed list of interactive snapshot elements plus a
@@ -13,7 +16,6 @@
  * `executeBrowserSnapshot` in `browser-execution.ts`, so the migration in
  * a later PR is a direct drop-in replacement.
  */
-
 import { safeStringSlice } from "../../../util/unicode.js";
 
 // ── Types ─────────────────────────────────────────────────────────────
@@ -115,30 +117,25 @@ const PROPERTY_ALLOWLIST: ReadonlySet<string> = new Set([
 // transformer accepts any JSON-ish input and defensively validates each
 // field.
 
-interface RawAxValue {
-  type?: string;
-  value?: unknown;
-}
-
-interface RawAxProperty {
-  name?: string;
-  value?: RawAxValue;
-}
-
-interface RawAxNode {
-  nodeId?: string;
-  role?: RawAxValue;
-  name?: RawAxValue;
-  value?: RawAxValue;
-  properties?: RawAxProperty[];
-  backendDOMNodeId?: number;
-  childIds?: string[];
-  ignored?: boolean;
-}
-
-interface RawAxTree {
-  nodes?: RawAxNode[];
-}
+const rawAxValueSchema = z.looseObject({
+  type: z.string().optional(),
+  value: z.unknown().optional(),
+});
+const rawAxPropertySchema = z.looseObject({
+  name: z.string().optional(),
+  value: rawAxValueSchema.optional(),
+});
+const rawAxNodeSchema = z.looseObject({
+  nodeId: z.string().optional(),
+  role: rawAxValueSchema.optional(),
+  name: rawAxValueSchema.optional(),
+  value: rawAxValueSchema.optional(),
+  properties: z.array(rawAxPropertySchema).optional(),
+  backendDOMNodeId: z.number().optional(),
+  childIds: z.array(z.string()).optional(),
+  ignored: z.boolean().optional(),
+});
+type RawAxNode = z.infer<typeof rawAxNodeSchema>;
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
@@ -315,13 +312,16 @@ export function transformAxTree(
 ): AxSnapshotResult {
   const maxElements = opts?.maxElements ?? DEFAULT_MAX_ELEMENTS;
 
-  const tree = rawTree as RawAxTree | null;
-  const rawNodes = tree?.nodes;
+  const rawNodes = getObjectProperty(rawTree, "nodes");
   if (!Array.isArray(rawNodes) || rawNodes.length === 0) {
     return { elements: [], selectorMap: new Map() };
   }
 
-  const orderedNodes = walkAxTreeInDocumentOrder(rawNodes);
+  const validatedNodes = rawNodes.flatMap((node: unknown) => {
+    const parsed = rawAxNodeSchema.safeParse(node);
+    return parsed.success ? [parsed.data] : [];
+  });
+  const orderedNodes = walkAxTreeInDocumentOrder(validatedNodes);
 
   const elements: AxSnapshotElement[] = [];
   const selectorMap = new Map<ElementId, number>();

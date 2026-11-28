@@ -1137,7 +1137,7 @@ export function createSurfaceMutex(): SurfaceMutex {
   // defineProperty, NOT Object.assign: assign invokes the getter ONCE at
   // assignment time (chains still empty) and stamps a static 0 — the count
   // would never move again.
-  const surfaceMutex = mutex as SurfaceMutex;
+  const surfaceMutex = Object.assign(mutex, { size: 0 });
   Object.defineProperty(surfaceMutex, "size", {
     get: () => chains.size,
     configurable: true,

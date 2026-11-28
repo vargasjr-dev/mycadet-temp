@@ -111,6 +111,12 @@ function sendableImageMimeType(
   return null;
 }
 
+function isBase64Source<T extends MediaSource>(
+  source: T,
+): source is Extract<T, { type: "base64" }> {
+  return source.type === "base64";
+}
+
 /**
  * Narrow a media source to its base64 arm. After {@link resolveMediaReferences}
  * runs, provider transforms only ever see base64 sources; this asserts that
@@ -121,14 +127,14 @@ function sendableImageMimeType(
 export function base64Source<T extends MediaSource>(
   source: T,
 ): Extract<T, { type: "base64" }> {
-  if (source.type !== "base64") {
+  if (!isBase64Source(source)) {
     throw new Error(
       `Unresolved workspace_ref media source reached the provider transform ` +
-        `(attachmentId=${source.attachmentId}). ` +
+        `(attachmentId=${"attachmentId" in source ? source.attachmentId : "unknown"}). ` +
         `resolveMediaReferences must run before serializing messages.`,
     );
   }
-  return source as Extract<T, { type: "base64" }>;
+  return source;
 }
 
 /**

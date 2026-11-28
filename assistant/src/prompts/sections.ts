@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { parseFrontmatterFields } from "../skills/frontmatter.js";
+import type { OnboardingContext } from "../types/onboarding-context.js";
 import {
   getWorkspacePromptPath,
   getWorkspaceSystemPromptDir,
@@ -26,7 +27,9 @@ const log = getLogger("system-prompt-sections");
  * referenced by name in a section's `enabled` predicate or `{{variable}}`
  * interpolation.
  */
-export type SectionRenderContext = Record<string, unknown>;
+export type SectionRenderContext = Record<string, unknown> & {
+  onboardingContext?: OnboardingContext;
+};
 
 /**
  * Render static sections in id-sort order, then dynamic sections in id-sort

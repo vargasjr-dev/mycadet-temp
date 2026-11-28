@@ -226,7 +226,11 @@ describe("workspace tool loader", () => {
     // it returns isError=true with a "no execute implementation" message.
     const result = await tool!.execute(
       {},
-      {} as unknown as Parameters<Tool["execute"]>[1],
+      {
+        workingDir: "/tmp",
+        conversationId: "test-conversation",
+        trustClass: "guardian",
+      },
     );
     expect(result.isError).toBe(true);
   });

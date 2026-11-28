@@ -68,6 +68,28 @@ function isEnvVarMethod(
  */
 export type AcpClientFactory = (agent: Agent) => Client;
 
+function readAcpOutput(
+  stdout: NodeJS.ReadableStream,
+): ReadableStream<Uint8Array> {
+  const reader = Readable.toWeb(stdout).getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const chunk = await reader.read();
+      if (chunk.done) {
+        controller.close();
+      } else if (chunk.value instanceof Uint8Array) {
+        controller.enqueue(chunk.value);
+      } else {
+        await reader.cancel("ACP subprocess stdout emitted a non-binary chunk");
+        controller.error(
+          new TypeError("ACP subprocess stdout emitted a non-binary chunk"),
+        );
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+}
+
 /**
  * Manages an ACP agent child process and its protocol connection.
  */
@@ -125,9 +147,7 @@ export class AcpAgentProcess {
 
     const stream = acp.ndJsonStream(
       Writable.toWeb(this.proc.stdin!),
-      Readable.toWeb(
-        this.proc.stdout!,
-      ) as unknown as ReadableStream<Uint8Array>,
+      readAcpOutput(this.proc.stdout!),
     );
 
     this.connection = new acp.ClientSideConnection(

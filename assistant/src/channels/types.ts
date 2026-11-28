@@ -327,13 +327,13 @@ void _hostProxySupportKeysAreInterfaceIds;
  * chrome-extension, should pass the capability explicitly:
  * `supportsHostProxy(id, "host_browser")`.
  */
-export function supportsHostProxy(id: InterfaceId): id is HostProxyInterfaceId;
+export function supportsHostProxy(id: string): id is HostProxyInterfaceId;
 export function supportsHostProxy(
-  id: InterfaceId,
+  id: string,
   capability: HostProxyCapability,
 ): boolean;
 export function supportsHostProxy(
-  id: InterfaceId,
+  id: string,
   capability?: HostProxyCapability,
 ): boolean {
   if (!isHostProxyInterfaceId(id)) {

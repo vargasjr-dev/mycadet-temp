@@ -7,8 +7,9 @@
  * module adds: which plugin the route belongs to, the path it composes, the
  * registration type it derives, and what it refuses.
  */
-
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+
+import { AssistantConfigSchema } from "../config/schema.js";
 
 const loader = await import("../config/loader.js");
 const registration = await import("../inbound/cloud-callback-registration.js");
@@ -153,9 +154,11 @@ describe("resolveWebhookUrl", () => {
     // admits it only when it matches a claimed path byte for byte. A trailing
     // slash on this URL would be rejected before the gateway ever saw it.
     process.env.IS_CLOUD = "true";
-    const configSpy = spyOn(loader, "getConfig").mockReturnValue({
-      ingress: { publicBaseUrl: "https://tunnel.mycadet.ai/assistant-abc" },
-    } as ReturnType<typeof loader.getConfig>);
+    const configSpy = spyOn(loader, "getConfig").mockReturnValue(
+      AssistantConfigSchema.parse({
+        ingress: { publicBaseUrl: "https://tunnel.mycadet.ai/assistant-abc" },
+      }),
+    );
     const spy = spyOn(registration, "resolveCallbackUrl").mockImplementation(
       async (directUrl) => directUrl(),
     );
@@ -175,9 +178,11 @@ describe("resolveWebhookUrl", () => {
   test("keeps the trailing slash on a self-hosted ingress URL", async () => {
     // Off a pod the direct URL never rides the tunnel, so the spelling stays
     // what it always was.
-    const configSpy = spyOn(loader, "getConfig").mockReturnValue({
-      ingress: { publicBaseUrl: "https://assistant.example.test" },
-    } as ReturnType<typeof loader.getConfig>);
+    const configSpy = spyOn(loader, "getConfig").mockReturnValue(
+      AssistantConfigSchema.parse({
+        ingress: { publicBaseUrl: "https://assistant.example.test" },
+      }),
+    );
     const spy = spyOn(registration, "resolveCallbackUrl").mockImplementation(
       async (directUrl) => directUrl(),
     );

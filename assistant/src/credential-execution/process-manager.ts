@@ -29,7 +29,10 @@ import {
 
 const log = getLogger("ces-process-manager");
 
-type PmLogger = ReturnType<typeof getLogger>;
+type PmLogger = Pick<
+  ReturnType<typeof getLogger>,
+  "info" | "warn" | "debug" | "error"
+>;
 
 const SOCKET_CONNECT_TIMEOUT_MS = 5_000;
 

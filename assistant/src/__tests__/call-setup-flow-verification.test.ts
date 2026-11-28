@@ -213,19 +213,22 @@ function createFlow(opts?: {
     finalizeCall: (callSessionId, conversationId) => {
       finalized.push({ callSessionId, conversationId });
     },
-    addMessage: (async (
-      conversationId: string,
-      role: string,
-      content: string,
-      options?: { metadata?: Record<string, unknown> },
-    ) => {
+    addMessage: async (conversationId, role, content, options) => {
       addedMessages.push({
         conversationId,
         role,
         content,
         metadata: options?.metadata,
       });
-    }) as unknown as CallSetupFlowDeps["addMessage"],
+      return {
+        id: "test-message",
+        conversationId,
+        role,
+        content,
+        createdAt: Date.now(),
+        deduplicated: false,
+      };
+    },
     postPointerMessage: (
       conversationId: string,
       event: string,

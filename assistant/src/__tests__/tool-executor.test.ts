@@ -5,6 +5,7 @@ import { finalizeTool } from "../tools/tool-defaults.js";
 import { AllowlistOption } from "../tools/tool-types.js";
 import { ScopeOption } from "../tools/tool-types.js";
 import { RiskLevel } from "../tools/tool-types.js";
+import type { OwnerInfo } from "../tools/types.js";
 import type { OwnerKind } from "../tools/types.js";
 import type { Tool, ToolExecutionResult } from "../tools/types.js";
 import { createAbortReason } from "../util/abort-reasons.js";
@@ -22,7 +23,13 @@ let lastCheckArgs:
   | undefined;
 
 /** Optional override for getTool — lets tests supply skill-origin tools. */
-let getToolOverride: ((name: string) => Tool | undefined) | undefined;
+let getToolOverride:
+  | ((name: string) =>
+      | (Tool & {
+          owner?: OwnerInfo;
+        })
+      | undefined)
+  | undefined;
 
 /** Optional override for getAllTools — lets tests supply a registry snapshot. */
 let getAllToolsOverride: (() => Tool[]) | undefined;
@@ -125,9 +132,7 @@ mock.module("../tools/registry.js", () => ({
   // surfacing the optional `owner`-shaped field from the override-produced
   // tool so existing tests can encode owner inline.
   getToolOwner: (name: string) => {
-    const t = getToolOverride?.(name) as
-      | { owner?: { kind: "skill" | "mcp" | "plugin"; id: string } }
-      | undefined;
+    const t = getToolOverride?.(name);
     return t?.owner;
   },
 }));

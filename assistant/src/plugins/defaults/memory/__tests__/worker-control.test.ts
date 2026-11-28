@@ -8,10 +8,11 @@
  *   - fails fast when the child exits during startup,
  *   - on timeout, terminates a still-alive child only when asked.
  */
-
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "bun:test";
+
+import { overrideWorkerSpawnForTesting } from "../../../../util/worker-process.js";
 
 // Captured at module scope: the preload cleans up its env var between suites.
 const PRELOAD_WS = process.env.CADET_WORKSPACE_DIR!;
@@ -66,11 +67,7 @@ function stubBunSpawn(
     exited?: Promise<unknown>;
   },
 ): () => void {
-  const original = Bun.spawn;
-  Bun.spawn = (() => makeChild()) as unknown as typeof Bun.spawn;
-  return () => {
-    Bun.spawn = original;
-  };
+  return overrideWorkerSpawnForTesting(makeChild);
 }
 
 /** A promise that never resolves — stands in for a still-alive child. */

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * GitHub watcher provider — polls for new PRs, issues, and review requests.
  *
@@ -9,7 +11,6 @@
  * token) stored under `github`. The token needs at minimum the
  * `notifications` scope (classic) or Notification read permission (fine-grained).
  */
-
 import type { OAuthConnection } from "../../oauth/connection.js";
 import { resolveOAuthConnection } from "../../oauth/connection-resolver.js";
 import { getLogger } from "../../util/logger.js";
@@ -24,22 +25,25 @@ const log = getLogger("watcher:github");
 
 // ── API types ──────────────────────────────────────────────────────────────────
 
-interface GitHubNotification {
-  id: string;
-  reason: string; // 'assign', 'author', 'comment', 'mention', 'review_requested', 'subscribed', etc.
-  unread: boolean;
-  updated_at: string;
-  subject: {
-    title: string;
-    url: string | null;
-    latest_comment_url: string | null;
-    type: "Issue" | "PullRequest" | "Release" | "Commit" | string;
-  };
-  repository: {
-    full_name: string;
-    html_url: string;
-  };
-}
+const githubNotificationsSchema = z.array(
+  z.looseObject({
+    id: z.string(),
+    reason: z.string(),
+    unread: z.boolean(),
+    updated_at: z.string(),
+    subject: z.looseObject({
+      title: z.string(),
+      url: z.string().nullable(),
+      latest_comment_url: z.string().nullable(),
+      type: z.string(),
+    }),
+    repository: z.looseObject({
+      full_name: z.string(),
+      html_url: z.string(),
+    }),
+  }),
+);
+type GitHubNotification = z.infer<typeof githubNotificationsSchema>[number];
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -113,7 +117,7 @@ async function fetchNotificationsPage(
     throw new Error(`GitHub Notifications API ${resp.status}: ${body}`);
   }
 
-  const items = resp.body as GitHubNotification[];
+  const items = githubNotificationsSchema.parse(resp.body);
   // GitHub returns 50 per page; if we got a full page there may be more
   const hasMore = items.length === 50;
   return { items, hasMore };

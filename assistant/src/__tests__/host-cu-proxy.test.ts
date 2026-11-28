@@ -9,6 +9,10 @@ import {
 import { isObjectRecord } from "../util/object.js";
 
 const messageIdSchema = z.string();
+const observationRequestSchema = z.object({
+  requestId: z.string(),
+  input: z.custom<Record<string, unknown>>(isObjectRecord),
+});
 const sentMessages: Record<string, unknown>[] = [];
 const sentOptions: unknown[] = [];
 let mockHasClient = false;
@@ -2114,12 +2118,9 @@ describe("HostCuProxy", () => {
       connect(["host_cu", "host_cu_sequence"]);
       const pending = sequence();
       expect(sentMessages).toHaveLength(1);
-      const sent = sentMessages[0] as {
-        requestId: string;
-        toolName: string;
-        targetClientId: string;
-        input: Record<string, unknown>;
-      };
+      const sent = observationRequestSchema
+        .extend({ toolName: z.string(), targetClientId: z.string() })
+        .parse(sentMessages[0]);
       expect(sent.toolName).toBe("computer_use_sequence");
       expect(sent.targetClientId).toBe("mac-1");
       expect(sent.input.actions).toEqual(ACTIONS);
@@ -2171,10 +2172,7 @@ describe("HostCuProxy", () => {
         "mac-1",
         "user-1",
       );
-      const sent = sentMessages.at(-1) as {
-        requestId: string;
-        input: Record<string, unknown>;
-      };
+      const sent = observationRequestSchema.parse(sentMessages.at(-1));
       return { pending, sent };
     }
 
@@ -2254,10 +2252,7 @@ describe("HostCuProxy", () => {
           clientId,
           "user-1",
         );
-        const sent = sentMessages.at(-1) as {
-          requestId: string;
-          input: Record<string, unknown>;
-        };
+        const sent = observationRequestSchema.parse(sentMessages.at(-1));
         return { pending, sent };
       };
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { AssistantConfigSchema } from "../config/schema.js";
 import { writeSlackMetadata } from "../messaging/providers/slack/message-metadata.js";
 import type { MessageLexicalSearchResult } from "../persistence/embeddings/messages-lexical-index.js";
 
@@ -595,7 +596,7 @@ function makeContext(
   return {
     workingDir: "/tmp/example-workspace",
     conversationId: "current-conversation",
-    config: {} as RecallSearchContext["config"],
+    config: AssistantConfigSchema.parse({}),
     ...overrides,
   };
 }

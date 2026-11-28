@@ -359,16 +359,16 @@ function cacheKey(provider: string, model: string, extras?: string[]): string {
   return `${provider}:${model}`;
 }
 
-function getCachedOrCreate<T extends EmbeddingBackend>(
+function getCachedOrCreate(
   provider: string,
   model: string,
-  create: () => T,
+  create: () => EmbeddingBackend,
   extras?: string[],
-): T {
+): EmbeddingBackend {
   const key = cacheKey(provider, model, extras);
   const existing = backendCache.get(key);
   if (existing) {
-    return existing as T;
+    return existing;
   }
   const instance = create();
   backendCache.set(key, instance);

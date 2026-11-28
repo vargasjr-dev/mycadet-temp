@@ -30,7 +30,6 @@ import type { AdmissionPolicy, TrustVerdict } from "@mycadet/gateway-client";
 import { TrustClass } from "@mycadet/gateway-client";
 
 import type { SetupOutcome } from "../call-setup-router.js";
-import type { CallSession } from "../types.js";
 
 // `resolveActorTrust` must never be consulted by the router — the gateway
 // verdict is the sole trust source. The mock throws so a regression back to
@@ -151,7 +150,10 @@ function routeOutbound(verdict?: TrustVerdict | null) {
     callSessionId: "cs_1",
     session: {
       initiatedFromConversationId: "conv_1",
-    } as unknown as CallSession,
+      callMode: null,
+      inviteFriendName: null,
+      verificationSessionId: null,
+    },
     from: "+12025550199",
     to: "+12025550142",
     admissionPolicy: null,
@@ -440,9 +442,13 @@ describe("routeSetup — admission floor table", () => {
   ];
 
   for (const { policy, expected } of cases) {
-    for (const [trustClass, action] of Object.entries(expected) as Array<
-      [TrustClass, SetupOutcome["action"]]
-    >) {
+    for (const trustClass of [
+      "unknown",
+      "unverified_contact",
+      "trusted_contact",
+      "guardian",
+    ] as const) {
+      const action = expected[trustClass];
       test(`${policy} routes ${trustClass} to ${action}`, async () => {
         const { outcome } = await route(policy, verdictFor(trustClass));
         expect(outcome.action).toBe(action);

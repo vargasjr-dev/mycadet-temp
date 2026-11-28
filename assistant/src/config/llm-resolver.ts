@@ -727,10 +727,9 @@ function deepMerge(...sources: Mergeable[]): Mergeable {
 }
 
 /**
- * Cast helper that documents the intent: after merging the code-owned base
- * (which is `LLMConfigBase`) with optional fragments, every required field is
- * still present, so the result satisfies `LLMConfigBase`.
+ * Check the accumulated base and profile fragments against the same schema
+ * that defines a resolved configuration.
  */
 function finalize(merged: Mergeable): z.infer<typeof LLMConfigBase> {
-  return merged as z.infer<typeof LLMConfigBase>;
+  return LLMConfigBase.parse(merged);
 }

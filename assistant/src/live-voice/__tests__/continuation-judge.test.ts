@@ -40,15 +40,15 @@ const baseArgs = {
 
 describe("createContinuationJudge", () => {
   test("drops below the threshold and asks with both utterances", async () => {
-    let seen: { body: unknown; options?: SendMessageOptions } | null = null;
+    const requests: Array<{ body: unknown; options?: SendMessageOptions }> = [];
     const judge = createContinuationJudge({
       resolveProvider: async () =>
         fakeProvider(async (messages, options) => {
           const block = messages[0]!.content[0]!;
-          seen = {
+          requests.push({
             body: JSON.parse(block.type === "text" ? block.text : ""),
             options,
-          };
+          });
           return jevResponse(0.09);
         }),
     });
@@ -63,15 +63,16 @@ describe("createContinuationJudge", () => {
       outcome: "drop",
       noul: 0.09,
     });
-    const request = seen as unknown as {
-      body: { state: Record<string, string> };
-      options: SendMessageOptions;
-    };
-    expect(request.body.state).toEqual({
-      interrupted_request: "Can you hit join now for me?",
-      caller_then_said: "Actually just point it out for me.",
+    expect(requests).toHaveLength(1);
+    const request = requests[0];
+
+    expect(request.body).toMatchObject({
+      state: {
+        interrupted_request: "Can you hit join now for me?",
+        caller_then_said: "Actually just point it out for me.",
+      },
     });
-    expect(request.options.config).toHaveProperty(
+    expect(request.options?.config).toHaveProperty(
       "callSite",
       VOICE_CONTINUATION_JUDGE_CALL_SITE,
     );

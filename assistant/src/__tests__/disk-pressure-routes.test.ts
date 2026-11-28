@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import type { AssistantEventEnvelope } from "../api/index.js";
 import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
@@ -10,7 +11,9 @@ import {
 import type { DiskUsageInfo } from "../util/disk-usage.js";
 
 let diskSample: DiskUsageInfo | null = null;
-const eventSubscribers = new Set<(event: unknown) => void>();
+const eventSubscribers = new Set<
+  (event: AssistantEventEnvelope) => void | Promise<void>
+>();
 
 mock.module("../util/disk-usage.js", () => ({
   getDiskUsageInfo: () => diskSample,
@@ -26,27 +29,30 @@ mock.module("../runtime/assistant-event.js", () => ({
   }),
 }));
 
-setBroadcastOverrideForTesting((message: unknown, conversationId?: string) => {
-  const event = { message, conversationId };
+setBroadcastOverrideForTesting((message, conversationId) => {
+  const event = {
+    id: "test-event",
+    emittedAt: new Date().toISOString(),
+    message,
+    conversationId,
+  };
   for (const callback of eventSubscribers) {
     callback(event);
   }
 });
-setHubPublishOverrideForTesting(async (event: unknown) => {
+setHubPublishOverrideForTesting(async (event) => {
   for (const callback of eventSubscribers) {
     callback(event);
   }
 });
-setHubSubscribeOverrideForTesting(
-  ({ callback }: { callback: (event: unknown) => void }) => {
-    eventSubscribers.add(callback);
-    return {
-      dispose: () => {
-        eventSubscribers.delete(callback);
-      },
-    };
-  },
-);
+setHubSubscribeOverrideForTesting(({ callback }) => {
+  eventSubscribers.add(callback);
+  return {
+    dispose: () => {
+      eventSubscribers.delete(callback);
+    },
+  };
+});
 
 const {
   DISK_PRESSURE_OVERRIDE_CONFIRMATION,

@@ -5,10 +5,11 @@
  * start` reports success) and the PID-file liveness probe, mirroring the
  * memory worker's worker-control tests.
  */
-
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { overrideWorkerSpawnForTesting } from "../../util/worker-process.js";
 
 // Captured at module scope: the preload cleans up its env var between suites.
 const PRELOAD_WS = process.env.CADET_WORKSPACE_DIR!;
@@ -57,11 +58,7 @@ function stubBunSpawn(
     exited?: Promise<unknown>;
   },
 ): () => void {
-  const original = Bun.spawn;
-  Bun.spawn = (() => makeChild()) as unknown as typeof Bun.spawn;
-  return () => {
-    Bun.spawn = original;
-  };
+  return overrideWorkerSpawnForTesting(makeChild);
 }
 
 function neverExits(): Promise<unknown> {

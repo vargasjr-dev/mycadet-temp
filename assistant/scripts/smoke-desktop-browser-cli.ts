@@ -7,9 +7,10 @@ import { join } from "node:path";
 import { IpcFrameReader, writeMessage } from "@mycadet/ipc-server-utils";
 import { Command } from "commander";
 import sharp from "sharp";
+import { z } from "zod";
 
 import { executeBrowserOperation } from "../src/browser/operations.js";
-import type { BrowserOperation } from "../src/browser/types.js";
+import { BROWSER_OPERATIONS } from "../src/browser/types.js";
 import { registerBrowserCommand } from "../src/cli/commands/browser.js";
 import { DesktopAutomationLease } from "../src/desktop/desktop-automation-lease.js";
 import {
@@ -81,15 +82,15 @@ const ipc = createServer((socket) => {
           writeMessage(socket, { id: request.id, result: { ok: true } });
           return;
         }
-        const body = (
-          request.params as {
-            body: {
-              operation: BrowserOperation;
-              input: Record<string, unknown>;
-              desktop: boolean;
-            };
-          }
-        ).body;
+        const { body } = z
+          .object({
+            body: z.object({
+              operation: z.enum(BROWSER_OPERATIONS),
+              input: z.record(z.string(), z.unknown()),
+              desktop: z.boolean(),
+            }),
+          })
+          .parse(request.params);
         assert.equal(request.method, "browser_execute");
         assert.equal(body.desktop, true);
         const result = await control.runBrowser(
@@ -133,10 +134,10 @@ async function cli(...args: string[]) {
   registerBrowserCommand(program);
   const chunks: string[] = [];
   const original = process.stdout.write;
-  process.stdout.write = ((chunk: unknown) => {
+  process.stdout.write = (chunk: unknown) => {
     chunks.push(String(chunk));
     return true;
-  }) as typeof original;
+  };
   try {
     await program.parseAsync([
       "bun",
@@ -149,11 +150,13 @@ async function cli(...args: string[]) {
   } finally {
     process.stdout.write = original;
   }
-  const result = JSON.parse(chunks.join("")) as {
-    ok: boolean;
-    content: string;
-    error?: string;
-  };
+  const result = z
+    .object({
+      ok: z.boolean(),
+      content: z.string(),
+      error: z.string().optional(),
+    })
+    .parse(JSON.parse(chunks.join("")));
   assert.equal(result.ok, true, JSON.stringify(result));
   return result.content;
 }
