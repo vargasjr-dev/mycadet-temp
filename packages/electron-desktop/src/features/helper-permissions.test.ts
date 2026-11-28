@@ -12,8 +12,9 @@ mock.module("electron", () =>
 );
 
 // The launchers resolve the helper's (per-environment) bundle through the
-// shared path resolver; the default sidecar/plist answers resolve
-// `cadet-mac-helper.app`.
+// shared path resolver; the fixtures below answer it with this sidecar
+// name. The env is pinned so the resolver's app-name fallback is stable.
+process.env.CADET_ENVIRONMENT ||= "production";
 let helperBundleName = "cadet-mac-helper";
 mock.module("node:fs", () => ({
   existsSync: () => true,

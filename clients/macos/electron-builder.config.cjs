@@ -18,17 +18,11 @@ const productName =
 const appId =
   env === "production" ? "ai.mycadet.electron" : `ai.mycadet.electron-${env}`;
 
-// Mirror build-mac-helper.sh's env→helper-bundle-name mapping so the packaged
-// app's `bin/` directory has the same folder name as the helper the build
-// script wrote to `resources/`. The runtime sidecar
-// `.cadet-mac-helper.bundle-name` carries the same string, so the runtime
-// resolves the .app folder from the sidecar rather than this mapping — but the
-// sidecar only reaches the packaged app if electron-builder copies it into
-// `bin/` alongside the bundle.
-const helperBundleName =
-  env === "production"
-    ? "Cadet"
-    : `Cadet ${env.charAt(0).toUpperCase() + env.slice(1)}`;
+// The helper is named exactly as the app — the same productName, and the
+// same name build-mac-helper.sh derives from getAppName() when it writes
+// the bundle into resources/. The sidecar file the build script writes
+// alongside keeps the runtime honest about the folder it shipped.
+const helperBundleName = productName;
 
 // The Communication Notifications entitlement is restricted: an app that
 // declares it without an authorizing provisioning profile is killed at launch.

@@ -151,34 +151,10 @@ exports.default = async function afterSign(context) {
   }
   const entitlementsDir = path.join(__dirname, "entitlements");
 
-  // The helper bundle's folder name is per-env (e.g. "Cadet",
-  // "Cadet Dev"). Discover it by reading the sidecar that
-  // build-mac-helper.sh writes alongside the bundle; fall back to walking
-  // the bin directory for any .app folder if the sidecar is missing.
-  let helperAppName = null;
-  const sidecarPath = path.join(binDir, ".cadet-mac-helper.bundle-name");
-  if (fs.existsSync(sidecarPath)) {
-    helperAppName = fs.readFileSync(sidecarPath, "utf8").trim();
-  }
-  if (!helperAppName) {
-    try {
-      const entries = fs.readdirSync(binDir, { withFileTypes: true });
-      const discovered = entries.find(
-        (entry) =>
-          entry.isDirectory() &&
-          entry.name.endsWith(".app") &&
-          entry.name !== "cadet-mac-helper.app",
-      );
-      if (discovered) {
-        helperAppName = discovered.name.replace(/\.app$/, "");
-      }
-    } catch {
-      // fall through to the default `cadet-mac-helper.app` name
-    }
-  }
-  const helperAppPath = helperAppName
-    ? path.join(binDir, `${helperAppName}.app`)
-    : path.join(binDir, "cadet-mac-helper.app");
+  // The helper bundle's folder carries the app's own name —
+  // build-mac-helper.sh derives it from getAppName(), the same source this
+  // hook's productName (packager.appInfo.productFilename) comes from.
+  const helperAppPath = path.join(binDir, `${productName}.app`);
 
   // The notifier addon is packed per architecture under bin/notifier/<arch>/,
   // so collect whatever architectures this build shipped.

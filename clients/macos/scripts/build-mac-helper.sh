@@ -32,26 +32,26 @@ fi
 
 # Per-environment helper identity so side-by-side installs (e.g. Cadet +
 # Cadet Dev) get distinct TCC entries instead of colliding on one shared
-# bundle id. Mirrors the app's appId/productName scheme in
-# electron-builder.config.cjs; production keeps the bare id + name so existing
-# grants persist.
+# bundle id. Mirrors the app's appId scheme in electron-builder.config.cjs;
+# production keeps the bare id so existing grants persist.
 ENV="${CADET_ENVIRONMENT:-local}"
 if [ "$ENV" = "production" ]; then
   HELPER_BUNDLE_ID="ai.mycadet.android.mac-helper"
-  HELPER_DISPLAY_NAME="Cadet"
 else
-  ENV_CAP="$(printf '%s' "${ENV:0:1}" | tr '[:lower:]' '[:upper:]')${ENV:1}"
   HELPER_BUNDLE_ID="ai.mycadet.android-${ENV}.mac-helper"
-  HELPER_DISPLAY_NAME="Cadet ${ENV_CAP}"
 fi
 
-# Name the .app folder AND the executable per environment. The helper is
+# The helper's display name IS the app's name — the single source is
+# getAppName(), the same function the app's productName, the dev-app
+# prepare script, and the runtime's helper-path fallbacks all use. Bun
+# resolves the TS import natively and the pack lane always has bun.
+HELPER_DISPLAY_NAME="$(cd "$ROOT_DIR" && bun --print "require('@mycadet/electron-desktop/app-name').getAppName()")"
+
+# Name the .app folder AND the executable after the app. The helper is
 # spawned directly (execve, not via LaunchServices); the Privacy & Security
 # list shows the .app folder name, not CFBundleName/CFBundleDisplayName or
-# the executable filename. The folder and binary carry the app's own name
-# ("Cadet", "Cadet Dev", …) so the permission prompt and the Settings row
-# read as Cadet — the helper is Cadet's own process, not a second app —
-# while the per-env suffix keeps side-by-side installs on distinct rows.
+# the executable filename — so the folder carrying the app's own name is
+# what makes the Settings row and the permission prompts read "Cadet".
 HELPER_BUNDLE_NAME="$HELPER_DISPLAY_NAME"
 HELPER_EXEC_NAME="$HELPER_DISPLAY_NAME"
 OUTPUT_BUNDLE="$OUTPUT_DIR/$HELPER_BUNDLE_NAME.app"

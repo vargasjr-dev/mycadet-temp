@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { NativeSidecarClient } from "./sidecar/supervisor";
 
+import { getAppName } from "./app-name";
+
 import log from "./app-logger";
 
 /**
@@ -17,20 +19,20 @@ import log from "./app-logger";
  */
 
 /**
- * The mac helper bundle's folder name is per-environment (e.g. "Cadet",
- * "Cadet Dev"). macOS System Settings → Privacy & Security renders the .app
- * folder name — not CFBundleName/CFBundleDisplayName, and not the binary's
- * filename — when listing the helper's grants, so the runtime resolves the
- * folder from the sidecar that build-mac-helper.sh writes alongside the
- * bundle (`.cadet-mac-helper.bundle-name`).
- *
- * When the sidecar is absent, discovery walks `<bin>/` for any `.app` folder
- * whose Info.plist matches the expected CFBundleExecutable, then falls back
- * to `Cadet.app`.
+ * The mac helper bundle's folder name is per-environment, but it is always
+ * the app's own name — build-mac-helper.sh derives it from getAppName() —
+ * so the fallback below IS getAppName(). macOS System Settings → Privacy &
+ * Security renders the .app folder name — not CFBundleName/
+ * CFBundleDisplayName, and not the binary's filename — when listing the
+ * helper's grants, so the runtime resolves the folder from the sidecar
+ * that build-mac-helper.sh writes alongside the bundle
+ * (`.cadet-mac-helper.bundle-name`). When the sidecar is absent,
+ * discovery walks `<bin>/` for any `.app` folder whose Info.plist matches
+ * the expected CFBundleExecutable, then falls back to the app's own name.
  */
 const SIDECAR_NAME = ".cadet-mac-helper.bundle-name";
-const DEFAULT_HELPER_BUNDLE_NAME = "Cadet";
-const DEFAULT_HELPER_EXECUTABLE = "Cadet";
+const DEFAULT_HELPER_BUNDLE_NAME = getAppName();
+const DEFAULT_HELPER_EXECUTABLE = getAppName();
 
 const readSidecarBundleName = (binDir: string): string | null => {
   const sidecarPath = path.join(binDir, SIDECAR_NAME);
