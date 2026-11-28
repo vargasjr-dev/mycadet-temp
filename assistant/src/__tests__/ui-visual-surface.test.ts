@@ -96,9 +96,9 @@ describe("ui_show advertises visual", () => {
     expect(surfaceTypeEnum).toContain("visual");
   });
 
-  test("the description points at the visualize skill in one index line", () => {
+  test("the description indexes the visual surface in one line", () => {
     expect(uiShowTool.description).toContain(
-      "visual (polished inline diagram/chart/explainer — PREFER this when explaining how something works or compares; load the `visualize` skill first)",
+      "visual (polished inline diagram/chart/explainer — PREFER this when explaining how something works, how parts relate, or comparing options side by side)",
     );
   });
 
@@ -505,16 +505,16 @@ describe("coordinate-system guards", () => {
 // Skill reference examples
 // ---------------------------------------------------------------------------
 
-describe("the visualize skill examples pass the fragment guards", () => {
-  const skillFile = join(
+describe("the visual fragment reference examples pass the fragment guards", () => {
+  const fixtureFile = join(
     import.meta.dir,
-    "../config/bundled-skills/visualize/SKILL.md",
+    "fixtures/visual-fragment-examples.md",
   );
 
-  const source = readFileSync(skillFile, "utf8");
+  const source = readFileSync(fixtureFile, "utf8");
   const examples = [...source.matchAll(/```(\w*)\n([\s\S]*?)```/g)].map(
     (match, index) => ({
-      name: `SKILL.md example ${index + 1} (${match[1] || "text"})`,
+      name: `reference example ${index + 1} (${match[1] || "text"})`,
       body: match[2],
     }),
   );

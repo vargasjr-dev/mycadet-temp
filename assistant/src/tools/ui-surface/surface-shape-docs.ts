@@ -186,9 +186,9 @@ export const SURFACE_SHAPE_DOCS: Record<string, SurfaceShapeDoc> = {
   },
   visual: {
     purpose:
-      "polished inline diagram/chart/explainer — PREFER this when explaining how something works or compares; load the `visualize` skill first",
+      "polished inline diagram/chart/explainer — PREFER this when explaining how something works, how parts relate, or comparing options side by side",
     shape:
-      "{ html, height? } — one self-contained HTML/SVG fragment (no DOCTYPE/html/head/body, no external resources); every colour comes from the injected design-token CSS variables, so hex/rgb literals and invented `var()` names are rejected. Load the `visualize` skill with `skill_load` for the full contract and the token vocabulary",
+      '{ html, height? } — one self-contained HTML/SVG fragment (no DOCTYPE/html/head/body, no external resources); every colour comes from the injected design-token CSS variables, so hex/rgb literals and invented `var()` names are rejected. One visual per call; prose goes in your reply, the visual in the tool — no titles or captions inside the fragment, and never narrate in prose what the visual already shows. `height` is a rough pixel estimate (80–1400). Design flat and compact — no gradients, shadows, or glow; pick the lightest form that carries the idea and route on the verb ("walk me through" → flowchart, "how is it organised" → containment boxes, "how does it actually work" → the mechanism drawn as an intuition). Durable things the user reopens are apps — use app-builder. If the call errors, read it, fix the arguments, and call again: every rejection is fixable',
   },
   channel_setup: {
     purpose: "open the Slack/Telegram/Discord/Phone setup panel",

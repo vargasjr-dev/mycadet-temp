@@ -778,11 +778,6 @@ describe("always-candidate frontmatter parsing", () => {
     expect(wf?.alwaysCandidate).toBe(true);
   });
 
-  test("the bundled visualize skill is flagged always-candidate", () => {
-    const viz = loadSkillCatalog().find((s) => s.id === "visualize");
-    expect(viz?.alwaysCandidate).toBe(true);
-  });
-
   test("every always-candidate bundled skill's card fits its budget", async () => {
     // The card is pinned into the selector's stable prefix every turn, and
     // `buildSkillContent` hard-truncates at the budget — a skill that overruns
