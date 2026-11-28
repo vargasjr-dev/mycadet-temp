@@ -261,14 +261,6 @@ export async function resolveCloudAssistantId(): Promise<string> {
   return getCloudAssistantId();
 }
 
-// TODO: delete this method and only use `resolveCloudAssistantId`
-export async function resolveCloudAssistantIdOrUndefined(): Promise<
-  string | undefined
-> {
-  const id = await resolveCloudAssistantId();
-  return id || undefined;
-}
-
 export async function resolvePlatformUserId(): Promise<string> {
   await ensureCloudIdentityIds();
   return getCloudUserId();

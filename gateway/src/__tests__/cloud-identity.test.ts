@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import "./test-preload.js";
+import { _setCredentialsForTests } from "../credential-cache.js";
 
 const credentialReads: string[] = [];
 let credentialResults = new Map<
@@ -85,6 +86,7 @@ beforeEach(() => {
   fetchImplFn = async () => new Response("not found", { status: 404 });
   delete process.env.ASSISTANT_API_KEY;
   delete process.env.CADET_CLOUD_URL;
+  _setCredentialsForTests(undefined);
   _resetCloudIdentityForTests();
 });
 

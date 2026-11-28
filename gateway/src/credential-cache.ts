@@ -155,3 +155,11 @@ let cachedCredentials: CredentialCache | undefined;
 export function getCredentials(): CredentialCache {
   return (cachedCredentials ??= new CredentialCache());
 }
+
+/** @internal Test-only: seed or clear the process-wide cache so readers
+ *  that go through the singleton (cloud-identity) see the fixture. */
+export function _setCredentialsForTests(
+  cache: CredentialCache | undefined,
+): void {
+  cachedCredentials = cache;
+}

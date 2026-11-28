@@ -23,7 +23,7 @@ import {
   MAX_ACTIVE_CREDENTIAL_REQUESTS,
 } from "../db/credential-request-store.js";
 import { getLogger } from "../logger.js";
-import { resolveCloudAssistantIdOrUndefined } from "../cloud-identity.js";
+import { resolveCloudAssistantId } from "../cloud-identity.js";
 import { resolvePublicHttpBaseUrl } from "../runtime/client.js";
 import type { IpcRoute } from "./server.js";
 import { enablePublicIngress, getTunnelClient } from "../tunnel/client.js";
@@ -121,7 +121,7 @@ export const credentialRequestRoutes: IpcRoute[] = [
         getConfigFileCache(),
         parsed,
         {
-          getCloudAssistantId: () => resolveCloudAssistantIdOrUndefined(),
+          getCloudAssistantId: () => resolveCloudAssistantId(),
           ensurePublicIngressLive: ensurePublicIngressLiveForCredentialLink,
         },
       );

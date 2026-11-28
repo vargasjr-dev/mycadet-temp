@@ -3,7 +3,7 @@ import type { CredentialCache } from "../credential-cache.js";
 import { credentialKey } from "../credential-key.js";
 import { fetchImpl } from "../fetch.js";
 import { getLogger } from "../logger.js";
-import { resolveCloudAssistantIdOrUndefined } from "../cloud-identity.js";
+import { resolveCloudAssistantId } from "../cloud-identity.js";
 
 const log = getLogger("email-callback");
 
@@ -54,7 +54,7 @@ export async function registerEmailCallbackRoute(caches?: {
     process.env.ASSISTANT_API_KEY?.trim() ||
     undefined;
 
-  const assistantId = await resolveCloudAssistantIdOrUndefined();
+  const assistantId = await resolveCloudAssistantId();
 
   if (!cloudBaseUrl || !assistantCredential || !assistantId) {
     log.debug(

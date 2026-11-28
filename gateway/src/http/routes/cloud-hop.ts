@@ -15,7 +15,7 @@ import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
-import { resolveCloudAssistantIdOrUndefined } from "../../cloud-identity.js";
+import { resolveCloudAssistantId } from "../../cloud-identity.js";
 import { getCloudBaseUrl } from "../../cloud-url.js";
 import { errorResponse } from "../loopback-guard.js";
 
@@ -29,12 +29,10 @@ export interface CloudTarget {
   assistantId: string;
 }
 
-export async function resolveCloudTarget(): Promise<
-  CloudTarget | Response
-> {
+export async function resolveCloudTarget(): Promise<CloudTarget | Response> {
   const [assistantApiKeyRaw, assistantId] = await Promise.all([
     getCredentials().get(credentialKey("cadet", "assistant_api_key")),
-    resolveCloudAssistantIdOrUndefined(),
+    resolveCloudAssistantId(),
   ]);
 
   const cloudBaseUrl = getCloudBaseUrl();
@@ -125,10 +123,7 @@ export async function forwardToCloud(
       headers: responseHeaders,
     });
   } catch (err) {
-    log.warn(
-      { err, path: resourcePath },
-      "Failed to reach cloud endpoint",
-    );
+    log.warn({ err, path: resourcePath }, "Failed to reach cloud endpoint");
     return errorResponse(
       "PLATFORM_UNAVAILABLE",
       "Could not reach Cadet Cloud for this surface.",

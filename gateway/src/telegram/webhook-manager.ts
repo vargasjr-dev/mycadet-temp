@@ -9,7 +9,7 @@ import { fetchImpl } from "../fetch.js";
 import { isCloudServedBuild } from "../cloud-features.js";
 import { callTelegramApi } from "./api.js";
 import { getLogger } from "../logger.js";
-import { resolveCloudAssistantIdOrUndefined } from "../cloud-identity.js";
+import { resolveCloudAssistantId } from "../cloud-identity.js";
 
 const log = getLogger("webhook-manager");
 const TELEGRAM_CALLBACK_PATH = "webhooks/telegram";
@@ -58,7 +58,7 @@ async function registerManagedTelegramCallbackRoute(
     process.env.ASSISTANT_API_KEY?.trim() ||
     undefined;
 
-  const assistantId = await resolveCloudAssistantIdOrUndefined();
+  const assistantId = await resolveCloudAssistantId();
 
   if (!cloudBaseUrl || !assistantCredential || !assistantId) {
     log.debug(
