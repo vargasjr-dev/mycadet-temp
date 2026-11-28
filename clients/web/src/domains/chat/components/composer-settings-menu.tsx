@@ -91,8 +91,6 @@ export function ComposerConfigurationContent({
   mobile: boolean;
 }) {
   const { t } = useTranslation("chat");
-  // Unwound from ComposerConfiguration: this menu invokes the pieces it
-  // needs directly instead of the hook bundling them.
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
   const [view, setView] = useState<"collapsed" | "autonomy" | "model" | "all">(
     "collapsed",
