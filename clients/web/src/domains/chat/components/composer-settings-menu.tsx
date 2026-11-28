@@ -35,6 +35,7 @@ import {
 } from "@/assistant/profile-pickers";
 import type { useComposerAttachmentPickers } from "@/domains/chat/components/chat-composer/use-composer-attachment-pickers";
 import { type ComposerConfiguration } from "@/domains/chat/hooks/use-composer-configuration";
+import { useProfileQuickAdd } from "@/components/profile-quick-add-provider";
 import { useSupportsCompleteProfileSnapshots } from "@/lib/backwards-compat/complete-profile-snapshots";
 import {
   AUTONOMY_LEVELS,
@@ -92,6 +93,19 @@ export function ComposerConfigurationContent({
 }) {
   const { t } = useTranslation("chat");
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
+  // The "new mode" flow closes this menu, opens the profile quick add, and
+  // selects the created profile as the composer's mode. Owned here rather
+  // than on the configuration: the menu is the only consumer, and the
+  // selection rides configuration.selectMode, whose own scope guards make
+  // a stale (already-closed-menu) creation a no-op.
+  const { openProfileQuickAdd } = useProfileQuickAdd();
+  const newMode = () => {
+    configuration.setOpen(false);
+    openProfileQuickAdd({
+      existingNames: configuration.allProfiles.map((entry) => entry.name),
+      onCreated: (name) => void configuration.selectMode(name),
+    });
+  };
   const [view, setView] = useState<"collapsed" | "autonomy" | "model" | "all">(
     "collapsed",
   );
@@ -190,7 +204,7 @@ export function ComposerConfigurationContent({
               variant="ghost"
               className="composer-config-link"
               leftIcon={<Plus aria-hidden className="size-3.5" />}
-              onClick={configuration.newMode}
+              onClick={newMode}
               disabled={!configuration.modeReady}
             >
               {t("composerConfiguration.newMode")}

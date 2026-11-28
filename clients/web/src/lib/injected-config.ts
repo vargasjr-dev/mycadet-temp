@@ -21,8 +21,15 @@ import { interfaceIdSchema } from "@mycadet/assistant-api";
  * origins a served bundle can't infer.
  */
 export const InjectedConfigSchema = z.object({
-  /** Serving assistant's id, stamped by every host that fronts one assistant. */
-  assistantId: z.string().optional(),
+  /**
+   * Serving assistant's id, stamped by every host that fronts one assistant.
+   * Required and truthy: the id is the bundle's primary key for everything
+   * it loads — a host that cannot name its assistant has no business serving
+   * the bundle, and treating the stamp as optional is what let the empty-id
+   * boot state (and its `/v1/assistants/config`-style collapsed calls) exist
+   * at all.
+   */
+  assistantId: z.string().min(1),
   /** Serving assistant's display name, stamped by every host that fronts one assistant. */
   assistantName: z.string().optional(),
   /** The embedding shell's interface id; absent in plain browsers. */

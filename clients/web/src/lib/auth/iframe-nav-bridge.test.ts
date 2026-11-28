@@ -11,7 +11,7 @@ function setLocation(path: string): void {
 function setRemote(
   remote: "local" | "docker" | "custom" | "cloud" | undefined,
 ): void {
-  window.__CADET_CONFIG__ = remote ? { remote } : undefined;
+  window.__CADET_CONFIG__ = remote ? { remote, assistantId: "42" } : undefined;
 }
 
 /** Replaces window.parent with a capturing stub and returns its calls. */

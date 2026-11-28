@@ -6,7 +6,22 @@ import {
 } from "@/domains/chat/components/composer-settings-menu";
 import { composerConfigurationFixture } from "@/domains/chat/components/composer-configuration.test-utils";
 
-afterEach(cleanup);
+// The menu invokes the quick-add hook directly (the newMode unwind), so the
+// tests observe the flow through the hook's mock rather than a spied
+// configuration field.
+interface QuickAddInvite {
+  existingNames: string[];
+  onCreated: (name: string) => void;
+}
+const openProfileQuickAdd = mock<(invite: QuickAddInvite) => void>(() => {});
+mock.module("@/components/profile-quick-add-provider", () => ({
+  useProfileQuickAdd: () => ({ openProfileQuickAdd }),
+}));
+
+afterEach(() => {
+  cleanup();
+  openProfileQuickAdd.mockClear();
+});
 describe("composer configuration menu", () => {
   test.each(["ctrlKey", "metaKey"])(
     "the advertised attachment shortcut opens the picker (%s)",
@@ -87,7 +102,7 @@ describe("composer configuration menu", () => {
         model: "claude-fable-5",
       })),
     );
-    configuration.newMode = mock(() => {});
+    configuration.selectMode = mock(async () => true);
     render(
       <ComposerConfigurationContent
         configuration={configuration}
@@ -100,7 +115,11 @@ describe("composer configuration menu", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByRole("region", { name: "Custom" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New" }));
-    expect(configuration.newMode).toHaveBeenCalledTimes(1);
+    expect(openProfileQuickAdd).toHaveBeenCalledTimes(1);
+    const invite = openProfileQuickAdd.mock.calls[0]?.[0];
+    expect(invite?.existingNames).toContain("custom-1");
+    invite?.onCreated("custom-1");
+    expect(configuration.selectMode).toHaveBeenCalledWith("custom-1");
   });
   test("Escape from All models returns to the group before closing the menu", () => {
     const configuration = composerConfigurationFixture();

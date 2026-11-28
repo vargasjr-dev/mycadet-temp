@@ -14,7 +14,7 @@ import {
   type ProfilePickerEntry,
 } from "@/assistant/profile-pickers";
 import { useStickyProfiles } from "@/assistant/use-sticky-profiles";
-import { useProfileQuickAdd } from "@/components/profile-quick-add-provider";
+
 import {
   composerProfiles,
   favoriteModes,
@@ -478,21 +478,6 @@ export function useComposerConfiguration(
     t,
   ]);
 
-  const { openProfileQuickAdd } = useProfileQuickAdd();
-  const newMode = () => {
-    setOpen(false);
-    openProfileQuickAdd({
-      existingNames: Object.keys(profiles),
-      onCreated: (name) => {
-        if (
-          currentScope.current === scope &&
-          useComposerStore.getState().sessionGeneration === sessionGeneration
-        ) {
-          void select("mode", name);
-        }
-      },
-    });
-  };
   return {
     open,
     setOpen,
@@ -514,7 +499,6 @@ export function useComposerConfiguration(
           (config.isError || globalThreshold.isError || settings.isError))),
     selectMode: (name: string) => select("mode", name),
     selectAutonomy: (value: Autonomy) => select("autonomy", value),
-    newMode,
   };
 }
 export type ComposerConfiguration = ReturnType<typeof useComposerConfiguration>;

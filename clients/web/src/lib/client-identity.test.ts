@@ -302,7 +302,7 @@ describe("client-identity", () => {
 
   test("an embedded desktop shell honestly registers as its shell", async () => {
     const original = window.__CADET_CONFIG__;
-    window.__CADET_CONFIG__ = { interfaceId: "windows" };
+    window.__CADET_CONFIG__ = { interfaceId: "windows", assistantId: "42" };
     try {
       const mod = await freshImport();
       const headers = mod.getClientRegistrationHeaders();
@@ -321,7 +321,7 @@ describe("client-identity", () => {
 
   test("a foreign injected interface falls back to web", async () => {
     const original = window.__CADET_CONFIG__;
-    window.__CADET_CONFIG__ = { interfaceId: "toaster" };
+    window.__CADET_CONFIG__ = { interfaceId: "toaster", assistantId: "42" };
     try {
       const mod = await freshImport();
       expect(mod.getClientInterfaceId()).toBe("web");
@@ -336,7 +336,7 @@ describe("client-identity", () => {
   test("linux, macos, and mobile shells register the same way", async () => {
     for (const id of ["linux", "macos", "ios", "android", "cli"] as const) {
       const original = window.__CADET_CONFIG__;
-      window.__CADET_CONFIG__ = { interfaceId: id };
+      window.__CADET_CONFIG__ = { interfaceId: id, assistantId: "42" };
       try {
         const mod = await freshImport();
         expect(mod.getClientInterfaceId()).toBe(id);

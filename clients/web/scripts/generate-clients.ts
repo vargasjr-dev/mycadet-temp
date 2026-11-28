@@ -28,6 +28,36 @@ const GENERATORS: Array<[string, string]> = [
   ["../../gateway", "generate:openapi"], // → gateway/openapi.json
 ];
 
+// The generated builders interpolate path params verbatim: a missing or
+// empty id silently collapses `/v1/assistants/{assistant_id}/config` down
+// to `/v1/assistants/config` — a different route that 404s (or worse,
+// answers) far from the bug's source. hey-api's template skips such params
+// instead of failing, so the generation pipeline rewrites the skip into a
+// throw after every codegen run. The original pattern doubles as the
+// canary: if a hey-api upgrade changes the template, generation fails
+// loudly here rather than silently regressing to the collapsing builders.
+const PATH_PARAM_SKIP = `      if (value === undefined || value === null) {
+        continue;
+      }`;
+const PATH_PARAM_THROW = `      if (value === undefined || value === null || value === "") {
+        throw new Error(\`Missing required path parameter: \${name}\`);
+      }`;
+
+function patchPathSerializerGuards(): void {
+  for (const client of ["daemon", "gateway"]) {
+    const file = resolve(WEB_ROOT, `src/generated/${client}/core/utils.gen.ts`);
+    if (!existsSync(file)) continue;
+    const raw = readFileSync(file, "utf-8");
+    if (raw.includes(PATH_PARAM_THROW)) continue;
+    if (!raw.includes(PATH_PARAM_SKIP)) {
+      throw new Error(
+        `[generate-clients] ${client}: hey-api's defaultPathSerializer template drifted — re-anchor the path-param guard patch`,
+      );
+    }
+    writeFileSync(file, raw.replace(PATH_PARAM_SKIP, PATH_PARAM_THROW));
+  }
+}
+
 const SPEC_INPUTS = [
   "openapi-schemas/daemon.json",
   "openapi-schemas/gateway.json",
@@ -46,6 +76,9 @@ function hashInputs(): string {
   const hash = createHash("sha256");
   for (const rel of [
     ...SPEC_INPUTS,
+    // The generator script itself is an input: its post-codegen patch shapes
+    // the outputs, so a script change must bust the codegen stamp.
+    "scripts/generate-clients.ts",
     "scripts/transform-daemon-spec.ts",
     "scripts/transform-gateway-spec.ts",
     "openapi-ts.config.ts",
@@ -101,5 +134,6 @@ if (run(["bunx", "openapi-ts"]) !== 0) {
   console.error("[generate-clients] openapi-ts failed");
   process.exit(1);
 }
+patchPathSerializerGuards();
 writeFileSync(STAMP_PATH, `${JSON.stringify({ hash }, null, 2)}\n`);
 console.log("[generate-clients] clients regenerated");
