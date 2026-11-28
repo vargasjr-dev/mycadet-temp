@@ -1422,10 +1422,19 @@ async function handleUpgradePlugin({
 }: RouteHandlerArgs) {
   const rawName = pathParams.name ?? "";
   const dryRun = typeof body.dryRun === "boolean" ? body.dryRun : undefined;
-  const strategy =
-    typeof body.strategy === "string"
-      ? (body.strategy as PluginUpgradeStrategy)
-      : undefined;
+  const rawStrategy = body.strategy;
+  const upgradeStrategies: readonly PluginUpgradeStrategy[] = [
+    "overwrite",
+    "ours",
+    "theirs",
+    "assistant",
+  ];
+  const strategy = upgradeStrategies.find(
+    (candidate) => candidate === rawStrategy,
+  );
+  if (typeof rawStrategy === "string" && strategy === undefined) {
+    throw new BadRequestError(`Invalid upgrade strategy: ${rawStrategy}`);
+  }
   // Enforced here, not just by whoever decided to call: `upgradePlugin` fetches
   // the catalog itself, so an entry that vanishes between a caller's own check
   // and this handler would otherwise reroute a curated upgrade onto the

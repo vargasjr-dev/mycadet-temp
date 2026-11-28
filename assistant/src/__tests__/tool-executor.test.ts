@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { PolicyContext } from "../permissions/types.js";
+import { finalizeTool } from "../tools/tool-defaults.js";
 import { AllowlistOption } from "../tools/tool-types.js";
 import { ScopeOption } from "../tools/tool-types.js";
 import { RiskLevel } from "../tools/tool-types.js";
+import type { OwnerKind } from "../tools/types.js";
 import type { Tool, ToolExecutionResult } from "../tools/types.js";
 import { createAbortReason } from "../util/abort-reasons.js";
 
@@ -304,14 +306,14 @@ describe("ToolExecutor allowedToolNames gating", () => {
     // Surfacing every globally registered tool would leak tools active in
     // other sessions and misdirect the model to tools it cannot invoke.
     const makeTool = (name: string): Tool =>
-      ({
+      finalizeTool({
         name,
         description: "test tool",
         category: "test",
         defaultRiskLevel: RiskLevel.Low,
         input_schema: { type: "object" as const, properties: {} },
         execute: async () => fakeToolResult,
-      }) as unknown as Tool;
+      });
     getAllToolsOverride = () => [
       makeTool("file_read"),
       makeTool("file_write"),
@@ -1421,24 +1423,26 @@ describe("ToolExecutor input-schema validation gate", () => {
    */
   function ownedTool(
     name: string,
-    ownerKind: string,
+    ownerKind: OwnerKind,
   ): { seenInput: () => Record<string, unknown> | undefined } {
     let seen: Record<string, unknown> | undefined;
     getToolOverride = (n: string) =>
       n === name
-        ? ({
-            name,
-            description: "owned tool",
-            category: "test",
-            defaultRiskLevel: RiskLevel.Low,
-            executionTarget: "sandbox" as const,
-            input_schema: { type: "object" as const, properties: {} },
-            execute: async (input: Record<string, unknown>) => {
-              seen = input;
-              return fakeToolResult;
-            },
+        ? {
+            ...finalizeTool({
+              name,
+              description: "owned tool",
+              category: "test",
+              defaultRiskLevel: RiskLevel.Low,
+              executionTarget: "sandbox" as const,
+              input_schema: { type: "object" as const, properties: {} },
+              execute: async (input: Record<string, unknown>) => {
+                seen = input;
+                return fakeToolResult;
+              },
+            }),
             owner: { kind: ownerKind, id: ownerKind },
-          } as unknown as Tool)
+          }
         : undefined;
     return { seenInput: () => seen };
   }

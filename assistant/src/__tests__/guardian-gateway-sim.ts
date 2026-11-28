@@ -107,15 +107,23 @@ export function createGuardianGatewaySim() {
   const requests = new Map<string, SimGuardianRequest>();
   const deliveries: SimGuardianDelivery[] = [];
 
-  const state = {
-    decideError: null as Error | null,
-    outcomeError: null as Error | null,
-    readError: null as Error | null,
+  const state: {
+    decideError: Error | null;
+    outcomeError: Error | null;
+    readError: Error | null;
+    beforeDecide: (() => void) | null;
+    decideCalls: DecideParams[];
+    appliedOutcomes: Array<Record<string, unknown> & { type: string }>;
+    mintedSecret: string;
+  } = {
+    decideError: null,
+    outcomeError: null,
+    readError: null,
     /** Runs at the top of every decide — races a concurrent writer. */
-    beforeDecide: null as (() => void) | null,
-    decideCalls: [] as DecideParams[],
+    beforeDecide: null,
+    decideCalls: [],
     /** ACL outcomes committed by successful decides, in order. */
-    appliedOutcomes: [] as Array<Record<string, unknown> & { type: string }>,
+    appliedOutcomes: [],
     mintedSecret: "424242",
   };
 

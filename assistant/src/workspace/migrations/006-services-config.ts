@@ -57,12 +57,9 @@ export const servicesConfigMigration: WorkspaceMigration = {
     // Start from existing services (legacy daemons may have written a
     // schema-default services object to disk before this migration runs)
     // so we don't discard any non-default values already written there.
-    const existingServices =
-      config.services != null &&
-      typeof config.services === "object" &&
-      !Array.isArray(config.services)
-        ? (config.services as Record<string, Record<string, unknown>>)
-        : {};
+    const existingServices = isPlainObject(config.services)
+      ? config.services
+      : {};
 
     // Determine inference mode
     let inferenceMode: "managed" | "your-own" = "your-own";
@@ -98,7 +95,7 @@ export const servicesConfigMigration: WorkspaceMigration = {
       // Can't determine -- default to "your-own"
     }
 
-    const services: Record<string, Record<string, unknown>> = {
+    const services: Record<string, unknown> = {
       ...existingServices,
     };
 
@@ -108,39 +105,46 @@ export const servicesConfigMigration: WorkspaceMigration = {
     // values, which on legacy daemons may just be schema defaults that an
     // older loader wrote to disk. The spread preserves any extra keys that
     // legacy daemons may have written alongside.
+    const inference = isPlainObject(existingServices.inference)
+      ? existingServices.inference
+      : {};
     services.inference = {
-      ...(existingServices.inference ?? {}),
+      ...inference,
       mode: inferenceMode,
       provider:
         typeof config.provider === "string"
           ? config.provider
-          : (existingServices.inference?.provider ?? "anthropic"),
+          : (inference.provider ?? "anthropic"),
       model:
         typeof config.model === "string"
           ? config.model
-          : (existingServices.inference?.model ?? "claude-opus-4-6"),
+          : (inference.model ?? "claude-opus-4-6"),
     };
 
+    const image = existingServices["image-generation"];
+    const existingImage = isPlainObject(image) ? image : {};
     const imageGenModel =
       typeof config.imageGenModel === "string"
         ? config.imageGenModel
-        : typeof existingServices["image-generation"]?.model === "string"
-          ? existingServices["image-generation"].model
+        : typeof existingImage.model === "string"
+          ? existingImage.model
           : "gemini-2.5-flash-image";
     services["image-generation"] = {
-      ...(existingServices["image-generation"] ?? {}),
+      ...existingImage,
       mode: "your-own",
       provider: providerForImageModelPrefix(imageGenModel),
       model: imageGenModel,
     };
 
+    const web = existingServices["web-search"];
+    const existingWeb = isPlainObject(web) ? web : {};
     services["web-search"] = {
-      ...(existingServices["web-search"] ?? {}),
+      ...existingWeb,
       mode: "your-own",
       provider:
         typeof config.webSearchProvider === "string"
           ? config.webSearchProvider
-          : (existingServices["web-search"]?.provider ?? "anthropic-native"),
+          : (existingWeb.provider ?? "anthropic-native"),
     };
 
     config.services = services;
@@ -173,12 +177,12 @@ export const servicesConfigMigration: WorkspaceMigration = {
       return;
     }
 
-    const svc = services as Record<string, Record<string, unknown>>;
+    const svc = services;
 
     // Extract inference provider and model back to top-level fields.
     // Note: inferenceMode is lost in this rollback — the original config did
     // not store a mode field. This is an accepted lossy reversal.
-    if (svc.inference) {
+    if (isPlainObject(svc.inference)) {
       if (typeof svc.inference.provider === "string") {
         config.provider = svc.inference.provider;
       }
@@ -188,14 +192,14 @@ export const servicesConfigMigration: WorkspaceMigration = {
     }
 
     // Extract image generation model back to top-level
-    if (svc["image-generation"]) {
+    if (isPlainObject(svc["image-generation"])) {
       if (typeof svc["image-generation"].model === "string") {
         config.imageGenModel = svc["image-generation"].model;
       }
     }
 
     // Extract web search provider back to top-level
-    if (svc["web-search"]) {
+    if (isPlainObject(svc["web-search"])) {
       if (typeof svc["web-search"].provider === "string") {
         config.webSearchProvider = svc["web-search"].provider;
       }

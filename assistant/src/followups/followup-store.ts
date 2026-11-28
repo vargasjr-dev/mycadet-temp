@@ -4,6 +4,7 @@ import { v4 as uuid } from "uuid";
 import { getDb } from "../persistence/db-connection.js";
 import { followups } from "../persistence/schema/index.js";
 import type { FollowUp, FollowUpCreateInput, FollowUpStatus } from "./types.js";
+import { followUpStatusSchema } from "./types.js";
 
 function parseFollowUp(row: typeof followups.$inferSelect): FollowUp {
   return {
@@ -13,7 +14,7 @@ function parseFollowUp(row: typeof followups.$inferSelect): FollowUp {
     contactId: row.contactId,
     sentAt: row.sentAt,
     expectedResponseBy: row.expectedResponseBy,
-    status: row.status as FollowUpStatus,
+    status: followUpStatusSchema.parse(row.status),
     reminderScheduleId: row.reminderCronId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

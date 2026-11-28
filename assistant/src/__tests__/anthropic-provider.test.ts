@@ -183,14 +183,14 @@ function toolResultMsg(toolUseId: string, content: string): Message {
 
 // A stable prefix text block carrying a 1h-TTL cache_control breakpoint, as a
 // caller may stamp before the provider sees it. The internal ContentBlock type
-// omits cache_control (only the provider transforms it onto the wire), so reach
-// it via a cast.
+// omits cache_control, but callers can stamp it before provider serialization.
 function cachedPrefixBlock(text: string): ContentBlock {
-  return {
-    type: "text",
+  const block = {
+    type: "text" as const,
     text,
     cache_control: { type: "ephemeral", ttl: "1h" },
-  } as unknown as ContentBlock;
+  };
+  return block;
 }
 
 /**
@@ -1829,7 +1829,13 @@ describe("AnthropicProvider — Cache-Control Characterization", () => {
       {
         role: "assistant",
         content: [
-          { type: "ui_surface" as "text", text: "this will be filtered" },
+          {
+            type: "ui_surface",
+            surfaceId: "test-surface",
+            surfaceType: "card",
+            title: "Filtered",
+            data: {},
+          },
         ],
       },
       userMsg("Continue"),
@@ -1872,10 +1878,10 @@ describe("AnthropicProvider — Cache-Control Characterization", () => {
       },
     };
     const fallbackBlock = {
-      type: "text",
+      type: "text" as const,
       text: "New skill learned: Example skill",
       _surfaceFallback: true,
-    } as unknown as ContentBlock;
+    };
     const messages: Message[] = [
       userMsg("Start"),
       { role: "assistant", content: [skillCardBlock, fallbackBlock] },
@@ -1947,7 +1953,13 @@ describe("AnthropicProvider — Cache-Control Characterization", () => {
         role: "assistant",
         content: [
           { type: "text", text: "Valid text" },
-          { type: "ui_surface" as "text", text: "this will be filtered" },
+          {
+            type: "ui_surface",
+            surfaceId: "test-surface",
+            surfaceType: "card",
+            title: "Filtered",
+            data: {},
+          },
           { type: "text", text: "More valid text" },
         ],
       },

@@ -35,7 +35,9 @@ import {
 } from "../tts/synthesis-stream.js";
 import type { TtsProvider } from "../tts/types.js";
 import { getErrorCode } from "../util/error-details.js";
+import { parseJsonRecord } from "../util/json.js";
 import { getLogger } from "../util/logger.js";
+import { isPlainObject } from "../util/object.js";
 import type { CallAudioFormat } from "./audio-store.js";
 import {
   BARGE_IN_TEARDOWN_WAIT_MS,
@@ -1951,12 +1953,14 @@ export class CallController {
     } | null = null;
     if (approvalMatch) {
       try {
-        const parsed = JSON.parse(approvalMatch.json) as {
-          question?: string;
-          toolName?: string;
-          input?: Record<string, unknown>;
-        };
-        if (parsed.question && parsed.toolName && parsed.input) {
+        const parsed = parseJsonRecord(approvalMatch.json);
+        if (
+          typeof parsed.question === "string" &&
+          parsed.question &&
+          typeof parsed.toolName === "string" &&
+          parsed.toolName &&
+          isPlainObject(parsed.input)
+        ) {
           const digest = computeToolApprovalDigest(
             parsed.toolName,
             parsed.input,

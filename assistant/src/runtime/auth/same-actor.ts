@@ -122,7 +122,7 @@ type RejectionReason = "missing_source" | "missing_target" | "mismatch";
 function isLive(
   args: SameActorLiveArgs | SameActorPersistedArgs,
 ): args is SameActorLiveArgs {
-  return (args as SameActorLiveArgs).hub != null;
+  return "hub" in args && args.hub != null;
 }
 
 /**

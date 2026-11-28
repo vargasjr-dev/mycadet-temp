@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { SecretRequestEvent } from "../api/events/secret-request.js";
+import { SecretRequestEventSchema } from "../api/events/secret-request.js";
 import type { AssistantEvent } from "../api/index.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { setConfig } from "./helpers/set-config.js";
@@ -78,7 +79,9 @@ describe("secret prompt log hygiene", () => {
   test("resolveSecret never logs the secret value", async () => {
     const secret = "sv42";
     const promise = prompter.prompt("myservice", "apikey", "API Key");
-    const requestId = (broadcastedMessages[0] as SecretRequestEvent).requestId;
+    const requestId = SecretRequestEventSchema.parse(
+      broadcastedMessages[0],
+    ).requestId;
     prompter.resolveSecret(requestId, secret, "store");
     const result = await promise;
 

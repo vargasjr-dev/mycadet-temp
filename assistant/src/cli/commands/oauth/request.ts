@@ -241,18 +241,9 @@ export async function runAuthenticatedRequest(params: {
       await import("../../../runtime/routes/oauth-commands-routes.js");
     const { RouteError } = await import("../../../runtime/routes/errors.js");
 
-    let result: {
-      ok: boolean;
-      status: number;
-      headers: Record<string, string>;
-      body: unknown;
-      bodyEncoding?: "base64";
-      hint?: string;
-      account?: string | null;
-      accountWarning?: string;
-    };
+    let result: Awaited<ReturnType<typeof handleRequest>>;
     try {
-      result = (await handleRequest({ body })) as typeof result;
+      result = await handleRequest({ body });
     } catch (err) {
       if (err instanceof RouteError) {
         // A structured route failure (unknown provider, no connection) is

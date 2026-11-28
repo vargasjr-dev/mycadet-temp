@@ -1,4 +1,12 @@
-export type FollowUpStatus = "pending" | "resolved" | "overdue" | "nudged";
+import { z } from "zod";
+
+export const followUpStatusSchema = z.enum([
+  "pending",
+  "resolved",
+  "overdue",
+  "nudged",
+]);
+export type FollowUpStatus = z.infer<typeof followUpStatusSchema>;
 
 export interface FollowUp {
   id: string;

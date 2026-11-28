@@ -71,7 +71,6 @@ import {
 } from "../tools/registry.js";
 import { getWorkspaceDir, getWorkspacePluginsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
-import { getObjectProperty } from "../util/object.js";
 import { APP_VERSION } from "../version.js";
 
 const log = getLogger("plugins-bootstrap");
@@ -90,10 +89,10 @@ function validatePluginConfig(
     validator != null &&
     typeof validator === "object" &&
     "parse" in validator &&
-    typeof getObjectProperty(validator, "parse") === "function"
+    typeof validator.parse === "function"
   ) {
     try {
-      return (validator as { parse: (input: unknown) => unknown }).parse(raw);
+      return validator.parse(raw);
     } catch (err) {
       throw new PluginExecutionError(
         `plugin ${pluginName} config validation failed: ${

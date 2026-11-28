@@ -1343,7 +1343,7 @@ export async function wakeAgentForOpportunity(
                 metadata: [{ label: "Source", value: source }],
               },
               display: "inline",
-            } as never);
+            });
           }
         }
         surfaceInjected = true;

@@ -18,7 +18,10 @@ import {
   type ReactionEmojiIdentity,
 } from "@mycadet/service-contracts/reactions";
 
-import type { DirectDeliveryChannel } from "./callback-routing.js";
+import {
+  DIRECT_DELIVERY_CHANNELS,
+  type DirectDeliveryChannel,
+} from "./callback-routing.js";
 import { channelForCallback } from "./callback-routing.js";
 import type {
   ActivityTarget,
@@ -63,9 +66,10 @@ export function getTransportForCallback(
 export function getTransportForChannel(
   channel: string | undefined,
 ): ChannelTransport | undefined {
-  return channel && channel in TRANSPORTS
-    ? TRANSPORTS[channel as DirectDeliveryChannel]
-    : undefined;
+  const direct = DIRECT_DELIVERY_CHANNELS.find(
+    (candidate) => candidate === channel,
+  );
+  return direct === undefined ? undefined : TRANSPORTS[direct];
 }
 
 /**

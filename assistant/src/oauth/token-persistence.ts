@@ -12,7 +12,6 @@
  * Token storage key paths and secure-key persistence are delegated to
  * the shared `@mycadet/credential-storage` package.
  */
-
 import {
   oauthAppClientSecretPath,
   persistOAuthTokens,
@@ -26,6 +25,7 @@ import {
   setSecureKeyAsync,
 } from "../security/secure-keys.js";
 import { runPostConnectHook } from "../tools/credentials/post-connect-hooks.js";
+import { getObjectProperty } from "../util/object.js";
 import {
   createConnection,
   getActiveConnection,
@@ -108,8 +108,8 @@ export async function storeOAuth2Tokens(
         headers: { Authorization: `Bearer ${tokens.accessToken}` },
       });
       if (resp.ok) {
-        const info = (await resp.json()) as { email?: string };
-        accountInfo = info.email;
+        const email = getObjectProperty(await resp.json(), "email");
+        accountInfo = typeof email === "string" ? email : undefined;
       }
     } catch {
       // Non-fatal

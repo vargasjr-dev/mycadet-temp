@@ -20,7 +20,6 @@
  *
  * All token shapes in this file are synthetic; no real credential formats.
  */
-
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,6 +46,7 @@ import {
 import { getSourceVersionsPath } from "../plugins/source-versions.js";
 import type { PluginCredentialKeyPattern } from "../plugins/types.js";
 import { getPluginSecretPatterns } from "../security/plugin-secret-patterns.js";
+import { getObjectProperty } from "../util/object.js";
 
 // ─── Test fixtures ───────────────────────────────────────────────────────────
 
@@ -156,12 +156,12 @@ describe("user plugin credential key pattern lifecycle", () => {
     // plugin file cannot import daemon modules directly). Init-time logging
     // must already be covered by redaction, mirroring the default-plugin
     // bootstrap ordering.
-    const g = globalThis as {
-      __patternProbe?: () => number;
-      __initPatternCount?: number;
-    };
-    g.__patternProbe = () => getPluginSecretPatterns().length;
-    g.__initPatternCount = undefined;
+    Reflect.set(
+      globalThis,
+      "__patternProbe",
+      () => getPluginSecretPatterns().length,
+    );
+    Reflect.deleteProperty(globalThis, "__initPatternCount");
     try {
       const dir = writePluginDir("init-order-plugin", [VIRLO_PATTERN]);
       writeHook(
@@ -172,17 +172,14 @@ describe("user plugin credential key pattern lifecycle", () => {
 
       await populateCacheAtBoot();
 
-      // Read through a fresh cast: the hook mutated the slot via globalThis,
-      // which TS's narrowing (from the reset assignment above) cannot see.
-      const observed = (globalThis as { __initPatternCount?: number })
-        .__initPatternCount;
+      const observed = getObjectProperty(globalThis, "__initPatternCount");
       expect(observed).toBe(1);
       expect(
         findRegistered("Virlo API Key", "init-order-plugin"),
       ).toBeDefined();
     } finally {
-      delete g.__patternProbe;
-      delete g.__initPatternCount;
+      Reflect.deleteProperty(globalThis, "__patternProbe");
+      Reflect.deleteProperty(globalThis, "__initPatternCount");
     }
   });
 
@@ -222,12 +219,12 @@ describe("user plugin credential key pattern lifecycle", () => {
     // Mirror of the init-ordering guarantee: shutdown-time logging must still
     // be covered by the plugin's declared redaction patterns, so unregister
     // happens only after the shutdown hook returns.
-    const g = globalThis as {
-      __patternProbe?: () => number;
-      __shutdownPatternCount?: number;
-    };
-    g.__patternProbe = () => getPluginSecretPatterns().length;
-    delete g.__shutdownPatternCount;
+    Reflect.set(
+      globalThis,
+      "__patternProbe",
+      () => getPluginSecretPatterns().length,
+    );
+    Reflect.deleteProperty(globalThis, "__shutdownPatternCount");
     try {
       const dir = writePluginDir("shutdown-order-plugin", [VIRLO_PATTERN]);
       writeHook(
@@ -243,13 +240,12 @@ describe("user plugin credential key pattern lifecycle", () => {
       writeFileSync(join(dir, ".disabled"), "");
       await publishAndDispatch();
 
-      const observed = (globalThis as { __shutdownPatternCount?: number })
-        .__shutdownPatternCount;
+      const observed = getObjectProperty(globalThis, "__shutdownPatternCount");
       expect(observed).toBe(1);
       expect(getPluginSecretPatterns()).toHaveLength(0);
     } finally {
-      delete g.__patternProbe;
-      delete g.__shutdownPatternCount;
+      Reflect.deleteProperty(globalThis, "__patternProbe");
+      Reflect.deleteProperty(globalThis, "__shutdownPatternCount");
     }
   });
 

@@ -10,6 +10,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
+import { z } from "zod";
 
 import { getDb } from "../persistence/db-connection.js";
 import { rawChanges } from "../persistence/raw-query.js";
@@ -19,15 +20,17 @@ import { heartbeatRuns } from "../persistence/schema/index.js";
 // Types
 // ---------------------------------------------------------------------------
 
-export type HeartbeatRunStatus =
-  | "pending"
-  | "running"
-  | "ok"
-  | "error"
-  | "timeout"
-  | "skipped"
-  | "missed"
-  | "superseded";
+const heartbeatRunStatusSchema = z.enum([
+  "pending",
+  "running",
+  "ok",
+  "error",
+  "timeout",
+  "skipped",
+  "missed",
+  "superseded",
+]);
+export type HeartbeatRunStatus = z.infer<typeof heartbeatRunStatusSchema>;
 
 export type HeartbeatSkipReason =
   | "disabled"
@@ -383,7 +386,7 @@ function parseRow(row: typeof heartbeatRuns.$inferSelect): HeartbeatRunRecord {
     startedAt: row.startedAt,
     finishedAt: row.finishedAt,
     durationMs: row.durationMs,
-    status: row.status as HeartbeatRunStatus,
+    status: heartbeatRunStatusSchema.parse(row.status),
     skipReason: row.skipReason,
     error: row.error,
     conversationId: row.conversationId,

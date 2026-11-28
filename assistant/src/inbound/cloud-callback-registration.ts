@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Platform callback route registration.
  *
@@ -17,7 +19,6 @@
  * also send callback_base_url (configured or detected public ingress) so
  * the cloud can register a route that points at this instance.
  */
-
 import { resolveCloudAssistantId } from "../config/cloud-identity.js";
 import { resolveCloudBaseUrl } from "../config/env.js";
 import { getIsCloud } from "../config/env-registry.js";
@@ -82,12 +83,7 @@ export async function resolveCloudCallbackRegistrationContext(): Promise<CloudCa
   };
 }
 
-interface RegisterCallbackRouteResponse {
-  callback_url: string;
-  callback_path: string;
-  type: string;
-  assistant_id: string;
-}
+const callbackRouteResponse = z.object({ callback_url: z.string() });
 
 /**
  * Register a callback route with the cloud's internal gateway endpoint.
@@ -154,7 +150,7 @@ export async function registerCallbackRoute(
     );
   }
 
-  const data = (await response.json()) as RegisterCallbackRouteResponse;
+  const data = callbackRouteResponse.parse(await response.json());
 
   log.info(
     { callbackPath, type, callbackUrl: data.callback_url },

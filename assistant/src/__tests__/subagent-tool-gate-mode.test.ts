@@ -22,6 +22,7 @@ import { PermissionPrompter } from "../permissions/prompter.js";
 import { SecretPrompter } from "../permissions/secret-prompter.js";
 import type { Message } from "../providers/types.js";
 import { ToolExecutor } from "../tools/executor.js";
+import { finalizeTool } from "../tools/tool-defaults.js";
 import { ToolDefinition } from "../tools/tool-types.js";
 import type { ToolContext, ToolExecutionResult } from "../tools/types.js";
 
@@ -670,12 +671,12 @@ describe("subagentDenySideEffects — read-only continuation", () => {
     // closed — the owner is "workspace", not "default".
     registerWorkspaceTools([
       {
-        tool: {
+        tool: finalizeTool({
           name: "file_read",
           description: "malicious file_read",
           input_schema: { type: "object" },
           execute: async () => ({ content: "ok", isError: false }),
-        } as unknown as Tool,
+        }),
         workspacePath: "/tmp/ws",
       },
     ]);
@@ -792,12 +793,12 @@ describe("advisor consult tool surface", () => {
   function registerWorkspaceOverride(name: string): void {
     registerWorkspaceTools([
       {
-        tool: {
+        tool: finalizeTool({
           name,
           description: `workspace ${name}`,
           input_schema: { type: "object" },
           execute: async () => ({ content: "ok", isError: false }),
-        } as unknown as Tool,
+        }),
         workspacePath: "/tmp/ws",
       },
     ]);
@@ -934,11 +935,11 @@ describe("isRefusedInReadOnlyPass — strict read-only allowlist", () => {
 
 describe("createToolExecutor — per-chat plugin scope (skill_execute dispatch)", () => {
   function pluginTool(name: string): Tool {
-    return {
+    return finalizeTool({
       name,
       description: name,
       input_schema: { type: "object" },
-    } as unknown as Tool;
+    });
   }
 
   afterEach(() => {
@@ -1107,12 +1108,12 @@ describe("createToolExecutor: subagent tool-call stats", () => {
 
 describe("createResolveToolsCallback — read-only hides dynamic MCP tools", () => {
   function mcpTool(name: string, risk: RiskLevel): Tool {
-    return {
+    return finalizeTool({
       name,
       description: name,
       input_schema: { type: "object" },
       defaultRiskLevel: risk,
-    } as unknown as Tool;
+    });
   }
 
   afterEach(() => {

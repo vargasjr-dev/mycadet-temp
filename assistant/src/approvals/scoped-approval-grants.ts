@@ -10,9 +10,9 @@
  *   - Matching requires all non-null scope fields to match exactly.
  *   - Expired and revoked grants cannot be consumed.
  */
-
 import { and, eq, sql } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
+import { z } from "zod";
 
 import { getDb } from "../persistence/db-connection.js";
 import { rawChanges } from "../persistence/raw-query.js";
@@ -25,8 +25,10 @@ const log = getLogger("scoped-approval-grants");
 // Types
 // ---------------------------------------------------------------------------
 
-export type ScopeMode = "request_id" | "tool_signature";
-export type GrantStatus = "active" | "consumed" | "expired" | "revoked";
+const scopeModeSchema = z.enum(["request_id", "tool_signature"]);
+export type ScopeMode = z.infer<typeof scopeModeSchema>;
+const grantStatusSchema = z.enum(["active", "consumed", "expired", "revoked"]);
+export type GrantStatus = z.infer<typeof grantStatusSchema>;
 
 export interface ScopedApprovalGrant {
   id: string;
@@ -65,7 +67,7 @@ function rowToGrant(
 ): ScopedApprovalGrant {
   return {
     id: row.id,
-    scopeMode: row.scopeMode as ScopeMode,
+    scopeMode: scopeModeSchema.parse(row.scopeMode),
     requestId: row.requestId,
     toolName: row.toolName,
     inputDigest: row.inputDigest,
@@ -76,7 +78,7 @@ function rowToGrant(
     callSessionId: row.callSessionId,
     requesterExternalUserId: row.requesterExternalUserId,
     guardianExternalUserId: row.guardianExternalUserId,
-    status: row.status as GrantStatus,
+    status: grantStatusSchema.parse(row.status),
     expiresAt: row.expiresAt,
     consumedAt: row.consumedAt,
     consumedByRequestId: row.consumedByRequestId,

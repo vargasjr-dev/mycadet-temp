@@ -163,12 +163,14 @@ const UNKNOWN_CAPABILITIES: CapabilitySet = {
   promptTrustGuidance: "stranger-warning",
 };
 
-const CAPABILITIES_BY_CLASS: Record<TrustClass, CapabilitySet> = {
-  guardian: GUARDIAN_CAPABILITIES,
-  trusted_contact: CONTACT_CAPABILITIES,
-  unverified_contact: CONTACT_CAPABILITIES,
-  unknown: UNKNOWN_CAPABILITIES,
-};
+const CAPABILITIES_BY_CLASS = new Map(
+  Object.entries({
+    guardian: GUARDIAN_CAPABILITIES,
+    trusted_contact: CONTACT_CAPABILITIES,
+    unverified_contact: CONTACT_CAPABILITIES,
+    unknown: UNKNOWN_CAPABILITIES,
+  } satisfies Record<TrustClass, CapabilitySet>),
+);
 
 /**
  * Resolve the capability set for a trust class. Pure and stateless.
@@ -180,18 +182,12 @@ const CAPABILITIES_BY_CLASS: Record<TrustClass, CapabilitySet> = {
  * class?" at the call site. The `(string & {})` member keeps autocomplete for
  * the known classes while still accepting an arbitrary string.
  *
- * The lookup uses an own-property check so raw values that name inherited
+ * The map stores only explicit trust classes, so raw values that name inherited
  * members (`"__proto__"`, `"constructor"`, `"toString"`) fail closed to the
  * `unknown` set rather than reading off `Object.prototype`.
  */
 export function resolveCapabilities(
   trustClass: TrustClass | (string & {}) | undefined,
 ): CapabilitySet {
-  if (
-    trustClass != null &&
-    Object.prototype.hasOwnProperty.call(CAPABILITIES_BY_CLASS, trustClass)
-  ) {
-    return CAPABILITIES_BY_CLASS[trustClass as TrustClass];
-  }
-  return UNKNOWN_CAPABILITIES;
+  return CAPABILITIES_BY_CLASS.get(trustClass ?? "") ?? UNKNOWN_CAPABILITIES;
 }

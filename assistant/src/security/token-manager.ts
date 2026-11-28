@@ -30,7 +30,11 @@ import {
   updateConnection,
 } from "../oauth/oauth-store.js";
 import { getLogger } from "../util/logger.js";
-import { refreshOAuth2Token, type TokenEndpointAuthMethod } from "./oauth2.js";
+import {
+  parseTokenEndpointAuthMethod,
+  refreshOAuth2Token,
+  type TokenEndpointAuthMethod,
+} from "./oauth2.js";
 import { getSecureKeyAsync, setSecureKeyAsync } from "./secure-keys.js";
 
 const log = getLogger("token-manager");
@@ -163,13 +167,15 @@ async function resolveRefreshConfig(
     oauthConnectionRefreshTokenPath(conn.id),
   );
 
-  const authMethod = provider.tokenEndpointAuthMethod as
-    | TokenEndpointAuthMethod
-    | undefined;
+  const authMethod = parseTokenEndpointAuthMethod(
+    provider.tokenEndpointAuthMethod,
+  );
 
+  const rawBodyFormat = provider.tokenExchangeBodyFormat;
   const tokenExchangeBodyFormat =
-    (provider.tokenExchangeBodyFormat as "form" | "json" | undefined) ??
-    undefined;
+    rawBodyFormat === "form" || rawBodyFormat === "json"
+      ? rawBodyFormat
+      : undefined;
 
   return {
     connId: conn.id,
@@ -357,13 +363,10 @@ export async function withValidToken<T>(
 
 function is401Error(err: unknown): boolean {
   if (err && typeof err === "object") {
-    if ("status" in err && (err as { status: number }).status === 401) {
+    if ("status" in err && err.status === 401) {
       return true;
     }
-    if (
-      "statusCode" in err &&
-      (err as { statusCode: number }).statusCode === 401
-    ) {
+    if ("statusCode" in err && err.statusCode === 401) {
       return true;
     }
   }

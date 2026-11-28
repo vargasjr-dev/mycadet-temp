@@ -453,7 +453,7 @@ describe("approveHostAttachmentRead", () => {
     const allowed = await approveHostAttachmentRead(
       "/tmp/example.txt",
       "/tmp",
-      { prompt: promptSpy } as never,
+      { prompt: promptSpy },
       conversation.id,
       false,
     );
@@ -479,7 +479,7 @@ describe("approveHostAttachmentRead", () => {
     const allowed = await approveHostAttachmentRead(
       "/tmp/example.txt",
       "/tmp",
-      { prompt: promptSpy } as never,
+      { prompt: promptSpy },
       conversation.id,
       true,
     );

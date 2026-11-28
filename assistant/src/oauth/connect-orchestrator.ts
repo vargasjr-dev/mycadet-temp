@@ -18,11 +18,14 @@
  * - Storing tokens on completion
  * - Running identity verifiers
  */
-
 import { emitPostConnectNudge } from "../home/post-connect-feed.js";
 import { invalidateAssistantSuggestedPromptsCache } from "../home/suggested-prompts-cache.js";
-import type { TokenEndpointAuthMethod } from "../security/oauth2.js";
-import { prepareOAuth2Flow, startOAuth2Flow } from "../security/oauth2.js";
+import type { OAuth2Config } from "../security/oauth2.js";
+import {
+  parseTokenEndpointAuthMethod,
+  prepareOAuth2Flow,
+  startOAuth2Flow,
+} from "../security/oauth2.js";
 import { getLogger } from "../util/logger.js";
 import type { OAuthConnectResult } from "./connect-types.js";
 import { verifyIdentity } from "./identity-verifier.js";
@@ -140,9 +143,9 @@ export async function orchestrateOAuthConnect(
   const authorizeUrl = providerRow.authorizeUrl;
   const tokenExchangeUrl = providerRow.tokenExchangeUrl;
   const userinfoUrl = providerRow.userinfoUrl ?? undefined;
-  const tokenEndpointAuthMethod = providerRow.tokenEndpointAuthMethod as
-    | TokenEndpointAuthMethod
-    | undefined;
+  const tokenEndpointAuthMethod = parseTokenEndpointAuthMethod(
+    providerRow.tokenEndpointAuthMethod,
+  );
   const callbackTransport: "loopback" | "gateway" =
     options.callbackTransport ?? "loopback";
   const loopbackPort = providerRow.loopbackPort ?? undefined;
@@ -183,7 +186,7 @@ export async function orchestrateOAuthConnect(
     "orchestrateOAuthConnect: resolved provider config",
   );
 
-  const oauthConfig = {
+  const oauthConfig: OAuth2Config = {
     authorizeUrl,
     tokenExchangeUrl,
     scopes: finalScopes,
@@ -194,7 +197,7 @@ export async function orchestrateOAuthConnect(
     userinfoUrl,
     tokenEndpointAuthMethod,
     tokenExchangeBodyFormat:
-      (providerRow.tokenExchangeBodyFormat as "form" | "json") ?? "form",
+      providerRow.tokenExchangeBodyFormat === "json" ? "json" : "form",
   };
 
   const storageParams = {

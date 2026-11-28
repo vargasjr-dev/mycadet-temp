@@ -136,7 +136,7 @@ function readPayload(payloadFlag?: string): Record<string, unknown> {
 // ── Action parsing ────────────────────────────────────────────────────
 
 /** Valid variant values for action buttons. */
-const VALID_VARIANTS = new Set(["primary", "danger", "secondary"]);
+const VALID_VARIANTS = ["primary", "danger", "secondary"] as const;
 
 /**
  * Parse and validate the `--actions` JSON flag.
@@ -210,13 +210,16 @@ function parseActions(raw: string): InteractiveUiAction[] {
     const action: InteractiveUiAction = { id: obj.id, label: obj.label };
 
     if (obj.variant !== undefined) {
-      if (typeof obj.variant !== "string" || !VALID_VARIANTS.has(obj.variant)) {
+      const variant = VALID_VARIANTS.find(
+        (candidate) => candidate === obj.variant,
+      );
+      if (variant === undefined) {
         throw new Error(
           `--actions[${i}]: "variant" must be one of "primary", "danger", or "secondary" (got ${JSON.stringify(obj.variant)}).\n` +
             '  Example: {"id":"delete","label":"Delete","variant":"danger"}',
         );
       }
-      action.variant = obj.variant as InteractiveUiAction["variant"];
+      action.variant = variant;
     }
 
     actions.push(action);

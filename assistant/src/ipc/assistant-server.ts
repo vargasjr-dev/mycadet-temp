@@ -46,7 +46,6 @@ import {
   getDbMigrationReadiness,
   isDbMigrationGateBypassed,
 } from "../daemon/daemon-readiness.js";
-import type { PrincipalType } from "../runtime/auth/types.js";
 import { findLocalGuardianPrincipalIdFromStore } from "../runtime/local-actor-identity.js";
 import { RouteError } from "../runtime/routes/errors.js";
 import { ROUTES } from "../runtime/routes/index.js";
@@ -726,9 +725,7 @@ export function injectLocalActorHeader(
 ): RouteHandlerArgs {
   const args: RouteHandlerArgs = params ?? {};
   const existingHeaders = args.headers;
-  const forwardedPrincipal = existingHeaders?.["x-cadet-principal-type"] as
-    | PrincipalType
-    | undefined;
+  const forwardedPrincipal = existingHeaders?.["x-cadet-principal-type"];
   const isGatewayProxied = existingHeaders?.["x-cadet-proxy-server"] === "ipc";
   const headers: Record<string, string> = {
     ...existingHeaders,

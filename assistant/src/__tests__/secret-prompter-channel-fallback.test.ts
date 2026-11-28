@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { SecretRequestEvent } from "../api/events/secret-request.js";
+import { SecretRequestEventSchema } from "../api/events/secret-request.js";
 import type { AssistantEvent } from "../api/index.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { setConfig } from "./helpers/set-config.js";
@@ -72,7 +72,9 @@ describe("secret prompter channel fallback", () => {
     expect(broadcastMessages).toHaveLength(1);
     expect(broadcastMessages[0]!.type).toBe("secret_request");
 
-    const requestId = (broadcastMessages[0] as SecretRequestEvent).requestId;
+    const requestId = SecretRequestEventSchema.parse(
+      broadcastMessages[0],
+    ).requestId;
     prompter.resolveSecret(requestId, "test-secret", "store");
     await promise;
   });
@@ -85,7 +87,9 @@ describe("secret prompter channel fallback", () => {
     expect(broadcastMessages).toHaveLength(1);
     expect(broadcastMessages[0]!.type).toBe("secret_request");
 
-    const requestId = (broadcastMessages[0] as SecretRequestEvent).requestId;
+    const requestId = SecretRequestEventSchema.parse(
+      broadcastMessages[0],
+    ).requestId;
     prompter.resolveSecret(requestId, "val", "store");
     await promise;
   });
@@ -94,7 +98,9 @@ describe("secret prompter channel fallback", () => {
     const prompter = new SecretPrompter();
 
     const promise = prompter.prompt("myservice", "apikey", "API Key");
-    const requestId = (broadcastMessages[0] as SecretRequestEvent).requestId;
+    const requestId = SecretRequestEventSchema.parse(
+      broadcastMessages[0],
+    ).requestId;
 
     expect(prompter.hasPendingRequest(requestId)).toBe(true);
 
@@ -118,7 +124,9 @@ describe("secret prompter channel fallback", () => {
     const prompter = new SecretPrompter();
 
     const promise = prompter.prompt("myservice", "apikey", "API Key");
-    const requestId = (broadcastMessages[0] as SecretRequestEvent).requestId;
+    const requestId = SecretRequestEventSchema.parse(
+      broadcastMessages[0],
+    ).requestId;
     prompter.resolveSecret(requestId, undefined, "store");
 
     const result = await promise;

@@ -7,10 +7,22 @@ import { createHash, verify } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import JSZip from "jszip";
+import { z } from "zod";
 
 import { parseJsonRecord } from "../util/json.js";
 import { isObjectRecord } from "../util/object.js";
 import type { SignatureJson } from "./bundle-signer.js";
+
+const signatureSchema = z.object({
+  algorithm: z.literal("ed25519"),
+  signer: z.object({
+    key_id: z.string(),
+    display_name: z.string(),
+    account: z.string().optional(),
+  }),
+  content_hashes: z.record(z.string(), z.string()),
+  signature: z.string(),
+});
 
 export type TrustTier = "verified" | "signed" | "unsigned" | "tampered";
 
@@ -67,7 +79,7 @@ export async function verifyBundleSignature(
   let signatureData: SignatureJson;
   try {
     const sigText = await sigFile.async("text");
-    signatureData = JSON.parse(sigText) as SignatureJson;
+    signatureData = signatureSchema.parse(JSON.parse(sigText));
   } catch {
     return {
       trustTier: "tampered",

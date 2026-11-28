@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 
+import OpenAI from "openai";
+
 let providerRoutingSources: Record<string, "user-key" | "cloud-proxy"> = {};
 
 mock.module("../providers/registry.js", () => ({
@@ -1117,11 +1119,7 @@ describe("classifyConversationError", () => {
       // spend-cap regex end to end rather than asserting a hardcoded reason. A
       // reason-less 403 would otherwise short-circuit to the invalid-key path.
       const normalized = normalizeOpenAIAPIError(
-        {
-          status: 403,
-          message: "403 status code",
-          headers: new Headers(),
-        } as unknown as Parameters<typeof normalizeOpenAIAPIError>[0],
+        new OpenAI.APIError(403, undefined, "403 status code", new Headers()),
         '{"error":{"code":403,"message":"Key limit exceeded"}}',
       );
       expect(normalized.reason).toBe("insufficient_credits");

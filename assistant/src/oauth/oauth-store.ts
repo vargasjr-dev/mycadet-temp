@@ -9,7 +9,6 @@
  * while underlying SQL columns retain their original snake_case names
  * (provider_key, auth_url, token_url, display_name, extra_params).
  */
-
 import {
   deleteOAuthTokens,
   oauthAppClientSecretPath,
@@ -32,6 +31,7 @@ import {
   getSecureKeyAsync,
   setSecureKeyAsync,
 } from "../security/secure-keys.js";
+import { parseJsonRecord } from "../util/json.js";
 import { getLogger } from "../util/logger.js";
 import type { AvailableScopes } from "./connect-types.js";
 import { getConnectionAccessTokenResult } from "./credential-token-resolver.js";
@@ -1148,10 +1148,7 @@ export async function disconnectOAuthProvider(
       );
       if (app && accessToken) {
         const bodyTemplate = providerRow.revokeBodyTemplate
-          ? (JSON.parse(providerRow.revokeBodyTemplate) as Record<
-              string,
-              unknown
-            >)
+          ? parseJsonRecord(providerRow.revokeBodyTemplate)
           : null;
         await tryRevokeOAuthToken({
           provider: conn.provider,

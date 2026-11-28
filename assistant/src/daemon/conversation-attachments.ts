@@ -38,7 +38,7 @@ const log = getLogger("conversation-attachments");
 export async function approveHostAttachmentRead(
   filePath: string,
   workingDir: string,
-  prompter: PermissionPrompter,
+  prompter: Pick<PermissionPrompter, "prompt">,
   conversationId: string,
   hasNoClient: boolean,
 ): Promise<boolean> {

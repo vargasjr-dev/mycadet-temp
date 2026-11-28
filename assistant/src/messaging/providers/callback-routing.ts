@@ -12,7 +12,7 @@ import type { CallbackContext } from "./channel-transport.js";
  * resolve a callback URL back to its channel WITHOUT loading the transport
  * implementations (and their provider-API send code). Keep it dependency-light.
  */
-const DIRECT_DELIVERY_CHANNELS = [
+export const DIRECT_DELIVERY_CHANNELS = [
   "slack",
   "telegram",
   "whatsapp",
@@ -63,9 +63,5 @@ export function channelForCallback(
     return undefined;
   }
   const channel = pathname.slice(CALLBACK_PREFIX.length);
-  return DIRECT_DELIVERY_CHANNELS.some(
-    (candidate: string) => candidate === channel,
-  )
-    ? (channel as DirectDeliveryChannel)
-    : undefined;
+  return DIRECT_DELIVERY_CHANNELS.find((candidate) => candidate === channel);
 }

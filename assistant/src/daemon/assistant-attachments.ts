@@ -769,21 +769,6 @@ export async function resolveDirectives(
 // Tool content block → draft conversion
 // ---------------------------------------------------------------------------
 
-interface ImageBlock {
-  type: "image";
-  source: { type: "base64"; media_type: string; data: string };
-}
-
-interface FileBlock {
-  type: "file";
-  source: {
-    type: "base64";
-    media_type: string;
-    data: string;
-    filename: string;
-  };
-}
-
 /**
  * Derive a human-friendly filename from the tool name that produced the
  * content block. Falls back to "tool-output" for unknown tools.
@@ -829,7 +814,14 @@ export function contentBlocksToDrafts(
     }
     const toolName = toolNames?.get(i);
     if (b.type === "image") {
-      const src = b.source as ImageBlock["source"];
+      const src = b.source;
+      if (
+        !isObjectRecord(src) ||
+        typeof src.data !== "string" ||
+        typeof src.media_type !== "string"
+      ) {
+        continue;
+      }
       const data = src.data;
       const mimeType = src.media_type;
       const title = typeof b._title === "string" ? b._title : undefined;
@@ -842,7 +834,15 @@ export function contentBlocksToDrafts(
         kind: "image",
       });
     } else if (b.type === "file") {
-      const src = b.source as FileBlock["source"];
+      const src = b.source;
+      if (
+        !isObjectRecord(src) ||
+        typeof src.data !== "string" ||
+        typeof src.media_type !== "string" ||
+        typeof src.filename !== "string"
+      ) {
+        continue;
+      }
       const data = src.data;
       const mimeType = src.media_type;
       const filename = src.filename;

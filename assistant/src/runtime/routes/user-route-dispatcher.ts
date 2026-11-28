@@ -186,8 +186,10 @@ export class UserRouteDispatcher {
     request: Request,
   ): Promise<Response> {
     const mod = await this.loadModule(filePath, routesDir);
-    const method = request.method as HttpMethod;
-    const handler = mod.handlers[method];
+    const method = HTTP_METHODS.find(
+      (candidate) => candidate === request.method,
+    );
+    const handler = method === undefined ? undefined : mod.handlers[method];
 
     if (!handler) {
       const allowed = HTTP_METHODS.filter((m) => m in mod.handlers);
@@ -302,8 +304,15 @@ export class UserRouteDispatcher {
 
     const handlers: Partial<Record<HttpMethod, RouteHandler>> = {};
     for (const method of HTTP_METHODS) {
-      if (typeof mod[method] === "function") {
-        handlers[method] = mod[method] as RouteHandler;
+      const handler = mod[method];
+      if (typeof handler === "function") {
+        handlers[method] = async (req, ctx) => {
+          const response: unknown = await handler(req, ctx);
+          if (!(response instanceof Response)) {
+            throw new TypeError("Route handler must return a Response");
+          }
+          return response;
+        };
       }
     }
 

@@ -37,6 +37,14 @@ export type TokenEndpointAuthMethod =
   | "client_secret_basic"
   | "client_secret_post";
 
+export function parseTokenEndpointAuthMethod(
+  value: unknown,
+): TokenEndpointAuthMethod | undefined {
+  return value === "client_secret_basic" || value === "client_secret_post"
+    ? value
+    : undefined;
+}
+
 export interface OAuth2Config {
   authorizeUrl: string;
   tokenExchangeUrl: string;

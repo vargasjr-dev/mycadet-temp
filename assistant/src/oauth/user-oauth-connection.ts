@@ -149,7 +149,7 @@ export class UserOAuthConnection implements OAuthConnection {
           // Throw with a status property so withValidToken detects the 401
           // and triggers its refresh-and-retry logic.
           const err = new Error(`HTTP 401 from ${this.provider}`);
-          (err as Error & { status: number }).status = 401;
+          Object.assign(err, { status: 401 });
           throw err;
         }
 

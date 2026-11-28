@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { PlanEntry } from "@agentclientprotocol/sdk";
+import type { PlanEntry, PromptResponse } from "@agentclientprotocol/sdk";
 
+import { AcpAgentProcess } from "../acp/agent-process.js";
 import { CadetAcpClientHandler } from "../acp/client-handler.js";
 import { AcpSessionManager } from "../acp/session-manager.js";
 import type { AssistantEvent } from "../api/index.js";
@@ -254,8 +255,8 @@ describe("AcpSessionManager", () => {
 
   describe("session cleanup after prompt", () => {
     test("completed session is removed from the session map", async () => {
-      let resolvePrompt: (v: { stopReason: string }) => void;
-      const promptPromise = new Promise<{ stopReason: string }>((r) => {
+      let resolvePrompt: (v: PromptResponse) => void;
+      const promptPromise = new Promise<PromptResponse>((r) => {
         resolvePrompt = r;
       });
 
@@ -264,25 +265,23 @@ describe("AcpSessionManager", () => {
 
       // Inject a fake session directly into the manager to avoid needing
       // a real child process.
-      const fakeProcess = {
-        prompt: () => promptPromise,
-        kill: mock(() => {}),
-        spawn: mock(() => {}),
-        initialize: mock(() => Promise.resolve()),
-        createSession: mock(() => Promise.resolve("proto-session")),
-        cancel: mock(() => Promise.resolve()),
-        markStderr: () => 0,
-        stderrSince: () => "",
-      };
+      const fakeProcess = new AcpAgentProcess(
+        "agent-1",
+        { command: "noop", args: [] },
+        () => {
+          throw new Error("The prompt test must not launch a child");
+        },
+      );
+      fakeProcess.prompt = () => promptPromise;
+      fakeProcess.kill = mock(() => {});
       const fakeHandler = new CadetAcpClientHandler(
         "test-session",
         sendToCadet,
         "conv-1",
       );
 
-      // Access private sessions map via any cast
-      const sessions = (manager as any).sessions as Map<string, any>;
-      const entry = {
+      const sessions = manager["sessions"];
+      const entry: NonNullable<ReturnType<typeof sessions.get>> = {
         process: fakeProcess,
         state: {
           id: "test-session",
@@ -294,14 +293,15 @@ describe("AcpSessionManager", () => {
         },
         clientHandler: fakeHandler,
         sendToCadet,
-        currentPrompt: null as any,
+        currentPrompt: null,
+        command: "noop",
         parentConversationId: "conv-1",
         cwd: "/tmp",
       };
       sessions.set("test-session", entry);
 
       // Fire the prompt in the background via the private method
-      const bgPromise = (manager as any).firePromptInBackground(
+      const bgPromise = manager["firePromptInBackground"](
         "test-session",
         entry,
         "proto-session",
@@ -326,24 +326,27 @@ describe("AcpSessionManager", () => {
       const sendToCadet = mock(() => {});
 
       let rejectPrompt: (e: Error) => void;
-      const promptPromise = new Promise<{ stopReason: string }>((_r, rej) => {
+      const promptPromise = new Promise<PromptResponse>((_r, rej) => {
         rejectPrompt = rej;
       });
 
-      const fakeProcess = {
-        prompt: () => promptPromise,
-        kill: mock(() => {}),
-        markStderr: () => 0,
-        stderrSince: () => "",
-      };
+      const fakeProcess = new AcpAgentProcess(
+        "agent-1",
+        { command: "noop", args: [] },
+        () => {
+          throw new Error("The prompt test must not launch a child");
+        },
+      );
+      fakeProcess.prompt = () => promptPromise;
+      fakeProcess.kill = mock(() => {});
       const fakeHandler = new CadetAcpClientHandler(
         "test-session-2",
         sendToCadet,
         "conv-2",
       );
 
-      const sessions = (manager as any).sessions as Map<string, any>;
-      const entry = {
+      const sessions = manager["sessions"];
+      const entry: NonNullable<ReturnType<typeof sessions.get>> = {
         process: fakeProcess,
         state: {
           id: "test-session-2",
@@ -355,13 +358,14 @@ describe("AcpSessionManager", () => {
         },
         clientHandler: fakeHandler,
         sendToCadet,
-        currentPrompt: null as any,
+        currentPrompt: null,
+        command: "noop",
         parentConversationId: "conv-2",
         cwd: "/tmp",
       };
       sessions.set("test-session-2", entry);
 
-      const bgPromise = (manager as any).firePromptInBackground(
+      const bgPromise = manager["firePromptInBackground"](
         "test-session-2",
         entry,
         "proto-session-2",

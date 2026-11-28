@@ -11,7 +11,7 @@
  */
 
 import { resolveExecutionTarget } from "./execution-target.js";
-import type { RiskLevel } from "./tool-types.js";
+import { RiskLevel } from "./tool-types.js";
 import type { Tool, ToolDefinition, ToolExecutionResult } from "./types.js";
 
 /**
@@ -42,7 +42,7 @@ import type { Tool, ToolDefinition, ToolExecutionResult } from "./types.js";
  */
 const TOOL_DEFAULTS = Object.freeze({
   description: "",
-  defaultRiskLevel: "medium" as RiskLevel,
+  defaultRiskLevel: RiskLevel.Medium,
   input_schema: Object.freeze({
     type: "object",
     properties: {},
