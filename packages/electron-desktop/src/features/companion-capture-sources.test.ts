@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { electronMock } from "../../test-setup";
 
 import type {
@@ -29,18 +29,29 @@ mock.module("../apple-script-executor", () => ({
   runAppleScript: async () => "",
 }));
 /**
- * What the helper answers when the module reaches it directly, which the
- * preview path does: it takes no deps, since a picture of a window is the one
- * thing on this side with nothing to decide.
+ * The resident client answers the candidates read; the module imports it at
+ * the top level, so the mock keeps the import from spawning one.
  */
-let helperCall: (
-  method: string,
-  params?: unknown,
-) => Promise<unknown> = async () => ({ windows: [] });
 mock.module("../sidecar/shared-cu-helper", () => ({
   getSharedCuHelper: () => ({
-    call: (method: string, params?: unknown) => helperCall(method, params),
+    call: async () => ({ windows: [] }),
   }),
+}));
+
+/**
+ * What a one-shot helper run answers when the module reaches it directly —
+ * the preview path again, whose capture now spawns the helper with args
+ * rather than calling the resident RPC.
+ */
+let oneShotArgs: string[][] = [];
+let oneShotAnswer: unknown | ((args: string[]) => unknown) = { windows: [] };
+mock.module("./helper-spawn", () => ({
+  spawnHelperForJson: async (args: string[], _deadlineMs?: number) => {
+    oneShotArgs.push(args);
+    return typeof oneShotAnswer === "function"
+      ? oneShotAnswer(args)
+      : oneShotAnswer;
+  },
 }));
 
 const {
@@ -672,29 +683,31 @@ describe("where a window is", () => {
  * asked for small and asked for many at once.
  */
 describe("a picker preview", () => {
+  beforeEach(() => {
+    oneShotArgs = [];
+    oneShotAnswer = { windows: [] };
+  });
+
   test("is the helper's frame, as the data URL an img takes", async () => {
-    const asked: unknown[] = [];
-    helperCall = async (method, params) => {
-      asked.push([method, params]);
-      return { jpegBase64: "/9j/4AA", width: 320, height: 200 };
-    };
+    oneShotAnswer = { jpegBase64: "/9j/4AA", width: 320, height: 200 };
     expect(await captureSourceThumbnail({ kind: "window", windowId: 7 })).toBe(
       "data:image/jpeg;base64,/9j/4AA",
     );
-    expect(asked).toEqual([
+    expect(oneShotArgs).toEqual([
       [
-        "capture.frame",
-        {
-          windowId: 7,
-          maxWidth: THUMBNAIL_MAX_WIDTH,
-          maxHeight: THUMBNAIL_MAX_HEIGHT,
-        },
+        "--frame",
+        "--window-id",
+        "7",
+        "--max-width",
+        String(THUMBNAIL_MAX_WIDTH),
+        "--max-height",
+        String(THUMBNAIL_MAX_HEIGHT),
       ],
     ]);
   });
 
   test("is nothing when the helper would not take one", async () => {
-    helperCall = async () => {
+    oneShotAnswer = () => {
       throw new Error("window not found");
     };
     expect(
@@ -703,27 +716,30 @@ describe("a picker preview", () => {
   });
 
   test("is nothing when the helper answers with something else", async () => {
-    helperCall = async () => ({ jpegBase64: "" });
+    oneShotAnswer = { jpegBase64: "" };
     expect(
       await captureSourceThumbnail({ kind: "window", windowId: 7 }),
     ).toBeNull();
   });
 
   /**
-   * The picker asks for one of these per window on the desktop, all at once,
-   * through the one helper the hotkeys and any computer-use action in
-   * progress also share.
+   * The picker asks for one of these per window on the desktop, all at once.
+   * Each is its own one-shot helper launch, so they are throttled the same
+   * handful at a time rather than stampeding `open` with every tile.
    */
   test("reaches the helper a handful at a time, however many are asked for", async () => {
     let live = 0;
     let peak = 0;
     const waiting: (() => void)[] = [];
-    helperCall = async () => {
+    oneShotAnswer = () => {
       live += 1;
       peak = Math.max(peak, live);
-      await new Promise<void>((resolve) => waiting.push(resolve));
-      live -= 1;
-      return { jpegBase64: "/9j/", width: 2, height: 1 };
+      return new Promise((resolve) =>
+        waiting.push(() => {
+          live -= 1;
+          resolve({ jpegBase64: "/9j/", width: 2, height: 1 });
+        }),
+      );
     };
     const asked = THUMBNAIL_CONCURRENCY * 3;
     const all = Promise.all(

@@ -41,6 +41,8 @@ import log from "../app-logger";
 import type { HelperShareTarget } from "./share-targets";
 import { getSharedCuHelper } from "../sidecar/shared-cu-helper";
 
+import { spawnHelperForJson } from "./helper-spawn";
+
 /** Chrome, as `NSRunningApplication` names it and as AppleScript addresses it. */
 export const CHROME_BUNDLE_ID = "com.google.Chrome";
 
@@ -282,10 +284,10 @@ const readIcon = (appPath: string): Promise<string | undefined> => {
 export const defaultCaptureSourceDeps: CaptureSourceDeps = {
   listWindows: async (includeOffscreen = false) =>
     parseHelperWindows(
-      await getSharedCuHelper().call(
-        "captureSources.list",
-        includeOffscreen ? { includeOffscreen: true } : undefined,
-      ),
+      await spawnHelperForJson([
+        "--list-windows",
+        ...(includeOffscreen ? ["--include-offscreen"] : []),
+      ]),
     ),
   listDisplays: () => {
     const primaryId = screen.getPrimaryDisplay().id;
@@ -304,9 +306,10 @@ export const defaultCaptureSourceDeps: CaptureSourceDeps = {
       await runAppleScript(activateChromeTabScript(chromeWindowId, tabIndex)),
     ),
   raiseWindow: async (windowId) => {
-    const answer = await getSharedCuHelper().call("captureSources.raise", {
-      windowId,
-    });
+    const answer = await spawnHelperForJson([
+      "--raise-window",
+      String(windowId),
+    ]);
     const answerRecord =
       typeof answer === "object" && answer !== null ? answer : {};
     const raised = "raised" in answerRecord ? answerRecord.raised : undefined;
@@ -655,11 +658,21 @@ async function frameOf(
 ): Promise<ScreenCaptureFrame | null> {
   try {
     return capturedFrameSchema.parse(
-      await getSharedCuHelper().call("capture.frame", {
-        ...helperTargetParams(target),
-        maxWidth,
-        maxHeight,
-      }),
+      await spawnHelperForJson(
+        [
+          "--frame",
+          ...(target.kind === "display"
+            ? ["--display-id", String(target.displayId)]
+            : ["--window-id", String(target.windowId)]),
+          "--max-width",
+          String(maxWidth),
+          "--max-height",
+          String(maxHeight),
+        ],
+        // A hung frame launch must not stall the watch loop past the
+        // cadence the renderer paces; give it one deadline and move on.
+        10_000,
+      ),
     );
   } catch (err) {
     log.warn(`[companion] could not take a frame of ${what}:`, err);
@@ -824,10 +837,18 @@ export async function locateOnTarget(
 ): Promise<LocatedElement> {
   try {
     return locatedElementSchema.parse(
-      await getSharedCuHelper().call("ax.locate", {
-        ...helperTargetParams(target),
-        query,
-      }),
+      await spawnHelperForJson(
+        [
+          "--locate",
+          ...(target.kind === "display"
+            ? ["--display-id", String(target.displayId)]
+            : ["--window-id", String(target.windowId)]),
+          "--query",
+          query,
+        ],
+        // The AX walk costs seconds even when the helper is healthy.
+        30_000,
+      ),
     );
   } catch (err) {
     log.warn(`[companion] could not locate ${JSON.stringify(query)}:`, err);

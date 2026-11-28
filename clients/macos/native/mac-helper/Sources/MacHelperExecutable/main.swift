@@ -148,15 +148,6 @@ final class MacHelper: @unchecked Sendable {
         router.register("ping") { _ in
             "pong"
         }
-        // The windows a watch session could be scoped to, for the companion's
-        // Teach picker and for the frame it draws around the picked one.
-        router.register("captureSources.list") { params in
-            let includeOffscreen = ((params as? [String: Any])?["includeOffscreen"] as? Bool) ?? false
-            return CaptureSources.list(includeOffscreen: includeOffscreen)
-        }
-        // captureSources.raise is not registered here: it talks to another
-        // app over AX, so it is dispatched off the main queue in
-        // `handleCommand` like cu.perform.
         router.register("hotkey.modifierHold") { [weak self] params in
             guard let self else {
                 throw JsonRpcDispatchError.internalError("Helper is shutting down")
@@ -788,53 +779,14 @@ final class MacHelper: @unchecked Sendable {
             case "cu.cancel":
                 dispatchCuCancel(line: line)
                 return
-            case "capture.frame":
-                dispatchCaptureFrame(line: line)
-                return
-            case "ax.locate":
-                dispatchAxLocate(line: line)
-                return
             case "ax.candidates":
                 dispatchAxCandidates(line: line)
-                return
-            case "captureSources.raise":
-                dispatchCaptureSourcesRaise(line: line)
                 return
             default:
                 break
             }
         }
         writeLine(router.handle(line: line))
-    }
-
-    /// The window a pick named, brought to the front before the session that
-    /// reads it starts. Off the main queue: the raise asks the window's app
-    /// over AX, and an app that has stopped answering costs seconds per call
-    /// even with the timeout `CaptureSources.raise` sets, during which the
-    /// hotkeys, dictation and any computer-use action in flight would
-    /// otherwise stand still with it.
-    private func dispatchCaptureSourcesRaise(line: String) {
-        Task.detached { [weak self] in
-            let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any]
-            let id = object?["id"] ?? NSNull()
-            let params = object?["params"] as? [String: Any] ?? [:]
-            // A CGWindowID is 32 bits; a number outside that range is not one,
-            // and converting it unchecked would trap the helper.
-            guard
-                let number = params["windowId"] as? Int,
-                let windowId = CGWindowID(exactly: number)
-            else {
-                self?.writeResponse(JsonRpcCodec.errorResponse(
-                    id: id,
-                    code: JsonRpcErrorCode.invalidParams,
-                    message: "captureSources.raise requires windowId"
-                ))
-                return
-            }
-            self?.writeResponse(
-                JsonRpcCodec.successResponse(id: id, result: CaptureSources.raise(windowId: windowId))
-            )
-        }
     }
 
     /// Stop a `cu.perform` still in flight. Runs on the main actor with the
@@ -1105,108 +1057,120 @@ final class MacHelper: @unchecked Sendable {
     /// (see `AXTargetMatch`), and both refusals carry labels: `ambiguous` the
     /// ones that fit, `available` everything there was. A caller with no match
     /// can then say what is on the surface instead of pointing at a guess.
-    private func dispatchAxLocate(line: String) {
-        Task { @MainActor in
-            let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any]
-            let id = object?["id"] ?? NSNull()
-            let params = object?["params"] as? [String: Any] ?? [:]
-            guard let query = params["query"] as? String else {
-                self.writeResponse(JsonRpcCodec.errorResponse(
-                    id: id,
-                    code: JsonRpcErrorCode.invalidParams,
-                    message: "ax.locate requires query, and windowId or displayId"
-                ))
-                return
-            }
-            guard let elements = await self.visibleNamedElements(params: params)?.elements else {
-                self.writeResponse(JsonRpcCodec.successResponse(id: id, result: [
-                    "found": false,
-                    "reason": "no-tree",
-                ]))
-                return
-            }
-            let outcome = AXTargetMatch.locate(
-                query: query,
-                among: elements.map { AXTargetMatch.Candidate(label: $0.element.annotationName ?? "") }
-            )
-
-            switch outcome {
-            case let .found(index):
-                let (element, frame) = elements[index]
-                self.writeResponse(JsonRpcCodec.successResponse(id: id, result: [
-                    "found": true,
-                    "label": AXLabel.singleLine(element.annotationName ?? "", max: Self.labelLength),
-                    "role": element.role,
-                    "x": Double(frame.origin.x),
-                    "y": Double(frame.origin.y),
-                    "width": Double(frame.width),
-                    "height": Double(frame.height),
-                ]))
-            case let .ambiguous(labels):
-                self.writeResponse(JsonRpcCodec.successResponse(id: id, result: [
-                    "found": false,
-                    "reason": "ambiguous",
-                    "ambiguous": Self.shortlist(labels),
-                    "candidateCount": labels.count,
-                ]))
-            case let .notFound(labels):
-                self.writeResponse(JsonRpcCodec.successResponse(id: id, result: [
-                    "found": false,
-                    "reason": "no-match",
-                    "available": Self.shortlist(labels),
-                    "candidateCount": labels.count,
-                ]))
-            }
+    /// The ax.locate answer, as the resident RPC shaped it. The one-shot
+    /// `--locate` run writes it to its output file verbatim.
+    @MainActor
+    func axLocatePayload(query: String, params: [String: Any]) async -> [String: Any] {
+        guard let elements = await visibleNamedElements(params: params)?.elements else {
+            return [
+                "found": false,
+                "reason": "no-tree",
+            ]
         }
+        let outcome = AXTargetMatch.locate(
+            query: query,
+            among: elements.map { AXTargetMatch.Candidate(label: $0.element.annotationName ?? "") }
+        )
+
+        switch outcome {
+        case let .found(index):
+            let (element, frame) = elements[index]
+            return [
+                "found": true,
+                "label": AXLabel.singleLine(element.annotationName ?? "", max: Self.labelLength),
+                "role": element.role,
+                "x": Double(frame.origin.x),
+                "y": Double(frame.origin.y),
+                "width": Double(frame.width),
+                "height": Double(frame.height),
+            ]
+        case let .ambiguous(labels):
+            return [
+                "found": false,
+                "reason": "ambiguous",
+                "ambiguous": Self.shortlist(labels),
+                "candidateCount": labels.count,
+            ]
+        case let .notFound(labels):
+            return [
+                "found": false,
+                "reason": "no-match",
+                "available": Self.shortlist(labels),
+                "candidateCount": labels.count,
+            ]
+        }
+    }
+
+    /// The one-shot `--locate` run: args in, the located answer written to
+    /// the `--status-output` file.
+    @MainActor
+    func oneShotLocate() async {
+        guard let query = argumentValue(after: "--query") else {
+            FileHandle.standardError.write(
+                Data("[cadet-mac-helper] --locate requires --query, and --window-id or --display-id\n".utf8)
+            )
+            exit(2)
+        }
+        var params: [String: Any] = [:]
+        if let raw = argumentValue(after: "--window-id"), let number = Int(raw) {
+            params["windowId"] = number
+        } else if let raw = argumentValue(after: "--display-id"), let number = Int(raw) {
+            params["displayId"] = number
+        }
+        let payload = await axLocatePayload(query: query, params: params)
+        writeOneShotPayload(payload, outputPath: oneShotOutputPath())
     }
 
     /// One JPEG of a display or a window, for the app to show a running call
     /// what the user is sharing. The same capture the daemon's computer-use
     /// path takes, reached directly: the app holds the share, not the daemon.
-    private func dispatchCaptureFrame(line: String) {
-        Task { @MainActor in
-            let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any]
-            let id = object?["id"] ?? NSNull()
-            let params = object?["params"] as? [String: Any] ?? [:]
-            let target: CaptureTarget
-            if let windowId = (params["windowId"] as? NSNumber)?.uint32Value {
-                target = .window(CGWindowID(windowId))
-            } else if let displayId = (params["displayId"] as? NSNumber)?.uint32Value {
-                target = .display(CGDirectDisplayID(displayId))
-            } else {
-                self.writeResponse(JsonRpcCodec.errorResponse(
-                    id: id,
-                    code: JsonRpcErrorCode.invalidParams,
-                    message: "capture.frame requires displayId or windowId"
-                ))
-                return
-            }
-            let maxWidth = (params["maxWidth"] as? NSNumber)?.intValue ?? 1280
-            let maxHeight = (params["maxHeight"] as? NSNumber)?.intValue ?? 720
-            do {
-                let result = try await ScreenCapture().captureScreenWithMetadata(
-                    maxWidth: maxWidth,
-                    maxHeight: maxHeight,
-                    target: target
-                )
-                self.writeResponse(JsonRpcCodec.successResponse(id: id, result: [
-                    "jpegBase64": result.jpegData.base64EncodedString(),
-                    "width": result.metadata?.screenshotWidthPx ?? 0,
-                    "height": result.metadata?.screenshotHeightPx ?? 0,
-                ]))
-            } catch {
-                let code = if case CaptureError.permissionDenied = error {
-                    JsonRpcErrorCode.permissionDenied
-                } else {
-                    JsonRpcErrorCode.internalError
-                }
-                self.writeResponse(JsonRpcCodec.errorResponse(
-                    id: id,
-                    code: code,
-                    message: error.localizedDescription
-                ))
-            }
+    /// The capture.frame answer, as the resident RPC shaped it. A failure
+    /// comes back as `{"error": ...}`: the one-shot has no response channel
+    /// to carry a JSON-RPC error on, and the app-side wrapper turns it into
+    /// the rejection the resident error response was.
+    @MainActor
+    func captureFramePayload(
+        target: CaptureTarget,
+        maxWidth: Int,
+        maxHeight: Int
+    ) async -> [String: Any] {
+        do {
+            let result = try await ScreenCapture().captureScreenWithMetadata(
+                maxWidth: maxWidth,
+                maxHeight: maxHeight,
+                target: target
+            )
+            return [
+                "jpegBase64": result.jpegData.base64EncodedString(),
+                "width": result.metadata?.screenshotWidthPx ?? 0,
+                "height": result.metadata?.screenshotHeightPx ?? 0,
+            ]
+        } catch {
+            return ["error": error.localizedDescription]
         }
+    }
+
+    /// The one-shot `--frame` run: args in, the frame written to the
+    /// `--status-output` file.
+    @MainActor
+    func oneShotCaptureFrame() async {
+        let target: CaptureTarget
+        if let raw = argumentValue(after: "--window-id"), let number = Int(raw),
+           let windowId = CGWindowID(exactly: number) {
+            target = .window(windowId)
+        } else if let raw = argumentValue(after: "--display-id"), let number = Int(raw),
+                  let displayId = CGDirectDisplayID(exactly: number) {
+            target = .display(displayId)
+        } else {
+            FileHandle.standardError.write(
+                Data("[cadet-mac-helper] --frame requires --window-id or --display-id\n".utf8)
+            )
+            exit(2)
+        }
+        let maxWidth = argumentValue(after: "--max-width").flatMap(Int.init) ?? 1280
+        let maxHeight = argumentValue(after: "--max-height").flatMap(Int.init) ?? 720
+        let payload = await captureFramePayload(target: target, maxWidth: maxWidth, maxHeight: maxHeight)
+        writeOneShotPayload(payload, outputPath: oneShotOutputPath())
     }
 
     private func writeResponse(_ object: [String: Any]) {
@@ -1928,6 +1892,28 @@ private func argumentValue(after flag: String) -> String? {
     return CommandLine.arguments[valueIndex]
 }
 
+private func oneShotOutputPath() -> String {
+    guard let outputPath = argumentValue(after: "--status-output") else {
+        FileHandle.standardError.write(
+            Data("[cadet-mac-helper] one-shot capture requires --status-output\n".utf8)
+        )
+        exit(2)
+    }
+    return outputPath
+}
+
+private func writeOneShotPayload(_ payload: [String: Any], outputPath: String) {
+    do {
+        let data = try JSONSerialization.data(withJSONObject: payload, options: [])
+        try data.write(to: URL(fileURLWithPath: outputPath), options: .atomic)
+    } catch {
+        FileHandle.standardError.write(
+            Data("[cadet-mac-helper] failed to write one-shot output: \(error.localizedDescription)\n".utf8)
+        )
+        exit(1)
+    }
+}
+
 private func writePermissionStatusAndExit() {
     guard
         let kind = argumentValue(after: "--permission-status"),
@@ -2009,6 +1995,51 @@ if CommandLine.arguments.contains("--front-selection") {
             _ = CGRequestScreenCaptureAccess()
         }
         NSApplication.shared.terminate(nil)
+    }
+} else if CommandLine.arguments.contains("--list-windows") {
+    // The capture family runs one-shot: args in, the answer as JSON in the
+    // file --status-output names, then exit. `open` detaches with stdio
+    // lost, so the file is the only road back.
+    let payload = CaptureSources.list(
+        includeOffscreen: CommandLine.arguments.contains("--include-offscreen")
+    )
+    writeOneShotPayload(payload, outputPath: oneShotOutputPath())
+    exit(0)
+} else if CommandLine.arguments.contains("--raise-window") {
+    // A CGWindowID is 32 bits; a number outside that range is not one,
+    // and converting it unchecked would trap the helper.
+    guard
+        let raw = argumentValue(after: "--raise-window"),
+        let number = Int(raw),
+        let windowId = CGWindowID(exactly: number)
+    else {
+        FileHandle.standardError.write(
+            Data("[cadet-mac-helper] --raise-window requires a window id\n".utf8)
+        )
+        exit(2)
+    }
+    writeOneShotPayload(CaptureSources.raise(windowId: windowId), outputPath: oneShotOutputPath())
+    exit(0)
+} else if CommandLine.arguments.contains("--frame") {
+    // The frame and locate walks are async, so the app's main loop runs and
+    // the task terminates the app once the output file is written — the
+    // shape the --request-* branches use.
+    MainActor.assumeIsolated {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        Task { @MainActor in
+            await helper.oneShotCaptureFrame()
+            NSApplication.shared.terminate(nil)
+        }
+        NSApplication.shared.run()
+    }
+} else if CommandLine.arguments.contains("--locate") {
+    MainActor.assumeIsolated {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        Task { @MainActor in
+            await helper.oneShotLocate()
+            NSApplication.shared.terminate(nil)
+        }
+        NSApplication.shared.run()
     }
 } else if CommandLine.arguments.contains("--permission-status") {
     writePermissionStatusAndExit()
