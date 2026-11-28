@@ -29,7 +29,9 @@ const CacheKeyParams = z.object({
   key: z.string().min(1),
 });
 
-export function handleCacheSet({ body = {} }: RouteHandlerArgs): { key: string } {
+export function handleCacheSet({ body = {} }: RouteHandlerArgs): {
+  key: string;
+} {
   const { data, key, ttl_ms } = CacheSetParams.parse(body);
   return setCacheEntry(data, { key, ttlMs: ttl_ms });
 }
