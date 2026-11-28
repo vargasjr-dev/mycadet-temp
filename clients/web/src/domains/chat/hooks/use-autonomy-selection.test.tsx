@@ -62,7 +62,6 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
 }));
 import { useAutonomySelection } from "./use-autonomy-selection";
 import { useConversationStore } from "@/stores/conversation-store";
-import { useComposerStore } from "@/domains/chat/composer-store";
 import { useComposerSelectionStore } from "@/domains/chat/composer-selection-store";
 
 const clients: QueryClient[] = [];
