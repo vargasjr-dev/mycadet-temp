@@ -13,6 +13,7 @@ import { findAssistant } from "./lookup";
 import { retireAssistant } from "./retire";
 import { runUsernameAvailableRoute } from "./profile";
 import {
+  proxyToCloud,
   runDoctorHistoryListRoute,
   runDoctorHistoryRetrieveRoute,
   runDoctorSessionsCreateRoute,
@@ -659,6 +660,32 @@ async function runProxyRoute(
 }
 
 /**
+ * The assistants-management rows' runner: the scoped tail rides to the
+ * cloud's operator api verbatim — the same spelling the cloud's own
+ * account surface dials (`/v1/assistants/<id>/backups`, `/health`,
+ * `/admin-access`) — on the operator's credentials. Backups, health, and
+ * the admin-access flag are CLOUD data, not the assistant gateway's: the
+ * unscoped fallthrough sent them to the entry's gateway, where health
+ * answered 200 with the gateway's own shape (the account page read it as
+ * unknown) and backups 404'd outright. The doctor rows run the same
+ * machinery for the doctor's tails.
+ */
+async function runManagementCloudRoute(
+  request: OperatorRequest,
+): Promise<Response | null> {
+  const path = request.path ?? "";
+  const queryStart = path.indexOf("?");
+  const withoutQuery = queryStart === -1 ? path : path.slice(0, queryStart);
+  const query = queryStart === -1 ? "" : path.slice(queryStart);
+  const match = /\/assistants\/[^\/?#]+(\/[^?#]*)$/.exec(withoutQuery);
+  const tail = match?.[1];
+  if (!tail) {
+    return null;
+  }
+  return proxyToCloud(request, `${tail}${query}`);
+}
+
+/**
  * The operator route table, in match order.
  */
 export const OPERATOR_ROUTES: readonly OperatorRoute[] = [
@@ -786,6 +813,34 @@ export const OPERATOR_ROUTES: readonly OperatorRoute[] = [
     method: "GET",
     pattern: scopedAssistant(/^avatar\/get$/),
     run: runAvatarRoute,
+  },
+  // The assistants-management account surface's rows: backups (list,
+  // create, restore), the health checks, and the admin-access flag. Cloud
+  // data on the operator's credentials — see runManagementCloudRoute.
+  {
+    method: "GET",
+    pattern: scopedAssistant(/^health$/),
+    run: runManagementCloudRoute,
+  },
+  {
+    method: "GET",
+    pattern: scopedAssistant(/^backups$/),
+    run: runManagementCloudRoute,
+  },
+  {
+    method: "POST",
+    pattern: scopedAssistant(/^backups$/),
+    run: runManagementCloudRoute,
+  },
+  {
+    method: "POST",
+    pattern: scopedAssistant(/^backups\/[^\/?#]+\/restore$/),
+    run: runManagementCloudRoute,
+  },
+  {
+    method: "PATCH",
+    pattern: scopedAssistant(/^admin-access$/),
+    run: runManagementCloudRoute,
   },
   // Channel webhooks: the tunnel fronts the serving hosts only and the
   // gateway owns webhook ingress (gateway-only mode), so the subtree rides

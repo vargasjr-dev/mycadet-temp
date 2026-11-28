@@ -299,6 +299,9 @@
     "healthHealthy": "Healthy",
     "healthUnhealthy": "Unhealthy — {{detail}}",
     "healthChecking": "Checking health...",
-    "healthUnknown": "Health unknown"
+    "healthUnknown": "Health unknown",
+    "retireSection": "Retire",
+    "retireHint": "Retiring deletes this assistant permanently — its data, its backups on Cadet Cloud, and its sign-in. This cannot be undone.",
+    "retire": "Retire Assistant"
   }
 }

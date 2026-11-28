@@ -6,6 +6,8 @@ import { AssistantAdminAccessPanel } from "@app/domains/account/assistants/assis
 import { AssistantBackupsTable } from "@app/domains/account/assistants/assistant-backups-table";
 import { AssistantHealthBadge } from "@app/domains/account/assistants/assistant-health-badge";
 import { AssistantUpgradesPanel } from "@app/domains/account/assistants/assistant-upgrades-panel";
+import { RetireConfirmDialog } from "@app/components/retire-confirm-dialog";
+import { retireAssistant } from "@app/assistant/retire-assistant";
 import { AccountHeading } from "@app/components/account/account-form";
 import { AccountShell } from "@app/components/account/account-shell";
 import { useAssistantChoices } from "@app/assistant/use-assistant-choices";
@@ -28,6 +30,34 @@ export function AssistantsPage() {
   const { assistantId: deepLinkId } = useParams();
   const [clickedId, setClickedId] = useState<string | null>(null);
   const selectedId = clickedId ?? deepLinkId ?? null;
+  // The retire flow — the chooser's shape: confirm dialog, then the scoped
+  // retire dial, then a fresh read so the retired row drops.
+  const [retireTarget, setRetireTarget] = useState<string | null>(null);
+  const [retirePending, setRetirePending] = useState(false);
+  const [retireError, setRetireError] = useState<string | null>(null);
+
+  const closeRetireDialog = () => {
+    if (retirePending) {
+      return;
+    }
+    setRetireTarget(null);
+    setRetireError(null);
+  };
+
+  const handleRetireConfirm = async () => {
+    if (!retireTarget || retirePending) {
+      return;
+    }
+    setRetirePending(true);
+    const outcome = await retireAssistant(retireTarget);
+    setRetirePending(false);
+    if (!outcome.ok) {
+      setRetireError(outcome.error);
+      return;
+    }
+    closeRetireDialog();
+    retry();
+  };
 
   if (state.status === "loading" || state.status === "error") {
     return (
@@ -130,10 +160,31 @@ export function AssistantsPage() {
                   adminAccessEnabled={selected.allow_admin_access}
                 />
               </section>
+              <section>
+                <h3 className="mb-3 text-body-large-default text-[var(--content-default)]">
+                  {t("assistantsPage.retireSection")}
+                </h3>
+                <p className="mb-3 text-body-medium-lighter text-[var(--content-tertiary)]">
+                  {t("assistantsPage.retireHint")}
+                </p>
+                <Button
+                  variant="outlined"
+                  onClick={() => setRetireTarget(selected.id)}
+                >
+                  {t("assistantsPage.retire")}
+                </Button>
+              </section>
             </>
           )}
         </div>
       )}
+      <RetireConfirmDialog
+        open={retireTarget != null}
+        error={retireError}
+        isPending={retirePending}
+        onConfirm={() => void handleRetireConfirm()}
+        onCancel={closeRetireDialog}
+      />
     </AccountShell>
   );
 }
