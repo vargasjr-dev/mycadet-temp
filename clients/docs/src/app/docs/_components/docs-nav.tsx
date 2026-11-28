@@ -38,7 +38,6 @@ import {
   Smartphone,
   Sparkles,
   Store,
-  Users,
   Webhook,
   Wrench,
 } from "lucide-react";
@@ -144,11 +143,6 @@ const NAV_ITEMS: DocsNavItem[] = [
         label: "Glossary",
         href: "/docs/glossary",
         icon: icon(Book),
-      },
-      {
-        label: "Community",
-        href: "/community",
-        icon: icon(Users),
       },
     ],
   },
@@ -500,16 +494,20 @@ const NAV_ITEMS: DocsNavItem[] = [
     ],
   },
   {
+    // TODO: Delete this section, move the one remaining reference to the second to last page in Key Concepts
     label: "Help",
     icon: icon(LifeBuoy),
     children: [
       {
+        // TODO: Delete this page
         label: "Overview",
         href: "/docs/help",
         icon: icon(LifeBuoy),
       },
+      // TODO: Delete this page
       { label: "FAQ", href: "/docs/help/faq", icon: icon(HelpCircle) },
       {
+        // TODO: Move this page to /docs/help
         label: "Getting Help",
         href: "/docs/help/getting-help",
         icon: icon(LifeBuoy),
@@ -538,7 +536,7 @@ function NavChildLink({
   const isActive = pathname === child.href;
   return (
     <Link
-      href={child.href as never}
+      href={new URL(child.href, window.location.origin)}
       onClick={onLinkClick}
       className={`flex items-center gap-2.5 rounded-md py-2 px-3 text-[14px] no-underline transition-colors ${
         isActive ? "docs-nav-link-active font-medium" : "docs-nav-link-inactive"
@@ -583,7 +581,9 @@ function NavSection({
                     return (
                       <li key={grandchild.href} className="m-0 p-0">
                         <Link
-                          href={grandchild.href as never}
+                          href={
+                            new URL(grandchild.href, window.location.origin)
+                          }
                           onClick={onLinkClick}
                           className={`flex items-center rounded-md py-1.5 px-3 text-[13px] no-underline transition-colors ${
                             isGrandActive
@@ -628,7 +628,7 @@ export function DocsNav() {
           return (
             <li key={item.href} className="m-0 p-0">
               <Link
-                href={item.href as never}
+                href={new URL(item.href, window.location.origin)}
                 onClick={close}
                 className={`flex items-center gap-2.5 rounded-md py-2 px-3 text-[14px] no-underline transition-colors ${
                   isActive

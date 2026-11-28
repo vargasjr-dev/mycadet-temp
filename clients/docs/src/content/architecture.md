@@ -88,6 +88,7 @@ and its own file system), blue edges are the Assistant reading back, and
 orange edges are just traffic moving through — the world reaching the Web
 Server, the Tunnel Client shuttling both ways.
 
+<!-- TODO: Split up outside world into Operator and Tunnel. Operator arrows direct to Web Server. Tunnel Client arrows direct to Tunnel -->
 ```mermaid
 flowchart LR
   classDef world fill:#f4f4f5,stroke:#a1a1aa,color:#3f3f46
@@ -123,3 +124,11 @@ flowchart LR
   linkStyle 1,3,4,7,9 stroke:#ef4444
   linkStyle 2,8 stroke:#3b82f6
 ```
+
+## How the Assistant Works
+
+<!-- TODO: take a first swing at this, follow the pattern set by Gateway above -->
+
+## How the Credential Vault Works
+
+<!-- TODO: take a first swing at this, follow the pattern set by Gateway above -->
