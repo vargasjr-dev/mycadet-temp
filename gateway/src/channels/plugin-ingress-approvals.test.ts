@@ -24,8 +24,11 @@ import {
   findServableRoute,
   ingressDeclarationDigest,
   listServablePluginWebhookPaths,
+  refreshCachedPluginIngress,
   resolvePluginIngress,
 } from "./plugin-ingress-approvals.js";
+
+const ambientWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
 
 const created: string[] = [];
 
@@ -37,6 +40,11 @@ beforeEach(async () => {
 
 afterEach(() => {
   resetGatewayDb();
+  if (ambientWorkspaceDir === undefined) {
+    delete process.env.CADET_WORKSPACE_DIR;
+  } else {
+    process.env.CADET_WORKSPACE_DIR = ambientWorkspaceDir;
+  }
   while (created.length > 0) {
     const dir = created.pop();
     if (dir) {
@@ -463,10 +471,18 @@ describe("listServablePluginWebhookPaths", () => {
     route({ path: "platform", signer: "cadet" }),
   ];
 
-  function servable(workspaceDir: string): string[] {
-    return listServablePluginWebhookPaths(
-      resolvePluginIngress({ workspaceDir }),
-    )
+  // The set resolves through the shared ingress cache, which reads the
+  // workspace the gateway lays out: each test points CADET_WORKSPACE_DIR at
+  // its scratch workspace and re-reads past the cache's TTL before asking.
+  beforeEach(() => {
+    const workspaceDir = makeWorkspace();
+    process.env.CADET_WORKSPACE_DIR = workspaceDir;
+    refreshCachedPluginIngress();
+  });
+
+  function servable(): string[] {
+    refreshCachedPluginIngress();
+    return listServablePluginWebhookPaths()
       .map((p) => `${p.source} ${p.path}`)
       .sort();
   }
@@ -475,7 +491,7 @@ describe("listServablePluginWebhookPaths", () => {
     // Both read the same rule, and this is what says so: a path is in the set
     // exactly when a request for it would be served. The trailing-slash
     // spelling is served too, so it has to be in the set on the same terms.
-    const workspaceDir = makeWorkspace();
+    const workspaceDir = String(process.env.CADET_WORKSPACE_DIR);
     writePlugin(workspaceDir, "meeting-bot", MIXED);
     writePlugin(workspaceDir, "notes", MIXED);
     approvePluginIngress({
@@ -483,10 +499,11 @@ describe("listServablePluginWebhookPaths", () => {
       digest: ingressDeclarationDigest(MIXED),
     });
 
+    // Re-read past the cache's TTL, so the set answers for what is on disk
+    // right now — the same reading the raw resolution below takes.
+    refreshCachedPluginIngress();
     const resolution = resolvePluginIngress({ workspaceDir });
-    const set = new Set(
-      listServablePluginWebhookPaths(resolution).map((p) => p.path),
-    );
+    const set = new Set(listServablePluginWebhookPaths().map((p) => p.path));
     for (const plugin of ["meeting-bot", "notes"]) {
       for (const declared of MIXED) {
         for (const requested of [declared.path, `${declared.path}/`]) {
@@ -500,15 +517,14 @@ describe("listServablePluginWebhookPaths", () => {
   });
 
   it("takes every route of an approved declaration and only the exempt ones of a pending one", () => {
-    const workspaceDir = makeWorkspace();
+    const workspaceDir = String(process.env.CADET_WORKSPACE_DIR);
     writePlugin(workspaceDir, "meeting-bot", MIXED);
     writePlugin(workspaceDir, "notes", MIXED);
     approvePluginIngress({
       plugin: "meeting-bot",
       digest: ingressDeclarationDigest(MIXED),
     });
-
-    expect(servable(workspaceDir)).toEqual([
+    expect(servable()).toEqual([
       "meeting-bot /webhooks/plugins/meeting-bot/hook",
       "meeting-bot /webhooks/plugins/meeting-bot/hook/",
       "meeting-bot /webhooks/plugins/meeting-bot/platform",
@@ -521,7 +537,7 @@ describe("listServablePluginWebhookPaths", () => {
   it("drops the approval-governed paths of a declaration that has been edited", () => {
     // The grant covers the digest it was given for. Anything else is pending,
     // whatever the source is still named in the approvals table.
-    const workspaceDir = makeWorkspace();
+    const workspaceDir = String(process.env.CADET_WORKSPACE_DIR);
     writePlugin(workspaceDir, "meeting-bot", MIXED);
     approvePluginIngress({
       plugin: "meeting-bot",
@@ -531,24 +547,21 @@ describe("listServablePluginWebhookPaths", () => {
       ...MIXED,
       route({ path: "extra" }),
     ]);
-
-    expect(servable(workspaceDir)).toEqual([
+    expect(servable()).toEqual([
       "meeting-bot /webhooks/plugins/meeting-bot/platform",
       "meeting-bot /webhooks/plugins/meeting-bot/platform/",
     ]);
   });
 
   it("holds nothing for a plugin that is not installed, approval or not", () => {
-    const workspaceDir = makeWorkspace();
     approvePluginIngress({ plugin: "gone", digest: "a".repeat(32) });
-
-    expect(servable(workspaceDir)).toEqual([]);
+    expect(servable()).toEqual([]);
   });
 
   it("holds nothing for a declaration that failed validation", () => {
-    const workspaceDir = makeWorkspace();
-    writePlugin(workspaceDir, "broken", [{ path: "/absolute", kind: "http" }]);
-
-    expect(servable(workspaceDir)).toEqual([]);
+    writePlugin(String(process.env.CADET_WORKSPACE_DIR), "broken", [
+      { path: "/absolute", kind: "http" },
+    ]);
+    expect(servable()).toEqual([]);
   });
 });

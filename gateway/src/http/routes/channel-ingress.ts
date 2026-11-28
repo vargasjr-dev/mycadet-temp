@@ -20,7 +20,7 @@ import type { RouteDefinition } from "./types.js";
 
 import {
   findServableRoute,
-  listServablePluginWebhookPaths,
+  refreshCachedPluginIngress,
   resolvePluginIngress,
   type PluginIngressResolution,
 } from "../../channels/plugin-ingress-approvals.js";
@@ -57,9 +57,11 @@ const log = getLogger("channel-ingress");
  */
 function settleServableWebhookRoutes(): PluginWebhookRouteReconciliation {
   try {
-    return reconcilePluginWebhookIngressRoutes(
-      listServablePluginWebhookPaths(resolvePluginIngress()),
-    );
+    // The grant was just decided against a fresh reading of what the plugin
+    // declares; settle against that same reading, not whatever a earlier
+    // request left in the shared cache.
+    refreshCachedPluginIngress();
+    return reconcilePluginWebhookIngressRoutes();
   } catch (err) {
     markPluginWebhookRoutesDirty();
     throw err;

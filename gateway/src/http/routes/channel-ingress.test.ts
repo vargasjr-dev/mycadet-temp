@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 
 import "../../__tests__/test-preload.js";
-import { ingressDeclarationDigest } from "../../channels/plugin-ingress-approvals.js";
+import {
+  ingressDeclarationDigest,
+  refreshCachedPluginIngress,
+} from "../../channels/plugin-ingress-approvals.js";
 import {
   PLUGIN_INGRESS_MANIFEST_RELPATH,
   type IngressRoute,
@@ -57,8 +60,11 @@ const {
   handleChannelIngressList,
   handleChannelIngressRevoke,
 } = await import("./channel-ingress.js");
-const { reconcilePluginWebhookRoutes, startPluginIngressWebhookRouteWatcher } =
-  await import("../../channels/plugin-webhook-route-sync.js");
+const {
+  pollPluginWebhookRoutes,
+  reconcilePluginWebhookRoutes,
+  startPluginIngressWebhookRouteWatcher,
+} = await import("../../channels/plugin-webhook-route-sync.js");
 
 const created: string[] = [];
 const ambientWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
@@ -100,6 +106,9 @@ function writePlugin(plugin: string, routes: unknown = ROUTES): void {
   );
 }
 
+/** The deferred settle is a zero-delay timer; one macrotask flushes it. */
+const flushSettle = () => new Promise((done) => setTimeout(done, 20));
+
 function approveRequest(body: unknown): Request {
   return new Request("http://gateway/v1/channel-ingress/meeting-bot/approve", {
     method: "POST",
@@ -122,6 +131,10 @@ beforeEach(async () => {
   workspaceDir = mkdtempSync(join(tmpdir(), "channel-ingress-"));
   created.push(workspaceDir);
   process.env.CADET_WORKSPACE_DIR = workspaceDir;
+  // The shared cache's fingerprint outlives the last test: re-read the fresh
+  // workspace once with nothing subscribed, so the settles below claim this
+  // test's declarations and not the previous test's leftovers.
+  refreshCachedPluginIngress();
 });
 
 afterEach(() => {
@@ -271,8 +284,9 @@ describe("approve", () => {
     // approved routes unless the failure arms the poll's retry.
     writePlugin("meeting-bot");
     // Start from a settled registry, so the retry below is this failure's.
+    refreshCachedPluginIngress();
     expect(reconcilePluginWebhookRoutes()).toBe(true);
-    const unwatch = startPluginIngressWebhookRouteWatcher(10);
+    const unwatch = startPluginIngressWebhookRouteWatcher();
 
     failNextSettle = true;
     const res = await approve(
@@ -285,18 +299,10 @@ describe("approve", () => {
     expect(getPluginIngressApproval("meeting-bot")).toBeDefined();
     expect(listWebhookIngressRoutes()).toEqual([]);
 
-    // The watcher polls every 10ms, so the retry normally lands in tens of
-    // milliseconds — but a fixed sleep races the poll under CI contention
-    // and starves it. Wait on a deadline instead: exit as soon as the routes
-    // appear, and let the assertion below name the failure if the watcher
-    // genuinely never reclaims them.
-    const retryDeadline = Date.now() + 5_000;
-    while (
-      listWebhookIngressRoutes().length === 0 &&
-      Date.now() < retryDeadline
-    ) {
-      await new Promise((done) => setTimeout(done, 5));
-    }
+    // The poll's tick re-reads past the cache's TTL and settles the retained
+    // retry; the flush runs the deferred settle it arms.
+    pollPluginWebhookRoutes();
+    await flushSettle();
     unwatch();
 
     expect(
@@ -416,12 +422,21 @@ describe("webhook route reconciliation", () => {
     // An approval outlives the plugin it was granted for, because uninstalling
     // does not revoke. What decides is the declaration, and an absent plugin
     // makes none.
-    approvePluginIngress({ plugin: "gone", digest: "a".repeat(32) });
-    // A reconcile is the only writer of plugin rows, so it is also how the
-    // registry comes to hold one for a plugin that is now absent.
-    reconcilePluginWebhookIngressRoutes([
-      { path: "/webhooks/plugins/gone/events", source: "gone" },
-    ]);
+    writePlugin("gone");
+    approvePluginIngress({
+      plugin: "gone",
+      digest: ingressDeclarationDigest(ROUTES),
+    });
+    // A reconcile is the only writer of plugin rows, so the registry holding
+    // one for a now-absent plugin starts from a reconcile too.
+    refreshCachedPluginIngress();
+    expect(reconcilePluginWebhookRoutes()).toBe(true);
+    expect(listWebhookIngressRoutes()).toHaveLength(2);
+
+    rmSync(join(workspaceDir, "plugins", "gone"), {
+      recursive: true,
+      force: true,
+    });
 
     await reconcile();
 

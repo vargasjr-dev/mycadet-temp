@@ -125,6 +125,18 @@ export function resolveCachedPluginIngress(): PluginIngressResolution {
 }
 
 /**
+ * Re-read discovery now, past the shared cache's TTL.
+ *
+ * A path that just learned the workspace changed — the poll's tick, an
+ * approval whose routes should claim this instant — settles against a
+ * reading taken after the change, not whatever the last request happened
+ * to warm.
+ */
+export function refreshCachedPluginIngress(): PluginIngressResolution {
+  return resolveDiscoveredPluginIngress(ingressCache.get({ force: true }));
+}
+
+/**
  * Register a callback for when the shared cache picks up different plugin
  * declarations than it last held. Returns an unsubscribe function.
  *
@@ -236,28 +248,9 @@ export interface ServablePluginWebhookPath {
   source: string;
 }
 
-/**
- * Every public plugin webhook path the gateway would currently serve.
- *
- * An approved declaration contributes all of its routes; one still awaiting a
- * decision contributes only the routes approval does not gate. Both halves ask
- * {@link isRouteServable}, so this cannot come to describe a different surface
- * than the one requests are matched against.
- *
- * Each servable route contributes both spellings the gateway answers, with and
- * without the trailing slash {@link findServableRoute} ignores. Every consumer
- * of this set matches a path exactly, so a spelling absent here is refused
- * before the handler that would have accepted it ever runs. The pair is
- * unambiguous for the reason {@link findServableRoute} gives: a declared path
- * may not end in a slash, so `<declared>/` names that route and no other.
- *
- * Declarations that failed validation are in `problems` and appear nowhere
- * here, and a plugin that is uninstalled or disabled is not discovered at all,
- * so its paths drop out on their own.
- */
-export function listServablePluginWebhookPaths(
-  resolution: PluginIngressResolution,
-): ServablePluginWebhookPath[] {
+/** Every public plugin webhook path the shared ingress cache would serve. */
+export function listServablePluginWebhookPaths(): ServablePluginWebhookPath[] {
+  const resolution = resolveCachedPluginIngress();
   const paths: ServablePluginWebhookPath[] = [];
   const collect = (
     declarations: readonly DiscoveredPluginIngress[],

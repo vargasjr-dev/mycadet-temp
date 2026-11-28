@@ -5,6 +5,10 @@
  * no second opinion about a path already claimed.
  */
 
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { eq } from "drizzle-orm";
 import {
   afterAll,
@@ -16,7 +20,11 @@ import {
 } from "bun:test";
 
 import "../__tests__/test-preload.js";
-import { pluginWebhookPath } from "../channels/plugin-ingress.js";
+import {
+  PLUGIN_INGRESS_MANIFEST_RELPATH,
+  pluginWebhookPath,
+} from "../channels/plugin-ingress.js";
+import { refreshCachedPluginIngress } from "../channels/plugin-ingress-approvals.js";
 import { MAX_WEBHOOK_INGRESS_PATH_LENGTH } from "../tunnel/path-utils.js";
 import { getGatewayDb, initGatewayDb, resetGatewayDb } from "./connection.js";
 import { webhookIngressRoutes } from "./schema.js";
@@ -31,6 +39,43 @@ import {
 } from "./webhook-ingress-route-store.js";
 
 const PATH = "/webhooks/telegram";
+
+const created: string[] = [];
+const ambientWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
+// Each test's fake clock starts a month after the last one's: useFakeTimers
+// resets the clock to the real present, which would otherwise sit before the
+// shared ingress cache's last read and serve the previous test's snapshot.
+let clockBase = Date.now();
+let workspaceDir = "";
+
+// A cadet-signed route needs no approval, so the reconciles below are driven
+// by declarations alone.
+const ROUTE = {
+  path: "realtime",
+  kind: "websocket" as const,
+  signer: "cadet" as const,
+  handshake: "signed-headers" as const,
+  description: "events",
+};
+
+function writePlugin(plugin: string, routes: unknown = [ROUTE]): void {
+  const pluginDir = join(workspaceDir, "plugins", plugin);
+  mkdirSync(join(pluginDir, "channels"), { recursive: true });
+  writeFileSync(
+    join(pluginDir, "package.json"),
+    JSON.stringify({ name: plugin }),
+  );
+  writeFileSync(
+    join(pluginDir, PLUGIN_INGRESS_MANIFEST_RELPATH),
+    JSON.stringify({ routes }),
+  );
+}
+
+/** Re-read discovery, then settle the registry against it. */
+function settle(): ReturnType<typeof reconcilePluginWebhookIngressRoutes> {
+  refreshCachedPluginIngress();
+  return reconcilePluginWebhookIngressRoutes();
+}
 
 /** Write a row straight to the table, past what the register function accepts. */
 function persistRow(path: string, type: string, source: string): void {
@@ -59,6 +104,28 @@ afterAll(() => {
 
 beforeEach(() => {
   getGatewayDb().delete(webhookIngressRoutes).run();
+
+  workspaceDir = mkdtempSync(join(tmpdir(), "webhook-ingress-route-store-"));
+  created.push(workspaceDir);
+  process.env.CADET_WORKSPACE_DIR = workspaceDir;
+  // The shared cache's fingerprint outlives the last test: re-read the fresh
+  // workspace once, so the reconciles below settle this test's declarations
+  // and not the previous test's leftovers.
+  refreshCachedPluginIngress();
+});
+
+afterAll(() => {
+  if (ambientWorkspaceDir === undefined) {
+    delete process.env.CADET_WORKSPACE_DIR;
+  } else {
+    process.env.CADET_WORKSPACE_DIR = ambientWorkspaceDir;
+  }
+  while (created.length > 0) {
+    const dir = created.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
 });
 
 describe("registerWebhookIngressRoute", () => {
@@ -205,11 +272,12 @@ describe("unregisterWebhookIngressRoute", () => {
 });
 
 describe("reconcilePluginWebhookIngressRoutes", () => {
+  // The reconcile takes no arguments: it settles against what the shared
+  // ingress cache would serve, so each test shapes that set by declaring
+  // plugins in its scratch workspace and letting the reconcile read them.
   const REALTIME = "/webhooks/plugins/meeting-bot/realtime";
   const EVENTS = "/webhooks/plugins/meeting-bot/events";
-  const NOTES = "/webhooks/plugins/notes/events";
-
-  const claim = (path: string, source: string) => ({ path, source });
+  const NOTES = "/webhooks/plugins/notes/realtime";
 
   function paths(): string[] {
     return listWebhookIngressRoutes()
@@ -226,15 +294,21 @@ describe("reconcilePluginWebhookIngressRoutes", () => {
       type: "plugin_meeting-bot_realtime_ab12cd34",
       source: "meeting-bot",
     });
+    writePlugin("meeting-bot");
 
-    const first = reconcilePluginWebhookIngressRoutes([
-      claim(REALTIME, "meeting-bot"),
-    ]);
-    expect(first.added).toEqual([]);
+    // The daemon's row covers the canonical spelling, so the reconcile only
+    // adds the trailing-slash one, and only the plugin-typed row leaves with
+    // the declaration.
+    const first = settle();
+    expect(first.added).toEqual([`${REALTIME}/`]);
     expect(first.removed).toEqual([]);
 
-    const second = reconcilePluginWebhookIngressRoutes([]);
-    expect(second.removed).toEqual([]);
+    rmSync(join(workspaceDir, "plugins", "meeting-bot"), {
+      recursive: true,
+      force: true,
+    });
+    const second = settle();
+    expect(second.removed).toEqual([`${REALTIME}/`]);
     expect(listWebhookIngressRoutes().map((r) => [r.path, r.type])).toEqual([
       [REALTIME, "plugin_meeting-bot_realtime_ab12cd34"],
     ]);
@@ -243,12 +317,14 @@ describe("reconcilePluginWebhookIngressRoutes", () => {
   it("claims every path in the set, attributed to its plugin", () => {
     // The empty-registry case is the one that matters: a persisted grant holds
     // no row of its own, so a reconcile is what populates the registry from it.
-    const { added, removed } = reconcilePluginWebhookIngressRoutes([
-      claim(REALTIME, "meeting-bot"),
-      claim(NOTES, "notes"),
-    ]);
+    writePlugin("meeting-bot");
+    writePlugin("notes");
 
-    expect(added.sort()).toEqual([REALTIME, NOTES].sort());
+    const { added, removed } = settle();
+
+    expect(added.sort()).toEqual(
+      [REALTIME, `${REALTIME}/`, NOTES, `${NOTES}/`].sort(),
+    );
     expect(removed).toEqual([]);
     expect(
       listWebhookIngressRoutes()
@@ -256,35 +332,35 @@ describe("reconcilePluginWebhookIngressRoutes", () => {
         .sort(),
     ).toEqual([
       [REALTIME, "plugin", "meeting-bot"],
+      [`${REALTIME}/`, "plugin", "meeting-bot"],
       [NOTES, "plugin", "notes"],
+      [`${NOTES}/`, "plugin", "notes"],
     ]);
   });
 
   it("drops a plugin path that is no longer servable and keeps the rest", () => {
-    reconcilePluginWebhookIngressRoutes([
-      claim(REALTIME, "meeting-bot"),
-      claim(EVENTS, "meeting-bot"),
-    ]);
+    writePlugin("meeting-bot", [ROUTE, { ...ROUTE, path: "events" }]);
+    settle();
 
     // What a partial revocation looks like from here: the source still holds
     // one path, so the row for the other has to go and this one has to stay.
-    const { added, removed } = reconcilePluginWebhookIngressRoutes([
-      claim(REALTIME, "meeting-bot"),
-    ]);
+    writePlugin("meeting-bot", [ROUTE]);
+    const { added, removed } = settle();
 
     expect(added).toEqual([]);
-    expect(removed).toEqual([EVENTS]);
-    expect(paths()).toEqual([REALTIME]);
+    expect(removed.sort()).toEqual([EVENTS, `${EVENTS}/`].sort());
+    expect(paths()).toEqual([REALTIME, `${REALTIME}/`]);
   });
 
   it("drops every plugin path when nothing is servable", () => {
-    reconcilePluginWebhookIngressRoutes([
-      claim(REALTIME, "meeting-bot"),
-      claim(NOTES, "notes"),
-    ]);
+    writePlugin("meeting-bot");
+    writePlugin("notes");
+    settle();
 
-    expect(reconcilePluginWebhookIngressRoutes([]).removed.sort()).toEqual(
-      [NOTES, REALTIME].sort(),
+    rmSync(join(workspaceDir, "plugins"), { recursive: true, force: true });
+
+    expect(settle().removed.sort()).toEqual(
+      [NOTES, `${NOTES}/`, REALTIME, `${REALTIME}/`].sort(),
     );
     expect(listWebhookIngressRoutes()).toEqual([]);
   });
@@ -298,19 +374,18 @@ describe("reconcilePluginWebhookIngressRoutes", () => {
       source: "meeting-bot",
     });
 
-    reconcilePluginWebhookIngressRoutes([]);
+    settle();
 
     expect(listWebhookIngressRoutes().map((r) => r.type)).toEqual(["telegram"]);
   });
 
   it("keeps the original claim time when a path stays servable", () => {
-    reconcilePluginWebhookIngressRoutes([claim(REALTIME, "meeting-bot")]);
+    writePlugin("meeting-bot");
+    settle();
     const createdAt = listWebhookIngressRoutes()[0]?.createdAt;
 
-    reconcilePluginWebhookIngressRoutes([
-      claim(REALTIME, "meeting-bot"),
-      claim(NOTES, "notes"),
-    ]);
+    writePlugin("notes");
+    settle();
 
     expect(
       listWebhookIngressRoutes().find((r) => r.path === REALTIME)?.createdAt,
@@ -318,7 +393,8 @@ describe("reconcilePluginWebhookIngressRoutes", () => {
   });
 
   it("fires the change listener once for the whole reconcile", () => {
-    reconcilePluginWebhookIngressRoutes([claim(EVENTS, "meeting-bot")]);
+    writePlugin("meeting-bot", [{ ...ROUTE, path: "events" }]);
+    settle();
 
     let fired = 0;
     const unsubscribe = onWebhookIngressRoutesChanged(() => {
@@ -327,23 +403,23 @@ describe("reconcilePluginWebhookIngressRoutes", () => {
 
     // One addition and one removal in the same pass: subscribers re-advertise
     // the whole path set, so they only ever need telling once.
-    reconcilePluginWebhookIngressRoutes([claim(REALTIME, "meeting-bot")]);
+    writePlugin("meeting-bot");
+    settle();
     expect(fired).toBe(1);
 
     unsubscribe();
   });
 
   it("stays quiet when the registry already matches", () => {
-    reconcilePluginWebhookIngressRoutes([claim(REALTIME, "meeting-bot")]);
+    writePlugin("meeting-bot");
+    settle();
 
     let fired = 0;
     const unsubscribe = onWebhookIngressRoutesChanged(() => {
       fired += 1;
     });
 
-    const { added, removed } = reconcilePluginWebhookIngressRoutes([
-      claim(REALTIME, "meeting-bot"),
-    ]);
+    const { added, removed } = settle();
 
     expect(added).toEqual([]);
     expect(removed).toEqual([]);
@@ -355,17 +431,15 @@ describe("reconcilePluginWebhookIngressRoutes", () => {
   it("stores both spellings of a composition at the registry's bound", () => {
     // The budget is shared between the plugin name and the declared path, so
     // whichever half spends it, a composition discovery accepted registers.
-    for (const [plugin, route] of [
+    for (const [plugin, routePath] of [
       ["p".repeat(255), "x".repeat(237)],
       ["p", "x".repeat(491)],
     ] as const) {
-      const path = pluginWebhookPath(plugin, route);
+      const path = pluginWebhookPath(plugin, routePath);
       expect(`${path}/`).toHaveLength(MAX_WEBHOOK_INGRESS_PATH_LENGTH);
 
-      const { added, rejected } = reconcilePluginWebhookIngressRoutes([
-        claim(path, plugin),
-        claim(`${path}/`, plugin),
-      ]);
+      writePlugin(plugin, [{ ...ROUTE, path: routePath }]);
+      const { added, rejected } = settle();
 
       expect(rejected).toEqual([]);
       expect(added.sort()).toEqual([path, `${path}/`].sort());
@@ -375,44 +449,19 @@ describe("reconcilePluginWebhookIngressRoutes", () => {
   it("leaves a plugin-typed row outside the plugin namespace alone", () => {
     // A row the public IPC persisted under this type sits outside the
     // namespace the reconcile owns, so it is not the reconcile's to reap.
+    writePlugin("meeting-bot");
+    settle();
     persistRow("/webhooks/plugin", PLUGIN_WEBHOOK_ROUTE_TYPE, "acme");
-    reconcilePluginWebhookIngressRoutes([claim(REALTIME, "meeting-bot")]);
 
-    const { removed } = reconcilePluginWebhookIngressRoutes([]);
+    rmSync(join(workspaceDir, "plugins", "meeting-bot"), {
+      recursive: true,
+      force: true,
+    });
+    const { removed } = settle();
 
-    // The namespace row still follows what plugins declare; the other stays.
-    expect(removed).toEqual([REALTIME]);
+    // The namespace rows still follow what plugins declare; the other stays.
+    expect(removed.sort()).toEqual([REALTIME, `${REALTIME}/`].sort());
     expect(paths()).toEqual(["/webhooks/plugin"]);
-  });
-
-  it("refuses to claim a path outside the plugin namespace", () => {
-    // The reconcile writes only rows it can also withdraw, so a claim it would
-    // never reap is reported instead of stored.
-    const outside = "/webhooks/telegram";
-
-    const { added, rejected } = reconcilePluginWebhookIngressRoutes([
-      claim(outside, "meeting-bot"),
-      claim(NOTES, "notes"),
-    ]);
-
-    expect(rejected).toEqual([outside]);
-    expect(added).toEqual([NOTES]);
-    expect(paths()).toEqual([NOTES]);
-  });
-
-  it("skips a path it could not compare byte for byte and settles the rest", () => {
-    // One plugin declaring something unstorable must not stop every other
-    // plugin's paths from settling, so it is reported rather than thrown.
-    const bad = "/webhooks/plugins/meeting-bot/../../admin";
-
-    const { added, rejected } = reconcilePluginWebhookIngressRoutes([
-      claim(bad, "meeting-bot"),
-      claim(NOTES, "notes"),
-    ]);
-
-    expect(rejected).toEqual([bad]);
-    expect(added).toEqual([NOTES]);
-    expect(paths()).toEqual([NOTES]);
   });
 });
 

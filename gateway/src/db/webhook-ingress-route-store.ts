@@ -7,6 +7,7 @@ import {
   isValidWebhookIngressPath,
   PLUGIN_WEBHOOK_PATH_PREFIX,
 } from "../tunnel/path-utils.js";
+import { listServablePluginWebhookPaths } from "../channels/plugin-ingress-approvals.js";
 import { getGatewayDb } from "./connection.js";
 import { webhookIngressRoutes } from "./schema.js";
 
@@ -153,7 +154,7 @@ function isReconcileOwned(route: WebhookIngressRoute): boolean {
 }
 
 /**
- * Make the registry's plugin rows equal `servable`.
+ * Make the registry's plugin rows equal what the ingress gate would serve.
  *
  * These rows are a mirror, not a record of events: a path is claimed for
  * exactly as long as the ingress gate would serve it. Deriving them from that
@@ -169,9 +170,8 @@ function isReconcileOwned(route: WebhookIngressRoute): boolean {
  * Fires the change listener once when anything moved, and not at all otherwise,
  * so an unchanged reconcile does not ask the tunnel to re-advertise.
  */
-export function reconcilePluginWebhookIngressRoutes(
-  servable: readonly PluginWebhookRouteClaim[],
-): PluginWebhookRouteReconciliation {
+export function reconcilePluginWebhookIngressRoutes(): PluginWebhookRouteReconciliation {
+  const servable = listServablePluginWebhookPaths();
   const desired = new Map<string, string>();
   const rejected: string[] = [];
   for (const claim of servable) {

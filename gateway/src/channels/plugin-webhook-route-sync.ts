@@ -3,8 +3,7 @@
 import { reconcilePluginWebhookIngressRoutes } from "../db/webhook-ingress-route-store.js";
 import { getLogger } from "../logger.js";
 import {
-  listServablePluginWebhookPaths,
-  resolveCachedPluginIngress,
+  refreshCachedPluginIngress,
   subscribeToPluginIngressChanges,
 } from "./plugin-ingress-approvals.js";
 
@@ -25,6 +24,23 @@ const DISCOVERY_POLL_INTERVAL_MS = 60_000;
 // including an approval whose rows failed to settle after the grant was
 // already persisted.
 let routesDirty = false;
+
+// The deferred settle: armed by a discovery change or a failed settle,
+// coalesced while one is already pending. The arm happens inside the
+// discovery refresh, which must not be re-entered, and a burst of changes is
+// one settle rather than one per notification.
+let pendingSettle: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleSettle(): void {
+  if (pendingSettle !== undefined) {
+    return;
+  }
+  pendingSettle = setTimeout(() => {
+    pendingSettle = undefined;
+    reconcilePluginWebhookRoutes();
+  }, 0);
+  pendingSettle.unref?.();
+}
 
 /**
  * Arm the retry for a settle that ran outside this module and failed.
@@ -50,9 +66,7 @@ export function markPluginWebhookRoutesDirty(): void {
  */
 export function reconcilePluginWebhookRoutes(): boolean {
   try {
-    const { added, removed, rejected } = reconcilePluginWebhookIngressRoutes(
-      listServablePluginWebhookPaths(resolveCachedPluginIngress()),
-    );
+    const { added, removed, rejected } = reconcilePluginWebhookIngressRoutes();
     if (added.length > 0 || removed.length > 0) {
       log.info(
         { added: added.length, removed: removed.length },
@@ -78,36 +92,27 @@ export function reconcilePluginWebhookRoutes(): boolean {
 }
 
 /**
- * Own the registry's plugin rows for the gateway's lifetime: reconcile once at
- * startup, reconcile whenever plugin discovery changes, and re-read discovery
- * on a timer, because a route no allowlist carries yet draws no request to
- * refresh it on. Installs, uninstalls, toggles and manifest edits all reach
- * the gateway this way and nothing else announces them.
- *
- * Change settles are deferred and coalesced: the notification arrives inside
- * the discovery refresh, which must not be re-entered, and a burst of changes
- * is one settle rather than one per notification. The startup settle runs
- * synchronously instead — it happens before any notification, so there is
- * nothing to re-enter, and the registry recomputes from what is installed and
- * approved right now rather than trusting whatever the last run left behind.
+ * The poll's tick: re-read discovery whether or not the cache's TTL would
+ * have, and settle whatever is still owed. The watcher runs this on a timer
+ * because an unclaimed route draws no request to refresh it on.
+ */
+export function pollPluginWebhookRoutes(): void {
+  try {
+    refreshCachedPluginIngress();
+  } catch (err) {
+    log.warn({ err }, "Plugin ingress discovery poll failed");
+  }
+  if (routesDirty) {
+    scheduleSettle();
+  }
+}
+
+/**
+ * Settle the registry's plugin rows at startup and on every discovery change,
+ * re-reading discovery on a timer because an unclaimed route draws no request.
  * Returns the stop thunk.
  */
-export function startPluginIngressWebhookRouteWatcher(
-  pollIntervalMs = DISCOVERY_POLL_INTERVAL_MS,
-): () => void {
-  let pending: ReturnType<typeof setTimeout> | undefined;
-
-  const scheduleSettle = () => {
-    if (pending !== undefined) {
-      return;
-    }
-    pending = setTimeout(() => {
-      pending = undefined;
-      reconcilePluginWebhookRoutes();
-    }, 0);
-    pending.unref?.();
-  };
-
+export function startPluginIngressWebhookRouteWatcher(): () => void {
   const unsubscribe = subscribeToPluginIngressChanges(() => {
     routesDirty = true;
     scheduleSettle();
@@ -115,24 +120,15 @@ export function startPluginIngressWebhookRouteWatcher(
 
   reconcilePluginWebhookRoutes();
 
-  const poll = setInterval(() => {
-    try {
-      resolveCachedPluginIngress();
-    } catch (err) {
-      log.warn({ err }, "Failed to refresh plugin ingress discovery");
-    }
-    if (routesDirty) {
-      scheduleSettle();
-    }
-  }, pollIntervalMs);
+  const poll = setInterval(pollPluginWebhookRoutes, DISCOVERY_POLL_INTERVAL_MS);
   poll.unref?.();
 
   return () => {
     unsubscribe();
     clearInterval(poll);
-    if (pending !== undefined) {
-      clearTimeout(pending);
-      pending = undefined;
+    if (pendingSettle !== undefined) {
+      clearTimeout(pendingSettle);
+      pendingSettle = undefined;
     }
   };
 }

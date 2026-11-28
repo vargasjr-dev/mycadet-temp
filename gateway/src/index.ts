@@ -74,9 +74,6 @@ async function main() {
     startConfigFileWatcher,
     startSleepWakeDetector,
     startInboundEventExpirationCleanup,
-    // Owns the webhook registry's plugin rows: recomputes them at startup
-    // from what is installed and approved right now, then keeps settling
-    // them as discovery changes or a failed settle's retry comes due.
     startPluginIngressWebhookRouteWatcher,
     startTelegram,
     startWhatsapp,
