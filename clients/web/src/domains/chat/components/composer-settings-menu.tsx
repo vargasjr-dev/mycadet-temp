@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -82,6 +83,67 @@ function modelHintTone(entry: ProfilePickerEntry | undefined) {
     : undefined;
 }
 
+/**
+ * The all-models list's "new mode" button: closes the menu, opens the
+ * profile quick add, and selects the created profile as the composer's
+ * mode. Its own component so the quick-add hook mounts only when the list
+ * (the only place the button exists) renders.
+ */
+function NewModeButton({
+  configuration,
+}: {
+  configuration: ComposerConfiguration;
+}) {
+  const { t } = useTranslation("chat");
+  const { openProfileQuickAdd } = useProfileQuickAdd();
+  const newMode = useCallback(() => {
+    configuration.setOpen(false);
+    openProfileQuickAdd({
+      existingNames: configuration.allProfiles.map((entry) => entry.name),
+      onCreated: (name) => void configuration.selectMode(name),
+    });
+  }, [configuration, openProfileQuickAdd]);
+  return (
+    <Button
+      variant="ghost"
+      className="composer-config-link"
+      leftIcon={<Plus aria-hidden className="size-3.5" />}
+      onClick={newMode}
+      disabled={!configuration.modeReady}
+    >
+      {t("composerConfiguration.newMode")}
+    </Button>
+  );
+}
+
+/**
+ * The autonomy segment control. Its own component so the selection mounts
+ * only when the autonomy group's content renders.
+ */
+function AutonomySelection({
+  configuration,
+  mobile,
+}: {
+  configuration: ComposerConfiguration;
+  mobile: boolean;
+}) {
+  const { t } = useTranslation("chat");
+  return (
+    <SegmentControl
+      ariaLabel={t("composerConfiguration.autonomyTitle")}
+      className={`composer-config-segments${mobile ? " composer-config-autonomy-mobile" : ""}`}
+      items={AUTONOMY_LEVELS.map((level) => ({
+        value: level,
+        label: t(AUTONOMY_COPY[level].label),
+        icon: mobile ? <AutonomyIcon value={level} /> : undefined,
+        disabled: !configuration.autonomyReady,
+      }))}
+      value={configuration.autonomy}
+      onChange={(value) => void configuration.selectAutonomy(value)}
+    />
+  );
+}
+
 export function ComposerConfigurationContent({
   configuration,
   attachments,
@@ -93,19 +155,6 @@ export function ComposerConfigurationContent({
 }) {
   const { t } = useTranslation("chat");
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
-  // The "new mode" flow closes this menu, opens the profile quick add, and
-  // selects the created profile as the composer's mode. Owned here rather
-  // than on the configuration: the menu is the only consumer, and the
-  // selection rides configuration.selectMode, whose own scope guards make
-  // a stale (already-closed-menu) creation a no-op.
-  const { openProfileQuickAdd } = useProfileQuickAdd();
-  const newMode = () => {
-    configuration.setOpen(false);
-    openProfileQuickAdd({
-      existingNames: configuration.allProfiles.map((entry) => entry.name),
-      onCreated: (name) => void configuration.selectMode(name),
-    });
-  };
   const [view, setView] = useState<"collapsed" | "autonomy" | "model" | "all">(
     "collapsed",
   );
@@ -200,15 +249,7 @@ export function ComposerConfigurationContent({
                 count: configuration.profiles.length,
               })}
             </span>
-            <Button
-              variant="ghost"
-              className="composer-config-link"
-              leftIcon={<Plus aria-hidden className="size-3.5" />}
-              onClick={newMode}
-              disabled={!configuration.modeReady}
-            >
-              {t("composerConfiguration.newMode")}
-            </Button>
+            <NewModeButton configuration={configuration} />
           </div>
           <div
             className="composer-config-list"
@@ -331,19 +372,9 @@ export function ComposerConfigurationContent({
               </Collapsible.Trigger>
               <Collapsible.Content>
                 <div className="composer-config-expanded">
-                  <SegmentControl
-                    ariaLabel={t("composerConfiguration.autonomyTitle")}
-                    className={`composer-config-segments${mobile ? " composer-config-autonomy-mobile" : ""}`}
-                    items={AUTONOMY_LEVELS.map((level) => ({
-                      value: level,
-                      label: t(AUTONOMY_COPY[level].label),
-                      icon: mobile ? <AutonomyIcon value={level} /> : undefined,
-                      disabled: !configuration.autonomyReady,
-                    }))}
-                    value={configuration.autonomy}
-                    onChange={(value) =>
-                      void configuration.selectAutonomy(value)
-                    }
+                  <AutonomySelection
+                    configuration={configuration}
+                    mobile={mobile}
                   />
                   <p
                     className="composer-config-hint"

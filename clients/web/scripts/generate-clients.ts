@@ -29,18 +29,32 @@ const GENERATORS: Array<[string, string]> = [
 ];
 
 // The generated builders interpolate path params verbatim: a missing or
-// empty id silently collapses `/v1/assistants/{assistant_id}/config` down
-// to `/v1/assistants/config` — a different route that 404s (or worse,
-// answers) far from the bug's source. hey-api's template skips such params
-// instead of failing, so the generation pipeline rewrites the skip into a
-// throw after every codegen run. The original pattern doubles as the
-// canary: if a hey-api upgrade changes the template, generation fails
-// loudly here rather than silently regressing to the collapsing builders.
+// empty id interpolates `/v1/assistants/{assistant_id}/config` down to
+// `/v1/assistants/config` (PLURAL) — a different route that 404s far from
+// the bug's source. hey-api's template skips such params, so the generation
+// pipeline rewrites the skip into the singular resolution: strip the
+// placeholder and singularize the collection segment, landing on the
+// unscoped "current assistant" dial (`/v1/assistant/config`, SINGULAR) —
+// the shape every server already speaks for the assistantless call. The
+// original pattern doubles as the canary: if a hey-api upgrade changes the
+// template, generation fails loudly here rather than silently regressing
+// to the collapsing builders.
 const PATH_PARAM_SKIP = `      if (value === undefined || value === null) {
         continue;
       }`;
-const PATH_PARAM_THROW = `      if (value === undefined || value === null || value === "") {
-        throw new Error(\`Missing required path parameter: \${name}\`);
+const PATH_PARAM_SINGULAR = `      if (value === undefined || value === null || value === "") {
+        const start = url.indexOf(match);
+        const before = url.slice(0, start);
+        const collectionStart = before.lastIndexOf("/") + 1;
+        const collection = before.slice(collectionStart);
+        const singular = collection.endsWith("s")
+          ? collection.slice(0, -1)
+          : collection;
+        url =
+          before.slice(0, collectionStart) +
+          singular +
+          url.slice(start + match.length);
+        continue;
       }`;
 
 function patchPathSerializerGuards(): void {
@@ -50,7 +64,7 @@ function patchPathSerializerGuards(): void {
       continue;
     }
     const raw = readFileSync(file, "utf-8");
-    if (raw.includes(PATH_PARAM_THROW)) {
+    if (raw.includes(PATH_PARAM_SINGULAR)) {
       continue;
     }
     if (!raw.includes(PATH_PARAM_SKIP)) {
@@ -58,7 +72,7 @@ function patchPathSerializerGuards(): void {
         `[generate-clients] ${client}: hey-api's defaultPathSerializer template drifted — re-anchor the path-param guard patch`,
       );
     }
-    writeFileSync(file, raw.replace(PATH_PARAM_SKIP, PATH_PARAM_THROW));
+    writeFileSync(file, raw.replace(PATH_PARAM_SKIP, PATH_PARAM_SINGULAR));
   }
 }
 

@@ -31,12 +31,12 @@ describe("injected config", () => {
     expect(config.assistantName).toBe("Example Assistant");
   });
 
-  test("an invalid config is rejected at the window boundary", () => {
+  test("an invalid config fails loudly at the window boundary", () => {
     if (typeof window === "undefined") {
-      expect(readInjectedConfig()).toBeUndefined();
+      expect(() => readInjectedConfig()).toThrow();
       return;
     }
     window.__CADET_CONFIG__ = { assistantId: 42 };
-    expect(readInjectedConfig()).toBeUndefined();
+    expect(() => readInjectedConfig()).toThrow();
   });
 });

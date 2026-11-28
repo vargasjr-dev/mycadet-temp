@@ -20,6 +20,11 @@ import { FALLBACK_CATALOGS } from "./src/i18n/catalogs";
 
 GlobalRegistrator.register();
 
+// Every host that serves the bundle stamps a truthy assistantId (the
+// injected config's schema requires it), so the tests run under a stamping
+// host too; suites that exercise a specific stamp overwrite this.
+window.__CADET_CONFIG__ = { remote: "local", assistantId: "1" };
+
 // Vite asset-URL query suffixes (`?worker&url`, `?url`, `?worker`) aren't
 // understood by Bun's resolver. Production builds rely on Vite to turn these
 // imports into emitted-asset URLs (e.g. the live-voice AudioWorklet); in tests

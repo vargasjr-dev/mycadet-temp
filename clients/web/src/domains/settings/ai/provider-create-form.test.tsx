@@ -241,7 +241,6 @@ beforeEach(() => {
   createResponseStatus = 200;
   createResponseJson = null;
   toastSuccessCalls = [];
-  window.__CADET_CONFIG__ = undefined;
   useResolvedAssistantStore.getState().resetAssistant();
 });
 

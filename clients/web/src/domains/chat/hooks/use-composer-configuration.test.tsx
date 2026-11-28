@@ -554,10 +554,6 @@ test("legacy assistants retain existing-chat controls without calling the prefer
 test("a newly created model is saved as a favorite from the current config cache", async () => {
   const hook = setup();
   await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-  // The profile quick add creates the profile and hands the name back; the
-  // menu's onCreated lands it as selectMode. The cache is seeded with the
-  // created profile before the selection runs — the favorite save reads the
-  // current config cache, not a refetch.
   act(() => {
     hook.client.setQueryData(
       configGetQueryKey({ path: { assistant_id: "assistant-1" } }),

@@ -43,7 +43,6 @@ afterAll(() => {
 });
 
 afterEach(() => {
-  window.__CADET_CONFIG__ = undefined;
   window.history.pushState(null, "", "/");
 });
 

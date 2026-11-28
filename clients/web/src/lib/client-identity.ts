@@ -25,7 +25,7 @@ export function getClientInterfaceId(): string {
   if (cachedInterface) {
     return cachedInterface;
   }
-  const parsed = interfaceIdSchema.safeParse(readInjectedConfig()?.interfaceId);
+  const parsed = interfaceIdSchema.safeParse(readInjectedConfig().interfaceId);
   cachedInterface = parsed.success ? parsed.data : "web";
   return cachedInterface;
 }

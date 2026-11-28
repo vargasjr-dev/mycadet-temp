@@ -1,7 +1,5 @@
 import z from "zod";
 
-import { interfaceIdSchema } from "@mycadet/assistant-api";
-
 /**
  * The runtime config a shell injects (`window.__CADET_CONFIG__`). This schema
  * is the single shape: hosts stamp it, served bundles parse the window
@@ -21,28 +19,27 @@ import { interfaceIdSchema } from "@mycadet/assistant-api";
  * origins a served bundle can't infer.
  */
 export const InjectedConfigSchema = z.object({
-  /**
-   * Serving assistant's id, stamped by every host that fronts one assistant.
-   * Required and truthy: the id is the bundle's primary key for everything
-   * it loads — a host that cannot name its assistant has no business serving
-   * the bundle, and treating the stamp as optional is what let the empty-id
-   * boot state (and its `/v1/assistants/config`-style collapsed calls) exist
-   * at all.
-   */
+  /** Serving assistant's id — required truthy: a host that can't name its assistant doesn't serve the bundle. */
   assistantId: z.string().min(1),
   /** Serving assistant's display name, stamped by every host that fronts one assistant. */
   assistantName: z.string().optional(),
-  /** The embedding shell's interface id; absent in plain browsers. */
-  interfaceId: interfaceIdSchema.optional(),
+  /** The embedding shell's interface id; absent in plain browsers. A newer host may name an interface this bundle doesn't know — the enum vetting lives in client-identity, which falls back to "web". */
+  interfaceId: z.string().optional(),
 });
 
 type InjectedConfig = z.infer<typeof InjectedConfigSchema>;
 
 /**
- * The parsed injected config, or `undefined` when nothing usable was
- * injected (a host that injects nothing, or a config that doesn't parse).
+ * The parsed injected config. Every host that serves the bundle stamps a
+ * usable one — a missing or unparseable stamp is a broken host, and fails
+ * loudly here instead of booting the bundle on a made-up id.
  */
-export function readInjectedConfig(): InjectedConfig | undefined {
+export function readInjectedConfig(): InjectedConfig {
   const parsed = InjectedConfigSchema.safeParse(window.__CADET_CONFIG__);
-  return parsed.success ? parsed.data : undefined;
+  if (!parsed.success) {
+    throw new Error(
+      "No usable injected config — the serving host must stamp a truthy assistantId",
+    );
+  }
+  return parsed.data;
 }

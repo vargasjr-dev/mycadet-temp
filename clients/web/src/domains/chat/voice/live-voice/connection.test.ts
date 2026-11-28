@@ -60,7 +60,6 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  window.__CADET_CONFIG__ = undefined;
 });
 
 describe("mintTunnelWsToken", () => {
