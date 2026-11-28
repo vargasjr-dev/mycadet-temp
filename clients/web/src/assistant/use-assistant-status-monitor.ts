@@ -170,16 +170,6 @@ export function useAssistantStatusMonitor<TStatus, TMode>({
   }, []);
 
   const refresh = useCallback(async () => {
-    // The resolved assistant id can be "" (boot before the resolution
-    // lands, or the chooser's empty/selection arms during retire/hatch).
-    // Polling with "" collapses the scoped daemon template to the
-    // collection path (`/v1/assistants/healthz`, `/v1/assistants/
-    // disk-pressure/status`), which 404s — stay idle until an assistant
-    // is actually resolved.
-    if (!assistantId) {
-      setSnapshot(EMPTY_MONITOR_SNAPSHOT);
-      return;
-    }
     const generation = generationRef.current;
     const pollRequestId = pollRequestIdRef.current + 1;
     pollRequestIdRef.current = pollRequestId;

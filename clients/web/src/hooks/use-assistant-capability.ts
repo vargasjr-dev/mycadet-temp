@@ -50,8 +50,8 @@ export function assistantCapabilityOptions(
     retry: false,
     // Capabilities are static per daemon process; they only change across a
     // restart/upgrade, so a long stale window avoids re-pinging healthz on
-    // every mount. The root layout's warm-up keeps it fresh besides.
-    staleTime: 10 * 60_000,
+    // every mount.
+    staleTime: 60_000,
   });
 }
 

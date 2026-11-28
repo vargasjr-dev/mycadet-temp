@@ -35,6 +35,7 @@ import {
 } from "@/assistant/profile-pickers";
 import type { useComposerAttachmentPickers } from "@/domains/chat/components/chat-composer/use-composer-attachment-pickers";
 import { type ComposerConfiguration } from "@/domains/chat/hooks/use-composer-configuration";
+import { useSupportsCompleteProfileSnapshots } from "@/lib/backwards-compat/complete-profile-snapshots";
 import {
   AUTONOMY_LEVELS,
   AUTONOMY_COPY,
@@ -90,6 +91,9 @@ export function ComposerConfigurationContent({
   mobile: boolean;
 }) {
   const { t } = useTranslation("chat");
+  // Unwound from ComposerConfiguration: this menu invokes the pieces it
+  // needs directly instead of the hook bundling them.
+  const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
   const [view, setView] = useState<"collapsed" | "autonomy" | "model" | "all">(
     "collapsed",
   );
@@ -107,7 +111,7 @@ export function ComposerConfigurationContent({
   const available = (entry: ProfilePickerEntry) =>
     configuration.modeReady &&
     isDispatchableProfile(entry, configuration.allProfiles, {
-      requireOwnProviderAndModel: configuration.requireOwnProviderAndModel,
+      requireOwnProviderAndModel,
     });
   const back = () => {
     setView("model");
