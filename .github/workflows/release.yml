@@ -2458,7 +2458,10 @@ jobs:
           bun-version: "1.3.11"
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile --filter=@mycadet/cli
+        # Same as dev-release's ci-cli: the CLI's typecheck graph spans the
+        # assistant's source via the assistant-api barrel, so the assistant's
+        # filtered install has to be present for its files to resolve.
+        run: bun install --frozen-lockfile --filter=@mycadet/cli --filter=@mycadet/assistant
         working-directory: cli
 
       - name: Lint
