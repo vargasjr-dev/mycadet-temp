@@ -345,6 +345,14 @@ declare global {
         advanceIntro?(action: CompanionIntroAction): void;
         showContextMenu?(): void;
       };
+      /**
+       * Optional for version skew: a preload that predates the host-proxy
+       * forward has none, and non-Electron hosts (plain browsers, Capacitor)
+       * have no bridge at all — the shared UI's host-proxy forward no-ops.
+       */
+      hostProxy?: {
+        forward(message: Record<string, unknown>): void;
+      };
     };
   }
 }

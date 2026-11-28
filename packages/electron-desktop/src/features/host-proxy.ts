@@ -8,7 +8,13 @@
  */
 
 import { app } from "electron";
+import { z } from "zod";
 
+import { HOST_PROXY_FORWARD } from "@mycadet/ipc-contract";
+
+import { on } from "../ipc";
+
+import { createHostProxyForwarder } from "./host-proxy-forward";
 import { createHostProxyRuntime } from "../host-proxy/runtime";
 import { installHostProxyBridge } from "../host-proxy/router";
 
@@ -28,12 +34,30 @@ export const install = (interfaceId: string): void => {
 
 const installBridge = (interfaceId: string): void => {
   const cu = computerUseExecutors();
-  const teardown = installHostProxyBridge(
-    createHostProxyRuntime({
-      interfaceId,
-      hostCu: { executor: cu.host_cu, teardown: cu.teardown },
-      logger: log,
-    }),
-  );
+  const runtime = createHostProxyRuntime({
+    interfaceId,
+    hostCu: { executor: cu.host_cu, teardown: cu.teardown },
+    logger: log,
+  });
+  const teardown = installHostProxyBridge(runtime);
+  installForwardListener(runtime);
   app.once("before-quit", teardown);
+};
+
+/**
+ * Renderer-forwarded frames: the shared UI's event stream receives
+ * `host_*_request` frames targeted at its client id and hands them here for
+ * the executors. See `./host-proxy-forward` for the response path.
+ */
+const installForwardListener = (
+  runtime: ReturnType<typeof createHostProxyRuntime>,
+): void => {
+  const forward = createHostProxyForwarder({ runtime, logger: log });
+  on(
+    HOST_PROXY_FORWARD,
+    z.tuple([z.object({ type: z.string() }).passthrough()]),
+    ([message]) => {
+      forward(message);
+    },
+  );
 };

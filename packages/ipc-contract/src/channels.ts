@@ -232,6 +232,9 @@ export const UPDATE_CHECK = "cadet:update:check";
 export const UPDATE_INSTALL = "cadet:update:install";
 export const UPDATE_STATE_EVENT = "cadet:update:state";
 
+// Host proxy
+export const HOST_PROXY_FORWARD = "cadet:hostProxy:forward";
+
 // Vellum migration
 export const VELLUM_MIGRATION_GET = "cadet:vellumMigration:get";
 export const VELLUM_MIGRATION_PREPARE = "cadet:vellumMigration:prepare";

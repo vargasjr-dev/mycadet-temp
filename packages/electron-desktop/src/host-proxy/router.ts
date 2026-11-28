@@ -245,6 +245,20 @@ export function installHostProxyBridge(runtime: HostProxyRuntime): () => void {
   };
 }
 
+/**
+ * Run one host-proxy frame through the executors, posting the result (or a
+ * stub error) back through the given poster. The host-proxy feature exports
+ * this so renderer-forwarded frames — the shared UI's event stream hands it
+ * frames targeted at its client id — reach the same executors the daemon
+ * connection feeds.
+ */
+export function dispatchHostProxyMessage(
+  message: HostProxySseMessage,
+  poster: HostProxyPoster,
+): void {
+  dispatchMessage(message, poster);
+}
+
 // ---------------------------------------------------------------------------
 // Test seams
 // ---------------------------------------------------------------------------

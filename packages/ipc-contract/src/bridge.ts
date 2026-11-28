@@ -895,6 +895,16 @@ export interface CadetBridge {
     onStep(callback: (event: VellumMigrationStepEvent) => void): () => void;
     onState(callback: (state: VellumMigrationRunState) => void): () => void;
   };
+  hostProxy: {
+    /**
+     * Forward a host-proxy frame (`host_*_request` / `host_*_cancel`) that
+     * arrived on the renderer's event stream to the main process's
+     * executors. Fire-and-forget: the main process posts the result back to
+     * the daemon itself, and the daemon correlates by the frame's
+     * `requestId`, so no reply channel is needed.
+     */
+    forward(message: Record<string, unknown>): void;
+  };
 }
 
 /**
@@ -937,6 +947,7 @@ export const CADET_BRIDGE_KEYS = [
   "popout",
   "update",
   "vellumMigration",
+  "hostProxy",
 ] as const satisfies readonly (keyof CadetBridge)[];
 
 ({}) satisfies Record<

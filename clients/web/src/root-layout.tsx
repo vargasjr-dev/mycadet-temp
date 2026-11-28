@@ -62,6 +62,7 @@ import { useIslandAvatarSource } from "@/hooks/use-island-avatar-source";
 import { useNotificationAvatarSync } from "@/hooks/use-notification-avatar-sync";
 import { useElectronIdentitySync } from "@/hooks/use-electron-identity-sync";
 import { subscribeAndroidBackButtonSource } from "@/runtime/event-sources/android-back-button";
+import { subscribeHostProxyForwardSource } from "@/runtime/host-proxy-forward";
 import { isElectron } from "@/runtime/is-electron";
 import { isNativeMobile } from "@/runtime/platform-detection";
 import {
@@ -256,6 +257,11 @@ export function RootLayout() {
       }),
     [navigate],
   );
+  // Host-proxy frames targeted at this client get handed to the Electron
+  // main process's executors (no-op off Electron). Mounted here — at the
+  // app shell — so the forward lives wherever the event stream does, not
+  // inside the chat surface.
+  useEffect(() => subscribeHostProxyForwardSource(), []);
   // Inbound deep-link navigation + window activation. Mounted here
   // (not in `ChatPage`) so a `cadet://thread/...` arriving while
   // the user is on `/assistant/settings`, `/logs`, etc. still
