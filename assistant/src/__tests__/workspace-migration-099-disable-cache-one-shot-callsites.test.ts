@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import { disableCacheOneShotCallsitesMigration } from "../workspace/migrations/099-disable-cache-one-shot-callsites.js";
 
 let workspaceDir: string;
@@ -45,7 +47,11 @@ afterEach(() => {
 type CallSites = Record<string, Record<string, unknown>>;
 
 function callSites(config: Record<string, unknown>): CallSites {
-  return (config.llm as { callSites: CallSites }).callSites;
+  return z
+    .object({
+      callSites: z.record(z.string(), z.record(z.string(), z.unknown())),
+    })
+    .parse(config.llm).callSites;
 }
 
 describe("099-disable-cache-one-shot-callsites migration", () => {

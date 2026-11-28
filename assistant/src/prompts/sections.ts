@@ -171,8 +171,12 @@ function resolveSection(
     // placement: the override's frontmatter is the sole source of truth,
     // so an override without `cache_breakpoint` clears a bundled
     // declaration.
+    const enabled = fields["enabled"];
     return {
-      enabled: fields["enabled"] as string | boolean | undefined,
+      enabled:
+        typeof enabled === "string" || typeof enabled === "boolean"
+          ? enabled
+          : undefined,
       body,
       cacheBreakpoint: fields["cache_breakpoint"] === true,
     };

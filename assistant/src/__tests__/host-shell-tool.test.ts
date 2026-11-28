@@ -240,10 +240,7 @@ describe("host_bash — baseline: no sandbox isolation", () => {
 
 describe("host_bash — regression: no proxied-mode additions", () => {
   const definition = hostShellTool;
-  const schemaProps = definition.input_schema.properties as Record<
-    string,
-    unknown
-  >;
+  const schemaProps = definition.input_schema.properties;
 
   test("schema does not include network_mode property", () => {
     expect(schemaProps).not.toHaveProperty("network_mode");
@@ -254,7 +251,8 @@ describe("host_bash — regression: no proxied-mode additions", () => {
   });
 
   test("schema only contains the expected properties (command, working_dir, timeout_seconds, activity, background, target_client_id)", () => {
-    const propertyNames = Object.keys(schemaProps).sort();
+    expect(schemaProps).toBeObject();
+    const propertyNames = Object.keys(schemaProps ?? {}).sort();
     expect(propertyNames).toEqual([
       "activity",
       "background",

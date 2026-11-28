@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 
+import {
+  type AuthMethod,
+  ClientSideConnection,
+  type NewSessionResponse,
+  PROTOCOL_VERSION,
+} from "@agentclientprotocol/sdk";
+
 import { AcpAgentProcess } from "./agent-process.js";
 import { AcpAuthRequiredError, isAcpAuthRequired } from "./auth-required.js";
 import type { AcpAgentConfig } from "./types.js";
@@ -130,27 +137,37 @@ describe("AcpAgentProcess.markStderr / stderrSince", () => {
  * runs for real.
  */
 function wireProcess(opts: {
-  authMethods: unknown[];
-  newSession: () => Promise<unknown>;
+  authMethods: AuthMethod[];
+  newSession: () => Promise<NewSessionResponse>;
   env?: Record<string, string>;
 }): { proc: AcpAgentProcess; authenticateCalls: () => number } {
   const proc = new AcpAgentProcess("test-agent", config, clientFactory);
   let authed = 0;
-  (proc as unknown as { connection: unknown }).connection = {
-    newSession: opts.newSession,
-    authenticate: async () => {
-      authed += 1;
-      return {};
-    },
+  proc["connection"] = new ClientSideConnection(
+    () => ({
+      requestPermission: async () => {
+        throw new Error("Unexpected ACP permission request");
+      },
+      sessionUpdate: async () => {
+        throw new Error("Unexpected ACP session update");
+      },
+    }),
+    { readable: new ReadableStream(), writable: new WritableStream() },
+  );
+  proc["connection"].newSession = opts.newSession;
+  proc["connection"].authenticate = async () => {
+    authed += 1;
+    return {};
   };
-  (proc as unknown as { initializeResponse: unknown }).initializeResponse = {
+  proc["initializeResponse"] = {
+    protocolVersion: PROTOCOL_VERSION,
     authMethods: opts.authMethods,
   };
   proc["spawnedEnv"] = opts.env ?? {};
   return { proc, authenticateCalls: () => authed };
 }
 
-const TERMINAL_ONLY_METHODS = [
+const TERMINAL_ONLY_METHODS: AuthMethod[] = [
   { id: "claude-ai-login", name: "Claude Subscription", type: "terminal" },
 ];
 

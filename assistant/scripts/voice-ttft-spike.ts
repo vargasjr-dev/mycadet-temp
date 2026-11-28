@@ -33,7 +33,10 @@ import type {
   SendMessageConfig,
 } from "../src/providers/types.js";
 import { getAllTools, initializeTools } from "../src/tools/registry.js";
-import type { ToolDefinition } from "../src/tools/tool-types.js";
+import {
+  type ToolDefinition,
+  ToolDefinitionSchema,
+} from "../src/tools/tool-types.js";
 
 const UTTERANCE = "hey, what's up?";
 const MAX_TOKENS = 64;
@@ -148,12 +151,9 @@ async function main(): Promise<void> {
   // getDefinition exists only on some registrations. Either way this
   // payload is a size stand-in, not an executable tool set.
   const toolDefs: ToolDefinition[] = getAllTools()
-    .map((tool) => {
-      const t = tool as unknown as ToolDefinition & {
-        getDefinition?: () => ToolDefinition;
-      };
-      return typeof t.getDefinition === "function"
-        ? t.getDefinition()
+    .map((t) => {
+      return "getDefinition" in t && typeof t.getDefinition === "function"
+        ? ToolDefinitionSchema.parse(t.getDefinition())
         : {
             name: t.name,
             description: t.description,

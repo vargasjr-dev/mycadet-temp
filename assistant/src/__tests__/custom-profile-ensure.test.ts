@@ -32,7 +32,11 @@ function readConfig(): Record<string, unknown> {
 }
 
 function readProfiles(): Record<string, Record<string, unknown>> {
-  return (readConfig().llm as { profiles: Record<string, never> }).profiles;
+  return z
+    .object({
+      profiles: z.record(z.string(), z.record(z.string(), z.unknown())),
+    })
+    .parse(readConfig().llm).profiles;
 }
 
 beforeEach(() => {

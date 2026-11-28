@@ -349,24 +349,27 @@ const BYOK_PROFILE_IMPLS: Record<
  * The intent × provider matrix: `PROFILE_IMPLS[key][provider]` is the full
  * implementation of default profile `key` on `provider`.
  */
-export const PROFILE_IMPLS: Record<
-  DefaultProfileKey,
-  Record<DefaultProfileProvider, DefaultProfileTemplate>
-> = Object.fromEntries(
-  DEFAULT_PROFILE_KEYS.map((key) => [
-    key,
-    Object.fromEntries(
-      DEFAULT_PROFILE_PROVIDERS.map((provider) => [
-        provider,
-        provider === "cadet"
-          ? CADET_PROFILE_IMPLS[key]
-          : provider === "chatgpt"
-            ? CHATGPT_PROFILE_IMPLS[key]
-            : { ...BYOK_PROFILE_IMPLS[key], provider },
-      ]),
-    ) as Record<DefaultProfileProvider, DefaultProfileTemplate>,
-  ]),
-) as Record<
+function profileImplementations(
+  key: DefaultProfileKey,
+): Record<DefaultProfileProvider, DefaultProfileTemplate> {
+  const byok = BYOK_PROFILE_IMPLS[key];
+  return {
+    anthropic: { ...byok, provider: "anthropic" },
+    openai: { ...byok, provider: "openai" },
+    gemini: { ...byok, provider: "gemini" },
+    fireworks: { ...byok, provider: "fireworks" },
+    openrouter: { ...byok, provider: "openrouter" },
+    chatgpt: CHATGPT_PROFILE_IMPLS[key],
+    cadet: CADET_PROFILE_IMPLS[key],
+  };
+}
+
+export const PROFILE_IMPLS = {
+  balanced: profileImplementations("balanced"),
+  "quality-optimized": profileImplementations("quality-optimized"),
+  "cost-optimized": profileImplementations("cost-optimized"),
+  "latency-optimized": profileImplementations("latency-optimized"),
+} satisfies Record<
   DefaultProfileKey,
   Record<DefaultProfileProvider, DefaultProfileTemplate>
 >;

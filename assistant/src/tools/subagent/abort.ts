@@ -29,9 +29,7 @@ export async function executeSubagentAbort(
   }
 
   const manager = getSubagentManager();
-  const sendToClient = context.sendToClient as
-    | ((msg: unknown) => void)
-    | undefined;
+  const sendToClient = context.sendToClient;
   const aborted = manager.abort(
     subagentId,
     sendToClient,

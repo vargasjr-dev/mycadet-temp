@@ -215,10 +215,7 @@ async function buildCandidatesForChannel(
 export function serializeCandidatesForPrompt(
   candidateSet: ConversationCandidateSet,
 ): string | null {
-  const channelEntries = Object.entries(candidateSet) as [
-    NotificationChannel,
-    ConversationCandidate[],
-  ][];
+  const channelEntries = Object.entries<ConversationCandidate[]>(candidateSet);
   if (channelEntries.length === 0) {
     return null;
   }

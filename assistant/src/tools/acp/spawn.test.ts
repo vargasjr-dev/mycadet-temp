@@ -1,9 +1,15 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import {
+  ClientSideConnection,
+  PROTOCOL_VERSION,
+} from "@agentclientprotocol/sdk";
+
 import { installAcpConfigStub } from "../../acp/__tests__/helpers/acp-config-stub.js";
 import { installExecFileStub } from "../../acp/__tests__/helpers/exec-file-stub.js";
 import { installWhichStub } from "../../acp/__tests__/helpers/which-stub.js";
 import type { AcpSessionManager } from "../../acp/session-manager.js";
+import { isObjectRecord } from "../../util/object.js";
 import type { ToolContext } from "../types.js";
 
 // ---------------------------------------------------------------------------
@@ -365,18 +371,16 @@ describe("executeAcpSpawn: sandboxed bun auto-install on missing binary", () => 
       makeContext(),
     );
 
-    const options = execFileMock.mock.calls[0][2] as {
-      cwd?: string;
-      env?: NodeJS.ProcessEnv;
-    };
+    const options = execFileMock.mock.calls[0][2];
+    if (!isObjectRecord(options) || !isObjectRecord(options.env)) {
+      throw new Error("Expected installer options with a child environment");
+    }
     expect(options.cwd).toBeDefined();
     expect(options.cwd).not.toBe("/untrusted/project");
     expect(options.cwd).toContain("cadet-acp-install-");
-    expect(options.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
-    expect(options.env?.GEMINI_API_KEY).toBeUndefined();
-    expect(options.env?.BUN_CONFIG_REGISTRY).toBe(
-      "https://registry.npmjs.org/",
-    );
+    expect(options.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    expect(options.env.GEMINI_API_KEY).toBeUndefined();
+    expect(options.env.BUN_CONFIG_REGISTRY).toBe("https://registry.npmjs.org/");
   });
 
   test("unmapped command: no install attempted, plain hint returned", async () => {
@@ -696,11 +700,21 @@ describe("pre-spawn Claude auth rejection", () => {
         throw new Error("No ACP client should be created");
       },
     );
-    (proc as unknown as { connection: unknown }).connection = {
-      newSession: () =>
-        Promise.reject({ code: -32000, message: "Authentication required" }),
-    };
-    (proc as unknown as { initializeResponse: unknown }).initializeResponse = {
+    proc["connection"] = new ClientSideConnection(
+      () => ({
+        requestPermission: async () => {
+          throw new Error("Unexpected ACP permission request");
+        },
+        sessionUpdate: async () => {
+          throw new Error("Unexpected ACP session update");
+        },
+      }),
+      { readable: new ReadableStream(), writable: new WritableStream() },
+    );
+    proc["connection"].newSession = () =>
+      Promise.reject({ code: -32000, message: "Authentication required" });
+    proc["initializeResponse"] = {
+      protocolVersion: PROTOCOL_VERSION,
       authMethods: [
         {
           id: "claude-ai-login",

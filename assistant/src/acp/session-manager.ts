@@ -879,7 +879,7 @@ export class AcpSessionManager {
     // performResume, after the slot is reserved.
     const resumePromise = this.performResume(
       acpSessionId,
-      row as ResumableHistoryRow,
+      { ...row, cwd: row.cwd },
       sendToCadet,
     );
     this.pendingResumes.set(acpSessionId, resumePromise);

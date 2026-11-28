@@ -1,4 +1,5 @@
 import { v4 as uuid } from "uuid";
+import { z } from "zod";
 
 import type {
   QuestionEntry,
@@ -43,21 +44,24 @@ export class QuestionBatchValidationError extends Error {
  * `questionId` matches the daemon-assigned id (`q1`, `q2`...) that the
  * prompter attached to the broadcast.
  */
-export interface QuestionPromptEntryResult {
-  questionId: string;
-  decision: "option" | "free_text" | "skipped" | "timed_out" | "aborted";
-  optionId?: string;
-  text?: string;
-}
+const questionPromptEntryResultSchema = z.looseObject({
+  questionId: z.string(),
+  decision: z.enum(["option", "free_text", "skipped", "timed_out", "aborted"]),
+  optionId: z.string().optional(),
+  text: z.string().optional(),
+});
+export type QuestionPromptEntryResult = z.infer<
+  typeof questionPromptEntryResultSchema
+>;
 
 /**
  * Aggregate result for a single `prompt()` call. `entries` is ordered to
  * match the original `questions` array; `overall` summarizes how the
  * card lifecycle ended.
  */
-export interface QuestionPromptResult {
-  entries: QuestionPromptEntryResult[];
-  overall: "completed" | "closed" | "timed_out" | "aborted";
+const questionPromptResultSchema = z.looseObject({
+  entries: z.array(questionPromptEntryResultSchema),
+  overall: z.enum(["completed", "closed", "timed_out", "aborted"]),
   /**
    * True when the answer arrived as a message typed into the chat while the
    * card was still open, rather than through the card itself. Only the first
@@ -65,8 +69,9 @@ export interface QuestionPromptResult {
    * `ask_question` tool says so in the model-facing result, so the model can
    * map the reply onto the questions itself.
    */
-  answeredInChat?: boolean;
-}
+  answeredInChat: z.boolean().optional(),
+});
+export type QuestionPromptResult = z.infer<typeof questionPromptResultSchema>;
 
 /**
  * What {@link QuestionPrompter.prompt} returns: the resolution plus the
@@ -308,8 +313,18 @@ export class QuestionPrompter {
       pendingInteractions.register(requestId, {
         conversationId,
         kind: "question",
-        rpcResolve: (value: unknown) =>
-          finish(() => resolve(value as QuestionPromptResult)),
+        rpcResolve: (value: unknown) => {
+          const result = questionPromptResultSchema.safeParse(value);
+          finish(() => {
+            if (result.success) {
+              resolve(result.data);
+            } else {
+              reject(
+                new QuestionBatchValidationError("Invalid question resolution"),
+              );
+            }
+          });
+        },
         rpcReject: (err: unknown) => finish(() => reject(err)),
         timer,
         toolUseId,

@@ -2,6 +2,8 @@ import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { promisify } from "node:util";
 
+import { isObjectRecord } from "./object.js";
+
 const execFileAsync = promisify(execFile);
 
 const PS_PROCESS_TABLE_COMMAND = [
@@ -40,15 +42,6 @@ export function getProcessTableRows(
     return options.processTable ?? [];
   }
   return listProcessTable(options.platform);
-}
-
-interface WindowsProcessRow {
-  ProcessId?: unknown;
-  ParentProcessId?: unknown;
-  CommandLine?: unknown;
-  Name?: unknown;
-  WorkingSetSize?: unknown;
-  HandleCount?: unknown;
 }
 
 function nonNegativeNumber(value: unknown): number | null {
@@ -123,11 +116,10 @@ export function parseWindowsProcessTable(output: string): ProcessTableRow[] {
   const decoded: unknown = JSON.parse(output.trim().replace(/^\uFEFF/, ""));
   const values = Array.isArray(decoded) ? decoded : [decoded];
   const rows: ProcessTableRow[] = [];
-  for (const value of values) {
-    if (!value || typeof value !== "object") {
+  for (const processRow of values) {
+    if (!isObjectRecord(processRow)) {
       continue;
     }
-    const processRow = value as WindowsProcessRow;
     const pid = Number(processRow.ProcessId);
     const ppid = Number(processRow.ParentProcessId);
     if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(ppid)) {

@@ -42,6 +42,7 @@ import {
   type ContextWindowResult,
 } from "../plugins/defaults/compaction/window-manager.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
+import { ConversationGraphMemory } from "../plugins/defaults/memory/graph/conversation-graph-memory.js";
 import type { Message, Provider } from "../providers/types.js";
 import { ContextOverflowError } from "../providers/types.js";
 import { ToolDefinition } from "../tools/tool-types.js";
@@ -364,6 +365,8 @@ function makeCtx(
     (async (messages) => noCompactionResult(messages));
   Object.assign(contextWindowManager, makeOverflowLadderStub());
 
+  const graphMemory = new ConversationGraphMemory("test-conv");
+  graphMemory.dispose();
   const ctx = asConversation({
     conversationId: "test-conv",
     messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
@@ -447,13 +450,15 @@ function makeCtx(
     syncLoopSystemPrompt: () => {},
     modelOverride: undefined,
 
-    graphMemory: {
+    graphMemory: Object.assign(graphMemory, {
       onCompacted: async () => true,
       prepareMemory: async () => ({
         runMessages: [],
         injectedTokens: 0,
         latencyMs: 0,
         mode: "none" as const,
+        injectedBlockText: null,
+        metrics: null,
       }),
       reinjectCachedMemory: (messages: Message[]) => ({
         runMessages: messages,
@@ -461,7 +466,7 @@ function makeCtx(
       }),
       retrackCachedNodes: () => {},
       recordPkbQueryVectors: () => {},
-    } as unknown as Conversation["graphMemory"],
+    } satisfies Partial<ConversationGraphMemory>),
 
     ...ctxOverrides,
   });

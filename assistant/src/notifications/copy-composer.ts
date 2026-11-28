@@ -376,6 +376,8 @@ const TEMPLATES: Partial<Record<NotificationSourceEventName, CopyTemplate>> = {
   },
 };
 
+const templatesByEventName = new Map(Object.entries<CopyTemplate>(TEMPLATES));
+
 /**
  * Compose fallback notification copy for a signal when the decision
  * engine's LLM path is unavailable.
@@ -413,8 +415,7 @@ export function composeFallbackCopy(
     return result;
   }
 
-  const template =
-    TEMPLATES[signal.sourceEventName as NotificationSourceEventName];
+  const template = templatesByEventName.get(signal.sourceEventName);
 
   const baseCopy: RenderedChannelCopy = template
     ? template(signal.contextPayload)

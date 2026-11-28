@@ -80,11 +80,10 @@ function killDirectChild(
     return;
   }
   try {
-    const kill = child.kill as (signal?: NodeJS.Signals | number) => unknown;
     if (hostPlatform === "win32") {
-      kill.call(child);
+      child.kill();
     } else {
-      kill.call(child, "SIGKILL");
+      child.kill("SIGKILL");
     }
   } catch {
     // The process may have already exited.

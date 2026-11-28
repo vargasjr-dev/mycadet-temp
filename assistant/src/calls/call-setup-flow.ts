@@ -443,7 +443,8 @@ export class CallSetupFlow {
     }
     this.started = true;
 
-    switch (outcome.action) {
+    const { action } = outcome;
+    switch (action) {
       case "normal_call":
         this.complete({
           kind: "proceed-initial-greeting",
@@ -496,7 +497,7 @@ export class CallSetupFlow {
         return;
 
       default:
-        throw new UnsupportedSetupFlowError((outcome as SetupOutcome).action);
+        throw new UnsupportedSetupFlowError(action);
     }
   }
 

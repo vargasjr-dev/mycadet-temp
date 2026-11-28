@@ -75,7 +75,7 @@ mock.module("../inbound/cloud-callback-registration.js", () => ({
 
 // Track token exchange request
 let lastTokenRequestBody: URLSearchParams | null = null;
-let lastTokenRequestHeaders: Record<string, string> = {};
+let lastTokenRequestHeaders = new Headers();
 let lastTokenRequestRawBody: string | null = null;
 
 // Mock fetch for token exchange
@@ -109,13 +109,13 @@ globalThis.fetch = fetchMock(
       if (init?.body) {
         lastTokenRequestRawBody = String(init.body);
         try {
-          lastTokenRequestBody = new URLSearchParams(init.body as string);
+          lastTokenRequestBody = new URLSearchParams(lastTokenRequestRawBody);
         } catch {
           lastTokenRequestBody = null;
         }
       }
       if (init?.headers) {
-        lastTokenRequestHeaders = init.headers as Record<string, string>;
+        lastTokenRequestHeaders = new Headers(init.headers);
       }
       if (!mockTokenResponse.ok) {
         return new Response(JSON.stringify({ error: "invalid_grant" }), {
@@ -161,7 +161,7 @@ beforeEach(() => {
   mockOAuthCallbackUrl = "https://gw.example.com/webhooks/oauth/callback";
   pendingCallbacks.clear();
   lastTokenRequestBody = null;
-  lastTokenRequestHeaders = {};
+  lastTokenRequestHeaders = new Headers();
   lastTokenRequestRawBody = null;
   mockTokenResponse = {
     ok: true,
@@ -616,7 +616,7 @@ describe("OAuth2 gateway transport", () => {
       const expectedCredentials = Buffer.from(
         "test-client-id:test-client-secret",
       ).toString("base64");
-      expect(lastTokenRequestHeaders["Authorization"]).toBe(
+      expect(lastTokenRequestHeaders.get("Authorization")).toBe(
         `Basic ${expectedCredentials}`,
       );
 
@@ -649,7 +649,7 @@ describe("OAuth2 gateway transport", () => {
       await flowPromise;
 
       // No Authorization header for client_secret_post
-      expect(lastTokenRequestHeaders["Authorization"]).toBeUndefined();
+      expect(lastTokenRequestHeaders.has("Authorization")).toBe(false);
 
       // Body should contain client_id and client_secret
       expect(lastTokenRequestBody).not.toBeNull();
@@ -674,7 +674,7 @@ describe("OAuth2 gateway transport", () => {
       await flowPromise;
 
       // No Authorization header for public clients
-      expect(lastTokenRequestHeaders["Authorization"]).toBeUndefined();
+      expect(lastTokenRequestHeaders.has("Authorization")).toBe(false);
 
       // Body should contain client_id
       expect(lastTokenRequestBody).not.toBeNull();
@@ -897,7 +897,9 @@ describe("OAuth2 gateway transport", () => {
       await flowPromise;
 
       // Content-Type should be application/json
-      expect(lastTokenRequestHeaders["Content-Type"]).toBe("application/json");
+      expect(lastTokenRequestHeaders.get("Content-Type")).toBe(
+        "application/json",
+      );
 
       // Body should be valid JSON
       expect(lastTokenRequestRawBody).not.toBeNull();
@@ -926,7 +928,7 @@ describe("OAuth2 gateway transport", () => {
       await flowPromise;
 
       // Content-Type should be form-encoded
-      expect(lastTokenRequestHeaders["Content-Type"]).toBe(
+      expect(lastTokenRequestHeaders.get("Content-Type")).toBe(
         "application/x-www-form-urlencoded",
       );
 
@@ -960,7 +962,7 @@ describe("OAuth2 gateway transport", () => {
       await flowPromise;
 
       // Content-Type should be form-encoded
-      expect(lastTokenRequestHeaders["Content-Type"]).toBe(
+      expect(lastTokenRequestHeaders.get("Content-Type")).toBe(
         "application/x-www-form-urlencoded",
       );
 
@@ -995,13 +997,15 @@ describe("OAuth2 gateway transport", () => {
       await flowPromise;
 
       // Content-Type should be application/json
-      expect(lastTokenRequestHeaders["Content-Type"]).toBe("application/json");
+      expect(lastTokenRequestHeaders.get("Content-Type")).toBe(
+        "application/json",
+      );
 
       // Should have Basic Auth header
       const expectedCredentials = Buffer.from(
         "test-client-id:test-client-secret",
       ).toString("base64");
-      expect(lastTokenRequestHeaders["Authorization"]).toBe(
+      expect(lastTokenRequestHeaders.get("Authorization")).toBe(
         `Basic ${expectedCredentials}`,
       );
 
@@ -1026,7 +1030,9 @@ describe("OAuth2 gateway transport", () => {
       );
 
       // Content-Type should be application/json
-      expect(lastTokenRequestHeaders["Content-Type"]).toBe("application/json");
+      expect(lastTokenRequestHeaders.get("Content-Type")).toBe(
+        "application/json",
+      );
 
       // Body should be valid JSON with refresh_token grant
       expect(lastTokenRequestRawBody).not.toBeNull();
@@ -1050,7 +1056,7 @@ describe("OAuth2 gateway transport", () => {
       );
 
       // Content-Type should be form-encoded
-      expect(lastTokenRequestHeaders["Content-Type"]).toBe(
+      expect(lastTokenRequestHeaders.get("Content-Type")).toBe(
         "application/x-www-form-urlencoded",
       );
 
@@ -1079,13 +1085,15 @@ describe("OAuth2 gateway transport", () => {
       );
 
       // Content-Type should be application/json
-      expect(lastTokenRequestHeaders["Content-Type"]).toBe("application/json");
+      expect(lastTokenRequestHeaders.get("Content-Type")).toBe(
+        "application/json",
+      );
 
       // Should have Basic Auth header
       const expectedCredentials = Buffer.from(
         "test-client-id:test-client-secret",
       ).toString("base64");
-      expect(lastTokenRequestHeaders["Authorization"]).toBe(
+      expect(lastTokenRequestHeaders.get("Authorization")).toBe(
         `Basic ${expectedCredentials}`,
       );
 

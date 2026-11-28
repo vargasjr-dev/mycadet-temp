@@ -48,7 +48,7 @@ export function createKeyedSingleFlight(): KeyedSingleFlight {
       }
       release();
     }
-  } as KeyedSingleFlight;
+  };
 
   run.reset = (): void => {
     chain.clear();

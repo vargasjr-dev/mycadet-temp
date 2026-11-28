@@ -241,7 +241,7 @@ async function personalMemoryAllowedForAdvisor(
       await import("../daemon/trust-context.js");
     // The gate decides from the trust class alone, so the per-turn snapshot's
     // class is the whole input.
-    const snapshot = { trustClass } as TrustContext;
+    const snapshot: TrustContext = { trustClass, sourceChannel: "cadet" };
     return isPersonalMemoryAllowed(snapshot);
   } catch {
     return false;

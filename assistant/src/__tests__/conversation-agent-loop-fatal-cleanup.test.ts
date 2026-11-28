@@ -15,12 +15,14 @@
  */
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { CompactionCircuit } from "../agent/compaction-circuit.js";
-import type { AgentLoop } from "../agent/loop.js";
+import { AgentLoop } from "../agent/loop.js";
 import { DiskPressureStatus } from "../api/events/disk-pressure-status-changed.js";
 import type { AssistantEvent } from "../api/index.js";
+import { ContextWindowConfigSchema } from "../config/schemas/inference.js";
 import type { Conversation } from "../daemon/conversation.js";
 import { PermissionPrompter } from "../permissions/prompter.js";
+import { ContextWindowManager } from "../plugins/defaults/compaction/window-manager.js";
+import { ConversationGraphMemory } from "../plugins/defaults/memory/graph/conversation-graph-memory.js";
 import { mockUnownedModeSessions } from "./helpers/mock-conversation.js";
 import { createMockProvider } from "./helpers/mock-provider.js";
 import { setConfig } from "./helpers/set-config.js";
@@ -80,6 +82,12 @@ import { asConversation } from "./helpers/mock-conversation.js";
 
 function makeCtx(overrides: Partial<Context> = {}): Conversation {
   let processing = true;
+  const graphMemory = new ConversationGraphMemory("test-conv");
+  graphMemory.dispose();
+  const provider: Context["provider"] = createMockProvider(
+    [new Error("Unexpected provider call")],
+    "mock-provider",
+  ).provider;
   const ctx: Conversation = asConversation({
     conversationId: "conv-fatal",
     messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
@@ -89,27 +97,34 @@ function makeCtx(overrides: Partial<Context> = {}): Conversation {
     },
     abortController: new AbortController(),
     currentRequestId: "req-fatal",
-    agentLoop: {
-      // Simulate a fatal agent-loop failure (e.g. an unhandled runtime crash).
-      run: async () => {
-        throw new Error("fatal agent loop failure");
-      },
-      getToolTokenBudget: () => 0,
-      getResolvedTools: () => [],
-      getActiveModel: () => undefined,
-      compactionCircuit: new CompactionCircuit("conv-fatal"),
-    } as unknown as AgentLoop,
-    provider: createMockProvider(
-      [new Error("Unexpected provider call")],
-      "mock-provider",
-    ).provider,
+    agentLoop: Object.assign(
+      new AgentLoop({
+        provider,
+        systemPrompt: "system prompt",
+        conversationId: "conv-fatal",
+      }),
+      {
+        // Simulate a fatal agent-loop failure (e.g. an unhandled runtime crash).
+        run: async () => {
+          throw new Error("fatal agent loop failure");
+        },
+        getToolTokenBudget: () => 0,
+        getResolvedTools: () => [],
+      } satisfies Partial<AgentLoop>,
+    ),
+    provider,
     systemPrompt: "system",
-    contextWindowManager: {
-      updateConfig: () => {},
-      resetOverflowRecovery: () => {},
-      shouldCompact: () => ({ needed: false, estimatedTokens: 0 }),
-      maybeCompact: async () => ({ compacted: false }),
-    } as unknown as Context["contextWindowManager"],
+    contextWindowManager: Object.assign(
+      new ContextWindowManager({
+        provider,
+        config: ContextWindowConfigSchema.parse({}),
+      }),
+      {
+        updateConfig: () => {},
+        resetOverflowRecovery: () => {},
+        shouldCompact: () => ({ needed: false, estimatedTokens: 0 }),
+      } satisfies Partial<ContextWindowManager>,
+    ),
     contextCompactedMessageCount: 0,
     contextCompactedAt: null,
     conversationType: "background",
@@ -154,7 +169,7 @@ function makeCtx(overrides: Partial<Context> = {}): Conversation {
     buildCurrentSystemPrompt: () => "system prompt",
     syncLoopSystemPrompt: () => {},
     modelOverride: undefined,
-    graphMemory: {} as Context["graphMemory"],
+    graphMemory,
     ...overrides,
   });
   return ctx;

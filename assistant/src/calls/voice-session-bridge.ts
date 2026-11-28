@@ -904,7 +904,14 @@ export async function startVoiceTurn(
   // Dispatch-latency stamps for the pre-loop half of a voice turn, logged
   // once at agent-loop entry so live sessions expose where pre-model time
   // goes (conversation resolve vs admission waits vs persist).
-  const dispatch = {
+  const dispatch: {
+    enteredAt: number;
+    conversationReadyAt: number;
+    admissionClearAt: number;
+    sightHoldMs: number;
+    newestSightFrame: { attachmentId: string; ageMs: number } | null;
+    persistDoneAt: number;
+  } = {
     enteredAt: Date.now(),
     conversationReadyAt: 0,
     admissionClearAt: 0,
@@ -912,7 +919,7 @@ export async function startVoiceTurn(
     // The camera frame this turn reads as the current view, and how old it
     // was when the turn's own message landed. Null when the conversation
     // carries no frame.
-    newestSightFrame: null as { attachmentId: string; ageMs: number } | null,
+    newestSightFrame: null,
     persistDoneAt: 0,
   };
   const eventSink: VoiceRunEventSink = {

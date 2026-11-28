@@ -170,19 +170,13 @@ async function handleSurfaceAction({
     );
 
   try {
-    const raw = await conversation.handleSurfaceAction(
+    const result = await conversation.handleSurfaceAction(
       surfaceId,
       actionId,
       data,
       resolvedActorPrincipalId,
       requesterTrustContext,
     );
-    const result =
-      raw && typeof raw === "object" && "accepted" in raw
-        ? (raw as
-            | { accepted: true; conversationId?: string }
-            | { accepted: false; error: string })
-        : undefined;
     if (result && result.accepted === false) {
       log.warn(
         {

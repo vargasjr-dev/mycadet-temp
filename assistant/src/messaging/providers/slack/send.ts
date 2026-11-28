@@ -92,12 +92,12 @@ function buildApprovalBlocks(
 
 function resolveBlocks(
   text: string | undefined,
-  providedBlocks: KnownBlock[] | undefined,
+  providedBlocks: readonly KnownBlock[] | undefined,
   approval: ApprovalUIMetadata | undefined,
   useBlocks: boolean | undefined,
 ): KnownBlock[] {
   if (Array.isArray(providedBlocks) && providedBlocks.length > 0) {
-    return providedBlocks;
+    return [...providedBlocks];
   }
   if (approval) {
     return buildApprovalBlocks(text || approval.plainTextFallback, approval);
@@ -233,7 +233,7 @@ export async function updateSlackMessage(
 ): Promise<SlackSendResult> {
   const blocks = resolveBlocks(
     text,
-    options?.blocks as KnownBlock[] | undefined,
+    options?.blocks,
     undefined,
     options?.useBlocks,
   );

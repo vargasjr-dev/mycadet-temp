@@ -16,14 +16,14 @@ import { deepMergeOverwrite } from "../config/loader.js";
 
 type Raw = Record<string, unknown>;
 
-function callSites(entries: Raw): Raw {
+function callSites(entries: Raw) {
   return { llm: { callSites: entries } };
 }
 
 function mergedCallSites(before: Raw, patch: Raw): Raw {
   const raw = callSites(before);
   deepMergeOverwrite(raw, callSites(patch));
-  return (raw.llm as Raw).callSites as Raw;
+  return raw.llm.callSites;
 }
 
 const TUNED = {

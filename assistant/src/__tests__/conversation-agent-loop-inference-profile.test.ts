@@ -19,12 +19,18 @@
  */
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { CompactionCircuit } from "../agent/compaction-circuit.js";
-import type { AgentLoopRunOptions } from "../agent/loop.js";
+import {
+  AgentLoop,
+  type AgentLoopRunOptions,
+  type AgentLoopRunResult,
+} from "../agent/loop.js";
+import { ContextWindowConfigSchema } from "../config/schemas/inference.js";
 import type { LLMCallSite } from "../config/schemas/llm.js";
 import { MessageQueue } from "../daemon/conversation-queue-manager.js";
 import { PermissionPrompter } from "../permissions/prompter.js";
+import { ContextWindowManager } from "../plugins/defaults/compaction/window-manager.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
+import { ConversationGraphMemory } from "../plugins/defaults/memory/graph/conversation-graph-memory.js";
 import type { Message } from "../providers/types.js";
 import { setConfig } from "./helpers/set-config.js";
 
@@ -83,7 +89,7 @@ function makeCtx(
 ): Conversation {
   const agentLoopRun = async (
     options: AgentLoopRunOptions,
-  ): Promise<Message[]> => {
+  ): Promise<AgentLoopRunResult> => {
     mutateBeforeResolveOverrideProfile?.();
     captured.push({
       callSite: options.callSite,
@@ -92,15 +98,27 @@ function makeCtx(
       resolvedOverrideProfile: options.resolveOverrideProfile?.(),
       resolvedMaxInputTokens: options.resolveContextWindow?.().maxInputTokens,
     });
-    return [
-      ...options.messages,
-      {
-        role: "assistant" as const,
-        content: [{ type: "text" as const, text: "response" }],
-      },
+    const newMessages: Message[] = [
+      { role: "assistant", content: [{ type: "text", text: "response" }] },
     ];
+    return {
+      history: [...options.messages, ...newMessages],
+      exitReason: null,
+      newMessages,
+    };
   };
 
+  const provider: Conversation["provider"] = {
+    name: "mock-provider",
+    sendMessage: async () => ({
+      content: [{ type: "text", text: "title" }],
+      model: "mock",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      stopReason: "end_turn",
+    }),
+  };
+  const graphMemory = new ConversationGraphMemory("test-conv");
+  graphMemory.dispose();
   return asConversation({
     conversationId: TEST_CONV_ID,
     messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
@@ -114,40 +132,42 @@ function makeCtx(
     abortController: new AbortController(),
     currentRequestId: "test-req",
 
-    agentLoop: {
-      run: agentLoopRun,
-      getToolTokenBudget: () => 0,
-      getResolvedTools: () => [],
-      getActiveModel: () => undefined,
-      compactionCircuit: new CompactionCircuit("test-conv"),
-    } as unknown as Conversation["agentLoop"],
-    provider: {
-      name: "mock-provider",
-      sendMessage: async () => ({
-        content: [{ type: "text", text: "title" }],
-        model: "mock",
-        usage: { inputTokens: 0, outputTokens: 0 },
-        stopReason: "end_turn",
+    agentLoop: Object.assign(
+      new AgentLoop({
+        provider,
+        systemPrompt: "system prompt",
+        conversationId: "test-conv",
       }),
-    },
+      {
+        run: agentLoopRun,
+        getToolTokenBudget: () => 0,
+        getResolvedTools: () => [],
+      } satisfies Partial<AgentLoop>,
+    ),
+    provider,
     systemPrompt: "system prompt",
 
-    contextWindowManager: {
-      updateConfig: () => {},
-      shouldCompact: () => ({ needed: false, estimatedTokens: 0 }),
-      maybeCompact: async () => ({ compacted: false }),
-      resetOverflowRecovery: () => {},
-      reduceOverflowOneRung: async (msgs: Message[]) => ({
-        messages: msgs,
-        tier: "forced_compaction",
-        state: {
-          appliedTiers: ["forced_compaction"],
-          injectionMode: "full",
-          exhausted: true,
-        },
-        estimatedTokens: 1000,
+    contextWindowManager: Object.assign(
+      new ContextWindowManager({
+        provider,
+        config: ContextWindowConfigSchema.parse({}),
       }),
-    } as unknown as Conversation["contextWindowManager"],
+      {
+        updateConfig: () => {},
+        shouldCompact: () => ({ needed: false, estimatedTokens: 0 }),
+        resetOverflowRecovery: () => {},
+        reduceOverflowOneRung: async (msgs: Message[]) => ({
+          messages: msgs,
+          tier: "forced_compaction",
+          state: {
+            appliedTiers: ["forced_compaction"],
+            injectionMode: "full",
+            exhausted: true,
+          },
+          estimatedTokens: 1000,
+        }),
+      } satisfies Partial<ContextWindowManager>,
+    ),
     contextCompactedMessageCount: 0,
     contextCompactedAt: null,
 
@@ -205,13 +225,15 @@ function makeCtx(
     syncLoopSystemPrompt: () => {},
     modelOverride: undefined,
 
-    graphMemory: {
-      onCompacted: async () => {},
+    graphMemory: Object.assign(graphMemory, {
+      onCompacted: async () => true,
       prepareMemory: async () => ({
         runMessages: [],
         injectedTokens: 0,
         latencyMs: 0,
         mode: "none" as const,
+        injectedBlockText: null,
+        metrics: null,
       }),
       reinjectCachedMemory: (messages: Message[]) => ({
         runMessages: messages,
@@ -219,7 +241,7 @@ function makeCtx(
       }),
       retrackCachedNodes: () => {},
       recordPkbQueryVectors: () => {},
-    } as unknown as Conversation["graphMemory"],
+    } satisfies Partial<ConversationGraphMemory>),
 
     ...overrides,
   });

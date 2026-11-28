@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
 import {
-  type AxSnapshotElement,
   type AxSnapshotResult,
   formatAxSnapshot,
   transformAxTree,
@@ -17,11 +16,7 @@ describe("transformAxTree", () => {
 
     expect(result.elements).toHaveLength(3);
 
-    const [e1, e2, e3] = result.elements as [
-      AxSnapshotElement,
-      AxSnapshotElement,
-      AxSnapshotElement,
-    ];
+    const [e1, e2, e3] = result.elements;
 
     // e1: the button (trimmed + focusable prop not surfaced as attr).
     expect(e1.eid).toBe("e1");

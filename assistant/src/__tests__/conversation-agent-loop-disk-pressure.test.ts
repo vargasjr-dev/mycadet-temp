@@ -1,11 +1,13 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { CompactionCircuit } from "../agent/compaction-circuit.js";
-import type { AgentLoop } from "../agent/loop.js";
+import { AgentLoop } from "../agent/loop.js";
 import { DiskPressureStatus } from "../api/events/disk-pressure-status-changed.js";
 import type { AssistantEvent } from "../api/index.js";
+import { ContextWindowConfigSchema } from "../config/schemas/inference.js";
 import type { Conversation } from "../daemon/conversation.js";
 import { PermissionPrompter } from "../permissions/prompter.js";
+import { ContextWindowManager } from "../plugins/defaults/compaction/window-manager.js";
+import { ConversationGraphMemory } from "../plugins/defaults/memory/graph/conversation-graph-memory.js";
 import { createMockProvider } from "./helpers/mock-provider.js";
 
 type Context = Conversation;
@@ -82,6 +84,12 @@ import { asConversation } from "./helpers/mock-conversation.js";
 
 function makeCtx(overrides: Partial<Context> = {}): Conversation {
   let processing = true;
+  const graphMemory = new ConversationGraphMemory("test-conv");
+  graphMemory.dispose();
+  const provider: Context["provider"] = createMockProvider(
+    [new Error("Unexpected provider call")],
+    "mock-provider",
+  ).provider;
   const ctx: Conversation = asConversation({
     conversationId: "conv-123",
     messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
@@ -91,25 +99,32 @@ function makeCtx(overrides: Partial<Context> = {}): Conversation {
     },
     abortController: new AbortController(),
     currentRequestId: "req-123",
-    agentLoop: {
-      run: async () => {
-        throw new Error("agent loop should not run");
-      },
-      getToolTokenBudget: () => 0,
-      getResolvedTools: () => [],
-      getActiveModel: () => undefined,
-      compactionCircuit: new CompactionCircuit("test-conv"),
-    } as unknown as AgentLoop,
-    provider: createMockProvider(
-      [new Error("Unexpected provider call")],
-      "mock-provider",
-    ).provider,
+    agentLoop: Object.assign(
+      new AgentLoop({
+        provider,
+        systemPrompt: "system prompt",
+        conversationId: "test-conv",
+      }),
+      {
+        run: async () => {
+          throw new Error("agent loop should not run");
+        },
+        getToolTokenBudget: () => 0,
+        getResolvedTools: () => [],
+      } satisfies Partial<AgentLoop>,
+    ),
+    provider,
     systemPrompt: "system",
-    contextWindowManager: {
-      updateConfig: () => {},
-      shouldCompact: () => ({ needed: false, estimatedTokens: 0 }),
-      maybeCompact: async () => ({ compacted: false }),
-    } as unknown as Context["contextWindowManager"],
+    contextWindowManager: Object.assign(
+      new ContextWindowManager({
+        provider,
+        config: ContextWindowConfigSchema.parse({}),
+      }),
+      {
+        updateConfig: () => {},
+        shouldCompact: () => ({ needed: false, estimatedTokens: 0 }),
+      } satisfies Partial<ContextWindowManager>,
+    ),
     contextCompactedMessageCount: 0,
     contextCompactedAt: null,
     conversationType: "background",
@@ -154,7 +169,7 @@ function makeCtx(overrides: Partial<Context> = {}): Conversation {
     buildCurrentSystemPrompt: () => "system prompt",
     syncLoopSystemPrompt: () => {},
     modelOverride: undefined,
-    graphMemory: {} as Context["graphMemory"],
+    graphMemory,
     ...overrides,
   });
   return ctx;

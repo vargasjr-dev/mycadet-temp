@@ -74,11 +74,10 @@ export interface PublishResult {
   message?: string;
 }
 
-export interface PublishDeps {
-  fetch: typeof globalThis.fetch;
-  cloudBaseUrl: string;
-  apiKey: string;
-}
+type PublishDeps = Pick<
+  import("../../cloud/client.js").CadetCloudClient,
+  "fetch"
+>;
 
 // ---------------------------------------------------------------------------
 // Plugin discovery + validation
@@ -324,17 +323,13 @@ async function postPublishRequest(
   payload: PublishPayload,
   deps: PublishDeps,
 ): Promise<PublishResult> {
-  const resp = await deps.fetch(
-    `${deps.cloudBaseUrl.replace(/\/+$/, "")}/v1/plugins/publish/`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Api-Key ${deps.apiKey}`,
-      },
-      body: JSON.stringify(payload),
+  const resp = await deps.fetch("/v1/plugins/publish/", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(payload),
+  });
 
   return z
     .looseObject({
@@ -358,18 +353,7 @@ async function postPublishRequest(
  */
 async function resolvePlatformDeps(): Promise<PublishDeps | null> {
   const { CadetCloudClient } = await import("../../cloud/client.js");
-  const client = await CadetCloudClient.create();
-  if (!client) {
-    return null;
-  }
-  // Use the client's authenticated fetch to extract base URL + API key
-  // by making a dummy call. The client encapsulates the credentials
-  // privately, so we use its fetch method directly.
-  return {
-    fetch: globalThis.fetch.bind(globalThis),
-    cloudBaseUrl: (client as unknown as { cloudBaseUrl: string }).cloudBaseUrl,
-    apiKey: (client as unknown as { apiKey: string }).apiKey,
-  };
+  return CadetCloudClient.create();
 }
 
 // ---------------------------------------------------------------------------

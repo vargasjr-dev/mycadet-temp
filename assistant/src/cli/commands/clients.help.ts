@@ -19,10 +19,7 @@ const CLIENT_LABELS: Record<keyof typeof HOST_PROXY_SUPPORT, string> = {
  * cannot drift from the one that actually routes host tools.
  */
 function hostCapabilityMatrix(): string {
-  const labels = Object.entries(CLIENT_LABELS) as [
-    keyof typeof HOST_PROXY_SUPPORT,
-    string,
-  ][];
+  const labels = Object.entries(CLIENT_LABELS);
   const labelWidth = Math.max(...labels.map(([, label]) => label.length));
   return labels
     .map(

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { isObjectRecord } from "../../util/object.js";
 /**
  * Mock Chrome extension test fixture.
@@ -17,22 +19,22 @@ import { isObjectRecord } from "../../util/object.js";
 
 // ── Types ───────────────────────────────────────────────────────────
 
-/** Incoming `host_browser_request` envelope (wire format). */
-export interface HostBrowserRequestFrame {
-  type: "host_browser_request";
-  requestId: string;
-  conversationId: string;
-  cdpMethod: string;
-  cdpParams?: Record<string, unknown>;
-  cdpSessionId?: string;
-  timeout_seconds?: number;
-}
+const requestFrameSchema = z.looseObject({
+  type: z.literal("host_browser_request"),
+  requestId: z.string(),
+  conversationId: z.string(),
+  cdpMethod: z.string(),
+  cdpParams: z.record(z.string(), z.unknown()).optional(),
+  cdpSessionId: z.string().optional(),
+  timeout_seconds: z.number().optional(),
+});
+export type HostBrowserRequestFrame = z.infer<typeof requestFrameSchema>;
 
-/** Incoming `host_browser_cancel` envelope (wire format). */
-export interface HostBrowserCancelFrame {
-  type: "host_browser_cancel";
-  requestId: string;
-}
+const cancelFrameSchema = z.looseObject({
+  type: z.literal("host_browser_cancel"),
+  requestId: z.string(),
+});
+export type HostBrowserCancelFrame = z.infer<typeof cancelFrameSchema>;
 
 /** Result body POSTed back to `/v1/host-browser-result`. */
 export interface HostBrowserResultBody {
@@ -254,13 +256,21 @@ export function createMockChromeExtension(
     }
     const frame = parsed;
     if (frame.type === "host_browser_request") {
-      const typed = frame as unknown as HostBrowserRequestFrame;
+      const result = requestFrameSchema.safeParse(frame);
+      if (!result.success) {
+        return;
+      }
+      const typed = result.data;
       receivedRequests.push(typed);
       void handleRequestFrame(typed);
       return;
     }
     if (frame.type === "host_browser_cancel") {
-      const typed = frame as unknown as HostBrowserCancelFrame;
+      const result = cancelFrameSchema.safeParse(frame);
+      if (!result.success) {
+        return;
+      }
+      const typed = result.data;
       receivedCancels.push(typed);
       const abort = inFlight.get(typed.requestId);
       if (abort) {
@@ -313,10 +323,8 @@ export function createMockChromeExtension(
                 // SSE data is JSON-encoded AssistantEvent; extract
                 // the message field
                 try {
-                  const event = JSON.parse(data) as {
-                    message?: unknown;
-                  };
-                  if (event.message) {
+                  const event: unknown = JSON.parse(data);
+                  if (isObjectRecord(event) && event.message) {
                     handleMessage(JSON.stringify(event.message));
                   }
                 } catch {

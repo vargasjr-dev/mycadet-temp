@@ -254,9 +254,7 @@ describe("shell tool proxy mode", () => {
 
   test("schema includes network_mode and credential_ids", () => {
     const def = shellTool;
-    const props = (def.input_schema as { properties: Record<string, unknown> })
-      .properties;
-    expect(props.network_mode).toBeDefined();
-    expect(props.credential_ids).toBeDefined();
+    expect(def.input_schema.properties).toHaveProperty("network_mode");
+    expect(def.input_schema.properties).toHaveProperty("credential_ids");
   });
 });

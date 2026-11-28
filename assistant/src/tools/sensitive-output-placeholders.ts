@@ -39,8 +39,6 @@ const KIND_PREFIX: Record<SensitiveOutputKind, string> = {
   invite_code: "CADET_ASSISTANT_INVITE_CODE_",
 };
 
-const VALID_KINDS = new Set<string>(Object.keys(KIND_PREFIX));
-
 /**
  * Generate an 8-char uppercase base-36 short ID.
  * Provides ~41 bits of entropy - sufficient for intra-request uniqueness.
@@ -93,15 +91,14 @@ export function extractAndSanitize(content: string): SanitizeResult {
     if (!value || value.trim().length === 0) {
       continue;
     }
-    if (!VALID_KINDS.has(kind)) {
+    if (kind !== "invite_code") {
       continue;
     }
 
-    const typedKind = kind as SensitiveOutputKind;
     if (!seenValues.has(value)) {
       const binding: SensitiveOutputBinding = {
-        kind: typedKind,
-        placeholder: makePlaceholder(typedKind),
+        kind,
+        placeholder: makePlaceholder(kind),
         value,
       };
       bindings.push(binding);

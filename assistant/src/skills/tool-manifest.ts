@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { CLIENT_OS_VALUES, type ClientOs } from "../channels/types.js";
 import { isPlainObject } from "../util/object.js";
 
-const VALID_RISK_LEVELS = new Set(["low", "medium", "high"]);
-const VALID_EXECUTION_TARGETS = new Set(["host", "sandbox"]);
 const VALID_CLIENT_OS_VALUES = new Set<string>(CLIENT_OS_VALUES);
 
 /**
@@ -126,12 +124,16 @@ function parseToolEntry(raw: unknown, prefix: string): SkillToolEntry {
   if (!("risk" in entry) || typeof entry.risk !== "string") {
     throw new Error(`${prefix}: missing or non-string "risk"`);
   }
-  if (!VALID_RISK_LEVELS.has(entry.risk)) {
+  if (
+    entry.risk !== "low" &&
+    entry.risk !== "medium" &&
+    entry.risk !== "high"
+  ) {
     throw new Error(
       `${prefix}: "risk" must be one of "low", "medium", "high", got: "${entry.risk}"`,
     );
   }
-  const risk = entry.risk as SkillToolEntry["risk"];
+  const risk = entry.risk;
 
   // input_schema
   if (!("input_schema" in entry) || !isPlainObject(entry.input_schema)) {
@@ -156,13 +158,15 @@ function parseToolEntry(raw: unknown, prefix: string): SkillToolEntry {
   ) {
     throw new Error(`${prefix}: missing or non-string "execution_target"`);
   }
-  if (!VALID_EXECUTION_TARGETS.has(entry.execution_target)) {
+  if (
+    entry.execution_target !== "host" &&
+    entry.execution_target !== "sandbox"
+  ) {
     throw new Error(
       `${prefix}: "execution_target" must be one of "host", "sandbox", got: "${entry.execution_target}"`,
     );
   }
-  const execution_target =
-    entry.execution_target as SkillToolEntry["execution_target"];
+  const execution_target = entry.execution_target;
 
   let supported_client_os: ClientOs[] | undefined;
   if ("supported_client_os" in entry) {
