@@ -41,10 +41,8 @@ function cloudAssistantIdFor(entry: LockfileAssistant): string | null {
 /**
  * Proxy one doctor dial to the cloud. `streaming` marks the event stream:
  * no timeout, the caller's disconnect tears the upstream dial down.
- * Exported for the assistants-management rows, which forward the same way
- * (cloud data on the operator's credentials, different tails).
  */
-export async function proxyToCloud(
+async function proxyToCloud(
   request: OperatorRequest,
   tailPath: string,
   opts?: { streaming?: boolean },

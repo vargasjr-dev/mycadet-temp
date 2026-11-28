@@ -12,6 +12,8 @@
  * `doctor-handoff.ts`; keep the two in lockstep.
  */
 
+import { requestHostNavigation } from "./host-navigate";
+
 const HANDOFF_KEY = "mycadet-doctor-handoff";
 
 export const DOCTOR_PAGE_PATH = "/account/doctor";
@@ -28,17 +30,5 @@ export function requestDoctorPage(prompt?: string): void {
       // Storage denied: the Doctor page just opens empty.
     }
   }
-  // A standalone boot (no frame) is its own host — navigate directly.
-  if (window.parent === window) {
-    window.location.assign(DOCTOR_PAGE_PATH);
-    return;
-  }
-  try {
-    window.parent.postMessage(
-      { source: "mycadet-web-host-nav", path: DOCTOR_PAGE_PATH },
-      "*",
-    );
-  } catch {
-    // A dead or denied parent must never break in-iframe flows.
-  }
+  requestHostNavigation(DOCTOR_PAGE_PATH);
 }

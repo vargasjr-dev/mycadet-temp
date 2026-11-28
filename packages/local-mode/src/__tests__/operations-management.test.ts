@@ -7,161 +7,303 @@ import {
   mock,
   test,
 } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 // Snapshot the real modules before mocking so the module-scoped `afterAll`
 // below can restore them — bun runs every test file in one process with a
 // shared loader, and `mock.restore()` does not undo `mock.module()`.
-const realCloudAuth = { ...(await import("../cloud-auth")) };
-const realLoopbackFetch = { ...(await import("../loopback-fetch")) };
-const realLookup = { ...(await import("../operations/lookup")) };
-const realShared = { ...(await import("@mycadet/shared")) };
+const realBackupOp = { ...(await import("../operations/backup")) };
+const realRootBackup = { ...(await import("../root-backup")) };
 
-const fetchMock = mock<
-  (url: string | URL | Request, init?: RequestInit) => Promise<Response>
->(async () => new Response());
+const backupAssistantMock = mock(
+  async (
+    _entry: unknown,
+  ): Promise<
+    | { ok: true; kind: "cloud" }
+    | { ok: true; kind: "roots"; path: string }
+    | { ok: false; status: number; error: string }
+  > => ({ ok: true, kind: "cloud" }),
+);
+const restoreRootBackupMock = mock(
+  async (
+    _entry: unknown,
+    _file: string,
+    _opts?: { dryRun?: boolean },
+  ): Promise<string | undefined> => undefined,
+);
 
-mock.module("../loopback-fetch", () => ({
-  ...realLoopbackFetch,
-  loopbackSafeFetch: (...args: Parameters<typeof fetch>) => fetchMock(...args),
+mock.module("../operations/backup", () => ({
+  ...realBackupOp,
+  backupAssistant: backupAssistantMock,
+}));
+mock.module("../root-backup", () => ({
+  ...realRootBackup,
+  restoreRootBackup: restoreRootBackupMock,
 }));
 
-const credentialState: {
-  token: string | null;
-  cloudUrl: string;
-  organizationId?: string;
-} = { token: "op-token", cloudUrl: "https://test-cloud.mycadet.ai" };
+// Restore the real modules once this file finishes so the mocks above do not
+// leak into other test files in the same `bun test` run.
+afterAll(() => {
+  mock.module("../operations/backup", () => realBackupOp);
+  mock.module("../root-backup", () => realRootBackup);
+});
 
-mock.module("@mycadet/shared", () => ({
-  ...realShared,
-  getCloudBaseUrl: () => credentialState.cloudUrl,
-}));
-mock.module("../cloud-auth", () => ({
-  ...realCloudAuth,
-  readCloudToken: () => credentialState.token,
-  authHeadersForKnownOrganization: (token: string, organizationId: string) => ({
-    "X-Session-Token": token,
-    "Cadet-Organization-Id": organizationId,
-  }),
-}));
+import { readLockfile } from "../lockfile";
+import { getBackupsDir } from "../backup-ops";
+import { forwardOperatorRequest } from "../operations/routes";
 
-const ENTRY = {
-  assistantId: "test-assistant",
-  cloud: "local",
-  port: 7830,
-  cloudAssistantId: "33333333-3333-4333-8333-333333333333",
-  cloudOrganizationId: "org-123",
-};
+/**
+ * Dispatches through the real dispatcher — the rows are its internals, so
+ * the tests speak the mount's API, not the match/run seam.
+ */
+const dispatch = (
+  path: string,
+  method = "GET",
+  body?: string,
+): Promise<Response | null> =>
+  forwardOperatorRequest(
+    new Request(`http://operator.test${path}`, {
+      method,
+      ...(body !== undefined
+        ? {
+            body,
+            headers: { "content-type": "application/json" },
+          }
+        : {}),
+    }),
+  );
 
-mock.module("../operations/lookup", () => ({
-  ...realLookup,
-  findAssistant: (name: string) => (name === ENTRY.assistantId ? ENTRY : null),
-}));
-
-const { forwardOperatorRequest } = await import("../operations/routes");
-
-const CLOUD_ASSISTANT_ID = ENTRY.cloudAssistantId;
-
-let calls: Array<{ url: string; init: RequestInit | undefined }> = [];
-const REAL_FETCH = globalThis.fetch;
+let tmpDir: string;
+let lockfilePath: string;
 
 beforeEach(() => {
-  calls = [];
-  fetchMock.mockImplementation(async (url, init) => {
-    calls.push({ url: String(url), init });
-    return new Response(JSON.stringify({ ok: true }), { status: 200 });
-  });
-  globalThis.fetch = REAL_FETCH;
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cadet-management-op-"));
+  lockfilePath = path.join(tmpDir, "cadet", "lockfile.json");
+  process.env.XDG_CONFIG_HOME = tmpDir;
+  process.env.XDG_DATA_HOME = tmpDir;
+  delete process.env.CADET_CLOUD_TOKEN;
+  backupAssistantMock.mockReset();
+  backupAssistantMock.mockResolvedValue({ ok: true, kind: "cloud" });
+  restoreRootBackupMock.mockReset();
+  restoreRootBackupMock.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
-  fetchMock.mockReset();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-afterAll(() => {
-  globalThis.fetch = REAL_FETCH;
-});
-
-/** Dispatch a management dial through the real dispatcher. */
-const dial = async (
-  method: string,
-  path: string,
-  body?: string,
-): Promise<Response> => {
-  const request = new Request(`https://served.test${path}`, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body,
-  });
-  const response = await forwardOperatorRequest(request);
-  if (!response) {
-    throw new Error(`no operator row matched ${method} ${path}`);
-  }
-  return response;
+const writeLockfile = (data: Record<string, unknown>): void => {
+  fs.mkdirSync(path.dirname(lockfilePath), { recursive: true });
+  fs.writeFileSync(lockfilePath, JSON.stringify(data));
 };
 
-describe("the assistants-management rows", () => {
-  test("the health dial forwards verbatim on the operator's credentials", async () => {
-    const response = await dial("GET", "/v1/assistants/test-assistant/health");
-    expect(response.status).toBe(200);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toBe(
-      `https://test-cloud.mycadet.ai/v1/assistants/${CLOUD_ASSISTANT_ID}/health`,
-    );
-    expect(new Headers(calls[0]!.init?.headers).get("X-Session-Token")).toBe(
-      "op-token",
+const A1_ARCHIVE = "a1-2026-11-28T12-00-00-000Z.tar.gz";
+
+const seedBackupsDir = (): string => {
+  const dir = getBackupsDir();
+  fs.mkdirSync(dir, { recursive: true });
+  // This assistant's plain capture and its kind-stamped CLI capture, another
+  // assistant's capture, and a non-archive file — the list answers only the
+  // first two.
+  for (const name of [
+    A1_ARCHIVE,
+    "a1-pre-upgrade-2026-11-28T13-00-00-000Z.tar.gz",
+    "b2-2026-11-28T12-00-00-000Z.tar.gz",
+    "a1-readme.txt",
+  ]) {
+    fs.writeFileSync(path.join(dir, name), "archive bytes");
+  }
+  return dir;
+};
+
+describe("the assistants-management operator rows", () => {
+  test("the backups list answers the operator's own archives, newest first", async () => {
+    writeLockfile({
+      assistants: [{ assistantId: "a1", cloud: "local", port: 7830 }],
+      activeAssistant: null,
+    });
+    seedBackupsDir();
+
+    const response = await dispatch("/v1/assistants/a1/backups/");
+    expect(response).not.toBeNull();
+    expect(response!.status).toBe(200);
+    const body = (await response!.json()) as {
+      backups: {
+        snapshot_name: string;
+        created_at: string;
+        ready_to_use: boolean;
+        backup_type: string;
+      }[];
+    };
+    expect(body.backups.map((b) => b.snapshot_name)).toEqual([
+      "a1-pre-upgrade-2026-11-28T13-00-00-000Z.tar.gz",
+      A1_ARCHIVE,
+    ]);
+    for (const row of body.backups) {
+      expect(row.ready_to_use).toBe(true);
+      expect(row.backup_type).toBe("point_in_time");
+      expect(row.created_at).toBeTruthy();
+    }
+  });
+
+  test("the backups list reads an empty dir as an empty list", async () => {
+    writeLockfile({
+      assistants: [{ assistantId: "a1", cloud: "local", port: 7830 }],
+      activeAssistant: null,
+    });
+    fs.mkdirSync(getBackupsDir(), { recursive: true });
+
+    const response = await dispatch("/v1/assistants/a1/backups");
+    expect(response).not.toBeNull();
+    expect(response!.status).toBe(200);
+    expect(((await response!.json()) as { backups: unknown }).backups).toEqual(
+      [],
     );
   });
 
-  test("the backups list keeps the caller's trailing slash and query", async () => {
-    await dial("GET", "/v1/assistants/test-assistant/backups/");
-    expect(calls[0]!.url).toBe(
-      `https://test-cloud.mycadet.ai/v1/assistants/${CLOUD_ASSISTANT_ID}/backups/`,
-    );
+  test("the backup create row runs the backup operation and names the roots archive", async () => {
+    writeLockfile({
+      assistants: [{ assistantId: "a1", cloud: "local", port: 7830 }],
+      activeAssistant: null,
+    });
 
-    await dial("GET", "/v1/assistants/test-assistant/backups?limit=5");
-    expect(calls[1]!.url).toBe(
-      `https://test-cloud.mycadet.ai/v1/assistants/${CLOUD_ASSISTANT_ID}/backups?limit=5`,
+    backupAssistantMock.mockResolvedValue({
+      ok: true,
+      kind: "roots",
+      path: "/tmp/backups/a1-2026-11-28T12-00-00-000Z.tar.gz",
+    });
+    const response = await dispatch("/v1/assistants/a1/backups/", "POST");
+    expect(response).not.toBeNull();
+    expect(response!.status).toBe(200);
+    expect((await response!.json()) as unknown).toEqual({
+      ok: true,
+      kind: "roots",
+      snapshot_name: "a1-2026-11-28T12-00-00-000Z.tar.gz",
+    });
+
+    backupAssistantMock.mockResolvedValue({
+      ok: false,
+      status: 400,
+      error: "Backup for 'custom' must run on its host.",
+    });
+    const failed = await dispatch("/v1/assistants/a1/backups/", "POST");
+    expect(failed).not.toBeNull();
+    expect(failed!.status).toBe(400);
+    expect(((await failed!.json()) as { detail: string }).detail).toBe(
+      "Backup for 'custom' must run on its host.",
     );
   });
 
-  test("the backup create forwards the body", async () => {
-    await dial("POST", "/v1/assistants/test-assistant/backups/", "{}");
-    expect(calls[0]!.init?.method).toBe("POST");
-    expect(await new Response(calls[0]!.init?.body).text()).toBe("{}");
-  });
+  test("the restore row restores an owned archive and refuses everything else", async () => {
+    writeLockfile({
+      assistants: [{ assistantId: "a1", cloud: "local", port: 7830 }],
+      activeAssistant: null,
+    });
+    const dir = seedBackupsDir();
 
-  test("the restore dial names the snapshot", async () => {
-    await dial(
+    const response = await dispatch(
+      `/v1/assistants/a1/backups/${encodeURIComponent(A1_ARCHIVE)}/restore/`,
       "POST",
-      "/v1/assistants/test-assistant/backups/snap-1/restore/",
-      "{}",
     );
-    expect(calls[0]!.url).toBe(
-      `https://test-cloud.mycadet.ai/v1/assistants/${CLOUD_ASSISTANT_ID}/backups/snap-1/restore/`,
+    expect(response).not.toBeNull();
+    expect(response!.status).toBe(200);
+    expect((await response!.json()) as unknown).toEqual({ ok: true });
+    expect(restoreRootBackupMock.mock.calls[0]?.[1]).toBe(
+      path.join(dir, A1_ARCHIVE),
     );
-    expect(calls[0]!.init?.method).toBe("POST");
+
+    // A traversal spelling and a foreign archive never reach the op.
+    for (const snapshot of [
+      "..%2Fescape.tar.gz",
+      encodeURIComponent("b2-2026-11-28T12-00-00-000Z.tar.gz"),
+    ]) {
+      const refused = await dispatch(
+        `/v1/assistants/a1/backups/${snapshot}/restore`,
+        "POST",
+      );
+      expect(refused).not.toBeNull();
+      expect(refused!.status).toBe(404);
+    }
+    expect(restoreRootBackupMock.mock.calls.length).toBe(1);
+
+    // An op failure comes back structured, not as a throw.
+    restoreRootBackupMock.mockRejectedValue(new Error("the gateway refused"));
+    const failed = await dispatch(
+      `/v1/assistants/a1/backups/${encodeURIComponent(A1_ARCHIVE)}/restore`,
+      "POST",
+    );
+    expect(failed).not.toBeNull();
+    expect(failed!.status).toBe(500);
+    expect(((await failed!.json()) as { detail: string }).detail).toBe(
+      "the gateway refused",
+    );
   });
 
-  test("the admin-access flag rides PATCH", async () => {
-    await dial(
+  test("the admin-access row edits the assistant lockfile entry's field", async () => {
+    writeLockfile({
+      assistants: [{ assistantId: "a1", cloud: "local", port: 7830 }],
+      activeAssistant: null,
+    });
+
+    const on = await dispatch(
+      "/v1/assistants/a1/admin-access",
       "PATCH",
-      "/v1/assistants/test-assistant/admin-access/",
       JSON.stringify({ enabled: true }),
     );
-    expect(calls[0]!.init?.method).toBe("PATCH");
-    expect(calls[0]!.url).toBe(
-      `https://test-cloud.mycadet.ai/v1/assistants/${CLOUD_ASSISTANT_ID}/admin-access/`,
-    );
-  });
+    expect(on).not.toBeNull();
+    expect(on!.status).toBe(200);
+    expect(((await on!.json()) as { enabled: boolean }).enabled).toBe(true);
+    expect(
+      readLockfile().assistants.find((a) => a.assistantId === "a1")
+        ?.allowAdminAccess,
+    ).toBe(true);
 
-  test("unmanaged tails still ride the entry's gateway, not the cloud", async () => {
-    // The scoped catch-all keeps its old job for every tail the management
-    // surface doesn't claim: its dial goes to the entry's own gateway
-    // (unreachable here), never to the cloud.
-    await dial("GET", "/v1/assistants/test-assistant/status").catch(
-      () => undefined,
+    const off = await dispatch(
+      "/v1/assistants/a1/admin-access",
+      "PATCH",
+      JSON.stringify({ enabled: false }),
     );
-    const cloudCalls = calls.filter((c) => c.url.includes("test-cloud"));
-    expect(cloudCalls).toEqual([]);
+    expect(off).not.toBeNull();
+    expect(
+      readLockfile().assistants.find((a) => a.assistantId === "a1")
+        ?.allowAdminAccess,
+    ).toBe(false);
+
+    for (const body of [JSON.stringify({ enabled: "yes" }), "{}"]) {
+      const bad = await dispatch(
+        "/v1/assistants/a1/admin-access",
+        "PATCH",
+        body,
+      );
+      expect(bad).not.toBeNull();
+      expect(bad!.status).toBe(400);
+    }
+  });
+});
+
+describe("the list row's admin-access stamp", () => {
+  test("the list row carries the lockfile's opt-in for the panel", async () => {
+    writeLockfile({
+      assistants: [
+        {
+          assistantId: "a1",
+          cloud: "local",
+          port: 7830,
+          allowAdminAccess: true,
+        },
+      ],
+      activeAssistant: null,
+    });
+
+    const response = await dispatch("/v1/assistants/");
+    expect(response).not.toBeNull();
+    expect(response!.status).toBe(200);
+    const body = (await response!.json()) as {
+      assistants: { id: string; allow_admin_access?: boolean }[];
+    };
+    expect(body.assistants[0]?.id).toBe("a1");
+    expect(body.assistants[0]?.allow_admin_access).toBe(true);
   });
 });

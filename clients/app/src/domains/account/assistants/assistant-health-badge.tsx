@@ -11,10 +11,10 @@ const POLL_INTERVAL_MS = 30_000;
 
 /**
  * The health marker for one assistant on the account's assistants-management
- * page: polls the same health checks the cloud admin console's infra tab
- * shows (row status, node GCP state, the vm gateway probe) through the
- * operator-proxied scoped dial, and renders a single honest dot — green
- * when every check passes, red with the failing check's detail otherwise.
+ * page: polls the entry gateway's runtime-health answer through the scoped
+ * dial (the operator api proxies it verbatim) and renders a single honest
+ * dot — green on the gateway's own "healthy" verdict (with its version in
+ * the tooltip), red with the reported reason otherwise.
  */
 export function AssistantHealthBadge({ assistantId }: { assistantId: string }) {
   const { t } = useTranslation("account");
@@ -62,13 +62,10 @@ export function AssistantHealthBadge({ assistantId }: { assistantId: string }) {
       </span>
     );
   }
-  const failing = health.checks.find((check) => !check.ok);
   return (
     <span
       className="inline-flex items-center gap-1.5 text-body-medium-lighter text-[var(--content-default)]"
-      title={health.checks
-        .map((check) => `${check.name}: ${check.detail}`)
-        .join("\n")}
+      title={health.version ? `v${health.version}` : undefined}
     >
       <span
         className={`h-2 w-2 rounded-full ${health.ok ? "bg-[var(--system-positive-strong)]" : "bg-[var(--system-negative-strong)]"}`}
@@ -76,7 +73,7 @@ export function AssistantHealthBadge({ assistantId }: { assistantId: string }) {
       {health.ok
         ? t("assistantsPage.healthHealthy")
         : t("assistantsPage.healthUnhealthy", {
-            detail: failing?.detail ?? "",
+            detail: health.detail ?? "",
           })}
     </span>
   );

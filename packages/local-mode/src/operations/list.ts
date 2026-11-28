@@ -13,7 +13,9 @@ function listResponse(body: unknown): Response {
  * the same union the shell's resolution hands a chooser. Nothing hatched is
  * `empty`; anything else is a `selection` whose rows name every entry (the
  * id, its display name when it has one, and its remote kind) without ever
- * carrying a credential field. The chooser hook, the lockfile store's
+ * carrying a credential field. The admin-access opt-in rides the row too —
+ * the management page's toggle reads it here and writes it through the
+ * operator's PATCH row. The chooser hook, the lockfile store's
  * consumers, and the resolution's own unscoped arm all read this one
  * contract.
  */
@@ -28,6 +30,9 @@ export async function runListRoute(): Promise<Response> {
       id: entry.assistantId,
       name: entry.name,
       remote: entry.cloud,
+      ...(entry.allowAdminAccess === undefined
+        ? {}
+        : { allow_admin_access: entry.allowAdminAccess }),
     })),
   });
 }

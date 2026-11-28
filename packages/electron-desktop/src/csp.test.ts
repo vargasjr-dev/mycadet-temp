@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { CSP_POLICY, frameableCspPolicy, isFrameablePath } from "./csp";
+import { CSP_POLICY, frameableCspPolicy } from "./csp";
 
 /** Extract the value for a single CSP directive from a policy string. */
 function directiveValue(
@@ -50,21 +50,6 @@ describe("CSP_POLICY", () => {
     );
     // The shell's own documents stay unframable.
     expect(directiveValue("frame-ancestors")).toBe("'none'");
-  });
-
-  test("the account pages the web bundle bounces to are frameable too", () => {
-    // The web settings page's Manage Assistant button full-navigates the
-    // shell's frame to /account/assistants/:id (clients/web's
-    // isCrossBundleRedirect). A frame-ancestors 'none' on those documents
-    // blocks the navigation mid-flight — the frame lands on Chromium's
-    // error page (chrome-error://chromewebdata) and renders blank.
-    expect(isFrameablePath("/web/assistant/settings")).toBe(true);
-    expect(isFrameablePath("/account/assistants/soft-pup-4xlvcd")).toBe(true);
-    expect(isFrameablePath("/account/login")).toBe(true);
-    // The web mount's own spelling and everything else stay strict.
-    expect(isFrameablePath("/")).toBe(false);
-    expect(isFrameablePath("/accountability")).toBe(false);
-    expect(isFrameablePath("/v1/assistants/x/health")).toBe(false);
   });
 
   test("frame-src confines where a sandboxed frame can navigate", () => {

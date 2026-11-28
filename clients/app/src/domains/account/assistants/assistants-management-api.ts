@@ -176,27 +176,25 @@ export async function restoreAssistantBackup(
   };
 }
 
-/** One assistant's live health verdict — the same checks the cloud admin
- * console's infra tab runs: the assistant row's status, the node's GCP
- * state, and the vm gateway's probe. The marker answers "is the vm up";
- * an unseeded assistant vault still 401s the daemon API while showing
- * healthy here (the identity binding is a deeper check than this probe). */
+/** One assistant's live health verdict — the entry gateway's runtime
+ * health answer (the scoped dial proxies it verbatim): the gateway answers
+ * 200 with its runtime vitals and its own "healthy"/"unhealthy" verdict.
+ * The marker answers "is the vm up" — a healthy verdict is up; anything
+ * else carries the reason. */
 export interface AssistantHealth {
   ok: boolean;
-  checks: { name: string; ok: boolean; detail: string }[];
+  /** The gateway's own version stamp, when it serves one. */
+  version?: string;
+  /** Why the verdict is not healthy — the body's reason or its status. */
+  detail?: string;
   checkedAt: string;
 }
 
 const HealthSchema = z.object({
-  ok: z.boolean(),
-  checks: z.array(
-    z.object({
-      name: z.string(),
-      ok: z.boolean(),
-      detail: z.string(),
-    }),
-  ),
-  checkedAt: z.string(),
+  status: z.string(),
+  timestamp: z.string(),
+  version: z.string().optional(),
+  reason: z.string().optional(),
 });
 
 export async function getAssistantHealth(
@@ -217,7 +215,20 @@ export async function getAssistantHealth(
       error: toErrorObject(parsed.error.message, undefined),
     };
   }
-  return { ok: true, status: result.status, data: parsed.data };
+  const { status, timestamp, version, reason } = parsed.data;
+  const healthy = status === "healthy";
+  return {
+    ok: true,
+    status: result.status,
+    data: {
+      ok: healthy,
+      version,
+      detail: healthy
+        ? undefined
+        : (reason ?? `The gateway reports "${status}".`),
+      checkedAt: timestamp,
+    },
+  };
 }
 
 export async function fetchRuntimeVersion(

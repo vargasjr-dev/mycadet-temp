@@ -96,31 +96,14 @@ export const CSP_POLICY = [
 export const frameableCspPolicy = (): string =>
   CSP_POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
 
-/**
- * The path prefixes whose documents may render inside the shell's frame:
- * the web bundle's mount, and the account pages the web bundle's
- * cross-bundle bounces land on (clients/web's isCrossBundleRedirect —
- * every "/account/*" target rides a full-page navigation of the shell's
- * own frame). Everything else stays unframable. The prefix check ends at
- * a segment boundary ("/accountability" is not an account page) — the
- * cloud arm's pattern carries the same discipline.
- */
-export const isFrameablePath = (pathname: string): boolean =>
-  ["/web", "/account"].some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-
 export const installCsp = (): void => {
   session.defaultSession.webRequest.onHeadersReceived(
     { urls: ["app://*/*"] },
     (details, callback) => {
-      // The web bundle's documents render framed by the shell — a
-      // `frame-ancestors 'none'` on the mount makes the shell's own
-      // AssistantFrame die with ERR_BLOCKED_BY_RESPONSE. The ACCOUNT pages
-      // render framed too (see isFrameablePath): without this, the
-      // settings page's Manage Assistant bounce blocks on its own
-      // frame-ancestors and the frame shows Chromium's error page.
-      const frameable = isFrameablePath(new URL(details.url).pathname);
+      // The web bundle's documents (and only those) render framed by the
+      // shell — a `frame-ancestors 'none'` on the mount makes the shell's
+      // own AssistantFrame load die with ERR_BLOCKED_BY_RESPONSE.
+      const frameable = new URL(details.url).pathname.startsWith("/web");
       callback({
         responseHeaders: {
           ...details.responseHeaders,

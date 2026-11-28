@@ -22,7 +22,7 @@ import { Button } from "@mycadet/design-library/components/button";
 import { isElectron } from "@/runtime/is-electron";
 import { useTranslation } from "@/i18n";
 import { routes } from "@/utils/routes";
-import { hardNavigate } from "@/lib/auth/hard-navigate";
+import { requestHostNavigation } from "@/lib/host-navigate";
 
 export function GeneralPage() {
   const { t } = useTranslation("settings");
@@ -110,7 +110,9 @@ export function GeneralPage() {
         accessory={
           <Button
             variant="outlined"
-            onClick={() => hardNavigate(routes.account.assistantDetail(assistantId))}
+            onClick={() =>
+              requestHostNavigation(routes.account.assistantDetail(assistantId))
+            }
           >
             {t("generalPage.accountManage")}
           </Button>
