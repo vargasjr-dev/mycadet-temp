@@ -10,10 +10,10 @@ import { useNavigate } from "react-router";
 
 import { AccountShell } from "@app/components/account/account-shell";
 import { SETUP_NAVIGATE } from "@app/domains/onboarding/onboarding-navigation";
+import { formatFileSize } from "@app/utils/format-file-size";
 import { assistantSelectionState } from "@app/assistant/assistant-selection";
 import { routes } from "@app/utils/routes";
 import { useTranslation } from "@app/i18n";
-import { formatSize } from "@mycadet/local-mode";
 import type {
   VellumMigrationConfirmInfo,
   VellumMigrationProbe,
@@ -143,7 +143,7 @@ export function VellumMigrationScreen() {
             <p className="mt-3 max-w-md text-body-medium-lighter text-[var(--content-tertiary)]">
               {t("vellumMigration.body", {
                 count: info.assistants.length,
-                size: formatSize(info.rootSizeBytes),
+                size: formatFileSize(info.rootSizeBytes),
               })}
             </p>
             <ul className="mt-6 w-full max-w-md space-y-1 text-left">

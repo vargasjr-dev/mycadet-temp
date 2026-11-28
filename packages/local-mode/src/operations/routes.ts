@@ -793,11 +793,6 @@ export const OPERATOR_ROUTES: readonly OperatorRoute[] = [
     pattern: scopedAssistant(/^avatar\/get$/),
     run: runAvatarRoute,
   },
-  // The assistants-management account surface's rows: the operator layer's
-  // own backups machinery (the roots archives the CLI writes under the
-  // backups dir) and the admin-access opt-in on the assistant's lockfile
-  // entry. Health needs no row — the scoped catch-all already proxies the
-  // gateway's runtime-health answer verbatim.
   {
     method: "GET",
     pattern: scopedAssistant(/^backups$/),

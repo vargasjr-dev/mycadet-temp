@@ -30,9 +30,7 @@ export async function runListRoute(): Promise<Response> {
       id: entry.assistantId,
       name: entry.name,
       remote: entry.cloud,
-      ...(entry.allowAdminAccess === undefined
-        ? {}
-        : { allow_admin_access: entry.allowAdminAccess }),
+      allow_admin_access: entry.allowAdminAccess,
     })),
   });
 }

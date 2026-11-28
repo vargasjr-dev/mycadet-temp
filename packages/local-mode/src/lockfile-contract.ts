@@ -290,12 +290,7 @@ const BaseAssistantSchema = z.object({
   cloudAssistantId: z.string().optional(),
   /** Platform organization the entry belongs to. */
   cloudOrganizationId: z.string().optional(),
-  /**
-   * The assistant's admin-access opt-in — the owner's consent that makes
-   * a down cadet debuggable through the cloud's internal-admin seam (log
-   * downloads today). The management page's toggle writes it through the
-   * operator's PATCH row; absent reads as not opted in.
-   */
+  /** The admin-access opt-in: the management page's toggle writes it through the operator's PATCH row. */
   allowAdminAccess: z.boolean().optional(),
   name: z.string().optional(),
   hatchedAt: z.string().optional(),
