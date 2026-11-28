@@ -91,6 +91,12 @@ export function useComposerConfiguration(
     !findConversation(queryClient, assistantId, conversationId)?.draft;
   const config = useQuery({
     ...configGetOptions({ path: { assistant_id: assistantId } }),
+    // The resolved assistant id can be "" (boot before the resolution
+    // lands, or the chooser's empty/selection arms during retire/hatch).
+    // Dialing with "" collapses the scoped template to the collection
+    // path (`/v1/assistants/config`), which no surface serves — guard
+    // instead of 404ing through the proxy.
+    enabled: !!assistantId,
     staleTime: 30_000,
   });
   const conversation = useQuery({
@@ -101,6 +107,7 @@ export function useComposerConfiguration(
   });
   const globalThreshold = useQuery({
     ...composerGlobalThresholdOptions(assistantId),
+    enabled: !!assistantId,
   });
   const threshold = useQuery({
     queryKey: ["conversationThresholdOverride", assistantId, id],
