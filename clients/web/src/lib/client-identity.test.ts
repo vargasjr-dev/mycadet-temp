@@ -300,17 +300,19 @@ describe("client-identity", () => {
     expect(headers["x-cadet-browser-version"]).toBe("126");
   });
 
-  test("an embedded desktop shell still registers as web — the shell's interface rides the turn", async () => {
+  test("an embedded desktop shell honestly registers as its shell", async () => {
     const original = window.__CADET_CONFIG__;
     window.__CADET_CONFIG__ = { interfaceId: "windows" };
     try {
       const mod = await freshImport();
       const headers = mod.getClientRegistrationHeaders();
 
-      // Registration is the transport, not the shell: the hub derives
-      // subscriber capabilities server-side from this id, and a renderer
-      // serves no host tools.
-      expect(headers["X-Cadet-Interface-Id"]).toBe("web");
+      // The client always reports what it is — the shared assistant UI
+      // embedded in the windows shell registers as "windows" (the daemon
+      // derives capabilities from it server-side, and host tool requests
+      // that land here forward to the shell over IPC). The turn body
+      // carries the same id.
+      expect(headers["X-Cadet-Interface-Id"]).toBe("windows");
       expect(mod.getClientInterfaceId()).toBe("windows");
     } finally {
       window.__CADET_CONFIG__ = original;
@@ -331,13 +333,16 @@ describe("client-identity", () => {
     }
   });
 
-  test("linux and macos shells report their interface the same way", async () => {
+  test("linux, macos, and mobile shells register the same way", async () => {
     for (const id of ["linux", "macos", "ios", "android", "cli"] as const) {
       const original = window.__CADET_CONFIG__;
       window.__CADET_CONFIG__ = { interfaceId: id };
       try {
         const mod = await freshImport();
         expect(mod.getClientInterfaceId()).toBe(id);
+        expect(mod.getClientRegistrationHeaders()["X-Cadet-Interface-Id"]).toBe(
+          id,
+        );
       } finally {
         window.__CADET_CONFIG__ = original;
       }

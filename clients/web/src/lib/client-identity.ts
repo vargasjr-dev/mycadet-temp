@@ -105,12 +105,11 @@ function getClientMetadataHeaders(): Record<string, string> {
 export function getClientRegistrationHeaders(): Record<string, string> {
   return {
     "X-Cadet-Client-Id": getClientId(),
-    // The SSE registration's interface. Registration is the transport, not
-    // the shell: the hub derives subscriber capabilities server-side from
-    // this id, and a renderer serves no host tools — the shell's main
-    // process owns that registration. The embedding shell's interface
-    // rides the turn body instead (see `domains/chat/api/messages.ts`).
-    "X-Cadet-Interface-Id": "web",
+    // The interface this client honestly is: the embedding shell's
+    // interface when the shared UI runs embedded in one, "web" in a plain
+    // browser. The daemon derives capabilities from it server-side; host
+    // tool requests that land here forward to the shell over IPC.
+    "X-Cadet-Interface-Id": getClientInterfaceId(),
     // Analytics-only client metadata (browser family/version, OS surface,
     // build version), persisted under `metadata.client` on user messages.
     // Values are sanitized and bounded; none affect capability resolution.
