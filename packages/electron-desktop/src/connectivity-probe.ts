@@ -1,6 +1,6 @@
 import { app, BrowserWindow, net, powerMonitor } from "electron";
 
-import { readLockfile } from "@mycadet/local-mode";
+import { getGatewayUrl, readLockfile } from "@mycadet/local-mode";
 import { setBackendReachable } from "./status";
 
 const PROBE_INTERVAL_MS = 10_000;
@@ -10,23 +10,26 @@ let probeTimer: ReturnType<typeof setInterval> | null = null;
 let probing = false;
 
 /**
- * The active assistant's loopback gateway healthz URL, or undefined when
- * there is nothing on this machine to probe: no active entry, a non-loopback
- * cloud (its health rides the platform's operational-status polling), or an
- * entry whose gateway port is not recorded.
+ * The active assistant's gateway healthz URL, or undefined when there is
+ * nothing on this machine to probe: no active entry, a platform-managed
+ * entry (the cloud's health rides the platform's operational-status
+ * polling, and baseten's edge is minted dynamically), or one whose gateway
+ * address is not recorded. On-machine topologies probe loopback; a paired
+ * remote (`cadet connect import`) probes its recorded https address.
  */
-function activeLoopbackGatewayHealthz(): string | undefined {
+function activeGatewayHealthz(): string | undefined {
   const { assistants, activeAssistant } = readLockfile();
   const entry = assistants.find((a) => a.assistantId === activeAssistant);
-  // Cloud wins over resources: merges can leave a stale gatewayPort on a
-  // non-local entry, and it must not be loopback-probed.
-  if (!entry || (entry.cloud !== "local" && entry.cloud !== "docker")) {
+  if (
+    !entry ||
+    (entry.cloud !== "local" &&
+      entry.cloud !== "docker" &&
+      entry.cloud !== "custom") ||
+    !entry.port
+  ) {
     return undefined;
   }
-  if (!entry.port) {
-    return undefined;
-  }
-  return `http://127.0.0.1:${entry.port}/healthz`;
+  return `${getGatewayUrl(entry)}/healthz`;
 }
 
 async function runProbeOnce(): Promise<void> {
@@ -35,7 +38,7 @@ async function runProbeOnce(): Promise<void> {
   }
   probing = true;
   try {
-    const url = activeLoopbackGatewayHealthz();
+    const url = activeGatewayHealthz();
     if (!url) {
       return;
     }

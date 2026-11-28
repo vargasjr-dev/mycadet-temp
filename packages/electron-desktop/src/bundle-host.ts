@@ -12,8 +12,12 @@ import { denyAllPermissions } from "./permissions";
 
 /**
  * The lockfile-backed bundle host shared by both desktop shells: the active
- * local assistant's gateway and a guardian token for it, minted through the
- * `cadet` CLI.
+ * assistant's gateway and a guardian token for it, minted through the
+ * `cadet` CLI. On-machine topologies front through their recorded loopback
+ * port; a paired remote (`cadet connect import`) fronts through its recorded
+ * https address, whose pairing already wrote this machine a guardian token.
+ * The platform-managed kinds don't front here: a cloud entry's gateway rides
+ * the platform, and baseten's edge is minted dynamically.
  */
 export const createBundleHostProvider = (): BundleHostProvider => ({
   resolveActiveGateway: (): ActiveBundleGateway | null => {
@@ -27,9 +31,9 @@ export const createBundleHostProvider = (): BundleHostProvider => ({
     );
     if (
       !entry ||
-      entry.cloud === "cloud" ||
-      entry.cloud === "custom" ||
-      entry.cloud === "baseten" ||
+      (entry.cloud !== "local" &&
+        entry.cloud !== "docker" &&
+        entry.cloud !== "custom") ||
       !entry.port
     ) {
       return null;
