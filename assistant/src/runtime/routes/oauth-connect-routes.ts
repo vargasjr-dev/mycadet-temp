@@ -27,26 +27,21 @@ import type { RouteDefinition } from "./types.js";
 
 const log = getLogger("oauth-connect-routes");
 
+const connectStartBody = z.object({
+  service: z.string(),
+  clientId: z.string().optional(),
+  clientSecret: z.string().optional(),
+  callbackTransport: z.enum(["loopback", "gateway"]),
+  requestedScopes: z.array(z.string()).optional(),
+});
+
 async function handleOAuthConnectStart({
   body,
 }: {
   body?: Record<string, unknown>;
 }): Promise<{ auth_url: string; state: string }> {
-  const {
-    service,
-    clientId: rawClientId,
-    clientSecret: rawClientSecret,
-    callbackTransport,
-    requestedScopes,
-  } = (body ?? {}) as {
-    service: string;
-    clientId?: string;
-    clientSecret?: string;
-    callbackTransport?: string;
-    requestedScopes?: string[];
-  };
-
-  if (!service) {
+  const { service, callbackTransport } = body ?? {};
+  if (typeof service !== "string" || !service) {
     throw new BadRequestError("service is required");
   }
 
@@ -68,6 +63,13 @@ async function handleOAuthConnectStart({
     );
   }
 
+  const {
+    clientId: rawClientId,
+    clientSecret: rawClientSecret,
+    requestedScopes,
+  } = connectStartBody
+    .omit({ service: true, callbackTransport: true })
+    .parse(body);
   let clientId = rawClientId;
   let clientSecret = rawClientSecret;
 
@@ -179,8 +181,8 @@ function handleOAuthConnectStatus({
   granted_scopes?: string[];
   error?: string;
 } {
-  const { state } = pathParams as { state: string };
-  const flowState = getOAuthConnectState(state);
+  const state = pathParams?.state;
+  const flowState = state === undefined ? null : getOAuthConnectState(state);
 
   if (flowState === null) {
     throw new NotFoundError(
@@ -221,13 +223,7 @@ export const ROUTES: RouteDefinition[] = [
     description:
       "Starts an OAuth connect flow in the daemon and returns the authorization URL for the CLI to open in the browser.",
     tags: ["internal"],
-    requestBody: z.object({
-      service: z.string(),
-      clientId: z.string().optional(),
-      clientSecret: z.string().optional(),
-      callbackTransport: z.enum(["loopback", "gateway"]),
-      requestedScopes: z.array(z.string()).optional(),
-    }),
+    requestBody: connectStartBody,
     handler: handleOAuthConnectStart,
   },
   {

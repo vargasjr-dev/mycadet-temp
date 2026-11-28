@@ -1,4 +1,5 @@
 import { getLogger } from "../../../util/logger.js";
+import { getObjectProperty } from "../../../util/object.js";
 import {
   buildBrowserWsUrl,
   type DevToolsTarget,
@@ -883,11 +884,7 @@ function raceAbort<T>(
  * fork cannot silently send us into an un-typed send loop.
  */
 function extractSessionId(result: unknown): string | null {
-  if (!result || typeof result !== "object") {
-    return null;
-  }
-  const record = result as Record<string, unknown>;
-  const sessionId = record.sessionId;
+  const sessionId = getObjectProperty(result, "sessionId");
   if (typeof sessionId === "string" && sessionId.length > 0) {
     return sessionId;
   }

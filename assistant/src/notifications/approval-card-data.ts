@@ -1,3 +1,4 @@
+import { isObjectRecord } from "../util/object.js";
 /**
  * Unified resolver + renderer for guardian approval card seed content.
  *
@@ -12,7 +13,6 @@
  * `apr:<requestId>:<action>` callback format consumed by
  * `surface-action-routes.ts` → `processGuardianDecision`.
  */
-
 import {
   accessRequestCardSubtitle,
   accessRequestCardTitle,
@@ -101,8 +101,12 @@ export function isGuardianCardRow(
   if (!Array.isArray(content) || content.length === 0) {
     return false;
   }
-  const lead = content[0] as { type?: unknown; surfaceId?: unknown };
-  if (lead?.type !== "ui_surface" || typeof lead.surfaceId !== "string") {
+  const lead: unknown = content[0];
+  if (
+    !isObjectRecord(lead) ||
+    lead.type !== "ui_surface" ||
+    typeof lead.surfaceId !== "string"
+  ) {
     return false;
   }
   return (

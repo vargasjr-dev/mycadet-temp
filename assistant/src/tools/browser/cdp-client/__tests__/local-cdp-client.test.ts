@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 let fakeSessionSendCalls: Array<{ method: string; params?: unknown }> = [];
@@ -168,7 +169,8 @@ describe("LocalCdpClient", () => {
       caught = err;
     }
     expect(caught).toBeInstanceOf(CdpError);
-    const cdpErr = caught as InstanceType<typeof CdpError>;
+    assert(caught instanceof CdpError);
+    const cdpErr = caught;
     expect(cdpErr.code).toBe("disposed");
     expect(cdpErr.cdpMethod).toBe("Browser.getVersion");
     // No session was ever created, so no calls to the fake page.
@@ -187,7 +189,8 @@ describe("LocalCdpClient", () => {
       caught = err;
     }
     expect(caught).toBeInstanceOf(CdpError);
-    const cdpErr = caught as InstanceType<typeof CdpError>;
+    assert(caught instanceof CdpError);
+    const cdpErr = caught;
     expect(cdpErr.code).toBe("aborted");
     expect(cdpErr.cdpMethod).toBe("Browser.getVersion");
     expect(fakeSessionSendCalls.length).toBe(0);
@@ -208,7 +211,8 @@ describe("LocalCdpClient", () => {
       caught = err;
     }
     expect(caught).toBeInstanceOf(CdpError);
-    const cdpErr = caught as InstanceType<typeof CdpError>;
+    assert(caught instanceof CdpError);
+    const cdpErr = caught;
     expect(cdpErr.code).toBe("cdp_error");
     expect(cdpErr.message).toBe("target closed");
     expect(cdpErr.cdpMethod).toBe("Runtime.evaluate");
@@ -234,7 +238,8 @@ describe("LocalCdpClient", () => {
       caught = err;
     }
     expect(caught).toBeInstanceOf(CdpError);
-    const cdpErr = caught as InstanceType<typeof CdpError>;
+    assert(caught instanceof CdpError);
+    const cdpErr = caught;
     expect(cdpErr.code).toBe("aborted");
     expect(cdpErr.cdpMethod).toBe("Page.navigate");
     expect(cdpErr.underlying).toBeInstanceOf(Error);
@@ -252,7 +257,8 @@ describe("LocalCdpClient", () => {
       caught = err;
     }
     expect(caught).toBeInstanceOf(CdpError);
-    const cdpErr = caught as InstanceType<typeof CdpError>;
+    assert(caught instanceof CdpError);
+    const cdpErr = caught;
     expect(cdpErr.code).toBe("transport_error");
     expect(cdpErr.message).toBe("Failed to launch chromium");
     expect(cdpErr.cdpMethod).toBe("Browser.getVersion");
@@ -283,9 +289,8 @@ describe("LocalCdpClient", () => {
       firstErr = err;
     }
     expect(firstErr).toBeInstanceOf(CdpError);
-    expect((firstErr as InstanceType<typeof CdpError>).code).toBe(
-      "transport_error",
-    );
+    assert(firstErr instanceof CdpError);
+    expect(firstErr.code).toBe("transport_error");
     expect(getOrCreateSessionPageCalls).toBe(1);
     expect(newCdpSessionCalls).toBe(0);
 

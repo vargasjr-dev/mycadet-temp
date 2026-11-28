@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, expect, mock, test } from "bun:test";
 
+import { z } from "zod";
+
 import { HostBrowserProxy } from "../../../../daemon/host-browser-proxy.js";
 import { CdpError } from "../errors.js";
 import {
@@ -107,9 +109,10 @@ describe("ExtensionCdpClient", () => {
 
     expect(request).toHaveBeenCalledTimes(2);
     for (const call of request.mock.calls) {
-      expect((call?.[0] as { cdpSessionId?: string }).cdpSessionId).toBe(
-        "session-xyz",
-      );
+      expect(
+        z.looseObject({ cdpSessionId: z.string().optional() }).parse(call?.[0])
+          .cdpSessionId,
+      ).toBe("session-xyz");
     }
   });
 

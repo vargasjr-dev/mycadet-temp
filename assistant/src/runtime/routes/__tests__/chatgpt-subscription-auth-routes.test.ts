@@ -7,8 +7,9 @@
  * then `connected` or `error` with the provider's error code. The credential +
  * connection store is mocked so no CES or database write is attempted.
  */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { z } from "zod";
 
 import type {
   OAuth2FlowResult,
@@ -151,17 +152,35 @@ const TOKENS: OAuth2FlowResult = {
 };
 
 async function startDeviceAuth(): Promise<DeviceStartResult> {
-  return (await startDeviceAuthHandler({})) as DeviceStartResult;
+  return z
+    .looseObject({
+      state: z.string(),
+      user_code: z.string(),
+      verification_url: z.string(),
+      expires_at: z.string(),
+      interval_seconds: z.number(),
+    })
+    .parse(await startDeviceAuthHandler({}));
 }
 
 function readStatus(state: string): StatusResult {
-  return deviceAuthStatusHandler({ pathParams: { state } }) as StatusResult;
+  return z
+    .looseObject({
+      status: z.union([
+        z.literal("pending"),
+        z.literal("error"),
+        z.literal("connected"),
+      ]),
+      error: z.string().optional(),
+      error_code: z.string().optional(),
+    })
+    .parse(deviceAuthStatusHandler({ pathParams: { state } }));
 }
 
 function cancelDeviceAuth(state: string): { cancelled: boolean } {
-  return cancelDeviceAuthHandler({ pathParams: { state } }) as {
-    cancelled: boolean;
-  };
+  return z
+    .looseObject({ cancelled: z.boolean() })
+    .parse(cancelDeviceAuthHandler({ pathParams: { state } }));
 }
 
 /** Let the background `.then`/`.catch` chain run before asserting. */
@@ -350,10 +369,9 @@ describe("chatgpt subscription device auth cancellation", () => {
 
 describe("chatgpt subscription paste flow", () => {
   test("builds a PKCE authorize URL against OpenAI's client", async () => {
-    const result = (await startAuthHandler({})) as {
-      authorize_url: string;
-      state: string;
-    };
+    const result = z
+      .looseObject({ authorize_url: z.string(), state: z.string() })
+      .parse(await startAuthHandler({}));
 
     const url = new URL(result.authorize_url);
     expect(url.origin + url.pathname).toBe(

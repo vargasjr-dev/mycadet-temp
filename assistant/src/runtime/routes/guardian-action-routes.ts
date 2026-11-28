@@ -181,7 +181,10 @@ function mapRequestToPrompt(
     commandPreview: req.commandPreview ?? undefined,
     riskLevel: req.riskLevel ?? undefined,
     activityText: req.activityText ?? undefined,
-    executionTarget: (req.executionTarget as "sandbox" | "host") ?? undefined,
+    executionTarget:
+      req.executionTarget === "host" || req.executionTarget === "sandbox"
+        ? req.executionTarget
+        : undefined,
   };
 }
 

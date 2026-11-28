@@ -189,12 +189,19 @@ async function handleSuggestTrustRule({
       throw new Error("No tool_use block in trust rule suggestion response");
     }
 
-    const input = toolBlock.input;
+    const { pattern, risk, scope, description } = toolBlock.input;
+    if (
+      typeof pattern !== "string" ||
+      typeof risk !== "string" ||
+      typeof description !== "string"
+    ) {
+      throw new Error("Invalid trust rule suggestion fields");
+    }
     return {
-      pattern: input.pattern as string,
-      risk: input.risk as string,
-      scope: typeof input.scope === "string" ? input.scope : undefined,
-      description: input.description as string,
+      pattern,
+      risk,
+      scope: typeof scope === "string" ? scope : undefined,
+      description,
       scopeOptions: req.scopeOptions,
       directoryScopeOptions: req.directoryScopeOptions,
     };

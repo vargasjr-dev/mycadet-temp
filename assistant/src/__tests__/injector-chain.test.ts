@@ -252,11 +252,6 @@ function seedSlackChannelRows(
 // global subagent manager keyed by the conversation, so tests seed children
 // directly into the manager's private maps rather than threading a pre-built
 // block through options.
-interface SubagentManagerTestInternals {
-  subagents: Map<string, { state: SubagentState }>;
-  parentToChildren: Map<string, Set<string>>;
-}
-
 function makeSubagentState(
   id: string,
   label: string,
@@ -283,20 +278,22 @@ function seedSubagentChild(
   parentConversationId: string,
   state: SubagentState,
 ): void {
-  const internals =
-    getSubagentManager() as unknown as SubagentManagerTestInternals;
-  internals.subagents.set(state.config.id, { state });
+  const manager = getSubagentManager();
+  manager["subagents"].set(state.config.id, {
+    state,
+    conversation: null,
+    parentSendToClient: () => {},
+  });
   const ids =
-    internals.parentToChildren.get(parentConversationId) ?? new Set<string>();
+    manager["parentToChildren"].get(parentConversationId) ?? new Set<string>();
   ids.add(state.config.id);
-  internals.parentToChildren.set(parentConversationId, ids);
+  manager["parentToChildren"].set(parentConversationId, ids);
 }
 
 function clearSeededSubagents(): void {
-  const internals =
-    getSubagentManager() as unknown as SubagentManagerTestInternals;
-  internals.subagents.clear();
-  internals.parentToChildren.clear();
+  const manager = getSubagentManager();
+  manager["subagents"].clear();
+  manager["parentToChildren"].clear();
 }
 
 describe("injector chain", () => {

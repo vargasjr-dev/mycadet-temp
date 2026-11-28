@@ -129,15 +129,12 @@ const {
 
 // Inject mock fetch via the test helper (Bun's global fetch can't be
 // overridden via globalThis assignment).
-_setFetchFn((async () => {
+_setFetchFn(async () => {
   if (mockFetchThrows) {
     throw new Error("Network error");
   }
-  return {
-    ok: mockFetchResponse.ok,
-    status: mockFetchResponse.status,
-  } as Response;
-}) as unknown as typeof fetch);
+  return new Response(null, { status: mockFetchResponse.status });
+});
 
 // ── Helpers ──────────────────────────────────────────────────────────
 

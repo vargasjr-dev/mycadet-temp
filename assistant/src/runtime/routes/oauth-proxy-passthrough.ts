@@ -251,9 +251,7 @@ export function normalizeProxyPath(remainder: string): string {
 export function parseProxyQuery(
   search: string,
 ): Record<string, string | string[]> | undefined {
-  const query: Record<string, string | string[]> = Object.create(
-    null,
-  ) as Record<string, string | string[]>;
+  const query: Record<string, string | string[]> = Object.create(null);
   for (const [key, value] of new URLSearchParams(search)) {
     const existing = query[key];
     if (existing === undefined) {

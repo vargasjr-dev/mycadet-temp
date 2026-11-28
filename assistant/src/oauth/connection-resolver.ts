@@ -308,8 +308,8 @@ function parseConnectionMetadata(
   if (raw == null) {
     return undefined;
   }
-  if (typeof raw === "object") {
-    return raw as Record<string, unknown>;
+  if (isObjectRecord(raw)) {
+    return raw;
   }
   if (typeof raw !== "string") {
     return undefined;

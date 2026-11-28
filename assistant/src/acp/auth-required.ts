@@ -107,7 +107,8 @@ export function requestErrorReason(err: unknown): string {
   if (typeof err !== "object" || err === null) {
     return String(err);
   }
-  const { data, message } = err as { data?: unknown; message?: unknown };
+  const data = "data" in err ? err.data : undefined;
+  const message = "message" in err ? err.message : undefined;
   const own = typeof message === "string" ? message : String(err);
   if (data == null) {
     return own;

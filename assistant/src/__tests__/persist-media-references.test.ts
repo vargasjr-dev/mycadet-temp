@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
@@ -59,10 +60,8 @@ describe("referenceMediaBlocksForPersist", () => {
     );
 
     // The nested image is now a workspace_ref, not inline base64.
-    const toolResult = referenced[0] as Extract<
-      ContentBlock,
-      { type: "tool_result" }
-    >;
+    const toolResult = referenced[0];
+    assert(toolResult?.type === "tool_result");
     const nested = z
       .looseObject({
         type: z.literal("image"),
@@ -171,9 +170,9 @@ describe("referenceMediaBlocksForPersist", () => {
       unresolved,
       toolNames,
     );
-    const nested = (
-      recovered[0] as Extract<ContentBlock, { type: "tool_result" }>
-    ).contentBlocks?.[0];
+    const first = recovered[0];
+    assert(first?.type === "tool_result");
+    const nested = first.contentBlocks?.[0];
     if (!nested || nested.type !== "image") {
       throw new Error("expected recovered image");
     }

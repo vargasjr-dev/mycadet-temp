@@ -10,11 +10,29 @@
  * rather than base64'd through JSON.
  */
 
+import { z } from "zod";
+
 /** Subprocess name → its `procs/<name>/` runtime dir, socket, and PID file. */
 export const ROUTE_HOST_PROC_NAME = "routes";
 
 /** The one IPC method the route host serves. */
 export const ROUTE_INVOKE_METHOD = "invoke";
+
+const routeHeaderPairs = z.array(z.tuple([z.string(), z.string()]));
+
+export const routeInvokeParamsSchema = z.object({
+  filePath: z.string(),
+  mtimeMs: z.number(),
+  method: z.string(),
+  url: z.string(),
+  headers: routeHeaderPairs,
+  pluginName: z.string().optional(),
+});
+
+export const routeInvokeResultSchema = z.object({
+  status: z.number(),
+  headers: routeHeaderPairs,
+});
 
 /**
  * Request metadata (daemon → host). The resolved handler file is passed in —

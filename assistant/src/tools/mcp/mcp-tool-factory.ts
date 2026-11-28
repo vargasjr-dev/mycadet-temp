@@ -92,7 +92,7 @@ export function createMcpTool(
   metadata: McpToolMetadata,
   serverId: string,
   serverConfig: ResolvedMcpServerConfig,
-  manager: McpServerManager,
+  manager: Pick<McpServerManager, "callTool">,
 ): Tool {
   const namespacedName = mcpToolName(serverId, metadata.name);
   const riskLevel = resolveRiskLevel(metadata, serverConfig);
@@ -147,7 +147,7 @@ export function createMcpToolsFromServer(
   tools: McpToolMetadata[],
   serverId: string,
   serverConfig: ResolvedMcpServerConfig,
-  manager: McpServerManager,
+  manager: Pick<McpServerManager, "callTool">,
 ): Tool[] {
   return tools.map((tool) =>
     createMcpTool(tool, serverId, serverConfig, manager),

@@ -279,9 +279,8 @@ describe("introduction nudge on first admit", () => {
       (call) => call.sourceEventName === "ingress.access_request",
     );
     expect(signal).toBeDefined();
-    expect(
-      "trigger" in (signal!.contextPayload as Record<string, unknown>),
-    ).toBe(false);
+    expect(signal!.contextPayload).toBeObject();
+    expect(signal!.contextPayload).not.toHaveProperty("trigger");
     expect(signal!.attentionHints).toHaveProperty("urgency", "high");
   });
 });

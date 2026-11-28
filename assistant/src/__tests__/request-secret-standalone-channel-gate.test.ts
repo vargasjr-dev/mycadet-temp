@@ -5,8 +5,9 @@
  * a `secret_request` that no surface can render — which would otherwise sit
  * pending until it times out and get misreported as a user cancellation.
  */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { z } from "zod";
 
 import type { AssistantEvent } from "../api/index.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
@@ -165,7 +166,9 @@ describe("requestSecretStandalone channel gate", () => {
 
     // THEN the mint call carries the policy as JSON for the gateway row
     expect(gatewayMintCalls).toHaveLength(1);
-    const params = gatewayMintCalls[0]!.params as { policyJson?: string };
+    const params = z
+      .looseObject({ policyJson: z.string().optional() })
+      .parse(gatewayMintCalls[0]!.params);
     expect(JSON.parse(params.policyJson ?? "{}")).toEqual({
       usageDescription: "Billing lookups",
       allowedTools: ["make_authenticated_request"],

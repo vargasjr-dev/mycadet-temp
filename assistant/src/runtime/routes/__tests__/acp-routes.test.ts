@@ -131,12 +131,15 @@ const broadcasts: Array<Record<string, unknown>> = [];
 
 setBroadcastOverrideForTesting((msg: { type?: string; requestId?: string }) => {
   broadcasts.push(jsonObjectSchema.parse(msg));
-  if (msg?.type !== "confirmation_request") {
+  if (
+    msg?.type !== "confirmation_request" ||
+    typeof msg.requestId !== "string"
+  ) {
     return;
   }
   confirmationRequests.push(jsonObjectSchema.parse(msg));
   const interaction = pendingInteractions.resolve(
-    msg.requestId as string,
+    msg.requestId,
     approvalBehavior === "allow" ? "approved" : "rejected",
   );
   interaction?.directResolve?.(approvalBehavior);

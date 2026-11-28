@@ -156,10 +156,17 @@ describe("partial default-provider config", () => {
       await patchRoute.handler({
         body: { ui: { userTimezone: "America/New_York" } },
       });
-      const saved = committedRaw() as {
-        ui: { userTimezone: string };
-        llm: { default: { provider: string; model?: string } };
-      };
+      const saved = z
+        .looseObject({
+          ui: z.looseObject({ userTimezone: z.string() }),
+          llm: z.looseObject({
+            default: z.looseObject({
+              provider: z.string(),
+              model: z.string().optional(),
+            }),
+          }),
+        })
+        .parse(committedRaw());
       expect(saved.ui.userTimezone).toBe("America/New_York");
       expect(saved.llm.default).toEqual({ provider });
       expectOneCommitCycle();
@@ -168,8 +175,13 @@ describe("partial default-provider config", () => {
       seedRawConfig({});
       await patchRoute.handler({ body: { llm: { default: { provider } } } });
       expect(
-        (committedRaw() as { llm: { default: { provider: string } } }).llm
-          .default,
+        z
+          .looseObject({
+            llm: z.looseObject({
+              default: z.looseObject({ provider: z.string() }),
+            }),
+          })
+          .parse(committedRaw()).llm.default,
       ).toEqual({ provider });
     });
   }

@@ -11,6 +11,7 @@ import type {
   ResolvedMcpServerConfig,
 } from "../config/schemas/mcp.js";
 import { getLogger } from "../util/logger.js";
+import { isObjectRecord } from "../util/object.js";
 import {
   resolveMcpOAuthCredentialTarget,
   workspaceMcpOAuthCredentialTarget,
@@ -273,17 +274,13 @@ export class McpClient {
     const textParts: string[] = [];
     if (Array.isArray(result.content)) {
       for (const block of result.content) {
-        if (
-          typeof block === "object" &&
-          block !== undefined &&
-          "type" in block
-        ) {
+        if (typeof block === "object" && block !== null && "type" in block) {
           if (block.type === "text" && "text" in block) {
             textParts.push(String(block.text));
           } else if (block.type === "resource" && "resource" in block) {
-            const resource = block.resource as Record<string, unknown>;
+            const resource = block.resource;
             textParts.push(
-              typeof resource.text === "string"
+              isObjectRecord(resource) && typeof resource.text === "string"
                 ? resource.text
                 : JSON.stringify(resource),
             );
@@ -327,7 +324,12 @@ export class McpClient {
           command: config.command,
           args: config.args,
           env: config.env
-            ? ({ ...process.env, ...config.env } as Record<string, string>)
+            ? Object.fromEntries(
+                Object.entries({ ...process.env, ...config.env }).filter(
+                  (entry): entry is [string, string] =>
+                    typeof entry[1] === "string",
+                ),
+              )
             : undefined,
         });
       case "sse":

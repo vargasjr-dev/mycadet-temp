@@ -6,7 +6,6 @@
  * Each subcommand maps CLI kebab-case flags into snake_case input
  * keys and calls `browser_execute` over the CLI IPC socket.
  */
-
 import { writeFileSync } from "node:fs";
 
 import type { Command } from "commander";
@@ -23,6 +22,7 @@ import type {
   OperationField,
 } from "../../browser/types.js";
 import { cliIpcCall } from "../../ipc/cli-client.js";
+import { parseJsonRecord } from "../../util/json.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
 import { registerCommand } from "../lib/register-command.js";
 import { log } from "../logger.js";
@@ -56,7 +56,7 @@ function resolveContextConversationId(): string | undefined {
   const contextJson = process.env.__SKILL_CONTEXT_JSON;
   if (contextJson) {
     try {
-      const parsed = JSON.parse(contextJson) as { conversationId?: unknown };
+      const parsed = parseJsonRecord(contextJson);
       if (
         typeof parsed.conversationId === "string" &&
         parsed.conversationId.length > 0

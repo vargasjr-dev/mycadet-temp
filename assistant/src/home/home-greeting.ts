@@ -91,7 +91,10 @@ export async function refreshPersonalizedGreeting(): Promise<boolean> {
     log.warn(
       {
         message: err instanceof Error ? err.message : String(err),
-        statusCode: (err as { statusCode?: number } | null)?.statusCode,
+        statusCode:
+          err !== null && typeof err === "object" && "statusCode" in err
+            ? err.statusCode
+            : undefined,
       },
       "Failed to generate personalized home greeting",
     );

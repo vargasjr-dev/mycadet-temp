@@ -15,8 +15,9 @@
  * infrastructure in `runtime/auth/` — it serves a different purpose
  * and should remain independent.
  */
-
 import { randomBytes } from "node:crypto";
+
+import { parseJsonRecord } from "../util/json.js";
 
 // ── Token shape ──────────────────────────────────────────────────────
 
@@ -98,20 +99,25 @@ export function decodeDecisionToken(
   const encodedPayload = token.slice(0, dotIdx);
   try {
     const json = Buffer.from(encodedPayload, "base64url").toString("utf-8");
-    const parsed = JSON.parse(json) as Record<string, unknown>;
-
-    // Minimal structural validation
+    const parsed = parseJsonRecord(json);
+    const { conversationId, surfaceId, action, issuedAt, expiresAt } = parsed;
     if (
-      typeof parsed.conversationId !== "string" ||
-      typeof parsed.surfaceId !== "string" ||
-      typeof parsed.action !== "string" ||
-      typeof parsed.issuedAt !== "string" ||
-      typeof parsed.expiresAt !== "string"
+      typeof conversationId !== "string" ||
+      typeof surfaceId !== "string" ||
+      typeof action !== "string" ||
+      typeof issuedAt !== "string" ||
+      typeof expiresAt !== "string"
     ) {
       return null;
     }
-
-    return parsed as unknown as DecisionTokenPayload;
+    return {
+      ...parsed,
+      conversationId,
+      surfaceId,
+      action,
+      issuedAt,
+      expiresAt,
+    };
   } catch {
     return null;
   }

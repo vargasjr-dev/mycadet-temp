@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
+import { z } from "zod";
+
 // ── Mocks ────────────────────────────────────────────────────────────
 
 /**
@@ -259,8 +261,9 @@ describe("executeBrowserFillCredential", () => {
 
     // Form fields and contenteditable targets use their native selection APIs.
     const clearCall = sendCalls[clearIdx]!;
-    const fnDecl = (clearCall.params as { functionDeclaration: string })
-      .functionDeclaration;
+    const fnDecl = z
+      .looseObject({ functionDeclaration: z.string() })
+      .parse(clearCall.params).functionDeclaration;
     expect(fnDecl).toContain("this.select()");
     expect(fnDecl).toContain("range.selectNodeContents(this)");
     expect(fnDecl).not.toContain('this.value = ""');
@@ -357,14 +360,22 @@ describe("executeBrowserFillCredential", () => {
       (c) => c.method === "Input.dispatchKeyEvent",
     );
     expect(keyEvents).toHaveLength(3);
-    expect((keyEvents[0]!.params as { type: string; key: string }).type).toBe(
-      "rawKeyDown",
-    );
-    expect((keyEvents[0]!.params as { type: string; key: string }).key).toBe(
-      "Enter",
-    );
-    expect((keyEvents[1]!.params as { type: string }).type).toBe("char");
-    expect((keyEvents[2]!.params as { type: string }).type).toBe("keyUp");
+    expect(
+      z
+        .looseObject({ type: z.string(), key: z.string() })
+        .parse(keyEvents[0]!.params).type,
+    ).toBe("rawKeyDown");
+    expect(
+      z
+        .looseObject({ type: z.string(), key: z.string() })
+        .parse(keyEvents[0]!.params).key,
+    ).toBe("Enter");
+    expect(
+      z.looseObject({ type: z.string() }).parse(keyEvents[1]!.params).type,
+    ).toBe("char");
+    expect(
+      z.looseObject({ type: z.string() }).parse(keyEvents[2]!.params).type,
+    ).toBe("keyUp");
     // Enter must come AFTER Input.insertText.
     const insertIdx = sendCalls.findIndex(
       (c) => c.method === "Input.insertText",

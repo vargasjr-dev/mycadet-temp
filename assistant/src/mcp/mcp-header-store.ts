@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Credential-store-backed persistence for MCP server static auth headers.
  *
@@ -7,7 +9,6 @@
  *
  * Key format: mcp:{serverId}:headers — stores JSON-serialized Record<string, string>.
  */
-
 import {
   deleteSecureKeyAsync,
   getSecureKeyAsync,
@@ -20,6 +21,8 @@ import {
 } from "./workspace-mcp-config.js";
 
 const log = getLogger("mcp-header-store");
+
+const headerFields = z.record(z.string(), z.string());
 
 function headersKey(serverId: string): string {
   return `mcp:${serverId}:headers`;
@@ -37,7 +40,7 @@ export async function getMcpHeaders(
     return undefined;
   }
   try {
-    return JSON.parse(raw) as Record<string, string>;
+    return headerFields.parse(JSON.parse(raw));
   } catch {
     log.warn({ serverId }, "Failed to parse stored MCP headers");
     return undefined;

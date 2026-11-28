@@ -242,7 +242,7 @@ export interface BackendCandidate {
    * commands reuse the same backend (sticky semantics).
    */
   create(): {
-    client: CdpClient;
+    client: Omit<CdpClient, "send">;
     backend: BrowserBackend;
   };
 }

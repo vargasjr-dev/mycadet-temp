@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
 import {
   captureScreenshotJpeg,
@@ -407,7 +409,9 @@ describe("insertTextIntoElement", () => {
             shouldClearFirst: boolean,
             initialLength: number | null,
           ) => unknown;
-          const args = params?.arguments as Array<{ value: unknown }>;
+          const args = z
+            .array(z.looseObject({ value: z.unknown() }))
+            .parse(params?.arguments);
           return {
             result: {
               value: verifyText.call(
@@ -514,7 +518,9 @@ describe("insertTextIntoElement", () => {
           this: TestInput,
           clearFirst: boolean,
         ) => unknown;
-        const args = params?.arguments as Array<{ value: unknown }>;
+        const args = z
+          .array(z.looseObject({ value: z.unknown() }))
+          .parse(params?.arguments);
         return {
           result: {
             value: selectText.call(input, Boolean(args[0]?.value)),

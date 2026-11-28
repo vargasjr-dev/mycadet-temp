@@ -5,7 +5,6 @@
  * so the route handler can be exercised without spinning up real browser
  * state or the daemon conversation store.
  */
-
 import {
   afterAll,
   afterEach,
@@ -15,6 +14,8 @@ import {
   spyOn,
   test,
 } from "bun:test";
+
+import { z } from "zod";
 
 import type { BrowserOperationToken } from "../../daemon/browser-mode-session.js";
 import { desktopDependencies } from "../../desktop/desktop-dependencies.js";
@@ -438,15 +439,21 @@ describe("browser_execute route", () => {
       ],
     };
 
-    const result = (await callHandler({
-      operation: "screenshot",
-      input: {},
-      sessionId: "screenshot-test",
-    })) as {
-      content: string;
-      isError: boolean;
-      screenshots: Array<{ mediaType: string; data: string }>;
-    };
+    const result = z
+      .looseObject({
+        content: z.string(),
+        isError: z.boolean(),
+        screenshots: z.array(
+          z.looseObject({ mediaType: z.string(), data: z.string() }),
+        ),
+      })
+      .parse(
+        await callHandler({
+          operation: "screenshot",
+          input: {},
+          sessionId: "screenshot-test",
+        }),
+      );
 
     expect(result.content).toBe("Screenshot taken");
     expect(result.isError).toBe(false);
@@ -499,14 +506,20 @@ describe("browser_execute route", () => {
       ],
     };
 
-    const result = (await callHandler({
-      operation: "screenshot",
-      input: { full_page: true },
-    })) as {
-      content: string;
-      isError: boolean;
-      screenshots: Array<{ mediaType: string; data: string }>;
-    };
+    const result = z
+      .looseObject({
+        content: z.string(),
+        isError: z.boolean(),
+        screenshots: z.array(
+          z.looseObject({ mediaType: z.string(), data: z.string() }),
+        ),
+      })
+      .parse(
+        await callHandler({
+          operation: "screenshot",
+          input: { full_page: true },
+        }),
+      );
 
     expect(result.screenshots).toHaveLength(2);
     expect(result.screenshots[0].data).toBe("first-screenshot-data");

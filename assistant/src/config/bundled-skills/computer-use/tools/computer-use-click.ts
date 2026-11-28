@@ -14,7 +14,8 @@ export async function run(
   input: Record<string, unknown>,
   context: ToolContext,
 ): Promise<ToolExecutionResult> {
-  const clickType = (input.click_type as string | undefined) ?? "single";
+  const clickType =
+    typeof input.click_type === "string" ? input.click_type : "single";
   const proxyToolName =
     CLICK_TYPE_TO_PROXY_TOOL[clickType] ?? "computer_use_click";
   return forwardComputerUseProxyTool(proxyToolName, input, context);

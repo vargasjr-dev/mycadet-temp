@@ -16,10 +16,10 @@ import { ChannelId } from "@mycadet/service-contracts/channels";
 import { normalizePhoneNumber } from "./phone.js";
 
 /** Channels whose raw sender IDs are phone numbers. */
-const PHONE_CHANNELS: ReadonlySet<ChannelId> = new Set(["phone", "whatsapp"]);
+const PHONE_CHANNELS: ReadonlySet<string> = new Set(["phone", "whatsapp"]);
 
 /** Channels whose raw sender IDs are email addresses (case-insensitive per RFC 5321). */
-const EMAIL_CHANNELS: ReadonlySet<ChannelId> = new Set(["email"]);
+const EMAIL_CHANNELS: ReadonlySet<string> = new Set(["email"]);
 
 /**
  * Canonicalize a raw inbound sender identity for the given channel.
@@ -35,7 +35,7 @@ const EMAIL_CHANNELS: ReadonlySet<ChannelId> = new Set(["email"]);
  * Returns `null` only when `rawId` is empty/whitespace-only.
  */
 export function canonicalizeInboundIdentity(
-  channel: ChannelId,
+  channel: string,
   rawId: string,
 ): string | null {
   const trimmed = rawId.trim();

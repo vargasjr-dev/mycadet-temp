@@ -1111,10 +1111,10 @@ export async function executeWorkflow(
 }
 
 function normalizeLeafOpts(optsArg: unknown): LeafCallOptions {
-  if (!optsArg || typeof optsArg !== "object") {
+  if (!isObjectRecord(optsArg)) {
     return {};
   }
-  const o = optsArg as Record<string, unknown>;
+  const o = optsArg;
   const out: LeafCallOptions = {};
   if (o.schema !== undefined) {
     out.schema = o.schema;
@@ -1142,11 +1142,15 @@ function toSpecArray(specsArg: unknown): LeafSpec[] {
   }
   return specsArg.map((spec, i) => {
     if (
-      spec &&
-      typeof spec === "object" &&
-      (spec as Record<string, unknown>).__workflowSpec === true
+      isObjectRecord(spec) &&
+      spec.__workflowSpec === true &&
+      typeof spec.prompt === "string"
     ) {
-      return spec as LeafSpec;
+      return {
+        __workflowSpec: true,
+        prompt: spec.prompt,
+        opts: normalizeLeafOpts(spec.opts),
+      };
     }
     // Sugar: a bare string is treated as a prompt-only spec.
     if (typeof spec === "string") {

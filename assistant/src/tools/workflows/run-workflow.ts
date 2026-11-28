@@ -14,13 +14,13 @@
  * scripts lives in the `workflows` bundled skill's SKILL.md, the single source
  * of truth the model reads when generating the `script`.
  */
-
 import { z } from "zod";
 
 import { findConversation } from "../../daemon/conversation-registry.js";
 import { FALLBACK_TURN_TRUST } from "../../daemon/trust-context.js";
 import type { TrustContext } from "../../daemon/trust-context-types.js";
 import { throwIfCancelled } from "../../plugin-api/tool-cancellation.js";
+import { isObjectRecord } from "../../util/object.js";
 import { CapabilityManifestSchema } from "../../workflows/capabilities.js";
 import { getWorkflowRunManager } from "../../workflows/run-manager.js";
 import { isAbortLikeError } from "../shared/abort.js";
@@ -75,7 +75,13 @@ export async function executeRunWorkflow(
   const { script, name, label } = parsedInput.data;
 
   // Exactly one of script/name is required.
-  if ((script == null) === (name == null)) {
+  const source =
+    script != null && name == null
+      ? { scriptSource: script }
+      : script == null && name != null
+        ? { name }
+        : null;
+  if (!source) {
     return {
       content:
         'Provide exactly one of "script" (inline workflow source) or "name" (saved workflow name).',
@@ -85,7 +91,7 @@ export async function executeRunWorkflow(
 
   throwIfCancelled(context);
 
-  const args = (input.args as Record<string, unknown> | undefined) ?? {};
+  const args = isObjectRecord(input.args) ? input.args : {};
   const trustContext = resolveTrustContext(context);
 
   try {
@@ -93,7 +99,7 @@ export async function executeRunWorkflow(
     // fields and throws (caught below) on a malformed `capabilities` object.
     const manifest = CapabilityManifestSchema.parse(input.capabilities ?? {});
     const { runId } = getWorkflowRunManager().start({
-      ...(script != null ? { scriptSource: script } : { name: name as string }),
+      ...source,
       args,
       manifest,
       conversationId: context.conversationId,

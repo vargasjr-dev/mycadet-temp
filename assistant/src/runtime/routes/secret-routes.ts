@@ -195,11 +195,7 @@ async function handleAddSecret({ body }: RouteHandlerArgs) {
     throw new BadRequestError("Request body is required");
   }
 
-  const { type, name, value } = body as {
-    type?: string;
-    name?: string;
-    value?: string;
-  };
+  const { type, name, value } = body;
 
   if (!type || typeof type !== "string") {
     throw new BadRequestError("type is required");
@@ -399,11 +395,7 @@ async function handleReadSecret({ body }: RouteHandlerArgs) {
     throw new BadRequestError("Request body is required");
   }
 
-  const { type, name, reveal } = body as {
-    type?: string;
-    name?: string;
-    reveal?: boolean;
-  };
+  const { type, name, reveal } = body;
 
   if (!type || typeof type !== "string") {
     throw new BadRequestError("type is required");
@@ -456,7 +448,7 @@ async function handleReadSecret({ body }: RouteHandlerArgs) {
       return { found: false, unreachable };
     }
 
-    if (reveal) {
+    if (reveal === true) {
       return { found: true, value, unreachable: false };
     }
 
@@ -486,11 +478,7 @@ async function handleDeleteSecret({ body }: RouteHandlerArgs) {
     throw new BadRequestError("Request body is required");
   }
 
-  const { type, name, force } = body as {
-    type?: string;
-    name?: string;
-    force?: boolean;
-  };
+  const { type, name, force } = body;
 
   if (!type || typeof type !== "string") {
     throw new BadRequestError("type is required");

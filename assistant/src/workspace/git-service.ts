@@ -2262,44 +2262,26 @@ export function _resetGitServiceRegistry(): void {
 }
 
 /**
- * @internal Test-only view of the circuit-breaker and compaction-timer
- * fields the class keeps private. One aliasing seam for all the test-only
- * helpers below — the class owns the fields, this names them.
- */
-interface GitServiceInternals {
-  consecutiveFailures: number;
-  nextAllowedAttemptMs: number;
-  initConsecutiveFailures: number;
-  initNextAllowedAttemptMs: number;
-  historyCompactionTimer: unknown;
-}
-
-const internals = (service: WorkspaceGitService): GitServiceInternals =>
-  service as unknown as GitServiceInternals;
-
-/**
  * @internal Test-only: reset circuit breaker state for a service instance
  */
 export function _resetBreaker(service: WorkspaceGitService): void {
-  const state = internals(service);
-  state.consecutiveFailures = 0;
-  state.nextAllowedAttemptMs = 0;
+  service["consecutiveFailures"] = 0;
+  service["nextAllowedAttemptMs"] = 0;
 }
 
 /**
  * @internal Test-only: get consecutive failure count
  */
 export function _getConsecutiveFailures(service: WorkspaceGitService): number {
-  return internals(service).consecutiveFailures;
+  return service["consecutiveFailures"];
 }
 
 /**
  * @internal Test-only: reset init circuit breaker state for a service instance
  */
 export function _resetInitBreaker(service: WorkspaceGitService): void {
-  const state = internals(service);
-  state.initConsecutiveFailures = 0;
-  state.initNextAllowedAttemptMs = 0;
+  service["initConsecutiveFailures"] = 0;
+  service["initNextAllowedAttemptMs"] = 0;
 }
 
 /**
@@ -2308,7 +2290,7 @@ export function _resetInitBreaker(service: WorkspaceGitService): void {
 export function _getInitConsecutiveFailures(
   service: WorkspaceGitService,
 ): number {
-  return internals(service).initConsecutiveFailures;
+  return service["initConsecutiveFailures"];
 }
 
 /**
@@ -2317,5 +2299,5 @@ export function _getInitConsecutiveFailures(
 export function _hasPendingHistoryCompaction(
   service: WorkspaceGitService,
 ): boolean {
-  return internals(service).historyCompactionTimer !== null;
+  return service["historyCompactionTimer"] !== null;
 }

@@ -456,8 +456,14 @@ export function createCloudSkill(
         };
       }
       content = source.content;
+    } else if (typeof file.content === "string") {
+      content = file.content;
     } else {
-      content = file.content as string;
+      return {
+        created: false,
+        path: skillFilePath,
+        error: `companion file "${file.path}" is missing content`,
+      };
     }
     companionWrites.push({ resolvedPath, content });
   }

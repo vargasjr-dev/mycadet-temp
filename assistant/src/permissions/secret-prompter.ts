@@ -1,4 +1,5 @@
 import { v4 as uuid } from "uuid";
+import { z } from "zod";
 
 import type { SecretRequestEvent } from "../api/index.js";
 import { getConfig } from "../config/loader.js";
@@ -12,6 +13,15 @@ import type {
 } from "./secret-prompt-types.js";
 
 const log = getLogger("secret-prompter");
+
+const secretResultSchema = z.object({
+  value: z.string().nullable(),
+  delivery: z.enum(["store", "transient_send"]),
+  error: z.literal("unsupported_channel").optional(),
+  reason: z.enum(["cancelled", "timed_out", "superseded"]).optional(),
+  collectionUrl: z.string().optional(),
+  collectionExpiresAt: z.number().optional(),
+});
 
 export interface SecretPrompterChannelContext {
   /** The channel the conversation was initiated from (e.g. "slack", "macos"). */
@@ -101,7 +111,14 @@ export class SecretPrompter {
           allowedDomains,
           allowOneTimeSend: config.secretDetection.allowOneTimeSend,
         },
-        rpcResolve: resolve as (value: unknown) => void,
+        rpcResolve: (value) => {
+          const result = secretResultSchema.safeParse(value);
+          if (result.success) {
+            resolve(result.data);
+          } else {
+            reject(new Error("Invalid secret prompt response"));
+          }
+        },
         rpcReject: reject,
         timer,
       });
@@ -153,9 +170,7 @@ export class SecretPrompter {
       value === undefined ? "cancelled" : "answered",
     );
     this.ownedIds.delete(requestId);
-    (
-      interaction?.rpcResolve as ((v: SecretPromptResult) => void) | undefined
-    )?.(
+    interaction?.rpcResolve?.(
       value === undefined
         ? { value: null, delivery: delivery ?? "store", reason: "cancelled" }
         : { value, delivery: delivery ?? "store" },

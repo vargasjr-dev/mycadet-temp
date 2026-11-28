@@ -201,8 +201,9 @@ async function handleStartDeviceAuth(
 function handleDeviceAuthStatus({
   pathParams,
 }: RouteHandlerArgs): FlowStatusResponse {
-  const { state } = pathParams as { state: string };
-  const report = pendingDeviceFlows.readStatus(state);
+  const state = pathParams?.state;
+  const report =
+    state === undefined ? undefined : pendingDeviceFlows.readStatus(state);
 
   if (!report) {
     throw new NotFoundError(
@@ -227,9 +228,9 @@ function handleDeviceAuthStatus({
 function handleCancelDeviceAuth({ pathParams }: RouteHandlerArgs): {
   cancelled: boolean;
 } {
-  const { state } = pathParams as { state: string };
+  const state = pathParams?.state;
 
-  if (!pendingDeviceFlows.get(state)) {
+  if (state === undefined || !pendingDeviceFlows.get(state)) {
     throw new NotFoundError(
       "No active ChatGPT device sign-in for the given state.",
     );
@@ -271,8 +272,10 @@ async function handleStartAuth(_args: RouteHandlerArgs) {
   return { authorize_url: authorizeUrl, state };
 }
 
+const exchangeBody = z.object({ code: z.string(), state: z.string() });
+
 async function handleExchange(args: RouteHandlerArgs) {
-  const { code, state } = args.body as { code: string; state: string };
+  const { code, state } = exchangeBody.parse(args.body);
 
   const pending = pendingPkceFlows.get(state);
   if (!pending) {
@@ -411,10 +414,7 @@ export const ROUTES: RouteDefinition[] = [
     description:
       "Accept an authorization code and state from the OAuth redirect, exchange it for tokens, store them in CES, and upsert the provider connection.",
     tags: ["inference"],
-    requestBody: z.object({
-      code: z.string(),
-      state: z.string(),
-    }),
+    requestBody: exchangeBody,
     responseBody: z.object({
       ok: z.boolean(),
     }),

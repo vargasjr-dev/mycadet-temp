@@ -1,4 +1,3 @@
-import { ChannelId } from "@mycadet/service-contracts/channels";
 import type { Command } from "commander";
 
 import { cliIpcCall, exitFromIpcResult } from "../../ipc/cli-client.js";
@@ -443,7 +442,7 @@ async function warnIfAddressLooksTaken(
   // canonicalizes the way the gateway's own check does, so a phone number
   // written differently still counts as the same address.
   const canonical = (value: string) =>
-    canonicalizeInboundIdentity(channelType as ChannelId, value) ??
+    canonicalizeInboundIdentity(channelType, value) ??
     value.trim().toLowerCase();
   const wanted = canonical(address);
   const holder = (r.result?.contacts ?? []).find(

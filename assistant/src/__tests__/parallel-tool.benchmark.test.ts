@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import type { AgentEvent } from "../agent/loop.js";
 import { AgentLoop } from "../agent/loop.js";
 import type {
@@ -229,7 +231,7 @@ describe("Parallel tool execution benchmarks", () => {
       _name: string,
       input: Record<string, unknown>,
     ) => {
-      const delay = input.delayMs as number;
+      const delay = z.number().parse(input.delayMs);
       await new Promise((r) => setTimeout(r, delay));
       completionOrder.push(
         toolUseBlocks.find(

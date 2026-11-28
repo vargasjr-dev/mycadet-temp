@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { isHttpAuthDisabled } from "../../config/env.js";
 import { listClientConnectionHistory } from "../../persistence/client-connection-events-store.js";
-import { HostProxyCapability } from "../../types/host-capabilities.js";
+import { HOST_PROXY_CAPABILITIES } from "../../types/host-capabilities.js";
 import { datesToISO } from "../../util/json.js";
 import { getLogger } from "../../util/logger.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
@@ -78,13 +78,15 @@ export const ROUTES: RouteDefinition[] = [
       clients: z.array(z.object({}).passthrough()),
     }),
     handler: ({ queryParams, headers }) => {
-      const capability = queryParams?.capability as
-        | HostProxyCapability
-        | undefined;
-
+      const requestedCapability = queryParams?.capability;
+      const capability = HOST_PROXY_CAPABILITIES.find(
+        (name) => name === requestedCapability,
+      );
       const clients = capability
         ? assistantEventHub.listClientsByCapability(capability)
-        : assistantEventHub.listClients();
+        : requestedCapability
+          ? []
+          : assistantEventHub.listClients();
 
       // Defense-in-depth: filter the listing to clients owned by the calling
       // actor so users cannot enumerate other users' connected client IDs.

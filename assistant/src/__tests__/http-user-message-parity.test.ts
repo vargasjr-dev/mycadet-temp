@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import type { ConversationCreateOptions } from "../daemon/handlers/shared.js";
 import { AssistantEventHub } from "../runtime/assistant-event-hub.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 
@@ -27,7 +28,7 @@ const routeGuardianReplyMock = mock(async () => ({
   consumed: false,
   decisionApplied: false,
   type: "not_consumed" as const,
-})) as any;
+}));
 
 const addMessageMock = mock(
   async (
@@ -96,7 +97,7 @@ mock.module("../runtime/local-actor-identity.js", () => ({
   findLocalGuardianPrincipalId: async () =>
     mockGuardians?.find(
       (g) => g.channelType === "cadet" && g.status === "active",
-    )?.principalId as string | undefined,
+    )?.principalId,
 }));
 
 // Capture the sourceActorPrincipalId that handleSendMessage threads into
@@ -166,7 +167,10 @@ mock.module("../runtime/trust-context-resolver.js", () => ({
 import type { AuthContext } from "../runtime/auth/types.js";
 import { handleSendMessage } from "../runtime/routes/conversation-routes.js";
 import { callHandler } from "./helpers/call-route-handler.js";
-import { mockUnownedModeSessions } from "./helpers/mock-conversation.js";
+import {
+  asConversation,
+  mockUnownedModeSessions,
+} from "./helpers/mock-conversation.js";
 
 const _testAuthContext: AuthContext = {
   subject: "actor:self:test-actor",
@@ -191,11 +195,9 @@ const _testAuthContext: AuthContext = {
 
 // ── Helper: create a minimal mock conversation ─────────────────────────────
 function makeConversation(overrides: Record<string, unknown> = {}) {
-  return {
+  return asConversation({
     setTrustContext: () => {},
     replayActivityState: () => {},
-    setHostBrowserProxy: () => {},
-    setHostCuProxy: () => {},
     addPreactivatedSkillId: () => {},
     modeSessions: mockUnownedModeSessions(),
     emitConfirmationStateChanged: () => {},
@@ -218,7 +220,7 @@ function makeConversation(overrides: Record<string, unknown> = {}) {
     trustContext: undefined,
     hasPendingConfirmation: () => false,
     ...overrides,
-  } as unknown as import("../daemon/conversation.js").Conversation;
+  });
 }
 
 // ── Helper: create an HTTP request to POST /v1/messages ────────────────────
@@ -253,7 +255,7 @@ async function sendMessage(
   options: {
     onGetOrCreateConversation?: (
       conversationId: string,
-      opts?: Record<string, unknown>,
+      opts?: ConversationCreateOptions,
     ) => void;
     headers?: Record<string, string>;
   } = {},
@@ -263,10 +265,7 @@ async function sendMessage(
       handleSendMessage(args, {
         sendMessageDeps: {
           getOrCreateConversation: async (conversationId, opts) => {
-            options.onGetOrCreateConversation?.(
-              conversationId,
-              opts as Record<string, unknown> | undefined,
-            );
+            options.onGetOrCreateConversation?.(conversationId, opts);
             return conversationObj;
           },
           assistantEventHub: Object.assign(new AssistantEventHub(), {
@@ -363,7 +362,7 @@ describe("HTTP POST /v1/messages clientTimezone transport metadata", () => {
     }));
     const runAgentLoop = mock(async () => undefined);
     const conversation = makeConversation({ persistUserMessage, runAgentLoop });
-    let capturedOptions: Record<string, unknown> | undefined;
+    let capturedOptions: ConversationCreateOptions | undefined;
 
     const res = await sendMessage(
       "hello",
@@ -393,7 +392,7 @@ describe("HTTP POST /v1/messages clientTimezone transport metadata", () => {
     }));
     const runAgentLoop = mock(async () => undefined);
     const conversation = makeConversation({ persistUserMessage, runAgentLoop });
-    let capturedOptions: Record<string, unknown> | undefined;
+    let capturedOptions: ConversationCreateOptions | undefined;
 
     const res = await sendMessage(
       "hello",
@@ -423,7 +422,7 @@ describe("HTTP POST /v1/messages clientTimezone transport metadata", () => {
     }));
     const runAgentLoop = mock(async () => undefined);
     const conversation = makeConversation({ persistUserMessage, runAgentLoop });
-    let capturedOptions: Record<string, unknown> | undefined;
+    let capturedOptions: ConversationCreateOptions | undefined;
 
     const res = await sendMessage(
       "hello",
@@ -464,7 +463,7 @@ describe("HTTP POST /v1/messages visibleAppId transport metadata", () => {
       })),
       runAgentLoop: mock(async () => undefined),
     });
-    let capturedOptions: Record<string, unknown> | undefined;
+    let capturedOptions: ConversationCreateOptions | undefined;
 
     const res = await sendMessage("hello", conversation, body, {
       onGetOrCreateConversation: (_conversationId, opts) => {

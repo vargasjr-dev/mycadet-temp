@@ -111,7 +111,7 @@ export function registerConnectCommand(oauth: Command): void {
           }
 
           const providerRow = providerCheck.result?.provider;
-          const authorizeUrl = providerRow?.authUrl as string | undefined;
+          const authorizeUrl = providerRow?.authUrl;
 
           // Manual-token providers don't use OAuth2 browser flows
           if (authorizeUrl === "urn:manual-token") {

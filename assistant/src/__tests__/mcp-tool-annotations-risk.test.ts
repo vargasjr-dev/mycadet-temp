@@ -1,5 +1,7 @@
 import { describe, expect, jest, mock, test } from "bun:test";
 
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+
 // Mock secure-keys so McpOAuthProvider doesn't try to access the credential store
 import { useMemorySecureKeyMap } from "./helpers/secure-keys.js";
 
@@ -51,7 +53,7 @@ function toolWithAnnotations(annotations?: RiskAnnotations) {
 }
 
 describe("MCP tool risk from annotations", () => {
-  const fakeManager = { callTool: jest.fn() } as never;
+  const fakeManager = { callTool: jest.fn() };
 
   function riskFor(source: ServerSource, annotations?: RiskAnnotations) {
     return createMcpTool(
@@ -115,10 +117,10 @@ describe("McpClient.listTools annotations passthrough", () => {
       ],
     });
 
-    (client as unknown as { connected: boolean }).connected = true;
-    (client as unknown as { client: unknown }).client = {
-      listTools: listToolsSpy,
-    };
+    client["connected"] = true;
+    const sdkClient = new Client({ name: "test-client", version: "1.0.0" });
+    sdkClient.listTools = listToolsSpy;
+    client["client"] = sdkClient;
 
     const tools = await client.listTools();
 

@@ -219,17 +219,20 @@ async function handleTransferContentPut({
 // POST /v1/host-transfer-result
 // ---------------------------------------------------------------------------
 
+const transferResultBody = z.object({
+  requestId: z.string().describe("Pending transfer request ID"),
+  isError: z.boolean().optional(),
+  bytesWritten: z.number().optional(),
+  errorMessage: z.string().optional(),
+});
+
 async function handleTransferResult({ body, headers }: RouteHandlerArgs) {
   if (!body || typeof body !== "object") {
     throw new BadRequestError("Request body is required");
   }
 
-  const { requestId, isError, bytesWritten, errorMessage } = body as {
-    requestId?: string;
-    isError?: boolean;
-    bytesWritten?: number;
-    errorMessage?: string;
-  };
+  const { requestId, isError, bytesWritten, errorMessage } =
+    transferResultBody.parse(body);
 
   if (!requestId || typeof requestId !== "string") {
     throw new BadRequestError("requestId is required");
@@ -332,12 +335,7 @@ export const ROUTES: RouteDefinition[] = [
     description:
       "Resolve a pending to_host transfer after the client has downloaded and written the file.",
     tags: ["host-transfer"],
-    requestBody: z.object({
-      requestId: z.string().describe("Pending transfer request ID"),
-      isError: z.boolean().optional(),
-      bytesWritten: z.number().optional(),
-      errorMessage: z.string().optional(),
-    }),
+    requestBody: transferResultBody,
     responseBody: z.object({
       accepted: z.boolean(),
     }),

@@ -738,9 +738,9 @@ function extractNotificationDiscriminators(
     discriminators.backgroundEventNotification = true;
   }
 
-  const subagent = meta.subagentNotification as
-    | Record<string, unknown>
-    | undefined;
+  const subagent = isObjectRecord(meta.subagentNotification)
+    ? meta.subagentNotification
+    : undefined;
   if (
     subagent &&
     typeof subagent.subagentId === "string" &&

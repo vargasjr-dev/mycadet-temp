@@ -707,7 +707,7 @@ export function buildChainedClient(
      * no way to call setCdpSessionId on the materialised client
      * since `backend` only exposes the send/dispose surface.
      */
-    client: CdpClient;
+    client: Omit<CdpClient, "send">;
   } | null = null;
 
   /** Set to true after the first successful CDP command. */
@@ -950,7 +950,7 @@ async function sendWithFailover<T>(
     kind: CdpClientKind;
     manager: BrowserSessionManager;
     sessionId: string;
-    client: CdpClient;
+    client: Omit<CdpClient, "send">;
   }) => void,
   isDisposed: () => boolean,
   conversationId: string,
@@ -979,7 +979,7 @@ async function sendWithFailover<T>(
     );
 
     let backend: BrowserBackend;
-    let underlyingClient: CdpClient;
+    let underlyingClient: Omit<CdpClient, "send">;
     try {
       const created = candidate.create();
       backend = created.backend;

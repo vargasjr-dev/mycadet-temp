@@ -1,3 +1,4 @@
+import { isPlainObject } from "../../../../util/object.js";
 /**
  * DevTools discovery helpers for the `cdp-inspect` backend.
  *
@@ -24,7 +25,6 @@
  * cross-origin requests on behalf of an attacker-controlled config
  * value.
  */
-
 import { safeStringSlice } from "../../../../util/unicode.js";
 import type { CdpWsTransport } from "./ws-transport.js";
 
@@ -447,14 +447,14 @@ export async function probeDevToolsJsonVersion(opts: {
   }
 
   const parsed = parseJsonText(text, "/json/version");
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+  if (!isPlainObject(parsed)) {
     throw new DevToolsDiscoveryError(
       "invalid_response",
       "DevTools /json/version payload is not a JSON object.",
     );
   }
 
-  const record = parsed as Record<string, unknown>;
+  const record = parsed;
   const browser = readStringField(record, "Browser", "browser");
   const protocolVersion = readStringField(
     record,
@@ -570,10 +570,10 @@ export async function listDevToolsTargets(opts: {
 
   const targets: DevToolsTarget[] = [];
   for (const entry of parsed) {
-    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+    if (!isPlainObject(entry)) {
       continue;
     }
-    const record = entry as Record<string, unknown>;
+    const record = entry;
     const type = readStringField(record, "type");
     if (type !== "page") {
       continue;

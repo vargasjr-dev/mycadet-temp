@@ -6,6 +6,7 @@ import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
 } from "../runtime/assistant-event-hub.js";
+import { isObjectRecord } from "../util/object.js";
 
 const messageIdSchema = z.string();
 const sentMessages: Record<string, unknown>[] = [];
@@ -53,7 +54,7 @@ mock.module("../util/logger.js", () => ({
   getLogger: () => ({
     info: (payload: unknown, message: unknown) => {
       infoLogs.push({
-        payload: (payload ?? {}) as Record<string, unknown>,
+        payload: isObjectRecord(payload) ? payload : {},
         message: String(message),
       });
     },

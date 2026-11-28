@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 /**
  * Tests for `evaluateHostProxyAttachment`, `preactivateHostProxySkills`, and
  * `shouldAttachHostProxyForCapability` in `host-proxy-preactivation.ts`.
@@ -12,8 +13,9 @@
  *    conversationId, sourceInterface, per-capability decisions, and final
  *    preactivatedSkillIds (used by ATL-609-class silent-gate diagnosis)
  */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { isObjectRecord } from "../util/object.js";
 
 // ---------------------------------------------------------------------------
 // Mock the event hub — controls which clients are "connected".
@@ -47,10 +49,9 @@ interface LoggedCall {
 }
 const loggedInfoCalls: LoggedCall[] = [];
 function captureInfo(fields: unknown, message: unknown) {
-  loggedInfoCalls.push({
-    fields: fields as Record<string, unknown>,
-    message: message as string,
-  });
+  if (isObjectRecord(fields) && typeof message === "string") {
+    loggedInfoCalls.push({ fields, message });
+  }
 }
 
 mock.module("../util/logger.js", () => ({
@@ -383,10 +384,8 @@ describe("preactivateHostProxySkills logging", () => {
     preactivateHostProxySkills(target, "web", "user-1");
 
     expect(loggedInfoCalls).toHaveLength(1);
-    const decisions = loggedInfoCalls[0].fields.decisions as Record<
-      string,
-      unknown
-    >;
+    const decisions = loggedInfoCalls[0].fields.decisions;
+    assert(isObjectRecord(decisions));
     expect(decisions.host_cu).toEqual({
       shouldAttach: true,
       reason: "cross_client",
@@ -411,10 +410,8 @@ describe("preactivateHostProxySkills logging", () => {
     const target = makeTarget();
     preactivateHostProxySkills(target, "web", "user-1");
 
-    const decisions = loggedInfoCalls[0].fields.decisions as Record<
-      string,
-      unknown
-    >;
+    const decisions = loggedInfoCalls[0].fields.decisions;
+    assert(isObjectRecord(decisions));
     expect(decisions.host_cu_annotate).toEqual({
       shouldAttach: true,
       reason: "cross_client",
@@ -432,10 +429,8 @@ describe("preactivateHostProxySkills logging", () => {
     preactivateHostProxySkills(target, "chrome-extension");
 
     expect(loggedInfoCalls).toHaveLength(1);
-    const decisions = loggedInfoCalls[0].fields.decisions as Record<
-      string,
-      unknown
-    >;
+    const decisions = loggedInfoCalls[0].fields.decisions;
+    assert(isObjectRecord(decisions));
     expect(decisions.host_cu).toEqual({
       shouldAttach: false,
       reason: "denied_chrome_extension",

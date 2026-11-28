@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { z } from "zod";
+
 // ---------------------------------------------------------------------------
 // Module mocks — must be declared before importing the tool under test.
 // ---------------------------------------------------------------------------
@@ -92,10 +94,7 @@ mock.module("../daemon/host-bash-proxy.js", () => ({
 // ---------------------------------------------------------------------------
 
 import type { wakeAgentForOpportunity } from "../runtime/agent-wake.js";
-import type {
-  BackgroundTool,
-  CompletedBackgroundTool,
-} from "../tools/background-tool-registry.js";
+import type { BackgroundTool } from "../tools/background-tool-registry.js";
 import { hostShellTool } from "../tools/host-terminal/host-shell.js";
 import type { ToolContext, ToolExecutionResult } from "../tools/types.js";
 
@@ -291,8 +290,23 @@ describe("host_bash background mode — proxy path", () => {
       maxChars: 40_000,
     });
     expect(wakeCall.source).toBe("background-tool");
-    const completion =
-      wakeCall.backgroundToolCompletion as CompletedBackgroundTool;
+    const completion = z
+      .looseObject({
+        id: z.string(),
+        toolName: z.string(),
+        conversationId: z.string(),
+        command: z.string(),
+        startedAt: z.number(),
+        status: z.union([
+          z.literal("cancelled"),
+          z.literal("completed"),
+          z.literal("failed"),
+        ]),
+        exitCode: z.union([z.null(), z.number()]),
+        output: z.string(),
+        completedAt: z.number(),
+      })
+      .parse(wakeCall.backgroundToolCompletion);
     expect(completion.id).toBe("bg-test-0001");
     expect(completion.status).toBe("completed");
     expect(completion.exitCode).toBeNull();
@@ -473,11 +487,27 @@ describe("host_bash background mode — direct execution path", () => {
     expect(wakeCall.conversationId).toBe("conv-xyz");
     expect(wakeCall.source).toBe("background-tool");
     expect(wakeCall.hint).toContain("Background host command completed");
-    expect((wakeCall.untrustedOutput as { content: string }).content).toContain(
-      "hello world",
-    );
-    const completion =
-      wakeCall.backgroundToolCompletion as CompletedBackgroundTool;
+    expect(
+      z.looseObject({ content: z.string() }).parse(wakeCall.untrustedOutput)
+        .content,
+    ).toContain("hello world");
+    const completion = z
+      .looseObject({
+        id: z.string(),
+        toolName: z.string(),
+        conversationId: z.string(),
+        command: z.string(),
+        startedAt: z.number(),
+        status: z.union([
+          z.literal("cancelled"),
+          z.literal("completed"),
+          z.literal("failed"),
+        ]),
+        exitCode: z.union([z.null(), z.number()]),
+        output: z.string(),
+        completedAt: z.number(),
+      })
+      .parse(wakeCall.backgroundToolCompletion);
     expect(completion.id).toBe("bg-test-0001");
     expect(completion.status).toBe("completed");
     expect(completion.exitCode).toBe(0);

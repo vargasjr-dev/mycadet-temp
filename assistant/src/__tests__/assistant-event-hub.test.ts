@@ -546,7 +546,7 @@ describe("broadcastMessage — pending interaction registration", () => {
       executionTarget: "sandbox",
       allowlistOptions: [],
       scopeOptions: [],
-    } as never);
+    });
 
     expect(pendingInteractions.get("req-confirm-1")).toBeUndefined();
   });
@@ -558,7 +558,8 @@ describe("broadcastMessage — pending interaction registration", () => {
       conversationId: "conv-1",
       service: "github",
       field: "token",
-    } as never);
+      label: "GitHub token",
+    });
 
     expect(pendingInteractions.get("req-secret-1")).toBeUndefined();
   });
@@ -571,8 +572,8 @@ describe("broadcastMessage — pending interaction registration", () => {
       requestId: "req-bash-1",
       conversationId: "conv-1",
       command: "echo hi",
-      timeout_ms: 1000,
-    } as never);
+      timeout_seconds: 1,
+    });
 
     expect(pendingInteractions.get("req-bash-1")).toBeUndefined();
   });

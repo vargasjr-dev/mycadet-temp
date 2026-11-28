@@ -129,23 +129,29 @@ const MESSAGES: Message[] = [
 const ASSISTANT_API_KEY = credentialKey("cadet", "assistant_api_key");
 const BYOK_CREDENTIAL = credentialKey("anthropic", "api_key");
 
-const cadetConnection = {
+const cadetConnection: ProviderConnection = {
   name: "cadet",
   provider: "cadet",
   auth: { type: "platform" },
   label: "Cadet",
+  createdAt: 0,
+  updatedAt: 0,
+  isManaged: true,
   baseUrl: null,
   models: null,
-} as unknown as ProviderConnection;
+};
 
-const byokConnection = {
+const byokConnection: ProviderConnection = {
   name: "anthropic-personal",
   provider: "anthropic",
   auth: { type: "api_key", credential: BYOK_CREDENTIAL },
   label: "Anthropic (personal)",
+  createdAt: 0,
+  updatedAt: 0,
+  isManaged: false,
   baseUrl: null,
   models: null,
-} as unknown as ProviderConnection;
+};
 
 function managedAuth(proxyPath: string): ResolvedAuth {
   if (server === undefined) {

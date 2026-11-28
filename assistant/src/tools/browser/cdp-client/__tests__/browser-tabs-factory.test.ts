@@ -28,8 +28,17 @@ const { buildChainedClient } = await import("../factory.js");
  * This is the real wiring that factory.ts uses — the backend wraps the
  * client's send method via dispatchThroughClient.
  */
+/** The fake backend forwards untyped CDP responses just as the wire does. */
+type FakeClient = Omit<CdpClient, "send"> & {
+  send: (
+    method: string,
+    params?: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) => Promise<unknown>;
+};
+
 function makeBackendFromClient(
-  client: CdpClient,
+  client: FakeClient,
   kind: "extension" | "local" | "cdp-inspect",
 ): BrowserBackend {
   return {
@@ -59,7 +68,7 @@ function makeBackendFromClient(
   };
 }
 
-interface FakeClientWithTabMethods extends CdpClient {
+interface FakeClientWithTabMethods extends FakeClient {
   kind: "extension";
   conversationId: string;
   listTabsMock: ReturnType<typeof mock>;
@@ -100,7 +109,7 @@ function makeFakeExtensionClientWithTabMethods(
     listTabsMock,
     selectTabMock,
     closeTabMock,
-    send: mock(async () => ({ ok: true })) as unknown as CdpClient["send"],
+    send: mock(async () => ({ ok: true })),
     dispose: mock(() => {}),
     listTabs: listTabsMock,
     selectTab: selectTabMock,
@@ -113,7 +122,7 @@ function makeFakeExtensionClientWithTabMethods(
  */
 function makeCandidateFromClient(
   conversationId: string,
-  fakeClient: CdpClient,
+  fakeClient: FakeClient,
   kind: "extension" | "local" | "cdp-inspect",
 ): BackendCandidate {
   return {
@@ -173,7 +182,7 @@ function makeFakeExtensionClientForFreshPath(conversationId: string) {
         }
         return {};
       },
-    ) as unknown as CdpClient["send"],
+    ),
     dispose: mock(() => {}),
     // These must be present so active?.client.listTabs etc. check passes
     listTabs: mock(async (): Promise<TabInfo[]> => []),
@@ -264,13 +273,13 @@ describe("buildChainedClient — tab management methods", () => {
   test("listTabs throws transport_error when backend does not support it", async () => {
     const conversationId = "conv-tabs-no-list";
     // A local client without listTabs/selectTab/closeTab
-    const noTabsClient: CdpClient & {
+    const noTabsClient: FakeClient & {
       kind: "local";
       conversationId: string;
     } = {
       kind: "local",
       conversationId,
-      send: mock(async () => ({})) as unknown as CdpClient["send"],
+      send: mock(async () => ({})),
       dispose: mock(() => {}),
     };
     const candidate = makeCandidateFromClient(
@@ -298,13 +307,13 @@ describe("buildChainedClient — tab management methods", () => {
 
   test("selectTab throws transport_error when backend does not support it", async () => {
     const conversationId = "conv-tabs-no-select";
-    const noTabsClient: CdpClient & {
+    const noTabsClient: FakeClient & {
       kind: "local";
       conversationId: string;
     } = {
       kind: "local",
       conversationId,
-      send: mock(async () => ({})) as unknown as CdpClient["send"],
+      send: mock(async () => ({})),
       dispose: mock(() => {}),
     };
     const candidate = makeCandidateFromClient(
@@ -332,13 +341,13 @@ describe("buildChainedClient — tab management methods", () => {
 
   test("closeTab throws transport_error when backend does not support it", async () => {
     const conversationId = "conv-tabs-no-close";
-    const noTabsClient: CdpClient & {
+    const noTabsClient: FakeClient & {
       kind: "local";
       conversationId: string;
     } = {
       kind: "local",
       conversationId,
-      send: mock(async () => ({})) as unknown as CdpClient["send"],
+      send: mock(async () => ({})),
       dispose: mock(() => {}),
     };
     const candidate = makeCandidateFromClient(
@@ -421,11 +430,11 @@ describe("buildChainedClient — fresh-client tab calls (no prior send)", () => 
 
   test("listTabs on fresh non-extension client throws transport_error after sticky established", async () => {
     const conversationId = "conv-fresh-no-list";
-    const noTabsClient: CdpClient & { kind: "local"; conversationId: string } =
+    const noTabsClient: FakeClient & { kind: "local"; conversationId: string } =
       {
         kind: "local",
         conversationId,
-        send: mock(async () => ({})) as unknown as CdpClient["send"],
+        send: mock(async () => ({})),
         dispose: mock(() => {}),
       };
     const candidate = makeCandidateFromClient(

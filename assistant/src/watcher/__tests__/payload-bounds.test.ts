@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 /**
  * Tests for the two watcher payload size bounds.
  *
@@ -10,6 +11,8 @@ import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { parseJsonRecord } from "../../util/json.js";
+import { isObjectRecord } from "../../util/object.js";
 import {
   WATCHER_EVENT_PAYLOAD_MAX_CHARS,
   WATCHER_PAYLOAD_FIELD_COUNT_MAX,
@@ -143,7 +146,8 @@ describe("capPayloadForStorage", () => {
       return out;
     };
 
-    const tree = build(5) as Record<string, unknown>;
+    const tree = build(5);
+    assert(isObjectRecord(tree));
     expect(JSON.stringify(tree).length).toBeGreaterThan(
       WATCHER_PAYLOAD_ROW_MAX_CHARS,
     );
@@ -372,7 +376,7 @@ describe("capPayloadForRender", () => {
     expect(rendered.length).toBeLessThanOrEqual(
       WATCHER_EVENT_PAYLOAD_MAX_CHARS,
     );
-    const parsed = JSON.parse(rendered) as Record<string, unknown>;
+    const parsed = parseJsonRecord(rendered);
     // Every field is represented, including the last one.
     expect(Object.keys(parsed)).toHaveLength(WATCHER_PAYLOAD_FIELD_COUNT_MAX);
     expect(rendered).toContain("k000");

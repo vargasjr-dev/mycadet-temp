@@ -96,8 +96,9 @@ export class VoiceInputDiagnostics {
   }
 
   private emptyWindow() {
+    const timing: { firstAtMs: number | null } = { firstAtMs: null };
     return {
-      firstAtMs: null as number | null,
+      ...timing,
       lastAtMs: 0,
       chunks: 0,
       audioMs: 0,

@@ -338,12 +338,18 @@ function resolveRange(opts: { range: string; from?: string; to?: string }): {
     }
     return { from, to };
   }
-  const validPresets = new Set<string>(["today", "week", "month", "all"]);
-  if (!validPresets.has(opts.range)) {
+  const validPresets: readonly RangePreset[] = [
+    "today",
+    "week",
+    "month",
+    "all",
+  ];
+  const preset = validPresets.find((candidate) => candidate === opts.range);
+  if (preset === undefined) {
     log.error(
       `Invalid --range value: '${opts.range}'. Must be one of: today, week, month, all`,
     );
     process.exit(1);
   }
-  return resolveTimeRange(opts.range as RangePreset);
+  return resolveTimeRange(preset);
 }

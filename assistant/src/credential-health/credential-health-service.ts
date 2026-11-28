@@ -94,10 +94,14 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 // ── Liveness ping ─────────────────────────────────────────────────────
 
 /** @internal Exposed for test injection. */
-let _fetchFn: typeof fetch = fetch;
+type FetchRequest = (
+  input: Parameters<typeof fetch>[0],
+  init?: Parameters<typeof fetch>[1],
+) => Promise<Response>;
+let _fetchFn: FetchRequest = fetch;
 
 /** @internal Test-only: override the fetch function used for pings. */
-export function _setFetchFn(fn: typeof fetch): void {
+export function _setFetchFn(fn: FetchRequest): void {
   _fetchFn = fn;
 }
 

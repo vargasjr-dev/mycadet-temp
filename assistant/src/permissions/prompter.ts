@@ -1,4 +1,5 @@
 import { v4 as uuid } from "uuid";
+import { z } from "zod";
 
 import type { AssistantEvent } from "../api/index.js";
 import { getConfig } from "../config/loader.js";
@@ -14,12 +15,14 @@ import type { UserDecision } from "./types.js";
 
 const log = getLogger("permission-prompter");
 
-type ConfirmResult = {
-  decision: UserDecision;
-  decisionContext?: string;
-  wasTimeout?: boolean;
-  wasSystemCancel?: boolean;
-};
+const confirmResultSchema = z.object({
+  decision: z.enum(["allow", "deny"]),
+  decisionContext: z.string().optional(),
+  wasTimeout: z.boolean().optional(),
+  wasSystemCancel: z.boolean().optional(),
+  wasAbort: z.boolean().optional(),
+});
+type ConfirmResult = z.infer<typeof confirmResultSchema>;
 
 export type ConfirmationStateCallback = (
   requestId: string,
@@ -85,13 +88,11 @@ export class PermissionPrompter {
           "Permission prompt timed out, defaulting to deny",
         );
         this.onStateChanged?.(requestId, "timed_out", "timeout", toolUseId);
-        (interaction?.rpcResolve as ((v: ConfirmResult) => void) | undefined)?.(
-          {
-            decision: "deny",
-            wasTimeout: true,
-            decisionContext: `The permission prompt for the "${toolName}" tool timed out. The user did not explicitly deny this request — they may have been away or busy. You may retry this tool call if it is still needed for the current task.`,
-          },
-        );
+        interaction?.rpcResolve?.({
+          decision: "deny",
+          wasTimeout: true,
+          decisionContext: `The permission prompt for the "${toolName}" tool timed out. The user did not explicitly deny this request — they may have been away or busy. You may retry this tool call if it is still needed for the current task.`,
+        });
       }, timeoutMs);
 
       // Register all lifecycle state in pendingInteractions — same pattern as
@@ -123,7 +124,14 @@ export class PermissionPrompter {
           })),
           persistentDecisionsAllowed: persistentDecisionsAllowed ?? true,
         },
-        rpcResolve: resolve as (value: unknown) => void,
+        rpcResolve: (value) => {
+          const result = confirmResultSchema.safeParse(value);
+          if (result.success) {
+            resolve(result.data);
+          } else {
+            reject(result.error);
+          }
+        },
         rpcReject: reject,
         timer,
         toolUseId,
@@ -222,7 +230,7 @@ export class PermissionPrompter {
       decision === "allow" ? "approved" : "rejected",
     );
     this.ownedIds.delete(requestId);
-    (interaction?.rpcResolve as ((v: ConfirmResult) => void) | undefined)?.({
+    interaction?.rpcResolve?.({
       decision,
       decisionContext: options?.decisionContext,
     });
@@ -237,7 +245,7 @@ export class PermissionPrompter {
     for (const requestId of [...this.ownedIds]) {
       const interaction = pendingInteractions.resolve(requestId, "superseded");
       this.ownedIds.delete(requestId);
-      (interaction?.rpcResolve as ((v: ConfirmResult) => void) | undefined)?.({
+      interaction?.rpcResolve?.({
         decision: "deny",
         wasSystemCancel: true,
         decisionContext:

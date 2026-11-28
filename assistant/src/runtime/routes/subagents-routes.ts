@@ -417,7 +417,7 @@ export const ROUTES: RouteDefinition[] = [
         state?.conversationId ??
         record?.conversationId ??
         queryParams?.conversationId;
-      if (!conversationId) {
+      if (typeof conversationId !== "string" || !conversationId) {
         throw new BadRequestError("conversationId query parameter is required");
       }
 
@@ -452,9 +452,7 @@ export const ROUTES: RouteDefinition[] = [
       aborted: z.boolean(),
     }),
     handler: ({ pathParams, body }) => {
-      const { conversationId } = (body ?? {}) as {
-        conversationId?: string;
-      };
+      const { conversationId } = body ?? {};
       if (!conversationId || typeof conversationId !== "string") {
         throw new BadRequestError("conversationId is required");
       }
@@ -496,10 +494,7 @@ export const ROUTES: RouteDefinition[] = [
       sent: z.boolean(),
     }),
     handler: async ({ pathParams, body }) => {
-      const { conversationId, content } = (body ?? {}) as {
-        conversationId?: string;
-        content?: string;
-      };
+      const { conversationId, content } = body ?? {};
       if (!conversationId || typeof conversationId !== "string") {
         throw new BadRequestError("conversationId is required");
       }

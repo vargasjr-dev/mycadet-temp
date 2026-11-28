@@ -15,7 +15,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { AssistantEvent } from "../api/index.js";
+import { AssistantEventSchema } from "../api/index.js";
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
 import { getSignalsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
@@ -25,7 +25,7 @@ const log = getLogger("signal:emit-event");
 export function handleEmitEventSignal(): void {
   try {
     const content = readFileSync(join(getSignalsDir(), "emit-event"), "utf-8");
-    const message = JSON.parse(content) as AssistantEvent;
+    const message = AssistantEventSchema.parse(JSON.parse(content));
 
     broadcastMessage(message);
 

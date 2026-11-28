@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 /**
  * The `notices/` sub-namespace of a plugin's routes belongs to the gateway.
  *
@@ -29,7 +30,7 @@ import { getWorkspacePluginsDir } from "../../../util/layout.js";
 import { resolveScopeProfile } from "../../auth/scopes.js";
 import type { AuthContext, ScopeProfile } from "../../auth/types.js";
 import { HttpRouter } from "../../http-router.js";
-import type { RouteHandlerArgs, RouteResponse } from "../types.js";
+import { RouteResponse } from "../types.js";
 import { ROUTES } from "../user-routes.js";
 
 const PLUGIN = "echo-plugin";
@@ -232,10 +233,7 @@ describe("plugin notice routes", () => {
     const route = ROUTES.find(
       (r) => r.operationId === "plugin_notice_route_post",
     )!;
-    const handler = route.handler as (
-      args: RouteHandlerArgs,
-    ) => Promise<RouteResponse>;
-    const response = await handler({
+    const response = await route.handler({
       pathParams: {
         plugin: PLUGIN,
         path: PLUGIN_ADMISSION_DENIED_NOTICE_PATH.slice("notices/".length),
@@ -243,6 +241,7 @@ describe("plugin notice routes", () => {
       headers: { "x-cadet-principal-type": "svc_gateway" },
       body: {},
     });
+    assert(response instanceof RouteResponse);
     expect(response.status).toBe(200);
     const body = z
       .looseObject({

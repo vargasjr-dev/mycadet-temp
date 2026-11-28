@@ -9,7 +9,9 @@ const config: AcpAgentConfig = { command: "noop", args: [] };
 
 // The client factory is never invoked in these tests (no spawn), so a stub is
 // sufficient.
-const clientFactory = (() => ({})) as never;
+const clientFactory = () => {
+  throw new Error("No ACP client should be created");
+};
 
 function newProcess(): AcpAgentProcess {
   return new AcpAgentProcess("test-agent", config, clientFactory);
@@ -19,7 +21,7 @@ function newProcess(): AcpAgentProcess {
 // after logging; feed it directly to keep the test deterministic (no real
 // child process or stream timing).
 function feed(proc: AcpAgentProcess, line: string): void {
-  (proc as unknown as { retainStderr(text: string): void }).retainStderr(line);
+  proc["retainStderr"](line);
 }
 
 describe("AcpAgentProcess.stderrSince(0)", () => {
@@ -144,7 +146,7 @@ function wireProcess(opts: {
   (proc as unknown as { initializeResponse: unknown }).initializeResponse = {
     authMethods: opts.authMethods,
   };
-  (proc as unknown as { spawnedEnv: unknown }).spawnedEnv = opts.env ?? {};
+  proc["spawnedEnv"] = opts.env ?? {};
   return { proc, authenticateCalls: () => authed };
 }
 

@@ -16,14 +16,6 @@ const route = ROUTES.find(
   (r) => r.operationId === "credential_requests_create",
 );
 
-type MintResponse = {
-  ok: boolean;
-  url?: string;
-  token?: string;
-  expiresAt?: number;
-  error?: string;
-};
-
 describe("credential-requests mint route", () => {
   beforeEach(() => {
     gatewayCalls = [];
@@ -36,14 +28,14 @@ describe("credential-requests mint route", () => {
   });
 
   test("relays the gateway mint result", async () => {
-    const result = (await route!.handler({
+    const result = await route!.handler({
       body: { service: "github", field: "api_token", label: "GitHub" },
-    })) as MintResponse;
+    });
 
-    expect(result.ok).toBe(true);
-    expect(result.url).toBe(
-      "https://x.test/assistant/credentials/enter?token=tok",
-    );
+    expect(result).toMatchObject({
+      ok: true,
+      url: "https://x.test/assistant/credentials/enter?token=tok",
+    });
     expect(gatewayCalls).toEqual([
       {
         method: "create_credential_request",
@@ -54,23 +46,26 @@ describe("credential-requests mint route", () => {
 
   test("maps gateway error codes to user-facing messages", async () => {
     gatewayResult = { ok: false, error: "no_public_base_url" };
-    const result = (await route!.handler({
+    const result = await route!.handler({
       body: { service: "github", field: "api_token" },
-    })) as MintResponse;
+    });
 
-    expect(result.ok).toBe(false);
-    expect(result.error).toBe(
-      "No public ingress URL is configured — set ingress.publicBaseUrl first",
-    );
+    expect(result).toMatchObject({
+      ok: false,
+      error:
+        "No public ingress URL is configured — set ingress.publicBaseUrl first",
+    });
   });
 
   test("reports an unreachable gateway distinctly", async () => {
     gatewayResult = undefined;
-    const result = (await route!.handler({
+    const result = await route!.handler({
       body: { service: "github", field: "api_token" },
-    })) as MintResponse;
+    });
 
-    expect(result.ok).toBe(false);
-    expect(result.error).toBe("The gateway is not reachable");
+    expect(result).toMatchObject({
+      ok: false,
+      error: "The gateway is not reachable",
+    });
   });
 });

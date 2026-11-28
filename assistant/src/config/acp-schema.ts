@@ -74,13 +74,15 @@ export type AcpAgentConfig = z.infer<typeof AcpAgentConfigSchema>;
  * A bundled profile always names its command; a user entry for the same id
  * may omit `command` and inherit this one.
  */
-export type AcpAgentProfile = AcpAgentConfig & { command: string };
+export type AcpAgentProfile = Omit<AcpAgentConfig, "args"> & {
+  command: string;
+  args: readonly string[];
+};
 
 // Shared frozen empty args array — these defaults are read by every ACP spawn,
 // so a single accidental `args.push(...)` from one caller would corrupt every
-// subsequent read. Cast through `unknown` because `AcpAgentConfig.args` is
-// `string[]` (Zod-inferred) but the value is genuinely immutable at runtime.
-const FROZEN_EMPTY_ARGS = Object.freeze([]) as unknown as string[];
+// subsequent read.
+const FROZEN_EMPTY_ARGS: readonly string[] = Object.freeze([]);
 
 /**
  * Default ACP agent profiles that ship with the assistant.

@@ -7,7 +7,6 @@
  * 3. No assistant code imports CES source modules directly (boundary guard).
  * 4. The CES RPC client correctly frames requests and validates responses.
  */
-
 import {
   mkdtempSync,
   readdirSync,
@@ -27,6 +26,7 @@ import { CesTransportError } from "@mycadet/ces-client/rpc-client";
 import { createCesRpcClient } from "@mycadet/ces-client/rpc-client";
 import { resolveIpcEndpoint } from "@mycadet/ipc-server-utils";
 import { CES_PROTOCOL_VERSION } from "@mycadet/service-contracts/credential-rpc";
+import { z } from "zod";
 
 import {
   discoverCes,
@@ -100,9 +100,9 @@ describe("CES discovery", () => {
     try {
       const result = discoverCes();
       expect(result.mode).toBe("unavailable");
-      expect((result as { reason: string }).reason).toContain(
-        "CES socket not found at",
-      );
+      expect(
+        z.looseObject({ reason: z.string() }).parse(result).reason,
+      ).toContain("CES socket not found at");
     } finally {
       restore();
       rmSync(bootstrapDir, { recursive: true, force: true });
@@ -132,7 +132,9 @@ describe("CES bootstrap socket discovery", () => {
       }).path;
       const result = discoverCes();
       expect(result.mode).toBe("unavailable");
-      expect((result as { reason: string }).reason).toContain(socketPath);
+      expect(
+        z.looseObject({ reason: z.string() }).parse(result).reason,
+      ).toContain(socketPath);
     } finally {
       restore();
       rmSync(bootstrapDir, { recursive: true, force: true });
@@ -149,9 +151,9 @@ describe("CES bootstrap socket discovery", () => {
       const workspaceSocket = resolveIpcEndpoint("ces", {
         workspaceDir: workspaceDir!,
       }).path;
-      expect((result as { reason: string }).reason).not.toContain(
-        workspaceSocket,
-      );
+      expect(
+        z.looseObject({ reason: z.string() }).parse(result).reason,
+      ).not.toContain(workspaceSocket);
     } finally {
       restore();
       rmSync(bootstrapDir, { recursive: true, force: true });

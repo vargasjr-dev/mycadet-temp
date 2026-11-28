@@ -13,10 +13,11 @@
  * The tests combine import-verification (ensuring callers reference the
  * canonical primitive) and unit tests of the router and primitive functions.
  */
-
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { asConversation } from "./helpers/mock-conversation.js";
 
 process.env.DISABLE_HTTP_AUTH = "true";
 
@@ -118,10 +119,10 @@ function registerPendingToolApprovalInteraction(
   toolName: string = "shell",
 ): ReturnType<typeof mock> {
   const handleConfirmationResponse = mock(() => {});
-  const _mockSession = {
+  const _mockSession = asConversation({
     handleConfirmationResponse,
     ensureActorScopedHistory: async () => {},
-  } as unknown as import("../daemon/conversation.js").Conversation;
+  });
   _conversationMocks.set(conversationId, _mockSession);
 
   pendingInteractions.register(requestId, {

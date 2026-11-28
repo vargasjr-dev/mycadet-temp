@@ -1129,7 +1129,11 @@ async function handleReplaceInferenceProfile({
     // `replaceInferenceProfileConfig` here would wipe the seed-owned fields
     // (provider, model, advanced params) because that function assumes the
     // body carries the full UI surface.
-    applyCloudProfileReenable(raw, name, fragment.status as "active" | null);
+    applyCloudProfileReenable(
+      raw,
+      name,
+      fragment.status === "active" ? "active" : null,
+    );
   } else {
     replaceInferenceProfileConfig(raw, name, fragment);
   }

@@ -15,6 +15,10 @@
 
 import { existsSync, mkdirSync } from "node:fs";
 
+import { z } from "zod";
+
+import { getObjectProperty, isObjectRecord } from "../src/util/object.js";
+
 const CDP_BASE = "http://localhost:9222";
 const CAPTURE_DIR = "/tmp/x-graphql-capture";
 
@@ -157,7 +161,7 @@ async function getScreenName(): Promise<string | null> {
     return null;
   }
   try {
-    const result = (await navigationClient.send("Runtime.evaluate", {
+    const result = await navigationClient.send("Runtime.evaluate", {
       expression: `
         (function() {
           const link = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
@@ -167,8 +171,12 @@ async function getScreenName(): Promise<string | null> {
       `,
       awaitPromise: false,
       returnByValue: true,
-    })) as { result?: { value?: string | null } };
-    return result?.result?.value ?? null;
+    });
+    const value = getObjectProperty(
+      getObjectProperty(result, "result"),
+      "value",
+    );
+    return typeof value === "string" ? value : null;
   } catch {
     return null;
   }
@@ -235,12 +243,18 @@ if (!res.ok) {
   console.error("Chrome CDP not available. Run `cadet x refresh` first.");
   process.exit(1);
 }
-const targets = (await res.json()) as Array<{
-  type: string;
-  url: string;
-  webSocketDebuggerUrl: string;
-}>;
-const pages = targets.filter((t) => t.type === "page");
+const targetSchema = z.object({
+  type: z.literal("page"),
+  url: z.string(),
+  webSocketDebuggerUrl: z.string(),
+});
+const pages = z
+  .array(z.unknown())
+  .parse(await res.json())
+  .flatMap((target) => {
+    const page = targetSchema.safeParse(target);
+    return page.success ? [page.data] : [];
+  });
 
 if (pages.length === 0) {
   console.error("No pages found in Chrome.");
@@ -306,16 +320,21 @@ for (const page of pages) {
   }
 
   client.on("Network.requestWillBeSent", (params) => {
-    const req = params.request as Record<string, unknown> | undefined;
-    const url = (req?.url ?? params.url) as string | undefined;
-    if (!url?.includes("/i/api/graphql/")) {
+    const req = isObjectRecord(params.request) ? params.request : undefined;
+    const url = req?.url ?? params.url;
+    const requestId = params.requestId;
+    if (
+      typeof requestId !== "string" ||
+      typeof url !== "string" ||
+      !url.includes("/i/api/graphql/")
+    ) {
       return;
     }
 
     const match = url.match(/\/graphql\/([^/]+)\/([^?]+)/);
     const queryId = match?.[1] ?? "unknown";
     const queryName = match?.[2] ?? "unknown";
-    const method = (req?.method as string) ?? "GET";
+    const method = typeof req?.method === "string" ? req.method : "GET";
 
     // Apply relevance filter
     if (!captureAll && !RELEVANT_QUERIES.has(queryName)) {
@@ -325,9 +344,13 @@ for (const page of pages) {
     let variables: unknown = undefined;
     let features: unknown = undefined;
 
-    if (method === "POST" && req?.postData) {
+    if (
+      method === "POST" &&
+      typeof req?.postData === "string" &&
+      req.postData
+    ) {
       try {
-        const body = JSON.parse(req.postData as string);
+        const body = JSON.parse(req.postData);
         variables = body.variables;
         features = body.features;
       } catch {
@@ -354,7 +377,7 @@ for (const page of pages) {
       console.log(`    variables: ${JSON.stringify(variables).slice(0, 200)}`);
     }
 
-    pendingRequests.set(params.requestId as string, { url, queryName });
+    pendingRequests.set(requestId, { url, queryName });
     captured.push({
       queryName,
       queryId,
@@ -366,21 +389,26 @@ for (const page of pages) {
   });
 
   client.on("Network.responseReceived", (params) => {
-    const requestId = params.requestId as string;
-    const pending = pendingRequests.get(requestId);
-    if (!pending) {
+    const requestId = params.requestId;
+    const pending =
+      typeof requestId === "string"
+        ? pendingRequests.get(requestId)
+        : undefined;
+    if (typeof requestId !== "string" || !pending) {
       return;
     }
 
-    const response = params.response as Record<string, unknown>;
-    const status = response.status as number;
+    const status = getObjectProperty(params.response, "status");
     console.log(`    <<< ${status}`);
 
     // Get full response body
     client
       .send("Network.getResponseBody", { requestId })
       .then((result) => {
-        const body = (result as Record<string, unknown>).body as string;
+        const body = getObjectProperty(result, "body");
+        if (typeof body !== "string") {
+          return;
+        }
         try {
           const json = JSON.parse(body);
           // Attach full response to the captured entry
@@ -445,7 +473,7 @@ async function clickElement(selector: string): Promise<boolean> {
     return false;
   }
   try {
-    const result = (await navigationClient.send("Runtime.evaluate", {
+    const result = await navigationClient.send("Runtime.evaluate", {
       expression: `
         (function() {
           const el = document.querySelector(${JSON.stringify(selector)});
@@ -457,8 +485,10 @@ async function clickElement(selector: string): Promise<boolean> {
       `,
       awaitPromise: false,
       returnByValue: true,
-    })) as { result?: { value?: boolean } };
-    return result?.result?.value === true;
+    });
+    return (
+      getObjectProperty(getObjectProperty(result, "result"), "value") === true
+    );
   } catch {
     return false;
   }
@@ -607,7 +637,7 @@ function printSummary() {
   for (const q of unique) {
     const varKeys =
       q.variables && typeof q.variables === "object"
-        ? Object.keys(q.variables as Record<string, unknown>).join(", ")
+        ? Object.keys(q.variables).join(", ")
         : "—";
     console.log(
       `  ${q.queryName.padEnd(nameWidth)}  ${q.queryId.padEnd(idWidth)}  ${q.method.padEnd(methodWidth)}  ${varKeys}`,
@@ -638,7 +668,7 @@ function printSummary() {
       method: q.method,
       variableKeys:
         q.variables && typeof q.variables === "object"
-          ? Object.keys(q.variables as Record<string, unknown>)
+          ? Object.keys(q.variables)
           : [],
     })),
     notCaptured: captureAll

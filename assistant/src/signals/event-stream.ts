@@ -24,7 +24,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import type { AssistantEventEnvelope } from "../api/index.js";
+import {
+  type AssistantEventEnvelope,
+  AssistantEventEnvelopeSchema,
+} from "../api/index.js";
 import { getIsContainerized } from "../config/env-registry.js";
 import { getSignalsDir } from "../util/layout.js";
 
@@ -170,7 +173,7 @@ export function watchEventStream(
       processedFiles.add(file);
       try {
         const data = readFileSync(join(subDir, file), "utf-8");
-        const event = JSON.parse(data) as AssistantEventEnvelope;
+        const event = AssistantEventEnvelopeSchema.parse(JSON.parse(data));
         callback(event);
       } catch {
         // Skip unreadable or malformed event files.

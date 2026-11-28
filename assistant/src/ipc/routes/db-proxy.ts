@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * IPC route that lets gateway one-time data migrations execute raw SQL
  * against the assistant's SQLite database. Migrations (m0002, m0010, m0014,
@@ -14,7 +16,6 @@
  * proxy module (`db/assistant-db-proxy.ts`) plus `db/data-migrations/` by
  * the allowlist guard (gateway `__tests__/db-proxy-allowlist.test.ts`).
  */
-
 import { getSqlite } from "../../persistence/db-connection.js";
 import { getLogger } from "../../util/logger.js";
 
@@ -23,7 +24,17 @@ const log = getLogger("db-proxy");
 /** Column value types that SQLite can return. */
 type SqliteValue = string | number | null | Uint8Array;
 
-export interface DbProxyParams {
+export const dbProxyParamsSchema = z.object({
+  sql: z.string(),
+  bind: z
+    .array(
+      z.union([z.string(), z.number(), z.null(), z.instanceof(Uint8Array)]),
+    )
+    .optional(),
+  mode: z.enum(["query", "run", "exec"]),
+});
+
+interface DbProxyParams {
   /** The SQL statement to execute. */
   sql: string;
   /** Positional bind parameters. */
@@ -48,10 +59,10 @@ export function handleDbProxy(params: DbProxyParams): DbProxyResult {
 
   switch (params.mode) {
     case "query": {
-      const stmt = db.prepare(params.sql);
-      const rows = (
-        params.bind ? stmt.all(...params.bind) : stmt.all()
-      ) as Record<string, SqliteValue>[];
+      const stmt = db.prepare<Record<string, SqliteValue>, SqliteValue[]>(
+        params.sql,
+      );
+      const rows = params.bind ? stmt.all(...params.bind) : stmt.all();
       log.debug({ sql: params.sql, rowCount: rows.length }, "db-proxy query");
       return { rows };
     }

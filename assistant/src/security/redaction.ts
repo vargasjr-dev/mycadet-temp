@@ -1,3 +1,4 @@
+import { isObjectRecord } from "../util/object.js";
 /**
  * Recursive field-level redaction for tool inputs and lifecycle payloads.
  *
@@ -66,8 +67,8 @@ function redactValue(val: unknown): unknown {
   if (Array.isArray(val)) {
     return val.map(redactValue);
   }
-  if (val != null && typeof val === "object") {
-    return redactSensitiveFields(val as Record<string, unknown>);
+  if (isObjectRecord(val)) {
+    return redactSensitiveFields(val);
   }
   return val;
 }

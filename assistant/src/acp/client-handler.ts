@@ -381,10 +381,7 @@ export class CadetAcpClientHandler implements Client {
     );
 
     const args = params.args ?? [];
-    const env: Record<string, string> = { ...process.env } as Record<
-      string,
-      string
-    >;
+    const env: NodeJS.ProcessEnv = { ...process.env };
     if (params.env) {
       for (const { name, value } of params.env) {
         env[name] = value;

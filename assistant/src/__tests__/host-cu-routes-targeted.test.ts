@@ -74,7 +74,14 @@ const cuResolveSpy: CuResolveCall[] = [];
 // Controlled conversation map: conversationId → conversation object
 const conversationStore = new Map<
   string,
-  { hostCuProxy?: { processObservation: (...args: unknown[]) => void } }
+  {
+    hostCuProxy?: {
+      processObservation: (
+        requestId: string,
+        payload: Record<string, unknown>,
+      ) => void;
+    };
+  }
 >();
 
 mock.module("../daemon/conversation-registry.js", () => ({
@@ -133,13 +140,13 @@ function registerPending(
 function registerConversation(conversationId = "conv-cu-1"): void {
   conversationStore.set(conversationId, {
     hostCuProxy: {
-      processObservation(requestId: unknown, payload: unknown) {
+      processObservation(requestId: string, payload: Record<string, unknown>) {
         // Simulate what the real processObservation does: consume the pending interaction
-        pendingStore.delete(requestId as string);
-        resolvedIds.push(requestId as string);
+        pendingStore.delete(requestId);
+        resolvedIds.push(requestId);
         cuResolveSpy.push({
-          requestId: requestId as string,
-          payload: payload as Record<string, unknown>,
+          requestId: requestId,
+          payload,
         });
       },
     },

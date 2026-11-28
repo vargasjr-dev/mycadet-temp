@@ -170,15 +170,11 @@ describe("Invariant 3: secrets never logged in plaintext", () => {
         // All sensitive keys must be redacted
         expect(redacted.value).toBe("<redacted />");
         expect(redacted.password).toBe("<redacted />");
-        expect((redacted.nested as Record<string, unknown>).token).toBe(
-          "<redacted />",
-        );
+        expect(redacted.nested).toHaveProperty("token", "<redacted />");
         // Non-sensitive keys preserved
         expect(redacted.action).toBe("store");
         expect(redacted.service).toBe("github");
-        expect((redacted.nested as Record<string, unknown>).safe).toBe(
-          "this is fine",
-        );
+        expect(redacted.nested).toHaveProperty("safe", "this is fine");
       });
     } else {
       // PR 25 — secret prompter log hygiene: verify the prompter source

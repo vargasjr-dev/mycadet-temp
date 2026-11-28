@@ -6,14 +6,17 @@
  * defaults to "none" (Strict) so no tools are auto-approved without an
  * explicit gateway-supplied threshold.
  */
-
-import type {
-  ResolveChannelPermissionRequest,
-  ResolvedChannelPermission,
+import {
+  ChannelPermissionScopeSchema,
+  type ResolveChannelPermissionRequest,
+  type ResolvedChannelPermission,
+  RiskThresholdSchema,
 } from "@mycadet/gateway-client";
+import { z } from "zod";
 
 import { ipcCall } from "../ipc/gateway-client.js";
 import { getLogger } from "../util/logger.js";
+import { isObjectRecord } from "../util/object.js";
 import type {
   AutoApproveThreshold,
   ExecutionContext,
@@ -27,15 +30,17 @@ const log = getLogger("gateway-threshold-reader");
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-interface GlobalThresholds {
-  interactive: string;
-  autonomous: string;
-  headless: string;
-}
+const globalThresholdsSchema = z.object({
+  interactive: z.string(),
+  autonomous: z.string(),
+  headless: z.string(),
+});
+type GlobalThresholds = z.infer<typeof globalThresholdsSchema>;
 
-interface ConversationThreshold {
-  threshold: string;
-}
+const channelPermissionSchema = z.object({
+  threshold: RiskThresholdSchema,
+  scope: ChannelPermissionScopeSchema,
+});
 
 // ── Global threshold cache (30s TTL) ─────────────────────────────────────────
 
@@ -217,7 +222,7 @@ function mapExecutionContextToField(
   return "autonomous";
 }
 
-function isValidThreshold(value: string): value is AutoApproveThreshold {
+function isValidThreshold(value: unknown): value is AutoApproveThreshold {
   return (
     value === "none" ||
     value === "low" ||
@@ -253,9 +258,9 @@ async function lookupContactThreshold(
     }
   }
 
-  const result = (await ipcCall("get_contact_threshold", {
+  const result = await ipcCall("get_contact_threshold", {
     contactId,
-  })) as ConversationThreshold | null | undefined;
+  });
 
   if (result === undefined) {
     noteFailure(
@@ -267,7 +272,7 @@ async function lookupContactThreshold(
   }
 
   noteSuccess("contact_threshold");
-  if (result && isValidThreshold(result.threshold)) {
+  if (isObjectRecord(result) && isValidThreshold(result.threshold)) {
     contactThresholdCache.set(contactId, {
       threshold: result.threshold,
       timestamp: Date.now(),
@@ -331,18 +336,18 @@ export async function resolveChannelPermissionCell(
     }
   }
 
-  const result = (await ipcCall("resolve_channel_permission_threshold", {
+  const result = await ipcCall("resolve_channel_permission_threshold", {
     adapter: query.adapter,
     channelType: query.channelType,
     channelExternalId: query.channelExternalId,
     contactType: query.contactType,
-  })) as { resolved: ResolvedChannelPermission | null } | null | undefined;
+  });
 
   // The route contract always wraps the resolution (`{ resolved: … }`), so a
   // bare null/undefined is a transport failure or a malformed response —
   // treated as a failure (uncached, hot path falls to global, refresh keeps
   // its prompt) rather than dereferenced.
-  if (result == null) {
+  if (!isObjectRecord(result)) {
     noteFailure(
       "channel_permission_cell",
       { adapter: query.adapter, contactType: query.contactType },
@@ -352,10 +357,8 @@ export async function resolveChannelPermissionCell(
   }
 
   noteSuccess("channel_permission_cell");
-  const resolved =
-    result.resolved && isValidThreshold(result.resolved.threshold)
-      ? result.resolved
-      : null;
+  const parsed = channelPermissionSchema.safeParse(result.resolved);
+  const resolved = parsed.success ? parsed.data : null;
   channelPermissionCellCache.set(key, { resolved, timestamp: Date.now() });
   return { ok: true, resolved };
 }
@@ -445,9 +448,9 @@ export async function getAutoApproveThreshold(
       // On transport failure, fall through to the global threshold without
       // poisoning the cache — a transient IPC failure must not cause subsequent
       // approval checks to skip a real override for up to 5 seconds.
-      const result = (await ipcCall("get_conversation_threshold", {
+      const result = await ipcCall("get_conversation_threshold", {
         conversationId,
-      })) as ConversationThreshold | null | undefined;
+      });
 
       if (result === undefined) {
         noteFailure(
@@ -461,7 +464,7 @@ export async function getAutoApproveThreshold(
         // successful round-trip — clear any in-progress failure streak so
         // dashboards see the recovery.
         noteSuccess("conversation_threshold");
-        if (result && isValidThreshold(result.threshold)) {
+        if (isObjectRecord(result) && isValidThreshold(result.threshold)) {
           conversationThresholdCache.set(conversationId, {
             threshold: result.threshold,
             timestamp: Date.now(),
@@ -549,18 +552,16 @@ async function fetchGlobalThresholds(options?: {
     return cachedGlobalThresholds;
   }
 
-  const result = (await ipcCall(
-    "get_global_thresholds",
-  )) as GlobalThresholds | null;
+  const result = await ipcCall("get_global_thresholds");
 
   if (!result) {
     throw new Error("Gateway IPC returned no result for global thresholds");
   }
 
   noteSuccess("global_thresholds");
-  cachedGlobalThresholds = result;
+  cachedGlobalThresholds = globalThresholdsSchema.parse(result);
   cachedGlobalTimestamp = Date.now();
-  return result;
+  return cachedGlobalThresholds;
 }
 
 /**
@@ -606,9 +607,9 @@ export async function refreshAutoApproveThreshold(
   const ctx: ExecutionContext = executionContext ?? "conversation";
 
   if (ctx === "conversation" && conversationId) {
-    const result = (await ipcCall("get_conversation_threshold", {
+    const result = await ipcCall("get_conversation_threshold", {
       conversationId,
-    })) as ConversationThreshold | null | undefined;
+    });
 
     if (result === undefined) {
       noteFailure(
@@ -619,7 +620,7 @@ export async function refreshAutoApproveThreshold(
       return null;
     }
     noteSuccess("conversation_threshold");
-    if (result && isValidThreshold(result.threshold)) {
+    if (isObjectRecord(result) && isValidThreshold(result.threshold)) {
       conversationThresholdCache.set(conversationId, {
         threshold: result.threshold,
         timestamp: Date.now(),
@@ -675,16 +676,14 @@ export async function refreshAutoApproveThreshold(
   }
 
   try {
-    const result = (await ipcCall(
-      "get_global_thresholds",
-    )) as GlobalThresholds | null;
+    const result = await ipcCall("get_global_thresholds");
     if (!result) {
       throw new Error("Gateway IPC returned no result for global thresholds");
     }
     noteSuccess("global_thresholds");
-    cachedGlobalThresholds = result;
+    cachedGlobalThresholds = globalThresholdsSchema.parse(result);
     cachedGlobalTimestamp = Date.now();
-    const value = result[mapExecutionContextToField(ctx)];
+    const value = cachedGlobalThresholds[mapExecutionContextToField(ctx)];
     return isValidThreshold(value) ? value : null;
   } catch (err) {
     noteFailure(

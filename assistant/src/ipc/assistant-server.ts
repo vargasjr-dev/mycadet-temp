@@ -63,7 +63,7 @@ import { CHANNEL_REPLY_IPC_METHODS } from "./routes/channel-reply-ipc-routes.js"
 import { CONTACTS_INFO_IPC_METHODS } from "./routes/contacts-info-ipc-routes.js";
 import { CONTACTS_MIRROR_IPC_METHODS } from "./routes/contacts-mirror-ipc-routes.js";
 import { CONVERSATION_SYNC_IPC_METHODS } from "./routes/conversation-sync-ipc-routes.js";
-import { type DbProxyParams, handleDbProxy } from "./routes/db-proxy.js";
+import { dbProxyParamsSchema, handleDbProxy } from "./routes/db-proxy.js";
 import { DOCUMENTS_SYNC_IPC_METHODS } from "./routes/documents-sync-ipc-routes.js";
 import { EVENTS_IPC_METHODS } from "./routes/events-ipc-routes.js";
 import { GUARDIAN_LABEL_IPC_METHODS } from "./routes/guardian-label-ipc-routes.js";
@@ -209,7 +209,7 @@ export class AssistantIpcServer {
     // This is the ONLY route defined directly here; all other routes go in
     // ROUTES.
     this.methods.set("db_proxy", (params) =>
-      handleDbProxy(params as unknown as DbProxyParams),
+      handleDbProxy(dbProxyParamsSchema.parse(params)),
     );
 
     // IPC-only method maps — gateway-facing and other-process transports (see
@@ -232,8 +232,8 @@ export class AssistantIpcServer {
     }
 
     this.methods.set("$cancel", (params) => {
-      const targetId = (params as { targetId?: string }).targetId;
-      if (targetId) {
+      const targetId = "targetId" in params ? params.targetId : undefined;
+      if (typeof targetId === "string" && targetId) {
         this.abortControllers.get(targetId)?.abort();
       }
       return null;
@@ -369,7 +369,7 @@ export class AssistantIpcServer {
     envelope: IpcEnvelope,
     binary: Uint8Array | undefined,
   ): void {
-    const req = envelope as IpcRequest;
+    const req = envelope;
 
     if (!req.id || !req.method) {
       const id = typeof req.id === "string" ? req.id : "unknown";
@@ -407,12 +407,14 @@ export class AssistantIpcServer {
       this.abortControllers.set(req.id, abortController);
     }
 
+    const cancelOnDisconnect =
+      "cancelOnDisconnect" in req && req.cancelOnDisconnect === true;
     const onDisconnect = () => abortController?.abort();
-    if (req.cancelOnDisconnect === true) {
+    if (cancelOnDisconnect) {
       socket.once("close", onDisconnect);
     }
     const removeDisconnectListener = () => {
-      if (req.cancelOnDisconnect === true) {
+      if (cancelOnDisconnect) {
         socket.off("close", onDisconnect);
       }
     };

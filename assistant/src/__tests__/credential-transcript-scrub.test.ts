@@ -474,9 +474,9 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     expect(result.residentMessagesScrubbed).toBe(2);
     expect(topLevel.messages[0].content[0].text).toBe(`my key is ${MARKER}`);
     expect(topLevel.messages[0].content[0]._redactionVersion).toBe(2);
-    const input = subagent.messages[0].content[0].input as {
-      command: string;
-    };
+    const input = z
+      .looseObject({ command: z.string() })
+      .parse(subagent.messages[0].content[0].input);
     expect(input.command).toBe(`echo ${MARKER}`);
     // In-memory sweep has no persistence side effects.
     expect(updateCalls).toEqual([]);

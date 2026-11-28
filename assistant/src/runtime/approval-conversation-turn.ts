@@ -40,7 +40,9 @@ function isValidResult(value: unknown): value is ApprovalConversationResult {
     return false;
   }
   if (
-    !VALID_DISPOSITIONS.has(obj.disposition as ApprovalConversationDisposition)
+    ![...VALID_DISPOSITIONS].some(
+      (disposition) => disposition === obj.disposition,
+    )
   ) {
     return false;
   }

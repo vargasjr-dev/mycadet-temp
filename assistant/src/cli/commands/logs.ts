@@ -92,19 +92,17 @@ export function registerLogsCommand(program: Command): void {
           const loader = await import("../../config/loader.js");
           const logging = await import("../../config/schemas/logging.js");
           const kind = resolveKind(opts.kind);
-          const level = opts.level as (typeof logging.LOG_LEVELS)[number];
-          if (!logging.LOG_LEVELS.includes(level)) {
+          const level = logging.LOG_LEVELS.find(
+            (candidate) => candidate === opts.level,
+          );
+          if (level === undefined) {
             log.error(
               `Unknown level '${opts.level}'. Use one of: ${logging.LOG_LEVELS.join(", ")}`,
             );
             process.exitCode = 1;
             return;
           }
-          if (
-            !logging.LOG_MODULES.includes(
-              kind as (typeof logging.LOG_MODULES)[number],
-            )
-          ) {
+          if (!logging.LOG_MODULES.some((candidate) => candidate === kind)) {
             log.error(
               `Unknown kind '${opts.kind}'. Use one of: ${logging.LOG_MODULES.join(", ")}`,
             );

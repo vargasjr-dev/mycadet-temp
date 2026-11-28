@@ -20,9 +20,15 @@ const CreateCredentialRequestParams = z.object({
   label: z.string().optional(),
 });
 
-type GatewayMintResult =
-  | { ok: true; token: string; url: string; expiresAt: number }
-  | { ok: false; error: string };
+const gatewayMintResultSchema = z.discriminatedUnion("ok", [
+  z.object({
+    ok: z.literal(true),
+    token: z.string(),
+    url: z.string(),
+    expiresAt: z.number(),
+  }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
 
 const MINT_ERROR_MESSAGES: Record<string, string> = {
   no_public_base_url:
@@ -35,15 +41,20 @@ const MINT_ERROR_MESSAGES: Record<string, string> = {
 async function handleCreateCredentialRequest({ body = {} }: RouteHandlerArgs) {
   const validated = CreateCredentialRequestParams.parse(body);
 
-  const result = (await ipcCall("create_credential_request", {
+  const response = await ipcCall("create_credential_request", {
     service: validated.service,
     field: validated.field,
     label: validated.label,
-  })) as GatewayMintResult | undefined;
+  });
 
-  if (!result) {
+  if (!response) {
     return { ok: false, error: "The gateway is not reachable" };
   }
+  const parsed = gatewayMintResultSchema.safeParse(response);
+  if (!parsed.success) {
+    return { ok: false, error: "Invalid gateway response" };
+  }
+  const result = parsed.data;
   if (!result.ok) {
     return {
       ok: false,

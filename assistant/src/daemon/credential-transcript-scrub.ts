@@ -27,7 +27,6 @@
  * credential store and finalize) and the fold happens without an LLM in
  * the loop; hardening the recovery fold to re-scrub is future work.
  */
-
 import {
   neutralizeRedactedSentinels,
   SENTINEL_REDACTION_VERSION,
@@ -42,6 +41,8 @@ import { resolveInlineBlockArray } from "../persistence/message-content-file.js"
 import { messages } from "../persistence/schema/conversations.js";
 import type { ContentBlock } from "../providers/types.js";
 import { getLogger } from "../util/logger.js";
+import { isObjectRecord } from "../util/object.js";
+import { getObjectProperty } from "../util/object.js";
 import {
   credentialValueEncodings,
   LEGACY_CREDENTIAL_REDACTION_MARKER,
@@ -328,25 +329,22 @@ function scrubBlock(
       // valid rider predates that guarantee — neutralize any sentinel-shaped
       // strings it carries before stamping, or the stamp would promote a
       // forged `〔redacted:…〕` into a trusted, chip-renderable one.
-      const rider = (block as { _redactionVersion?: unknown })
-        ._redactionVersion;
+      const rider = getObjectProperty(block, "_redactionVersion");
       const alreadyNeutralized =
         typeof rider === "number" && rider >= SENTINEL_REDACTION_VERSION;
-      return {
-        block: {
-          ...block,
-          text: alreadyNeutralized ? text : neutralizeRedactedSentinels(text),
-          _redactionVersion: SENTINEL_REDACTION_VERSION,
-        } as ContentBlock,
-        changed: true,
+      const scrubbed = {
+        ...block,
+        text: alreadyNeutralized ? text : neutralizeRedactedSentinels(text),
+        _redactionVersion: SENTINEL_REDACTION_VERSION,
       };
+      return { block: scrubbed, changed: true };
     }
     case "tool_use":
     case "server_tool_use": {
       const [input, changed] = scrubJsonLeaves(block.input, targets);
-      return changed
+      return changed && isObjectRecord(input)
         ? {
-            block: { ...block, input: input as Record<string, unknown> },
+            block: { ...block, input },
             changed: true,
           }
         : { block, changed: false };

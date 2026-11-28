@@ -485,7 +485,7 @@ describe("HTTP route: handleResendVerificationSession (guardian path)", () => {
     // Expire the cooldown so resend is allowed
     if (startResult.verificationSessionId) {
       updateSessionDelivery(
-        startResult.verificationSessionId as string,
+        z.string().parse(startResult.verificationSessionId),
         Date.now() - 60_000,
         1,
         Date.now() - 1,

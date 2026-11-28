@@ -8,8 +8,9 @@
  *   2. Convert to a canonical JSON string with no whitespace.
  *   3. SHA-256 hash the UTF-8 bytes and return a lowercase hex digest.
  */
-
 import { createHash } from "node:crypto";
+
+import { isObjectRecord } from "../util/object.js";
 
 // ---------------------------------------------------------------------------
 // Canonical JSON serialization
@@ -35,11 +36,11 @@ function sortKeysDeep(value: unknown): unknown {
     return value.map(sortKeysDeep);
   }
 
-  if (typeof value === "object") {
+  if (isObjectRecord(value)) {
     const sorted: Record<string, unknown> = {};
-    const keys = Object.keys(value as Record<string, unknown>).sort();
+    const keys = Object.keys(value).sort();
     for (const key of keys) {
-      sorted[key] = sortKeysDeep((value as Record<string, unknown>)[key]);
+      sorted[key] = sortKeysDeep(value[key]);
     }
     return sorted;
   }

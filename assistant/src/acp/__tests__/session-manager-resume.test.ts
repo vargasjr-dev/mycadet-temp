@@ -305,18 +305,6 @@ function countHistoryRows(): number {
 // Manager internals accessors (mirrors session-manager-persistence.test.ts)
 // ---------------------------------------------------------------------------
 
-type ManagerInternals = {
-  sessions: Map<string, { clientHandler: FakeClient; command: string }>;
-  eventBuffers: Map<string, Array<{ update: AcpSessionUpdateEvent }>>;
-  pendingResumes: Map<string, Promise<void>>;
-};
-
-function internals(
-  manager: InstanceType<typeof AcpSessionManager>,
-): ManagerInternals {
-  return manager as unknown as ManagerInternals;
-}
-
 afterAll(() => {
   which.restore();
 });
@@ -399,13 +387,13 @@ describe("AcpSessionManager.resumeFromHistory", () => {
 
     // Ring buffer was re-seeded from the persisted log only; the replay
     // never reached it.
-    const buffer = internals(manager).eventBuffers.get("resume-1")!;
+    const buffer = manager["eventBuffers"].get("resume-1")!;
     expect(buffer.map((b) => b.update)).toEqual([PERSISTED_EVENT]);
 
     // Updates after the load flow normally (suppression ended).
     await fake.emitChunk("live-after-load");
     expect(sent.filter((m) => m.type === "acp_session_update")).toHaveLength(1);
-    expect(internals(manager).eventBuffers.get("resume-1")).toHaveLength(2);
+    expect(manager["eventBuffers"].get("resume-1")).toHaveLength(2);
 
     // The agent receives the new prompt in the loaded session.
     await manager.steer("resume-1", "follow up please");
@@ -495,8 +483,8 @@ describe("AcpSessionManager.resumeFromHistory", () => {
 
     const fake = fakeInstances[0]!;
     expect(fake.killed).toBe(true);
-    expect(internals(manager).sessions.has("no-caps-1")).toBe(false);
-    expect(internals(manager).eventBuffers.has("no-caps-1")).toBe(false);
+    expect(manager["sessions"].has("no-caps-1")).toBe(false);
+    expect(manager["eventBuffers"].has("no-caps-1")).toBe(false);
   });
 
   test("re-resolves via resolveAgentWithAutoInstall: an already-installed real binary flows through resume", async () => {
@@ -523,7 +511,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       { sessionId: "proto-old", cwd: "/tmp/proj" },
     ]);
     // The SessionEntry command is the basename (resume hints gate on it).
-    expect(internals(manager).sessions.get("installed-resume-1")!.command).toBe(
+    expect(manager["sessions"].get("installed-resume-1")!.command).toBe(
       "claude-agent-acp",
     );
   });
@@ -648,7 +636,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       expect(call[0]).not.toBe("npm");
     }
     expect(fakeInstances).toHaveLength(0);
-    expect(internals(manager).pendingResumes.size).toBe(0);
+    expect(manager["pendingResumes"].size).toBe(0);
   });
 
   test("bun absent on resume surfaces the actionable install hint, attempts no install", async () => {
@@ -1063,7 +1051,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     // After the resume lands the id comes from the sessions map and the
     // reservation is gone (no duplicate).
     expect(manager.getActiveAndPendingIds()).toEqual(["pending-vis-1"]);
-    expect(internals(manager).pendingResumes.size).toBe(0);
+    expect(manager["pendingResumes"].size).toBe(0);
   });
 
   test("dispose during prepareAgentEnv aborts the resume before any process spawns", async () => {
@@ -1083,9 +1071,9 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     // No child process was ever constructed on the disposed manager, and
     // the reservation was released.
     expect(fakeInstances).toHaveLength(0);
-    expect(internals(manager).pendingResumes.size).toBe(0);
-    expect(internals(manager).sessions.size).toBe(0);
-    expect(internals(manager).eventBuffers.size).toBe(0);
+    expect(manager["pendingResumes"].size).toBe(0);
+    expect(manager["sessions"].size).toBe(0);
+    expect(manager["eventBuffers"].size).toBe(0);
   });
 
   test("cancel on a resumed session with no in-flight prompt persists and tears down", async () => {
@@ -1103,8 +1091,8 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     await manager.cancel("idle-1");
 
     expect(fakeInstances[0]!.killed).toBe(true);
-    expect(internals(manager).sessions.has("idle-1")).toBe(false);
-    expect(internals(manager).eventBuffers.has("idle-1")).toBe(false);
+    expect(manager["sessions"].has("idle-1")).toBe(false);
+    expect(manager["eventBuffers"].has("idle-1")).toBe(false);
 
     const row = readHistoryRow("idle-1")!;
     expect(row.status).toBe("cancelled");
@@ -1234,7 +1222,7 @@ describe("AcpSessionManager.steerOrResume", () => {
     // Advance microtasks until the first call's resume has registered its
     // SessionEntry but is still gated inside resumeSession: the session
     // exists in memory with status "initializing".
-    while (!internals(manager).sessions.has("sor-init-1")) {
+    while (!manager["sessions"].has("sor-init-1")) {
       await Promise.resolve();
     }
     expect(requireSessionStatus(manager, "sor-init-1").status).toBe(
@@ -1287,8 +1275,8 @@ describe("AcpSessionManager.steerOrResume", () => {
     // The resumed session did not leak: process killed, maps cleared,
     // terminal row persisted.
     expect(fakeInstances[0]!.killed).toBe(true);
-    expect(internals(manager).sessions.has("sor-fail-1")).toBe(false);
-    expect(internals(manager).eventBuffers.has("sor-fail-1")).toBe(false);
+    expect(manager["sessions"].has("sor-fail-1")).toBe(false);
+    expect(manager["eventBuffers"].has("sor-fail-1")).toBe(false);
     expect(readHistoryRow("sor-fail-1")!.status).toBe("cancelled");
   });
 });

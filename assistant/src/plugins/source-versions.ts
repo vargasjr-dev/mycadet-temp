@@ -17,9 +17,10 @@
  * identical source adopts the existing document without rewriting, so
  * fingerprint diffs stay idempotent across restarts.
  */
-
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { z } from "zod";
 
 import { getMonitoringDataDir } from "../util/layout.js";
 
@@ -86,22 +87,27 @@ export function getSourceVersionsPath(): string {
  * missing, unparseable, or from a different format version — readers treat
  * all three as "no live-reload signal available" and keep their last state.
  */
+const sourceVersionsSchema = z.object({
+  format: z.literal(SOURCE_VERSIONS_FORMAT),
+  generation: z.number(),
+  writtenAt: z.string(),
+  plugins: z.record(
+    z.string(),
+    z.object({
+      fingerprint: z.string(),
+      evictionPaths: z.array(z.string()),
+      disabled: z.boolean(),
+    }),
+  ),
+});
+
 export function readSourceVersions(): SourceVersionsDocument | null {
   try {
     const raw: unknown = JSON.parse(
       readFileSync(getSourceVersionsPath(), "utf8"),
     );
-    if (typeof raw !== "object" || raw === null) {
-      return null;
-    }
-    const doc = raw as SourceVersionsDocument;
-    if (doc.format !== SOURCE_VERSIONS_FORMAT) {
-      return null;
-    }
-    if (typeof doc.plugins !== "object" || doc.plugins === null) {
-      return null;
-    }
-    return doc;
+    const parsed = sourceVersionsSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

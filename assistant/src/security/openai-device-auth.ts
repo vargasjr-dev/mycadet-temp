@@ -1,3 +1,4 @@
+import { parseJsonRecord } from "../util/json.js";
 /**
  * OpenAI Codex device-code authorization.
  *
@@ -13,8 +14,8 @@
  * either stays pending until the code expires or answers with a distinct error
  * code, both of which surface as a `DeviceAuthError`.
  */
-
 import { getLogger } from "../util/logger.js";
+import { isObjectRecord } from "../util/object.js";
 import type { OAuth2Config, OAuth2FlowResult } from "./oauth2.js";
 import { exchangeCodeForTokens } from "./oauth2.js";
 
@@ -131,7 +132,8 @@ export async function requestDeviceCode(
     );
   }
 
-  const data = (await response.json()) as Record<string, unknown>;
+  const raw: unknown = await response.json();
+  const data = isObjectRecord(raw) ? raw : {};
   const deviceAuthId = asString(data.device_auth_id);
   const userCode = asString(data.user_code);
   if (!deviceAuthId || !userCode) {
@@ -203,7 +205,8 @@ export async function pollForAuthorizationCode(
     }
 
     if (response?.ok) {
-      const data = (await response.json()) as Record<string, unknown>;
+      const raw: unknown = await response.json();
+      const data = isObjectRecord(raw) ? raw : {};
       const authorizationCode = asString(data.authorization_code);
       const codeVerifier = asString(data.code_verifier);
       if (!authorizationCode || !codeVerifier) {
@@ -318,10 +321,10 @@ async function readErrorBody(
     return {};
   }
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const parsed = parseJsonRecord(raw);
     const error = parsed.error;
-    if (error && typeof error === "object") {
-      const nested = error as Record<string, unknown>;
+    if (isObjectRecord(error)) {
+      const nested = error;
       const result: { code?: string; message?: string } = {};
       const code = asString(nested.code);
       if (code) {

@@ -10,7 +10,6 @@
  * Per-request filenames avoid dropped messages when overlapping invocations
  * race on the same signal file.
  */
-
 import { readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -38,8 +37,10 @@ import {
 } from "../persistence/attachments-store.js";
 import { getOrCreateConversation as getOrCreateConversationKey } from "../persistence/conversation-key-store.js";
 import { checkIngressForSecrets } from "../security/secret-ingress.js";
+import { parseJsonRecord } from "../util/json.js";
 import { getSignalsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
+import { isObjectRecord } from "../util/object.js";
 
 const log = getLogger("signal:user-message");
 
@@ -322,27 +323,15 @@ export async function handleUserMessageSignal(filename: string): Promise<void> {
   let parsedRequestId: string | undefined;
 
   try {
-    const parsed = JSON.parse(raw) as {
-      conversationKey?: string;
-      content?: string;
-      sourceChannel?: string;
-      interface?: string;
-      requestId?: string;
-      bypassSecretCheck?: boolean;
-      attachments?: Array<{
-        path?: string;
-        filename?: string;
-        mimeType?: string;
-      }>;
-    };
+    const parsed = parseJsonRecord(raw);
     const { requestId } = parsed;
-    parsedRequestId = requestId;
-
     if (!requestId || typeof requestId !== "string") {
       log.warn("User-message signal missing requestId");
       writeResult({ ok: false, error: "Missing requestId", requestId: null });
       return;
     }
+
+    parsedRequestId = requestId;
 
     if (!parsed.conversationKey || typeof parsed.conversationKey !== "string") {
       log.warn("User-message signal missing conversationKey");
@@ -365,6 +354,7 @@ export async function handleUserMessageSignal(filename: string): Promise<void> {
     if (Array.isArray(parsed.attachments)) {
       for (const a of parsed.attachments) {
         if (
+          isObjectRecord(a) &&
           typeof a.path === "string" &&
           typeof a.filename === "string" &&
           typeof a.mimeType === "string"
@@ -381,8 +371,12 @@ export async function handleUserMessageSignal(filename: string): Promise<void> {
     const result = await dispatchUserMessage({
       conversationKey: parsed.conversationKey,
       content: parsed.content,
-      sourceChannel: parsed.sourceChannel ?? "cadet",
-      sourceInterface: parsed.interface ?? "cli",
+      sourceChannel:
+        typeof parsed.sourceChannel === "string"
+          ? parsed.sourceChannel
+          : "cadet",
+      sourceInterface:
+        typeof parsed.interface === "string" ? parsed.interface : "cli",
       bypassSecretCheck: parsed.bypassSecretCheck === true,
       ...(attachments.length > 0 ? { attachments } : {}),
     });

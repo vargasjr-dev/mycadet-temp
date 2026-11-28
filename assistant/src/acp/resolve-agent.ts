@@ -24,7 +24,6 @@
  * the `acp_list_agents` tool — same merge semantics, plus per-entry
  * `available` / `setupHint` derived from the same binary resolution.
  */
-
 import { basename } from "node:path";
 
 import type { AcpAgentConfig as ConfiguredAcpAgent } from "../config/acp-schema.js";
@@ -34,6 +33,7 @@ import {
   DEFAULT_AGENT_NPM_PACKAGES,
 } from "../config/acp-schema.js";
 import { getConfig } from "../config/loader.js";
+import { getObjectProperty } from "../util/object.js";
 import type { AcpAgentConfig } from "./types.js";
 
 /**
@@ -75,7 +75,7 @@ export function formatResolveFailure(
     default: {
       const _exhaustive: never = failure;
       throw new Error(
-        `Unexpected acp resolver reason: ${(_exhaustive as { reason: string }).reason}`,
+        `Unexpected acp resolver reason: ${String(getObjectProperty(_exhaustive, "reason"))}`,
       );
     }
   }
@@ -217,7 +217,10 @@ function directLookup(
     return agent ? { agent, source: "config" } : undefined;
   }
   if (defaultAgent) {
-    return { agent: defaultAgent, source: "default" };
+    return {
+      agent: { ...defaultAgent, args: [...defaultAgent.args] },
+      source: "default",
+    };
   }
   return undefined;
 }

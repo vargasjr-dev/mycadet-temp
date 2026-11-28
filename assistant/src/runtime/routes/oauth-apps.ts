@@ -127,20 +127,32 @@ function handleGetApp({ queryParams = {} }: RouteHandlerArgs) {
 }
 
 async function handleUpsertApp({ body = {} }: RouteHandlerArgs) {
-  const b: Record<string, unknown> = body;
-  const providerKey = b.provider_key as string | undefined;
-  const clientId = b.client_id as string | undefined;
+  const {
+    provider_key: providerKey,
+    client_id: clientId,
+    client_secret: secret,
+    client_secret_credential_path: secretPath,
+  } = body;
 
-  if (!providerKey || !clientId) {
+  if (
+    typeof providerKey !== "string" ||
+    !providerKey ||
+    typeof clientId !== "string" ||
+    !clientId
+  ) {
     throw new BadRequestError("provider_key and client_id are required");
   }
 
-  const clientSecretOpts = b.client_secret
-    ? { clientSecretValue: b.client_secret as string }
-    : b.client_secret_credential_path
-      ? {
-          clientSecretCredentialPath: b.client_secret_credential_path as string,
-        }
+  if (
+    (secret !== undefined && typeof secret !== "string") ||
+    (secretPath !== undefined && typeof secretPath !== "string")
+  ) {
+    throw new BadRequestError("OAuth client secret fields must be strings");
+  }
+  const clientSecretOpts = secret
+    ? { clientSecretValue: secret }
+    : secretPath
+      ? { clientSecretCredentialPath: secretPath }
       : undefined;
 
   const row = await upsertApp(providerKey, clientId, clientSecretOpts);
@@ -149,11 +161,7 @@ async function handleUpsertApp({ body = {} }: RouteHandlerArgs) {
 }
 
 async function handleCreateApp({ body = {} }: RouteHandlerArgs) {
-  const { provider_key, client_id, client_secret } = body as {
-    provider_key?: string;
-    client_id?: string;
-    client_secret?: string;
-  };
+  const { provider_key, client_id, client_secret } = body;
 
   if (
     !provider_key ||

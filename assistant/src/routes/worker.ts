@@ -45,6 +45,7 @@ import {
   ROUTE_HOST_PROC_NAME,
   ROUTE_INVOKE_METHOD,
   type RouteInvokeParams,
+  routeInvokeParamsSchema,
 } from "./route-host-protocol.js";
 
 const log = getLogger("route-host");
@@ -150,7 +151,10 @@ async function handleInvoke(
       };
     }
     const request = reconstructRequest(params, body);
-    const response = (await handler(request)) as Response;
+    const response: unknown = await handler(request);
+    if (!(response instanceof Response)) {
+      throw new TypeError("Route handler must return a Response");
+    }
     return { ok: true, response };
   };
   const outcome = await (params.pluginName
@@ -190,8 +194,12 @@ function onConnection(socket: Socket): void {
         return;
       }
       const id = envelope.id;
-      const params = envelope.params as unknown as RouteInvokeParams;
-      handleInvoke(socket, id, params, binary).catch((err: unknown) => {
+      const params = routeInvokeParamsSchema.safeParse(envelope.params);
+      if (!params.success) {
+        replyError(socket, id, "Invalid route host invocation metadata");
+        return;
+      }
+      handleInvoke(socket, id, params.data, binary).catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
         log.error({ err, id }, "Route handler invocation failed");
         replyError(socket, id, message);

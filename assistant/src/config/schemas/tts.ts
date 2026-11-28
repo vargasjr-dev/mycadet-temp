@@ -119,10 +119,7 @@ export const TtsElevenLabsProviderConfigSchema = z
           "services.tts.providers.elevenlabs.conversationTimeoutSeconds must be a number",
       })
       .refine(
-        (v) =>
-          VALID_CONVERSATION_TIMEOUTS.includes(
-            v as (typeof VALID_CONVERSATION_TIMEOUTS)[number],
-          ),
+        (v) => VALID_CONVERSATION_TIMEOUTS.some((timeout) => timeout === v),
         {
           message: `services.tts.providers.elevenlabs.conversationTimeoutSeconds must be one of: ${VALID_CONVERSATION_TIMEOUTS.join(", ")}`,
         },

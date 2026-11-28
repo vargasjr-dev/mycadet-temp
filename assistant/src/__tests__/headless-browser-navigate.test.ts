@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { getObjectProperty } from "../util/object.js";
+
 // ── Mocks ────────────────────────────────────────────────────────────
 
 // ── Fake CdpClient ───────────────────────────────────────────────────
@@ -337,10 +339,14 @@ describe("executeBrowserNavigate", () => {
     const evaluateCalls = cdpSendCalls.filter(
       (c) => c.method === "Runtime.evaluate",
     );
-    const expressions = evaluateCalls.map(
-      (c) => (c.params as Record<string, unknown>)["expression"] as string,
+    const expressions = evaluateCalls.map((c) =>
+      getObjectProperty(c.params, "expression"),
     );
-    expect(expressions.some((e) => e.includes("readyState"))).toBe(true);
+    expect(
+      expressions.some(
+        (e) => typeof e === "string" && e.includes("readyState"),
+      ),
+    ).toBe(true);
     expect(expressions).toContain("document.location.href");
     expect(expressions).toContain("document.title");
 

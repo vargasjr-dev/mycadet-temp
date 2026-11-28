@@ -262,10 +262,11 @@ describe("isBoundGuardianActor", () => {
 
 describe("processChannelMessageInBackground — reply delivery", () => {
   const trustCtx: TrustContext = {
+    sourceChannel: "slack",
     trustClass: "guardian",
     guardianExternalUserId: "guardian-1",
     requesterExternalUserId: "guardian-1",
-  } as unknown as TrustContext;
+  };
 
   const flush = (): Promise<void> =>
     new Promise((resolve) => setTimeout(resolve, 10));
@@ -858,10 +859,11 @@ describe("processChannelMessageInBackground — reply delivery", () => {
 
 describe("processChannelMessageInBackground — admission (queue if busy)", () => {
   const trustCtx: TrustContext = {
+    sourceChannel: "slack",
     trustClass: "guardian",
     guardianExternalUserId: "guardian-1",
     requesterExternalUserId: "guardian-1",
-  } as unknown as TrustContext;
+  };
 
   const flush = (): Promise<void> =>
     new Promise((resolve) => setTimeout(resolve, 10));
@@ -1095,10 +1097,11 @@ describe("processChannelMessageInBackground — admission (queue if busy)", () =
 
 describe("channel activity timing", () => {
   const trustCtx: TrustContext = {
+    sourceChannel: "slack",
     trustClass: "guardian",
     guardianExternalUserId: "guardian-1",
     requesterExternalUserId: "guardian-1",
-  } as unknown as TrustContext;
+  };
 
   const flush = (): Promise<void> =>
     new Promise((resolve) => setTimeout(resolve, 10));

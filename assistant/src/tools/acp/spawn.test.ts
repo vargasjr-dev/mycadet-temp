@@ -692,7 +692,9 @@ describe("pre-spawn Claude auth rejection", () => {
     const proc = new AcpAgentProcess(
       "claude",
       { command: "claude-agent-acp", args: [] },
-      (() => ({})) as never,
+      () => {
+        throw new Error("No ACP client should be created");
+      },
     );
     (proc as unknown as { connection: unknown }).connection = {
       newSession: () =>
@@ -707,7 +709,7 @@ describe("pre-spawn Claude auth rejection", () => {
         },
       ],
     };
-    (proc as unknown as { spawnedEnv: unknown }).spawnedEnv = {};
+    proc["spawnedEnv"] = {};
     const realSeamError: unknown = await proc.createSession("/tmp").then(
       () => null,
       (e: unknown) => e,

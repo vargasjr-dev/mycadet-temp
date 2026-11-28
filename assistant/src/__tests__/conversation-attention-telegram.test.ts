@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 
 process.env.DISABLE_HTTP_AUTH = "true";
 
@@ -252,10 +253,10 @@ describe("Telegram callback seen signals", () => {
 
     // Register a pending interaction so the approval interception handles it
     const handleConfirmationResponse = mock(() => {});
-    const _mockSession = {
+    const _mockSession = asConversation({
       handleConfirmationResponse,
       ensureActorScopedHistory: async () => {},
-    } as unknown as import("../daemon/conversation.js").Conversation;
+    });
     _conversationMocks.set(conversationId, _mockSession);
     pendingInteractions.register("req-cb-test", {
       conversationId,

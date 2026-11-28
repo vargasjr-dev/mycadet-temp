@@ -15,10 +15,7 @@ import {
   browserOperationLifecycle,
   executeBrowserOperation,
 } from "../../browser/operations.js";
-import {
-  BROWSER_OPERATIONS,
-  type BrowserOperation,
-} from "../../browser/types.js";
+import { BROWSER_OPERATIONS } from "../../browser/types.js";
 import { shouldUseVirtualDesktopBrowser } from "../../browser/virtual-desktop-target.js";
 import { bestEffortModeSessionTracking } from "../../daemon/mode-session-tracking.js";
 import { executeDesktopBrowserOperation } from "../../desktop/desktop-browser-operations.js";
@@ -78,12 +75,11 @@ async function handleBrowserExecute({
     abortSignal,
   );
   const { context, conversation } = resolved;
-  const typedOperation = operation as BrowserOperation;
   const operationToken = conversation?.currentRequestId
     ? bestEffortModeSessionTracking("browser admission", () =>
         conversation.browserModeSessions.beginOperation({
           turnId: conversation.currentRequestId!,
-          lifecycle: browserOperationLifecycle(typedOperation),
+          lifecycle: browserOperationLifecycle(operation),
           at: Date.now(),
         }),
       )
@@ -100,9 +96,9 @@ async function handleBrowserExecute({
         at: Date.now(),
         isError,
         cancelled: context.signal?.aborted === true,
-        ...(typedOperation === "close"
+        ...(operation === "close"
           ? { terminalReason: "browser_closed" as const }
-          : typedOperation === "detach"
+          : operation === "detach"
             ? { terminalReason: "browser_detached" as const }
             : {}),
       }),
@@ -110,7 +106,7 @@ async function handleBrowserExecute({
   };
   let result;
   try {
-    result = await execute(typedOperation, input, context);
+    result = await execute(operation, input, context);
   } catch (error) {
     finishOperationTracking(true);
     throw error;

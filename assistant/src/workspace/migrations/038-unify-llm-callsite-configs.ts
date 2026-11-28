@@ -123,7 +123,7 @@ export const unifyLlmCallSiteConfigsMigration: WorkspaceMigration = {
       // match `LLMConfigBase` defaults.
       temperature:
         existingDefault && "temperature" in existingDefault
-          ? (existingDefault.temperature as number | null)
+          ? existingDefault.temperature
           : null,
     };
     const thinking =
@@ -350,8 +350,8 @@ export const unifyLlmCallSiteConfigsMigration: WorkspaceMigration = {
 // admit MORE legitimate values, never narrow them) and prevents an `effort:
 // "xhigh"` legacy value from being silently downgraded to "max" during the
 // consolidation below.
-const EFFORT_VALUES = new Set(["low", "medium", "high", "xhigh", "max"]);
-const SPEED_VALUES = new Set(["standard", "fast"]);
+const EFFORT_VALUES = ["low", "medium", "high", "xhigh", "max"] as const;
+const SPEED_VALUES = ["standard", "fast"] as const;
 const MODEL_INTENT_VALUES = new Set([
   "latency-optimized",
   "quality-optimized",
@@ -427,11 +427,9 @@ function readPositiveInt(value: unknown): number | undefined {
 
 function readEnum<T extends string>(
   value: unknown,
-  allowed: Set<string>,
+  allowed: readonly T[],
 ): T | undefined {
-  return typeof value === "string" && allowed.has(value)
-    ? (value as T)
-    : undefined;
+  return allowed.find((candidate) => candidate === value);
 }
 
 function readModelIntent(value: unknown): string | undefined {

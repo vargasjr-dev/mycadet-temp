@@ -8,6 +8,7 @@ import type {
   ScopedCdpClient,
   TabInfo,
 } from "../tools/browser/cdp-client/types.js";
+import { getObjectProperty } from "../util/object.js";
 import {
   desktopCursorExpression,
   REMOVE_DESKTOP_CURSOR,
@@ -88,8 +89,8 @@ export class DesktopBrowserClient {
           this.invalidateSnapshot();
         }
         if (event.method === "Target.detachedFromTarget") {
-          const detached = (event.params as { sessionId?: string })?.sessionId;
-          if (detached) {
+          const detached = getObjectProperty(event.params, "sessionId");
+          if (typeof detached === "string" && detached) {
             this.cursorPositions.delete(detached);
           }
           for (const [target, session] of this.sessions) {

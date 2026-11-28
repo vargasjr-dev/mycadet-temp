@@ -6,13 +6,13 @@
  * OAuth2 flow. Each hook is keyed by canonical service name and receives
  * the raw token response so it can perform provider-specific actions.
  */
-
 import {
   authTest,
   conversationsOpen,
   postMessage,
 } from "../../messaging/providers/slack/client.js";
 import { getLogger } from "../../util/logger.js";
+import { getObjectProperty } from "../../util/object.js";
 
 const log = getLogger("post-connect-hooks");
 
@@ -28,12 +28,15 @@ type PostConnectHook = (ctx: PostConnectHookContext) => Promise<void>;
 // ---------------------------------------------------------------------------
 
 async function slackWelcomeDM(ctx: PostConnectHookContext): Promise<void> {
-  const botToken = ctx.rawTokenResponse.access_token as string | undefined;
-  const authedUser = ctx.rawTokenResponse.authed_user as
-    | Record<string, unknown>
-    | undefined;
-  const installingUserId = authedUser?.id as string | undefined;
-  if (!botToken || !installingUserId) {
+  const botToken = ctx.rawTokenResponse.access_token;
+  const authedUser = ctx.rawTokenResponse.authed_user;
+  const installingUserId = getObjectProperty(authedUser, "id");
+  if (
+    typeof botToken !== "string" ||
+    !botToken ||
+    typeof installingUserId !== "string" ||
+    !installingUserId
+  ) {
     return;
   }
 

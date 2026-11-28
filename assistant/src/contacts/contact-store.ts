@@ -1,4 +1,3 @@
-import { ChannelId } from "@mycadet/service-contracts/channels";
 import { and, asc, desc, eq, like, sql } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
@@ -280,9 +279,7 @@ export function upsertContact(params: {
   // (lookups, inserts, conflict checks) uses the canonical form.
   const canonicalChannels = params.channels?.map((ch) => ({
     ...ch,
-    address:
-      canonicalizeInboundIdentity(ch.type as ChannelId, ch.address) ??
-      ch.address,
+    address: canonicalizeInboundIdentity(ch.type, ch.address) ?? ch.address,
   }));
 
   let contactId = params.id;
@@ -977,8 +974,7 @@ export function findContactByAddress(
   type: string,
   address: string,
 ): ContactWithChannels | null {
-  const canonical =
-    canonicalizeInboundIdentity(type as ChannelId, address) ?? address;
+  const canonical = canonicalizeInboundIdentity(type, address) ?? address;
   const db = getDb();
   const channel = db
     .select()
@@ -1036,10 +1032,8 @@ export function findContactChannel(params: {
 }): { contact: ContactWithChannels; channel: ContactChannel } | null {
   if (params.address) {
     const canonical =
-      canonicalizeInboundIdentity(
-        params.channelType as ChannelId,
-        params.address,
-      ) ?? params.address;
+      canonicalizeInboundIdentity(params.channelType, params.address) ??
+      params.address;
     const contact = findContactByAddress(params.channelType, canonical);
     if (contact) {
       const ch = contact.channels.find(

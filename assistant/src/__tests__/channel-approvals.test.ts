@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 process.env.DISABLE_HTTP_AUTH = "true";
 
 // Map conversationId → mock session so findConversation returns the right mock.
-const conversationMocks = new Map<string, unknown>();
+const conversationMocks = new Map<string, Conversation>();
 mock.module("../daemon/conversation-registry.js", () => ({
   findConversation: (id: string) => conversationMocks.get(id),
 }));
@@ -221,7 +221,7 @@ describe("handleChannelDecision", () => {
 
   test('approves once via session.handleConfirmationResponse with "allow"', () => {
     registerPendingConfirmation("req-1", "conv-1", "shell");
-    const mockConv = conversationMocks.get("conv-1") as Conversation;
+    const mockConv = conversationMocks.get("conv-1")!;
     const decision: ApprovalDecisionResult = {
       action: "approve_once",
       source: "plain_text",
@@ -239,7 +239,7 @@ describe("handleChannelDecision", () => {
 
   test('rejects via session.handleConfirmationResponse with "deny"', () => {
     registerPendingConfirmation("req-1", "conv-1", "shell");
-    const mockConv = conversationMocks.get("conv-1") as Conversation;
+    const mockConv = conversationMocks.get("conv-1")!;
     const decision: ApprovalDecisionResult = {
       action: "reject",
       source: "button",
@@ -257,9 +257,9 @@ describe("handleChannelDecision", () => {
 
   test("uses decision.requestId to target the matching pending interaction", () => {
     registerPendingConfirmation("req-older", "conv-1", "shell");
-    const olderMock = conversationMocks.get("conv-1") as Conversation;
+    const olderMock = conversationMocks.get("conv-1")!;
     registerPendingConfirmation("req-newer", "conv-1", "browser");
-    const newerMock = conversationMocks.get("conv-1") as Conversation;
+    const newerMock = conversationMocks.get("conv-1")!;
     const decision: ApprovalDecisionResult = {
       action: "approve_once",
       source: "button",

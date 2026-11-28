@@ -14,6 +14,12 @@ import { GATEWAY_PRINCIPALS } from "../auth/route-policy.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
 import type { RouteDefinition } from "./types.js";
 
+const callbackBody = z.object({
+  state: z.string(),
+  code: z.string().optional(),
+  error: z.string().optional(),
+});
+
 export const ROUTES: RouteDefinition[] = [
   {
     operationId: "internal_oauth_callback",
@@ -27,17 +33,9 @@ export const ROUTES: RouteDefinition[] = [
     description:
       "Receives forwarded OAuth callback results (code or error) from the gateway and resolves the pending callback in the runtime.",
     tags: ["internal"],
-    requestBody: z.object({
-      state: z.string(),
-      code: z.string().optional(),
-      error: z.string().optional(),
-    }),
+    requestBody: callbackBody,
     handler: ({ body }) => {
-      const { state, code, error } = body as {
-        state: string;
-        code?: string;
-        error?: string;
-      };
+      const { state, code, error } = callbackBody.parse(body);
 
       if (!state) {
         throw new BadRequestError("Missing state parameter");

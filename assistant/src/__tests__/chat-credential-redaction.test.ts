@@ -10,6 +10,8 @@
  */
 import { describe, expect, mock, test } from "bun:test";
 
+import { z } from "zod";
+
 import { useMemorySecureKeys } from "./helpers/secure-keys.js";
 
 const SECRET_STORE = useMemorySecureKeys();
@@ -405,7 +407,10 @@ describe("persisted text rider", () => {
       [{ type: "text", text: "hello" }],
       [],
     );
-    expect((block as { _redactionVersion?: number })._redactionVersion).toBe(2);
+    expect(
+      z.looseObject({ _redactionVersion: z.number().optional() }).parse(block)
+        ._redactionVersion,
+    ).toBe(2);
   });
 });
 
