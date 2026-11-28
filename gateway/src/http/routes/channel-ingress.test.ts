@@ -28,7 +28,6 @@ import {
 } from "../../db/schema.js";
 import {
   listWebhookIngressRoutes,
-  reconcilePluginWebhookIngressRoutes,
   registerWebhookIngressRoute,
 } from "../../db/webhook-ingress-route-store.js";
 
