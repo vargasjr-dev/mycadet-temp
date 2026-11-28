@@ -282,7 +282,7 @@ describe("scope profile contract", () => {
 
   for (const [profile, expectedScopes] of Object.entries(EXPECTED_PROFILES)) {
     test(`${profile} resolves to exactly the expected scopes`, () => {
-      const resolved = resolveScopeProfile(profile as ScopeProfile);
+      const resolved = resolveScopeProfile(profile);
       const resolvedArray = [...resolved].sort();
       const expectedSorted = [...expectedScopes].sort();
 

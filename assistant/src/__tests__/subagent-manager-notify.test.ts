@@ -38,52 +38,6 @@ import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.j
 import { SubagentManager } from "../subagent/manager.js";
 import type { SubagentState } from "../subagent/types.js";
 
-/** Minimal shape matching the private CloudSubagent interface for test injection. */
-interface FakeCloudSubagent {
-  runInFlight?: boolean;
-  conversation: {
-    abort: () => void;
-    abortScheduledRun?: (runId: string) => void;
-    dispose: () => void;
-    messages: Array<{
-      role: string;
-      content: Array<{ type: string; text: string }>;
-    }>;
-    sendToClient: (msg: AssistantEvent) => void;
-    loadFromDb?: () => Promise<void>;
-    persistUserMessage?: () => { id: string; deduplicated: boolean };
-    runAgentLoop?: () => Promise<void>;
-    usageStats: {
-      inputTokens: number;
-      outputTokens: number;
-      estimatedCost: number;
-    };
-    subagentDeniedToolNames: Set<string>;
-    subagentToolStats: {
-      calls: number;
-      succeeded: number;
-      filesWritten: Set<string>;
-    };
-  } | null;
-  state: SubagentState;
-  parentSendToClient: (msg: AssistantEvent) => void;
-  /** Sticky marker that a follow-up turn was queued during the run. */
-  hadEnqueuedMessages?: boolean;
-}
-
-/** Type-safe accessor for SubagentManager's private internals via bracket notation. */
-interface ManagerInternals {
-  subagents: Map<string, FakeCloudSubagent>;
-  parentToChildren: Map<string, Set<string>>;
-  runSubagent: (subagentId: string, objective: string) => Promise<void>;
-  releaseConversation: (managed: FakeCloudSubagent) => void;
-  stopSweep: () => void;
-}
-
-function asInternals(manager: SubagentManager): ManagerInternals {
-  return manager as unknown as ManagerInternals;
-}
-
 /**
  * Inject a fake managed subagent into the manager's private maps
  * so we can test abort/notification logic without needing a real Conversation.
@@ -94,7 +48,7 @@ function injectFakeSubagent(
   state: SubagentState,
   parentSendToClient?: (msg: AssistantEvent) => void,
 ): void {
-  const fakeSession: FakeCloudSubagent["conversation"] = {
+  const fakeSession = asConversation({
     abort: () => {},
     dispose: () => {},
     messages: [],
@@ -106,11 +60,10 @@ function injectFakeSubagent(
       succeeded: 0,
       filesWritten: new Set<string>(),
     },
-  };
+  });
 
-  const internals = asInternals(manager);
-  const subagents = internals.subagents;
-  const parentToChildren = internals.parentToChildren;
+  const subagents = manager["subagents"];
+  const parentToChildren = manager["parentToChildren"];
 
   subagents.set(subagentId, {
     conversation: fakeSession,
@@ -338,14 +291,14 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     injectFakeSubagent(manager, subagentId, state);
 
     // Patch the fake conversation to simulate a successful agent loop.
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
     managed.conversation!.runAgentLoop = async () => {};
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(state.status).toBe("completed");
     expect(state.usage).toEqual({
@@ -360,7 +313,7 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     );
     expect(capturedNotifications[0].message).toContain("subagent_read");
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("a scheduled child's terminal notification carries the firing's run id", async () => {
@@ -374,19 +327,19 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     state.config.cronRunId = "cron-run-42";
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
     managed.conversation!.runAgentLoop = async () => {};
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(capturedNotifications).toHaveLength(1);
     expect(capturedNotifications[0].cronRunId).toBe("cron-run-42");
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("an unscheduled child's notification carries no run id", async () => {
@@ -397,19 +350,19 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
     managed.conversation!.runAgentLoop = async () => {};
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(capturedNotifications).toHaveLength(1);
     expect(capturedNotifications[0].cronRunId).toBeUndefined();
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("failed subagent notifies parent with error and asks user before retry", async () => {
@@ -420,9 +373,9 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     injectFakeSubagent(manager, subagentId, state);
 
     // Patch the fake conversation to simulate a failure.
-    const managed = asInternals(manager).subagents.get(subagentId)!;
+    const managed = manager["subagents"].get(subagentId)!;
 
-    managed.conversation!.persistUserMessage = () => ({
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -430,7 +383,7 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
       throw new Error("API rate limit exceeded");
     };
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(state.status).toBe("failed");
     expect(state.error).toBe("API rate limit exceeded");
@@ -446,7 +399,7 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     );
     expect(capturedNotifications[0].message).toContain("Do NOT re-spawn");
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("a settled run's notification carries what it actually ran", async () => {
@@ -456,8 +409,8 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -468,13 +421,13 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
       counters.filesWritten.add("/report.md");
     };
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(capturedNotifications[0].message).toContain(
       "[stats: 2 tool calls, 2 succeeded, files written via file_write/file_edit: 1]",
     );
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("a queued follow-up turn's tool calls reach the reported stats", async () => {
@@ -484,8 +437,8 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -498,7 +451,7 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     // retained past the run so it can drain that turn afterwards.
     managed.hadEnqueuedMessages = true;
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     // The run's own harvest only ever sees its own calls.
     expect(state.stats).toEqual({ calls: 2, succeeded: 2, filesWritten: 0 });
@@ -521,7 +474,7 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
       stats: { calls: 5, succeeded: 4, filesWritten: 1 },
     });
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("releasing the conversation freezes the settled counters", async () => {
@@ -531,8 +484,8 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -542,7 +495,7 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     };
     managed.hadEnqueuedMessages = true;
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     const counters = managed.conversation!.subagentToolStats;
     counters.calls += 4;
@@ -550,7 +503,7 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
 
     // The sweep releases the retained conversation once the drain has had its
     // window; the last reading is taken on the way out and stands afterwards.
-    asInternals(manager).releaseConversation(managed);
+    manager["releaseConversation"](managed);
 
     expect(managed.conversation).toBeNull();
     expect(manager.currentToolStats(subagentId)).toEqual({
@@ -558,7 +511,7 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
       stats: { calls: 5, succeeded: 4, filesWritten: 0 },
     });
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("a run that never harvested reports nothing rather than a zero", () => {
@@ -591,9 +544,9 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     const state = makeState(subagentId, { status: "aborted" });
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
+    const managed = manager["subagents"].get(subagentId)!;
 
-    managed.conversation!.persistUserMessage = () => ({
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -601,12 +554,12 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
       throw new Error("Conversation aborted");
     };
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     // Should NOT notify — status was already terminal (aborted).
     expect(capturedNotifications).toHaveLength(0);
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 });
 
@@ -621,11 +574,10 @@ describe("SubagentManager hasActiveChildren", () => {
 
     expect(manager.hasActiveChildren("parent-sess-1")).toBe(true);
 
-    asInternals(manager).subagents.get("sub-running")!.state.status =
-      "awaiting_input";
+    manager["subagents"].get("sub-running")!.state.status = "awaiting_input";
     expect(manager.hasActiveChildren("parent-sess-1")).toBe(true);
 
-    asInternals(manager).subagents.get("sub-running")!.state.status = "pending";
+    manager["subagents"].get("sub-running")!.state.status = "pending";
     expect(manager.hasActiveChildren("parent-sess-1")).toBe(true);
   });
 
@@ -637,7 +589,7 @@ describe("SubagentManager hasActiveChildren", () => {
     injectFakeSubagent(manager, "sub-user", makeState("sub-user"));
     expect(manager.hasActiveChildren("parent-sess-1", "run-owned")).toBe(true);
     expect(manager.hasActiveChildren("parent-sess-1", "run-other")).toBe(false);
-    const managed = asInternals(manager).subagents.get("sub-owned")!;
+    const managed = manager["subagents"].get("sub-owned")!;
     managed.state.status = "completed";
     managed.runInFlight = true;
     expect(manager.hasActiveChildren("parent-sess-1", "run-owned")).toBe(true);
@@ -782,9 +734,9 @@ describe("SubagentManager abort race guard", () => {
     injectFakeSubagent(manager, subagentId, state);
 
     // Patch conversation to simulate successful completion after abort.
-    const managed = asInternals(manager).subagents.get(subagentId)!;
+    const managed = manager["subagents"].get(subagentId)!;
 
-    managed.conversation!.persistUserMessage = () => ({
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -793,14 +745,14 @@ describe("SubagentManager abort race guard", () => {
       { role: "assistant", content: [{ type: "text", text: "Done!" }] },
     ];
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     // Should NOT notify — status was already terminal (aborted) when loop finished.
     expect(capturedNotifications).toHaveLength(0);
     // Status should remain aborted, not overwritten to completed.
     expect(state.status).toBe("aborted");
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 });
 
@@ -823,8 +775,7 @@ describe("scheduled subagent cancellation", () => {
       const state = makeState("task-schedule");
       state.config.cronRunId = owned ? "run-timeout" : "run-other";
       injectFakeSubagent(manager, "task-schedule", state);
-      const child =
-        asInternals(manager).subagents.get("task-schedule")!.conversation!;
+      const child = manager["subagents"].get("task-schedule")!.conversation!;
       const abort = mock(() => {});
       const abortScheduledRun = mock((_runId: string) => {});
       child.abort = abort;
@@ -840,7 +791,9 @@ describe("scheduled subagent cancellation", () => {
         expect(abortScheduledRun).toHaveBeenCalledWith("run-timeout");
       }
       expect(state.status).toBe(owned ? "aborted" : "running");
-      asInternals(manager).stopSweep();
+      manager["stopSweep"]();
     });
   }
 });
+
+import { asConversation } from "./helpers/mock-conversation.js";

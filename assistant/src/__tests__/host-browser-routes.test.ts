@@ -29,15 +29,11 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../runtime/routes/errors.js";
-import { ROUTES } from "../runtime/routes/host-browser-routes.js";
+import { handleHostBrowserResult } from "../runtime/routes/host-browser-routes.js";
 
 afterAll(() => {
   mock.restore();
 });
-
-const handleHostBrowserResult = ROUTES.find(
-  (r) => r.endpoint === "host-browser-result",
-)!.handler as (args: Record<string, unknown>) => Promise<unknown>;
 
 // ── Tests ────────────────────────────────────────────────────────────
 

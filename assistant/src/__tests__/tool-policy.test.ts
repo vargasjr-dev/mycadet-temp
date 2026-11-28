@@ -33,18 +33,11 @@ describe("isToolAllowed", () => {
   });
 
   test("denies when allowedTools is undefined", () => {
-    expect(
-      isToolAllowed(
-        "browser_fill_credential",
-        undefined as unknown as string[],
-      ),
-    ).toBe(false);
+    expect(isToolAllowed("browser_fill_credential", undefined)).toBe(false);
   });
 
   test("denies when allowedTools is a string (not an array)", () => {
-    expect(
-      isToolAllowed("b", "browser_fill_credential" as unknown as string[]),
-    ).toBe(false);
+    expect(isToolAllowed("b", "browser_fill_credential")).toBe(false);
   });
 
   test("denies when toolName is empty", () => {
@@ -52,9 +45,7 @@ describe("isToolAllowed", () => {
   });
 
   test("denies when toolName is not a string", () => {
-    expect(
-      isToolAllowed(null as unknown as string, ["browser_fill_credential"]),
-    ).toBe(false);
+    expect(isToolAllowed(null, ["browser_fill_credential"])).toBe(false);
   });
 
   // ── Exact match (no wildcards) ──────────────────────────────────────

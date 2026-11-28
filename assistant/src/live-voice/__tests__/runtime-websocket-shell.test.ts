@@ -9,10 +9,12 @@ import {
   test,
 } from "bun:test";
 
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import type {
   StreamingTranscriber,
   SttStreamServerEvent,
 } from "../../stt/types.js";
+import { openBunWebSocket } from "../../util/bun-websocket.js";
 
 // `mock.module` is process-global in Bun and leaks into sibling files that
 // run later in the same `bun test` invocation, so the STT/preflight stubs
@@ -165,7 +167,11 @@ async function waitForJsonFrame(
         reject(new Error("Expected text WebSocket message"));
         return;
       }
-      resolve(JSON.parse(data) as JsonFrame);
+      try {
+        resolve(jsonObjectSchema.parse(JSON.parse(data)));
+      } catch (error) {
+        reject(error);
+      }
     };
     const onClose = () => {
       cleanup();
@@ -227,9 +233,9 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
   });
 
   function openLiveVoiceClient(): WebSocket {
-    const ws = new WebSocket(`${wsBaseUrl}/v1/live-voice`, {
+    const ws = openBunWebSocket(`${wsBaseUrl}/v1/live-voice`, {
       headers: gatewayIdentityHeaders,
-    } as never);
+    });
     clients.push(ws);
     return ws;
   }

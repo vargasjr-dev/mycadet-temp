@@ -115,7 +115,7 @@ afterAll(() => {
 
 const handleHostCuResult = ROUTES.find(
   (r: { endpoint: string }) => r.endpoint === "host-cu-result",
-)!.handler as (args: Record<string, unknown>) => Promise<unknown>;
+)!.handler;
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 

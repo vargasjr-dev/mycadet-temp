@@ -504,9 +504,7 @@ export class JevProvider implements Provider {
     const configObj: Record<string, unknown> | undefined = config;
     const modelOverride =
       typeof configObj?.model === "string" ? configObj?.model : undefined;
-    const usageAttributionHeaders = configObj?.usageAttributionHeaders as
-      | Record<string, string>
-      | undefined;
+    const usageAttributionHeaders = config?.usageAttributionHeaders;
     const activeModel = modelOverride?.trim() || this.defaultModel;
     const override = parseSystemOneOverride(lastUserText(messages));
     const request: JevSystemOneRequest = {

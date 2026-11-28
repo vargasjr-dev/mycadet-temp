@@ -163,16 +163,16 @@ describe("injectActivityField", () => {
   test("passes through undefined/null input_schema unchanged (no crash)", () => {
     // Repro for the crash where an MCP server returned a tool with missing
     // inputSchema and `injectActivityField` threw on `schema.type` access.
-    const defs: ToolDefinition[] = [
+    const defs = [
       {
         name: "missing",
         description: "x",
-        input_schema: undefined as unknown as object,
+        input_schema: undefined,
       },
       {
         name: "nullish",
         description: "x",
-        input_schema: null as unknown as object,
+        input_schema: null,
       },
     ];
     const result = injectActivityField(defs);
@@ -614,7 +614,7 @@ describe("stripActivityField", () => {
       {
         name: "nullish",
         description: "x",
-        input_schema: null as unknown as object,
+        input_schema: null,
       },
     ];
     const result = stripActivityField(defs);

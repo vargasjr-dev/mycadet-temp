@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { openBunWebSocket } from "../../util/bun-websocket.js";
 /**
  * xAI TTS WebSocket streaming session.
  *
@@ -63,18 +64,7 @@ interface XaiTtsFrame {
  * custom headers, unlike the browser WebSocket API.
  */
 function createWebSocket(url: string, apiKey: string): WsLike {
-  const WebSocketCtor = (
-    globalThis as unknown as {
-      WebSocket: new (
-        url: string,
-        options?: { headers?: Record<string, string> },
-      ) => WsLike;
-    }
-  ).WebSocket;
-  if (typeof WebSocketCtor !== "function") {
-    throw new Error("global WebSocket is not available in this runtime");
-  }
-  return new WebSocketCtor(url, {
+  return openBunWebSocket(url, {
     headers: {
       Authorization: `Bearer ${apiKey}`,
     },

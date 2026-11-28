@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { fetchMock } from "./helpers/fetch-mock.js";
 import { useMemorySecureKeys } from "./helpers/secure-keys.js";
 
 let cloudAssistantId = "asst_123";
@@ -32,11 +33,13 @@ beforeEach(() => {
   cloudAssistantId = "asst_123";
   fetchCalls.length = 0;
   fetchImpl = async () => new Response("{}", { status: 200 });
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input.toString();
-    fetchCalls.push({ url, init });
-    return fetchImpl(url, init);
-  }) as typeof fetch;
+  globalThis.fetch = fetchMock(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      fetchCalls.push({ url, init });
+      return fetchImpl(url, init);
+    },
+  );
 });
 
 afterEach(() => {

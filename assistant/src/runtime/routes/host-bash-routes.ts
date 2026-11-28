@@ -85,7 +85,7 @@ async function handleHostBashResult({ body, headers }: RouteHandlerArgs) {
 // Route definitions (shared HTTP + IPC)
 // ---------------------------------------------------------------------------
 
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
     operationId: "host_bash_result",
     endpoint: "host-bash-result",
@@ -120,4 +120,4 @@ export const ROUTES: RouteDefinition[] = [
     },
     handler: handleHostBashResult,
   },
-];
+] satisfies RouteDefinition[];

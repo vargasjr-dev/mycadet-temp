@@ -119,12 +119,14 @@ describe("synthesizeOverXaiTtsSocket", () => {
     Reflect.set(
       globalThis,
       "WebSocket",
-      class {
+      class extends MockWebSocket {
         constructor(
           url: string,
           options?: { headers?: Record<string, string> },
         ) {
+          super();
           constructorCalls.push({ url, options });
+          Object.setPrototypeOf(ws, new.target.prototype);
           return ws;
         }
       },

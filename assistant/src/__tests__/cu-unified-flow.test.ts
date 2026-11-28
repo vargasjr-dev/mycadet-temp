@@ -4,12 +4,12 @@
  * Tests the surfaceProxyResolver's CU tool routing — the integration
  * point between the agent loop and the HostCuProxy.
  */
-
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import { z } from "zod";
 
 import { ComputerUseModeSessionProducer } from "../daemon/computer-use-mode-session.js";
+import { ConversationModeSessionCoordinator } from "../daemon/conversation-mode-session.js";
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
@@ -82,10 +82,10 @@ function buildMockContext(
   // attach one (the gate denies, or the context predates the hook).
   ensureHostProxiesForTurn?: () => void,
 ): Conversation {
-  const computerUseModeSessions = {
-    recordAction: () => false,
-    endTask: () => false,
-  } as unknown as Conversation["computerUseModeSessions"];
+  const computerUseModeSessions = new ComputerUseModeSessionProducer(
+    new ConversationModeSessionCoordinator("test-session"),
+    () => false,
+  );
   const ctx: Conversation = asConversation({
     conversationId: "test-session",
     trustContext:

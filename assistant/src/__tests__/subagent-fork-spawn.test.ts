@@ -11,54 +11,8 @@ import { SubagentManager } from "../subagent/manager.js";
 import type { SubagentConfig, SubagentState } from "../subagent/types.js";
 import { asConversation } from "./helpers/mock-conversation.js";
 
-/** Minimal shape matching the private CloudSubagent interface for test injection. */
-interface FakeCloudSubagent {
-  conversation: {
-    abort: () => void;
-    dispose: () => void;
-    messages: Message[];
-    sendToClient: (msg: AssistantEvent) => void;
-    persistUserMessage?: () => { id: string; deduplicated: boolean };
-    runAgentLoop?: () => Promise<void>;
-    enqueueMessage?: () => { rejected: boolean; queued: boolean };
-    injectInheritedContext?: (messages: Message[]) => void;
-    setSubagentAllowedTools?: (tools: Set<string>) => void;
-    getCurrentSystemPrompt?: () => string;
-    usageStats: {
-      inputTokens: number;
-      outputTokens: number;
-      estimatedCost: number;
-    };
-    subagentDeniedToolNames: Set<string>;
-    subagentToolStats: {
-      calls: number;
-      succeeded: number;
-      filesWritten: Set<string>;
-    };
-  } | null;
-  state: SubagentState;
-  parentSendToClient: (msg: AssistantEvent) => void;
-  retainedUntil?: number;
-  hadEnqueuedMessages?: boolean;
-}
-
-/** Type-safe accessor for SubagentManager's private internals via bracket notation. */
-interface ManagerInternals {
-  subagents: Map<string, FakeCloudSubagent>;
-  parentToChildren: Map<string, Set<string>>;
-  runSubagent: (subagentId: string, objective: string) => Promise<void>;
-  sweepTerminal: () => void;
-  stopSweep: () => void;
-}
-
-function asInternals(manager: SubagentManager): ManagerInternals {
-  return manager as unknown as ManagerInternals;
-}
-
-function makeFakeConversation(): NonNullable<
-  FakeCloudSubagent["conversation"]
-> {
-  return {
+function makeFakeConversation(): Conversation {
+  return asConversation({
     abort: () => {},
     dispose: () => {},
     messages: [],
@@ -70,7 +24,7 @@ function makeFakeConversation(): NonNullable<
       succeeded: 0,
       filesWritten: new Set<string>(),
     },
-  };
+  });
 }
 
 function injectFakeSubagent(
@@ -78,11 +32,9 @@ function injectFakeSubagent(
   subagentId: string,
   state: SubagentState,
   parentSendToClient?: (msg: AssistantEvent) => void,
-  conversation?: FakeCloudSubagent["conversation"],
+  conversation?: Conversation | null,
 ): void {
-  const internals = asInternals(manager);
-
-  internals.subagents.set(subagentId, {
+  manager["subagents"].set(subagentId, {
     conversation:
       conversation === undefined ? makeFakeConversation() : conversation,
     state,
@@ -90,10 +42,10 @@ function injectFakeSubagent(
   });
 
   const parentId = state.config.parentConversationId;
-  if (!internals.parentToChildren.has(parentId)) {
-    internals.parentToChildren.set(parentId, new Set());
+  if (!manager["parentToChildren"].has(parentId)) {
+    manager["parentToChildren"].set(parentId, new Set());
   }
-  internals.parentToChildren.get(parentId)!.add(subagentId);
+  manager["parentToChildren"].get(parentId)!.add(subagentId);
 }
 
 function makeConfig(overrides: Partial<SubagentConfig> = {}): SubagentConfig {
@@ -140,7 +92,7 @@ describe("SubagentManager fork spawn", () => {
 
     const injectedMessages: Message[][] = [];
     const fakeConversation = makeFakeConversation();
-    fakeConversation.persistUserMessage = () => ({
+    fakeConversation.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -161,12 +113,12 @@ describe("SubagentManager fork spawn", () => {
 
     injectFakeSubagent(manager, subagentId, state, undefined, fakeConversation);
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(injectedMessages).toHaveLength(1);
     expect(injectedMessages[0]).toEqual(FAKE_PARENT_MESSAGES);
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("fork state has isFork: true", () => {
@@ -213,7 +165,7 @@ describe("SubagentManager fork spawn", () => {
 
     let injectCalled = false;
     const fakeConversation = makeFakeConversation();
-    fakeConversation.persistUserMessage = () => ({
+    fakeConversation.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -226,11 +178,11 @@ describe("SubagentManager fork spawn", () => {
 
     injectFakeSubagent(manager, subagentId, state, undefined, fakeConversation);
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(injectCalled).toBe(false);
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("non-fork sendResultToUser defaults are unaffected", () => {
@@ -254,7 +206,7 @@ describe("SubagentManager fork spawn", () => {
     const subagentId = "sub-fork-role";
 
     const fakeConversation = makeFakeConversation();
-    fakeConversation.persistUserMessage = () => ({
+    fakeConversation.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -277,11 +229,11 @@ describe("SubagentManager fork spawn", () => {
 
     injectFakeSubagent(manager, subagentId, state, undefined, fakeConversation);
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(state.config.role).toBeUndefined();
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("fork uses parent system prompt, not subagent-built prompt", () => {
@@ -341,14 +293,15 @@ describe("SubagentManager fork spawn", () => {
       // parentSystemPrompt is NOT set
     });
 
-    const resolveParentConversation = (_id: string) => undefined;
+    const resolveParentConversation = (_id: string): Conversation | undefined =>
+      undefined;
 
     expect(() => {
       if (config.fork && !config.parentSystemPrompt) {
         const parentConv = resolveParentConversation(
           config.parentConversationId,
         );
-        const resolved = (parentConv as any)?.getCurrentSystemPrompt?.();
+        const resolved = parentConv?.getCurrentSystemPrompt?.();
         if (!resolved) {
           throw new Error(
             "Fork spawn requires a parent system prompt but neither config.parentSystemPrompt " +
@@ -359,3 +312,5 @@ describe("SubagentManager fork spawn", () => {
     }).toThrow("Fork spawn requires a parent system prompt");
   });
 });
+
+import type { Conversation } from "../daemon/conversation.js";

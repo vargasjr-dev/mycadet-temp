@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { openBunWebSocket } from "../../util/bun-websocket.js";
 import { RuntimeHttpServer } from "../http-server.js";
 import {
   actorIdentityHeaders,
@@ -74,9 +75,9 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
   test("upgrades a gateway request and reports the feature gate as close code 4008", async () => {
     // The test daemon is not containerized, so the socket opens and is then
     // closed by the desktop-stream open handler rather than refused pre-upgrade.
-    const ws = new WebSocket(`ws://${baseUrl}/v1/desktop/stream`, {
+    const ws = openBunWebSocket(`ws://${baseUrl}/v1/desktop/stream`, {
       headers: gatewayIdentityHeaders,
-    } as never);
+    });
     const closed = await waitForClose(ws);
     expect(closed.code).toBe(4008);
     expect(closed.reason).toBe(
@@ -95,9 +96,9 @@ test("self-hosted containers cannot stream", async () => {
     process.env.IS_CLOUD = "false";
     process.env.IS_CONTAINERIZED = "true";
     const baseUrl = `127.0.0.1:${server.actualPort}`;
-    const ws = new WebSocket(`ws://${baseUrl}/v1/desktop/stream`, {
+    const ws = openBunWebSocket(`ws://${baseUrl}/v1/desktop/stream`, {
       headers: gatewayIdentityHeaders,
-    } as never);
+    });
     expect((await waitForClose(ws)).code).toBe(4008);
   } finally {
     await server.stop();

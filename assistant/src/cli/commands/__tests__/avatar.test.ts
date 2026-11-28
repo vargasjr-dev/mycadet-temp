@@ -45,7 +45,6 @@ mock.module("../../../ipc/cli-client.js", () => ({
   exitFromIpcResult: (r: { ok: false; error?: string }) => {
     process.stderr.write((r.error ?? "Unknown error") + "\n");
     process.exitCode = 1;
-    return undefined as never;
   },
 }));
 

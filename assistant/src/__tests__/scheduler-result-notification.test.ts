@@ -22,6 +22,9 @@ import {
   test,
 } from "bun:test";
 
+import { PermissionPrompter } from "../permissions/prompter.js";
+import { SecretPrompter } from "../permissions/secret-prompter.js";
+
 // Stub the shared runner so the execute path is observable without an LLM.
 let runBackgroundJobShouldFail = false;
 /**
@@ -157,23 +160,24 @@ function attachRunningChild(
   const manager = getSubagentManager();
   const internals = manager;
   const subagentId = `sub-${parentConversationId}-${cronRunId ?? "default"}`;
+  const state: SubagentState = {
+    config: {
+      id: subagentId,
+      parentConversationId,
+      cronRunId,
+      label: "advisor",
+      objective: "Advise on the briefing",
+      role: "advisor",
+    },
+    status: "running",
+    conversationId: `conv-${subagentId}`,
+    isFork: false,
+    createdAt: Date.now(),
+    usage: { inputTokens: 0, outputTokens: 0, estimatedCost: 0 },
+  };
   const entry = {
     conversation: null,
-    state: {
-      config: {
-        id: subagentId,
-        parentConversationId,
-        cronRunId,
-        label: "advisor",
-        objective: "Advise on the briefing",
-        role: "advisor",
-      },
-      status: "running" as const,
-      conversationId: `conv-${subagentId}`,
-      isFork: false,
-      createdAt: Date.now(),
-      usage: { inputTokens: 0, outputTokens: 0, estimatedCost: 0 },
-    } as unknown as SubagentState,
+    state,
     parentSendToClient: () => {},
     runInFlight: true,
   };
@@ -552,7 +556,7 @@ describe("schedule result notification wiring", () => {
       delegateOnRun = (id) => {
         conversationId = id;
         runId = getScheduleRuns(schedule.id)[0].id;
-        const ctx = {
+        const ctx: AbortContext = {
           conversationId: id,
           currentTurnCronRunId: userTurnActive ? undefined : runId,
           isProcessing: () => true,
@@ -560,14 +564,14 @@ describe("schedule result notification wiring", () => {
           abortController: controller,
           queue,
           pendingInterruptRepair: false,
-          prompter: { dispose: () => {} },
-          secretPrompter: { dispose: () => {} },
+          prompter: new PermissionPrompter(() => {}),
+          secretPrompter: new SecretPrompter(),
           pendingSurfaceActions: new Map(),
           surfaceActionRequestIds: new Set(),
           surfaceState: new Map(),
           accumulatedSurfaceState: new Map(),
           kickDrainQueue: async () => {},
-        } as unknown as AbortContext;
+        };
         setConversation(
           id,
           asConversation({

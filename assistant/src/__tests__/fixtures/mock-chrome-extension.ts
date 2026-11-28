@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { openBunWebSocket } from "../../util/bun-websocket.js";
 import { isObjectRecord } from "../../util/object.js";
 /**
  * Mock Chrome extension test fixture.
@@ -348,7 +349,7 @@ export function createMockChromeExtension(
     if (options.extraHandshakeHeaders) {
       wsOptions.headers = options.extraHandshakeHeaders;
     }
-    ws = new WebSocket(wsUrl, wsOptions as unknown as string | string[]);
+    ws = openBunWebSocket(wsUrl, wsOptions);
     ws.addEventListener("open", () => {
       wsConnected = true;
     });

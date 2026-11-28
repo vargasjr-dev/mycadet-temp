@@ -20,8 +20,9 @@
  * Every failure path resolves to `{ ok: false, reason }` rather than throwing:
  * a caller observing in the background must degrade, never crash.
  */
-
 import { randomUUID } from "node:crypto";
+
+import { z } from "zod";
 
 import { getLogger } from "../util/logger.js";
 import { assistantEventHub, broadcastMessage } from "./assistant-event-hub.js";
@@ -48,16 +49,17 @@ const NO_CLIENT_REASON =
  * omitted: an observe-only request executes no action, so they carry nothing
  * for the caller.
  */
-export interface HostObservationFields {
-  axTree?: string;
-  axDiff?: string;
-  screenshot?: string;
-  screenshotWidthPx?: number;
-  screenshotHeightPx?: number;
-  screenWidthPt?: number;
-  screenHeightPt?: number;
-  executionError?: string;
-}
+const hostObservationFieldsSchema = z.object({
+  axTree: z.string().optional(),
+  axDiff: z.string().optional(),
+  screenshot: z.string().optional(),
+  screenshotWidthPx: z.number().optional(),
+  screenshotHeightPx: z.number().optional(),
+  screenWidthPt: z.number().optional(),
+  screenHeightPt: z.number().optional(),
+  executionError: z.string().optional(),
+});
+export type HostObservationFields = z.infer<typeof hostObservationFieldsSchema>;
 
 /**
  * What the desktop client is asked to read: one display, one window, or
@@ -240,7 +242,18 @@ export async function observeHostScreen(
         assistantEventHub.getActorPrincipalIdForClient(targetClientId);
       pendingInteractions.register(requestId, {
         kind: "host_cu",
-        rpcResolve: resolvePromise as (value: unknown) => void,
+        rpcResolve: (value) => {
+          const observation = hostObservationFieldsSchema.safeParse(value);
+          resolvePromise(
+            observation.success
+              ? observation.data
+              : {
+                  failureReason:
+                    "The desktop client returned an invalid observation",
+                  timedOut: false,
+                },
+          );
+        },
         timer,
         targetClientId,
         ...(targetActorPrincipalId ? { targetActorPrincipalId } : {}),

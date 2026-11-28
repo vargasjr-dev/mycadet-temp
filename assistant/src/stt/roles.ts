@@ -106,15 +106,13 @@ export function sttRoleCapabilityGap(
 ): string | null {
   // Capability belongs to the resolved row: "deepgram" batches and
   // "deepgram" running flux does not, and only the pair distinguishes them.
-  const provider = sttCatalogKeyFor(
-    selection.provider as SttProviderId,
-    selection.model,
-  );
-  const entry = getProviderEntry(provider);
-  if (!entry) {
+  const base = getProviderEntry(selection.provider);
+  if (!base) {
     return `"${selection.provider}" is not in the STT provider catalog`;
   }
 
+  const provider = sttCatalogKeyFor(base.id, selection.model);
+  const entry = getProviderEntry(provider) ?? base;
   const requirements = STT_ROLE_REQUIREMENTS[role];
   const missing = requirements.boundaries.filter(
     (boundary) => !entry.supportedBoundaries.has(boundary),

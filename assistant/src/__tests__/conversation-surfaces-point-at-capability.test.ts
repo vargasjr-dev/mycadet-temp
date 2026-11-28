@@ -10,6 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { HostCuProxy } from "../daemon/host-cu-proxy.js";
 import { POINT_AT_PROXY_TOOL } from "../tools/computer-use/skill-proxy-bridge.js";
 import { clearHubClients, registerHubClient } from "./helpers/hub-clients.js";
 import { asConversation } from "./helpers/mock-conversation.js";
@@ -25,21 +26,20 @@ function proxyDouble() {
   const request = mock(async () => ({ content: "ok", isError: false }));
   return {
     request,
-    proxy: {
+    proxy: Object.assign(new HostCuProxy(20), {
       isAvailable: () => true,
       recordAction: () => {},
       request,
       reset: () => {},
       endTask: () => {},
-      stepCount: 0,
-    },
+    }),
   };
 }
 
-const context = (proxy: unknown) =>
+const context = (proxy: HostCuProxy) =>
   asConversation({
     conversationId: "conv-1",
-    hostCuProxy: proxy as never,
+    hostCuProxy: proxy,
     currentTurnSourceActorPrincipalId: ACTOR,
   });
 

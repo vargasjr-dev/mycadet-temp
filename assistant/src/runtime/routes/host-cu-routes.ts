@@ -137,7 +137,7 @@ async function handleHostCuResult({ body, headers }: RouteHandlerArgs) {
 // Route definitions (shared HTTP + IPC)
 // ---------------------------------------------------------------------------
 
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
     operationId: "host_cu_result",
     endpoint: "host-cu-result",
@@ -173,4 +173,4 @@ export const ROUTES: RouteDefinition[] = [
     },
     handler: handleHostCuResult,
   },
-];
+] satisfies RouteDefinition[];

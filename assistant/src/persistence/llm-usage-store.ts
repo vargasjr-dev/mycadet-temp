@@ -1,6 +1,9 @@
 import { desc, eq } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
+import { LLMCallSiteEnum } from "../config/schemas/llm.js";
+import { usageActorSchema } from "../usage/actors.js";
+import { usageAttributionProfileSourceSchema } from "../usage/attribution.js";
 import type {
   PricingResult,
   UsageEvent,
@@ -156,11 +159,13 @@ function rowToUsageEvent(row: {
     runId: row.runId,
     cronRunId: row.cronRunId,
     requestId: row.requestId,
-    actor: row.actor as UsageEvent["actor"],
-    callSite: row.callSite as UsageEvent["callSite"],
+    actor: usageActorSchema.catch("llm_call_site").parse(row.actor),
+    callSite: LLMCallSiteEnum.nullable().catch(null).parse(row.callSite),
     inferenceProfile: row.inferenceProfile,
-    inferenceProfileSource:
-      row.inferenceProfileSource as UsageEvent["inferenceProfileSource"],
+    inferenceProfileSource: usageAttributionProfileSourceSchema
+      .nullable()
+      .catch("unknown")
+      .parse(row.inferenceProfileSource),
     provider: row.provider,
     model: row.model,
     inputTokens: row.inputTokens,
@@ -169,7 +174,7 @@ function rowToUsageEvent(row: {
     cacheReadInputTokens: row.cacheReadInputTokens,
     rawUsage: parseRawUsage(row.rawUsage),
     estimatedCostUsd: row.estimatedCostUsd,
-    pricingStatus: row.pricingStatus as "priced" | "unpriced",
+    pricingStatus: row.pricingStatus === "priced" ? "priced" : "unpriced",
     llmCallCount: row.llmCallCount,
     assistantVersion: row.assistantVersion,
   };

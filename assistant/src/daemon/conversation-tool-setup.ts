@@ -78,7 +78,10 @@ import {
 } from "./doordash-steps.js";
 import { runPostExecutionSideEffects } from "./tool-side-effects.js";
 import { FALLBACK_TURN_TRUST, resolveTrustClass } from "./trust-context.js";
-import { virtualDesktopContext } from "./virtual-desktop-context.js";
+import {
+  virtualDesktopContext,
+  type VirtualDesktopSource,
+} from "./virtual-desktop-context.js";
 
 const log = getLogger("conversation-tool-setup");
 
@@ -712,11 +715,44 @@ export const ALLOWLIST_ONLY_TOOL_NAMES = new Set<string>([
   "delete_memory_page",
 ]);
 
+type ToolAvailabilityContext = VirtualDesktopSource &
+  Pick<Conversation, "hasNoClient" | "toolsDisabledDepth"> &
+  Partial<
+    Pick<
+      Conversation,
+      | "channelCapabilities"
+      | "currentTurnChannelCapabilities"
+      | "diskPressureCleanupModeActive"
+      | "getTurnActorPrincipalId"
+      | "isSubagent"
+      | "subagentAllowedTools"
+      | "subagentToolGateMode"
+      | "subagentDenySideEffects"
+    >
+  >;
+
+export type ToolResolutionContext = ToolAvailabilityContext &
+  Pick<Conversation, "skillProjectionState" | "skillProjectionCache"> &
+  Partial<
+    Pick<
+      Conversation,
+      | "allowedToolNames"
+      | "enabledPlugins"
+      | "preactivatedSkillIds"
+      | "registeredToolDefinitions"
+      | "trustContext"
+      | "wireToolReplay"
+    >
+  >;
+
 /**
  * Windows parity gate: skill tools may declare `supported_client_os`; drop
  * them when the turn's client OS (or pinned OS for wakes) is not listed.
  */
-function isToolSupportedOnClientOs(name: string, ctx: Conversation): boolean {
+function isToolSupportedOnClientOs(
+  name: string,
+  ctx: ToolAvailabilityContext,
+): boolean {
   const supportedClientOs = getTool(name)?.supportedClientOs;
   if (!supportedClientOs) {
     return true;
@@ -738,7 +774,7 @@ function isToolSupportedOnClientOs(name: string, ctx: Conversation): boolean {
  */
 export function isToolActiveForContext(
   name: string,
-  ctx: Conversation,
+  ctx: ToolAvailabilityContext,
 ): boolean {
   // Execution-gate-mode wakes pin the client-context inputs so the wire tool
   // surface matches the SOURCE conversation's live turns rather than the
@@ -994,7 +1030,7 @@ export function createWireToolSurfaceRecorder(
  */
 export function createResolveToolsCallback(
   toolDefs: ToolDefinition[],
-  ctx: Conversation,
+  ctx: ToolResolutionContext,
 ): ((history: Message[]) => ToolDefinition[]) | undefined {
   if (toolDefs.length === 0) {
     return undefined;

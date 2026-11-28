@@ -104,7 +104,7 @@ afterAll(() => {
 
 const handleTransferContentGet = ROUTES.find(
   (r) => r.endpoint === "transfers/:transferId/content" && r.method === "GET",
-)!.handler as (args: Record<string, unknown>) => Promise<unknown>;
+)!.handler;
 
 const handleTransferContentPut = ROUTES.find(
   (r) => r.endpoint === "transfers/:transferId/content" && r.method === "PUT",
@@ -112,7 +112,7 @@ const handleTransferContentPut = ROUTES.find(
 
 const handleTransferResult = ROUTES.find(
   (r) => r.endpoint === "host-transfer-result",
-)!.handler as (args: Record<string, unknown>) => Promise<unknown>;
+)!.handler;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 

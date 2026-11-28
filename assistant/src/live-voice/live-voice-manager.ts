@@ -65,9 +65,9 @@ export function getLiveVoiceSessionManager(): LiveVoiceSessionManager {
           ? {
               acquireModeSessionResidency: async (conversationId: string) => {
                 const { ensureConversationExists } =
-                  require("../persistence/conversation-crud.js") as typeof import("../persistence/conversation-crud.js");
+                  await import("../persistence/conversation-crud.js");
                 const { publishConversationListAndMetadataChanged } =
-                  require("../runtime/sync/resource-sync-events.js") as typeof import("../runtime/sync/resource-sync-events.js");
+                  await import("../runtime/sync/resource-sync-events.js");
                 if (ensureConversationExists(conversationId, "cadet")) {
                   publishConversationListAndMetadataChanged(
                     "created",
@@ -75,7 +75,7 @@ export function getLiveVoiceSessionManager(): LiveVoiceSessionManager {
                   );
                 }
                 const { getOrCreateConversation } =
-                  require("../daemon/conversation-store.js") as typeof import("../daemon/conversation-store.js");
+                  await import("../daemon/conversation-store.js");
                 const conversation =
                   await getOrCreateConversation(conversationId);
                 return {

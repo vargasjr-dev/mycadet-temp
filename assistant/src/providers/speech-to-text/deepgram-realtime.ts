@@ -35,6 +35,7 @@ import type {
   StreamingTranscriber,
   SttStreamServerEvent,
 } from "../../stt/types.js";
+import { openBunWebSocket } from "../../util/bun-websocket.js";
 import { baseLanguageSubtag } from "../../util/language-subtag.js";
 import { getLogger } from "../../util/logger.js";
 import { getObjectProperty, isObjectRecord } from "../../util/object.js";
@@ -330,7 +331,7 @@ const transcriptFrameSchema = z.object({
 interface WsLike {
   readonly readyState: number;
   readonly bufferedAmount: number;
-  send(data: string | ArrayBufferLike | ArrayBuffer | Uint8Array): void;
+  send(data: string | Uint8Array<ArrayBuffer>): void;
   close(code?: number, reason?: string): void;
   addEventListener(type: "open", listener: () => void): void;
   addEventListener(
@@ -342,7 +343,6 @@ interface WsLike {
     type: "message",
     listener: (ev: { data: unknown }) => void,
   ): void;
-  removeEventListener(type: string, listener: unknown): void;
 }
 
 const WS_OPEN = 1;
@@ -701,22 +701,11 @@ export class DeepgramRealtimeTranscriber implements StreamingTranscriber {
    * custom headers, unlike the browser WebSocket API.
    */
   private createWebSocket(url: string): WsLike {
-    const WebSocketCtor = (
-      globalThis as unknown as {
-        WebSocket: new (
-          url: string,
-          options?: { headers?: Record<string, string> },
-        ) => WsLike;
-      }
-    ).WebSocket;
-    if (typeof WebSocketCtor !== "function") {
-      throw new Error("global WebSocket is not available in this runtime");
-    }
     // Query auth carries the key in the URL instead (see buildWebSocketUrl).
     if (this.queryAuth) {
-      return new WebSocketCtor(url);
+      return openBunWebSocket(url);
     }
-    return new WebSocketCtor(url, {
+    return openBunWebSocket(url, {
       headers: {
         Authorization: `Token ${this.apiKey}`,
       },

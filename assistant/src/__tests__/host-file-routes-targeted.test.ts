@@ -87,7 +87,7 @@ afterAll(() => {
 
 const handleHostFileResult = ROUTES.find(
   (r) => r.endpoint === "host-file-result",
-)!.handler as (args: Record<string, unknown>) => Promise<unknown>;
+)!.handler;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 

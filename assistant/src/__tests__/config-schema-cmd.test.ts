@@ -77,7 +77,10 @@ describe("getSchemaAtPath", () => {
     );
     expect(result).not.toBeNull();
     // defaultTtlSeconds has a default, so it should be parseable
-    const parsed = (result as z.ZodType).parse(undefined);
+    if (!result) {
+      throw new Error("Expected a schema for the config path");
+    }
+    const parsed = result.parse(undefined);
     expect(parsed).toBe(1800);
   });
 

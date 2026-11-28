@@ -31,12 +31,12 @@ mock.module("pino", () => {
     return {
       child: () => createLogger(),
       debug: () => {},
-      info: (...args: unknown[]) => {
-        logInfoCalls.push(args as [unknown, string]);
+      info: (payload: unknown, message: string) => {
+        logInfoCalls.push([payload, message]);
       },
       warn: () => {},
-      error: (...args: unknown[]) => {
-        logErrorCalls.push(args as [unknown, string]);
+      error: (payload: unknown, message: string) => {
+        logErrorCalls.push([payload, message]);
       },
     };
   }

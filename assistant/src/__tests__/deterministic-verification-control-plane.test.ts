@@ -249,7 +249,7 @@ describe("Verification control messages are deterministic (guard)", () => {
           }
           return new Response(JSON.stringify({ ok: true }), { status: 200 });
         }
-        return originalFetch(input, init as never);
+        return originalFetch(input, init);
       },
     );
 

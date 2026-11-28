@@ -14,6 +14,7 @@ import type { ToolExecutionResult } from "../tools/types.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import { sleep } from "../util/retry.js";
+import { resolveHostToolResult } from "./host-tool-result.js";
 
 /** Distributive omit that preserves union variant fields. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
@@ -378,7 +379,7 @@ export class HostBrowserProxy {
         kind: "host_browser",
         targetClientId: resolvedClientId,
         targetActorPrincipalId,
-        rpcResolve: resolve as (v: unknown) => void,
+        rpcResolve: (value) => resolveHostToolResult(value, resolve),
         rpcReject: reject,
         timer,
         detachAbort,

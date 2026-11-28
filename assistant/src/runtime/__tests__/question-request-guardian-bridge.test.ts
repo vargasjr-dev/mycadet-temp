@@ -10,6 +10,7 @@ import { GuardianRequestWire } from "@mycadet/gateway-client";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import type { TrustContext } from "../../daemon/trust-context-types.js";
 
 const emitSignalMock = mock(
   (_params: Record<string, unknown>): Promise<Record<string, unknown>> =>
@@ -83,14 +84,14 @@ function makeRequest(
   };
 }
 
-const trustContext = {
+const trustContext: TrustContext = {
   trustClass: "guardian",
   sourceChannel: "telegram",
   guardianPrincipalId: "prin-guardian",
   guardianExternalUserId: "tg-guardian",
   requesterExternalUserId: "tg-guardian",
   requesterChatId: "chat-1",
-} as never;
+};
 
 const question = {
   id: "q1",

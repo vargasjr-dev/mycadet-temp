@@ -6,10 +6,25 @@ import { DynamicPageSurfaceData } from "../api/surfaces.js";
 import { UiSurfaceShowDynamicPage } from "../daemon/message-types/surfaces.js";
 import { INTERACTIVE_SURFACE_TYPES } from "../daemon/message-types/surfaces.js";
 import { uiShowTool, uiUpdateTool } from "../tools/ui-surface/definitions.js";
+import type { UsageAttributionSnapshot } from "../usage/attribution.js";
 
 // ---------------------------------------------------------------------------
 // DynamicPageSurfaceData shape
 // ---------------------------------------------------------------------------
+
+function attributionFor(resolvedModel: string): UsageAttributionSnapshot {
+  return {
+    callSite: null,
+    activeProfile: null,
+    overrideProfile: null,
+    callSiteProfile: null,
+    appliedProfile: null,
+    profileSource: "unknown",
+    resolvedProvider: "test-provider",
+    resolvedModel,
+    resolvedMixArm: null,
+  };
+}
 
 describe("DynamicPageSurfaceData shape", () => {
   test("accepts an object with html, width, and height", () => {
@@ -166,9 +181,7 @@ describe("ui_show dynamic_page app substitute guard", () => {
         conversationId: "conversation-123",
         workingDir: "/tmp",
         trustClass: "guardian",
-        attribution: {
-          resolvedModel: "accounts/fireworks/models/minimax-m3",
-        } as never,
+        attribution: attributionFor("accounts/fireworks/models/minimax-m3"),
         proxyToolResolver: async () => {
           proxied = true;
           return { content: "proxied", isError: false };
@@ -194,7 +207,7 @@ describe("ui_show dynamic_page app substitute guard", () => {
         conversationId: "conversation-123",
         workingDir: "/tmp",
         trustClass: "guardian",
-        attribution: { resolvedModel: "claude-opus-4-8" } as never,
+        attribution: attributionFor("claude-opus-4-8"),
         proxyToolResolver: async () => ({ content: "proxied", isError: false }),
       },
     );

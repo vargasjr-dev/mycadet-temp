@@ -95,8 +95,10 @@ async function expectRouteError(
     await fn();
     throw new Error("Expected RouteError to be thrown");
   } catch (err) {
-    expect(err).toBeInstanceOf(RouteError);
-    const re = err as InstanceType<typeof RouteError>;
+    if (!(err instanceof RouteError)) {
+      throw err;
+    }
+    const re = err;
     expect(re.statusCode).toBe(statusCode);
     if (code) {
       expect(re.code).toBe(code);

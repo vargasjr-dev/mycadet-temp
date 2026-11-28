@@ -222,12 +222,9 @@ function makeContext(overrides?: Partial<ToolContext>): ToolContext {
 }
 
 function makePrompter(): PermissionPrompter {
-  return {
-    prompt: async () => ({ decision: "allow" as const }),
-    resolveConfirmation: () => {},
-    updateSender: () => {},
-    dispose: () => {},
-  } as unknown as PermissionPrompter;
+  const prompter = new PermissionPrompter(() => {});
+  prompter.prompt = async () => ({ decision: "allow" });
+  return prompter;
 }
 
 import { initializeDb } from "../persistence/db-init.js";

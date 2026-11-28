@@ -16,7 +16,10 @@ import { randomUUID } from "node:crypto";
 
 import { z } from "zod";
 
-import type { HostUiSnapshotResultPayload } from "../../daemon/message-types/host-ui-snapshot.js";
+import {
+  type HostUiSnapshotResultPayload,
+  hostUiSnapshotResultSchema,
+} from "../../daemon/message-types/host-ui-snapshot.js";
 import { readWorkspaceTheme } from "../../theme/workspace-theme.js";
 import { assistantEventHub, broadcastMessage } from "../assistant-event-hub.js";
 import { ACTOR_PRINCIPALS, LOCAL_PRINCIPALS } from "../auth/route-policy.js";
@@ -109,7 +112,18 @@ async function handleUiSnapshot({
         assistantEventHub.getActorPrincipalIdForClient(client.clientId);
       pendingInteractions.register(requestId, {
         kind: "host_ui_snapshot",
-        rpcResolve: resolvePromise as (value: unknown) => void,
+        rpcResolve: (value) => {
+          const result = hostUiSnapshotResultSchema.safeParse(value);
+          resolvePromise(
+            result.success
+              ? result.data
+              : {
+                  requestId,
+                  isError: true,
+                  errorMessage: "Invalid result from the host UI snapshot",
+                },
+          );
+        },
         timer,
         ...(targetActorPrincipalId
           ? { targetClientId: client.clientId, targetActorPrincipalId }

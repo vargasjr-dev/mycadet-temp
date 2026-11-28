@@ -35,9 +35,11 @@ function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
   };
 }
 
-function parseResult<T>(result: ToolExecutionResult): T {
-  return JSON.parse(result.content) as T;
+function parseResult<T>(schema: z.ZodType<T>, result: ToolExecutionResult): T {
+  return schema.parse(JSON.parse(result.content));
 }
+
+const errorResultSchema = z.looseObject({ error: z.string() });
 
 function seedDocument(
   surfaceId: string = SURFACE_ID,
@@ -111,10 +113,15 @@ describe("executeCommentList", () => {
     );
 
     expect(result.isError).toBe(false);
-    const body = parseResult<{
-      success: boolean;
-      comments: Array<{ id: string; content: string }>;
-    }>(result);
+    const body = parseResult(
+      z.looseObject({
+        success: z.boolean(),
+        comments: z.array(
+          z.looseObject({ id: z.string(), content: z.string() }),
+        ),
+      }),
+      result,
+    );
     expect(body.success).toBe(true);
     expect(body.comments).toHaveLength(1);
     expect(body.comments[0].id).toBe(c1.id);
@@ -143,14 +150,19 @@ describe("executeCommentList", () => {
       { surface_id: SURFACE_ID },
       makeContext(),
     );
-    const body = parseResult<{
-      comments: Array<{
-        anchor_start: number | null;
-        anchor_end: number | null;
-        anchor_text: string | null;
-        parent_comment_id: string | null;
-      }>;
-    }>(result);
+    const body = parseResult(
+      z.looseObject({
+        comments: z.array(
+          z.looseObject({
+            anchor_start: z.union([z.number(), z.literal(null)]),
+            anchor_end: z.union([z.number(), z.literal(null)]),
+            anchor_text: z.union([z.string(), z.literal(null)]),
+            parent_comment_id: z.union([z.string(), z.literal(null)]),
+          }),
+        ),
+      }),
+      result,
+    );
 
     expect(body.comments).toHaveLength(2);
     expect(body.comments[0].anchor_start).toBe(5);
@@ -175,7 +187,7 @@ describe("executeCommentList", () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(parseResult<{ error: string }>(result).error).toBe(
+    expect(parseResult(errorResultSchema, result).error).toBe(
       "Document not found",
     );
   });
@@ -195,7 +207,12 @@ describe("executeCommentList", () => {
     );
 
     expect(result.isError).toBe(false);
-    const body = parseResult<{ comments: Array<{ content: string }> }>(result);
+    const body = parseResult(
+      z.looseObject({
+        comments: z.array(z.looseObject({ content: z.string() })),
+      }),
+      result,
+    );
     expect(body.comments).toHaveLength(1);
     expect(body.comments[0].content).toBe("Cross-conv comment");
   });
@@ -221,7 +238,10 @@ describe("executeCommentResolve", () => {
     );
 
     expect(result.isError).toBe(false);
-    const body = parseResult<{ success: boolean; comment_id: string }>(result);
+    const body = parseResult(
+      z.looseObject({ success: z.boolean(), comment_id: z.string() }),
+      result,
+    );
     expect(body.success).toBe(true);
     expect(body.comment_id).toBe(c.id);
 
@@ -244,7 +264,7 @@ describe("executeCommentResolve", () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(parseResult<{ error: string }>(result).error).toBe(
+    expect(parseResult(errorResultSchema, result).error).toBe(
       "Comment not found",
     );
   });
@@ -264,7 +284,7 @@ describe("executeCommentResolve", () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(parseResult<{ error: string }>(result).error).toBe(
+    expect(parseResult(errorResultSchema, result).error).toBe(
       "Document not found",
     );
     // Comment should remain open
@@ -296,15 +316,18 @@ describe("executeCommentReply", () => {
     );
 
     expect(result.isError).toBe(false);
-    const body = parseResult<{
-      success: boolean;
-      comment: {
-        id: string;
-        author: string;
-        content: string;
-        parent_comment_id: string;
-      };
-    }>(result);
+    const body = parseResult(
+      z.looseObject({
+        success: z.boolean(),
+        comment: z.looseObject({
+          id: z.string(),
+          author: z.string(),
+          content: z.string(),
+          parent_comment_id: z.string(),
+        }),
+      }),
+      result,
+    );
     expect(body.success).toBe(true);
     expect(body.comment.author).toBe("assistant");
     expect(body.comment.content).toBe("Here is my explanation");
@@ -344,7 +367,7 @@ describe("executeCommentReply", () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(parseResult<{ error: string }>(result).error).toBe(
+    expect(parseResult(errorResultSchema, result).error).toBe(
       "Document not found",
     );
     // No reply should exist
@@ -370,10 +393,13 @@ describe("executeCommentReply", () => {
     );
 
     expect(result.isError).toBe(false);
-    const body = parseResult<{
-      success: boolean;
-      comment: { content: string };
-    }>(result);
+    const body = parseResult(
+      z.looseObject({
+        success: z.boolean(),
+        comment: z.looseObject({ content: z.string() }),
+      }),
+      result,
+    );
     expect(body.success).toBe(true);
     expect(body.comment.content).toBe("Answer");
   });

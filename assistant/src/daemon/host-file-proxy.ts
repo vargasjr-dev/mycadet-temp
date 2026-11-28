@@ -17,6 +17,7 @@ import { readImageBase64 } from "../tools/shared/filesystem/image-read.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
+import { resolveHostToolResult } from "./host-tool-result.js";
 
 /** Distributive omit that preserves union variant fields. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
@@ -187,7 +188,12 @@ export class HostFileProxy {
           targetClientId: resolvedTargetClientId,
           sourceActorPrincipalId,
         }),
-        rpcResolve: resolve as (v: unknown) => void,
+        rpcResolve: (value) => {
+          void Promise.resolve(value).then(
+            (result) => resolveHostToolResult(result, resolve),
+            reject,
+          );
+        },
         rpcReject: reject,
         timer,
         detachAbort,

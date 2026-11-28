@@ -815,7 +815,7 @@ async function handleSetConfig(merged: AssistantConfig): Promise<void> {
  * (no merge), then funnels into the same schema-validated
  * {@link handleSetConfig} write.
  */
-async function handleSetConfigByKey({ body }: RouteHandlerArgs) {
+export async function handleSetConfigByKey({ body }: { body?: unknown }) {
   const parsedBody = ConfigSetByKeyBodySchema.safeParse(body);
   if (!parsedBody.success) {
     throw new BadRequestError(

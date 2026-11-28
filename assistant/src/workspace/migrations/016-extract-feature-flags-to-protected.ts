@@ -101,14 +101,8 @@ export const extractFeatureFlagsToProtectedMigration: WorkspaceMigration = {
       return; // Malformed config — skip
     }
 
-    const flagValues = config.assistantFeatureFlagValues as
-      | Record<string, boolean>
-      | undefined;
-    if (
-      !flagValues ||
-      typeof flagValues !== "object" ||
-      Object.keys(flagValues).length === 0
-    ) {
+    const flagValues = config.assistantFeatureFlagValues;
+    if (!isPlainObject(flagValues) || Object.keys(flagValues).length === 0) {
       return; // Nothing to migrate
     }
 

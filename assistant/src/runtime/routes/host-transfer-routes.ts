@@ -272,7 +272,7 @@ async function handleTransferResult({ body, headers }: RouteHandlerArgs) {
 // Route definitions (shared HTTP + IPC)
 // ---------------------------------------------------------------------------
 
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
     operationId: "transfers_get_content",
     endpoint: "transfers/:transferId/content",
@@ -350,4 +350,4 @@ export const ROUTES: RouteDefinition[] = [
     },
     handler: handleTransferResult,
   },
-];
+] satisfies RouteDefinition[];

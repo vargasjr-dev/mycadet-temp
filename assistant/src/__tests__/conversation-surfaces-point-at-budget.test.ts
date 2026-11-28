@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { ComputerUseModeSessionProducer } from "../daemon/computer-use-mode-session.js";
+import { ConversationModeSessionCoordinator } from "../daemon/conversation-mode-session.js";
+import { HostCuProxy } from "../daemon/host-cu-proxy.js";
 import { POINT_AT_PROXY_TOOL } from "../tools/computer-use/skill-proxy-bridge.js";
 import { clearHubClients, registerHubClient } from "./helpers/hub-clients.js";
 import { asConversation } from "./helpers/mock-conversation.js";
@@ -27,29 +30,26 @@ function proxyDouble() {
   return {
     recordAction,
     request,
-    proxy: {
+    proxy: Object.assign(new HostCuProxy(20), {
       isAvailable: () => true,
-      sourceId: "proxy-123",
-      resetGeneration: 4,
       recordAction,
       request,
       reset: () => {},
       endTask: () => {},
-      stepCount: 0,
-    },
+    }),
   };
 }
 
 const ACTOR = "actor-1";
 
-const context = (proxy: unknown) =>
+const context = (proxy: HostCuProxy) =>
   asConversation({
     conversationId: "conv-1",
-    hostCuProxy: proxy as never,
+    hostCuProxy: proxy,
     currentTurnSourceActorPrincipalId: ACTOR,
   });
 
-function modeSessionContext(proxy: unknown) {
+function modeSessionContext(proxy: HostCuProxy) {
   const recordAction = mock(() => undefined);
   const endTask = mock(() => true);
   return {
@@ -58,9 +58,14 @@ function modeSessionContext(proxy: unknown) {
     ctx: asConversation({
       conversationId: "conv-1",
       currentRequestId: "turn-123",
-      hostCuProxy: proxy as never,
+      hostCuProxy: proxy,
       currentTurnSourceActorPrincipalId: ACTOR,
-      computerUseModeSessions: { recordAction, endTask } as never,
+      computerUseModeSessions: Object.assign(
+        new ComputerUseModeSessionProducer(
+          new ConversationModeSessionCoordinator("conv-1"),
+        ),
+        { recordAction, endTask },
+      ),
     }),
   };
 }
@@ -186,7 +191,7 @@ describe("the computer-use step budget", () => {
     });
     expect(valid.recordAction).toHaveBeenCalledWith({
       turnId: "turn-123",
-      source: { sourceId: "proxy-123", generation: 4 },
+      source: { sourceId: proxy.sourceId, generation: proxy.resetGeneration },
       at: expect.any(Number),
     });
 
@@ -211,7 +216,7 @@ describe("the computer-use step budget", () => {
     expect(result).toEqual({ content: "Finished", isError: false });
     expect(state.endTask).toHaveBeenCalledWith({
       turnId: "turn-123",
-      source: { sourceId: "proxy-123", generation: 4 },
+      source: { sourceId: proxy.sourceId, generation: proxy.resetGeneration },
     });
   });
 });

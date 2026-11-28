@@ -66,12 +66,14 @@ describe("handleCreateVerificationSession — trusted_contact", () => {
       channel: "phone",
     });
 
-    const result = (await handleCreateVerificationSession({
+    const result = await handleCreateVerificationSession({
       body: { purpose: "trusted_contact", contactChannelId: "cc-1" },
-    })) as unknown as Record<string, unknown>;
+    });
 
-    expect(result.success).toBe(true);
-    expect(result.verificationSessionId).toBe("sess-1");
+    expect(result).toMatchObject({
+      success: true,
+      verificationSessionId: "sess-1",
+    });
     expect(verifyTrustedContactCalls).toEqual([["cc-1", expect.any(String)]]);
 
     // No assistant-side activation outcome write on the create path — the

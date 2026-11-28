@@ -177,7 +177,10 @@ function makeConversation(): Conversation {
 
 /** Track a promise's settlement without awaiting it. */
 function observe<T>(promise: Promise<T>) {
-  const state = { settled: false, value: undefined as T | undefined };
+  const state: { settled: boolean; value: T | undefined } = {
+    settled: false,
+    value: undefined,
+  };
   void promise.then((value) => {
     state.settled = true;
     state.value = value;

@@ -20,6 +20,7 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { RiskLevel } from "../tools/tool-types.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — defined before importing the module under test.
@@ -401,7 +402,7 @@ describe("runLeaf — tool path", () => {
       name,
       description: `Tool ${name}`,
       category: "test",
-      defaultRiskLevel: "low" as never,
+      defaultRiskLevel: RiskLevel.Low,
       executionTarget: "sandbox",
       input_schema: { type: "object", properties: {}, required: [] },
       async execute(
@@ -477,7 +478,7 @@ describe("runLeaf — tool path", () => {
       name: "file_read",
       description: "Tool file_read",
       category: "filesystem",
-      defaultRiskLevel: "low" as never,
+      defaultRiskLevel: RiskLevel.Low,
       executionTarget: "sandbox",
       input_schema: { type: "object", properties: {}, required: [] },
       async execute(
@@ -526,7 +527,7 @@ describe("runLeaf — tool path", () => {
       name: "file_read",
       description: "Tool file_read",
       category: "filesystem",
-      defaultRiskLevel: "low" as never,
+      defaultRiskLevel: RiskLevel.Low,
       executionTarget: "sandbox",
       input_schema: { type: "object", properties: {}, required: [] },
       async execute(

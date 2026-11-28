@@ -44,7 +44,10 @@ spyOn(allowlistModule, "validateAllowlistFile").mockImplementation(() => {
 });
 
 import { loadRawConfig } from "../config/loader.js";
-import { ROUTES } from "../runtime/routes/conversation-query-routes.js";
+import {
+  handleSetConfigByKey,
+  ROUTES,
+} from "../runtime/routes/conversation-query-routes.js";
 import { BadRequestError } from "../runtime/routes/errors.js";
 
 /**
@@ -101,17 +104,14 @@ describe("config_set route - request validation", () => {
   });
 
   test("rejects body that is not a plain object", async () => {
-    // Pass null/array via the unknown cast because RouteHandlerArgs.body
-    // narrows to Record<string, unknown> | undefined - we explicitly want
-    // to test the runtime guard against malformed inputs.
     await expect(
-      configSetRoute.handler({
-        body: null as unknown as Record<string, unknown>,
+      handleSetConfigByKey({
+        body: null,
       }),
     ).rejects.toThrow(BadRequestError);
     await expect(
-      configSetRoute.handler({
-        body: [] as unknown as Record<string, unknown>,
+      handleSetConfigByKey({
+        body: [],
       }),
     ).rejects.toThrow(BadRequestError);
   });

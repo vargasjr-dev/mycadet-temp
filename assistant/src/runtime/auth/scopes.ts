@@ -64,16 +64,11 @@ const EMPTY_SCOPES: ReadonlySet<Scope> = new Set();
 // Public API
 // ---------------------------------------------------------------------------
 
-/** Resolve a scope profile name to its set of granted scopes. */
-export function resolveScopeProfile(profile: ScopeProfile): ReadonlySet<Scope> {
-  // Claims come from JSON, so an unrecognized profile (e.g. minted by a newer
-  // peer) can reach this despite the type. Resolve it to no scopes, not a
-  // TypeError in the caller. The own-property check keeps inherited keys
-  // ("toString", "constructor") failing closed too.
-  if (!Object.prototype.hasOwnProperty.call(PROFILE_SCOPES, profile)) {
-    return EMPTY_SCOPES;
-  }
-  return PROFILE_SCOPES[profile];
+const scopesByProfile = new Map(Object.entries(PROFILE_SCOPES));
+
+/** Resolve a scope profile name to its grants. Unknown names have no grants. */
+export function resolveScopeProfile(profile: string): ReadonlySet<Scope> {
+  return scopesByProfile.get(profile) ?? EMPTY_SCOPES;
 }
 
 /** Check whether the auth context includes a specific scope. */
@@ -112,14 +107,9 @@ const BROAD_SCOPE_PROFILES: Record<ScopeProfile, boolean> = {
   ui_page_v1: true,
 };
 
-/**
- * True when the profile reaches only a route whose policy names the scope it
- * carries.
- *
- * Claims come from JSON, so an unrecognized profile reaches this despite the
- * type. `=== true` keeps those narrow, along with inherited keys
- * ("constructor", "__proto__") whose values are objects.
- */
-export function isNarrowScopeProfile(profile: ScopeProfile): boolean {
-  return BROAD_SCOPE_PROFILES[profile] !== true;
+const broadByProfile = new Map(Object.entries(BROAD_SCOPE_PROFILES));
+
+/** True for profiles limited to routes that explicitly accept their scope. */
+export function isNarrowScopeProfile(profile: string): boolean {
+  return broadByProfile.get(profile) !== true;
 }

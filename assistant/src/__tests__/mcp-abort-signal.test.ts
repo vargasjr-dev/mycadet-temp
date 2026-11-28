@@ -124,8 +124,9 @@ describe("MCP AbortSignal threading", () => {
         isError: false,
       });
 
-      const fakeClient = { callTool: callToolSpy, serverId: "test-server" };
-      (manager as any).clients.set("test-server", fakeClient);
+      const client = new McpClient("test-server");
+      client.callTool = callToolSpy;
+      manager["clients"].set("test-server", client);
 
       const ac = new AbortController();
       await manager.callTool("test-server", "my-tool", { x: 1 }, ac.signal);
@@ -141,8 +142,9 @@ describe("MCP AbortSignal threading", () => {
         isError: false,
       });
 
-      const fakeClient = { callTool: callToolSpy, serverId: "test-server" };
-      (manager as any).clients.set("test-server", fakeClient);
+      const client = new McpClient("test-server");
+      client.callTool = callToolSpy;
+      manager["clients"].set("test-server", client);
 
       await manager.callTool("test-server", "my-tool", { x: 1 });
 

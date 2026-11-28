@@ -302,7 +302,10 @@ export function resolveHostBrowserSessionInvalidated(frame: {
 // POST /v1/host-browser-result
 // ---------------------------------------------------------------------------
 
-async function handleHostBrowserResult({ body, headers }: RouteHandlerArgs) {
+export async function handleHostBrowserResult({
+  body,
+  headers,
+}: RouteHandlerArgs) {
   if (!body || typeof body !== "object") {
     throw new BadRequestError("Request body is required");
   }
@@ -362,7 +365,7 @@ function handleHostBrowserSessionInvalidated({ body }: RouteHandlerArgs) {
 // Route definitions (shared HTTP + IPC)
 // ---------------------------------------------------------------------------
 
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
     operationId: "host_browser_result",
     endpoint: "host-browser-result",
@@ -453,4 +456,4 @@ export const ROUTES: RouteDefinition[] = [
     }),
     handler: handleHostBrowserSessionInvalidated,
   },
-];
+] satisfies RouteDefinition[];

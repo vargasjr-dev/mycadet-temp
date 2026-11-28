@@ -72,6 +72,10 @@ export function withActivityProperty(
   };
 }
 
+type RawToolDefinition = Omit<ToolDefinition, "input_schema"> & {
+  input_schema?: unknown;
+};
+
 /**
  * Injects an `activity` string property into each tool definition's input
  * schema, unless the tool is in the skip set, already has an activity field,
@@ -82,8 +86,16 @@ export function withActivityProperty(
  */
 export function injectActivityField(
   definitions: ToolDefinition[],
+  skip?: Set<string>,
+): ToolDefinition[];
+export function injectActivityField(
+  definitions: RawToolDefinition[],
+  skip?: Set<string>,
+): RawToolDefinition[];
+export function injectActivityField(
+  definitions: RawToolDefinition[],
   skip: Set<string> = ACTIVITY_SKIP_SET,
-): ToolDefinition[] {
+): RawToolDefinition[] {
   return definitions.map((def) => {
     if (skip.has(def.name)) {
       return def;
@@ -194,7 +206,13 @@ export function schemaDefinesProperty(
  */
 export function stripActivityField(
   definitions: ToolDefinition[],
-): ToolDefinition[] {
+): ToolDefinition[];
+export function stripActivityField(
+  definitions: RawToolDefinition[],
+): RawToolDefinition[];
+export function stripActivityField(
+  definitions: RawToolDefinition[],
+): RawToolDefinition[] {
   return definitions.map((def) => {
     const schema = def.input_schema;
     if (

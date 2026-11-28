@@ -238,6 +238,11 @@ interface DesktopStreamWebSocketData {
   bridge?: DesktopStreamBridge;
 }
 
+type RuntimeUpgradeServer = Pick<
+  ReturnType<typeof Bun.serve>,
+  "requestIP" | "upgrade"
+>;
+
 type AllWebSocketData =
   | MediaStreamWebSocketData
   | SttStreamWebSocketData
@@ -270,7 +275,7 @@ export class RuntimeHttpServer {
    * single-active-session lock still bounds how many can hold a session.
    */
   private readonly liveVoiceConnections = new Map<
-    ServerWebSocket<LiveVoiceWebSocketData>,
+    ServerWebSocket<AllWebSocketData>,
     LiveVoiceConnection
   >();
 
@@ -394,16 +399,15 @@ export class RuntimeHttpServer {
             return;
           }
           if (data.wsType === "live-voice") {
-            const liveVoiceWs = ws as ServerWebSocket<LiveVoiceWebSocketData>;
             this.liveVoiceConnections.set(
-              liveVoiceWs,
+              ws,
               createLiveVoiceConnection({
                 send: (frame) => {
                   ws.send(JSON.stringify(frame));
                 },
-                ...(liveVoiceWs.data.guardianPrincipalId
+                ...(data.guardianPrincipalId
                   ? {
-                      guardianPrincipalId: liveVoiceWs.data.guardianPrincipalId,
+                      guardianPrincipalId: data.guardianPrincipalId,
                     }
                   : {}),
                 // Lets the daemon hang up on a client that stopped answering.
@@ -490,9 +494,7 @@ export class RuntimeHttpServer {
             return;
           }
           if (data.wsType === "live-voice") {
-            const connection = this.liveVoiceConnections.get(
-              ws as ServerWebSocket<LiveVoiceWebSocketData>,
-            );
+            const connection = this.liveVoiceConnections.get(ws);
             void connection?.handleMessage(message);
             return;
           }
@@ -568,9 +570,8 @@ export class RuntimeHttpServer {
             return;
           }
           if (data.wsType === "live-voice") {
-            const liveVoiceWs = ws as ServerWebSocket<LiveVoiceWebSocketData>;
-            const connection = this.liveVoiceConnections.get(liveVoiceWs);
-            this.liveVoiceConnections.delete(liveVoiceWs);
+            const connection = this.liveVoiceConnections.get(ws);
+            this.liveVoiceConnections.delete(ws);
             log.info(
               {
                 sessionId: connection?.sessionId,
@@ -967,7 +968,7 @@ export class RuntimeHttpServer {
    */
   private upgradeRuntimeStream(
     req: Request,
-    server: ReturnType<typeof Bun.serve>,
+    server: RuntimeUpgradeServer,
     label: string,
     parse: (query: URLSearchParams) => AllWebSocketData | Response,
   ): Response {
@@ -1038,7 +1039,7 @@ export class RuntimeHttpServer {
   /** Handle WebSocket upgrade for `/v1/live-voice`. */
   private handleLiveVoiceUpgrade(
     req: Request,
-    server: ReturnType<typeof Bun.serve>,
+    server: RuntimeUpgradeServer,
   ): Response {
     return this.upgradeRuntimeStream(req, server, "live voice", (query) => {
       const guardianPrincipalId = query.get("guardianPrincipalId")?.trim();
@@ -1052,7 +1053,7 @@ export class RuntimeHttpServer {
   /** Handle WebSocket upgrade for `/v1/watch/stream`. */
   private handleWatchStreamUpgrade(
     req: Request,
-    server: ReturnType<typeof Bun.serve>,
+    server: RuntimeUpgradeServer,
   ): Response {
     return this.upgradeRuntimeStream(req, server, "watch stream", (query) => {
       const mimeType = query.get("mimeType");

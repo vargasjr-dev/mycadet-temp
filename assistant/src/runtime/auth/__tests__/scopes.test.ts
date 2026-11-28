@@ -11,7 +11,7 @@ import {
 import type { AuthContext, Scope, ScopeProfile } from "../types.js";
 
 /** Every profile name; the Record keeps this list exhaustive. */
-const KNOWN_PROFILES = Object.keys({
+const profileCoverage = {
   actor_client_v1: true,
   contact_client_v1: true,
   gateway_ingress_v1: true,
@@ -20,7 +20,8 @@ const KNOWN_PROFILES = Object.keys({
   oauth_proxy_v1: true,
   speech_relay_v1: true,
   ui_page_v1: true,
-} satisfies Record<ScopeProfile, true>) as ScopeProfile[];
+} satisfies Record<ScopeProfile, true>;
+const KNOWN_PROFILES = Object.keys(profileCoverage);
 
 /** Utility to create a minimal AuthContext with a given scope profile. */
 function makeCtx(profile: ScopeProfile): AuthContext {
@@ -96,7 +97,7 @@ describe("resolveScopeProfile", () => {
       "constructor",
       "__proto__",
     ]) {
-      const scopes = resolveScopeProfile(profile as never);
+      const scopes = resolveScopeProfile(profile);
       expect(scopes.size).toBe(0);
     }
   });
@@ -139,7 +140,7 @@ describe("isNarrowScopeProfile", () => {
       ui_page_v1: false,
     };
     for (const [profile, expected] of Object.entries(narrow)) {
-      expect(isNarrowScopeProfile(profile as ScopeProfile)).toBe(expected);
+      expect(isNarrowScopeProfile(profile)).toBe(expected);
     }
   });
 
@@ -152,7 +153,7 @@ describe("isNarrowScopeProfile", () => {
       "constructor",
       "__proto__",
     ]) {
-      expect(isNarrowScopeProfile(profile as never)).toBe(true);
+      expect(isNarrowScopeProfile(profile)).toBe(true);
     }
   });
 });

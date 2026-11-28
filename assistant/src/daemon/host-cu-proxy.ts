@@ -30,6 +30,7 @@ import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import { prepareComputerUseObservation } from "./computer-use-observation.js";
 import { resolveHostCuTarget } from "./host-cu-target.js";
+import { resolveHostToolResult } from "./host-tool-result.js";
 import { bestEffortModeSessionTracking } from "./mode-session-tracking.js";
 
 const log = getLogger("host-cu-proxy");
@@ -487,7 +488,7 @@ export class HostCuProxy {
           targetClientId: resolvedTargetClientId,
           sourceActorPrincipalId,
         }),
-        rpcResolve: resolve as (v: unknown) => void,
+        rpcResolve: (value) => resolveHostToolResult(value, resolve),
         rpcReject: reject,
         timer,
         detachAbort,

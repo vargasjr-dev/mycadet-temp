@@ -7,6 +7,7 @@
 import { readFileSync, statSync } from "node:fs";
 
 import { isPlaceholderSentinelText } from "../providers/placeholder-sentinels.js";
+import type { ContentBlock } from "../providers/types.js";
 import {
   hostPolicy,
   sandboxPolicy,
@@ -868,11 +869,21 @@ export function contentBlocksToDrafts(
  * Parse directives from assistant content blocks, returning cleaned content
  * (tags stripped) and all accumulated directive requests + warnings.
  */
-export function cleanAssistantContent(content: readonly unknown[]): {
-  cleanedContent: unknown[];
+interface CleanAssistantContentResult<T> {
+  cleanedContent: T[];
   directives: DirectiveRequest[];
   warnings: string[];
-} {
+}
+
+export function cleanAssistantContent(
+  content: readonly ContentBlock[],
+): CleanAssistantContentResult<ContentBlock>;
+export function cleanAssistantContent(
+  content: readonly unknown[],
+): CleanAssistantContentResult<unknown>;
+export function cleanAssistantContent(
+  content: readonly unknown[],
+): CleanAssistantContentResult<unknown> {
   const directives: DirectiveRequest[] = [];
   const warnings: string[] = [];
 

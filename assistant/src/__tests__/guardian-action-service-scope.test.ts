@@ -14,6 +14,7 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { GuardianDecisionResult } from "../approvals/guardian-decision-primitive.js";
 import {
   bridgeState,
   gatewayGuardianRequestsStoreBridge,
@@ -24,11 +25,13 @@ mock.module(
   () => gatewayGuardianRequestsStoreBridge,
 );
 
-const applyGuardianDecision = mock(async () => ({
-  applied: true as const,
-  requestId: "req",
-  grantMinted: false,
-}));
+const applyGuardianDecision = mock(
+  async (): Promise<GuardianDecisionResult> => ({
+    applied: true as const,
+    requestId: "req",
+    grantMinted: false,
+  }),
+);
 const actualPrimitive =
   await import("../approvals/guardian-decision-primitive.js");
 mock.module("../approvals/guardian-decision-primitive.js", () => ({
@@ -135,7 +138,7 @@ describe("processGuardianDecision resolver failures", () => {
       decidedAction: "approve_once",
       resolverFailed: true,
       resolverFailureReason: "resolver_threw",
-    } as never);
+    });
 
     const result = await decideFrom(req.id, "conv-thread");
 
@@ -156,7 +159,7 @@ describe("processGuardianDecision resolver failures", () => {
       grantMinted: false,
       resolverFailed: true,
       resolverFailureReason: "gateway_unreachable",
-    } as never);
+    });
 
     const result = await decideFrom(req.id, "conv-thread");
 

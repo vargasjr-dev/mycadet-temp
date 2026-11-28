@@ -33,54 +33,13 @@ import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.j
 import { SubagentManager } from "../subagent/manager.js";
 import type { SubagentState } from "../subagent/types.js";
 
-/** Minimal shape matching the private CloudSubagent interface for test injection. */
-interface FakeCloudSubagent {
-  conversation: {
-    abort: () => void;
-    dispose: () => void;
-    messages: Array<{
-      role: string;
-      content: Array<{ type: string; text: string }>;
-    }>;
-    sendToClient: (msg: AssistantEvent) => void;
-    loadFromDb?: () => Promise<void>;
-    persistUserMessage?: () => { id: string; deduplicated: boolean };
-    runAgentLoop?: () => Promise<void>;
-    usageStats: {
-      inputTokens: number;
-      outputTokens: number;
-      estimatedCost: number;
-    };
-    subagentDeniedToolNames: Set<string>;
-    subagentToolStats: {
-      calls: number;
-      succeeded: number;
-      filesWritten: Set<string>;
-    };
-  } | null;
-  state: SubagentState;
-  parentSendToClient: (msg: AssistantEvent) => void;
-}
-
-/** Type-safe accessor for SubagentManager's private internals via bracket notation. */
-interface ManagerInternals {
-  subagents: Map<string, FakeCloudSubagent>;
-  parentToChildren: Map<string, Set<string>>;
-  runSubagent: (subagentId: string, objective: string) => Promise<void>;
-  stopSweep: () => void;
-}
-
-function asInternals(manager: SubagentManager): ManagerInternals {
-  return manager as unknown as ManagerInternals;
-}
-
 function injectFakeSubagent(
   manager: SubagentManager,
   subagentId: string,
   state: SubagentState,
   parentSendToClient?: (msg: AssistantEvent) => void,
 ): void {
-  const fakeSession: FakeCloudSubagent["conversation"] = {
+  const fakeSession = asConversation({
     abort: () => {},
     dispose: () => {},
     messages: [],
@@ -92,11 +51,10 @@ function injectFakeSubagent(
       succeeded: 0,
       filesWritten: new Set<string>(),
     },
-  };
+  });
 
-  const internals = asInternals(manager);
-  const subagents = internals.subagents;
-  const parentToChildren = internals.parentToChildren;
+  const subagents = manager["subagents"];
+  const parentToChildren = manager["parentToChildren"];
 
   subagents.set(subagentId, {
     conversation: fakeSession,
@@ -161,19 +119,19 @@ describe("Fork completion notifications", () => {
     const state = makeForkState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
     managed.conversation!.runAgentLoop = async () => {};
 
-    await asInternals(manager).runSubagent(subagentId, "Analyze data");
+    await manager["runSubagent"](subagentId, "Analyze data");
 
     expect(capturedNotifications).toHaveLength(1);
     expect(capturedNotifications[0].message).toContain("last_n: 1");
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("fork completion notification includes internal-processing instruction", async () => {
@@ -183,8 +141,8 @@ describe("Fork completion notifications", () => {
     const state = makeForkState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -198,7 +156,7 @@ describe("Fork completion notifications", () => {
       },
     ];
 
-    await asInternals(manager).runSubagent(subagentId, "Analyze data");
+    await manager["runSubagent"](subagentId, "Analyze data");
 
     expect(capturedNotifications).toHaveLength(1);
     // The synthesis is inlined, and a silent fork is flagged for internal use.
@@ -212,7 +170,7 @@ describe("Fork completion notifications", () => {
       '[Fork "Analysis fork" completed — result below]',
     );
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("fork failure notification uses [Fork prefix", async () => {
@@ -222,8 +180,8 @@ describe("Fork completion notifications", () => {
     const state = makeForkState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -231,7 +189,7 @@ describe("Fork completion notifications", () => {
       throw new Error("Context too large");
     };
 
-    await asInternals(manager).runSubagent(subagentId, "Analyze data");
+    await manager["runSubagent"](subagentId, "Analyze data");
 
     expect(capturedNotifications).toHaveLength(1);
     expect(capturedNotifications[0].message).toContain(
@@ -240,7 +198,7 @@ describe("Fork completion notifications", () => {
     expect(capturedNotifications[0].message).toContain("Context too large");
     expect(capturedNotifications[0].message).not.toContain("[Subagent");
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 });
 
@@ -290,14 +248,14 @@ describe("Regular sub-agent notifications are unchanged", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
     managed.conversation!.runAgentLoop = async () => {};
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(capturedNotifications).toHaveLength(1);
     expect(capturedNotifications[0].message).toContain(
@@ -306,7 +264,7 @@ describe("Regular sub-agent notifications are unchanged", () => {
     expect(capturedNotifications[0].message).not.toContain("[Fork");
     expect(capturedNotifications[0].message).not.toContain("last_n: 1");
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("regular failed subagent uses [Subagent prefix", async () => {
@@ -316,8 +274,8 @@ describe("Regular sub-agent notifications are unchanged", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -325,7 +283,7 @@ describe("Regular sub-agent notifications are unchanged", () => {
       throw new Error("Something went wrong");
     };
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(capturedNotifications).toHaveLength(1);
     expect(capturedNotifications[0].message).toContain(
@@ -333,6 +291,8 @@ describe("Regular sub-agent notifications are unchanged", () => {
     );
     expect(capturedNotifications[0].message).not.toContain("[Fork");
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 });
+
+import { asConversation } from "./helpers/mock-conversation.js";

@@ -276,9 +276,12 @@ describe("choice and copy_block surface proxying", () => {
     const result = await uiShowTool.execute(
       { surface_type: "copy_block", text: "bunx cadet doctor", data: {} },
       {
-        proxyToolResolver: (toolName: string, input: Record<string, unknown>) =>
+        conversationId: ctx.conversationId,
+        workingDir: ctx.workingDir ?? "/tmp",
+        trustClass: "guardian",
+        proxyToolResolver: (toolName, input) =>
           surfaceProxyResolver(ctx, toolName, input),
-      } as unknown as Parameters<typeof uiShowTool.execute>[1],
+      },
     );
 
     expect(result.isError).toBe(false);
@@ -298,9 +301,12 @@ describe("choice and copy_block surface proxying", () => {
     const result = await uiShowTool.execute(
       { surface_type: "dynamic_page", html: "<p>hello</p>", data: {} },
       {
-        proxyToolResolver: (toolName: string, input: Record<string, unknown>) =>
+        conversationId: ctx.conversationId,
+        workingDir: ctx.workingDir ?? "/tmp",
+        trustClass: "guardian",
+        proxyToolResolver: (toolName, input) =>
           surfaceProxyResolver(ctx, toolName, input),
-      } as unknown as Parameters<typeof uiShowTool.execute>[1],
+      },
     );
 
     expect(result.isError).toBe(false);

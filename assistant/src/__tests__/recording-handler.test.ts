@@ -136,8 +136,8 @@ mock.module("node:fs", () => {
 
 // Capture broadcastMessage calls
 const broadcastedMessages: Array<{ type: string; [k: string]: unknown }> = [];
-setBroadcastOverrideForTesting((msg: unknown) => {
-  broadcastedMessages.push(msg as { type: string; [k: string]: unknown });
+setBroadcastOverrideForTesting((msg) => {
+  broadcastedMessages.push(msg);
 });
 
 // ─── Imports (after mocks) ──────────────────────────────────────────────────

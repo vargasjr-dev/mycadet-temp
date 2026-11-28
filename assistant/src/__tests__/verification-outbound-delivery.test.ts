@@ -89,7 +89,10 @@ const { startOutbound, resendOutbound } =
  * same shared path as the two spec-driven channels here, so that path is
  * covered.
  */
-const DESTINATIONS: Array<{ channel: string; destination: string }> = [
+const DESTINATIONS: Array<{
+  channel: Parameters<typeof startOutbound>[0]["channel"];
+  destination: string;
+}> = [
   { channel: "slack", destination: "U0123456789" },
   { channel: "discord", destination: "900000000000000042" },
   { channel: "telegram", destination: "123456789" },
@@ -107,7 +110,7 @@ describe("startOutbound delivers from inside the action", () => {
   for (const { channel, destination } of DESTINATIONS) {
     test(`${channel} sends exactly one message`, async () => {
       const result = await startOutbound({
-        channel: channel as never,
+        channel,
         destination,
       });
 
@@ -125,7 +128,7 @@ describe("startOutbound delivers from inside the action", () => {
     for (const { channel, destination } of DESTINATIONS) {
       sessions.resetVerificationSessionsSim();
       const start = await startOutbound({
-        channel: channel as never,
+        channel,
         destination,
       });
       expect(start.verificationSessionId).toBeDefined();
@@ -140,7 +143,7 @@ describe("startOutbound delivers from inside the action", () => {
       );
       deliveries.length = 0;
 
-      const result = await resendOutbound({ channel: channel as never });
+      const result = await resendOutbound({ channel });
       expect(result.success).toBe(true);
       expect(deliveries.filter((d) => d.transport === channel)).toHaveLength(1);
     }
@@ -152,7 +155,7 @@ describe("startOutbound delivers from inside the action", () => {
     // would catch on its own: that channel simply would not appear.
     for (const { channel, destination } of DESTINATIONS) {
       const result = await startOutbound({
-        channel: channel as never,
+        channel,
         destination,
       });
       for (const key of Object.keys(result)) {

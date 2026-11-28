@@ -21,7 +21,11 @@ describe("Live voice through the shared runtime upgrade", () => {
   ) {
     const runtime = new RuntimeHttpServer();
     const server = {
-      requestIP: () => ({ address: "127.0.0.1" }),
+      requestIP: () => ({
+        address: "127.0.0.1",
+        family: "IPv4" as const,
+        port: 0,
+      }),
       upgrade: mock(() => true),
     };
     const query = new URLSearchParams();
@@ -32,7 +36,7 @@ describe("Live voice through the shared runtime upgrade", () => {
       new Request(`http://127.0.0.1/v1/live-voice?${query}`, {
         headers: { ...upgradeHeaders, ...identity },
       }),
-      server as unknown as ReturnType<typeof Bun.serve>,
+      server,
     );
     return { response, server };
   }

@@ -143,13 +143,28 @@ type RouteEntry = z.infer<typeof RouteEntrySchema>;
 
 type ContentSchema = z.ZodType | oas31.SchemaObject;
 
+const httpMethodSchema = z.enum([
+  "get",
+  "post",
+  "put",
+  "patch",
+  "delete",
+  "options",
+  "head",
+  "trace",
+]);
+
 type HttpStatusCode = `${1 | 2 | 3 | 4 | 5}${string}`;
 
+function isHttpStatus(status: string): status is HttpStatusCode {
+  return /^[1-5]\d{2}$/.test(status);
+}
+
 function toHttpStatus(status: string): HttpStatusCode {
-  if (!/^[1-5]\d{2}$/.test(status)) {
+  if (!isHttpStatus(status)) {
     throw new Error(`Invalid HTTP status code: ${status}`);
   }
-  return status as HttpStatusCode;
+  return status;
 }
 
 /**
@@ -400,15 +415,7 @@ function buildSpec(
       paths[route.path] = {};
     }
 
-    const methodLower = route.method.toLowerCase() as
-      | "get"
-      | "post"
-      | "put"
-      | "patch"
-      | "delete"
-      | "options"
-      | "head"
-      | "trace";
+    const methodLower = httpMethodSchema.parse(route.method.toLowerCase());
     const operationId = route.path.startsWith("/v1/")
       ? toOperationId(route.endpoint, route.method)
       : route.path.replace(/^\//, "").replace(/[/{}\-]/g, "_") +

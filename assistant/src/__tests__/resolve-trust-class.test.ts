@@ -15,10 +15,11 @@ describe("resolveTrustClass", () => {
   });
 
   test("returns guardian context trust class when auth is enabled", () => {
-    const ctx: Pick<TrustContext, "trustClass"> = {
+    const ctx: TrustContext = {
+      sourceChannel: "cadet",
       trustClass: "trusted_contact",
     };
-    expect(resolveTrustClass(ctx as TrustContext)).toBe("trusted_contact");
+    expect(resolveTrustClass(ctx)).toBe("trusted_contact");
   });
 
   test("returns 'unknown' when trustContext is undefined", () => {

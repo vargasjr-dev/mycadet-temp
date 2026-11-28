@@ -11,17 +11,15 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import * as configLoader from "../../config/loader.js";
-import type { AssistantConfig } from "../../config/schema.js";
+import { AssistantConfigSchema } from "../../config/schema.js";
 import type { Conversation } from "../conversation.js";
 import { canSpawnSubagentsForTurn } from "../conversation-tool-setup.js";
 
 let getConfigSpy: ReturnType<typeof spyOn> | undefined;
 
 function withExclude(exclude: string[]): void {
-  const stub: Partial<AssistantConfig> = { tools: { exclude } };
-  getConfigSpy = spyOn(configLoader, "getConfig").mockReturnValue(
-    stub as AssistantConfig,
-  );
+  const stub = AssistantConfigSchema.parse({ tools: { exclude } });
+  getConfigSpy = spyOn(configLoader, "getConfig").mockReturnValue(stub);
 }
 
 function ctx(overrides: Partial<Conversation> = {}): Conversation {

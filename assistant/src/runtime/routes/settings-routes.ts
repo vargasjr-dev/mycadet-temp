@@ -21,11 +21,11 @@ import {
 } from "../../config/loader.js";
 import { loadSkillCatalog } from "../../config/skills.js";
 import { getGuardianDelivery } from "../../contacts/guardian-delivery-reader.js";
-import type { Conversation } from "../../daemon/conversation.js";
 import { findConversation } from "../../daemon/conversation-registry.js";
 import {
   createResolveToolsCallback,
   DEFAULT_PREACTIVATED_SKILL_IDS,
+  type ToolResolutionContext,
 } from "../../daemon/conversation-tool-setup.js";
 import {
   computeGatewayTarget,
@@ -479,7 +479,7 @@ function handleToolNamesList(
  * and what carried it there, so a surface that came from an alias or a persona
  * fallback is not mistaken for one that was asked for by name.
  *
- * For a role name: build a minimal {@link Conversation} stand-in matching what
+ * For a role name: build a minimal {@link ToolResolutionContext} matching what
  * the {@link SubagentManager} sets up at spawn time (isSubagent, allowedTools,
  * preactivated skill ids, no client), then run the exact same
  * {@link createResolveToolsCallback} the real subagent uses to project tools
@@ -505,20 +505,15 @@ function handleAgentToolList(agent: string): ToolNamesListResponse {
   const resolved = resolveSubagentRole(agent);
   const roleConfig = SUBAGENT_ROLE_REGISTRY[resolved.role];
 
-  // Build the same context the SubagentManager creates at spawn time. The
-  // resolver reads only this subset of Conversation state, so a minimal
-  // stand-in cast to Conversation is enough:
-  //   - isSubagent: true (gates subagent-only tools like notify_parent)
-  //   - subagentAllowedTools: the role's allowlist (wire gate mode by default)
-  //   - preactivatedSkillIds: role skill ids merged with defaults
-  //   - hasNoClient: true (subagents have no direct client)
-  //   - no channel capabilities, no disk pressure, tools enabled
+  // Preview the initial clientless turn with the role's tool policy.
   const toolDefs = getAllToolDefinitions();
   const mergedSkillIds = mergeSkillIds(
     roleConfig.skillIds,
     DEFAULT_PREACTIVATED_SKILL_IDS,
   );
-  const ctx = {
+  const ctx: ToolResolutionContext = {
+    conversationId: "",
+    workingDir: getWorkspaceDir(),
     isSubagent: true,
     subagentAllowedTools: roleConfig.allowedTools
       ? new Set(roleConfig.allowedTools)
@@ -535,11 +530,7 @@ function handleAgentToolList(agent: string): ToolNamesListResponse {
     skillProjectionCache: {},
     hasNoClient: true,
     preactivatedSkillIds: mergedSkillIds,
-    // Fixture seam: the resolver walks deep Conversation internals (trust,
-    // abort, approval bookkeeping) the preview never reaches; the fake rides
-    // the type rather than the preview dragging the whole type into a
-    // preview-scoped interface.
-  } as unknown as Conversation;
+  };
 
   const agentInfo: ResolvedAgentInfo = {
     requested: agent,

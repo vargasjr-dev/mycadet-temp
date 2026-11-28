@@ -163,13 +163,15 @@ describe("DeepgramFluxRealtimeTranscriber", () => {
 
     originalWebSocket = globalThis.WebSocket;
     Object.defineProperty(globalThis, "WebSocket", {
-      value: class {
+      value: class extends MockWebSocket {
         constructor(
           url: string,
           options?: { headers?: Record<string, string> },
         ) {
+          super();
           dialedUrls.push(url);
           dialedOptions.push(options);
+          Object.setPrototypeOf(mockWs, new.target.prototype);
           return mockWs;
         }
       },

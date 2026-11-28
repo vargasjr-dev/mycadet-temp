@@ -36,8 +36,9 @@
  *  - Hash stability: the same script run twice journals identical
  *    `(seq, call_hash)` sequences.
  */
-
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { RiskLevel } from "../tools/tool-types.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — defined before importing the module under test.
@@ -204,7 +205,7 @@ registerTool({
   name: ECHO_TOOL_NAME,
   description: "Integration-test no-op tool.",
   category: "test",
-  defaultRiskLevel: "low" as never,
+  defaultRiskLevel: RiskLevel.Low,
   executionTarget: "sandbox",
   input_schema: { type: "object", properties: {}, required: [] },
   async execute(

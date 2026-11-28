@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import { getDocumentById } from "../documents/document-store.js";
 import { getSqlite } from "../persistence/db-connection.js";
 import {
@@ -26,8 +28,8 @@ function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
   };
 }
 
-function parseResult<T>(result: ToolExecutionResult): T {
-  return JSON.parse(result.content) as T;
+function parseResult<T>(schema: z.ZodType<T>, result: ToolExecutionResult): T {
+  return schema.parse(JSON.parse(result.content));
 }
 
 function bootstrapDocumentTables(): void {
@@ -113,7 +115,10 @@ describe("document append idempotency", () => {
       { title: "Draft", initial_content: `# Draft\n\n${OPENING}` },
       makeContext(),
     );
-    const surfaceId = parseResult<{ surface_id: string }>(created).surface_id;
+    const surfaceId = parseResult(
+      z.looseObject({ surface_id: z.string() }),
+      created,
+    ).surface_id;
 
     const result = executeDocumentUpdate(
       {
@@ -139,7 +144,10 @@ describe("document append idempotency", () => {
     );
 
     expect(result.isError).toBe(false);
-    const body = parseResult<{ success: boolean; message: string }>(result);
+    const body = parseResult(
+      z.looseObject({ success: z.boolean(), message: z.string() }),
+      result,
+    );
     expect(body.success).toBe(true);
     expect(body.message).toBe(
       "Nothing appended: the content is already at the end of the document",

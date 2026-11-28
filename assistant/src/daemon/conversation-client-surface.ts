@@ -6,7 +6,14 @@ import type { Conversation } from "./conversation.js";
  * `interface: "web"` and carries the real OS in `clientOs`, so this prefers
  * the frozen per-turn value and only falls back to a desktop transport.
  */
-export function resolveTurnClientOs(ctx: Conversation): {
+export type TurnClientOsSource = Partial<
+  Pick<
+    Conversation,
+    "toolContextPin" | "transportInterface" | "currentTurnClientOs" | "clientOs"
+  >
+>;
+
+export function resolveTurnClientOs(ctx: TurnClientOsSource): {
   clientOs: ClientOs | undefined;
   transportInterface: Conversation["transportInterface"];
 } {

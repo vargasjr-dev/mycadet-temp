@@ -17,7 +17,12 @@ import { Command } from "commander";
 // Mock state
 // ---------------------------------------------------------------------------
 
-let mockIpcCallFn = mock(() => Promise.resolve({ ok: true, result: {} }));
+const mockIpcCallFn = mock(
+  async (_method: string, _payload: { body: Record<string, unknown> }) => ({
+    ok: true,
+    result: { credentialId: "cred-123", service: "acme", field: "api_key" },
+  }),
+);
 
 // ---------------------------------------------------------------------------
 // Mocks — must be declared before importing the module under test
@@ -39,12 +44,7 @@ let savedConversationId: string | undefined;
 let savedSkillContextJson: string | undefined;
 
 beforeEach(() => {
-  mockIpcCallFn = mock(() =>
-    Promise.resolve({
-      ok: true,
-      result: { credentialId: "cred-123", service: "acme", field: "api_key" },
-    }),
-  );
+  mockIpcCallFn.mockClear();
   savedConversationId = process.env.__CONVERSATION_ID;
   savedSkillContextJson = process.env.__SKILL_CONTEXT_JSON;
   delete process.env.__CONVERSATION_ID;
@@ -167,10 +167,7 @@ describe("assistant credentials set (agent-shell guard)", () => {
     );
 
     expect(mockIpcCallFn).toHaveBeenCalledTimes(1);
-    const [method, payload] = mockIpcCallFn.mock.calls[0] as unknown as [
-      string,
-      { body: Record<string, unknown> },
-    ];
+    const [method, payload] = mockIpcCallFn.mock.calls[0];
     expect(method).toBe("credentials_set");
     expect(payload.body.service).toBe("acme");
     expect(payload.body.field).toBe("webhook_secret");
@@ -190,10 +187,7 @@ describe("assistant credentials set (agent-shell guard)", () => {
     );
 
     expect(mockIpcCallFn).toHaveBeenCalledTimes(1);
-    const [method, payload] = mockIpcCallFn.mock.calls[0] as unknown as [
-      string,
-      { body: Record<string, unknown> },
-    ];
+    const [method, payload] = mockIpcCallFn.mock.calls[0];
     expect(method).toBe("credentials_set");
     expect(payload.body.value).toBe("user-terminal-value");
     expect(process.exitCode).toBe(0);

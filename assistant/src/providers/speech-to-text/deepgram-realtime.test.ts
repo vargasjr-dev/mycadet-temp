@@ -186,13 +186,15 @@ describe("DeepgramRealtimeTranscriber", () => {
 
     // Replace global WebSocket with a factory that returns our mock.
     installMockWebSocket(
-      class {
+      class extends MockWebSocket {
         constructor(
           _url: string,
           _options?: { headers?: Record<string, string> },
         ) {
+          super();
           // Immediately schedule the mock's open event for the next microtask
           // so start() can attach its handlers first.
+          Object.setPrototypeOf(mockWs, new.target.prototype);
           return mockWs;
         }
       },
@@ -521,9 +523,11 @@ describe("DeepgramRealtimeTranscriber", () => {
     let capturedUrl: string | undefined;
     const origWs = globalThis.WebSocket;
     installMockWebSocket(
-      class {
+      class extends MockWebSocket {
         constructor(url: string) {
+          super();
           capturedUrl = url;
+          Object.setPrototypeOf(mockWs, new.target.prototype);
           return mockWs;
         }
       },
@@ -547,9 +551,11 @@ describe("DeepgramRealtimeTranscriber", () => {
     let capturedUrl: string | undefined;
     const origWs = globalThis.WebSocket;
     installMockWebSocket(
-      class {
+      class extends MockWebSocket {
         constructor(url: string) {
+          super();
           capturedUrl = url;
+          Object.setPrototypeOf(mockWs, new.target.prototype);
           return mockWs;
         }
       },
@@ -1708,13 +1714,15 @@ describe("DeepgramRealtimeTranscriber", () => {
     let capturedOptions: { headers?: Record<string, string> } | undefined;
     const origWs = globalThis.WebSocket;
     installMockWebSocket(
-      class {
+      class extends MockWebSocket {
         constructor(
           url: string,
           options?: { headers?: Record<string, string> },
         ) {
+          super();
           capturedUrl = url;
           capturedOptions = options;
+          Object.setPrototypeOf(mockWs, new.target.prototype);
           return mockWs;
         }
       },
@@ -1750,9 +1758,11 @@ describe("DeepgramRealtimeTranscriber", () => {
     let capturedUrl: string | undefined;
     const origWs = globalThis.WebSocket;
     installMockWebSocket(
-      class {
+      class extends MockWebSocket {
         constructor(url: string) {
+          super();
           capturedUrl = url;
+          Object.setPrototypeOf(mockWs, new.target.prototype);
           return mockWs;
         }
       },
@@ -1776,9 +1786,11 @@ describe("DeepgramRealtimeTranscriber", () => {
     let capturedUrl: string | undefined;
     const origWs = globalThis.WebSocket;
     installMockWebSocket(
-      class {
+      class extends MockWebSocket {
         constructor(url: string) {
+          super();
           capturedUrl = url;
+          Object.setPrototypeOf(mockWs, new.target.prototype);
           return mockWs;
         }
       },
@@ -1802,9 +1814,11 @@ describe("DeepgramRealtimeTranscriber", () => {
     let capturedUrl: string | undefined;
     const origWs = globalThis.WebSocket;
     installMockWebSocket(
-      class {
+      class extends MockWebSocket {
         constructor(url: string) {
+          super();
           capturedUrl = url;
+          Object.setPrototypeOf(mockWs, new.target.prototype);
           return mockWs;
         }
       },

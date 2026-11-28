@@ -7,7 +7,6 @@
  * both core tool handlers and skill scripts without depending on
  * ToolDefinition or ToolContext types.
  */
-
 import { normalizeAppIcon } from "@mycadet/app-icons";
 
 import type { AppDefinition } from "../../apps/app-store.js";
@@ -24,6 +23,7 @@ import {
 import { compileApp } from "../../bundler/app-compiler.js";
 import { generateAppIcon } from "../../media/app-icon-generator.js";
 import { getLogger } from "../../util/logger.js";
+import { isPlainObject } from "../../util/object.js";
 
 // ---------------------------------------------------------------------------
 // Shared result type
@@ -52,34 +52,41 @@ export type ProxyResolver = (
   input: Record<string, unknown>,
 ) => Promise<ExecutorResult>;
 
-/**
- * Validate a `source_files` map (LLM input is not type-checked at runtime).
- * Returns an error ExecutorResult when invalid, or null when absent/valid.
- */
-function validateSourceFiles(sourceFiles: unknown): ExecutorResult | null {
+type AppSourceFilesResult =
+  | { files: Array<[path: string, content: string]> }
+  | { error: ExecutorResult };
+
+function parseSourceFiles(sourceFiles: unknown): AppSourceFilesResult {
   if (sourceFiles == null) {
-    return null;
+    return { files: [] };
   }
-  if (typeof sourceFiles !== "object" || Array.isArray(sourceFiles)) {
+  if (!isPlainObject(sourceFiles)) {
     return {
-      content: JSON.stringify({
-        error:
-          "source_files must be an object mapping relative file paths to string contents",
-      }),
-      isError: true,
-    };
-  }
-  for (const [key, val] of Object.entries(sourceFiles)) {
-    if (typeof val !== "string") {
-      return {
+      error: {
         content: JSON.stringify({
-          error: `source_files["${key}"] must be a string, got ${typeof val}`,
+          error:
+            "source_files must be an object mapping relative file paths to string contents",
         }),
         isError: true,
+      },
+    };
+  }
+  const files: Array<[string, string]> = [];
+  const entries = Object.entries<unknown>(sourceFiles);
+  for (const [key, value] of entries) {
+    if (typeof value !== "string") {
+      return {
+        error: {
+          content: JSON.stringify({
+            error: `source_files["${key}"] must be a string, got ${typeof value}`,
+          }),
+          isError: true,
+        },
       };
     }
+    files.push([key, value]);
   }
-  return null;
+  return { files };
 }
 
 /**
@@ -124,7 +131,7 @@ function compileResultPayload(
 // ---------------------------------------------------------------------------
 
 export interface AppCreateInput {
-  name: string;
+  name?: string;
   description?: string;
   schema_json?: string;
   /** Retired single-file shortcut. Returns a guidance error. */
@@ -135,7 +142,7 @@ export interface AppCreateInput {
   icon?: unknown;
   auto_open?: boolean;
   preview?: Record<string, unknown>;
-  source_files?: Record<string, string>;
+  source_files?: unknown;
 }
 
 export async function executeAppCreate(
@@ -174,9 +181,9 @@ export async function executeAppCreate(
   const autoOpen = input.auto_open !== false; // default true
   const preview = input.preview;
 
-  const sourceFilesError = validateSourceFiles(input.source_files);
-  if (sourceFilesError) {
-    return sourceFilesError;
+  const sourceFiles = parseSourceFiles(input.source_files);
+  if ("error" in sourceFiles) {
+    return sourceFiles.error;
   }
 
   // The app's icon comes from preview.icon: a name from the app icon
@@ -239,10 +246,8 @@ function App() {
 render(<App />, document.getElementById('app')!);
 `;
 
-  if (input.source_files) {
-    for (const [filePath, content] of Object.entries(input.source_files)) {
-      writeAppFile(app.id, filePath, content);
-    }
+  for (const [filePath, content] of sourceFiles.files) {
+    writeAppFile(app.id, filePath, content);
   }
 
   const mainTsxScaffolded = !appFileExists(app.id, "src/main.tsx");
@@ -408,7 +413,7 @@ export interface AppUpdateInput {
   name?: string;
   description?: string;
   schema_json?: string;
-  source_files?: Record<string, string>;
+  source_files?: unknown;
 }
 
 export async function executeAppUpdate(
@@ -422,15 +427,13 @@ export async function executeAppUpdate(
     };
   }
 
-  const sourceFilesError = validateSourceFiles(input.source_files);
-  if (sourceFilesError) {
-    return sourceFilesError;
+  const sourceFiles = parseSourceFiles(input.source_files);
+  if ("error" in sourceFiles) {
+    return sourceFiles.error;
   }
 
-  if (input.source_files) {
-    for (const [filePath, content] of Object.entries(input.source_files)) {
-      writeAppFile(input.app_id, filePath, content);
-    }
+  for (const [filePath, content] of sourceFiles.files) {
+    writeAppFile(input.app_id, filePath, content);
   }
 
   const updates: Partial<

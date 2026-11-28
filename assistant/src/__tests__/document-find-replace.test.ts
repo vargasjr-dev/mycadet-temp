@@ -21,9 +21,33 @@ function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
   };
 }
 
-function parseResult<T>(result: ToolExecutionResult): T {
-  return JSON.parse(result.content) as T;
+function parseResult<T>(schema: z.ZodType<T>, result: ToolExecutionResult): T {
+  return schema.parse(JSON.parse(result.content));
 }
+
+const findResultSchema = z.looseObject({
+  success: z.boolean(),
+  surface_id: z.string().optional(),
+  query: z.string().optional(),
+  total_matches: z.number().optional(),
+  matches: z
+    .array(
+      z.looseObject({
+        line_number: z.number(),
+        line_content: z.string(),
+        match_start: z.number(),
+        match_end: z.number(),
+        match_text: z.string(),
+      }),
+    )
+    .optional(),
+  error: z.string().optional(),
+});
+const operationResultSchema = z.looseObject({
+  success: z.boolean(),
+  replacements_made: z.number(),
+  content_changed: z.boolean(),
+});
 
 function bootstrapDocumentTables(): void {
   resetDbForTesting();
@@ -107,21 +131,6 @@ function seedDocument(params: {
 // document_find tests
 // ---------------------------------------------------------------------------
 
-interface FindResultBody {
-  success: boolean;
-  surface_id?: string;
-  query?: string;
-  total_matches?: number;
-  matches?: Array<{
-    line_number: number;
-    line_content: string;
-    match_start: number;
-    match_end: number;
-    match_text: string;
-  }>;
-  error?: string;
-}
-
 const MULTILINE_CONTENT = [
   "Hello World",
   "This is line two with some numbers 42 and 100",
@@ -154,7 +163,7 @@ describe("document_find", () => {
       { surface_id: "doc-find-test", query: "Hello" },
       makeContext(),
     );
-    const body = parseResult<FindResultBody>(result);
+    const body = parseResult(findResultSchema, result);
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(3);
@@ -171,7 +180,7 @@ describe("document_find", () => {
       { surface_id: "doc-find-test", query: "hello" },
       makeContext(),
     );
-    const body = parseResult<FindResultBody>(result);
+    const body = parseResult(findResultSchema, result);
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(3);
@@ -184,7 +193,7 @@ describe("document_find", () => {
       { surface_id: "doc-find-test", query: "Hello", case_sensitive: true },
       makeContext(),
     );
-    const body = parseResult<FindResultBody>(result);
+    const body = parseResult(findResultSchema, result);
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(1);
@@ -197,7 +206,7 @@ describe("document_find", () => {
       { surface_id: "doc-find-test", query: "\\d+", regex: true },
       makeContext(),
     );
-    const body = parseResult<FindResultBody>(result);
+    const body = parseResult(findResultSchema, result);
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(2);
@@ -212,7 +221,7 @@ describe("document_find", () => {
       { surface_id: "doc-find-test", query: "[invalid", regex: true },
       makeContext(),
     );
-    const body = parseResult<FindResultBody>(result);
+    const body = parseResult(findResultSchema, result);
 
     expect(result.isError).toBe(true);
     expect(body.success).toBe(false);
@@ -224,7 +233,7 @@ describe("document_find", () => {
       { surface_id: "doc-find-test", query: "nonexistent-text-xyz" },
       makeContext(),
     );
-    const body = parseResult<FindResultBody>(result);
+    const body = parseResult(findResultSchema, result);
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(0);
@@ -242,7 +251,7 @@ describe("document_find", () => {
     );
 
     expect(result.isError).toBe(true);
-    const body = parseResult<FindResultBody>(result);
+    const body = parseResult(findResultSchema, result);
     expect(body.error).toBe("Document not found");
   });
 
@@ -260,7 +269,7 @@ describe("document_find", () => {
       { surface_id: "doc-many-matches", query: "match" },
       makeContext(),
     );
-    const body = parseResult<FindResultBody>(result);
+    const body = parseResult(findResultSchema, result);
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(100);
@@ -296,11 +305,7 @@ describe("document_replace_text", () => {
       { surface_id: "doc-replace", find: "foo", replace: "qux" },
       makeContext({ sendToClient: () => {} }),
     );
-    const body = parseResult<{
-      success: boolean;
-      replacements_made: number;
-      content_changed: boolean;
-    }>(result);
+    const body = parseResult(operationResultSchema, result);
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(3);
     expect(body.content_changed).toBe(true);
@@ -319,10 +324,10 @@ describe("document_replace_text", () => {
       { surface_id: "doc-case", find: "foo", replace: "x" },
       makeContext({ sendToClient: () => {} }),
     );
-    const body = parseResult<{
-      success: boolean;
-      replacements_made: number;
-    }>(result);
+    const body = parseResult(
+      z.looseObject({ success: z.boolean(), replacements_made: z.number() }),
+      result,
+    );
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(3);
     expect(getDocumentById("doc-case")?.content).toBe("x x x");
@@ -345,10 +350,10 @@ describe("document_replace_text", () => {
       },
       makeContext({ sendToClient: () => {} }),
     );
-    const body = parseResult<{
-      success: boolean;
-      replacements_made: number;
-    }>(result);
+    const body = parseResult(
+      z.looseObject({ success: z.boolean(), replacements_made: z.number() }),
+      result,
+    );
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(1);
     expect(getDocumentById("doc-case-sensitive")?.content).toBe("Foo FOO x");
@@ -372,10 +377,10 @@ describe("document_replace_text", () => {
       },
       makeContext({ sendToClient: () => {} }),
     );
-    const body = parseResult<{
-      success: boolean;
-      replacements_made: number;
-    }>(result);
+    const body = parseResult(
+      z.looseObject({ success: z.boolean(), replacements_made: z.number() }),
+      result,
+    );
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(2);
     expect(getDocumentById("doc-regex")?.content).toBe(
@@ -393,7 +398,10 @@ describe("document_replace_text", () => {
       },
       makeContext({ sendToClient: () => {} }),
     );
-    const body = parseResult<{ success: boolean; error: string }>(result);
+    const body = parseResult(
+      z.looseObject({ success: z.boolean(), error: z.string() }),
+      result,
+    );
     expect(body.success).toBe(false);
     expect(body.error).toMatch(/Invalid regex/);
     expect(result.isError).toBe(true);
@@ -409,11 +417,7 @@ describe("document_replace_text", () => {
       },
       makeContext({ sendToClient: () => {} }),
     );
-    const body = parseResult<{
-      success: boolean;
-      replacements_made: number;
-      content_changed: boolean;
-    }>(result);
+    const body = parseResult(operationResultSchema, result);
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(1);
     expect(body.content_changed).toBe(true);
@@ -439,11 +443,7 @@ describe("document_replace_text", () => {
       },
       makeContext({ sendToClient: () => {} }),
     );
-    const body = parseResult<{
-      success: boolean;
-      replacements_made: number;
-      content_changed: boolean;
-    }>(result);
+    const body = parseResult(operationResultSchema, result);
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(2);
     expect(body.content_changed).toBe(true);
@@ -455,11 +455,7 @@ describe("document_replace_text", () => {
       { surface_id: "doc-replace", find: "nonexistent", replace: "x" },
       makeContext({ sendToClient: () => {} }),
     );
-    const body = parseResult<{
-      success: boolean;
-      replacements_made: number;
-      content_changed: boolean;
-    }>(result);
+    const body = parseResult(operationResultSchema, result);
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(0);
     expect(body.content_changed).toBe(false);
@@ -489,7 +485,7 @@ describe("document_replace_text", () => {
       remoteContext,
     );
     expect(result.isError).toBe(true);
-    const body = parseResult<{ error: string }>(result);
+    const body = parseResult(z.looseObject({ error: z.string() }), result);
     expect(body.error).toBe("Document not found");
     expect(getDocumentById("doc-other")?.content).toBe("other content");
   });

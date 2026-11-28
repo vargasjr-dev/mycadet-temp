@@ -12,7 +12,6 @@
  * installer's channel list (picker) or post as them (share). So even when a
  * user_token IS stored, neither route may put it on the wire.
  */
-
 import {
   afterEach,
   beforeAll,
@@ -23,6 +22,7 @@ import {
   test,
 } from "bun:test";
 
+import { fetchMock } from "../../../../../__tests__/helpers/fetch-mock.js";
 import { seedApp } from "../../../../../__tests__/helpers/seed-app.js";
 import { credentialKey } from "../../../../../security/credential-key.js";
 import { ServiceUnavailableError } from "../../../errors.js";
@@ -65,25 +65,28 @@ const captured: CapturedRequest[] = [];
 const originalFetch = globalThis.fetch;
 
 function installFetchStub() {
-  globalThis.fetch = (async (
-    input: RequestInfo | URL,
-    init?: RequestInit,
-  ): Promise<Response> => {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.toString()
-          : input.url;
-    const method = (init?.method ?? "GET").toUpperCase();
-    const headers = new Headers(init?.headers ?? {});
-    captured.push({ url, method, authorization: headers.get("authorization") });
+  globalThis.fetch = fetchMock(
+    async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      const headers = new Headers(init?.headers ?? {});
+      captured.push({
+        url,
+        method,
+        authorization: headers.get("authorization"),
+      });
 
-    return new Response(JSON.stringify(fakeSlackResponse(url)), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  }) as typeof fetch;
+      return new Response(JSON.stringify(fakeSlackResponse(url)), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+  );
 }
 
 function fakeSlackResponse(url: string): Record<string, unknown> {

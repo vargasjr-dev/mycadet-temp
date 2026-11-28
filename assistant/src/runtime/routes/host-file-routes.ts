@@ -85,7 +85,7 @@ async function handleHostFileResult({ body, headers }: RouteHandlerArgs) {
 // Route definitions (shared HTTP + IPC)
 // ---------------------------------------------------------------------------
 
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
     operationId: "host_file_result",
     endpoint: "host-file-result",
@@ -121,4 +121,4 @@ export const ROUTES: RouteDefinition[] = [
     },
     handler: handleHostFileResult,
   },
-];
+] satisfies RouteDefinition[];

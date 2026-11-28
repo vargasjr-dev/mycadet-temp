@@ -214,16 +214,6 @@ function frameTypes(frames: LiveVoiceServerFrame[]): string[] {
   return frames.map((frame) => frame.type);
 }
 
-function sessionInternals(session: LiveVoiceSession): {
-  currentUtterance: { userAudioChunks: Buffer[] } | null;
-  activeAssistantTurn: unknown;
-} {
-  return session as unknown as {
-    currentUtterance: { userAudioChunks: Buffer[] } | null;
-    activeAssistantTurn: unknown;
-  };
-}
-
 describe("LiveVoiceSession archive and metrics events", () => {
   test("archives user and assistant audio and emits completion and session metrics", async () => {
     let callbacks: VoiceTurnCallbacks | undefined;
@@ -347,10 +337,9 @@ describe("LiveVoiceSession archive and metrics events", () => {
       event: "session_ended",
       sessionId: "session-123",
     });
-    const internals = sessionInternals(session);
-    expect(internals.currentUtterance).not.toBeNull();
-    expect(internals.currentUtterance?.userAudioChunks).toHaveLength(0);
-    expect(internals.activeAssistantTurn).toBeNull();
+    expect(session["currentUtterance"]).not.toBeNull();
+    expect(session["currentUtterance"]?.userAudioChunks).toHaveLength(0);
+    expect(session["activeAssistantTurn"]).toBeNull();
   });
 
   test("uses the TTS chunk content type for socket frames and archive metadata", async () => {
@@ -432,9 +421,7 @@ describe("LiveVoiceSession archive and metrics events", () => {
         },
       },
     });
-    expect(
-      sessionInternals(session).currentUtterance?.userAudioChunks,
-    ).toHaveLength(0);
+    expect(session["currentUtterance"]?.userAudioChunks).toHaveLength(0);
   });
 
   test("emits warning archive frames and error-turn metrics without throwing", async () => {
@@ -478,8 +465,6 @@ describe("LiveVoiceSession archive and metrics events", () => {
         },
       },
     });
-    expect(
-      sessionInternals(session).currentUtterance?.userAudioChunks,
-    ).toHaveLength(0);
+    expect(session["currentUtterance"]?.userAudioChunks).toHaveLength(0);
   });
 });

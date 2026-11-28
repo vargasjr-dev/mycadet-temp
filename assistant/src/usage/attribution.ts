@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   resolveCallSiteConfig,
   selectWinningProfile,
@@ -10,12 +12,16 @@ import { safeStringSlice } from "../util/unicode.js";
 
 const MAX_METADATA_VALUE_LENGTH = 128;
 
-export type UsageAttributionProfileSource =
-  | "call_site"
-  | "conversation"
-  | "active"
-  | "default"
-  | "unknown";
+export const usageAttributionProfileSourceSchema = z.enum([
+  "call_site",
+  "conversation",
+  "active",
+  "default",
+  "unknown",
+]);
+export type UsageAttributionProfileSource = z.infer<
+  typeof usageAttributionProfileSourceSchema
+>;
 
 export interface UsageAttributionInput {
   callSite: LLMCallSite | null;

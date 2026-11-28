@@ -19,6 +19,7 @@ import * as pendingInteractions from "../runtime/pending-interactions.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
+import { resolveHostToolResult } from "./host-tool-result.js";
 
 const log = getLogger("host-transfer-proxy");
 
@@ -274,7 +275,7 @@ export class HostTransferProxy {
               targetClientId: resolvedTargetClientId,
               sourceActorPrincipalId,
             }),
-            rpcResolve: resolve as (v: unknown) => void,
+            rpcResolve: (value) => resolveHostToolResult(value, resolve),
             rpcReject: reject,
             timer,
             detachAbort,
@@ -461,7 +462,7 @@ export class HostTransferProxy {
           targetClientId: resolvedTargetClientId,
           sourceActorPrincipalId,
         }),
-        rpcResolve: resolve as (v: unknown) => void,
+        rpcResolve: (value) => resolveHostToolResult(value, resolve),
         rpcReject: reject,
         timer,
         detachAbort,

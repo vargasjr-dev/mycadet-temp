@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import { getDocumentById } from "../documents/document-store.js";
 import { getSqlite } from "../persistence/db-connection.js";
 import {
@@ -24,9 +26,14 @@ function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
   };
 }
 
-function parseResult<T>(result: ToolExecutionResult): T {
-  return JSON.parse(result.content) as T;
+function parseResult<T>(schema: z.ZodType<T>, result: ToolExecutionResult): T {
+  return schema.parse(JSON.parse(result.content));
 }
+
+const documentListResultSchema = z.looseObject({
+  documents: z.array(z.looseObject({ surface_id: z.string() })),
+});
+const errorResultSchema = z.looseObject({ error: z.string() });
 
 function bootstrapDocumentTables(): void {
   resetDbForTesting();
@@ -142,9 +149,7 @@ describe("document tool security", () => {
       makeContext({ trustClass: "trusted_contact", executionChannel: "slack" }),
     );
 
-    const body = parseResult<{ documents: Array<{ surface_id: string }> }>(
-      result,
-    );
+    const body = parseResult(documentListResultSchema, result);
     expect(body.documents.map((doc) => doc.surface_id)).toEqual([
       "doc-current",
     ]);
@@ -156,9 +161,7 @@ describe("document tool security", () => {
       makeContext({ trustClass: "guardian", executionChannel: "telegram" }),
     );
 
-    const body = parseResult<{ documents: Array<{ surface_id: string }> }>(
-      result,
-    );
+    const body = parseResult(documentListResultSchema, result);
     expect(body.documents.map((doc) => doc.surface_id)).toEqual([
       "doc-percent",
     ]);
@@ -174,9 +177,7 @@ describe("document tool security", () => {
       { query: "Other Business" },
       guardianContext,
     );
-    const guardianBody = parseResult<{
-      documents: Array<{ surface_id: string }>;
-    }>(guardianList);
+    const guardianBody = parseResult(documentListResultSchema, guardianList);
     expect(guardianBody.documents.map((doc) => doc.surface_id)).toEqual([
       "doc-other",
     ]);
@@ -185,11 +186,14 @@ describe("document tool security", () => {
       { surface_id: "doc-other" },
       makeContext({ trustClass: "unknown", executionChannel: "cadet" }),
     );
-    const localBody = parseResult<{
-      success: boolean;
-      surface_id: string;
-      content: string;
-    }>(localRead);
+    const localBody = parseResult(
+      z.looseObject({
+        success: z.boolean(),
+        surface_id: z.string(),
+        content: z.string(),
+      }),
+      localRead,
+    );
     expect(localBody).toMatchObject({
       success: true,
       surface_id: "doc-other",
@@ -223,7 +227,7 @@ describe("document tool security", () => {
       remoteContext,
     );
     expect(read.isError).toBe(true);
-    expect(parseResult<{ error: string }>(read).error).toBe(
+    expect(parseResult(errorResultSchema, read).error).toBe(
       "Document not found",
     );
 
@@ -287,7 +291,10 @@ describe("executeDocumentUpdate — input validation", () => {
       makeContext({ sendToClient: () => {} }),
     );
     expect(result.isError).toBe(false);
-    const body = parseResult<{ surface_id: string; success: boolean }>(result);
+    const body = parseResult(
+      z.looseObject({ surface_id: z.string(), success: z.boolean() }),
+      result,
+    );
     expect(body.success).toBe(true);
     expect(body.surface_id).toBe("doc-current");
   });
@@ -298,7 +305,7 @@ describe("executeDocumentUpdate — input validation", () => {
       makeContext(),
     );
     expect(result.isError).toBe(true);
-    const body = parseResult<{ error: string }>(result);
+    const body = parseResult(errorResultSchema, result);
     expect(body.error).toBe(
       "Invalid input: content is required and must be a string",
     );
@@ -310,7 +317,7 @@ describe("executeDocumentUpdate — input validation", () => {
       makeContext(),
     );
     expect(result.isError).toBe(true);
-    const body = parseResult<{ error: string }>(result);
+    const body = parseResult(errorResultSchema, result);
     // Did NOT fail input validation; fell through to access/not-found path.
     expect(body.error).toBe("Document not found");
   });
@@ -321,7 +328,7 @@ describe("executeDocumentUpdate — input validation", () => {
       makeContext(),
     );
     expect(result.isError).toBe(true);
-    const body = parseResult<{ error: string }>(result);
+    const body = parseResult(errorResultSchema, result);
     expect(body.error).toBe(
       'Invalid input: mode must be "replace" or "append"',
     );
@@ -336,7 +343,7 @@ describe("executeDocumentUpdate — input validation", () => {
       makeContext(),
     );
     expect(result.isError).toBe(true);
-    const body = parseResult<{ error: string }>(result);
+    const body = parseResult(errorResultSchema, result);
     expect(body.error).not.toContain("Invalid input: mode");
     expect(body.error).toBe("Document not found");
   });
@@ -344,14 +351,14 @@ describe("executeDocumentUpdate — input validation", () => {
   test("executeDocumentRead returns Invalid input when surface_id is missing", () => {
     const result = executeDocumentRead({}, makeContext());
     expect(result.isError).toBe(true);
-    const body = parseResult<{ error: string }>(result);
+    const body = parseResult(errorResultSchema, result);
     expect(body.error).toContain("Invalid input: surface_id is required");
   });
 
   test("executeDocumentDelete returns Invalid input when surface_id is missing", () => {
     const result = executeDocumentDelete({}, makeContext());
     expect(result.isError).toBe(true);
-    const body = parseResult<{ error: string }>(result);
+    const body = parseResult(errorResultSchema, result);
     expect(body.error).toContain("Invalid input: surface_id is required");
   });
 });
@@ -394,7 +401,10 @@ describe("document tools — model-input schema validation", () => {
       makeContext(),
     );
     expect(result.isError).toBe(false);
-    const body = parseResult<{ total_matches: number }>(result);
+    const body = parseResult(
+      z.looseObject({ total_matches: z.number() }),
+      result,
+    );
     expect(body.total_matches).toBe(1);
   });
 
@@ -424,9 +434,7 @@ describe("document tools — model-input schema validation", () => {
   test("document_list still silently ignores a malformed query", () => {
     const result = executeDocumentList({ query: 42 }, makeContext());
     expect(result.isError).toBe(false);
-    const body = parseResult<{ documents: Array<{ surface_id: string }> }>(
-      result,
-    );
+    const body = parseResult(documentListResultSchema, result);
     expect(body.documents.map((d) => d.surface_id)).toEqual(["doc-current"]);
   });
 

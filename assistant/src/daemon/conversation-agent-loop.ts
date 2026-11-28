@@ -76,7 +76,7 @@ import {
   ConnectionResolutionError,
   resolveRoutingIdentity,
 } from "../providers/routing-identity.js";
-import type { ContentBlock, Message } from "../providers/types.js";
+import type { Message } from "../providers/types.js";
 import type { Provider } from "../providers/types.js";
 import { resolveCapabilities } from "../runtime/capabilities.js";
 import { getByConversation as getPendingInteractionsByConversation } from "../runtime/pending-interactions.js";
@@ -1851,8 +1851,7 @@ export async function runAgentLoopImpl(
         return msg;
       }
       const { cleanedContent } = cleanAssistantContent(msg.content);
-      const cleanedBlocks = cleanedContent as ContentBlock[];
-      return { ...msg, content: cleanedBlocks };
+      return { ...msg, content: cleanedContent };
     });
 
     // "The run delivered a final assistant reply", not "the run produced any

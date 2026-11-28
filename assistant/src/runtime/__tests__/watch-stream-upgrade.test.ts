@@ -17,7 +17,11 @@ describe("Watch capture target through the shared runtime upgrade", () => {
   function upgrade(params: string) {
     const runtime = new RuntimeHttpServer();
     const server = {
-      requestIP: () => ({ address: "127.0.0.1" }),
+      requestIP: () => ({
+        address: "127.0.0.1",
+        family: "IPv4" as const,
+        port: 0,
+      }),
       upgrade: mock(() => true),
     };
     const response = runtime["handleWatchStreamUpgrade"](
@@ -25,7 +29,7 @@ describe("Watch capture target through the shared runtime upgrade", () => {
         `http://127.0.0.1/v1/watch/stream?mimeType=audio/pcm&sampleRate=16000&${params}`,
         { headers: { ...upgradeHeaders, ...gatewayIdentityHeaders } },
       ),
-      server as unknown as ReturnType<typeof Bun.serve>,
+      server,
     );
     return { response, server };
   }

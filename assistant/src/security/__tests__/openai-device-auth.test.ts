@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
  */
 import { describe, expect, test } from "bun:test";
 
+import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
 import type { OAuth2Config } from "../oauth2.js";
 import {
   completeDeviceAuth,
@@ -63,23 +64,27 @@ function queuedFetch(responses: Response[]): {
 } {
   const calls: Array<{ url: string; body: unknown }> = [];
   const queue = [...responses];
-  const fetchImpl = (async (url: RequestInfo | URL, init?: RequestInit) => {
-    const raw = init?.body === undefined ? undefined : String(init.body);
-    let body: unknown = raw;
-    if (raw !== undefined) {
-      try {
-        body = JSON.parse(raw);
-      } catch {
-        body = raw;
+  const fetchImpl = fetchMock(
+    async (url: RequestInfo | URL, init?: RequestInit) => {
+      const raw = init?.body === undefined ? undefined : String(init.body);
+      let body: unknown = raw;
+      if (raw !== undefined) {
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          body = raw;
+        }
       }
-    }
-    calls.push({ url: String(url), body });
-    const next = queue.shift();
-    if (!next) {
-      throw new Error("fetch called more times than the test queued responses");
-    }
-    return next;
-  }) as typeof fetch;
+      calls.push({ url: String(url), body });
+      const next = queue.shift();
+      if (!next) {
+        throw new Error(
+          "fetch called more times than the test queued responses",
+        );
+      }
+      return next;
+    },
+  );
   return { fetchImpl, calls };
 }
 
@@ -322,18 +327,20 @@ describe("completeDeviceAuth", () => {
       jsonResponse(200, { access_token: "access-4" }),
     ];
     const seenSignals: Array<AbortSignal | null | undefined> = [];
-    const fetchImpl = (async (_url: RequestInfo | URL, init?: RequestInit) => {
-      seenSignals.push(init?.signal);
-      const next = queue.shift();
-      if (!next) {
-        throw new Error("fetch called more times than the test queued");
-      }
-      // The cancel lands while the token request is in flight.
-      if (queue.length === 0) {
-        controller.abort();
-      }
-      return next;
-    }) as typeof fetch;
+    const fetchImpl = Object.assign(
+      async (_url: RequestInfo | URL, init?: RequestInit) => {
+        seenSignals.push(init?.signal);
+        const next = queue.shift();
+        if (!next) {
+          throw new Error("fetch called more times than the test queued");
+        }
+        // The cancel lands while the token request is in flight.
+        if (queue.length === 0) {
+          controller.abort();
+        }
+        return next;
+      },
+    );
 
     const originalFetch = globalThis.fetch;
     globalThis.fetch = fetchImpl;

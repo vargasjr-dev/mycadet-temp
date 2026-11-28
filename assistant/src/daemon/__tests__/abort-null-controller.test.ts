@@ -17,6 +17,9 @@
  */
 import { describe, expect, mock, test } from "bun:test";
 
+import { PermissionPrompter } from "../../permissions/prompter.js";
+import { SecretPrompter } from "../../permissions/secret-prompter.js";
+
 // `conversation-lifecycle` transitively imports the messaging markdown
 // renderers, which pull in `hast`/`mdast`/`remark`/`unified`. Those packages
 // are declared in `assistant/package.json` but absent from this sandbox's
@@ -73,12 +76,31 @@ function makeContext(opts: {
   let queueCleared = 0;
   const queuedEvents: QueuedEvent[] = [];
   const drainKicks: string[] = [];
-  let queuedItems = (opts.queued ?? []).map((requestId) => ({
-    requestId,
-    onEvent: (event: QueuedEvent) => queuedEvents.push(event),
-  }));
+  const queue = new MessageQueue();
+  for (const requestId of [...(opts.queued ?? [])].reverse()) {
+    queue.unshift({
+      content: "",
+      attachments: [],
+      requestId,
+      onEvent: (event) => queuedEvents.push(event),
+      sentAt: 0,
+    });
+  }
+  const clearQueue = queue.clear.bind(queue);
+  queue.clear = () => {
+    queueCleared += 1;
+    clearQueue();
+  };
+  const prompter = new PermissionPrompter(() => {});
+  prompter.dispose = () => {
+    prompterDisposed = true;
+  };
+  const secretPrompter = new SecretPrompter();
+  secretPrompter.dispose = () => {
+    secretPrompterDisposed = true;
+  };
 
-  const ctx = {
+  const ctx: AbortContext = {
     conversationId: "abort-null-controller-test",
     isProcessing: () => processing,
     setProcessing: (value: boolean) => {
@@ -86,38 +108,18 @@ function makeContext(opts: {
       processing = value;
     },
     abortController: opts.controller,
-    prompter: {
-      dispose: () => {
-        prompterDisposed = true;
-      },
-    },
-    secretPrompter: {
-      dispose: () => {
-        secretPrompterDisposed = true;
-      },
-    },
+    prompter,
+    secretPrompter,
     pendingSurfaceActions: new Map(),
     surfaceActionRequestIds: new Set(),
     surfaceState: new Map(),
     accumulatedSurfaceState: new Map(),
-    queue: {
-      clear: () => {
-        queueCleared += 1;
-        queuedItems = [];
-      },
-      get isEmpty() {
-        return queuedItems.length === 0;
-      },
-      get length() {
-        return queuedItems.length;
-      },
-      [Symbol.iterator]: () => queuedItems[Symbol.iterator](),
-    },
+    queue,
     pendingInterruptRepair: false,
     kickDrainQueue: async (_reason?: string, origin?: string) => {
       drainKicks.push(origin ?? "");
     },
-  } as unknown as AbortContext;
+  };
 
   return {
     ctx,

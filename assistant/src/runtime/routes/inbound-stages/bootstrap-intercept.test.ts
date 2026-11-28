@@ -15,6 +15,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { createGatewayVerificationSessionsStub } from "../../../__tests__/helpers/gateway-verification-sessions-stub.js";
+import { seedVerificationSession } from "../../../__tests__/helpers/verification-sessions-ipc-sim.js";
 
 // Gateway-backed session client (async IPC); throw toggles simulate an
 // unreachable gateway per lifecycle call.
@@ -48,8 +49,6 @@ mock.module("../../../messaging/providers/telegram-bot/send.js", () => ({
 mock.module("../../verification-outbound-actions.js", () => ({
   RESEND_COOLDOWN_MS: 60_000,
 }));
-
-import { VerificationSessionWire } from "@mycadet/gateway-client";
 
 import type { BootstrapInterceptParams } from "./bootstrap-intercept.js";
 import { handleBootstrapIntercept } from "./bootstrap-intercept.js";
@@ -204,11 +203,12 @@ describe("handleBootstrapIntercept", () => {
   test("ACL-threaded session skips the second gateway lookup and completes the handoff", async () => {
     const result = await handleBootstrapIntercept(
       makeParams({
-        validatedBootstrapSession: {
+        validatedBootstrapSession: seedVerificationSession({
           id: "bootstrap-session-1",
           channel: "telegram",
           status: "pending_bootstrap",
-        } as unknown as VerificationSessionWire,
+          challengeHash: "test-bootstrap-hash",
+        }),
       }),
     );
 
@@ -224,11 +224,12 @@ describe("handleBootstrapIntercept", () => {
 
     const result = await handleBootstrapIntercept(
       makeParams({
-        validatedBootstrapSession: {
+        validatedBootstrapSession: seedVerificationSession({
           id: "bootstrap-session-1",
           channel: "telegram",
           status: "pending_bootstrap",
-        } as unknown as VerificationSessionWire,
+          challengeHash: "test-bootstrap-hash",
+        }),
       }),
     );
 

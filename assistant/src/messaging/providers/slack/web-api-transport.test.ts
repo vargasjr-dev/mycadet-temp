@@ -3,6 +3,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { fetchMock } from "../../../__tests__/helpers/fetch-mock.js";
+import type { OAuthConnection } from "../../../oauth/connection.js";
 import {
   checkSlackEnvelope,
   classifySlackError,
@@ -153,7 +154,10 @@ describe("rawSlackRequest", () => {
   });
 
   test("rejects form bodies dispatched over an OAuth connection", async () => {
-    const connection = {
+    const connection: OAuthConnection = {
+      id: "test-connection",
+      provider: "slack",
+      accountInfo: null,
       request: async () => {
         throw new Error("connection.request must not be reached for forms");
       },
@@ -163,7 +167,7 @@ describe("rawSlackRequest", () => {
     };
     const { slackRequest } = await import("./web-api-transport.js");
     const err = await captureSlackApiError(
-      slackRequest(connection as never, "files.getUploadURLExternal", {
+      slackRequest(connection, "files.getUploadURLExternal", {
         form: new URLSearchParams({ filename: "a.png" }),
       }),
     );

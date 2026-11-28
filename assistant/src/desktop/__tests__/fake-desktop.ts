@@ -74,11 +74,14 @@ export function newFakeDesktop(options: FakeDesktopOptions) {
     resolveChromePath: () => chromiumPath(),
     renderWallpaper: options.renderWallpaper ?? (async () => null),
     killProcessGroup: (child, signal) => {
-      killed.push({ child: child as FakeChild, signal });
+      if (!(child instanceof FakeChild)) {
+        throw new Error("Expected the child to come from the desktop fixture");
+      }
+      killed.push({ child, signal });
       const exits =
         signal === "SIGTERM" ? options.exitOnTerm : options.exitOnKill;
       if (exits) {
-        (child as FakeChild).exit(0);
+        child.exit(0);
       }
     },
     lingerMs: LINGER_MS,

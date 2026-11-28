@@ -51,8 +51,8 @@ function resolveCanonical(name: string): string {
  * 3. Fail-closed on empty or missing list.
  */
 export function isToolAllowed(
-  toolName: string,
-  allowedTools: string[],
+  toolName: unknown,
+  allowedTools: unknown,
 ): boolean {
   if (!Array.isArray(allowedTools) || allowedTools.length === 0) {
     return false;
@@ -63,7 +63,8 @@ export function isToolAllowed(
 
   const canonical = resolveCanonical(toolName);
   return allowedTools.some(
-    (allowed) => resolveCanonical(allowed) === canonical,
+    (allowed: unknown) =>
+      typeof allowed === "string" && resolveCanonical(allowed) === canonical,
   );
 }
 

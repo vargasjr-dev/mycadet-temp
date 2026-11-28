@@ -5,13 +5,18 @@
 // wire schema. `HostUiSnapshotResultPayload` is the HTTP body the client POSTs
 // to /v1/host-ui-snapshot-result — a route contract, not an event.
 
+import { z } from "zod";
+
 /** Body the desktop client POSTs to /v1/host-ui-snapshot-result. */
-export interface HostUiSnapshotResultPayload {
-  requestId: string;
+export const hostUiSnapshotResultSchema = z.object({
+  requestId: z.string(),
   /** Base64 PNG capture of the staged view (device-scale pixels). */
-  pngBase64?: string;
-  widthPx?: number;
-  heightPx?: number;
-  isError?: boolean;
-  errorMessage?: string;
-}
+  pngBase64: z.string().optional(),
+  widthPx: z.number().optional(),
+  heightPx: z.number().optional(),
+  isError: z.boolean().optional(),
+  errorMessage: z.string().optional(),
+});
+export type HostUiSnapshotResultPayload = z.infer<
+  typeof hostUiSnapshotResultSchema
+>;

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import {
   getDocumentById,
   getDocumentsForConversation,
@@ -20,9 +22,14 @@ function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
   };
 }
 
-function parseResult<T>(result: ToolExecutionResult): T {
-  return JSON.parse(result.content) as T;
+function parseResult<T>(schema: z.ZodType<T>, result: ToolExecutionResult): T {
+  return schema.parse(JSON.parse(result.content));
 }
+
+const documentReuseResultSchema = z.looseObject({
+  surface_id: z.string(),
+  reused: z.boolean().optional(),
+});
 
 function bootstrapDocumentTables(): void {
   resetDbForTesting();
@@ -122,11 +129,14 @@ describe("executeDocumentCreate — dedupe empty same-title document", () => {
       makeContext(),
     );
     expect(result.isError).toBe(false);
-    const body = parseResult<{
-      surface_id: string;
-      reused?: boolean;
-      message?: string;
-    }>(result);
+    const body = parseResult(
+      z.looseObject({
+        surface_id: z.string(),
+        reused: z.boolean().optional(),
+        message: z.string().optional(),
+      }),
+      result,
+    );
     expect(body.surface_id).toBe(seededId);
     expect(body.reused).toBe(true);
     expect(body.message).toBe("Document editor reopened (deduped empty draft)");
@@ -150,7 +160,7 @@ describe("executeDocumentCreate — dedupe empty same-title document", () => {
       makeContext(),
     );
     expect(result.isError).toBe(false);
-    const body = parseResult<{ surface_id: string; reused?: boolean }>(result);
+    const body = parseResult(documentReuseResultSchema, result);
     expect(body.reused).toBeUndefined();
     expect(body.surface_id).not.toBe(seededId);
     expect(getDocumentsForConversation("conv-current").length).toBe(2);
@@ -171,7 +181,7 @@ describe("executeDocumentCreate — dedupe empty same-title document", () => {
       makeContext(),
     );
     expect(result.isError).toBe(false);
-    const body = parseResult<{ surface_id: string; reused?: boolean }>(result);
+    const body = parseResult(documentReuseResultSchema, result);
     expect(body.reused).toBeUndefined();
     expect(body.surface_id).not.toBe(seededId);
     expect(getDocumentById(seededId)?.content).toBe("already drafted");
@@ -194,7 +204,7 @@ describe("executeDocumentCreate — dedupe empty same-title document", () => {
       makeContext(),
     );
     expect(result.isError).toBe(false);
-    const body = parseResult<{ surface_id: string; reused?: boolean }>(result);
+    const body = parseResult(documentReuseResultSchema, result);
     expect(body.reused).toBeUndefined();
     expect(body.surface_id).not.toBe(seededId);
     expect(getDocumentById(seededId)?.content).toBe("");

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import { getDocumentById } from "../documents/document-store.js";
 import { getSqlite } from "../persistence/db-connection.js";
 import { executeDocumentUpdate } from "../tools/document/document-tool.js";
@@ -17,9 +19,11 @@ function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
   };
 }
 
-function parseResult<T>(result: ToolExecutionResult): T {
-  return JSON.parse(result.content) as T;
+function parseResult<T>(schema: z.ZodType<T>, result: ToolExecutionResult): T {
+  return schema.parse(JSON.parse(result.content));
 }
+
+const surfaceResultSchema = z.looseObject({ surface_id: z.string() });
 
 function bootstrapDocumentTables(): void {
   resetDbForTesting();
@@ -121,7 +125,10 @@ describe("executeDocumentUpdate — default surface_id resolution", () => {
     );
 
     expect(result.isError).toBe(false);
-    const body = parseResult<{ surface_id: string; success: boolean }>(result);
+    const body = parseResult(
+      z.looseObject({ surface_id: z.string(), success: z.boolean() }),
+      result,
+    );
     expect(body.success).toBe(true);
     expect(body.surface_id).toBe(surfaceId);
     expect(getDocumentById(surfaceId)?.content).toBe(
@@ -151,7 +158,7 @@ describe("executeDocumentUpdate — default surface_id resolution", () => {
     const result = executeDocumentUpdate({ content: "more" }, makeContext());
 
     expect(result.isError).toBe(false);
-    const body = parseResult<{ surface_id: string }>(result);
+    const body = parseResult(surfaceResultSchema, result);
     expect(body.surface_id).toBe("doc-fresh");
     expect(getDocumentById("doc-fresh")?.content).toBe("fresh\n\nmore");
     expect(getDocumentById("doc-old")?.content).toBe("old");
@@ -182,7 +189,7 @@ describe("executeDocumentUpdate — default surface_id resolution", () => {
     );
 
     expect(result.isError).toBe(false);
-    expect(parseResult<{ surface_id: string }>(result).surface_id).toBe(
+    expect(parseResult(surfaceResultSchema, result).surface_id).toBe(
       "doc-target",
     );
     expect(getDocumentById("doc-target")?.content).toBe("target\n\nhit");
@@ -220,7 +227,10 @@ describe("executeDocumentUpdate — default surface_id resolution", () => {
     );
 
     expect(result.isError).toBe(false);
-    const body = parseResult<{ success: boolean; surface_id: string }>(result);
+    const body = parseResult(
+      z.looseObject({ success: z.boolean(), surface_id: z.string() }),
+      result,
+    );
     expect(body.success).toBe(true);
     // Web anchors its changed-document chip on this id, so a headless write
     // that omitted it would surface nothing.

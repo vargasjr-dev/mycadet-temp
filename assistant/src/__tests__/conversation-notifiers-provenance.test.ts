@@ -7,6 +7,8 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { asConversation } from "./helpers/mock-conversation.js";
+
 const added: Array<{ metadata?: Record<string, unknown> }> = [];
 mock.module("../persistence/conversation-crud.js", () => ({
   addMessage: async (
@@ -34,21 +36,24 @@ describe("live-call question provenance", () => {
   });
 
   test("a row persisted after the turn settled carries the owner, not the stale turn actor", async () => {
-    registerConversationNotifiers("conv-n1", {
-      emit: () => {},
-      messages: [],
-      // Voice cleanup restored the owner; the per-turn field still holds the
-      // finished voice turn's contact.
-      trustContext: {
-        trustClass: "guardian",
-        sourceChannel: "cadet",
-      },
-      currentTurnTrustContext: {
-        trustClass: "trusted_contact",
-        sourceChannel: "phone",
-        requesterExternalUserId: "caller-1",
-      },
-    } as never);
+    registerConversationNotifiers(
+      "conv-n1",
+      asConversation({
+        emit: () => {},
+        messages: [],
+        // Voice cleanup restored the owner; the per-turn field still holds the
+        // finished voice turn's contact.
+        trustContext: {
+          trustClass: "guardian",
+          sourceChannel: "cadet",
+        },
+        currentTurnTrustContext: {
+          trustClass: "trusted_contact",
+          sourceChannel: "phone",
+          requesterExternalUserId: "caller-1",
+        },
+      }),
+    );
 
     fireCallQuestionNotifier("conv-n1", "sess-1", "Which slot works?");
     await new Promise((resolve) => setTimeout(resolve, 10));

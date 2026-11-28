@@ -15,55 +15,8 @@ import {
 import { SubagentManager } from "../subagent/manager.js";
 import type { SubagentState } from "../subagent/types.js";
 
-/** Minimal shape matching the private CloudSubagent interface for test injection. */
-interface FakeCloudSubagent {
-  conversation: {
-    abort: () => void;
-    dispose: () => void;
-    messages: Array<{
-      role: string;
-      content: Array<{ type: string; text: string }>;
-    }>;
-    sendToClient: (msg: AssistantEvent) => void;
-    persistUserMessage?: () => { id: string; deduplicated: boolean };
-    runAgentLoop?: () => Promise<void>;
-    enqueueMessage?: () => { rejected: boolean; queued: boolean };
-    usageStats: {
-      inputTokens: number;
-      outputTokens: number;
-      estimatedCost: number;
-    };
-    subagentDeniedToolNames: Set<string>;
-    subagentToolStats: {
-      calls: number;
-      succeeded: number;
-      filesWritten: Set<string>;
-    };
-  } | null;
-  state: SubagentState;
-  parentSendToClient: (msg: AssistantEvent) => void;
-  retainedUntil?: number;
-  hadEnqueuedMessages?: boolean;
-}
-
-/** Type-safe accessor for SubagentManager's private internals via bracket notation. */
-interface ManagerInternals {
-  subagents: Map<string, FakeCloudSubagent>;
-  parentToChildren: Map<string, Set<string>>;
-  labelIndex: Map<string, string>;
-  runSubagent: (subagentId: string, objective: string) => Promise<void>;
-  sweepTerminal: () => void;
-  stopSweep: () => void;
-}
-
-function asInternals(manager: SubagentManager): ManagerInternals {
-  return manager as unknown as ManagerInternals;
-}
-
-function makeFakeConversation(): NonNullable<
-  FakeCloudSubagent["conversation"]
-> {
-  return {
+function makeFakeConversation(): Conversation {
+  return asConversation({
     abort: () => {},
     dispose: () => {},
     messages: [],
@@ -75,7 +28,7 @@ function makeFakeConversation(): NonNullable<
       succeeded: 0,
       filesWritten: new Set<string>(),
     },
-  };
+  });
 }
 
 function injectFakeSubagent(
@@ -83,11 +36,9 @@ function injectFakeSubagent(
   subagentId: string,
   state: SubagentState,
   parentSendToClient?: (msg: AssistantEvent) => void,
-  conversation?: FakeCloudSubagent["conversation"],
+  conversation?: Conversation | null,
 ): void {
-  const internals = asInternals(manager);
-
-  internals.subagents.set(subagentId, {
+  manager["subagents"].set(subagentId, {
     conversation:
       conversation === undefined ? makeFakeConversation() : conversation,
     state,
@@ -95,11 +46,11 @@ function injectFakeSubagent(
   });
 
   const parentId = state.config.parentConversationId;
-  if (!internals.parentToChildren.has(parentId)) {
-    internals.parentToChildren.set(parentId, new Set());
+  if (!manager["parentToChildren"].has(parentId)) {
+    manager["parentToChildren"].set(parentId, new Set());
   }
-  internals.parentToChildren.get(parentId)!.add(subagentId);
-  internals.labelIndex.set(
+  manager["parentToChildren"].get(parentId)!.add(subagentId);
+  manager["labelIndex"].set(
     `${parentId}:${state.config.label.toLowerCase().trim()}`,
     subagentId,
   );
@@ -132,14 +83,14 @@ describe("SubagentManager terminal disposal", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
     managed.conversation!.runAgentLoop = async () => {};
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(state.status).toBe("completed");
     expect(managed.conversation).toBeNull();
@@ -149,7 +100,7 @@ describe("SubagentManager terminal disposal", () => {
     expect(managed.retainedUntil).toBeGreaterThan(Date.now());
 
     // Cleanup
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("failed subagent releases live conversation", async () => {
@@ -158,8 +109,8 @@ describe("SubagentManager terminal disposal", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -167,13 +118,13 @@ describe("SubagentManager terminal disposal", () => {
       throw new Error("LLM error");
     };
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(state.status).toBe("failed");
     expect(managed.conversation).toBeNull();
     expect(manager.getState(subagentId)).toBeDefined();
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("aborted subagent releases conversation when runSubagent catches", async () => {
@@ -182,8 +133,8 @@ describe("SubagentManager terminal disposal", () => {
     const state = makeState(subagentId, { status: "aborted" });
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -191,11 +142,11 @@ describe("SubagentManager terminal disposal", () => {
       throw new Error("Conversation aborted");
     };
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(managed.conversation).toBeNull();
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("sendMessage returns 'terminal' after conversation is released", async () => {
@@ -204,20 +155,20 @@ describe("SubagentManager terminal disposal", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
     managed.conversation!.runAgentLoop = async () => {};
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(managed.conversation).toBeNull();
     const result = await manager.sendMessage(subagentId, "hello");
     expect(result).toBe("terminal");
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("parent disposal removes terminal child state", () => {
@@ -229,8 +180,7 @@ describe("SubagentManager terminal disposal", () => {
       undefined,
       null, // already released
     );
-    asInternals(manager).subagents.get("sub-1")!.retainedUntil =
-      Date.now() + 1000;
+    manager["subagents"].get("sub-1")!.retainedUntil = Date.now() + 1000;
 
     // Verify the terminal subagent exists.
     expect(manager.getState("sub-1")).toBeDefined();
@@ -251,8 +201,7 @@ describe("SubagentManager terminal disposal", () => {
       undefined,
       null, // conversation released, metadata retained
     );
-    asInternals(manager).subagents.get("sub-done")!.retainedUntil =
-      Date.now() + 60_000;
+    manager["subagents"].get("sub-done")!.retainedUntil = Date.now() + 60_000;
 
     // A user stop / idle eviction aborts in-flight children only.
     manager.abortAllForParent("parent-sess-1");
@@ -277,8 +226,7 @@ describe("SubagentManager terminal disposal", () => {
       undefined,
       null,
     );
-    asInternals(manager).subagents.get("sub-expired")!.retainedUntil =
-      Date.now() - 1000; // already expired
+    manager["subagents"].get("sub-expired")!.retainedUntil = Date.now() - 1000; // already expired
 
     // Active subagent — no retainedUntil.
     injectFakeSubagent(
@@ -295,16 +243,15 @@ describe("SubagentManager terminal disposal", () => {
       undefined,
       null,
     );
-    asInternals(manager).subagents.get("sub-fresh")!.retainedUntil =
-      Date.now() + 60_000;
+    manager["subagents"].get("sub-fresh")!.retainedUntil = Date.now() + 60_000;
 
-    asInternals(manager).sweepTerminal();
+    manager["sweepTerminal"]();
 
     expect(manager.getState("sub-expired")).toBeUndefined();
     expect(manager.getState("sub-active")).toBeDefined();
     expect(manager.getState("sub-fresh")).toBeDefined();
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("dispose handles already-released conversation gracefully", () => {
@@ -328,19 +275,19 @@ describe("SubagentManager terminal disposal", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
+    const managed = manager["subagents"].get(subagentId)!;
     managed.conversation!.usageStats = {
       inputTokens: 500,
       outputTokens: 200,
       estimatedCost: 0.05,
     };
-    managed.conversation!.persistUserMessage = () => ({
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
     managed.conversation!.runAgentLoop = async () => {};
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     expect(managed.conversation).toBeNull();
     expect(state.usage).toEqual({
@@ -349,7 +296,7 @@ describe("SubagentManager terminal disposal", () => {
       estimatedCost: 0.05,
     });
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("defers release when messages were enqueued during run", async () => {
@@ -358,8 +305,8 @@ describe("SubagentManager terminal disposal", () => {
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
 
-    const managed = asInternals(manager).subagents.get(subagentId)!;
-    managed.conversation!.persistUserMessage = () => ({
+    const managed = manager["subagents"].get(subagentId)!;
+    managed.conversation!.persistUserMessage = async () => ({
       id: "msg-1",
       deduplicated: false,
     });
@@ -367,7 +314,7 @@ describe("SubagentManager terminal disposal", () => {
     // Simulate that a message was enqueued during the run.
     managed.hadEnqueuedMessages = true;
 
-    await asInternals(manager).runSubagent(subagentId, "Do something");
+    await manager["runSubagent"](subagentId, "Do something");
 
     // Conversation should NOT be released — drain may still be active.
     expect(managed.conversation).not.toBeNull();
@@ -375,7 +322,7 @@ describe("SubagentManager terminal disposal", () => {
     expect(managed.retainedUntil).toBeGreaterThan(Date.now());
     expect(state.status).toBe("completed");
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 });
 
@@ -424,10 +371,9 @@ describe("durable record lifetime across disposal paths", () => {
       undefined,
       null, // conversation already released
     );
-    asInternals(manager).subagents.get("sub-swept")!.retainedUntil =
-      Date.now() - 1000; // expired
+    manager["subagents"].get("sub-swept")!.retainedUntil = Date.now() - 1000; // expired
 
-    asInternals(manager).sweepTerminal();
+    manager["sweepTerminal"]();
 
     // Metadata is gone…
     expect(manager.getState("sub-swept")).toBeUndefined();
@@ -437,7 +383,7 @@ describe("durable record lifetime across disposal paths", () => {
       "conv-sub-1",
     );
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("disposeAllForParent deletes the durable row", () => {
@@ -457,7 +403,7 @@ describe("durable record lifetime across disposal paths", () => {
     expect(manager.getState("sub-parent-gone")).toBeUndefined();
     expect(getSubagentRecordById("sub-parent-gone")).toBeUndefined();
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("disposeAllForParent deletes rows the sweep already evicted", () => {
@@ -471,13 +417,12 @@ describe("durable record lifetime across disposal paths", () => {
       undefined,
       null,
     );
-    asInternals(manager).subagents.get(
-      "sub-swept-then-deleted",
-    )!.retainedUntil = Date.now() - 1000; // expired
+    manager["subagents"].get("sub-swept-then-deleted")!.retainedUntil =
+      Date.now() - 1000; // expired
 
     // The sweep frees the in-memory entry, so `parentToChildren` no longer
     // names this child: only a by-parent delete can still reach its row.
-    asInternals(manager).sweepTerminal();
+    manager["sweepTerminal"]();
     expect(getSubagentRecordById("sub-swept-then-deleted")).toBeDefined();
 
     manager.disposeAllForParent("parent-sess-1");
@@ -486,7 +431,7 @@ describe("durable record lifetime across disposal paths", () => {
     // Another parent's rows are untouched.
     expect(getSubagentRecordById("sub-other-parent")).toBeDefined();
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("clear-all deletes rows for a parent with no live children", () => {
@@ -549,7 +494,7 @@ describe("SubagentManager.abort usage", () => {
       estimatedCost: 0.005,
     });
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 
   test("keeps the last-known state.usage when the conversation was already released", () => {
@@ -579,6 +524,9 @@ describe("SubagentManager.abort usage", () => {
       estimatedCost: 0.004,
     });
 
-    asInternals(manager).stopSweep();
+    manager["stopSweep"]();
   });
 });
+
+import type { Conversation } from "../daemon/conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";

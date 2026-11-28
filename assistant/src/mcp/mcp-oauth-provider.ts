@@ -27,8 +27,11 @@ import {
   type OAuthClientInformationMixed,
   OAuthClientInformationSchema,
   type OAuthClientMetadata,
+  OAuthMetadataSchema,
+  OAuthProtectedResourceMetadataSchema,
   type OAuthTokens,
   OAuthTokensSchema,
+  OpenIdProviderDiscoveryMetadataSchema,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { buildMcpOAuthClientMetadata } from "@mycadet/service-contracts/mcp-oauth";
 import { z } from "zod";
@@ -50,6 +53,15 @@ import {
   pluginMcpOAuthCredentialPrefix,
   workspaceMcpOAuthCredentialTarget,
 } from "./credential-target.js";
+
+const oauthDiscoveryStateSchema = z.looseObject({
+  authorizationServerUrl: z.string(),
+  authorizationServerMetadata: z
+    .union([OpenIdProviderDiscoveryMetadataSchema, OAuthMetadataSchema])
+    .optional(),
+  resourceMetadata: OAuthProtectedResourceMetadataSchema.optional(),
+  resourceMetadataUrl: z.string().optional(),
+});
 
 const log = getLogger("mcp-oauth");
 
@@ -447,7 +459,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
       return undefined;
     }
     try {
-      return JSON.parse(raw) as OAuthDiscoveryState;
+      return oauthDiscoveryStateSchema.parse(JSON.parse(raw));
     } catch {
       return undefined;
     }

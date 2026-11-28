@@ -90,7 +90,7 @@ mock.module("../conversation-store.js", () => ({
   ...realConvStore,
   getOrCreateConversation: async (id: string) => {
     getOrCreateConversationCalls.push(id);
-    return fakeConversation as never;
+    return asConversation(fakeConversation);
   },
 }));
 

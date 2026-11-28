@@ -18,7 +18,7 @@ import {
   resolveAppDir,
   resolveAppSource,
 } from "../apps/app-store.js";
-import { parseInterfaceId } from "../channels/types.js";
+import { parseChannelId, parseInterfaceId } from "../channels/types.js";
 import { resolveDefaultProfileForProvider } from "../config/default-profile-catalog.js";
 import { resolveCallSiteConfig } from "../config/llm-resolver.js";
 import { getConfig } from "../config/loader.js";
@@ -2312,9 +2312,7 @@ function fallbackTurnTrust(
   channelCapabilities: ChannelCapabilities | null,
 ): TrustContext {
   return {
-    sourceChannel: channelCapabilities?.channel
-      ? (channelCapabilities.channel as TrustContext["sourceChannel"])
-      : "cadet",
+    sourceChannel: parseChannelId(channelCapabilities?.channel) ?? "cadet",
     trustClass: "unknown",
   };
 }

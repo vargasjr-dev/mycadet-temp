@@ -146,9 +146,7 @@ describe("executeAppCreate", () => {
     const app = makeMultifileApp({ name: "New App" });
     setMockStore(app, {});
 
-    const result = await executeAppCreate(
-      {} as unknown as Parameters<typeof executeAppCreate>[0],
-    );
+    const result = await executeAppCreate({});
 
     expect(result.isError).toBe(false);
     expect(createdParams?.name).toBe("New App");
@@ -489,7 +487,7 @@ describe("executeAppUpdate", () => {
 
     const result = await executeAppUpdate({
       app_id: app.id,
-      source_files: { "src/App.tsx": 123 as unknown as string },
+      source_files: { "src/App.tsx": 123 },
     });
 
     expect(result.isError).toBe(true);

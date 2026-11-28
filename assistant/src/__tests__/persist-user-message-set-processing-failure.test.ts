@@ -18,6 +18,7 @@ import {
   CONVERSATION_BUSY_MESSAGE,
   persistUserMessage,
 } from "../daemon/conversation-messaging.js";
+import { MessageQueue } from "../daemon/conversation-queue-manager.js";
 
 interface ContextBehavior {
   /** Answered in place of taking the flag. `undefined` takes it for real. */
@@ -39,7 +40,7 @@ function makeContext(behavior: ContextBehavior = {}): {
     messages: [],
     abortController: null,
     currentRequestId: undefined,
-    queue: {} as never,
+    queue: new MessageQueue(),
     isProcessing: () => processing,
     setProcessing: (value: boolean) => {
       processing = value;

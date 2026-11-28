@@ -39,7 +39,6 @@ import {
 import {
   DEFAULT_PLUGIN_REF,
   PLUGIN_UPGRADE_STRATEGIES,
-  type PluginUpgradeStrategy,
 } from "../lib/plugin-constants.js";
 import type { FingerprintComparison } from "../lib/plugin-fingerprint.js";
 import type { PluginScheduleSurface } from "../lib/plugin-surfaces.js";
@@ -691,15 +690,12 @@ export function registerPluginsCommand(program: Command): void {
             force?: boolean;
           },
         ) => {
-          const strategy = opts.strategy;
-          if (
-            strategy !== undefined &&
-            !PLUGIN_UPGRADE_STRATEGIES.some(
-              (candidate: string) => candidate === strategy,
-            )
-          ) {
+          const strategy = PLUGIN_UPGRADE_STRATEGIES.find(
+            (candidate) => candidate === opts.strategy,
+          );
+          if (opts.strategy !== undefined && strategy === undefined) {
             console.error(
-              `Invalid --strategy "${strategy}". Expected one of: ${PLUGIN_UPGRADE_STRATEGIES.join(", ")}.`,
+              `Invalid --strategy "${opts.strategy}". Expected one of: ${PLUGIN_UPGRADE_STRATEGIES.join(", ")}.`,
             );
             process.exitCode = 1;
             return;
@@ -756,7 +752,7 @@ export function registerPluginsCommand(program: Command): void {
                 {
                   name,
                   dryRun: opts.dryRun,
-                  strategy: strategy as PluginUpgradeStrategy | undefined,
+                  strategy,
                 },
                 { fetch: globalThis.fetch.bind(globalThis), confirmStaged },
               );
