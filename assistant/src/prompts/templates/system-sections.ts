@@ -30,7 +30,6 @@ import { listConnections } from "../../oauth/oauth-store.js";
 import type { OnboardingContext } from "../../types/onboarding-context.js";
 import { stripCommentLines } from "../../util/strip-comment-lines.js";
 import { normalizeOnboardingContext } from "../normalize-onboarding.js";
-import type { SectionRenderContext } from "../sections.js";
 import { isTemplateContent } from "../template-detection.js";
 
 /**
@@ -164,6 +163,21 @@ function renderConnectedServices(): string | null {
   }
   return lines.join("\n");
 }
+
+/**
+ * Render context passed by the caller of `renderWorkspaceSections`. Sections
+ * declare their `enabled` predicate as a context key (or `!key`), and the
+ * predicate is evaluated against fields on this object.
+ *
+ * An open record with a typed onboarding context for the first-run section.
+ * Callers (currently `buildSystemPrompt`) hand in the same options object
+ * they received, so any field on `BuildSystemPromptOptions` can be
+ * referenced by name in a section's `enabled` predicate or `{{variable}}`
+ * interpolation.
+ */
+export type SectionRenderContext = Record<string, unknown> & {
+  onboardingContext?: OnboardingContext;
+};
 
 export interface BundledSection {
   /**
