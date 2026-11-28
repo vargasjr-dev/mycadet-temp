@@ -261,7 +261,7 @@ export class SkillLoadRiskClassifier implements RiskClassifier<SkillClassifierIn
         }
       }
     } catch {
-      // Cache not initialized — no override
+      // DB not ready — no override
     }
 
     return assessment!;

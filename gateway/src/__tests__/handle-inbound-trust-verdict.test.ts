@@ -67,7 +67,7 @@ const { initGatewayDb, resetGatewayDb, getGatewayDb } =
   await import("../db/connection.js");
 const { AdmissionPolicyStore } =
   await import("../db/admission-policy-store.js");
-const { initAdmissionPolicyCache, resetAdmissionPolicyCache } =
+const { getAdmissionPolicyCache, resetAdmissionPolicyCache } =
   await import("../risk/admission-policy-cache.js");
 const {
   contacts: gwContacts,
@@ -184,7 +184,7 @@ beforeEach(async () => {
   getGatewayDb().delete(actorRefreshTokenRecords).run();
   const store = new AdmissionPolicyStore();
   for (const row of store.list()) store.remove(row.channelType);
-  initAdmissionPolicyCache();
+  resetAdmissionPolicyCache();
   runtimePayloads = [];
   forwardToRuntimeMock.mockClear();
   interceptResult = { intercepted: false };
@@ -281,6 +281,9 @@ describe("handle-inbound trust verdict stamping", () => {
   });
 
   test("resolver throw → inbound forwards with a resolutionFailed sentinel (fail-soft)", async () => {
+    // Warm the admission cache while the DB is up — it is in-memory, so once
+    // built its floor stamp survives the DB going away.
+    getAdmissionPolicyCache();
     // Drop the gateway DB connection so resolveTrustVerdict's getGatewayDb()
     // throws. The admission cache is in-memory and unaffected, so its floor
     // stamp still flows.
@@ -302,6 +305,8 @@ describe("handle-inbound trust verdict stamping", () => {
   });
 
   test("resolver throw with whitespace-only actor id → sentinel canonicalSenderId is null", async () => {
+    // Warm the admission cache while the DB is up (see the test above).
+    getAdmissionPolicyCache();
     resetGatewayDb();
 
     await handleInbound(

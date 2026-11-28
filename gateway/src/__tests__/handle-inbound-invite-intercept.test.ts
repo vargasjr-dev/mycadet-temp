@@ -112,7 +112,7 @@ mock.module("../db/assistant-db-proxy.js", () => ({
 await import("./test-preload.js");
 const { initGatewayDb, resetGatewayDb, getGatewayDb } =
   await import("../db/connection.js");
-const { initAdmissionPolicyCache, resetAdmissionPolicyCache } =
+const { resetAdmissionPolicyCache } =
   await import("../risk/admission-policy-cache.js");
 const { contacts, contactChannels, ingressInvites } =
   await import("../db/schema.js");
@@ -217,7 +217,7 @@ beforeEach(async () => {
   // closed. Bust the TTL cache in case another suite computed state first.
   seedContact("guardian-owner", "guardian");
   bustGuardianIntegrityCache();
-  initAdmissionPolicyCache();
+  resetAdmissionPolicyCache();
   runtimePayloads = [];
   ipcCalls = [];
   forwardToRuntimeMock.mockClear();

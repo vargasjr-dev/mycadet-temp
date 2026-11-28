@@ -81,7 +81,7 @@ const { SlackSocketModeClient } = await import("../slack/socket-mode.js");
 const { clearChannelInfoCache, clearUserInfoCache, clearInFlightFetches } =
   await import("../slack/user-directory.js");
 const { initGatewayDb, resetGatewayDb } = await import("../db/connection.js");
-const { initAdmissionPolicyCache, resetAdmissionPolicyCache } =
+const { resetAdmissionPolicyCache } =
   await import("../risk/admission-policy-cache.js");
 
 type SocketModeHarness = {
@@ -227,7 +227,7 @@ beforeEach(async () => {
   resetGatewayDb();
   resetAdmissionPolicyCache();
   await initGatewayDb();
-  initAdmissionPolicyCache();
+  resetAdmissionPolicyCache();
   runtimePayloads.length = 0;
   clearUserInfoCache();
   clearChannelInfoCache();

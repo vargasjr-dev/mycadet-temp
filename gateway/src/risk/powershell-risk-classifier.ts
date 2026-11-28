@@ -413,7 +413,7 @@ function classifyPowerShellProgram(segment: PowerShellSegment): {
       };
     }
   } catch {
-    // Tests and startup can classify before the cache is initialized.
+    // The cache builds on first use — a failure here is the DB not being ready; fall back to the registry.
   }
 
   const program = segment.program;
@@ -706,7 +706,7 @@ export class PowerShellRiskClassifier {
         };
       }
     } catch {
-      // Tests and startup can classify before the cache is initialized.
+      // The cache builds on first use — a failure here is the DB not being ready; fall back to the registry.
     }
 
     const segments = parseSegments(trimmed);

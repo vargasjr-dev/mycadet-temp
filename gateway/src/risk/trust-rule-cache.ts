@@ -206,15 +206,8 @@ class TrustRuleCache {
 
 let cache: TrustRuleCache | null = null;
 
-export function initTrustRuleCache(store?: TrustRuleStore): void {
-  cache = new TrustRuleCache(store ?? new TrustRuleStore());
-}
-
 export function getTrustRuleCache(): TrustRuleCache {
-  if (!cache)
-    throw new Error(
-      "Risk rule cache not initialized \u2014 call initTrustRuleCache() at startup",
-    );
+  if (!cache) cache = new TrustRuleCache(new TrustRuleStore());
   return cache;
 }
 

@@ -766,7 +766,7 @@ export class FileRiskClassifier implements RiskClassifier<
         return applyUserRuleOverride(assessment!, override);
       }
     } catch {
-      // Cache not initialized — no override
+      // DB not ready — no override
     }
 
     return assessment!;

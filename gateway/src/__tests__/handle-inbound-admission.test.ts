@@ -57,7 +57,7 @@ await import("./test-preload.js");
 const { initGatewayDb, resetGatewayDb } = await import("../db/connection.js");
 const { AdmissionPolicyStore } =
   await import("../db/admission-policy-store.js");
-const { initAdmissionPolicyCache, resetAdmissionPolicyCache } =
+const { resetAdmissionPolicyCache } =
   await import("../risk/admission-policy-cache.js");
 const { handleInbound } = await import("../handlers/handle-inbound.js");
 
@@ -116,7 +116,7 @@ beforeEach(async () => {
   await initGatewayDb();
   store = new AdmissionPolicyStore();
   for (const row of store.list()) store.remove(row.channelType);
-  initAdmissionPolicyCache();
+  resetAdmissionPolicyCache();
   runtimePayloads = [];
   forwardToRuntimeMock.mockClear();
 });
@@ -130,7 +130,7 @@ describe("handle-inbound admission policy", () => {
   test("no_one policy hard-denies and never reaches forwardToRuntime", async () => {
     store.set("telegram", "no_one", "off");
     resetAdmissionPolicyCache();
-    initAdmissionPolicyCache();
+    resetAdmissionPolicyCache();
 
     const result = await handleInbound(makeConfig(), makeEvent(), {
       routingOverride: { assistantId: "asst-1", routeSource: "default" },
@@ -157,7 +157,7 @@ describe("handle-inbound admission policy", () => {
   test("attaches the persisted policy to sourceMetadata.admissionPolicy", async () => {
     store.set("telegram", "guardian_only");
     resetAdmissionPolicyCache();
-    initAdmissionPolicyCache();
+    resetAdmissionPolicyCache();
 
     await handleInbound(makeConfig(), makeEvent(), {
       routingOverride: { assistantId: "asst-1", routeSource: "default" },
@@ -174,7 +174,7 @@ describe("handle-inbound admission policy", () => {
     // and are forwarded for runtime enforcement.
     store.set("cadet", "guardian_only");
     resetAdmissionPolicyCache();
-    initAdmissionPolicyCache();
+    resetAdmissionPolicyCache();
 
     const result = await handleInbound(
       makeConfig(),
@@ -205,7 +205,7 @@ describe("handle-inbound admission policy", () => {
     // kill switch and the event never reaches the runtime.
     store.set("phone", "no_one");
     resetAdmissionPolicyCache();
-    initAdmissionPolicyCache();
+    resetAdmissionPolicyCache();
 
     const result = await handleInbound(
       makeConfig(),
@@ -222,7 +222,7 @@ describe("handle-inbound admission policy", () => {
   test("phone attaches its floor to sourceMetadata.admissionPolicy when not `no_one`", async () => {
     store.set("phone", "guardian_only");
     resetAdmissionPolicyCache();
-    initAdmissionPolicyCache();
+    resetAdmissionPolicyCache();
 
     const result = await handleInbound(
       makeConfig(),

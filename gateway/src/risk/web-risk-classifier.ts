@@ -184,7 +184,7 @@ export class WebRiskClassifier implements RiskClassifier<WebClassifierInput> {
         return applyUserRuleOverride(assessment!, override);
       }
     } catch {
-      // Cache not initialized — no override
+      // DB not ready — no override
     }
 
     return assessment!;

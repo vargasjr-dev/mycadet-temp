@@ -2,7 +2,6 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
 import { TrustRuleStore } from "../db/trust-rule-store.js";
 import {
-  initTrustRuleCache,
   getTrustRuleCache,
   invalidateTrustRuleCache,
   resetTrustRuleCache,
@@ -43,7 +42,7 @@ describe("findBaseRisk()", () => {
       description: "Dangerous remove",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.findBaseRisk("cache_t1", "exact-match-cmd");
@@ -60,7 +59,7 @@ describe("findBaseRisk()", () => {
       description: "Remove command",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.findBaseRisk("cache_t2", "/usr/bin/path-strip-prog");
@@ -76,7 +75,7 @@ describe("findBaseRisk()", () => {
       description: "Git push command",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.findBaseRisk(
@@ -95,7 +94,7 @@ describe("findBaseRisk()", () => {
       description: "Base command",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     // "subcmd-fallback push --force" should match "subcmd-fallback" via subcommand fallback
@@ -121,7 +120,7 @@ describe("findBaseRisk()", () => {
       description: "Push subcommand",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     // "subcmd-prefer push --force" should match "subcmd-prefer push" (longer prefix wins)
@@ -141,7 +140,7 @@ describe("findBaseRisk()", () => {
       description: "assistant avatar set",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     // Classifier resolves `... avatar set --image "..."` to this bare key.
@@ -162,7 +161,7 @@ describe("findBaseRisk()", () => {
       description: "Any cache-action-sub command",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     // Deeper resolved key falls back to the broader `action:` rule.
@@ -189,7 +188,7 @@ describe("findBaseRisk()", () => {
       description: "Action",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.findBaseRisk(
@@ -215,7 +214,7 @@ describe("findBaseRisk()", () => {
       description: "Specific",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.findBaseRisk(
@@ -235,7 +234,7 @@ describe("findBaseRisk()", () => {
       description: "Echo",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.findBaseRisk(
@@ -253,7 +252,7 @@ describe("findBaseRisk()", () => {
       description: "Echo",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.findBaseRisk(
@@ -286,7 +285,7 @@ describe("findBaseRisk() precedence", () => {
       description: "User-saved action rule",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = getTrustRuleCache().findBaseRisk(
       "cache_prec_t1",
@@ -314,7 +313,7 @@ describe("findBaseRisk() precedence", () => {
       description: "Broad user rule",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = getTrustRuleCache().findBaseRisk(
       "cache_prec_t2",
@@ -333,7 +332,7 @@ describe("findBaseRisk() precedence", () => {
       description: "Broad user rule",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = getTrustRuleCache().findBaseRisk(
       "cache_prec_t3",
@@ -358,7 +357,7 @@ describe("findToolOverride()", () => {
       description: "Sensitive file",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.findToolOverride(
@@ -378,7 +377,7 @@ describe("findToolOverride()", () => {
       description: "Sensitive file",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.findToolOverride("cache_override_t2", "/tmp/safe");
@@ -393,7 +392,7 @@ describe("findToolOverride()", () => {
       description: "Sensitive file",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.findToolOverride(
@@ -429,7 +428,7 @@ describe("getAllForTool()", () => {
       description: "File read",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const rules = cache.getAllForTool("cache_getall_t1");
@@ -448,7 +447,7 @@ describe("getAllForTool()", () => {
       description: "Echo",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     const result = cache.getAllForTool("nonexistent_getall_tool");
@@ -469,7 +468,7 @@ describe("refresh()", () => {
       description: "Echo",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     // Verify initial state
@@ -507,7 +506,7 @@ describe("refresh()", () => {
       description: "Echo",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
     const cache = getTrustRuleCache();
 
     expect(
@@ -535,13 +534,7 @@ describe("refresh()", () => {
 // ---------------------------------------------------------------------------
 
 describe("singleton functions", () => {
-  test("getTrustRuleCache() throws if not initialized", () => {
-    expect(() => getTrustRuleCache()).toThrow(
-      "Risk rule cache not initialized",
-    );
-  });
-
-  test("initTrustRuleCache() initializes the cache", () => {
+  test("getTrustRuleCache() initializes the cache on first use", () => {
     store.create({
       tool: "cache_singleton_t1",
       pattern: "singleton-echo",
@@ -549,23 +542,35 @@ describe("singleton functions", () => {
       description: "Echo",
     });
 
-    initTrustRuleCache(store);
     const cache = getTrustRuleCache();
     expect(
       cache.findBaseRisk("cache_singleton_t1", "singleton-echo"),
     ).not.toBeNull();
   });
 
-  test("resetTrustRuleCache() clears the singleton", () => {
-    initTrustRuleCache(store);
-    // Should work
-    getTrustRuleCache();
+  test("resetTrustRuleCache() forces a rebuild on the next get", () => {
+    // First use builds the cache against the rows as they are now.
+    const cache = getTrustRuleCache();
+
+    store.create({
+      tool: "cache_singleton_t2",
+      pattern: "singleton-rebuild",
+      risk: "low",
+      description: "Rebuild",
+    });
+    // The held instance is blind to the new row...
+    expect(
+      cache.findBaseRisk("cache_singleton_t2", "singleton-rebuild"),
+    ).toBeNull();
 
     resetTrustRuleCache();
-    // Should throw again
-    expect(() => getTrustRuleCache()).toThrow(
-      "Risk rule cache not initialized",
-    );
+    // ...but the next get rebuilds and sees it.
+    expect(
+      getTrustRuleCache().findBaseRisk(
+        "cache_singleton_t2",
+        "singleton-rebuild",
+      ),
+    ).not.toBeNull();
   });
 
   test("invalidateTrustRuleCache() is safe to call when cache is null", () => {

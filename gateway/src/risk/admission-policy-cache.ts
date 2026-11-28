@@ -11,10 +11,9 @@ import { isAdmissionPolicyExemptChannel } from "@mycadet/gateway-client";
 // ---------------------------------------------------------------------------
 
 /**
- * In-memory cache of per-channel admission policies. Mirrors
- * {@link import("./trust-rule-cache.js").initTrustRuleCache} — load once at
- * startup, hit by `handle-inbound` on every inbound, refresh on mutation via
- * {@link invalidateAdmissionPolicyCache}.
+ * In-memory cache of per-channel admission policies. Loaded on first use
+ * (`getAdmissionPolicyCache`), hit by `handle-inbound` on every inbound,
+ * refreshed on mutation via {@link invalidateAdmissionPolicyCache}.
  *
  * Per-channel defaults are owned by the startup seed
  * (`seedAdmissionPolicyDefaults`), so the cache holds only what's in the DB
@@ -53,15 +52,8 @@ class AdmissionPolicyCache {
 
 let cache: AdmissionPolicyCache | null = null;
 
-export function initAdmissionPolicyCache(store?: AdmissionPolicyStore): void {
-  cache = new AdmissionPolicyCache(store ?? new AdmissionPolicyStore());
-}
-
 export function getAdmissionPolicyCache(): AdmissionPolicyCache {
-  if (!cache)
-    throw new Error(
-      "Admission policy cache not initialized — call initAdmissionPolicyCache() at startup",
-    );
+  if (!cache) cache = new AdmissionPolicyCache(new AdmissionPolicyStore());
   return cache;
 }
 

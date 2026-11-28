@@ -295,7 +295,7 @@ export function classifySegment(
       };
     }
   } catch {
-    // Cache not initialized (tests / pre-init path) — fall through to registry.
+    // The cache builds on first use, so a failure here is the DB not being ready — fall through to registry.
   }
 
   // 2. Look up command in default registry
@@ -463,7 +463,7 @@ export function classifySegment(
       }
     }
   } catch {
-    // Cache not initialized (e.g., in tests) — use registry baseRisk
+    // A failure here is the DB not being ready — use registry baseRisk
   }
 
   // 5. Evaluate arg rules
@@ -1016,7 +1016,7 @@ export class BashRiskClassifier implements RiskClassifier<BashClassifierInput> {
         };
       }
     } catch {
-      // Cache not initialized — fall through to per-segment classification.
+      // DB not ready — fall through to per-segment classification.
     }
 
     const parsed = await cachedParse(command);

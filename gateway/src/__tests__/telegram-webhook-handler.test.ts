@@ -6,7 +6,6 @@ import { credentialKey } from "../credential-key.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 import {
-  initAdmissionPolicyCache,
   resetAdmissionPolicyCache,
 } from "../risk/admission-policy-cache.js";
 import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
@@ -149,7 +148,7 @@ beforeEach(async () => {
   resetGatewayDb();
   resetAdmissionPolicyCache();
   await initGatewayDb();
-  initAdmissionPolicyCache();
+  resetAdmissionPolicyCache();
   fetchCalls = [];
 });
 

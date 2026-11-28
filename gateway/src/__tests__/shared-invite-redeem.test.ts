@@ -109,7 +109,7 @@ const { handleGuardianRefresh } =
 const { tryIpcProxy } = await import("../http/routes/ipc-runtime-proxy.js");
 const { refreshRouteSchema } = await import("../ipc/route-schema-cache.js");
 const { trustVerdictRoutes } = await import("../ipc/trust-verdict-handlers.js");
-const { initAdmissionPolicyCache, resetAdmissionPolicyCache } =
+const { resetAdmissionPolicyCache } =
   await import("../risk/admission-policy-cache.js");
 const { seedContact } = await import("./helpers/contact-fixtures.js");
 
@@ -211,7 +211,7 @@ async function resolveInboundTrust(principalId: string) {
 beforeAll(async () => {
   await initGatewayDb();
   await refreshRouteSchema();
-  initAdmissionPolicyCache();
+  resetAdmissionPolicyCache();
 });
 
 afterAll(() => {

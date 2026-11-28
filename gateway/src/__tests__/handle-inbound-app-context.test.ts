@@ -56,7 +56,7 @@ mock.module("../verification/text-verification.js", () => ({
 
 await import("./test-preload.js");
 const { initGatewayDb, resetGatewayDb } = await import("../db/connection.js");
-const { initAdmissionPolicyCache, resetAdmissionPolicyCache } =
+const { resetAdmissionPolicyCache } =
   await import("../risk/admission-policy-cache.js");
 const { handleInbound } = await import("../handlers/handle-inbound.js");
 
@@ -118,7 +118,7 @@ beforeEach(async () => {
   resetGatewayDb();
   resetAdmissionPolicyCache();
   await initGatewayDb();
-  initAdmissionPolicyCache();
+  resetAdmissionPolicyCache();
   runtimePayloads = [];
   forwardToRuntimeMock.mockClear();
 });

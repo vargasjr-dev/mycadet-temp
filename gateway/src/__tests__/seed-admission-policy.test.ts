@@ -5,7 +5,6 @@ import { seedAdmissionPolicyDefaults } from "../db/seed-admission-policy.js";
 import { isChannelId } from "../channels/types.js";
 import {
   getAdmissionPolicyCache,
-  initAdmissionPolicyCache,
   resetAdmissionPolicyCache,
 } from "../risk/admission-policy-cache.js";
 import "./test-preload.js";
@@ -74,7 +73,7 @@ describe("seedAdmissionPolicyDefaults", () => {
 
   test("seeds cadet-shared as a known channel at a guardian_only floor", () => {
     seedAdmissionPolicyDefaults(store);
-    initAdmissionPolicyCache(store);
+    resetAdmissionPolicyCache();
 
     expect(isChannelId("cadet-shared")).toBe(true);
     expect(store.get("cadet-shared")).toBe("guardian_only");

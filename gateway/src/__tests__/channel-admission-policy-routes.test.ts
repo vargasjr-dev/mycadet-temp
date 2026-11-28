@@ -5,7 +5,6 @@ import {
   ADMISSION_POLICY_DEFAULT,
 } from "../db/admission-policy-store.js";
 import {
-  initAdmissionPolicyCache,
   resetAdmissionPolicyCache,
   getAdmissionPolicyCache,
 } from "../risk/admission-policy-cache.js";
@@ -39,14 +38,14 @@ beforeEach(async () => {
   resetGatewayDb();
   resetAdmissionPolicyCache();
   await initGatewayDb();
-  initAdmissionPolicyCache();
+  resetAdmissionPolicyCache();
   store = new AdmissionPolicyStore();
   for (const row of store.list()) {
     store.remove(row.channelType);
   }
   // Cache may have been initialized before we cleaned; refresh it.
   resetAdmissionPolicyCache();
-  initAdmissionPolicyCache();
+  resetAdmissionPolicyCache();
 });
 
 afterEach(() => {

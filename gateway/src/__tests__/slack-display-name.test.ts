@@ -53,7 +53,7 @@ const {
 } = await import("../slack/user-directory.js");
 const { handleInbound } = await import("../handlers/handle-inbound.js");
 const { initGatewayDb, resetGatewayDb } = await import("../db/connection.js");
-const { initAdmissionPolicyCache, resetAdmissionPolicyCache } =
+const { resetAdmissionPolicyCache } =
   await import("../risk/admission-policy-cache.js");
 
 function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
@@ -96,7 +96,7 @@ beforeEach(async () => {
   resetGatewayDb();
   resetAdmissionPolicyCache();
   await initGatewayDb();
-  initAdmissionPolicyCache();
+  resetAdmissionPolicyCache();
   clearUserInfoCache();
   clearChannelInfoCache();
   clearInFlightFetches();

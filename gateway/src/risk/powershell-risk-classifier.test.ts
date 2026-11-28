@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
 import { TrustRuleStore } from "../db/trust-rule-store.js";
-import { initTrustRuleCache, resetTrustRuleCache } from "./trust-rule-cache.js";
+import { resetTrustRuleCache } from "./trust-rule-cache.js";
 import { powerShellRiskClassifier } from "./powershell-risk-classifier.js";
 import "../__tests__/test-preload.js";
 
@@ -167,7 +167,7 @@ describe("PowerShellRiskClassifier", () => {
       risk: "low",
       description: "Allowed remove-item command",
     });
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     try {
       const result = await powerShellRiskClassifier.classify(

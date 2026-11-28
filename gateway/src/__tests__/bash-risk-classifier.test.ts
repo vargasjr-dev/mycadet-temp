@@ -1,10 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
 import { TrustRuleStore } from "../db/trust-rule-store.js";
-import {
-  initTrustRuleCache,
-  resetTrustRuleCache,
-} from "../risk/trust-rule-cache.js";
+import { resetTrustRuleCache } from "../risk/trust-rule-cache.js";
 import {
   BashRiskClassifier,
   classifySegment,
@@ -56,7 +53,7 @@ describe("risk rule cache integration", () => {
     // Modify the seeded "git push" rule's risk to "low"
     store.update("default:bash:git-push", { risk: "low" });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = classifySegment(
       segment("git push"),
@@ -70,7 +67,7 @@ describe("risk rule cache integration", () => {
     // Modify the seeded "git push" rule — userModified becomes true
     store.update("default:bash:git-push", { risk: "low" });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = classifySegment(
       segment("git push"),
@@ -85,7 +82,7 @@ describe("risk rule cache integration", () => {
     // but userModified=true triggers user_rule matchType
     store.update("default:bash:ls", { risk: "low" });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = classifySegment(segment("ls"), DEFAULT_COMMAND_REGISTRY);
 
@@ -96,7 +93,7 @@ describe("risk rule cache integration", () => {
     // Set git push base risk to "low" via cache update
     store.update("default:bash:git-push", { risk: "low" });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     // git push --force should still escalate via arg rules (--force → high)
     const result = classifySegment(
@@ -107,21 +104,6 @@ describe("risk rule cache integration", () => {
     expect(result.risk).toBe("high");
   });
 
-  test("fallback when cache is not initialized — classifier uses registry", () => {
-    // Don't initialize the cache — resetTrustRuleCache() was called in afterEach
-    // and we haven't called initTrustRuleCache() here
-    resetTrustRuleCache();
-
-    const result = classifySegment(
-      segment("git push"),
-      DEFAULT_COMMAND_REGISTRY,
-    );
-
-    // Should still work using registry baseRisk
-    expect(result.risk).toBe("medium");
-    expect(result.matchType).toBe("registry");
-  });
-
   test("subcommand resolution — git push looks up 'git push' in cache, not just 'git'", () => {
     // Modify the seeded "git" to low, keep "git push" at its seeded risk.
     // Then modify "git push" to high. The classifier should find "git push"
@@ -129,7 +111,7 @@ describe("risk rule cache integration", () => {
     store.update("default:bash:git", { risk: "low" });
     store.update("default:bash:git-push", { risk: "high" });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = classifySegment(
       segment("git push"),
@@ -145,7 +127,7 @@ describe("risk rule cache integration", () => {
     // The seeded "git" rule has NOT been user-modified — it's a default rule.
     // Don't call store.update() so userModified stays false.
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = classifySegment(
       segment("git status"),
@@ -162,7 +144,7 @@ describe("risk rule cache integration", () => {
     // "git stash drop" and find this specific rule in the cache.
     store.update("default:bash:git-stash-drop", { risk: "low" });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = classifySegment(
       segment("git stash drop"),
@@ -182,7 +164,7 @@ describe("risk rule cache integration", () => {
     store.update("default:bash:git-stash", { risk: "low" });
     store.remove("default:bash:git-stash-drop");
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     // "git stash drop" should look up "git stash drop" first, not find it
     // (soft-deleted), then the cache's findBaseRisk falls back to "git stash"
@@ -199,7 +181,7 @@ describe("risk rule cache integration", () => {
     // Set git push base risk to "low" via a user-modified cache rule
     store.update("default:bash:git-push", { risk: "low" });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     // git push --force: cache sets base to "low" (user_rule matchType),
     // but --force arg rule escalates to "high". Since the registry's arg
@@ -226,7 +208,7 @@ describe("risk rule cache integration", () => {
       description: "Generalized ls rule",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = classifySegment(
       segment("ls cadettestfile extra"),
@@ -256,7 +238,7 @@ describe("risk rule cache integration", () => {
       description: "Generalized cat rule with a path token",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = classifySegment(
       segment("cat /etc/passwd notes.txt"),
@@ -281,7 +263,7 @@ describe("risk rule cache integration", () => {
       description: "rm is always safe in this environment",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = classifySegment(
       segment("rm -rf /tmp/test"),
@@ -310,7 +292,7 @@ describe("risk rule cache integration", () => {
       description: "rm in /tmp is safe",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     // "rm /tmp" hits the exact action: lookup ("action:rm /tmp") at step 1,
     // never falling through to the broader prefix "action:rm".
@@ -328,7 +310,7 @@ describe("risk rule cache integration", () => {
     // Arg rules still apply and can escalate above the user-set base risk.
     store.update("default:bash:git-push", { risk: "low" });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = classifySegment(
       segment("git push --force"),
@@ -353,7 +335,7 @@ describe("risk rule cache integration", () => {
       description: "Approved: clean /tmp then echo done",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new BashRiskClassifier();
     const result = await classifier.classify({

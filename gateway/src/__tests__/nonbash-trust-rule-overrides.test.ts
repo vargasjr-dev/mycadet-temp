@@ -1,10 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
 import { TrustRuleStore } from "../db/trust-rule-store.js";
-import {
-  initTrustRuleCache,
-  resetTrustRuleCache,
-} from "../risk/trust-rule-cache.js";
+import { resetTrustRuleCache } from "../risk/trust-rule-cache.js";
 import {
   FileRiskClassifier,
   type FileClassificationContext,
@@ -54,7 +51,7 @@ describe("FileRiskClassifier user overrides", () => {
       description: "User-blocked file path",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new FileRiskClassifier();
     const result = await classifier.classify(
@@ -84,7 +81,7 @@ describe("FileRiskClassifier user overrides", () => {
       description: "User modified this default rule",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new FileRiskClassifier();
     const result = await classifier.classify(
@@ -115,7 +112,7 @@ describe("WebRiskClassifier user overrides", () => {
       description: "User-blocked URL",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new WebRiskClassifier();
     const result = await classifier.classify({
@@ -138,7 +135,7 @@ describe("WebRiskClassifier user overrides", () => {
       description: "User-blocked URL",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = await new WebRiskClassifier().classify({
       toolName: "web_fetch",
@@ -167,7 +164,7 @@ describe("SkillLoadRiskClassifier user overrides", () => {
       description: "User-blocked skill",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new SkillLoadRiskClassifier();
     const result = await classifier.classify({
@@ -190,7 +187,7 @@ describe("SkillLoadRiskClassifier user overrides", () => {
       description: "User-blocked skill",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const result = await new SkillLoadRiskClassifier().classify({
       toolName: "skill_load",
@@ -221,7 +218,7 @@ describe("ScheduleRiskClassifier user overrides", () => {
       description: "User-approved cron schedule",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new ScheduleRiskClassifier();
     const result = await classifier.classify({
@@ -249,7 +246,7 @@ describe("unmodified default rules do not override", () => {
       description: "Default high-risk file",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new FileRiskClassifier();
     const result = await classifier.classify(
@@ -271,7 +268,7 @@ describe("unmodified default rules do not override", () => {
       description: "Default high-risk URL",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new WebRiskClassifier();
     const result = await classifier.classify({
@@ -293,7 +290,7 @@ describe("unmodified default rules do not override", () => {
       description: "Default high-risk skill",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new SkillLoadRiskClassifier();
     const result = await classifier.classify({
@@ -315,7 +312,7 @@ describe("unmodified default rules do not override", () => {
       description: "Default high-risk schedule",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new ScheduleRiskClassifier();
     const result = await classifier.classify({
@@ -344,7 +341,7 @@ describe("security escalations are preserved despite user overrides", () => {
       description: "User wants to allow this",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new FileRiskClassifier();
     const result = await classifier.classify(
@@ -370,7 +367,7 @@ describe("security escalations are preserved despite user overrides", () => {
       description: "User-approved private network fetch",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new WebRiskClassifier();
     const result = await classifier.classify({
@@ -392,7 +389,7 @@ describe("security escalations are preserved despite user overrides", () => {
       description: "User-approved script schedule",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new ScheduleRiskClassifier();
     const result = await classifier.classify({
@@ -420,7 +417,7 @@ describe("SkillLoadRiskClassifier override key format", () => {
       description: "User-blocked dynamic skill",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new SkillLoadRiskClassifier();
     const result = await classifier.classify({
@@ -448,7 +445,7 @@ describe("SkillLoadRiskClassifier override key format", () => {
       description: "User-blocked by resolved ID",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new SkillLoadRiskClassifier();
     const result = await classifier.classify({
@@ -478,7 +475,7 @@ describe("SkillLoadRiskClassifier override key format", () => {
       description: "Dynamic-only rule",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new SkillLoadRiskClassifier();
     const result = await classifier.classify({
@@ -519,7 +516,7 @@ describe("tool-name-prefixed patterns match (web/iOS save path)", () => {
       description: "User-blocked file path (prefixed)",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new FileRiskClassifier();
     const result = await classifier.classify(
@@ -544,7 +541,7 @@ describe("tool-name-prefixed patterns match (web/iOS save path)", () => {
       description: "User-blocked skill (prefixed)",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new SkillLoadRiskClassifier();
     const result = await classifier.classify({
@@ -565,7 +562,7 @@ describe("tool-name-prefixed patterns match (web/iOS save path)", () => {
       description: "User-blocked dynamic skill (prefixed)",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new SkillLoadRiskClassifier();
     const result = await classifier.classify({
@@ -601,7 +598,7 @@ describe("tool-name-prefixed patterns match (web/iOS save path)", () => {
       description: "Prefixed rule (fallback)",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new FileRiskClassifier();
     const result = await classifier.classify(
@@ -637,7 +634,7 @@ describe("version-pinned skill patterns match", () => {
       description: "User-blocked exact skill version",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new SkillLoadRiskClassifier();
     const result = await classifier.classify({
@@ -665,7 +662,7 @@ describe("version-pinned skill patterns match", () => {
       description: "User-blocked exact dynamic skill version",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new SkillLoadRiskClassifier();
     const result = await classifier.classify({
@@ -700,7 +697,7 @@ describe("version-pinned skill patterns match", () => {
       description: "Pinned-version rule",
     });
 
-    initTrustRuleCache(store);
+    resetTrustRuleCache();
 
     const classifier = new SkillLoadRiskClassifier();
     const result = await classifier.classify({
@@ -718,65 +715,6 @@ describe("version-pinned skill patterns match", () => {
     expect(result.riskLevel).toBe("high");
     expect(result.reason).toBe("Pinned-version rule");
     expect(result.matchType).toBe("user_rule");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Graceful fallback when cache is not initialized
-// ---------------------------------------------------------------------------
-
-describe("graceful fallback when cache not initialized", () => {
-  test("file classifier falls through to normal classification", async () => {
-    // Ensure cache is reset (not initialized)
-    resetTrustRuleCache();
-
-    const classifier = new FileRiskClassifier();
-    const result = await classifier.classify(
-      { toolName: "file_read", filePath: "/tmp/safe", workingDir: "/tmp" },
-      dummyFileContext,
-    );
-
-    expect(result.riskLevel).toBe("low");
-    expect(result.matchType).toBe("registry");
-  });
-
-  test("web classifier falls through to normal classification", async () => {
-    resetTrustRuleCache();
-
-    const classifier = new WebRiskClassifier();
-    const result = await classifier.classify({
-      toolName: "web_fetch",
-      url: "https://example.com",
-    });
-
-    expect(result.riskLevel).toBe("low");
-    expect(result.matchType).toBe("registry");
-  });
-
-  test("skill classifier falls through to normal classification", async () => {
-    resetTrustRuleCache();
-
-    const classifier = new SkillLoadRiskClassifier();
-    const result = await classifier.classify({
-      toolName: "skill_load",
-      skillSelector: "my-skill",
-    });
-
-    expect(result.riskLevel).toBe("low");
-    expect(result.matchType).toBe("registry");
-  });
-
-  test("schedule classifier falls through to normal classification", async () => {
-    resetTrustRuleCache();
-
-    const classifier = new ScheduleRiskClassifier();
-    const result = await classifier.classify({
-      toolName: "schedule_create",
-      mode: "notify",
-    });
-
-    expect(result.riskLevel).toBe("medium");
-    expect(result.matchType).toBe("registry");
   });
 });
 

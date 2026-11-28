@@ -8,7 +8,6 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
 import { TrustRuleStore } from "../db/trust-rule-store.js";
 import {
-  initTrustRuleCache,
   resetTrustRuleCache,
 } from "../risk/trust-rule-cache.js";
 import {
@@ -30,7 +29,7 @@ beforeEach(async () => {
   resetGatewayDb();
   resetTrustRuleCache();
   await initGatewayDb();
-  initTrustRuleCache();
+  resetTrustRuleCache();
   store = new TrustRuleStore();
 });
 

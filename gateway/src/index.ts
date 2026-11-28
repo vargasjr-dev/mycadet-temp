@@ -3,8 +3,6 @@ import { logAuthBypassState } from "./http/middleware/auth.js";
 import { startConfigFileWatcher } from "./config-file-watcher.js";
 import { loadConfig } from "./config.js";
 import { startCredentialWatcher } from "./credential-watcher.js";
-import { initTrustRuleCache } from "./risk/trust-rule-cache.js";
-import { initAdmissionPolicyCache } from "./risk/admission-policy-cache.js";
 import { startPluginIngressWebhookRouteWatcher } from "./channels/plugin-webhook-route-sync.js";
 import {
   getLogger,
@@ -63,8 +61,6 @@ async function main() {
   log.info("JWT signing key initialized");
 
   await initGatewayDb();
-  initTrustRuleCache();
-  initAdmissionPolicyCache();
 
   const stopServer = await startServer();
 
