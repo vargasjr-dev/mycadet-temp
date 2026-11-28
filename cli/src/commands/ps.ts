@@ -469,7 +469,6 @@ async function assistantListHealth(
   }
   const health = await checkHealth(entry);
   if (
-    (entry.cloud === "local" || entry.cloud === "docker") &&
     health.version !== undefined &&
     (await probeGatewayReadiness(getGatewayUrl(entry))) === "unreachable"
   ) {

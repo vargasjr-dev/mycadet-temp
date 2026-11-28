@@ -118,7 +118,19 @@ export async function probeDaemonReadiness(
 /**
  * Ask the gateway's `/readyz` whether the assistant behind it can answer.
  * `/healthz` only tells you the gateway is up, even if the assistant is dead.
+ * The gateway answers 503 `upstream_unreachable` when its upstream's socket
+ * is dead, and forwards the assistant's own readiness body otherwise.
  */
+const GatewayReadyzSchema = z.object({
+  status: z.string().optional(),
+  ready: z.boolean().optional(),
+  dbMigrations: z
+    .object({
+      state: z.string().optional(),
+    })
+    .optional(),
+});
+
 export async function probeGatewayReadiness(
   gatewayUrl: string,
 ): Promise<DaemonReadiness> {
@@ -126,16 +138,13 @@ export async function probeGatewayReadiness(
     const response = await loopbackSafeFetch(`${gatewayUrl}/readyz`, {
       signal: AbortSignal.timeout(5000),
     });
-    const body: unknown = await response.json().catch(() => null);
-    if (
-      typeof body === "object" &&
-      body !== null &&
-      "status" in body &&
-      body.status === "upstream_unreachable"
-    ) {
+    const parsed = GatewayReadyzSchema.safeParse(
+      await response.json().catch(() => null),
+    );
+    if (parsed.success && parsed.data.status === "upstream_unreachable") {
       return "unreachable";
     }
-    return classifyReadyzResponse(response.ok, body);
+    return classifyReadyzResponse(response.ok, parsed.success ? parsed.data : null);
   } catch {
     return "unreachable";
   }

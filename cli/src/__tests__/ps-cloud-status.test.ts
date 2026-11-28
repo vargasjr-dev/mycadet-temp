@@ -390,6 +390,18 @@ describe("cadet ps — platform status line", () => {
     expect(output).not.toContain("healthy");
   });
 
+  test("a cloud assistant whose gateway answers but assistant is down lists as assistant down", async () => {
+    loadAllAssistantsMock.mockReturnValue([
+      { assistantId: "assistant-123", name: "Alice", cloud: "cloud" },
+    ]);
+    probeGatewayReadinessMock.mockResolvedValue("unreachable");
+
+    await listAllAssistants(false);
+
+    const output = stdout.join("\n");
+    expect(output).toContain("🔴 assistant down");
+  });
+
   test("assistant list renders one stable final row per assistant", async () => {
     loadAllAssistantsMock.mockReturnValue([
       {
