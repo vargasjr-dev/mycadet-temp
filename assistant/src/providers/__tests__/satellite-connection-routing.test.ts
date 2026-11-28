@@ -193,7 +193,7 @@ describe("CallSiteRoutingProvider honors provider_connection (satellite gate)", 
         },
       },
       callSites: {
-        replySuggestion: { profile: "cloud-profile" },
+        conversationTitle: { profile: "cloud-profile" },
       },
     });
 
@@ -204,7 +204,7 @@ describe("CallSiteRoutingProvider honors provider_connection (satellite gate)", 
 
     const response = await wrapped.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "hello" }] }],
-      { tools: [], config: { callSite: "replySuggestion" } },
+      { tools: [], config: { callSite: "conversationTitle" } },
     );
 
     // Hard gate #1: connection-resolution hook fired with the right name.
@@ -373,7 +373,7 @@ describe("CallSiteRoutingProvider honors provider_connection (satellite gate)", 
         },
       },
       callSites: {
-        replySuggestion: { profile: "mismatched" },
+        conversationTitle: { profile: "mismatched" },
       },
     });
 
@@ -386,7 +386,7 @@ describe("CallSiteRoutingProvider honors provider_connection (satellite gate)", 
     try {
       await wrapped.sendMessage(
         [{ role: "user", content: [{ type: "text", text: "hello" }] }],
-        { tools: [], config: { callSite: "replySuggestion" } },
+        { tools: [], config: { callSite: "conversationTitle" } },
       );
     } catch (err) {
       caught = err;
@@ -432,7 +432,7 @@ describe("CallSiteRoutingProvider honors provider_connection (satellite gate)", 
         },
       },
       callSites: {
-        replySuggestion: { profile: "flaky" },
+        conversationTitle: { profile: "flaky" },
       },
     });
 
@@ -444,7 +444,7 @@ describe("CallSiteRoutingProvider honors provider_connection (satellite gate)", 
     // This MUST NOT throw — the resolve failure is contained.
     await wrapped.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "hello" }] }],
-      { tools: [], config: { callSite: "replySuggestion" } },
+      { tools: [], config: { callSite: "conversationTitle" } },
     );
 
     // The resolver DID fire (we got past the connection lookup + validation).

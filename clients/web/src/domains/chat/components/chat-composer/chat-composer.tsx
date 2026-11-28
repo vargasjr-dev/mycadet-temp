@@ -89,7 +89,6 @@ import { useTranslation } from "@/i18n";
 import { Button, cn, Notice, Popover } from "@mycadet/design-library";
 
 import {
-  computeGhostSuffix,
   isDraftPastOneLine,
   shouldSubmitOnEnter,
 } from "@/domains/chat/components/chat-composer/chat-composer-utils";
@@ -173,7 +172,6 @@ export interface ChatComposerProps {
   cmdEnterMode?: boolean;
 
   /** Ghost-text autocomplete suffix for the current conversation. */
-  suggestion?: string | null;
 
   /** Up-arrow on empty input recalls the last user message. */
   onRecallLastMessage?: () => void;
@@ -282,7 +280,6 @@ export function ChatComposer({
   hasBillingBanner = false,
   textareaMaxHeightPx = 240,
   cmdEnterMode = false,
-  suggestion,
   onRecallLastMessage,
   onCancelEdit,
 }: ChatComposerProps) {
@@ -613,17 +610,6 @@ export function ChatComposer({
   const isMobileMainComposer = isMobile && isMainComposer;
 
   // Not suppressed during a live session — the textarea is an ordinary input now.
-  const ghostSuffix = useMemo(
-    () =>
-      computeGhostSuffix({
-        pointerCoarse,
-        suggestion: suggestion ?? null,
-        input,
-        hasAttachments: attachments.length > 0,
-      }),
-    [pointerCoarse, suggestion, input, attachments],
-  );
-
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   // Latched: the sheet closes before the OS picker opens, so a width flip can't strand it.
   const [addSheetEverPresented, setAddSheetEverPresented] = useState(false);
@@ -933,9 +919,6 @@ export function ChatComposer({
         }}
       >
         <span className="invisible">{input}</span>
-        {ghostSuffix && (
-          <span className="text-[var(--content-disabled)]">{ghostSuffix}</span>
-        )}
         <span className="invisible"> </span>
       </div>
       <textarea
@@ -1062,13 +1045,6 @@ export function ChatComposer({
             return;
           }
 
-          if (e.key === "Tab" && ghostSuffix) {
-            e.preventDefault();
-            const accepted = input + ghostSuffix;
-            cursorRef.current = accepted.length;
-            setInput(accepted);
-            return;
-          }
           const decision = shouldSubmitOnEnter(
             {
               key: e.key,
@@ -1097,7 +1073,7 @@ export function ChatComposer({
             onSubmit(e);
           }
         }}
-        placeholder={ghostSuffix ? "" : placeholder}
+        placeholder={placeholder}
         // A live-voice session leaves this alone — the bar above owns it.
         disabled={typingDisabled}
         rows={1}

@@ -191,7 +191,6 @@ export const LLMCallSiteEnum = z.enum([
   "narrativeRefinement",
   "patternScan",
   "conversationSummarization",
-  "replySuggestion",
   "conversationTitle",
   "commitMessage",
   "identityIntro",

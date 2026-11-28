@@ -37,7 +37,6 @@ import { viewportAxesStub } from "@/hooks/viewport-axes.test-helper";
 // below so its transitive flag-store / live-voice / voice-input-button imports
 // resolve against the mocked modules.
 import {
-  computeGhostSuffix,
   isDraftPastOneLine,
   shouldSubmitOnEnter,
 } from "@/domains/chat/components/chat-composer/chat-composer-utils";
@@ -373,7 +372,7 @@ function resetLiveVoiceMocks() {
 
 // Imported after the mocks so the component (and its transitive flag-store /
 // voice-input-button imports) resolve against the mocked modules. The pure
-// helpers (computeGhostSuffix / shouldSubmitOnEnter) come from
+// helpers (shouldSubmitOnEnter) come from
 // `chat-composer-utils`, imported statically above.
 const { ChatComposer } =
   await import("@/domains/chat/components/chat-composer/chat-composer");
@@ -616,99 +615,6 @@ describe("shouldSubmitOnEnter — cmdEnterMode=true", () => {
 });
 
 // ---------------------------------------------------------------------------
-// computeGhostSuffix — autocomplete ghost-overlay policy
-// ---------------------------------------------------------------------------
-
-describe("computeGhostSuffix", () => {
-  test("empty input + suggestion: returns full suggestion", () => {
-    expect(
-      computeGhostSuffix({
-        pointerCoarse: false,
-        suggestion: "Hello world",
-        input: "",
-        hasAttachments: false,
-      }),
-    ).toBe("Hello world");
-  });
-
-  test("input is prefix of suggestion: returns the unrendered tail", () => {
-    expect(
-      computeGhostSuffix({
-        pointerCoarse: false,
-        suggestion: "Hello world",
-        input: "Hell",
-        hasAttachments: false,
-      }),
-    ).toBe("o world");
-  });
-
-  test("input does not match suggestion prefix: returns null", () => {
-    expect(
-      computeGhostSuffix({
-        pointerCoarse: false,
-        suggestion: "Hello world",
-        input: "Goodbye",
-        hasAttachments: false,
-      }),
-    ).toBeNull();
-  });
-
-  test("attachments present: never renders ghost (avoid confusing what will be sent)", () => {
-    expect(
-      computeGhostSuffix({
-        pointerCoarse: false,
-        suggestion: "Hello world",
-        input: "",
-        hasAttachments: true,
-      }),
-    ).toBeNull();
-  });
-
-  test("no suggestion: returns null", () => {
-    expect(
-      computeGhostSuffix({
-        pointerCoarse: false,
-        suggestion: null,
-        input: "anything",
-        hasAttachments: false,
-      }),
-    ).toBeNull();
-  });
-
-  test("input fully matches suggestion (no remaining tail): returns null", () => {
-    expect(
-      computeGhostSuffix({
-        pointerCoarse: false,
-        suggestion: "Hello",
-        input: "Hello",
-        hasAttachments: false,
-      }),
-    ).toBeNull();
-  });
-
-  test("coarse pointer (touch device) suppresses the ghost entirely", () => {
-    // Tab is the only acceptance gesture and is not present on touch
-    // soft keyboards, so the overlay would be non-actionable and on
-    // narrow viewports would clip against the rows={1} textarea.
-    expect(
-      computeGhostSuffix({
-        pointerCoarse: true,
-        suggestion: "Hello world",
-        input: "",
-        hasAttachments: false,
-      }),
-    ).toBeNull();
-    expect(
-      computeGhostSuffix({
-        pointerCoarse: true,
-        suggestion: "Hello world",
-        input: "Hell",
-        hasAttachments: false,
-      }),
-    ).toBeNull();
-  });
-});
-
 describe("isDraftPastOneLine", () => {
   test("a draft wider than its inline line has outgrown it", () => {
     expect(
@@ -3170,33 +3076,5 @@ describe("ChatComposer — text area during a live-voice session", () => {
       HTMLTextAreaElement,
     );
     expect(textarea.disabled).toBe(false);
-  });
-
-  test("ghost suffix renders normally with no active session (baseline)", () => {
-    // GIVEN an empty draft and a pending autocomplete suggestion, no session
-    const html = renderComposer({
-      input: "",
-      suggestion: "ghost completion text",
-    });
-
-    // THEN the ghost suffix paints into the composer's mirror cell
-    expect(html).toContain("ghost completion text");
-  });
-
-  test("an owned live-voice session keeps the ghost suffix", () => {
-    // GIVEN a listening session this composer owns and a pending suggestion.
-    // The ghost used to be suppressed because the streaming transcript shared
-    // its grid cell; nothing renders there now, and the draft is a real draft
-    // for the session's duration, so the suggestion is as useful as ever.
-    useTurnStore.setState(INITIAL_TURN_STATE);
-    seedLiveVoiceSession("listening");
-
-    // WHEN the composer renders with the suggestion present
-    const { container } = renderVoiceComposer({
-      suggestion: "ghost completion text",
-    });
-
-    // THEN the ghost paints as it would without a session
-    expect(container.textContent).toContain("ghost completion text");
   });
 });

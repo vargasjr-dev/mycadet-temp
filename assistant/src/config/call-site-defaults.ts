@@ -38,11 +38,6 @@ export const CALL_SITE_DEFAULTS: Partial<
     effort: "low",
     thinking: { enabled: false },
   },
-  replySuggestion: {
-    effort: "low",
-    thinking: { enabled: false },
-    disableCache: true,
-  },
   guardianQuestionCopy: { effort: "low", thinking: { enabled: false } },
   notificationDecision: { effort: "low", thinking: { enabled: false } },
   preferenceExtraction: { effort: "low", thinking: { enabled: false } },

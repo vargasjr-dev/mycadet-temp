@@ -172,13 +172,6 @@ const CATALOG_RECORD: CatalogRecord = {
   },
 
   // ui
-  replySuggestion: {
-    id: "replySuggestion",
-    displayName: "Reply Suggestion",
-    description:
-      "Generates the tab-to-accept reply hint shown in the chat composer after each assistant turn.",
-    domain: "ui",
-  },
   conversationTitle: {
     id: "conversationTitle",
     displayName: "Conversation Title",

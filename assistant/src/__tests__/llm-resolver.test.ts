@@ -770,7 +770,6 @@ describe("resolveCallSiteConfig", () => {
       "recall",
       "conversationSummarization",
       "commitMessage",
-      "replySuggestion",
       "conversationTitle",
       "identityIntro",
       "emptyStateGreeting",

@@ -89,43 +89,6 @@ export function shouldSubmitOnEnter(
 }
 
 // ---------------------------------------------------------------------------
-// Ghost-suggestion overlay policy
-// ---------------------------------------------------------------------------
-
-interface GhostSuffixPolicy {
-  pointerCoarse: boolean;
-  suggestion: string | null;
-  input: string;
-  hasAttachments: boolean;
-}
-
-/**
- * Returns the visible suffix of an autocomplete suggestion to render as
- * ghost text behind the textarea, or `null` to render no ghost.
- *
- * Suppressed when the primary pointer is coarse (touch devices): the only
- * acceptance gesture is `Tab`, which is not present on iOS/Android soft
- * keyboards, so rendering the overlay there is purely visual noise — and
- * because the underlying textarea is `rows={1}`, multi-line ghost text
- * gets clipped on narrow viewports.
- */
-export function computeGhostSuffix(policy: GhostSuffixPolicy): string | null {
-  if (policy.pointerCoarse) {
-    return null;
-  }
-  if (!policy.suggestion || policy.hasAttachments) {
-    return null;
-  }
-  if (policy.suggestion.startsWith(policy.input)) {
-    return policy.suggestion.slice(policy.input.length) || null;
-  }
-  if (!policy.input) {
-    return policy.suggestion;
-  }
-  return null;
-}
-
-// ---------------------------------------------------------------------------
 // Mobile draft geometry
 // ---------------------------------------------------------------------------
 
