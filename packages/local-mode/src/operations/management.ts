@@ -1,11 +1,20 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 
+import { z } from "zod";
+
 import { getBackupsDir } from "../backup-ops";
 import { saveLockfileAssistant } from "../lockfile";
 import { backupAssistant } from "./backup";
 import { restoreRootBackup } from "../root-backup";
 import type { OperatorRequest } from "./routes";
+
+const AdminAccessBodySchema = z.object({ enabled: z.boolean() });
+
+/** Whether a thrown fs error is the path-missing kind. */
+function isEnoent(err: unknown): boolean {
+  return err instanceof Error && "code" in err && err.code === "ENOENT";
+}
 
 /**
  * The assistants-management account surface's rows: the operator layer's
@@ -56,7 +65,7 @@ export async function runAssistantBackupsListRoute(
   try {
     names = readdirSync(backupsDir);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+    if (isEnoent(err)) {
       names = [];
     } else {
       throw err;
@@ -70,10 +79,10 @@ export async function runAssistantBackupsListRoute(
     try {
       createdAt = statSync(join(backupsDir, name)).mtime.toISOString();
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-        continue;
+      if (!isEnoent(err)) {
+        throw err;
       }
-      throw err;
+      continue;
     }
     backups.push({
       snapshot_name: name,
@@ -177,8 +186,8 @@ export async function runAssistantAdminAccessRoute(
   } catch {
     return Response.json({ detail: "Invalid JSON body." }, { status: 400 });
   }
-  const enabled = (body as { enabled?: unknown } | null)?.enabled;
-  if (typeof enabled !== "boolean") {
+  const parsed = AdminAccessBodySchema.safeParse(body);
+  if (!parsed.success) {
     return Response.json(
       { detail: "Expected an { enabled: boolean } body." },
       { status: 400 },
@@ -186,7 +195,7 @@ export async function runAssistantAdminAccessRoute(
   }
   saveLockfileAssistant({
     assistantId: entry.assistantId,
-    allowAdminAccess: enabled,
+    allowAdminAccess: parsed.data.enabled,
   });
-  return Response.json({ enabled });
+  return Response.json({ enabled: parsed.data.enabled });
 }

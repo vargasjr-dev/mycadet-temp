@@ -11,6 +11,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { z } from "zod";
+
 // Snapshot the real modules before mocking so the module-scoped `afterAll`
 // below can restore them — bun runs every test file in one process with a
 // shared loader, and `mock.restore()` does not undo `mock.module()`.
@@ -75,6 +77,30 @@ const dispatch = (
     }),
   );
 
+const jsonBody = async (response: Response): Promise<unknown> =>
+  JSON.parse(await response.text());
+
+const DetailBody = z.object({ detail: z.string() });
+const BackupsListBody = z.object({
+  backups: z.array(
+    z.object({
+      snapshot_name: z.string(),
+      created_at: z.string(),
+      ready_to_use: z.boolean(),
+      backup_type: z.string(),
+    }),
+  ),
+});
+const AdminAccessBody = z.object({ enabled: z.boolean() });
+const ListBody = z.object({
+  assistants: z.array(
+    z.object({
+      id: z.string(),
+      allow_admin_access: z.boolean().optional(),
+    }),
+  ),
+});
+
 let tmpDir: string;
 let lockfilePath: string;
 
@@ -129,14 +155,7 @@ describe("the assistants-management operator rows", () => {
     const response = await dispatch("/v1/assistants/a1/backups/");
     expect(response).not.toBeNull();
     expect(response!.status).toBe(200);
-    const body = (await response!.json()) as {
-      backups: {
-        snapshot_name: string;
-        created_at: string;
-        ready_to_use: boolean;
-        backup_type: string;
-      }[];
-    };
+    const body = BackupsListBody.parse(await jsonBody(response!));
     expect(body.backups.map((b) => b.snapshot_name)).toEqual([
       "a1-pre-upgrade-2026-11-28T13-00-00-000Z.tar.gz",
       A1_ARCHIVE,
@@ -158,7 +177,7 @@ describe("the assistants-management operator rows", () => {
     const response = await dispatch("/v1/assistants/a1/backups");
     expect(response).not.toBeNull();
     expect(response!.status).toBe(200);
-    expect(((await response!.json()) as { backups: unknown }).backups).toEqual(
+    expect(BackupsListBody.parse(await jsonBody(response!)).backups).toEqual(
       [],
     );
   });
@@ -177,7 +196,7 @@ describe("the assistants-management operator rows", () => {
     const response = await dispatch("/v1/assistants/a1/backups/", "POST");
     expect(response).not.toBeNull();
     expect(response!.status).toBe(200);
-    expect((await response!.json()) as unknown).toEqual({
+    expect(await jsonBody(response!)).toEqual({
       ok: true,
       kind: "roots",
       snapshot_name: "a1-2026-11-28T12-00-00-000Z.tar.gz",
@@ -191,7 +210,7 @@ describe("the assistants-management operator rows", () => {
     const failed = await dispatch("/v1/assistants/a1/backups/", "POST");
     expect(failed).not.toBeNull();
     expect(failed!.status).toBe(400);
-    expect(((await failed!.json()) as { detail: string }).detail).toBe(
+    expect(DetailBody.parse(await jsonBody(failed!)).detail).toBe(
       "Backup for 'custom' must run on its host.",
     );
   });
@@ -209,7 +228,7 @@ describe("the assistants-management operator rows", () => {
     );
     expect(response).not.toBeNull();
     expect(response!.status).toBe(200);
-    expect((await response!.json()) as unknown).toEqual({ ok: true });
+    expect(await jsonBody(response!)).toEqual({ ok: true });
     expect(restoreRootBackupMock.mock.calls[0]?.[1]).toBe(
       path.join(dir, A1_ARCHIVE),
     );
@@ -236,7 +255,7 @@ describe("the assistants-management operator rows", () => {
     );
     expect(failed).not.toBeNull();
     expect(failed!.status).toBe(500);
-    expect(((await failed!.json()) as { detail: string }).detail).toBe(
+    expect(DetailBody.parse(await jsonBody(failed!)).detail).toBe(
       "the gateway refused",
     );
   });
@@ -254,7 +273,7 @@ describe("the assistants-management operator rows", () => {
     );
     expect(on).not.toBeNull();
     expect(on!.status).toBe(200);
-    expect(((await on!.json()) as { enabled: boolean }).enabled).toBe(true);
+    expect(AdminAccessBody.parse(await jsonBody(on!)).enabled).toBe(true);
     expect(
       readLockfile().assistants.find((a) => a.assistantId === "a1")
         ?.allowAdminAccess,
@@ -300,9 +319,7 @@ describe("the list row's admin-access stamp", () => {
     const response = await dispatch("/v1/assistants/");
     expect(response).not.toBeNull();
     expect(response!.status).toBe(200);
-    const body = (await response!.json()) as {
-      assistants: { id: string; allow_admin_access?: boolean }[];
-    };
+    const body = ListBody.parse(await jsonBody(response!));
     expect(body.assistants[0]?.id).toBe("a1");
     expect(body.assistants[0]?.allow_admin_access).toBe(true);
   });
