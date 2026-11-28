@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+  mock,
+} from "bun:test";
 
 import "../../__tests__/test-preload.js";
 import {
@@ -105,8 +113,21 @@ function writePlugin(plugin: string, routes: unknown = ROUTES): void {
   );
 }
 
-/** The deferred settle is a zero-delay timer; one macrotask flushes it. */
-const flushSettle = () => new Promise((done) => setTimeout(done, 20));
+/**
+ * The deferred settle is a zero-delay timer: advance a faked clock over it
+ * rather than waiting one out. The fake window opens here and closes before
+ * the helper returns, so the rest of the file never runs against a faked
+ * clock.
+ */
+const flushSettle = (run: () => void): void => {
+  jest.useFakeTimers();
+  try {
+    run();
+    jest.advanceTimersByTime(1);
+  } finally {
+    jest.useRealTimers();
+  }
+};
 
 function approveRequest(body: unknown): Request {
   return new Request("http://gateway/v1/channel-ingress/meeting-bot/approve", {
@@ -300,8 +321,7 @@ describe("approve", () => {
 
     // The poll's tick re-reads past the cache's TTL and settles the retained
     // retry; the flush runs the deferred settle it arms.
-    pollPluginWebhookRoutes();
-    await flushSettle();
+    flushSettle(pollPluginWebhookRoutes);
     unwatch();
 
     expect(

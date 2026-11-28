@@ -15,6 +15,7 @@ import {
   describe,
   expect,
   it,
+  jest,
   mock,
 } from "bun:test";
 
@@ -210,9 +211,16 @@ describe("unregister_webhook_route", () => {
       // does from here, so the arm has to happen after that.
       const baseline = settles;
       arm();
-      pollPluginWebhookRoutes();
-      // The deferred settle is a zero-delay timer; one macrotask flushes it.
-      await new Promise((done) => setTimeout(done, 20));
+      // The deferred settle is a zero-delay timer: advance a faked clock over
+      // it rather than waiting one out. The fake window opens and closes here,
+      // so the rest of the file never runs against a faked clock.
+      jest.useFakeTimers();
+      try {
+        pollPluginWebhookRoutes();
+        jest.advanceTimersByTime(1);
+      } finally {
+        jest.useRealTimers();
+      }
       unwatch();
       return settles - baseline;
     };

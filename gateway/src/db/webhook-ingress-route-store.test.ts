@@ -42,9 +42,6 @@ const PATH = "/webhooks/telegram";
 
 const created: string[] = [];
 const ambientWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
-// Each test's fake clock starts a month after the last one's: useFakeTimers
-// resets the clock to the real present, which would otherwise sit before the
-// shared ingress cache's last read and serve the previous test's snapshot.
 let workspaceDir = "";
 
 // A cadet-signed route needs no approval, so the reconciles below are driven

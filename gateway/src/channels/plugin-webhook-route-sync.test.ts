@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+  mock,
+} from "bun:test";
 
 import "../__tests__/test-preload.js";
 import {
@@ -73,8 +81,22 @@ function writePlugin(plugin: string, routes: unknown = [CADET_ROUTE]): void {
   );
 }
 
-/** The deferred settle is a zero-delay timer; one macrotask flushes it. */
-const flushSettle = () => new Promise((done) => setTimeout(done, 20));
+/**
+ * Run `run` — which arms the sync module's zero-delay settle timer — inside a
+ * faked clock, then advance over the timer so the settle happens. The fake
+ * window opens and closes inside this call: bun's fake clock leaks across
+ * test files in one process when a suite holds it open, so no test ever
+ * straddles one.
+ */
+const flushSettle = (run: () => void): void => {
+  jest.useFakeTimers();
+  try {
+    run();
+    jest.advanceTimersByTime(1);
+  } finally {
+    jest.useRealTimers();
+  }
+};
 
 beforeEach(async () => {
   resetGatewayDb();
@@ -111,7 +133,7 @@ afterEach(() => {
 });
 
 describe("pollPluginWebhookRoutes", () => {
-  it("claims a route a plugin installed while the gateway runs", async () => {
+  it("claims a route a plugin installed while the gateway runs", () => {
     // A `signer: "cadet"` route is served without a guardian decision, so no
     // approval or revocation is coming to settle the registry for it. The
     // tick is what notices the install: a route the registry does not carry
@@ -120,8 +142,7 @@ describe("pollPluginWebhookRoutes", () => {
     expect(listWebhookIngressRoutes()).toEqual([]);
 
     writePlugin("meeting-bot");
-    pollPluginWebhookRoutes();
-    await flushSettle();
+    flushSettle(pollPluginWebhookRoutes);
 
     expect(
       listWebhookIngressRoutes()
@@ -133,7 +154,7 @@ describe("pollPluginWebhookRoutes", () => {
     ]);
   });
 
-  it("releases the routes of a plugin uninstalled while the gateway runs", async () => {
+  it("releases the routes of a plugin uninstalled while the gateway runs", () => {
     // The registry starts from a reconcile (its only writer), then watches.
     writePlugin("meeting-bot");
     refreshCachedPluginIngress();
@@ -145,27 +166,29 @@ describe("pollPluginWebhookRoutes", () => {
       recursive: true,
       force: true,
     });
-    pollPluginWebhookRoutes();
-    await flushSettle();
+    flushSettle(pollPluginWebhookRoutes);
 
     expect(listWebhookIngressRoutes()).toEqual([]);
   });
 
-  it("settles a burst of notifications once", async () => {
+  it("settles a burst of notifications once", () => {
     unwatch = startPluginIngressWebhookRouteWatcher();
     const baseline = settles;
 
-    writePlugin("meeting-bot");
-    pollPluginWebhookRoutes();
-    writePlugin("notes");
-    pollPluginWebhookRoutes();
-    await flushSettle();
+    // Both ticks run inside one fake window so the second sees the settle the
+    // first armed and coalesces it.
+    flushSettle(() => {
+      writePlugin("meeting-bot");
+      pollPluginWebhookRoutes();
+      writePlugin("notes");
+      pollPluginWebhookRoutes();
+    });
 
     expect(settles - baseline).toBe(1);
     expect(listWebhookIngressRoutes()).toHaveLength(4);
   });
 
-  it("retries a failed settle on the next poll tick", async () => {
+  it("retries a failed settle on the next poll tick", () => {
     // The cache commits its fingerprint before the settle runs, so without a
     // retained retry a reconcile that failed once would stay stale until the
     // next declaration change or restart.
@@ -173,16 +196,14 @@ describe("pollPluginWebhookRoutes", () => {
 
     failNextSettle = true;
     writePlugin("meeting-bot");
-    pollPluginWebhookRoutes();
-    await flushSettle();
+    flushSettle(pollPluginWebhookRoutes);
     expect(listWebhookIngressRoutes()).toEqual([]);
 
-    pollPluginWebhookRoutes();
-    await flushSettle();
+    flushSettle(pollPluginWebhookRoutes);
     expect(listWebhookIngressRoutes()).toHaveLength(2);
   });
 
-  it("retries a settle that failed outside the watcher", async () => {
+  it("retries a settle that failed outside the watcher", () => {
     // An approval handler reconciles directly after persisting the grant. If
     // that settle fails, the poll owns the retry even though no declaration
     // change ever reaches the watcher.
@@ -194,12 +215,11 @@ describe("pollPluginWebhookRoutes", () => {
     expect(reconcilePluginWebhookRoutes()).toBe(false);
     expect(listWebhookIngressRoutes()).toEqual([]);
 
-    pollPluginWebhookRoutes();
-    await flushSettle();
+    flushSettle(pollPluginWebhookRoutes);
     expect(listWebhookIngressRoutes()).toHaveLength(2);
   });
 
-  it("stops reconciling once unsubscribed", async () => {
+  it("stops reconciling once unsubscribed", () => {
     unwatch = startPluginIngressWebhookRouteWatcher();
     unwatch();
     unwatch = undefined;
@@ -208,9 +228,10 @@ describe("pollPluginWebhookRoutes", () => {
     const baseline = settles;
 
     writePlugin("meeting-bot");
-    pollPluginWebhookRoutes();
-    pollPluginWebhookRoutes();
-    await flushSettle();
+    flushSettle(() => {
+      pollPluginWebhookRoutes();
+      pollPluginWebhookRoutes();
+    });
 
     expect(settles - baseline).toBe(0);
     expect(listWebhookIngressRoutes()).toEqual([]);
