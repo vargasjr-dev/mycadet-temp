@@ -11,6 +11,7 @@ import { useComposerStore } from "@/domains/chat/composer-store";
 import { useStreamStore } from "@/domains/chat/stream-store";
 
 import { recordDiagnostic, summarizeAssistantEvent } from "@/lib/diagnostics";
+import { forwardHostProxyFrame } from "@/lib/forward-host-proxy-frame";
 import { isConversationScopedStreamEvent } from "@/domains/chat/utils/chat";
 import {
   handleOpenUrl,
@@ -536,9 +537,10 @@ export function useStreamEventHandler(
         case "watch_retro_completed":
           break;
         // Host-proxy instructions targeting the desktop client / chrome
-        // extension. The web chat handler is a no-op — host-proxy frames are
-        // delivered to their capability holder by the hub, not through the
-        // conversation stream.
+        // extension. The web UI can't serve them — the executors live in
+        // the desktop main process — so frames aimed at this client go up
+        // to the app shell, which owns the bridge (no-op when not
+        // embedded).
         case "host_bash_request":
         case "host_bash_cancel":
         case "host_cu_request":
@@ -551,6 +553,7 @@ export function useStreamEventHandler(
         case "host_file_cancel":
         case "host_transfer_request":
         case "host_transfer_cancel":
+          forwardHostProxyFrame(event);
           break;
         // Service-group upgrade lifecycle broadcasts announcing a daemon
         // restart. The chat handler is a no-op; no web UI renders them yet.

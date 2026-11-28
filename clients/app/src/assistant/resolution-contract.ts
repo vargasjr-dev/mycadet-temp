@@ -121,3 +121,14 @@ export const HostNavigationSchema = z.object({
 export const ShareFeedbackRequestSchema = z.object({
   source: z.literal("mycadet-web-share-feedback"),
 });
+
+/**
+ * A host-proxy frame (`host_*_request` / `host_*_cancel`) the assistant
+ * bundle received on its event stream and cannot serve itself — the
+ * executors live in the desktop main process. The frame forwards the raw
+ * message; the app shell posts it over the `cadet.hostProxy` bridge.
+ */
+export const HostProxyForwardSchema = z.object({
+  source: z.literal("mycadet-web-host-proxy-forward"),
+  message: z.record(z.string(), z.unknown()),
+});

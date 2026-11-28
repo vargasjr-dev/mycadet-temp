@@ -46,13 +46,14 @@ const installBridge = (interfaceId: string): void => {
 
 /**
  * Renderer-forwarded frames: the shared UI's event stream receives
- * `host_*_request` frames targeted at its client id and hands them here for
- * the executors. See `./host-proxy-forward` for the response path.
+ * `host_*_request` frames targeted at its client id, hands them up to the
+ * app shell, and the shell posts them over the bridge. See
+ * `./host-proxy-forward` for the dispatch and response path.
  */
 const installForwardListener = (
   runtime: ReturnType<typeof createHostProxyRuntime>,
 ): void => {
-  const forward = createHostProxyForwarder({ runtime, logger: log });
+  const forward = createHostProxyForwarder(runtime);
   on(
     HOST_PROXY_FORWARD,
     z.tuple([z.object({ type: z.string() }).passthrough()]),

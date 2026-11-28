@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AssistantNavigationSchema,
   HostNavigationSchema,
+  HostProxyForwardSchema,
   ShareFeedbackRequestSchema,
 } from "../assistant/resolution-contract";
 
@@ -41,6 +42,11 @@ export function AssistantFrame({
       }
       if (ShareFeedbackRequestSchema.safeParse(event.data).success) {
         onShareFeedback?.();
+        return;
+      }
+      const forward = HostProxyForwardSchema.safeParse(event.data);
+      if (forward.success) {
+        window.cadet?.hostProxy?.forward(forward.data.message);
         return;
       }
       const message = AssistantNavigationSchema.safeParse(event.data);

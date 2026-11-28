@@ -125,7 +125,13 @@ function executorKindForType(
   return null;
 }
 
-function dispatchMessage(
+/**
+ * Route one frame to its executor, posting the result (or a stub error) so
+ * the daemon doesn't hang. Exported for the renderer-forward path — the
+ * shared UI's event stream hands it frames targeted at its client id, and
+ * the host-proxy feature feeds them here with a poster of its own.
+ */
+export function dispatchMessage(
   message: HostProxySseMessage,
   poster: HostProxyPoster,
 ): void {
@@ -243,20 +249,6 @@ export function installHostProxyBridge(runtime: HostProxyRuntime): () => void {
     runtime.teardownExecutors?.();
     hostRuntime = null;
   };
-}
-
-/**
- * Run one host-proxy frame through the executors, posting the result (or a
- * stub error) back through the given poster. The host-proxy feature exports
- * this so renderer-forwarded frames — the shared UI's event stream hands it
- * frames targeted at its client id — reach the same executors the daemon
- * connection feeds.
- */
-export function dispatchHostProxyMessage(
-  message: HostProxySseMessage,
-  poster: HostProxyPoster,
-): void {
-  dispatchMessage(message, poster);
 }
 
 // ---------------------------------------------------------------------------
