@@ -129,6 +129,15 @@ export const accountRoute = {
               },
             },
             {
+              path: "onboarding/connect",
+              lazy: {
+                Component: () =>
+                  import("@app/domains/onboarding/pages/connect-screen").then(
+                    (m) => m.ConnectScreen,
+                  ),
+              },
+            },
+            {
               path: "onboarding/vellum",
               lazy: {
                 Component: () =>

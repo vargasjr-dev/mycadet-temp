@@ -235,6 +235,7 @@ export {
   pairingStart,
   pairingPoll,
   pairingCancel,
+  registerImportedPairing,
 } from "./pair";
 export type { PairingFailureReason } from "./pair";
 export { runDevicesList, runDevicesRevoke } from "./devices";

@@ -169,6 +169,14 @@
     "needHelp": "Need help deciding?",
     "optionsAriaLabel": "Hosting options"
   },
+  "connectScreen": {
+    "title": "Connect to an existing assistant",
+    "body": "Pair this device with an assistant already running on another machine. You’ll approve the pairing there.",
+    "addressLabel": "Assistant address",
+    "addressPlaceholder": "https://your-assistant.ts.net",
+    "approveTitle": "Approve this pairing on the assistant’s machine",
+    "waiting": "Waiting for approval…"
+  },
   "vellumMigration": {
     "title": "Import from Vellum",
     "body": "We'll move {{count}} assistant(s) — about {{size}} — from your Vellum install into Cadet.",

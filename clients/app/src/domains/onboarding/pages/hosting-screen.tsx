@@ -1,4 +1,11 @@
-import { ArrowLeft, Check, Cloud, Container, Laptop } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Cloud,
+  Container,
+  Laptop,
+  Network,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
@@ -14,8 +21,15 @@ import { docsUrl, routes } from "@app/utils/routes";
 import { Button } from "@mycadet/design-library/components/button";
 import type { Remote } from "@mycadet/local-mode/contract";
 
+/**
+ * The hosting choice is a `Remote` for every card that continues into the
+ * hatch walk; "connect" is its own fork — it pairs this device with an
+ * assistant already running elsewhere instead of provisioning one.
+ */
+type HostingChoice = Remote | "connect";
+
 interface HostingOption {
-  mode: Remote;
+  mode: HostingChoice;
   label: string;
   subtitle: string;
   icon: ReactNode;
@@ -43,6 +57,13 @@ const HOSTING_OPTIONS: HostingOption[] = [
       "Runs in a Docker container on your machine — an isolated environment with its own filesystem.",
     icon: <Container className="h-5 w-5 shrink-0" />,
   },
+  {
+    mode: "connect",
+    label: "Connect to existing",
+    subtitle:
+      "Pair with an assistant already running on another machine — no install, nothing new to provision.",
+    icon: <Network className="h-5 w-5 shrink-0" />,
+  },
 ];
 
 /**
@@ -57,7 +78,7 @@ export function HostingScreen() {
   const navigate = useNavigate();
   // The resolver's funnel fork reads the same verdict: a live cloud session.
   const hasCloudSession = useAuthStore((s) => s.cloudSession === "present");
-  const [selected, setSelected] = useState<Remote>(
+  const [selected, setSelected] = useState<HostingChoice>(
     hasCloudSession ? "cloud" : "local",
   );
 
@@ -68,6 +89,12 @@ export function HostingScreen() {
     : HOSTING_OPTIONS.filter((opt) => opt.mode !== "cloud");
 
   const onContinue = () => {
+    if (selected === "connect") {
+      // No provisioning follows: the pairing walk runs its own screen and
+      // hands off to the assistant page on its own.
+      void navigate(routes.account.onboarding.connect, SETUP_NAVIGATE);
+      return;
+    }
     if (selected === "cloud") {
       // Cloud is managed: drop any provider key staged from a prior
       // Local/Docker visit so it can't leak into a later local hatch.

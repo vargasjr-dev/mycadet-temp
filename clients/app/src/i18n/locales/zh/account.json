@@ -286,6 +286,14 @@
     "healthChecking": "正在检查健康状态...",
     "healthUnknown": "健康状态未知"
   },
+  "connectScreen": {
+    "title": "连接现有助手",
+    "body": "将此设备与已在另一台机器上运行的助手配对。请在那边确认配对。",
+    "addressLabel": "助手地址",
+    "addressPlaceholder": "https://your-assistant.ts.net",
+    "approveTitle": "在助手所在的机器上确认此配对",
+    "waiting": "等待确认…"
+  },
   "vellumMigration": {
     "title": "从 Vellum 导入",
     "body": "我们会把 {{count}} 个助手（约 {{size}}）从你的 Vellum 安装迁入 Cadet。",

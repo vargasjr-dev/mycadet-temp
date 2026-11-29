@@ -14,6 +14,7 @@ export const routes = {
     onboarding: {
       start: "/account/onboarding/start",
       hosting: "/account/onboarding/hosting",
+      connect: "/account/onboarding/connect",
       apiKey: "/account/onboarding/api-key",
       vellum: "/account/onboarding/vellum",
     },

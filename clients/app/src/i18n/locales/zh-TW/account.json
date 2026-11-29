@@ -201,6 +201,14 @@
     "cancel": "取消",
     "enterNewCode": "輸入新代碼"
   },
+  "connectScreen": {
+    "title": "連線現有助手",
+    "body": "將此裝置與已在另一台機器上執行的助手配對。請在那邊確認配對。",
+    "addressLabel": "助手位址",
+    "addressPlaceholder": "https://your-assistant.ts.net",
+    "approveTitle": "在助手所在的機器上確認此配對",
+    "waiting": "等待確認…"
+  },
   "vellumMigration": {
     "title": "從 Vellum 匯入",
     "body": "我們會把 {{count}} 個助手（約 {{size}}）從你的 Vellum 安裝遷入 Cadet。",
