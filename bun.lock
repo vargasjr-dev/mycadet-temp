@@ -23,7 +23,6 @@
         "@mycadet/ces-client": "workspace:*",
         "@mycadet/credential-storage": "workspace:*",
         "@mycadet/egress-proxy": "workspace:*",
-        "@mycadet/environments": "workspace:*",
         "@mycadet/gateway-client": "workspace:*",
         "@mycadet/ipc-server-utils": "workspace:*",
         "@mycadet/service-contracts": "workspace:*",
@@ -517,7 +516,6 @@
       "dependencies": {
         "@mycadet/assistant-client": "workspace:*",
         "@mycadet/ces-client": "workspace:*",
-        "@mycadet/environments": "workspace:*",
         "@mycadet/gateway-client": "workspace:*",
         "@mycadet/ipc-server-utils": "workspace:*",
         "@mycadet/service-contracts": "workspace:*",
@@ -704,7 +702,6 @@
       "name": "@mycadet/electron-desktop",
       "version": "0.0.1",
       "dependencies": {
-        "@mycadet/environments": "workspace:*",
         "@mycadet/ipc-contract": "workspace:*",
         "@mycadet/local-mode": "workspace:*",
         "@mycadet/service-contracts": "workspace:*",
@@ -730,14 +727,6 @@
         "electron-store": ">=11.0.2",
         "electron-updater": ">=6.8.9",
         "zod": ">=4.0.0",
-      },
-    },
-    "packages/environments": {
-      "name": "@mycadet/environments",
-      "version": "0.0.1",
-      "devDependencies": {
-        "@types/bun": "1.3.11",
-        "typescript": "5.9.3",
       },
     },
     "packages/gateway-client": {
@@ -1305,8 +1294,6 @@
     "@mycadet/egress-proxy": ["@mycadet/egress-proxy@workspace:packages/egress-proxy"],
 
     "@mycadet/electron-desktop": ["@mycadet/electron-desktop@workspace:packages/electron-desktop"],
-
-    "@mycadet/environments": ["@mycadet/environments@workspace:packages/environments"],
 
     "@mycadet/gateway": ["@mycadet/gateway@workspace:gateway"],
 
@@ -4366,8 +4353,6 @@
 
     "@mycadet/egress-proxy/@types/bun": ["@types/bun@1.3.10", "", { "dependencies": { "bun-types": "1.3.10" } }, "sha512-0+rlrUrOrTSskibryHbvQkDOWRJwJZqZlxrUs1u4oOoTln8+WIXBPmAuCF35SWB2z4Zl3E84Nl/D0P7803nigQ=="],
 
-    "@mycadet/environments/@types/bun": ["@types/bun@1.3.11", "", { "dependencies": { "bun-types": "1.3.11" } }, "sha512-5vPne5QvtpjGpsGYXiFyycfpDF2ECyPcTSsFBMa0fraoxiQyMJ3SmuQIGhzPg2WJuWxVBoxWJ2kClYTcw/4fAg=="],
-
     "@mycadet/gateway/@types/bun": ["@types/bun@1.3.9", "", { "dependencies": { "bun-types": "1.3.9" } }, "sha512-KQ571yULOdWJiMH+RIWIOZ7B2RXQGpL1YQrBtLIV3FqDcCu6FsbFUBwhdKUlCKUpS3PJDsHlJ1QKlpxoVR+xtw=="],
 
     "@mycadet/gateway/fast-check": ["fast-check@4.7.0", "", { "dependencies": { "pure-rand": "^8.0.0" } }, "sha512-NsZRtqvSSoCP0HbNjUD+r1JH8zqZalyp6gLY9e7OYs7NK9b6AHOs2baBFeBG7bVNsuoukh89x2Yg3rPsul8ziQ=="],
@@ -5115,8 +5100,6 @@
     "@mycadet/design-library/playwright/playwright-core": ["playwright-core@1.65.0", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-vNSKgH6YqtN7cdT/L334zo0a+YwkrpicyrHJlWWPIm/Q+Nn2SWInil01oT0mbu96U4GgoRtCYQD9CzJQgju+lA=="],
 
     "@mycadet/egress-proxy/@types/bun/bun-types": ["bun-types@1.3.10", "", { "dependencies": { "@types/node": "*" } }, "sha512-tcpfCCl6XWo6nCVnpcVrxQ+9AYN1iqMIzgrSKYMB/fjLtV2eyAVEg7AxQJuCq/26R6HpKWykQXuSOq/21RYcbg=="],
-
-    "@mycadet/environments/@types/bun/bun-types": ["bun-types@1.3.11", "", { "dependencies": { "@types/node": "*" } }, "sha512-1KGPpoxQWl9f6wcZh57LvrPIInQMn2TQ7jsgxqpRzg+l0QPOFvJVH7HmvHo/AiPgwXy+/Thf6Ov3EdVn1vOabg=="],
 
     "@mycadet/gateway-client/@types/bun/bun-types": ["bun-types@1.3.10", "", { "dependencies": { "@types/node": "*" } }, "sha512-tcpfCCl6XWo6nCVnpcVrxQ+9AYN1iqMIzgrSKYMB/fjLtV2eyAVEg7AxQJuCq/26R6HpKWykQXuSOq/21RYcbg=="],
 

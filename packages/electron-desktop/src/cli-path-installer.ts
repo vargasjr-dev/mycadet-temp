@@ -141,6 +141,13 @@ function realpathOr(p: string): string {
 }
 
 /**
+ * The CLI wrapper family: the platforms whose `cadet` command this module
+ * manages through the shared user-bin wrapper (macOS + Linux). Windows runs
+ * the launcher family's flow instead (win32-cli) and owns its own state.
+ */
+export const isWrapperFamily = (): boolean => process.platform !== "win32";
+
+/**
  * Determine how the `cadet` command resolves on the user's login-shell
  * PATH. `shadowed` means another executable wins over our wrapper (e.g. an
  * npm-global install earlier in PATH); symlink/case variants that resolve

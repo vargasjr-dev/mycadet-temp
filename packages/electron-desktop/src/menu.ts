@@ -45,7 +45,7 @@ import {
   runInstallCliCommandFlow as runWrapperCliInstallFlow,
   runUninstallCliCommandFlow,
 } from "./cli-path-flow";
-import { getCliPathInstallState } from "./cli-path-installer";
+import { getCliPathInstallState, isWrapperFamily } from "./cli-path-installer";
 import { runInstallCliCommandFlow as runLauncherCliInstallFlow } from "./win32-cli/cli-path-flow";
 
 /** Builds one command row: the accelerator flavor + the focused-window
@@ -264,7 +264,14 @@ const sessionFileTail = (
 ];
 
 let hasCloudSession = false;
-let applyFn: () => void = () => {};
+
+/**
+ * Rebuilds and installs the application menu from the template — the one
+ * re-render path every menu state change funnels through.
+ */
+const applyMenu = (): void => {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(buildDesktopMenu()));
+};
 
 /**
  * The menu's Log In/Log Out toggle is this process's fact: it reads the
@@ -275,11 +282,8 @@ export function setDesktopHasCloudSession(): void {
   const has = getSessionToken() !== null;
   if (hasCloudSession === has) return;
   hasCloudSession = has;
-  applyFn();
+  applyMenu();
 }
-
-/** Read per call so tests can stamp the platform. */
-const isDarwin = (): boolean => process.platform === "darwin";
 
 // Null until the first detection completes; the menu shows the Install item
 // in the meantime (the install flow is safe to run from any state).
@@ -291,9 +295,10 @@ let cliPathState: CliPathMenuState | null = null;
  * for the next menu-triggering event.
  */
 export const refreshDesktopMenuCliPath = async (): Promise<void> => {
-  // Only the wrapper family (macOS + Linux) drives the menu rows from a
-  // detected state, and only packaged builds manage the shared wrapper.
-  if (!isDarwin() && process.platform !== "linux") return;
+  // Only the wrapper family drives the menu rows from a detected state —
+  // the launcher family (Windows) owns its state in win32-cli — and only
+  // packaged builds manage the shared wrapper.
+  if (!isWrapperFamily()) return;
   if (app.isPackaged) {
     try {
       cliPathState = await getCliPathInstallState();
@@ -301,7 +306,7 @@ export const refreshDesktopMenuCliPath = async (): Promise<void> => {
       cliPathState = null;
     }
   }
-  applyFn();
+  applyMenu();
 };
 
 const cliPathFlowItem = (
@@ -313,7 +318,7 @@ const cliPathFlowItem = (
   click: async () => {
     const flowDone = flow();
     // Re-render immediately so the item is disabled while the flow runs.
-    applyFn();
+    applyMenu();
     await flowDone;
     await refreshDesktopMenuCliPath();
   },
@@ -406,17 +411,22 @@ const appMenu = (): MenuItemConstructorOptions => {
   };
 };
 
-/** The File tail's install row: this process's CLI family's flow. */
+/**
+ * The File tail's install row: the direct click for this process's CLI
+ * family. The wrapper family's macOS build carries the family's rows in its
+ * app menu — the one platform Electron renders that menu natively — so the
+ * tail's row belongs to every other platform.
+ */
 const installCliAction = (): (() => void) | undefined => {
-  if (!app.isPackaged || isDarwin()) {
+  if (!app.isPackaged || process.platform === "darwin") {
     return undefined;
   }
-  return process.platform === "win32"
+  return isWrapperFamily()
     ? () => {
-        void runLauncherCliInstallFlow();
+        void runWrapperCliInstallFlow();
       }
     : () => {
-        void runWrapperCliInstallFlow();
+        void runLauncherCliInstallFlow();
       };
 };
 
@@ -436,10 +446,6 @@ export const buildDesktopMenu = (): MenuItemConstructorOptions[] => {
 
 /** Installs the desktop menu, popup IPC included. */
 export const installDesktopMenu = (): void => {
-  const apply = (): void => {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(buildDesktopMenu()));
-  };
-  applyFn = apply;
   // The main window hides the native frame (`titleBarStyle: "hidden"`), which
   // hides the OS menu bar with it. The renderer draws the top-level titles in
   // its title bar (localizing them by id) and pops the real native submenus
@@ -475,9 +481,9 @@ export const installDesktopMenu = (): void => {
       });
     },
   );
-  onHotkeyOverridesChange(apply);
-  onOnboardingChange(apply);
-  onCompanionHiddenChange(apply);
+  onHotkeyOverridesChange(applyMenu);
+  onOnboardingChange(applyMenu);
+  onCompanionHiddenChange(applyMenu);
   // The session toggle is the menu's own fact: read once now, then re-read
   // on every token change the store announces.
   setDesktopHasCloudSession();
@@ -485,5 +491,5 @@ export const installDesktopMenu = (): void => {
     setDesktopHasCloudSession();
   });
   void refreshDesktopMenuCliPath();
-  apply();
+  applyMenu();
 };

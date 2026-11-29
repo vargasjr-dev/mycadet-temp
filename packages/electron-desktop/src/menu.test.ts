@@ -132,6 +132,7 @@ mock.module("electron-updater", () => ({
 // The CLI family, per platform, exactly as the shells' modules answer.
 const cliFlowCalls: string[] = [];
 mock.module("./cli-path-installer", () => ({
+  isWrapperFamily: () => process.platform !== "win32",
   getCliPathInstallState: async () => cliPathState,
 }));
 mock.module("./cli-path-flow", () => ({

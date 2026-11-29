@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, sep } from "node:path";
-import { canonicalizePathThroughExistingParent } from "@mycadet/environments/test-path-guard";
+import { canonicalizePathThroughExistingParent } from "@mycadet/shared/test-path-guard";
 
 import { getGatewaySecurityDir } from "../paths.js";
 import * as schema from "./schema.js";

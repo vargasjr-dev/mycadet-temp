@@ -4,7 +4,7 @@ import {
   buildShellSpawnFlags,
   pathListDelimiter,
   prependUniquePathEntries,
-} from "./shell.js";
+} from "./shell-invocation.js";
 
 describe("buildShellSpawnFlags", () => {
   test("creates a POSIX process group and hides Windows consoles", () => {

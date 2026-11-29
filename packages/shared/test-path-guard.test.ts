@@ -7,7 +7,7 @@ import {
   assertTestPathIsEphemeral,
   canonicalizePathThroughExistingParent,
   isBunTestProcess,
-} from "../test-path-guard.js";
+} from "./test-path-guard.js";
 
 const OPTIONS = {
   allowEnvVar: "TEST_PATH_GUARD_ALLOW",

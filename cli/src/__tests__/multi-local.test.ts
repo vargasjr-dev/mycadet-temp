@@ -128,7 +128,7 @@ describe("multi-local", () => {
 
     test("allocation picks env-specific port bases for non-prod envs", async () => {
       // Each non-prod env sits in its own 1000-port window (see
-      // @mycadet/environments seeds). Hatching under CADET_ENVIRONMENT=dev should
+      // @mycadet/shared seeds). Hatching under CADET_ENVIRONMENT=dev should
       // produce ports in the dev block (18000+), not the production defaults.
       const prevEnv = process.env.CADET_ENVIRONMENT;
       const prevXdg = process.env.XDG_DATA_HOME;
