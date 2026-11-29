@@ -40,28 +40,6 @@ export function isCloudAuthBypassActive(): boolean {
 }
 
 /**
- * Log auth bypass state at gateway startup. Call once after the logger is
- * initialized.
- */
-export function logAuthBypassState(): void {
-  if (!isHttpAuthDisabled()) {
-    return;
-  }
-  if (getIsCloud()) {
-    log.info(
-      "DISABLE_HTTP_AUTH + IS_CLOUD both set: JWT validation bypassed; " +
-        "X-Cadet-User-Id is cross-checked against the bound platform user id",
-    );
-  } else {
-    log.warn(
-      "DISABLE_HTTP_AUTH is set but IS_CLOUD is NOT — bypass is INACTIVE. " +
-        "JWT validation runs as normal. Set IS_CLOUD=true to opt into the " +
-        "cloud-managed auth model.",
-    );
-  }
-}
-
-/**
  * The actor-token row the auth layer already loaded by the request bearer's
  * hash while admitting it (see admitActorToken), keyed by request so routes
  * can reuse the row instead of re-querying the same token hash.

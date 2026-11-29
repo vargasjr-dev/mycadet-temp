@@ -27,6 +27,7 @@ import { randomBytes } from "node:crypto";
 import { forwardedIdentityHeaders } from "@mycadet/assistant-client";
 import { exportCesLogs } from "@mycadet/ces-client/log-export";
 import type { GatewayConfig } from "../../config.js";
+import { getGatewayLogDir } from "../../paths.js";
 import { getConfig } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import {
@@ -237,9 +238,9 @@ export async function collectGatewayLogs(
   startTime?: number,
   endTime?: number,
 ): Promise<ServiceStatus> {
-  const logDir = config.logFile.dir;
-  if (!logDir || !existsSync(logDir)) {
-    log.info("No gateway log directory configured or found — skipping");
+  const logDir = getGatewayLogDir();
+  if (!existsSync(logDir)) {
+    log.info("No gateway log directory found — skipping");
     return "ok";
   }
 

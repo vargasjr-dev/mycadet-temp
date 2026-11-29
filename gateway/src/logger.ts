@@ -10,6 +10,7 @@ import pino from "pino";
 import type { PrettyOptions } from "pino-pretty";
 import pinoPretty from "pino-pretty";
 import { logSerializers } from "./log-redact.js";
+import { getGatewayLogDir } from "./paths.js";
 
 export type LogFileConfig = {
   dir: string | undefined;
@@ -91,6 +92,17 @@ export function pruneOldLogFiles(dir: string, retentionDays: number): number {
   return removed;
 }
 
+/** How long the gateway's own log files live before the sweep prunes them. */
+export const LOG_RETENTION_DAYS = 30;
+
+/**
+ * The logger's own file destination — the same constant for every process,
+ * which is why it is not configuration. Resolved lazily (env-dependent).
+ */
+function defaultLogConfig(): LogFileConfig {
+  return { dir: getGatewayLogDir(), retentionDays: LOG_RETENTION_DAYS };
+}
+
 let rootLogger: pino.Logger | null = null;
 let activeLogDate: string | null = null;
 let activeConfig: LogFileConfig | null = null;
@@ -158,9 +170,6 @@ function buildLogger(config: LogFileConfig | null): pino.Logger {
   );
 }
 
-/** How often the main process's background log-retention sweep runs. */
-export const LOG_RETENTION_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
-
 function ensureCurrentDate(): void {
   if (!activeConfig?.dir || !activeLogDate) return;
   const today = formatDate(new Date());
@@ -169,8 +178,9 @@ function ensureCurrentDate(): void {
   }
 }
 
-export function initLogger(config: LogFileConfig): void {
-  rootLogger = buildLogger(config);
+export function initLogger(config?: LogFileConfig): void {
+  activeConfig = config ?? defaultLogConfig();
+  rootLogger = buildLogger(activeConfig);
 }
 
 /**
@@ -185,7 +195,10 @@ export function getLogger(name: string): pino.Logger {
     get(_target, prop, receiver) {
       ensureCurrentDate();
       if (!rootLogger) {
-        rootLogger = buildLogger(null);
+        // First use bootstraps the logger against the gateway's own log
+        // dir — no init call needed anywhere in production.
+        activeConfig ??= defaultLogConfig();
+        rootLogger = buildLogger(activeConfig);
       }
       const child = rootLogger.child({ module: name });
       const value = Reflect.get(child, prop, receiver);

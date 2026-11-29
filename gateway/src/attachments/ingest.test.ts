@@ -12,7 +12,6 @@ const log = pino({ level: "silent" });
 function config(overrides?: Partial<GatewayConfig>): GatewayConfig {
   const base: GatewayConfig = {
     assistantRuntimeBaseUrl: "http://localhost:7821",
-    logFile: { dir: undefined, retentionDays: 30 },
     maxAttachmentBytes: {
       telegram: 20,
       slack: 100,

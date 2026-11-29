@@ -1,21 +1,14 @@
-import { initSigningKey } from "./auth/token-service.js";
-import { logAuthBypassState } from "./http/middleware/auth.js";
 import { startConfigFileWatcher } from "./config-file-watcher.js";
 import { loadConfig } from "./config.js";
 import { startCredentialWatcher } from "./credential-watcher.js";
 import { startPluginIngressWebhookRouteWatcher } from "./channels/plugin-webhook-route-sync.js";
-import {
-  getLogger,
-  initLogger,
-  LOG_RETENTION_SWEEP_INTERVAL_MS,
-  pruneOldLogFiles,
-  type LogFileConfig,
-} from "./logger.js";
+import { getLogger } from "./logger.js";
+import { startLogRetentionSweep } from "./log-retention-sweep.js";
+import { initGatewayFileSystem } from "./gateway-file-system.js";
 import { startDiscordGateway } from "./discord/lifecycle.js";
 import { startSlackGateway } from "./slack/lifecycle.js";
 import { startSleepWakeDetector } from "./sleep-wake-detector.js";
 import { startIpcServer } from "./ipc/server.js";
-import { initGatewayDb } from "./db/connection.js";
 import { startTunnelClient } from "./tunnel/lifecycle.js";
 import { markDraining, startServer } from "./server.js";
 import { startInboundEventExpirationCleanup } from "./channels/inbound-event.js";
@@ -26,45 +19,21 @@ process.title = "cadet-gateway";
 
 const log = getLogger("main");
 
-function startLogRetentionSweep(config: LogFileConfig): void {
-  if (!config.dir) return;
-  const interval = setInterval(() => {
-    try {
-      const removed = pruneOldLogFiles(config.dir!, config.retentionDays);
-      if (removed > 0) {
-        log.info(
-          { removed, retentionDays: config.retentionDays },
-          "Pruned old log files",
-        );
-      }
-    } catch (err) {
-      log.warn({ err }, "Log retention sweep failed");
-    }
-  }, LOG_RETENTION_SWEEP_INTERVAL_MS);
-  interval.unref();
-}
-
 type StopTask = () => Promise<void> | void;
 
 async function main() {
-  const config = loadConfig();
-  initLogger(config.logFile);
-  startLogRetentionSweep(config.logFile);
+  // Still validated (and logged) even though nothing consumes the object —
+  // the process must refuse to boot on a bad environment.
+  loadConfig();
 
   log.info("Starting Cadet Gateway...");
 
-  logAuthBypassState();
-
-  // Initialize the JWT signing key shared with the daemon.
-  // This must happen before any request handling.
-  initSigningKey();
-  log.info("JWT signing key initialized");
-
-  await initGatewayDb();
+  await initGatewayFileSystem();
 
   const stopServer = await startServer();
 
   const tasks: (() => StopTask | Promise<StopTask>)[] = [
+    startLogRetentionSweep,
     startCredentialWatcher,
     startIpcServer,
     startConfigFileWatcher,

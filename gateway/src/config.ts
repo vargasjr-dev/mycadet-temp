@@ -1,9 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { getLogger, type LogFileConfig } from "./logger.js";
+import { getLogger } from "./logger.js";
 import { getWorkspaceDir } from "./paths.js";
-import { getGatewaySecurityDir } from "./paths.js";
 import type { InboundChannelId } from "./channels/inbound-event.js";
 
 const log = getLogger("config");
@@ -17,7 +16,6 @@ export type AttachmentByteLimits = {
 export type GatewayConfig = {
   assistantRuntimeBaseUrl: string;
   tunnelBaseUrl?: string;
-  logFile: LogFileConfig;
   maxAttachmentBytes: AttachmentByteLimits;
   maxAttachmentConcurrency: number;
   maxWebhookPayloadBytes: number;
@@ -166,11 +164,6 @@ export function loadConfig(): GatewayConfig {
     routingEntries = parseRoutingEntries(gw.routingEntries);
   }
 
-  const logFile: LogFileConfig = {
-    dir: join(getGatewaySecurityDir(), "logs"),
-    retentionDays: 30,
-  };
-
   log.info(
     {
       assistantRuntimeBaseUrl,
@@ -187,7 +180,6 @@ export function loadConfig(): GatewayConfig {
   return {
     assistantRuntimeBaseUrl,
     tunnelBaseUrl,
-    logFile,
     maxAttachmentBytes: {
       telegram: 20 * 1024 * 1024, // Telegram Bot API getFile (download) limit
       slack: 100 * 1024 * 1024, // Slack standard plan

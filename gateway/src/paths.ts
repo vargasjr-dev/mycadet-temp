@@ -56,6 +56,16 @@ export function getWorkspaceDir(): string {
 }
 
 /**
+ * Directory holding the gateway's own log files (pretty + JSONL sidecars).
+ * Always the same place — under the security dir — which is why the logger
+ * and the retention sweep import this directly instead of taking it as
+ * configuration.
+ */
+export function getGatewayLogDir(): string {
+  return join(getGatewaySecurityDir(), "logs");
+}
+
+/**
  * Directory containing files private to the gateway container.
  *
  * In Docker, this is a dedicated volume mounted at /gateway-security via the

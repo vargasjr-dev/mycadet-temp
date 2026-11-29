@@ -11,7 +11,6 @@ export function makeGatewayConfig(
 ): GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
-    logFile: { dir: undefined, retentionDays: 30 },
     maxAttachmentBytes: {
       telegram: 50 * 1024 * 1024,
       slack: 100 * 1024 * 1024,

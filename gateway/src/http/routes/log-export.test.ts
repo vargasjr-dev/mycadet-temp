@@ -103,14 +103,21 @@ const { handleLogExport } = await import("./log-export.js");
 // ---------------------------------------------------------------------------
 
 let tmpLogDir: string;
+let securityDir: string | undefined;
+const savedSecurityDir = process.env.GATEWAY_SECURITY_DIR;
+
+/** Stages a fresh log dir under a per-test security dir, env-wired. */
+function makeLogDir(): string {
+  securityDir = mkdtempSync(join(tmpdir(), "gw-log-export-test-"));
+  const dir = join(securityDir, "logs");
+  mkdirSync(dir, { recursive: true });
+  process.env.GATEWAY_SECURITY_DIR = securityDir;
+  return dir;
+}
 
 const baseConfig: GatewayConfig = makeGatewayConfig({
   runtimeProxyRequireAuth: true,
 });
-
-function configWithLogDir(dir: string): GatewayConfig {
-  return { ...baseConfig, logFile: { dir, retentionDays: 30 } };
-}
 
 /** Convert a Node Buffer to a plain ArrayBuffer (avoids SharedArrayBuffer TS errors). */
 function toArrayBuffer(buf: Buffer): ArrayBuffer {
@@ -195,14 +202,18 @@ function makeRequest(body: Record<string, unknown> = {}): Request {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  tmpLogDir = mkdtempSync(join(tmpdir(), "gw-log-export-test-"));
+  tmpLogDir = makeLogDir();
   fetchMock.mockClear();
   exportCesLogsMock.mockClear();
   mintServiceTokenMock.mockClear();
 });
 
 afterEach(() => {
-  rmSync(tmpLogDir, { recursive: true, force: true });
+  if (securityDir) {
+    rmSync(securityDir, { recursive: true, force: true });
+    securityDir = undefined;
+  }
+  process.env.GATEWAY_SECURITY_DIR = savedSecurityDir;
   delete process.env["IS_CONTAINERIZED"];
 });
 
@@ -248,8 +259,7 @@ describe("gateway log export handler", () => {
       data: toArrayBuffer(cesTarGz),
     });
 
-    const config = configWithLogDir(tmpLogDir);
-    logConfig = config;
+    logConfig = baseConfig;
     const res = await handleLogExport(makeRequest());
 
     expect(res.status).toBe(200);
@@ -282,8 +292,7 @@ describe("gateway log export handler", () => {
       Promise.reject(new Error("connection refused")),
     );
 
-    const config = configWithLogDir(tmpLogDir);
-    logConfig = config;
+    logConfig = baseConfig;
 
     // Start of 2025-01-15 to end of 2025-01-16
     const startTime = new Date("2025-01-15T00:00:00Z").getTime();
@@ -328,8 +337,7 @@ describe("gateway log export handler", () => {
       },
     );
 
-    const config = configWithLogDir(tmpLogDir);
-    logConfig = config;
+    logConfig = baseConfig;
     const body = {
       startTime: 1000,
       endTime: 2000,
@@ -367,8 +375,7 @@ describe("gateway log export handler", () => {
       data: toArrayBuffer(tarGz),
     });
 
-    const config = configWithLogDir(tmpLogDir);
-    logConfig = config;
+    logConfig = baseConfig;
     await handleLogExport(makeRequest({ startTime: 1000, endTime: 2000 }));
 
     // Verify the shared CES log export client was called with the right options
@@ -388,8 +395,7 @@ describe("gateway log export handler", () => {
       Promise.reject(new Error("ECONNREFUSED")),
     );
 
-    const config = configWithLogDir(tmpLogDir);
-    logConfig = config;
+    logConfig = baseConfig;
     const res = await handleLogExport(makeRequest());
 
     // Should still succeed — daemon failure is graceful
@@ -435,8 +441,7 @@ describe("gateway log export handler", () => {
       error: "CES log export connection failed: ECONNREFUSED",
     });
 
-    const config = configWithLogDir(tmpLogDir);
-    logConfig = config;
+    logConfig = baseConfig;
     const res = await handleLogExport(makeRequest());
 
     expect(res.status).toBe(200);
@@ -464,8 +469,7 @@ describe("gateway log export handler", () => {
       ),
     );
 
-    const config = configWithLogDir(tmpLogDir);
-    logConfig = config;
+    logConfig = baseConfig;
     const res = await handleLogExport(makeRequest());
 
     expect(res.status).toBe(200);
@@ -501,8 +505,7 @@ describe("gateway log export handler", () => {
       Promise.reject(new Error("not reachable")),
     );
 
-    const config = configWithLogDir(tmpLogDir);
-    logConfig = config;
+    logConfig = baseConfig;
     const res = await handleLogExport(makeRequest());
 
     expect(res.status).toBe(200);
@@ -524,8 +527,7 @@ describe("gateway log export handler", () => {
       Promise.reject(new Error("not reachable")),
     );
 
-    const config = configWithLogDir(tmpLogDir);
-    logConfig = config;
+    logConfig = baseConfig;
     const res = await handleLogExport(makeRequest());
 
     expect(res.status).toBe(200);
