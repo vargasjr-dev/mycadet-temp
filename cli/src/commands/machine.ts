@@ -228,7 +228,7 @@ export const machine = Object.assign(
       for (const change of result.changes) {
         console.log(changeLine(change));
       }
-      if (result.requiresRecreate) {
+      if (result.requiresRecreate && !result.note) {
         console.log(
           `  Recreate required — run \`${cliCommand()} machine apply\`.`,
         );
