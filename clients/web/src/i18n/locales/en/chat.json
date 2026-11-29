@@ -1471,13 +1471,13 @@
     "title": "Attachments and settings",
     "close": "Close settings",
     "back": "Back",
-    "allModes": "All models · {count}",
-    "newMode": "New",
+    "allModelProfiles": "All models · {count}",
+    "newModelProfile": "New",
     "builtIn": "Built-in",
     "yours": "Custom",
-    "noModes": "No models available.",
+    "noModelProfiles": "No models available.",
     "autonomyTitle": "Autonomy",
-    "modeTitle": "Model",
+    "modelProfileTitle": "Model",
     "loading": "Loading",
     "more": "More ({count})",
     "customHint": "Custom · {model}",
@@ -1507,7 +1507,7 @@
         "hint": "Auto-approves within access limits."
       }
     },
-    "modes": {
+    "modelProfiles": {
       "auto": {
         "hint": "Picks a model for each task."
       },

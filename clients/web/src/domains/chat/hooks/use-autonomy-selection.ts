@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "@mycadet/design-library";
 
 import {
@@ -67,71 +67,6 @@ export function useAutonomySelection() {
       : (threshold.data ?? globalThreshold.data?.interactive));
   const autonomy = AutonomySchema.safeParse(rawAutonomy).data ?? null;
   const autonomyReady = !!autonomy && !!id && (hasRow || supportsPreferences);
-
-  // A draft's pending autonomy survived a send (the send raced the write) —
-  // promote it onto the row now that the row exists, clearing the pending
-  // only when the row carries the same choice (a newer pending re-promotes).
-  const promoting = useRef(new Set<string>());
-  useEffect(() => {
-    if (!id || !hasRow) {
-      return;
-    }
-    const key = `${assistantId}:${id}:autonomy`;
-    const promote = (value: Autonomy | undefined) => {
-      const promotionKey = `${sessionGeneration}:${key}`;
-      if (value === undefined || promoting.current.has(promotionKey)) {
-        return;
-      }
-      promoting.current.add(promotionKey);
-      void serializeComposerWrite(key, async () => {
-        if (
-          useComposerStore.getState().sessionGeneration !== sessionGeneration
-        ) {
-          throw new Error("Composer context changed");
-        }
-        await setConversationOverride(assistantId, id, value);
-        if (
-          useComposerStore.getState().sessionGeneration !== sessionGeneration
-        ) {
-          throw new Error("Composer context changed");
-        }
-        await queryClient.invalidateQueries({
-          queryKey: ["conversationThresholdOverride", assistantId, id],
-        });
-      })
-        .catch(() => {
-          if (
-            useComposerStore.getState().sessionGeneration === sessionGeneration
-          ) {
-            toast.error(t("composerConfiguration.saveFailed"));
-          }
-        })
-        .finally(() => {
-          promoting.current.delete(promotionKey);
-          if (
-            useComposerStore.getState().sessionGeneration !== sessionGeneration
-          ) {
-            return;
-          }
-          const store = useConversationStore.getState();
-          const pendingValue = store.pendingDraftAutonomy.get(id);
-          if (pendingValue === value) {
-            store.clearPendingDraftAutonomy(id);
-          } else {
-            promote(pendingValue);
-          }
-        });
-    };
-    promote(pendingAutonomy.get(id));
-  }, [
-    id,
-    assistantId,
-    hasRow,
-    pendingAutonomy,
-    sessionGeneration,
-    t,
-    queryClient,
-  ]);
 
   // All hooks have run — a conversation-less composer short-circuits here.
   if (!id) {

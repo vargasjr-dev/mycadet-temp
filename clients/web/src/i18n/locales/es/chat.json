@@ -1448,13 +1448,13 @@
     "title": "Archivos y ajustes",
     "close": "Cerrar ajustes",
     "back": "Atrás",
-    "allModes": "Todos los modelos · {count}",
-    "newMode": "Nuevo",
+    "allModelProfiles": "Todos los modelos · {count}",
+    "newModelProfile": "Nuevo",
     "builtIn": "Integrados",
     "yours": "Personalizados",
-    "noModes": "No hay modelos disponibles.",
+    "noModelProfiles": "No hay modelos disponibles.",
     "autonomyTitle": "Autonomía",
-    "modeTitle": "Modelo",
+    "modelProfileTitle": "Modelo",
     "loading": "Cargando",
     "more": "Más ({count})",
     "customHint": "Personalizado · {model}",
@@ -1484,7 +1484,7 @@
         "hint": "Aprueba dentro de los límites de acceso."
       }
     },
-    "modes": {
+    "modelProfiles": {
       "auto": {
         "hint": "Elige un modelo para cada tarea."
       },

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "@mycadet/design-library";
 
 import {
@@ -9,8 +9,8 @@ import {
 import { useStickyProfiles } from "@/assistant/use-sticky-profiles";
 
 import {
-  composerProfiles,
-  favoriteModes,
+  modelProfiles,
+  favoriteModelProfiles,
   serializeComposerWrite,
 } from "@/domains/chat/utils/composer-configuration";
 import {
@@ -48,21 +48,23 @@ const DEFAULT_PREFERENCES: ComposerSettingsGetResponse["preferences"] = {
 };
 
 /**
- * use-mode-selection — the composer's mode picker: the current mode plus the
- * write that changes it (optimistically, then parked as a draft's pending
- * profile or serialized as the row's inference profile, with the choice
- * recorded as `lastModeId` + favorites last). The autonomy hook's mode twin —
- * the settings menu is its only call site, and the selection state lives here
+ * use-model-profile-selection — the composer's model profile picker: the
+ * current profile plus the write that changes it (optimistically, then parked
+ * as a draft's pending profile or serialized as the row's inference profile,
+ * with the choice recorded in the composer preferences — the daemon wire keys
+ * stay `lastModeId`/`favoriteModeIds`). The autonomy hook's twin — the
+ * settings menu is its only call site, and the selection state lives here
  * rather than in the composer configuration context. The in-flight write
  * counts against the composer store's `selectionSaving` so the composer's
- * send gate keeps holding sends during a mode change.
+ * send gate keeps holding sends during a profile change.
  */
 /**
- * The mode picker's selection surface — what the settings menu renders from.
+ * The model profile picker's selection surface — what the settings menu
+ * renders from.
  */
-export type ModeSelection = ReturnType<typeof useModeSelection>;
+export type ModelProfileSelection = ReturnType<typeof useModelProfileSelection>;
 
-export function useModeSelection() {
+export function useModelProfileSelection() {
   const assistantId = useResolvedAssistantStore.use.assistantId();
   const { t } = useTranslation("chat");
   const queryClient = useQueryClient();
@@ -96,102 +98,43 @@ export function useModeSelection() {
     assistantId,
   );
   const allProfiles = useMemo<ProfilePickerEntry[]>(
-    () => composerProfiles(profiles, profileOrder),
+    () => modelProfiles(profiles, profileOrder),
     [profiles, profileOrder],
   );
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
   const [optimistic, setOptimistic] = useState<{
     scope: string;
-    mode?: string;
+    modelProfile?: string;
   }>({ scope: "" });
   const local = optimistic.scope === scope ? optimistic : undefined;
-  const mode =
-    local?.mode ??
+  const modelProfile =
+    local?.modelProfile ??
     (id ? pendingProfiles.get(id) : undefined) ??
     conversation.data?.conversation.inferenceProfile ??
     config.data?.llm?.activeProfile ??
     null;
-  const visibleProfiles = visibleProfilesForPicker(allProfiles, [mode], {
-    requireOwnProviderAndModel,
-  });
-  const favorites = favoriteModes(
+  const visibleProfiles = visibleProfilesForPicker(
+    allProfiles,
+    [modelProfile],
+    {
+      requireOwnProviderAndModel,
+    },
+  );
+  const favorites = favoriteModelProfiles(
     preferences.favoriteModeIds,
     visibleProfiles,
-    mode,
+    modelProfile,
   );
   const revision = useRef(0);
-  const promoting = useRef(new Set<string>());
 
-  // A draft's pending profile survived a send (the send raced the write) —
-  // promote it onto the row now that the row exists, clearing the pending
-  // only when the row carries the same choice (a newer pending re-promotes).
-  useEffect(() => {
-    if (!id || !hasRow) {
-      return;
-    }
-    const target = id;
-    const key = `${assistantId}:${target}:mode`;
-
-    async function persistMode(value: string, rowId: string): Promise<void> {
-      if (useComposerStore.getState().sessionGeneration !== sessionGeneration) {
-        throw new Error("Composer context changed");
-      }
-      await conversationsByIdInferenceprofilePut({
-        path: { assistant_id: assistantId, id: rowId },
-        body: { profile: value },
-        throwOnError: true,
-      });
-      if (useComposerStore.getState().sessionGeneration !== sessionGeneration) {
-        throw new Error("Composer context changed");
-      }
-      await queryClient.invalidateQueries({
-        queryKey: conversationsByIdGetQueryKey({
-          path: { assistant_id: assistantId, id: rowId },
-        }),
-      });
-    }
-
-    function promote(value: string | undefined): void {
-      const promotionKey = `${sessionGeneration}:${key}`;
-      if (value === undefined || promoting.current.has(promotionKey)) {
-        return;
-      }
-      promoting.current.add(promotionKey);
-      void serializeComposerWrite(key, () => persistMode(value, target))
-        .catch(() => {
-          if (
-            useComposerStore.getState().sessionGeneration === sessionGeneration
-          ) {
-            toast.error(t("composerConfiguration.saveFailed"));
-          }
-        })
-        .finally(() => {
-          promoting.current.delete(promotionKey);
-          if (
-            useComposerStore.getState().sessionGeneration !== sessionGeneration
-          ) {
-            return;
-          }
-          const store = useConversationStore.getState();
-          const pendingValue = store.pendingDraftProfiles.get(target);
-          if (pendingValue === value) {
-            store.clearPendingDraftProfile(target);
-          } else {
-            promote(pendingValue);
-          }
-        });
-    }
-    promote(pendingProfiles.get(target));
-  }, [id, assistantId, hasRow, pendingProfiles, sessionGeneration, t]);
-
-  const selectMode = async (value: string): Promise<boolean> => {
+  const selectModelProfile = async (value: string): Promise<boolean> => {
     if (!id || !config.isSuccess) {
       return false;
     }
     const target = id;
     useComposerStore.getState().bumpSelectionSaving(scope, 1);
     const version = ++revision.current;
-    setOptimistic({ scope, mode: value });
+    setOptimistic({ scope, modelProfile: value });
     try {
       const selection = (async () => {
         if (!hasRow) {
@@ -227,13 +170,15 @@ export function useModeSelection() {
           );
         }
       })();
-      const preferencesSaved = saveLastMode(selection, value).catch(() => {
-        if (
-          useComposerStore.getState().sessionGeneration === sessionGeneration
-        ) {
-          toast.error(t("composerConfiguration.preferencesFailed"));
-        }
-      });
+      const preferencesSaved = saveLastModelProfile(selection, value).catch(
+        () => {
+          if (
+            useComposerStore.getState().sessionGeneration === sessionGeneration
+          ) {
+            toast.error(t("composerConfiguration.preferencesFailed"));
+          }
+        },
+      );
       await selection;
       if (
         revision.current === version &&
@@ -264,13 +209,12 @@ export function useModeSelection() {
   };
 
   return {
-    mode,
-    modeReady: config.isSuccess && !!id,
-    selectMode,
+    modelProfile,
+    modelProfileReady: config.isSuccess,
+    selectModelProfile,
     profiles: visibleProfiles,
     allProfiles,
     favorites,
-    preferences,
     supportsPreferences,
     preferencesAvailable: settings.isSuccess,
   };
@@ -283,7 +227,7 @@ export function useModeSelection() {
    * at selection time so cross-chat settling selections record `lastModeId`
    * in selection order — the latest choice wins.
    */
-  async function saveLastMode(
+  async function saveLastModelProfile(
     selection: Promise<void>,
     picked: string,
   ): Promise<void> {
@@ -322,13 +266,13 @@ export function useModeSelection() {
         configGetQueryKey({ path: { assistant_id: assistantId } }),
       )?.llm;
       const catalog = llm?.profiles
-        ? composerProfiles(llm.profiles, llm.profileOrder ?? [])
+        ? modelProfiles(llm.profiles, llm.profileOrder ?? [])
         : allProfiles;
       const result = await composerSettingsPatch({
         path: { assistant_id: assistantId },
         body: {
           lastModeId: picked,
-          favoriteModeIds: favoriteModes(
+          favoriteModeIds: favoriteModelProfiles(
             current.favoriteModeIds,
             catalog,
             picked,

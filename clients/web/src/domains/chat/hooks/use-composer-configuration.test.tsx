@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { configGetQueryKey } from "@/generated/daemon/@tanstack/react-query.gen";
 
-// The mode selection flow moved to use-mode-selection.test.tsx (its hooks,
+// The mode selection flow moved to use-model-profile-selection.test.tsx (its hooks,
 // its harness). This file covers the CONTEXT's remaining surface: the draft
 // initialization gate and the send gate.
 let supported: boolean | undefined = true;
@@ -51,9 +51,9 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
     data: {
       llm: {
         profiles: Object.fromEntries(
-          modePickerProfiles.map(({ name, ...profile }) => [name, profile]),
+          modelProfileFixtures.map(({ name, ...profile }) => [name, profile]),
         ),
-        profileOrder: modePickerProfiles.map((entry) => entry.name),
+        profileOrder: modelProfileFixtures.map((entry) => entry.name),
         activeProfile: "balanced",
       },
     },
@@ -68,7 +68,7 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
 import { useComposerConfiguration } from "./use-composer-configuration";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useComposerStore } from "@/domains/chat/composer-store";
-import { modePickerProfiles } from "@/domains/chat/components/composer-configuration.test-utils";
+import { modelProfileFixtures } from "@/domains/chat/components/composer-configuration.test-utils";
 
 const clients: QueryClient[] = [];
 function setup(id: string | null = "conv-1", existingClient?: QueryClient) {

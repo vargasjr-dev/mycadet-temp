@@ -7,7 +7,7 @@ export const AutonomySchema = z.enum(["none", "low", "medium", "high"]);
 export type Autonomy = z.infer<typeof AutonomySchema>;
 export const AUTONOMY_LEVELS = AutonomySchema.options;
 
-export function composerProfiles(
+export function modelProfiles(
   profiles: ProfileMap,
   profileOrder: readonly string[],
 ): ProfilePickerEntry[] {
@@ -42,21 +42,21 @@ export const DEFAULT_FAVORITES = [
 ];
 const BUILTIN_KEYS: Record<
   string,
-  `chat:composerConfiguration.modes.${"auto" | "balanced" | "quality" | "fast" | "budget"}.hint`
+  `chat:composerConfiguration.modelProfiles.${"auto" | "balanced" | "quality" | "fast" | "budget"}.hint`
 > = {
-  auto: "chat:composerConfiguration.modes.auto.hint",
-  balanced: "chat:composerConfiguration.modes.balanced.hint",
-  "quality-optimized": "chat:composerConfiguration.modes.quality.hint",
-  "latency-optimized": "chat:composerConfiguration.modes.fast.hint",
-  "cost-optimized": "chat:composerConfiguration.modes.budget.hint",
+  auto: "chat:composerConfiguration.modelProfiles.auto.hint",
+  balanced: "chat:composerConfiguration.modelProfiles.balanced.hint",
+  "quality-optimized": "chat:composerConfiguration.modelProfiles.quality.hint",
+  "latency-optimized": "chat:composerConfiguration.modelProfiles.fast.hint",
+  "cost-optimized": "chat:composerConfiguration.modelProfiles.budget.hint",
 };
 
-export function isBuiltinMode(entry: ProfilePickerEntry): boolean {
+export function isBuiltinModelProfile(entry: ProfilePickerEntry): boolean {
   return entry.provider === "cadet" && entry.name in BUILTIN_KEYS;
 }
 
-export function modeHint(entry: ProfilePickerEntry): string {
-  if (isBuiltinMode(entry)) {
+export function modelProfileHint(entry: ProfilePickerEntry): string {
+  if (isBuiltinModelProfile(entry)) {
     return t(BUILTIN_KEYS[entry.name]);
   }
   return (
@@ -68,7 +68,7 @@ export function modeHint(entry: ProfilePickerEntry): string {
 }
 
 /** Selection keeps catalog order; absent and duplicate ids never consume a slot. */
-export function favoriteModes(
+export function favoriteModelProfiles(
   ids: readonly string[],
   profiles: readonly ProfilePickerEntry[],
   selected: string | null,

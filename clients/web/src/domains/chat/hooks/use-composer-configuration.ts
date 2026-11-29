@@ -23,13 +23,10 @@ const DEFAULT_PREFERENCES: ComposerPreferences = {
 
 /**
  * use-composer-configuration — the composer configuration CONTEXT's chrome:
- * the menu's open state and the send gate. The mode picker's selection
- * machinery lives in use-mode-selection (the settings menu's call site) and
- * the autonomy dial in use-autonomy-selection (the autonomy group's); this
- * hook owns only what the composer itself needs — the open state shared by
- * the attachment pickers, and `readyForDraft`, which holds sends while a
- * selection write is still settling or a draft's configuration hasn't
- * initialized.
+ * the menu's open state and the send gate. Owns only what the composer
+ * itself needs — the open state shared by the attachment pickers, and
+ * `readyForDraft`, which holds sends while a selection write is still
+ * settling or a draft's configuration hasn't initialized.
  */
 export function useComposerConfiguration(
   assistantId: string,

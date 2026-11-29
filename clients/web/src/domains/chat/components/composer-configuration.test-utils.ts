@@ -1,7 +1,7 @@
 import type { ComposerConfiguration } from "@/domains/chat/hooks/use-composer-configuration";
-import type { ModeSelection } from "@/domains/chat/hooks/use-mode-selection";
+import type { ModelProfileSelection } from "@/domains/chat/hooks/use-model-profile-selection";
 
-export const modePickerProfiles = [
+export const modelProfileFixtures = [
   { name: "auto", label: "Auto" },
   { name: "balanced", label: "Balanced" },
   { name: "quality-optimized", label: "Quality" },
@@ -24,20 +24,27 @@ export function composerConfigurationFixture(): ComposerConfiguration {
 }
 
 /** The mode picker's selection surface the settings menu renders from. */
-export function composerModeSelectionFixture(): ModeSelection {
+export function composerModelProfileSelectionFixture(): ModelProfileSelection {
   return {
-    mode: "balanced",
-    modeReady: true,
-    selectMode: async () => true,
-    profiles: modePickerProfiles,
-    allProfiles: modePickerProfiles,
-    favorites: modePickerProfiles.slice(0, 5),
-    preferences: {
-      favoriteModeIds: [],
-      lastModeId: null,
-      lastAutonomy: null,
-    },
+    modelProfile: "balanced",
+    modelProfileReady: true,
+    selectModelProfile: async () => true,
+    profiles: modelProfileFixtures,
+    allProfiles: modelProfileFixtures,
+    favorites: modelProfileFixtures.slice(0, 5),
     preferencesAvailable: true,
     supportsPreferences: true,
+  };
+}
+
+/**
+ * The daemon's composer preferences the selection legs record — the wire
+ * keys stay mode-named (`lastModeId`/`favoriteModeIds`), a daemon contract.
+ */
+export function composerPreferencesFixture() {
+  return {
+    favoriteModeIds: [] as string[],
+    lastModeId: null as string | null,
+    lastAutonomy: null as string | null,
   };
 }

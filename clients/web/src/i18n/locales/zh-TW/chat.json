@@ -1466,13 +1466,13 @@
     "title": "附件與設定",
     "close": "關閉設定",
     "back": "返回",
-    "allModes": "所有模型 · {count}",
-    "newMode": "新增",
+    "allModelProfiles": "所有模型 · {count}",
+    "newModelProfile": "新增",
     "builtIn": "內建",
     "yours": "自訂",
-    "noModes": "沒有可用模型。",
+    "noModelProfiles": "沒有可用模型。",
     "autonomyTitle": "自主程度",
-    "modeTitle": "模型",
+    "modelProfileTitle": "模型",
     "loading": "載入中",
     "more": "更多（{count}）",
     "customHint": "自訂 · {model}",
@@ -1502,7 +1502,7 @@
         "hint": "在存取權限範圍內自動核准。"
       }
     },
-    "modes": {
+    "modelProfiles": {
       "auto": {
         "hint": "為每項工作選擇模型。"
       },

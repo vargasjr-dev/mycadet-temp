@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ComposerSettingsSurface } from "@/domains/chat/components/composer-settings-menu";
 import {
   composerConfigurationFixture,
-  modePickerProfiles,
+  modelProfileFixtures,
 } from "@/domains/chat/components/composer-configuration.test-utils";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
@@ -12,7 +12,7 @@ import { client as daemonClient } from "@/generated/daemon/client.gen";
 import { stubClientFetch } from "@/lib/stub-client-fetch";
 
 /**
- * The menu reads its mode selection from the real `useModeSelection` hook
+ * The menu reads its mode selection from the real `useModelProfileSelection` hook
  * (the chrome — open state + send gate — rides the configuration prop). The
  * stories stub the daemon endpoints the hook fetches so the picker renders
  * from fixtures; the per-demo state knobs shape the stub's answers.
@@ -24,7 +24,7 @@ type DemoState = "ready" | "loading" | "legacy";
 
 function stubDaemon(state: DemoState, manyModes: boolean) {
   const profiles = [
-    ...modePickerProfiles,
+    ...modelProfileFixtures,
     ...(manyModes
       ? Array.from({ length: 3 }, (_, i) => ({
           name: `custom-${i}`,
@@ -228,7 +228,7 @@ export const NarrowMobile: Story = {
   ...MobileModelExpanded,
   globals: { viewport: { value: "sbNarrowPhone", isRotated: false } },
 };
-export const ModeSelection: Story = {
+export const ModelProfileSelection: Story = {
   play: async ({ canvasElement }) => {
     await expand(canvasElement, "Model");
     const modes = within(

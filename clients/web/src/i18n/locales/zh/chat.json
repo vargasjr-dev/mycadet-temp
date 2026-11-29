@@ -1466,13 +1466,13 @@
     "title": "附件与设置",
     "close": "关闭设置",
     "back": "返回",
-    "allModes": "所有模型 · {count}",
-    "newMode": "新建",
+    "allModelProfiles": "所有模型 · {count}",
+    "newModelProfile": "新建",
     "builtIn": "内置",
     "yours": "自定义",
-    "noModes": "没有可用模型。",
+    "noModelProfiles": "没有可用模型。",
     "autonomyTitle": "自主程度",
-    "modeTitle": "模型",
+    "modelProfileTitle": "模型",
     "loading": "加载中",
     "more": "更多（{count}）",
     "customHint": "自定义 · {model}",
@@ -1502,7 +1502,7 @@
         "hint": "在访问权限范围内自动批准。"
       }
     },
-    "modes": {
+    "modelProfiles": {
       "auto": {
         "hint": "为每项任务选择模型。"
       },

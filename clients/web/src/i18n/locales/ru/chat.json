@@ -718,13 +718,13 @@
     "title": "Вложения и настройки",
     "close": "Закрыть настройки",
     "back": "Назад",
-    "allModes": "Все модели · {count}",
-    "newMode": "Создать",
+    "allModelProfiles": "Все модели · {count}",
+    "newModelProfile": "Создать",
     "builtIn": "Встроенные",
     "yours": "Пользовательские",
-    "noModes": "Нет доступных моделей.",
+    "noModelProfiles": "Нет доступных моделей.",
     "autonomyTitle": "Автономность",
-    "modeTitle": "Модель",
+    "modelProfileTitle": "Модель",
     "loading": "Загрузка",
     "more": "Ещё ({count})",
     "customHint": "Свой режим · {model}",
@@ -754,7 +754,7 @@
         "hint": "Одобряет в пределах разрешённого доступа."
       }
     },
-    "modes": {
+    "modelProfiles": {
       "auto": {
         "hint": "Выбирает модель для каждой задачи."
       },

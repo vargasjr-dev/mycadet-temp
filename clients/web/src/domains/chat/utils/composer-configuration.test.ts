@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  favoriteModes,
+  favoriteModelProfiles,
   serializeComposerWrite,
 } from "./composer-configuration";
 import { profilePickerLabel } from "@/assistant/profile-pickers";
@@ -14,7 +14,7 @@ const entries = [
   "custom-2",
 ].map((name) => ({ name }));
 test("favorites remove stale duplicates and keep the current mode in five slots", () => {
-  const favorites = favoriteModes(
+  const favorites = favoriteModelProfiles(
     ["deleted", "custom-1", "custom-1"],
     entries,
     "custom-2",
@@ -29,7 +29,7 @@ test("favorites remove stale duplicates and keep the current mode in five slots"
 });
 
 test("choosing a visible mode preserves the button order", () => {
-  let ids = favoriteModes([], entries, "balanced").map((entry) => entry.name);
+  let ids = favoriteModelProfiles([], entries, "balanced").map((entry) => entry.name);
   const initial = [...ids];
   for (const selected of [
     "latency-optimized",
@@ -38,7 +38,7 @@ test("choosing a visible mode preserves the button order", () => {
     "auto",
     "balanced",
   ]) {
-    ids = favoriteModes(ids, entries, selected).map((entry) => entry.name);
+    ids = favoriteModelProfiles(ids, entries, selected).map((entry) => entry.name);
     expect(ids).toEqual(initial);
   }
 });
@@ -50,7 +50,7 @@ test("saved recent-use ordering normalizes before replacing the last visible slo
     "balanced",
     "auto",
   ];
-  const ids = favoriteModes(saved, entries, "custom-1").map(
+  const ids = favoriteModelProfiles(saved, entries, "custom-1").map(
     (entry) => entry.name,
   );
   expect(ids).toEqual([
@@ -61,7 +61,7 @@ test("saved recent-use ordering normalizes before replacing the last visible slo
     "custom-1",
   ]);
   expect(
-    favoriteModes(ids, entries, "balanced").map((entry) => entry.name),
+    favoriteModelProfiles(ids, entries, "balanced").map((entry) => entry.name),
   ).toEqual(ids);
 });
 
