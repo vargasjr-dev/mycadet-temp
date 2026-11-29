@@ -130,13 +130,23 @@ function dbMigrationUnavailableForPath(path: string): Response | null {
   return dbMigrationUnavailableResponse();
 }
 
-/** Shareable app pages are the one route served outside the /v1/ namespace. */
+/**
+ * User routes' bare namespace: `/x/<path>`. Every API route's canonical
+ * prefix is `/v1/`, but user routes are ALSO served at their own namespace
+ * so the spellings clients and docs naturally write (`/x/ping`) work
+ * un-prefixed. Only the `x/` namespace accepts the bare form — every other
+ * bare path stays dead, so the bare spelling can never reach a non-x route.
+ */
+const BARE_USER_ROUTE_PATH_RE = /^\/x\/.+/;
+
+/** Shareable app pages are served outside the /v1/ namespace, like `/x/`. */
 const PAGES_PATH_RE = /^\/pages\/[^/]+$/;
 
 /**
  * Router endpoint for a request path, or null when the path names no route.
- * Only /v1/ and the shareable-page path resolve, so a bare path can never
- * reach a /v1 route.
+ * Three spellings resolve — `/v1/<endpoint>`, the user-route namespace both
+ * as `/v1/x/<path>` and bare `/x/<path>`, and the shareable-page path — so a
+ * bare path can never reach a /v1 route outside `x/`.
  */
 function routerEndpointForPath(path: string): string | null {
   if (path.startsWith("/v1/")) {
@@ -144,6 +154,9 @@ function routerEndpointForPath(path: string): string | null {
     // includes one (e.g. cloud proxy paths use the cloud's trailing-slash
     // convention, so the gateway may forward paths with a trailing /).
     return path.slice("/v1/".length).replace(/\/$/, "");
+  }
+  if (BARE_USER_ROUTE_PATH_RE.test(path)) {
+    return path.slice(1).replace(/\/$/, "");
   }
   return PAGES_PATH_RE.test(path) ? path.slice(1) : null;
 }

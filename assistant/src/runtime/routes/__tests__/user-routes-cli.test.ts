@@ -232,4 +232,38 @@ describe("public URL", () => {
       expect(await res.json()).toEqual({ ok: true });
     }
   });
+
+  test("the bare /x/ spelling serves the same route", async () => {
+    writeWorkspaceRoute("ping.ts");
+    const origin = `http://127.0.0.1:${server.actualPort}`;
+    const headers = {
+      "x-cadet-subject": "actor:self:test-principal",
+      "x-cadet-principal-type": "actor",
+      "x-cadet-scope-profile": "actor_client_v1",
+    };
+
+    // Both spellings of the namespace serve identically, trailing slash or
+    // not — the bare form is what clients and docs naturally write.
+    for (const path of ["/x/ping", "/x/ping/"]) {
+      const res = await fetch(`${origin}${path}`, { headers });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+    }
+  });
+
+  test("the bare spelling stays dead outside the x/ namespace", async () => {
+    writeWorkspaceRoute("ping.ts");
+    const origin = `http://127.0.0.1:${server.actualPort}`;
+    const headers = {
+      "x-cadet-subject": "actor:self:test-principal",
+      "x-cadet-principal-type": "actor",
+      "x-cadet-scope-profile": "actor_client_v1",
+    };
+
+    // The posture: only /v1/ routes, the bare x/ namespace, and shareable
+    // pages resolve. A /v1-only route's name spelled bare must never reach
+    // it — no user routes exist yet, so this 404s on the path resolver.
+    const res = await fetch(`${origin}/user-routes-cli-probe`, { headers });
+    expect(res.status).toBe(404);
+  });
 });
