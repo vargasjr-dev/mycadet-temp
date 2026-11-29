@@ -356,7 +356,9 @@ describe("preactivateHostProxySkills logging", () => {
     expect(fields).toMatchObject({
       decisions: { host_cu_annotate: { shouldAttach: true } },
     });
-    expect(fields.preactivatedSkillIds).toContain("screen-annotation");
+    // Pointing rides the computer-use skill since the fold; the annotate
+    // capability gates attachment and routing, not a skill of its own.
+    expect(fields.preactivatedSkillIds).toContain("computer-use");
   });
 
   test("log captures denied_no_interface for undefined sourceInterface (silent-gate diagnostic)", () => {
@@ -401,9 +403,9 @@ describe("preactivateHostProxySkills logging", () => {
   /**
    * The case the annotation capability exists for: a web turn is routed to a
    * desktop client, and only a client that says it can draw is offered the
-   * skill that draws.
+   * proxy that draws.
    */
-  test("offers screen annotation to a web source once a client advertises it", () => {
+  test("attaches the annotate proxy for a web source once a client advertises it", () => {
     setCapableClient("host_cu", true);
     setCapableClient("host_cu_annotate", true);
     const target = makeTarget();
@@ -418,7 +420,6 @@ describe("preactivateHostProxySkills logging", () => {
     });
     expect(loggedInfoCalls[0].fields.preactivatedSkillIds).toEqual([
       "computer-use",
-      "screen-annotation",
     ]);
   });
 

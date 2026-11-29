@@ -791,18 +791,22 @@ describe("skill_load tool", () => {
       readFileSync(
         join(
           import.meta.dir,
-          "../config/bundled-skills/screen-annotation/TOOLS.json",
+          "../config/bundled-skills/computer-use/TOOLS.json",
         ),
         "utf-8",
       ),
     );
+    const pointAt = manifest.tools.find(
+      (tool: { name: string }) => tool.name === "screen_point_at",
+    );
+    expect(pointAt).toBeDefined();
     writeSkill(
       "annotation-schema",
       "Annotation Schema",
       "Point at a control",
       "Name the control.",
     );
-    writeToolsJson("annotation-schema", manifest.tools);
+    writeToolsJson("annotation-schema", [pointAt]);
 
     const result = await executeSkillLoad(
       { skill: "annotation-schema" },
@@ -812,7 +816,7 @@ describe("skill_load tool", () => {
     const schemaMatch = result.content.match(/```json\n([\s\S]*?)\n```/);
     expect(schemaMatch).not.toBeNull();
     const schema = JSON.parse(schemaMatch![1]);
-    expect(schema).toEqual(manifest.tools[0].input_schema);
+    expect(schema).toEqual(pointAt.input_schema);
     expect(schema.properties.marks.items.oneOf).toHaveLength(2);
     expect(schema.properties.marks.items.properties.target.minLength).toBe(1);
     expect(schema.properties.marks.items.properties.caption.maxLength).toBe(80);

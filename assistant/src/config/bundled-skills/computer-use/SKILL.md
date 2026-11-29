@@ -1,6 +1,6 @@
 ---
 name: computer-use
-description: Control a connected desktop
+description: Control a connected desktop, and point at things on the screen the user is sharing with the call
 compatibility: "Designed for Cadet personal assistants"
 metadata:
   emoji: "🖥️"
@@ -11,12 +11,16 @@ metadata:
       - "User asks the assistant to click, type, or interact with the desktop GUI directly"
       - "User wants control of a desktop app with no CLI or API alternative (games, design tools, visual workflows)"
       - "User wants screenshots or visual inspection of what is currently on screen"
+      - "User asks where a control is, or to be walked through doing something themselves, in an app they share"
+      - "User wants to be shown, not have it done for them"
+      - "The answer is a place on the user's screen"
     avoid-when:
       - "Task can be done via a more specific skill (gmail, calendar, contacts, terminal-sessions) or a CLI / API call"
 ---
 
 This skill provides the computer_use_* action tools for controlling a
-connected desktop. CU tools run through the main agent loop via HostCuProxy.
+connected desktop, plus `screen_point_at` / `screen_clear_marks` for pointing
+at a shared screen. CU tools run through the main agent loop via HostCuProxy.
 
 The skill is internally preactivated for conversations with a connected desktop client.
 
@@ -120,3 +124,55 @@ The screenshot is window-relative, while action coordinates are screen points;
 do not scale it using full-display dimensions. Prefer accessibility element IDs
 and ensure the intended window is focused before a later action. Window-scoped
 observation does not focus the window or confine subsequent input to that app.
+
+## Pointing at the user's screen
+
+`screen_point_at` draws a mark on the surface the user is sharing with the
+call; `screen_clear_marks` takes marks down. This is the opposite errand from
+the action tools above: nothing here clicks, types or drives anything — the
+marks are a way of pointing while you talk, for someone who wants to learn
+where a control is rather than have it operated for them. A mark is drawn
+clear of what it indicates and never takes the mouse, so what you point at
+stays visible and clickable the whole time.
+
+Marks require a screen share. With nothing shared there is nowhere to draw,
+and `screen_point_at` fails saying so — ask them to share their screen, then
+point.
+
+**Prefer naming the thing for an arrow.**
+`{"target": "color balance", "caption": "Click this"}`. The name is looked up
+on the surface itself, which knows where its controls actually are. Give the
+control's own label, written the way the label is written — casing, spacing
+and punctuation are forgiven, nothing beyond that is, so "the stabilization
+button" finds nothing. You are answered with what was drawn and the
+accessibility name it resolved to. Some apps expose internal names such as
+`ToolbarExportControl` instead of the visible label; when a returned name
+identifies the intended control in the shared image, use that exact name as
+`target` and the visible label in the caption and speech. Do not invent an
+internal name or cycle through unclear candidates.
+
+**Use bounds when names cannot identify the control.** If the intended control
+is clearly visible in a fresh image of the shared surface, retry in the same
+turn with tight `x`/`y`/`width`/`height` bounds — also for regions, explicit
+circle or ring requests, or when a name matches several controls. Bounds are
+fractions of the shared surface, `0` to `1`, the box of the thing itself,
+measured against **the picture of that surface you were last shown** — the
+ring is drawn around them, so a box tight on a button reads as a ring around
+it. If the user has scrolled, moved a window or changed the layout since that
+frame, get a fresh view before measuring; do not invent coordinates. Moving
+the share is the one kind of drift that is caught for you: marks measured
+before the move are refused rather than drawn — wait for a frame of the new
+one and point again. A failed name lookup draws nothing; it does not require
+the user to ask again before you can draw a ring on a clearly visible control.
+
+**How to point.** One thing at a time: point at the current step, talk, then
+point at the next one — four marks is a diagram nobody knows where to start.
+Captions are imperatives, not explanations ("Click Share"), capped at 80
+characters because they are drawn over the user's own work in a window they
+cannot scroll or dismiss; whatever else needs saying, say out loud. A mark
+with no words is a riddle — say it as well as draw it, so the user can check
+the mark against the intended control. Take marks down when they stop being
+true: call `screen_clear_marks` when the step is done, the user has moved on,
+or the conversation has left the screen behind. Marks come down on their own
+when the share ends or moves, but a mark left standing over a finished step
+is one the user has to work out is stale.

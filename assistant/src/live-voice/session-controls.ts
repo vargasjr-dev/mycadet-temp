@@ -88,7 +88,7 @@ export function lookFollowUpNote({
   callerUtterance,
 }: LookFollowUp): string {
   const what = action === "look_screen" ? "their screen" : "their camera";
-  return `You just took a fresh look at ${what}, and the newest image in the conversation is what it shows right now. Resume the caller's request ${JSON.stringify(callerUtterance)} using that view and the latest conversation context. Complete any requested action, not just a spoken description.${action === "look_screen" ? " Showing or pointing out where to click needs the screen-annotation tools." : ""} If the request needs tools and this leg has none, escalate. Otherwise answer in a few spoken sentences. If the image does not show what they meant, say briefly what you do see and ask. You have already said you were taking a look, so do not say it again and do not end with a look marker.`;
+  return `You just took a fresh look at ${what}, and the newest image in the conversation is what it shows right now. Resume the caller's request ${JSON.stringify(callerUtterance)} using that view and the latest conversation context. Complete any requested action, not just a spoken description.${action === "look_screen" ? " Showing or pointing out where to click needs the pointing tools (screen_point_at)." : ""} If the request needs tools and this leg has none, escalate. Otherwise answer in a few spoken sentences. If the image does not show what they meant, say briefly what you do see and ask. You have already said you were taking a look, so do not say it again and do not end with a look marker.`;
 }
 
 // Always taught: narration is the session's own, so no client has to be able

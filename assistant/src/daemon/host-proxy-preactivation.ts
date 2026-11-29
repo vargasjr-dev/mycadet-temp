@@ -82,12 +82,19 @@ const HOST_PROXY_SKILL_PREACTIVATIONS: ReadonlyArray<{
   skillId: string;
 }> = [
   { capability: "host_cu", skillId: "computer-use" },
-  // Not `host_cu`: the marks are drawn in a window the client opens for
-  // itself, and only a client advertising that window can answer the request.
-  // Offered from the transport alone, the skill reaches Windows and Linux
-  // turns whose executors forward it to a native helper that has no such
-  // action.
-  { capability: "host_cu_annotate", skillId: "screen-annotation" },
+  // Pointing (`screen_point_at`/`screen_clear_marks`) rides the computer-use
+  // skill since the screen-annotation fold, so `host_cu_annotate` has no row
+  // here: it still gates proxy attachment and routing (`host-cu-target.ts`
+  // routes the pointing wire name to clients that advertised the capability)
+  // and its attachment decision still logs (it is in
+  // {@link HOST_PROXY_CAPABILITIES}), but there is no separate skill body to
+  // preload for it.
+];
+
+/** Every host-proxy capability, logged per turn even when it maps to no skill. */
+const HOST_PROXY_CAPABILITIES: ReadonlyArray<HostProxyCapability> = [
+  "host_cu",
+  "host_cu_annotate",
 ];
 
 /**
@@ -196,14 +203,20 @@ export function preactivateHostProxySkills(
   const decisions: Record<string, HostProxyAttachmentDecision> = {};
   const preactivatedSkillIds: string[] = [];
 
-  for (const { capability, skillId } of HOST_PROXY_SKILL_PREACTIVATIONS) {
+  for (const capability of HOST_PROXY_CAPABILITIES) {
     const decision = evaluateHostProxyAttachment(
       capability,
       sourceInterface,
       sourceActorPrincipalId,
     );
     decisions[capability] = decision;
-    if (decision.shouldAttach) {
+    if (!decision.shouldAttach) {
+      continue;
+    }
+    const skillId = HOST_PROXY_SKILL_PREACTIVATIONS.find(
+      (row) => row.capability === capability,
+    )?.skillId;
+    if (skillId) {
       conversation.addPreactivatedSkillId(skillId);
       preactivatedSkillIds.push(skillId);
     }

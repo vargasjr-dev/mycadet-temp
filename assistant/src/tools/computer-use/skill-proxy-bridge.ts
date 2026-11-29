@@ -10,11 +10,11 @@ import { formatDesktopAppRequired } from "../capability-offer.js";
 import type { ToolContext, ToolExecutionResult } from "../types.js";
 
 /**
- * The wire name the screen-annotation skill's tools forward under.
+ * The wire name the pointing tools forward under.
  *
  * A `computer_use_` name because that prefix is what `surfaceProxyResolver`
  * routes to the connected desktop client, not because pointing is computer
- * use. It is named here rather than in the skill so the resolver can exempt
+ * use. It is named here rather than in a skill so the resolver can exempt
  * it from the computer-use step budget without importing a bundled skill.
  */
 export const POINT_AT_PROXY_TOOL = "computer_use_point_at";

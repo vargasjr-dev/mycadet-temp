@@ -836,10 +836,10 @@ describe("host-proxy preactivation across an interrupt", () => {
       conv.preactivatedSkillIds?.length ? conv.preactivatedSkillIds : undefined,
     );
 
-    // The natively supported capabilities only. `screen-annotation` is absent
-    // by design: `host_cu_annotate` is negotiated on a client's connection
-    // rather than implied by the interface, and this turn has no connected
-    // client advertising it.
+    // The natively supported capabilities only. Pointing (`host_cu_annotate`)
+    // is absent by design: it is negotiated on a client's connection rather
+    // than implied by the interface, and this turn has no connected client
+    // advertising it.
     expect(conv.preactivatedSkillIds ?? []).toEqual(["computer-use"]);
     expect(conv.hostCuProxy).toBeDefined();
   });

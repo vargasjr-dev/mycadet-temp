@@ -24,7 +24,7 @@ describe("lookFollowUpNote", () => {
     const callerUtterance = 'Show me the "New page" button.\nWhere is it?';
     const note = lookFollowUpNote({ action: "look_screen", callerUtterance });
     expect(note).toContain(JSON.stringify(callerUtterance));
-    expect(note).toContain("screen-annotation tools");
+    expect(note).toContain("pointing tools (screen_point_at)");
     expect(note).toContain(
       "If the request needs tools and this leg has none, escalate",
     );

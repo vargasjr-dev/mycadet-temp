@@ -191,6 +191,8 @@ type RunOptions = NonNullable<Parameters<Conversation["runAgentLoop"]>[2]>;
 interface FakeConversation {
   allowedToolNames?: Set<string>;
   conversationId: string;
+  /** Defined on the instance by `wireTurnState` (accessor + write counter). */
+  currentTurnSourceActorPrincipalId?: string;
   /** Per-conversation profile pin an escalated leg follows; absent = none. */
   inferenceProfile?: string | null;
   inferenceProfileExpiresAt?: number | null;
@@ -1831,9 +1833,7 @@ describe("startVoiceTurn actor principal", () => {
         conv!.currentTurnSourceActorPrincipalId = "principal-retry";
       },
     });
-    conv = fake.conversation as {
-      currentTurnSourceActorPrincipalId?: string;
-    };
+    conv = fake.conversation;
     const readState = wireTurnState(fake.conversation, {});
     fakeConversation = fake.conversation;
 
@@ -1929,9 +1929,8 @@ describe("startVoiceTurn race-loss state restore", () => {
           // The winner takes the conversation and stamps the same guardian,
           // the way an ordinary turn does: a direct write, counted but
           // otherwise invisible to this bridge.
-          (
-            fake.conversation as { currentTurnSourceActorPrincipalId?: string }
-          ).currentTurnSourceActorPrincipalId = "principal-guardian";
+          fake.conversation.currentTurnSourceActorPrincipalId =
+            "principal-guardian";
           fake.setProcessingFlag(true);
           throw new Error("Conversation is already processing a message");
         }
@@ -2373,7 +2372,7 @@ describe("desktop skill preactivation", () => {
     return { skillIds, proxyInterfaces, skillIdsDuringLoop, promptDuringLoop };
   }
 
-  test("a shared-screen turn receives the annotation instructions and schemas before inference", async () => {
+  test("a shared-screen turn receives the pointing contract before inference", async () => {
     registerHubClient({
       hub: assistantEventHub,
       clientId: "annotation-client",
@@ -2387,10 +2386,11 @@ describe("desktop skill preactivation", () => {
       screenSharing: true,
       actorPrincipalId: "user-123",
     });
-    expect(result.skillIdsDuringLoop).toContain("screen-annotation");
-    expect(result.promptDuringLoop).toContain("ID: screen-annotation");
     expect(result.promptDuringLoop).toContain(
-      "Use the picture when names cannot identify the control.",
+      "The user is sharing their screen. The pointing contract is preloaded",
+    );
+    expect(result.promptDuringLoop).toContain(
+      "draw a ring with tight x/y/width/height bounds",
     );
     expect(result.promptDuringLoop).toContain("screen_point_at");
     expect(result.promptDuringLoop).toContain("screen_clear_marks");
@@ -2427,7 +2427,9 @@ describe("desktop skill preactivation", () => {
         total: 1,
       },
     });
-    expect(result.promptDuringLoop).toContain("ID: screen-annotation");
+    expect(result.promptDuringLoop).toContain(
+      "The user is sharing their screen. The pointing contract is preloaded",
+    );
     expect(result.promptDuringLoop).toContain("<shared_screen_controls>");
     expect(result.promptDuringLoop).toContain(
       '- "root_Filters" (button, top right, in "Toolbar")',
@@ -2448,7 +2450,9 @@ describe("desktop skill preactivation", () => {
       screenSharing: true,
       actorPrincipalId: "user-123",
     });
-    expect(result.promptDuringLoop).toContain("ID: screen-annotation");
+    expect(result.promptDuringLoop).toContain(
+      "The user is sharing their screen. The pointing contract is preloaded",
+    );
     expect(result.promptDuringLoop).not.toContain("<shared_screen_controls>");
   });
 
@@ -2474,7 +2478,9 @@ describe("desktop skill preactivation", () => {
         actorPrincipalId: "user-123",
         ...override,
       });
-      expect(result.promptDuringLoop).not.toContain("ID: screen-annotation");
+      expect(result.promptDuringLoop).not.toContain(
+        "The user is sharing their screen. The pointing contract is preloaded",
+      );
     },
   );
 

@@ -278,7 +278,7 @@ describe("createSkillTool — unknown parameter validation", () => {
   ])(
     "an annotation validation error provides enough schema for one corrected retry: %j",
     async (invalid) => {
-      const skillDir = join(getBundledSkillsDir(), "screen-annotation");
+      const skillDir = join(getBundledSkillsDir(), "computer-use");
       const manifest = JSON.parse(
         readFileSync(join(skillDir, "TOOLS.json"), "utf-8"),
       );

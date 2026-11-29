@@ -1051,14 +1051,14 @@ describe("bundled computer-use skill", () => {
     expect(cuSkill!.bundled).toBe(true);
   });
 
-  test("computer-use skill has a valid tool manifest with 12 tools", () => {
+  test("computer-use skill has a valid tool manifest with the pointing tools folded in", () => {
     const catalog = loadSkillCatalog();
     const cuSkill = catalog.find((s) => s.id === "computer-use");
     expect(cuSkill).toBeDefined();
     expect(cuSkill!.toolManifest).toBeDefined();
     expect(cuSkill!.toolManifest!.present).toBe(true);
     expect(cuSkill!.toolManifest!.valid).toBe(true);
-    expect(cuSkill!.toolManifest!.toolCount).toBe(12);
+    expect(cuSkill!.toolManifest!.toolCount).toBe(14);
     expect(cuSkill!.toolManifest!.toolNames).toEqual([
       "computer_use_observe",
       "computer_use_click",
@@ -1072,6 +1072,8 @@ describe("bundled computer-use skill", () => {
       "computer_use_sequence",
       "computer_use_done",
       "computer_use_respond",
+      "screen_point_at",
+      "screen_clear_marks",
     ]);
   });
 });
