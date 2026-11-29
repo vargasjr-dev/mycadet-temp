@@ -66,6 +66,10 @@ const execOutputModuleMock = mock(
       }
       return inspectedImage;
     }
+    if (args[0] === "inspect" && args[2] === "--format") {
+      if (inspectedMemory === undefined) throw new Error("no memory probe");
+      return inspectedMemory;
+    }
     if (args[0] === "container" && args[2] === "--format") {
       const since = runningSince.get(args[4] ?? "");
       return since ? `true ${since}` : "false 0001-01-01T00:00:00Z";
@@ -75,6 +79,8 @@ const execOutputModuleMock = mock(
 );
 /** The image the drift probe sees on the existing containers. */
 let inspectedImage: string;
+/** The assistant container's live memory flags, as `docker inspect` prints them. */
+let inspectedMemory: string | undefined;
 /** Which containers are running, and when they started. */
 let runningSince: Map<string, string>;
 let logSpy: ReturnType<typeof spyOn>;
@@ -140,6 +146,7 @@ beforeEach(() => {
   // Default: the existing containers run exactly what the lockfile says —
   // the plain-start wake. Drift tests override this.
   inspectedImage = "mycadet/mycadet-assistant:v0.12.7";
+  inspectedMemory = undefined;
   runningSince = new Map();
   readyResult = true;
   waitForReadyMock.mockClear();
@@ -286,6 +293,26 @@ describe("wakeDocker — the docker wake leg", () => {
     expect(result).toEqual({ ok: true });
     expect(startedContainers()).toBe(3);
     expect(logSpy).toHaveBeenCalledWith(
+      "Containers for 'docker-1' don't match the lockfile's images — recreating...",
+    );
+  });
+
+  test("a memory policy the container doesn't have yet recreates it and says so", async () => {
+    // `machine set memory.max` then `machine apply`: same images, but the
+    // container was created unlimited, so the wake recreates it.
+    inspectedMemory = "Memory=0 Reservation=0 Swap=0";
+
+    const result = await wakeDocker({
+      ...makeEntry(),
+      machine: { memory: { max: 1024 ** 3 } },
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(startedContainers()).toBe(3);
+    expect(logSpy).toHaveBeenCalledWith(
+      "Containers for 'docker-1' don't match the stored memory policy — recreating...",
+    );
+    expect(logSpy).not.toHaveBeenCalledWith(
       "Containers for 'docker-1' don't match the lockfile's images — recreating...",
     );
   });
