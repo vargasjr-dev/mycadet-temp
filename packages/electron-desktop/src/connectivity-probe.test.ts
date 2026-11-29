@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { electronMock } from "../test-setup";
+import type { LockfileAssistant } from "@mycadet/local-mode/contract";
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -41,44 +42,23 @@ mock.module("electron", () =>
   }),
 );
 
-// Control the lockfile data returned by readLockfile. The shape mirrors the
-// lockfile contract's discriminated entry union (cloud literal + flat port;
-// a paired remote adds its host address).
-type LockfileEntry = {
-  assistantId: string;
-  cloud?:
-    | "local"
-    | "docker"
-    | "custom"
-    | "cloud"
-    | "baseten"
-    | "apple-container";
-  port?: number;
-  ipAddress?: string;
-};
-type LockfileData = {
-  assistants: LockfileEntry[];
-  activeAssistant: string | null;
-};
-let mockLockfileData: { ok: boolean; data?: LockfileData } = {
-  ok: true,
-  data: { assistants: [], activeAssistant: null },
-};
+// The mock lockfile registry the fake `findAssistant` resolves over.
+let mockEntries: LockfileAssistant[] = [];
+let mockActive: string | null = null;
+
+// The real entry-to-address mapping, captured before the module is mocked
+// away — one reader of the mapping, and pure over the entry.
+const realLocalMode = await import("@mycadet/local-mode");
+
 mock.module("@mycadet/local-mode", () => ({
-  // readLockfile degrades a failed read to the empty registry.
-  readLockfile: () =>
-    mockLockfileData.ok
-      ? mockLockfileData.data!
-      : { assistants: [], activeAssistant: null },
-  // The probe's URL derives from the real resolver — one reader of the
-  // entry-to-address mapping.
-  getGatewayUrl: (entry: LockfileEntry) => {
-    if (entry.cloud === "custom") {
-      const elided = entry.port === 443;
-      return `https://${entry.ipAddress}${elided ? "" : `:${entry.port}`}`;
-    }
-    return `http://127.0.0.1:${entry.port}`;
-  },
+  // The probe resolves through the consolidated findAssistant; the fake
+  // runs the same bare-spelling rule (active, or the sole entry) over the
+  // mock registry, and a failed read degrades to no entry at all.
+  findAssistant: (): LockfileAssistant | null =>
+    mockEntries.find((e) => e.assistantId === mockActive) ??
+    mockEntries[0] ??
+    null,
+  getGatewayUrl: realLocalMode.getGatewayUrl,
 }));
 
 const { installConnectivityProbe } = await import("./connectivity-probe");
@@ -97,10 +77,8 @@ beforeEach(() => {
   fetchCalls = [];
   fetchHeaders = [];
   fetchBehavior = "ok";
-  mockLockfileData = {
-    ok: true,
-    data: { assistants: [], activeAssistant: null },
-  };
+  mockEntries = [];
+  mockActive = null;
 });
 
 // ---------------------------------------------------------------------------
@@ -109,13 +87,8 @@ beforeEach(() => {
 
 describe("connectivity-probe", () => {
   test("probes a local assistant's gateway over loopback", async () => {
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [{ assistantId: "local-1", cloud: "local", port: 7830 }],
-        activeAssistant: "local-1",
-      },
-    };
+    mockEntries = [{ assistantId: "local-1", cloud: "local", port: 7830 }];
+    mockActive = "local-1";
 
     await runProbe();
 
@@ -126,13 +99,8 @@ describe("connectivity-probe", () => {
   });
 
   test("probes a docker assistant over its loopback gateway", async () => {
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [{ assistantId: "docker-1", cloud: "docker", port: 7840 }],
-        activeAssistant: "docker-1",
-      },
-    };
+    mockEntries = [{ assistantId: "docker-1", cloud: "docker", port: 7840 }];
+    mockActive = "docker-1";
 
     await runProbe();
 
@@ -141,23 +109,17 @@ describe("connectivity-probe", () => {
   });
 
   test("probes a paired remote over its recorded https address", async () => {
-    // A `cadet connect import`-ed assistant: cloud "custom" with the host's
-    // address and port. The probe follows the same recorded address every
-    // other client dials.
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [
-          {
-            assistantId: "paired-1",
-            cloud: "custom",
-            ipAddress: "my-assistant.ts.net",
-            port: 443,
-          },
-        ],
-        activeAssistant: "paired-1",
+    // A `cadet connect import`-ed assistant: the probe follows the same
+    // recorded address every other client dials.
+    mockEntries = [
+      {
+        assistantId: "paired-1",
+        cloud: "custom",
+        ipAddress: "my-assistant.ts.net",
+        port: 443,
       },
-    };
+    ];
+    mockActive = "paired-1";
 
     await runProbe();
 
@@ -166,20 +128,15 @@ describe("connectivity-probe", () => {
   });
 
   test("keeps a paired remote's explicit port in the probe URL", async () => {
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [
-          {
-            assistantId: "paired-1",
-            cloud: "custom",
-            ipAddress: "192.0.2.10",
-            port: 8080,
-          },
-        ],
-        activeAssistant: "paired-1",
+    mockEntries = [
+      {
+        assistantId: "paired-1",
+        cloud: "custom",
+        ipAddress: "192.0.2.10",
+        port: 8080,
       },
-    };
+    ];
+    mockActive = "paired-1";
 
     await runProbe();
 
@@ -189,20 +146,15 @@ describe("connectivity-probe", () => {
 
   test("sets backend reachable=false when a paired remote is unreachable", async () => {
     fetchBehavior = "reject";
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [
-          {
-            assistantId: "paired-1",
-            cloud: "custom",
-            ipAddress: "my-assistant.ts.net",
-            port: 443,
-          },
-        ],
-        activeAssistant: "paired-1",
+    mockEntries = [
+      {
+        assistantId: "paired-1",
+        cloud: "custom",
+        ipAddress: "my-assistant.ts.net",
+        port: 443,
       },
-    };
+    ];
+    mockActive = "paired-1";
 
     await runProbe();
 
@@ -210,81 +162,18 @@ describe("connectivity-probe", () => {
     expect(backendReachableCalls).toEqual([false]);
   });
 
-  test("does not probe a platform-managed cloud assistant", async () => {
-    // The cloud's health rides the platform's operational-status polling,
-    // so the local probe neither fetches nor touches the reported state.
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [{ assistantId: "cloud-1", cloud: "cloud" }],
-        activeAssistant: "cloud-1",
-      },
-    };
+  test("resolves the sole entry before an active pointer is picked", async () => {
+    // findAssistant's bare spelling: no active pointer yet, one entry.
+    mockEntries = [{ assistantId: "local-1", cloud: "local", port: 7830 }];
+    mockActive = null;
 
     await runProbe();
 
-    expect(fetchCalls).toEqual([]);
-    expect(backendReachableCalls).toEqual([]);
+    expect(fetchCalls).toEqual(["http://127.0.0.1:7830/healthz"]);
+    expect(backendReachableCalls).toEqual([true]);
   });
 
-  test("does not probe an apple-container entry", async () => {
-    // The macOS host owns that topology's surfaces.
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [
-          {
-            assistantId: "container-1",
-            cloud: "apple-container",
-            port: 7850,
-          },
-        ],
-        activeAssistant: "container-1",
-      },
-    };
-
-    await runProbe();
-
-    expect(fetchCalls).toEqual([]);
-    expect(backendReachableCalls).toEqual([]);
-  });
-
-  test("does not change reachability when lockfile cannot be read", async () => {
-    mockLockfileData = { ok: false };
-
-    await runProbe();
-
-    expect(fetchCalls).toEqual([]);
-    expect(backendReachableCalls).toEqual([]);
-  });
-
-  test("does not change reachability when there is no active assistant", async () => {
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [],
-        activeAssistant: null,
-      },
-    };
-
-    await runProbe();
-
-    expect(fetchCalls).toEqual([]);
-    expect(backendReachableCalls).toEqual([]);
-  });
-
-  test("does not change reachability when the entry is missing its port", async () => {
-    // A degenerate state — we can't probe and we can't prove reachability,
-    // so we leave the state unchanged rather than falsely clearing or
-    // setting unreachable.
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [{ assistantId: "local-1", cloud: "local" }],
-        activeAssistant: "local-1",
-      },
-    };
-
+  test("does not change reachability when there is no assistant at all", async () => {
     await runProbe();
 
     expect(fetchCalls).toEqual([]);
@@ -293,52 +182,12 @@ describe("connectivity-probe", () => {
 
   test("sets backend reachable=false when the local gateway is unreachable", async () => {
     fetchBehavior = "reject";
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [{ assistantId: "local-1", cloud: "local", port: 7830 }],
-        activeAssistant: "local-1",
-      },
-    };
+    mockEntries = [{ assistantId: "local-1", cloud: "local", port: 7830 }];
+    mockActive = "local-1";
 
     await runProbe();
 
     expect(fetchCalls).toEqual(["http://127.0.0.1:7830/healthz"]);
     expect(backendReachableCalls).toEqual([false]);
-  });
-
-  test("switching to a cloud assistant stops probing without touching the state", async () => {
-    // First probe: local assistant with a dead gateway.
-    fetchBehavior = "reject";
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [
-          { assistantId: "local-1", cloud: "local", port: 7830 },
-          { assistantId: "cloud-1", cloud: "cloud" },
-        ],
-        activeAssistant: "local-1",
-      },
-    };
-
-    await runProbe();
-    expect(backendReachableCalls).toEqual([false]);
-
-    // Active assistant is now the cloud one: no probe, no state change.
-    fetchBehavior = "ok";
-    mockLockfileData = {
-      ok: true,
-      data: {
-        assistants: [
-          { assistantId: "local-1", cloud: "local", port: 7830 },
-          { assistantId: "cloud-1", cloud: "cloud" },
-        ],
-        activeAssistant: "cloud-1",
-      },
-    };
-
-    await runProbe();
-    expect(backendReachableCalls).toEqual([false]);
-    expect(fetchCalls).toEqual(["http://127.0.0.1:7830/healthz"]);
   });
 });

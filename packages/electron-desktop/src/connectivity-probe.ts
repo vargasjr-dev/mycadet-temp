@@ -1,6 +1,6 @@
 import { app, BrowserWindow, net, powerMonitor } from "electron";
 
-import { getGatewayUrl, readLockfile } from "@mycadet/local-mode";
+import { findAssistant, getGatewayUrl } from "@mycadet/local-mode";
 import { setBackendReachable } from "./status";
 
 const PROBE_INTERVAL_MS = 10_000;
@@ -11,25 +11,23 @@ let probing = false;
 
 /**
  * The active assistant's gateway healthz URL, or undefined when there is
- * nothing on this machine to probe: no active entry, a platform-managed
- * entry (the cloud's health rides the platform's operational-status
- * polling, and baseten's edge is minted dynamically), or one whose gateway
- * address is not recorded. On-machine topologies probe loopback; a paired
- * remote (`cadet connect import`) probes its recorded https address.
+ * nothing to probe: no entry at all, or one whose gateway address doesn't
+ * resolve. The entry resolves through the consolidated `findAssistant`
+ * (the active assistant, or the sole entry before a selection) and probes
+ * through its recorded gateway address — loopback for on-machine
+ * topologies, the paired https address for a `cadet connect import`-ed
+ * remote, the platform edge for a cloud kind.
  */
 function activeGatewayHealthz(): string | undefined {
-  const { assistants, activeAssistant } = readLockfile();
-  const entry = assistants.find((a) => a.assistantId === activeAssistant);
-  if (
-    !entry ||
-    (entry.cloud !== "local" &&
-      entry.cloud !== "docker" &&
-      entry.cloud !== "custom") ||
-    !entry.port
-  ) {
+  const entry = findAssistant();
+  if (!entry) {
     return undefined;
   }
-  return `${getGatewayUrl(entry)}/healthz`;
+  try {
+    return `${getGatewayUrl(entry)}/healthz`;
+  } catch {
+    return undefined;
+  }
 }
 
 async function runProbeOnce(): Promise<void> {

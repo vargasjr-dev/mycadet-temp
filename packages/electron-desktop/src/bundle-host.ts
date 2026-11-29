@@ -1,7 +1,7 @@
 import {
+  findAssistant,
   getGatewayUrl,
   getGuardianAccessToken,
-  readLockfile,
 } from "@mycadet/local-mode";
 
 import type {
@@ -13,35 +13,28 @@ import { denyAllPermissions } from "./permissions";
 /**
  * The lockfile-backed bundle host shared by both desktop shells: the active
  * assistant's gateway and a guardian token for it, minted through the
- * `cadet` CLI. On-machine topologies front through their recorded loopback
- * port; a paired remote (`cadet connect import`) fronts through its recorded
- * https address, whose pairing already wrote this machine a guardian token.
- * The platform-managed kinds don't front here: a cloud entry's gateway rides
- * the platform, and baseten's edge is minted dynamically.
+ * `cadet` CLI. The entry resolves through the consolidated `findAssistant`
+ * (the active assistant, or the sole entry before a selection) and fronts
+ * through its recorded gateway address — loopback for on-machine
+ * topologies, the paired https address for a `cadet connect import`-ed
+ * remote, the platform edge for a cloud kind. The pairing already wrote
+ * this machine a guardian token, so the token arm is kind-agnostic too. An
+ * entry whose gateway address doesn't resolve doesn't front.
  */
 export const createBundleHostProvider = (): BundleHostProvider => ({
   resolveActiveGateway: (): ActiveBundleGateway | null => {
-    const { assistants, activeAssistant } = readLockfile();
-    if (!activeAssistant) {
+    const entry = findAssistant();
+    if (!entry) {
       return null;
     }
-
-    const entry = assistants.find(
-      (assistant) => assistant.assistantId === activeAssistant,
-    );
-    if (
-      !entry ||
-      (entry.cloud !== "local" &&
-        entry.cloud !== "docker" &&
-        entry.cloud !== "custom") ||
-      !entry.port
-    ) {
+    try {
+      return {
+        assistantId: entry.assistantId,
+        baseUrl: getGatewayUrl(entry),
+      };
+    } catch {
       return null;
     }
-    return {
-      assistantId: entry.assistantId,
-      baseUrl: getGatewayUrl(entry),
-    };
   },
   acquireGatewayToken: async (assistantId) => {
     try {
