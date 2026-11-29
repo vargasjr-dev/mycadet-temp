@@ -96,14 +96,14 @@ describe("ipcClassifyRisk retry", () => {
     matchType: "registry",
     scopeOptions: [],
   };
-  const emptyParams = {} as unknown as Parameters<typeof ipcClassifyRisk>[0];
+  const params = { tool: "test_tool" };
 
   test("retries a transient failure and then succeeds", async () => {
     const gateway = await mockIpc("gateway");
     gateway.failFirstN(1);
     gateway.setDefaults({ classify_risk: CLASSIFY_OK });
 
-    const result = await ipcClassifyRisk(emptyParams);
+    const result = await ipcClassifyRisk(params);
     expect(result?.risk).toBe("low");
     expect(gateway.persistentCallCount("classify_risk")).toBe(2);
   });
@@ -112,7 +112,7 @@ describe("ipcClassifyRisk retry", () => {
     const gateway = await mockIpc("gateway");
     gateway.failConnect();
 
-    const result = await ipcClassifyRisk(emptyParams);
+    const result = await ipcClassifyRisk(params);
     expect(result).toBeUndefined();
     expect(gateway.persistentCallCount("classify_risk")).toBe(3);
   });
@@ -122,7 +122,7 @@ describe("ipcClassifyRisk retry", () => {
     gateway.failFirstN(3, { ipcCallError: true });
     gateway.setDefaults({ classify_risk: CLASSIFY_OK });
 
-    const result = await ipcClassifyRisk(emptyParams);
+    const result = await ipcClassifyRisk(params);
     expect(result).toBeUndefined();
     expect(gateway.persistentCallCount("classify_risk")).toBe(1);
   });
@@ -133,7 +133,7 @@ describe("ipcClassifyRisk retry", () => {
     const controller = new AbortController();
     controller.abort();
 
-    const result = await ipcClassifyRisk(emptyParams, controller.signal);
+    const result = await ipcClassifyRisk(params, controller.signal);
     expect(result).toBeUndefined();
     // An already-aborted signal short-circuits the retry loop after the first
     // failed attempt rather than exhausting all three.

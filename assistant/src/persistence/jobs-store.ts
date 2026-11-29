@@ -35,53 +35,8 @@ function memoryDb(): DrizzleDb {
   return db;
 }
 
-export type MemoryJobType =
-  | "embed_segment"
-  | "embed_summary"
-  | "prune_old_conversations"
-  | "prune_old_llm_request_logs"
-  | "prune_old_tool_invocations"
-  | "build_conversation_summary"
-  | "backfill"
-  | "rebuild_index"
-  | "delete_qdrant_vectors"
-  | "sweep_orphaned_graph_node_points"
-  | "media_processing"
-  | "embed_media"
-  | "embed_attachment"
-  | "embed_graph_node"
-  | "embed_pkb_file"
-  | "graph_extract"
-  | "graph_decay"
-  | "graph_consolidate"
-  | "graph_pattern_scan"
-  | "graph_narrative_refine"
-  | "graph_trigger_embed"
-  | "graph_bootstrap"
-  | "embed_concept_page"
-  // FROZEN: `memory_v2_*` job type values are persisted in job rows — never
-  // rename them.
-  | "memory_v2_sweep"
-  | "memory_v2_consolidate"
-  | "memory_v2_migrate"
-  | "memory_v2_reembed"
-  | "memory_v2_activation_recompute"
-  | "memory_v3_maintain"
-  | "pkb_filing"
-  | "pkb_compaction"
-  | "index_message_lexical"
-  | "purge_conversation_lexical"
-  | "delete_message_lexical"
-  | "backfill_lexical_index"
-  | "skill_card_insert"
-  | "skill_update_receipt"
-  | "memory_retrospective"
-  | "memory_retrospective_sweep"
-  // Retired/legacy — no live handler; persisted rows drop via LEGACY_JOB_TYPES.
-  | "memory_v3_consolidate"
-  | "memory_v3_index_maintenance"
-  | "memory_v3_edge_learning"
-  | "conversation_analyze";
+/** Persisted queue identifiers, including retired jobs drained by legacy handlers. */
+export type MemoryJobType = (typeof memoryJobs.$inferSelect)["type"];
 
 export const EMBED_JOB_TYPES: MemoryJobType[] = [
   "embed_segment",
@@ -1259,9 +1214,9 @@ function parseRow(row: typeof memoryJobs.$inferSelect): MemoryJob {
   }
   return {
     id: row.id,
-    type: row.type as MemoryJobType,
+    type: row.type,
     payload,
-    status: row.status as MemoryJob["status"],
+    status: row.status,
     attempts: row.attempts,
     deferrals: row.deferrals,
     runAfter: row.runAfter,

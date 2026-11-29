@@ -562,12 +562,16 @@ describe("activation progress store", () => {
       external.tasks["book-travel"] = startedTask("conv-2");
 
       const spy = spyOn(nodeFs, "readFileSync");
-      spy.mockImplementationOnce(((path: never, options: never) => {
-        const raw = realReadFileSync(path, options);
-        // Another process records the link while this read is in flight.
-        writeProgressBehindStore(external);
-        return raw;
-      }) as typeof nodeFs.readFileSync);
+      spy.mockImplementationOnce(
+        new Proxy(realReadFileSync, {
+          apply(read, receiver, args) {
+            const raw: unknown = Reflect.apply(read, receiver, args);
+            // Another process records the link while this read is in flight.
+            writeProgressBehindStore(external);
+            return raw;
+          },
+        }),
+      );
       try {
         await bumpActivationStepCount("conv-unlinked");
       } finally {

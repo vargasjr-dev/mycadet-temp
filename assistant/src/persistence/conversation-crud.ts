@@ -52,10 +52,10 @@ import type { ContentBlock } from "../providers/types.js";
 import { getCurrentSeq } from "../runtime/assistant-stream-state.js";
 import { publishSyncInvalidation } from "../runtime/sync/sync-publisher.js";
 import { UserError } from "../util/errors.js";
+import { parseJsonSafe } from "../util/json.js";
 import { getConversationsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { getLogsDbPath } from "../util/logs-db-path.js";
-import { createRowMapper, parseJsonNullable } from "../util/row-mapper.js";
 import {
   isRetryableSqliteError,
   withSqliteRetry,
@@ -787,48 +787,17 @@ export interface ConversationRow {
   processingStartedAt: number | null;
 }
 
-export const parseConversation = createRowMapper<
-  typeof conversations.$inferSelect,
-  ConversationRow
->({
-  id: "id",
-  title: "title",
-  createdAt: "createdAt",
-  updatedAt: "updatedAt",
-  totalInputTokens: {
-    from: "totalInputTokens",
-    transform: (v) => numberParam(v) ?? 0,
-  },
-  totalOutputTokens: "totalOutputTokens",
-  totalEstimatedCost: "totalEstimatedCost",
-  contextSummary: "contextSummary",
-  contextCompactedMessageCount: "contextCompactedMessageCount",
-  contextCompactedAt: "contextCompactedAt",
-  historyStrippedAt: "historyStrippedAt",
-  slackContextCompactionWatermarkTs: "slackContextCompactionWatermarkTs",
-  slackContextCompactionWatermarkAt: "slackContextCompactionWatermarkAt",
-  conversationType: "conversationType",
-  source: "source",
-  originChannel: "originChannel",
-  originInterface: "originInterface",
-  forkParentConversationId: "forkParentConversationId",
-  forkParentMessageId: "forkParentMessageId",
-  forkStrategy: "forkStrategy",
-  isAutoTitle: "isAutoTitle",
-  scheduleJobId: "scheduleJobId",
-  lastMessageAt: "lastMessageAt",
-  archivedAt: "archivedAt",
-  surfacedAt: "surfacedAt",
-  inferenceProfile: "inferenceProfile",
-  enabledPlugins: {
-    from: "enabledPlugins",
-    transform: parseJsonNullable<string[]>(),
-  },
-  inferenceProfileSessionId: "inferenceProfileSessionId",
-  inferenceProfileExpiresAt: "inferenceProfileExpiresAt",
-  lastNotifiedInferenceProfile: "lastNotifiedInferenceProfile",
-  processingStartedAt: "processingStartedAt",
-});
+const enabledPluginsSchema = z.array(z.string());
+
+export function parseConversation(
+  row: typeof conversations.$inferSelect,
+): ConversationRow {
+  return {
+    ...row,
+    totalInputTokens: numberParam(row.totalInputTokens) ?? 0,
+    enabledPlugins: parseJsonSafe(row.enabledPlugins, enabledPluginsSchema),
+  };
+}
 
 /** Allowed values for the `role` column on `messages`. */
 export type MessageRole = "user" | "assistant" | "system";
@@ -851,16 +820,9 @@ export interface MessageRow {
   finalized: number;
 }
 
-const parseMessage = createRowMapper<typeof messages.$inferSelect, MessageRow>({
-  id: "id",
-  conversationId: "conversationId",
-  role: "role",
-  content: { from: "content", transform: resolveMessageContentBlocks },
-  createdAt: "createdAt",
-  metadata: "metadata",
-  clientMessageId: "clientMessageId",
-  finalized: "finalized",
-});
+function parseMessage(row: typeof messages.$inferSelect): MessageRow {
+  return { ...row, content: resolveMessageContentBlocks(row.content) };
+}
 
 /**
  * Monotonic timestamp source for message ordering and conversation creation.
@@ -3893,7 +3855,7 @@ export function getConversationEnabledPlugins(
     .from(conversations)
     .where(eq(conversations.id, conversationId))
     .get();
-  return parseJsonNullable<string[]>()(row?.enabledPlugins);
+  return parseJsonSafe(row?.enabledPlugins, enabledPluginsSchema);
 }
 
 /**

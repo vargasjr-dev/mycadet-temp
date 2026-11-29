@@ -26,7 +26,7 @@ interface ClawhubModerationState {
 }
 
 interface SkillsShAuditState {
-  risk?: SkillsShRisk | null;
+  risk?: string | null;
 }
 
 interface RemoteSkillCandidateBase {
@@ -82,10 +82,16 @@ function normalizeSkillsShRisk(
     return "unknown";
   }
   // Coerce unrecognized risk labels to 'unknown' so we fail closed.
-  if (!Object.hasOwn(SKILLS_SH_RISK_RANK, risk)) {
-    return "unknown";
+  switch (risk) {
+    case "safe":
+    case "low":
+    case "medium":
+    case "high":
+    case "critical":
+      return risk;
+    default:
+      return "unknown";
   }
-  return risk;
 }
 
 function exceedsSkillsShRiskThreshold(

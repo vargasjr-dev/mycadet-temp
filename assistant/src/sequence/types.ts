@@ -1,17 +1,17 @@
+import type {
+  sequenceEnrollments,
+  sequences,
+} from "../persistence/schema/notifications.js";
+
 /**
  * Email sequencing domain types and input shapes.
  */
 
 // ── Domain Types ────────────────────────────────────────────────────
 
-export type SequenceStatus = "active" | "paused" | "archived";
+export type SequenceStatus = (typeof sequences.$inferSelect)["status"];
 export type EnrollmentStatus =
-  | "active"
-  | "paused"
-  | "completed"
-  | "replied"
-  | "cancelled"
-  | "failed";
+  (typeof sequenceEnrollments.$inferSelect)["status"];
 
 export interface SequenceStep {
   index: number;

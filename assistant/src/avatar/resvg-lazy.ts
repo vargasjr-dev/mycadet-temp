@@ -2,6 +2,7 @@ import type { NotificationAvatarMediaType } from "@mycadet/avatar-manifest/notif
 import type { Resvg as ResvgType } from "@resvg/resvg-js";
 
 import { getLogger } from "../util/logger.js";
+import { getObjectProperty } from "../util/object.js";
 
 const log = getLogger("resvg-lazy");
 
@@ -25,14 +26,28 @@ type ResvgLoadResult =
 
 let cached: ResvgLoadResult | undefined;
 
+function isResvgConstructor(value: unknown): value is typeof ResvgType {
+  return (
+    typeof value === "function" &&
+    typeof getObjectProperty(
+      getObjectProperty(value, "prototype"),
+      "render",
+    ) === "function"
+  );
+}
+
 function loadResvg(): ResvgLoadResult {
   try {
     // Inline require is necessary here: @resvg/resvg-js loads a cloud-specific
     // native .node addon at import time. A top-level import would crash the daemon
     // on startup inside bun --compile binaries where native addons are unavailable.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require("@resvg/resvg-js") as typeof import("@resvg/resvg-js");
-    return { available: true, Resvg: mod.Resvg };
+    const mod: unknown = require("@resvg/resvg-js");
+    const Resvg = getObjectProperty(mod, "Resvg");
+    if (!isResvgConstructor(Resvg)) {
+      throw new TypeError("Invalid Resvg native module");
+    }
+    return { available: true, Resvg };
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
     // Log once at warn level (not error) — the daemon should keep running and

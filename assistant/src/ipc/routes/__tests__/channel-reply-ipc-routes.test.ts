@@ -14,8 +14,8 @@ import { DELIVER_GATEWAY_REPLY_IPC_METHOD } from "@mycadet/gateway-client";
 type CallTelegramBotApi =
   typeof import("../../../messaging/providers/telegram-bot/api.js").callTelegramBotApi;
 
-const callTelegramBotApiMock = mock<CallTelegramBotApi>(
-  async () => ({ message_id: 42 }) as never,
+const callTelegramBotApiMock = mock(
+  async (..._args: Parameters<CallTelegramBotApi>) => ({ message_id: 42 }),
 );
 
 // Spread the actual module so exports this suite does not touch stay

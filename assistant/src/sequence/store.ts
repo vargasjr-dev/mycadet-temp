@@ -9,18 +9,14 @@
 
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
+import { z } from "zod";
 
 import { getDb } from "../persistence/db-connection.js";
 import { isLifecycleQuiesced } from "../persistence/lifecycle-quiesce.js";
 import { rawChanges } from "../persistence/raw-query.js";
 import { sequenceEnrollments, sequences } from "../persistence/schema/index.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
-import {
-  cast,
-  createRowMapper,
-  parseJson,
-  parseJsonNullable,
-} from "../util/row-mapper.js";
+import { parseJsonSafe } from "../util/json.js";
 import type {
   CreateSequenceInput,
   EnrollContactInput,
@@ -29,44 +25,30 @@ import type {
   ListSequencesFilter,
   Sequence,
   SequenceEnrollment,
-  SequenceStep,
   UpdateSequenceInput,
 } from "./types.js";
 
-const parseSequenceRow = createRowMapper<
-  typeof sequences.$inferSelect,
-  Sequence
->({
-  id: "id",
-  name: "name",
-  description: "description",
-  channel: "channel",
-  steps: { from: "steps", transform: parseJson<SequenceStep[]>([]) },
-  exitOnReply: "exitOnReply",
-  status: { from: "status", transform: cast<Sequence["status"]>() },
-  createdAt: "createdAt",
-  updatedAt: "updatedAt",
-});
+const sequenceSteps = z.array(
+  z.looseObject({
+    index: z.number(),
+    delaySeconds: z.number(),
+    subjectTemplate: z.string(),
+    bodyPrompt: z.string(),
+    replyInSameConversation: z.boolean(),
+    requireApproval: z.boolean(),
+  }),
+);
+const enrollmentContext = z.record(z.string(), z.unknown());
 
-const parseEnrollmentRow = createRowMapper<
-  typeof sequenceEnrollments.$inferSelect,
-  SequenceEnrollment
->({
-  id: "id",
-  sequenceId: "sequenceId",
-  contactEmail: "contactEmail",
-  contactName: "contactName",
-  currentStep: "currentStep",
-  status: { from: "status", transform: cast<SequenceEnrollment["status"]>() },
-  conversationId: "conversationId",
-  nextStepAt: "nextStepAt",
-  context: {
-    from: "context",
-    transform: parseJsonNullable<Record<string, unknown>>(),
-  },
-  createdAt: "createdAt",
-  updatedAt: "updatedAt",
-});
+function parseSequenceRow(row: typeof sequences.$inferSelect): Sequence {
+  return { ...row, steps: parseJsonSafe(row.steps, sequenceSteps) ?? [] };
+}
+
+function parseEnrollmentRow(
+  row: typeof sequenceEnrollments.$inferSelect,
+): SequenceEnrollment {
+  return { ...row, context: parseJsonSafe(row.context, enrollmentContext) };
+}
 
 export function createSequence(input: CreateSequenceInput): Sequence {
   const db = getDb();

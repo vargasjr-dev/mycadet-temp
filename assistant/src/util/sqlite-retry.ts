@@ -78,7 +78,7 @@ export function isRetryableSqliteError(err: unknown): boolean {
  * Run a SQLite write (sync or async) with retry on transient contention.
  */
 export async function withSqliteRetry<T>(
-  fn: () => T | Promise<T>,
+  fn: () => T | PromiseLike<T>,
   options: SqliteRetryOptions,
 ): Promise<T> {
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;

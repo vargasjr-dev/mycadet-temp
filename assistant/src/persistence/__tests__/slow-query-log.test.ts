@@ -296,11 +296,13 @@ describe("slow-query-log", () => {
     // Mirrors a Drizzle QueryPromise: fn returns immediately and the statement
     // only executes when the thenable is assimilated by an await. The retry
     // helper must perform that await inside its label scope.
-    const lazy = {
-      then(resolve: (value: unknown) => void) {
-        resolve(db.query("SELECT * FROM t").all());
+    const lazy: PromiseLike<unknown> = {
+      then(resolve, reject) {
+        return Promise.resolve()
+          .then(() => db.query("SELECT * FROM t").all())
+          .then(resolve, reject);
       },
-    } as unknown as Promise<unknown>;
+    };
     await withSqliteRetry(() => lazy, { op: "test:lazyUpdate" });
 
     expect(events).toHaveLength(1);

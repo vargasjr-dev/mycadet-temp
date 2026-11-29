@@ -43,6 +43,7 @@ function isAuthError(status: number): boolean {
 
 function whatsappCall<T>(
   operation: string,
+  schema: z.ZodType<T>,
   doFetch: () => Promise<Response>,
 ): Promise<T> {
   return retryableCall<T>({
@@ -76,7 +77,7 @@ function whatsappCall<T>(
       isAuthError(status)
         ? new Error(message)
         : new WhatsAppNonRetryableError(message),
-    decode: (body) => JSON.parse(body) as T,
+    decode: (body) => schema.parse(JSON.parse(body)),
   });
 }
 
@@ -104,11 +105,12 @@ async function resolveCredentials(): Promise<{
 // Public API
 // ---------------------------------------------------------------------------
 
-export interface WhatsAppSendMessageResult {
-  messaging_product: string;
-  contacts: Array<{ input: string; wa_id: string }>;
-  messages: Array<{ id: string }>;
-}
+const sendMessageResult = z.looseObject({
+  messaging_product: z.string(),
+  contacts: z.array(z.looseObject({ input: z.string(), wa_id: z.string() })),
+  messages: z.array(z.looseObject({ id: z.string() })),
+});
+export type WhatsAppSendMessageResult = z.infer<typeof sendMessageResult>;
 
 export async function sendWhatsAppTextMessage(
   to: string,
@@ -116,7 +118,7 @@ export async function sendWhatsAppTextMessage(
 ): Promise<WhatsAppSendMessageResult> {
   const { phoneNumberId, accessToken } = await resolveCredentials();
 
-  return whatsappCall<WhatsAppSendMessageResult>("sendMessage", () =>
+  return whatsappCall("sendMessage", sendMessageResult, () =>
     fetch(`${WHATSAPP_API_BASE}/${phoneNumberId}/messages`, {
       method: "POST",
       headers: {
@@ -135,9 +137,8 @@ export async function sendWhatsAppTextMessage(
   );
 }
 
-export interface WhatsAppMediaUploadResult {
-  id: string;
-}
+const mediaUploadResult = z.looseObject({ id: z.string() });
+export type WhatsAppMediaUploadResult = z.infer<typeof mediaUploadResult>;
 
 export async function uploadWhatsAppMedia(
   blob: Blob,
@@ -146,7 +147,7 @@ export async function uploadWhatsAppMedia(
 ): Promise<WhatsAppMediaUploadResult> {
   const { phoneNumberId, accessToken } = await resolveCredentials();
 
-  return whatsappCall<WhatsAppMediaUploadResult>("uploadMedia", () => {
+  return whatsappCall("uploadMedia", mediaUploadResult, () => {
     const form = new FormData();
     form.set("messaging_product", "whatsapp");
     form.set("file", blob, filename);
@@ -182,7 +183,7 @@ export async function sendWhatsAppMediaMessage(
     mediaPayload.filename = filename;
   }
 
-  return whatsappCall<WhatsAppSendMessageResult>("sendMediaMessage", () =>
+  return whatsappCall("sendMediaMessage", sendMessageResult, () =>
     fetch(`${WHATSAPP_API_BASE}/${phoneNumberId}/messages`, {
       method: "POST",
       headers: {
@@ -208,7 +209,7 @@ export async function sendWhatsAppInteractiveMessage(
 ): Promise<WhatsAppSendMessageResult> {
   const { phoneNumberId, accessToken } = await resolveCredentials();
 
-  return whatsappCall<WhatsAppSendMessageResult>("sendInteractiveMessage", () =>
+  return whatsappCall("sendInteractiveMessage", sendMessageResult, () =>
     fetch(`${WHATSAPP_API_BASE}/${phoneNumberId}/messages`, {
       method: "POST",
       headers: {

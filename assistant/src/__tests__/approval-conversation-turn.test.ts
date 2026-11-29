@@ -4,7 +4,6 @@ import { runApprovalConversationTurn } from "../runtime/approval-conversation-tu
 import type {
   ApprovalConversationContext,
   ApprovalConversationGenerator,
-  ApprovalConversationResult,
 } from "../runtime/http-types.js";
 
 // ---------------------------------------------------------------------------
@@ -25,8 +24,8 @@ function makeContext(
 }
 
 function makeGenerator(
-  result: ApprovalConversationResult,
-): ApprovalConversationGenerator {
+  result: unknown,
+): (context: ApprovalConversationContext) => Promise<unknown> {
   return async () => result;
 }
 
@@ -107,8 +106,8 @@ describe("runApprovalConversationTurn", () => {
   });
 
   test("fail-closed on invalid disposition", async () => {
-    const badDisposition: ApprovalConversationGenerator = async () => {
-      return { disposition: "yolo" as "approve_once", replyText: "Sure!" };
+    const badDisposition = async () => {
+      return { disposition: "yolo", replyText: "Sure!" };
     };
     const result = await runApprovalConversationTurn(
       makeContext(),
@@ -122,7 +121,7 @@ describe("runApprovalConversationTurn", () => {
     const result = await runApprovalConversationTurn(
       makeContext(),
       makeGenerator({
-        disposition: "unknown_action" as "approve_once",
+        disposition: "unknown_action",
         replyText: "Approved permanently!",
         targetRequestId: "run-1",
       }),

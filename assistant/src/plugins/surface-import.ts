@@ -120,13 +120,13 @@ const inflight = new Map<string, Promise<unknown>>();
  * module-level {@link getSurfaceImportTimeout}. A genuine import failure (not a
  * timeout) propagates so the caller can log and cache it as absent.
  */
-export async function importWithTimeout<T>(
+export async function importWithTimeout(
   filePath: string,
   timeoutMs: number = importTimeoutMs,
-): Promise<T | undefined> {
-  const importPromise = importWithDedup<T>(filePath);
+): Promise<unknown> {
+  const importPromise = importWithDedup(filePath);
   try {
-    return await withTimeout<T>(
+    return await withTimeout(
       importPromise,
       timeoutMs,
       `Import timed out after ${timeoutMs}ms — skipping surface`,
@@ -156,14 +156,14 @@ export async function importWithTimeout<T>(
  * that needs a content edit picked up must call {@link evictModule} before
  * re-importing; a bare re-import returns the cached module.
  */
-async function importWithDedup<T>(filePath: string): Promise<T> {
+async function importWithDedup(filePath: string): Promise<unknown> {
   let promise = inflight.get(filePath);
   if (promise === undefined) {
-    promise = importDefault<T>(filePath);
+    promise = importDefault(filePath);
     inflight.set(filePath, promise);
   }
   try {
-    return (await promise) as T;
+    return await promise;
   } finally {
     inflight.delete(filePath);
   }

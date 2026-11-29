@@ -123,11 +123,13 @@ async function runMcp(
   };
 
   // Override process.exit to not kill the process
-  process.exit = ((code?: number) => {
-    if (code !== undefined) {
-      process.exitCode = code;
+  const exitSignal = new Error("process.exit called");
+  process.exit = (code): never => {
+    if (code != null) {
+      process.exitCode = Number(code);
     }
-  }) as typeof process.exit;
+    throw exitSignal;
+  };
 
   // Point workspace dir at the test data dir
   process.env.CADET_WORKSPACE_DIR = testDataDir;
@@ -143,7 +145,7 @@ async function runMcp(
       process.exitCode = z
         .looseObject({ exitCode: z.number() })
         .parse(e).exitCode;
-    } else {
+    } else if (e !== exitSignal) {
       throw e;
     }
   } finally {

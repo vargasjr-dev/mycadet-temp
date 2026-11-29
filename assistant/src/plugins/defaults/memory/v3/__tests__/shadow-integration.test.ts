@@ -111,10 +111,8 @@ function makeDb() {
 mock.module("../../../../../persistence/db-connection.js", () => ({
   ...realDb,
   getDb: () => (mockActive ? testDb : realDb.getDb()),
-  getSqliteFrom: (db: unknown) =>
-    mockActive
-      ? testSqlite
-      : realDb.getSqliteFrom(db as Parameters<typeof realDb.getSqliteFrom>[0]),
+  getSqliteFrom: (db: Parameters<typeof realDb.getSqliteFrom>[0]) =>
+    mockActive ? testSqlite : realDb.getSqliteFrom(db),
   getMemorySqlite: () => (mockActive ? memorySqlite : realDb.getMemorySqlite()),
 }));
 

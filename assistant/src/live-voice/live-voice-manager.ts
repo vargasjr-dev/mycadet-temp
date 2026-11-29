@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { isModeSessionRecoveryHealthy } from "../config/session-groups-gate.js";
 import type { SubagentParentNotification } from "../subagent/parent-notification.js";
 import { getLogger } from "../util/logger.js";
+import { getObjectProperty } from "../util/object.js";
 import {
   type LiveVoiceSession,
   LiveVoiceSessionManager,
@@ -28,6 +29,12 @@ type LiveVoiceSessionFactory = (
     typeof import("./live-voice-session.js").createLiveVoiceSession
   >
 ) => LiveVoiceSession;
+
+function isLiveVoiceSessionFactory(
+  value: unknown,
+): value is LiveVoiceSessionFactory {
+  return typeof value === "function";
+}
 
 let manager: LiveVoiceSessionManager | null = null;
 let bundledSessionFactory: LiveVoiceSessionFactory | null = null;
@@ -64,9 +71,13 @@ export function getLiveVoiceSessionManager(): LiveVoiceSessionManager {
       createSession: (context) => {
         const createSession =
           bundledSessionFactory ??
-          (
-            require("./live-voice-session.js") as typeof import("./live-voice-session.js")
-          ).createLiveVoiceSession;
+          getObjectProperty(
+            require("./live-voice-session.js"),
+            "createLiveVoiceSession",
+          );
+        if (!isLiveVoiceSessionFactory(createSession)) {
+          throw new TypeError("Missing live voice session factory");
+        }
         const modeSessionOptions = isModeSessionRecoveryHealthy()
           ? {
               acquireModeSessionResidency: async (conversationId: string) => {

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { AssistantConfigSchema } from "../../config/schema.js";
 
 useMemorySecureKeys({
   "credential/elevenlabs/api_key": "test-api-key",
@@ -709,7 +710,7 @@ function makeConfig(
     elevenlabsLanguageVoices?: Record<string, string>;
   } = {},
 ): LiveVoiceTtsConfig {
-  return {
+  return AssistantConfigSchema.parse({
     services: {
       stt: { provider: "deepgram", providers: {} },
       tts: {
@@ -745,5 +746,5 @@ function makeConfig(
         },
       },
     },
-  } as LiveVoiceTtsConfig;
+  });
 }

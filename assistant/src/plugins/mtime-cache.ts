@@ -53,7 +53,7 @@ import {
   unregisterPluginSecretPatterns,
 } from "../security/plugin-secret-patterns.js";
 import { finalizeTool } from "../tools/tool-defaults.js";
-import type { Tool, ToolDefinition } from "../tools/types.js";
+import type { Tool } from "../tools/types.js";
 import {
   getWorkspaceHooksDir,
   getWorkspacePluginsDir,
@@ -61,6 +61,7 @@ import {
 import { getLogger } from "../util/logger.js";
 import { hasPluginManifest } from "../util/plugin-manifest.js";
 import { collectSourceVersions } from "./collect-source-versions.js";
+import { pluginToolDefinitionSchema } from "./external-plugin-loader.js";
 import {
   deriveToolName,
   listSurfaceDir,
@@ -598,7 +599,7 @@ async function reconcilePluginTools(
     }
 
     try {
-      const toolSpec = await importWithTimeout<ToolDefinition>(file.path);
+      const toolSpec = await importWithTimeout(file.path);
       if (
         toolSpec === undefined ||
         toolSpec === null ||
@@ -610,7 +611,10 @@ async function reconcilePluginTools(
         );
         continue;
       }
-      const tool = finalizeTool(toolSpec, toolName);
+      const tool = finalizeTool(
+        pluginToolDefinitionSchema.parse(toolSpec),
+        toolName,
+      );
       toolCache.set(key, { tool, sourceMtime: currentMtime, pluginName });
     } catch (err) {
       log.error(

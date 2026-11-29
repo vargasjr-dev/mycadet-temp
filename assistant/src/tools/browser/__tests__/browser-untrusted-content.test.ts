@@ -110,7 +110,7 @@ mock.module("../cdp-client/factory.js", () => ({
 
 mock.module("../browser-manager.js", () => ({
   browserManager: {
-    getPreferredBackendKind: () => "local" as CdpClientKind,
+    getPreferredBackendKind: (): CdpClientKind => "local",
     setPreferredBackendKind: () => {},
     clearPreferredBackendKind: () => {},
     storeSnapshotBackendNodeMap: () => {},

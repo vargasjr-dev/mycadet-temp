@@ -201,7 +201,7 @@ interface ResponsesStreamEvent {
   arguments?: string;
   /** Present on function_call_arguments.done — the function name. */
   name?: string;
-  item?: { type?: string; id?: string; call_id?: string; name?: string };
+  item?: { type?: string; id?: string; call_id?: string | null; name?: string };
   item_id?: string;
   response?: {
     model?: string;
@@ -294,7 +294,9 @@ export class OpenAIResponsesProvider implements Provider {
 
   async sendMessage(
     messages: Message[],
-    options?: SendMessageOptions,
+    options?: Omit<SendMessageOptions, "config"> & {
+      config?: Record<string, unknown>;
+    },
   ): Promise<ProviderResponse> {
     const { tools, systemPrompt, config, onEvent, signal } = options ?? {};
     const configObj: Record<string, unknown> | undefined = config;
@@ -493,12 +495,6 @@ export class OpenAIResponsesProvider implements Provider {
         // `ResponseStream` that runs `maybeParseResponse()` after iteration,
         // which crashes when the Codex subscription endpoint omits `output`
         // from the `response.completed` event payload.
-        const responsesApi = this.client.responses as unknown as {
-          create(
-            p: Record<string, unknown>,
-            o?: { signal?: AbortSignal; headers?: Record<string, string> },
-          ): Promise<AsyncIterable<ResponsesStreamEvent>>;
-        };
         const requestHeaders = {
           ...this.requestHeaders,
           ...(usageAttributionHeaders ?? {}),
@@ -509,15 +505,16 @@ export class OpenAIResponsesProvider implements Provider {
             ? codexPromptCacheHeaders(promptCacheKey)
             : {}),
         };
-        const stream = await responsesApi.create(
-          { ...params, stream: true },
-          {
-            signal: timeoutSignal,
-            ...(Object.keys(requestHeaders).length > 0
-              ? { headers: requestHeaders }
-              : {}),
-          },
-        );
+        const stream: AsyncIterable<ResponsesStreamEvent> =
+          await this.client.responses.create(
+            { ...params, stream: true },
+            {
+              signal: timeoutSignal,
+              ...(Object.keys(requestHeaders).length > 0
+                ? { headers: requestHeaders }
+                : {}),
+            },
+          );
 
         for await (const event of stream) {
           switch (event.type) {

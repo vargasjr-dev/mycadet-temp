@@ -48,11 +48,12 @@ import semver from "semver";
 import { z } from "zod";
 
 import assistantPkg from "../../package.json" with { type: "json" };
-import { HookFunction } from "../plugin-api/types.js";
+import type { HookFunction } from "../plugin-api/types.js";
 import { PLUGIN_SECRET_PATTERN_LIMITS } from "../security/plugin-secret-patterns.js";
 import { finalizeTool } from "../tools/tool-defaults.js";
-import type { Tool, ToolDefinition } from "../tools/types.js";
+import { type Tool, ToolDefinitionSchema } from "../tools/types.js";
 import { getLogger } from "../util/logger.js";
+import { getObjectProperty } from "../util/object.js";
 import {
   LEGACY_PLUGIN_MANIFEST,
   readPluginManifest,
@@ -147,16 +148,23 @@ export function deriveToolName(value: string): string {
  * string or hash changes, so hot-reload of hook *content* within the same
  * process is limited. A process restart picks up all changes.
  */
-export async function importDefault<T>(absolutePath: string): Promise<T> {
+export async function importDefault(absolutePath: string): Promise<unknown> {
   const url = pathToFileURL(absolutePath).href;
-  const mod = (await import(url)) as { default?: T };
-  if (mod.default === undefined) {
+  const mod: unknown = await import(url);
+  const value = getObjectProperty(mod, "default");
+  if (value === undefined) {
     throw new Error(
       `module ${absolutePath} has no default export — external plugins must default-export their interface surfaces`,
     );
   }
-  return mod.default;
+  return value;
 }
+
+export function isHookFunction(value: unknown): value is HookFunction {
+  return typeof value === "function";
+}
+
+export const pluginToolDefinitionSchema = ToolDefinitionSchema.loose();
 
 export interface SurfaceFile {
   /** Basename without `.js`/`.ts` extension. */
@@ -225,8 +233,8 @@ async function loadHooks(
   }
   const hooks: PluginHooks = {};
   for (const { name, path } of files) {
-    const fn = await importDefault<HookFunction>(path);
-    if (typeof fn !== "function") {
+    const fn = await importDefault(path);
+    if (!isHookFunction(fn)) {
       throw new Error(
         `external plugin ${pluginName}: hooks/${name} default export must be a function (got ${typeof fn})`,
       );
@@ -321,13 +329,18 @@ async function buildPluginFromDir(pluginDir: string): Promise<Plugin> {
   for (const { name: toolName, path: toolPath } of listSurfaceDir(
     join(pluginDir, "tools"),
   )) {
-    const tool = await importDefault<ToolDefinition>(toolPath);
+    const tool = await importDefault(toolPath);
     if (tool === null || typeof tool !== "object") {
       throw new Error(
         `external plugin ${name}: ${toolPath} default export must be an object`,
       );
     }
-    tools.push(finalizeTool(tool, deriveToolName(toolName)));
+    tools.push(
+      finalizeTool(
+        pluginToolDefinitionSchema.parse(tool),
+        deriveToolName(toolName),
+      ),
+    );
   }
   if (tools.length > 0) {
     plugin.tools = tools;

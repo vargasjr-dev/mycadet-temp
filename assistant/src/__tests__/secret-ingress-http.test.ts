@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { AssistantEventHub } from "../runtime/assistant-event-hub.js";
+import { isObjectRecord } from "../util/object.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 import { setConfig } from "./helpers/set-config.js";
 
@@ -64,7 +66,7 @@ mock.module("../runtime/trust-context-resolver.js", () => ({
     sourceChannel: "cadet",
   }),
   withSourceChannel: (sourceChannel: unknown, ctx: unknown) => ({
-    ...(ctx as Record<string, unknown>),
+    ...(isObjectRecord(ctx) ? ctx : {}),
     sourceChannel,
   }),
 }));
@@ -179,7 +181,7 @@ function makeSendMessageDeps() {
   return {
     sendMessageDeps: {
       getOrCreateConversation: async () => session,
-      assistantEventHub: { publish: async () => {} } as any,
+      assistantEventHub: new AssistantEventHub(),
       resolveAttachments: () => [],
     },
   };

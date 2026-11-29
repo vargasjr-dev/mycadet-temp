@@ -209,7 +209,7 @@ describe("remote skill policy — skills.sh", () => {
         provider: "skillssh",
         slug: "proto-risk-skill",
         // "toString" exists on Object.prototype — must not be treated as a known risk label
-        audit: { risk: "toString" as never },
+        audit: { risk: "toString" },
       },
       policy,
     );
@@ -225,8 +225,7 @@ describe("remote skill policy — skills.sh", () => {
       {
         provider: "skillssh",
         slug: "bogus-risk-skill",
-        // Cast to bypass type checking — simulates a provider returning a novel risk label
-        audit: { risk: "super-duper-risky" as never },
+        audit: { risk: "super-duper-risky" },
       },
       policy,
     );

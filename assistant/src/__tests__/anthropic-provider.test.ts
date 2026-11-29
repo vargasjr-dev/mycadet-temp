@@ -2008,7 +2008,9 @@ describe("AnthropicProvider — Cache-Control Characterization", () => {
       userMsg("Start"),
       {
         role: "assistant",
-        content: [{ type: "ui_surface" as "text", text: "invisible" }], // unknown → placeholder
+        content: [
+          { type: "ui_surface", surfaceId: "surface-1", surfaceType: "card" },
+        ],
       },
       {
         role: "user",

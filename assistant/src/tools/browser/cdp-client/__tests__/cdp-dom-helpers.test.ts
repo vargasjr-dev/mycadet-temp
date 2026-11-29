@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
@@ -338,14 +339,10 @@ describe("insertTextIntoElement", () => {
         method === "Runtime.callFunctionOn" &&
         String(params?.functionDeclaration).includes("isConnected")
       ) {
-        const verifyText = Function(
+        const verifyText: unknown = Function(
           `return (${String(params?.functionDeclaration)});`,
-        )() as (
-          this: { value: string; isConnected: boolean },
-          insertedText: string,
-          clearFirst: boolean,
-          initialLength: number,
-        ) => unknown;
+        )();
+        assert(typeof verifyText === "function");
         return {
           result: {
             value: verifyText.call(
@@ -397,18 +394,10 @@ describe("insertTextIntoElement", () => {
           method === "Runtime.callFunctionOn" &&
           String(params?.functionDeclaration).includes("isConnected")
         ) {
-          const verifyText = Function(
+          const verifyText: unknown = Function(
             `return (${String(params?.functionDeclaration)});`,
-          )() as (
-            this: {
-              value: string;
-              tagName: string;
-              isConnected: boolean;
-            },
-            insertedText: string,
-            shouldClearFirst: boolean,
-            initialLength: number | null,
-          ) => unknown;
+          )();
+          assert(typeof verifyText === "function");
           const args = z
             .array(z.looseObject({ value: z.unknown() }))
             .parse(params?.arguments);
@@ -422,7 +411,7 @@ describe("insertTextIntoElement", () => {
                 },
                 String(args[0]?.value),
                 Boolean(args[1]?.value),
-                args[2]?.value as number | null,
+                z.number().nullable().parse(args[2]?.value),
               ),
             },
           };
@@ -514,10 +503,8 @@ describe("insertTextIntoElement", () => {
             },
           };
         }
-        const selectText = Function(`return (${declaration});`)() as (
-          this: TestInput,
-          clearFirst: boolean,
-        ) => unknown;
+        const selectText: unknown = Function(`return (${declaration});`)();
+        assert(typeof selectText === "function");
         const args = z
           .array(z.looseObject({ value: z.unknown() }))
           .parse(params?.arguments);

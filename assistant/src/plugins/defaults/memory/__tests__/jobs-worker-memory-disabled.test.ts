@@ -34,7 +34,7 @@ registerJobHandler("memory_v2_activation_recompute", async (job) => {
   processed.push(job.type);
 });
 
-function jobStatuses(type: string): string[] {
+function jobStatuses(type: (typeof memoryJobs.$inferSelect)["type"]): string[] {
   return getMemoryDb()!
     .select({ status: memoryJobs.status })
     .from(memoryJobs)
