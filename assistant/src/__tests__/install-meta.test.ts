@@ -174,6 +174,24 @@ describe("writeInstallMeta", () => {
 // ─── readInstallMeta ────────────────────────────────────────────────────────
 
 describe("readInstallMeta", () => {
+  test("attributes origin from a hand-written file that omits installedAt", () => {
+    // The zod migration briefly required installedAt at parse time — a
+    // hand-written or backfill-edge file without the stamp then degraded
+    // to origin "custom", dropping the origin/slug provenance entirely.
+    // The inventory reads installedAt as null-when-unrecorded, so the
+    // schema must tolerate its absence too.
+    const dir = makeTempDir();
+    writeFileSync(
+      join(dir, "install-meta.json"),
+      JSON.stringify({ origin: "skillssh", slug: "acme/tools/lint" }, null, 2),
+    );
+
+    const meta = readInstallMeta(dir);
+    expect(meta?.origin).toBe("skillssh");
+    expect(meta?.slug).toBe("acme/tools/lint");
+    expect(meta?.installedAt).toBeUndefined();
+  });
+
   test("reads install-meta.json when it exists", () => {
     const dir = makeTempDir();
     const meta: SkillInstallMeta = {
@@ -353,7 +371,7 @@ describe("readInstallMeta", () => {
       expect(result!.origin).toBe("cadet");
       // Should have a generated installedAt since the file lacked one
       expect(typeof result!.installedAt).toBe("string");
-      expect(new Date(result!.installedAt).getTime()).not.toBeNaN();
+      expect(new Date(result!.installedAt!).getTime()).not.toBeNaN();
     });
   });
 });

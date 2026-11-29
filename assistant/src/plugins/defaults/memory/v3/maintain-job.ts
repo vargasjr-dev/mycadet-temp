@@ -739,7 +739,13 @@ async function pruneStaleSkills(deps: MaintainJobDeps): Promise<{
     }
     assistantAuthored += 1;
 
-    const referenceTime = Date.parse(meta.lastUsedAt ?? meta.installedAt);
+    // lastUsedAt, else installedAt, else no reference time — an unstampable
+    // skill is never prunable.
+    const referenceStamp = meta.lastUsedAt ?? meta.installedAt;
+    if (!referenceStamp) {
+      continue;
+    }
+    const referenceTime = Date.parse(referenceStamp);
     if (Number.isNaN(referenceTime)) {
       continue;
     }
