@@ -59,6 +59,7 @@ public class MainActivity extends BridgeActivity {
     private boolean launchScreenAttached;
     private boolean launchScreenReady;
     private SafeWebChromeClient webChromeClient;
+    private SameOriginForwarder sameOriginForwarder;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -115,6 +116,7 @@ public class MainActivity extends BridgeActivity {
             if (bridge != null) {
                 webChromeClient = new SafeWebChromeClient(bridge);
                 bridge.getWebView().setWebChromeClient(webChromeClient);
+                sameOriginForwarder = new SameOriginForwarder(bridge, this);
                 bridge.setWebViewClient(new SelfHostedWebViewClient(bridge, this));
             }
         });
@@ -150,6 +152,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SafePushNotificationsPlugin.class);
         registerPlugin(LockfilePlugin.class);
         registerPlugin(AndroidSenderNotificationPlugin.class);
+        registerPlugin(CadetNativeHttpPlugin.class);
         super.load();
     }
 
@@ -600,7 +603,35 @@ public class MainActivity extends BridgeActivity {
             activity.scheduleLaunchScreenFallback(LAUNCH_SCREEN_TIMEOUT_MS);
             mainFrameUrl = url;
             mainFrameFailed = false;
+            injectSameOriginHttpPatch(view);
             super.onPageStarted(view, url, favicon);
+        }
+
+        /**
+         * The same-origin contract's forward arms: the local server would
+         * answer every one of these with the SPA fallback (or miss the
+         * mount entirely), so the forwarder gets first refusal and only
+         * what it declines falls through to the stock asset server.
+         */
+        @Override
+        public WebResourceResponse shouldInterceptRequest(
+            WebView view,
+            WebResourceRequest request
+        ) {
+            if (activity.sameOriginForwarder != null) {
+                WebResourceResponse forwarded = activity.sameOriginForwarder.intercept(request);
+                if (forwarded != null) {
+                    return forwarded;
+                }
+            }
+            return super.shouldInterceptRequest(view, request);
+        }
+
+        private void injectSameOriginHttpPatch(WebView view) {
+            String patch = SameOriginHttpPatch.load(bridge.getConfig(), activity);
+            if (!patch.isEmpty()) {
+                view.evaluateJavascript(patch, null);
+            }
         }
 
         @Override
@@ -613,6 +644,7 @@ public class MainActivity extends BridgeActivity {
                 activity.finishPendingConnect(url);
                 activity.scheduleLaunchScreenFallback(LAUNCH_SCREEN_LOAD_FALLBACK_MS);
             }
+            injectSameOriginHttpPatch(view);
         }
 
         @Override
