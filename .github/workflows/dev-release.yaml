@@ -1,19 +1,12 @@
 name: Dev Release
 
 on:
-  # Releases fire daily at 2:00 AM Eastern from GitHub's scheduler — the
-  # GCP-scheduler/Cloud Run dispatch path is retired, so no GitHub
-  # credential lives in the cloud anymore. workflow_dispatch remains for
-  # manual fires and dry_run QA.
-  #
-  # dry_run: build and test everything, publish nothing. Publish legs are
-  # additionally gated on main + non-dry-run below, and the `dev` GitHub
-  # environment carries a main-only deployment branch policy, so nothing
-  # can publish from a non-main ref or a dry_run dispatch.
-  schedule:
-    # Cron is UTC-only: 07:00 UTC is 2am EST (winter) and 3am during
-    # daylight time.
-    - cron: "0 7 * * *"
+  # The daily fire comes from the VargasJR harness's scheduler (a 2:10 AM
+  # Eastern execute schedule that dispatches this workflow and records the
+  # outcome for the morning digest) — GitHub's own `schedule:` trigger
+  # consistently created the runs 7-12 hours past the nominal minute on
+  # this repo, so the 2am window was unreachable from here.
+  # workflow_dispatch remains for manual fires and dry_run QA.
   workflow_dispatch:
     inputs:
       dry_run:
