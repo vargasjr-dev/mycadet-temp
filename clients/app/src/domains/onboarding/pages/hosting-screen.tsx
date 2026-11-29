@@ -21,15 +21,8 @@ import { docsUrl, routes } from "@app/utils/routes";
 import { Button } from "@mycadet/design-library/components/button";
 import type { Remote } from "@mycadet/local-mode/contract";
 
-/**
- * The hosting choice is a `Remote` for every card that continues into the
- * hatch walk; "connect" is its own fork — it pairs this device with an
- * assistant already running elsewhere instead of provisioning one.
- */
-type HostingChoice = Remote | "connect";
-
 interface HostingOption {
-  mode: HostingChoice;
+  mode: Remote;
   label: string;
   subtitle: string;
   icon: ReactNode;
@@ -58,7 +51,7 @@ const HOSTING_OPTIONS: HostingOption[] = [
     icon: <Container className="h-5 w-5 shrink-0" />,
   },
   {
-    mode: "connect",
+    mode: "custom",
     label: "Connect to existing",
     subtitle:
       "Pair with an assistant already running on another machine — no install, nothing new to provision.",
@@ -78,7 +71,7 @@ export function HostingScreen() {
   const navigate = useNavigate();
   // The resolver's funnel fork reads the same verdict: a live cloud session.
   const hasCloudSession = useAuthStore((s) => s.cloudSession === "present");
-  const [selected, setSelected] = useState<HostingChoice>(
+  const [selected, setSelected] = useState<Remote>(
     hasCloudSession ? "cloud" : "local",
   );
 
@@ -89,7 +82,7 @@ export function HostingScreen() {
     : HOSTING_OPTIONS.filter((opt) => opt.mode !== "cloud");
 
   const onContinue = () => {
-    if (selected === "connect") {
+    if (selected === "custom") {
       // No provisioning follows: the pairing walk runs its own screen and
       // hands off to the assistant page on its own.
       void navigate(routes.account.onboarding.connect, SETUP_NAVIGATE);
