@@ -14,14 +14,6 @@ export {
   current as currentMainWindow,
   onMainWindowVisibilityChange,
 } from "./main-window";
-export {
-  CLI_RUNTIME_ENTRIES,
-  readRuntimeManifest,
-} from "./win32-cli/cli-installer";
-export {
-  resolveCliLauncherPaths,
-  uninstallCliLauncher,
-} from "./win32-cli/cli-launcher";
 export { hasPendingDeepLinks } from "./deep-links";
 export { hasPendingFiles } from "./file-open";
 export { onAvatarChange } from "./avatar";

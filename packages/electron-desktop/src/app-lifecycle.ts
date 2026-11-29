@@ -158,11 +158,10 @@ const applyUserDataSuffix = (environmentName: string): void => {
 };
 
 /**
- * The packaged CLI provisioning every shell shipped: the locator write plus
- * the eager provision, gated on packaged builds. The wrapper family
- * (macOS + Linux) rewrites the locator every launch so app moves and version
- * bumps self-heal; macOS also refreshes the menu's CLI rows. Windows runs the
- * launcher flow instead.
+ * Startup CLI provisioning: rewrite the locator so app moves and version
+ * bumps self-heal on the next shell invocation, and eagerly provision the
+ * runtime when the wrapper is already ours (absent/foreign wrappers keep the
+ * lazy install path). Also refreshes the menu's CLI rows.
  */
 const provisionPackagedCli = (): void => {
   writeCliLocator();
