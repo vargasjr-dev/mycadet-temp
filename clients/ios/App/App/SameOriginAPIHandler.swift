@@ -35,21 +35,29 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
     private let wrapped: WKURLSchemeHandler
     private let base: URL?
     private let session: URLSession
+    private let forwardDelegate: ForwardDelegate
 
-    /// Live routing per accepted task, keyed by identity — `WKURLSchemeTask`
-    /// is a protocol, so the identity is the only stable handle, and WebKit
-    /// hands the same task object back to `stop`.
-    private enum Route {
-        case forwarded(URLSessionDataTask, URL)
-        case assets
-    }
-    private var routes: [ObjectIdentifier: Route] = [:]
-
+    /// Streaming delivery needs delegate callbacks — the completion-handler
+    /// API buffers the whole body and fires once at the end, which would
+    /// hold an SSE stream (the assistant's `/v1/…/events/` subscription)
+    /// open with nothing delivered until the connection closes. The shared
+    /// session can't take a delegate after creation, so the handler owns
+    /// one built on the injected session's configuration; a `nil` queue
+    /// serializes the delegate callbacks.
     init(wrapping: WKURLSchemeHandler, base: URL?, session: URLSession = .shared) {
         self.wrapped = wrapping
         self.base = base
-        self.session = session
+        self.forwardDelegate = ForwardDelegate()
+        self.session = URLSession(
+            configuration: session.configuration,
+            delegate: forwardDelegate,
+            delegateQueue: nil
+        )
         super.init()
+    }
+
+    deinit {
+        session.finishTasksAndInvalidate()
     }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
@@ -59,96 +67,23 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
               let request = Self.forwardedRequest(for: task.request, to: base),
               let target = request.url
         else {
-            routes[ObjectIdentifier(task)] = .assets
             wrapped.webView(webView, start: task)
             return
         }
-        let key = ObjectIdentifier(task)
-        let dataTask = session.dataTask(with: request) { [weak self] data, response, error in
-            DispatchQueue.main.async {
-                self?.settle(task, key: key, target: target, data: data, response: response, error: error)
-            }
-        }
-        routes[key] = .forwarded(dataTask, target)
+        let dataTask = session.dataTask(with: request)
+        forwardDelegate.start(dataTask, schemeTask: task, target: target)
         dataTask.resume()
     }
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
-        let key = ObjectIdentifier(task)
-        // Dropping the route first turns the in-flight completion into a
-        // no-op: a task WebKit stopped may not be told anything further.
-        switch routes.removeValue(forKey: key) {
-        case .forwarded(let dataTask, _):
-            dataTask.cancel()
-        case .assets:
+        // A forwarded task never reaches the wrapped handler's stop — it
+        // never saw that task start. Dropping the forward first turns every
+        // later delegate callback into a no-op: a task WebKit stopped may
+        // not be told anything further, and the cancelled transfer's own
+        // completion is one of them.
+        if !forwardDelegate.stop(task) {
             wrapped.webView(webView, stop: task)
-        case nil:
-            break
         }
-    }
-
-    /// The path prefixes the frame contract forwards to the base. `/v1` is
-    /// the API surface. `/web` is the assistant surface's document mount —
-    /// the app shell iframes the web bundle there — and
-    /// `/assistant/assets/` is the web build's vite base, the prefix its
-    /// hashed asset URLs carry regardless of the mount that served the
-    /// document. Everything else stays local: the shell's origin serves
-    /// only baked assets, and the stock handler's SPA fallback must keep
-    /// answering the shell's own document routes (`/assistant` included —
-    /// the assets arm deliberately sits one segment deeper).
-    ///
-    /// This prefix set is the shell's whole coupling to the web bundle's
-    /// shape: today the forward simply rides the base's current `/web`
-    /// mount. When the assistant's version picks the dist, the resolution
-    /// changes HERE and in the base — the routing shape stays.
-    static func isForwardedPath(_ path: String) -> Bool {
-        path.hasPrefix("/v1")
-            || path.hasPrefix("/web/")
-            || path.hasPrefix("/assistant/assets/")
-    }
-
-    /// Respond on the main thread, exactly once — after a `stop` the route
-    /// is gone and the callback drops instead of touching a dead task.
-    private func settle(
-        _ task: WKURLSchemeTask,
-        key: ObjectIdentifier,
-        target: URL,
-        data: Data?,
-        response: URLResponse?,
-        error: Error?
-    ) {
-        guard routes[key] != nil else {
-            return
-        }
-        routes.removeValue(forKey: key)
-        guard let original = task.request.url else {
-            return
-        }
-        if let error {
-            task.didFailWithError(error)
-            return
-        }
-        guard let response else {
-            task.didFailWithError(URLError(.badServerResponse))
-            return
-        }
-        // Report against the URL the page asked for, not the forwarded one —
-        // the web layer validates same-origin responses.
-        let outgoing: URLResponse
-        if let http = response as? HTTPURLResponse {
-            Self.storeCookies(from: http, for: target)
-            outgoing = HTTPURLResponse(
-                url: original,
-                statusCode: http.statusCode,
-                httpVersion: nil,
-                headerFields: http.allHeaderFields as? [String: String]
-            ) ?? response
-        } else {
-            outgoing = response
-        }
-        task.didReceive(outgoing)
-        task.didReceive(data ?? Data())
-        task.didFinish()
     }
 
     /// Persist the response's cookies against the TARGET origin — the jar
@@ -268,5 +203,107 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
             data.append(buffer, count: read)
         }
         return data
+    }
+}
+
+/// The session delegate that streams each forwarded response into its
+/// scheme task as the bytes arrive — the shape an SSE subscription (the
+/// assistant's `/v1/…/events/`) needs: frames flow while the stream is
+/// open, not once it closes. A separate type because URLSession retains
+/// its delegate for the session's lifetime — a delegate-shaped handler
+/// would cycle (handler → session → handler) and never deallocate. Owns
+/// the live forward table; every callback's body dispatches to main,
+/// where the handler's own scheme-task bookkeeping runs.
+private final class ForwardDelegate: NSObject, URLSessionDataDelegate {
+    private struct Forward {
+        let dataTask: URLSessionDataTask
+        let schemeTask: WKURLSchemeTask
+        let target: URL
+    }
+
+    private var forwards: [ObjectIdentifier: Forward] = [:]
+
+    func start(_ dataTask: URLSessionDataTask, schemeTask: WKURLSchemeTask, target: URL) {
+        forwards[ObjectIdentifier(dataTask)] = Forward(
+            dataTask: dataTask,
+            schemeTask: schemeTask,
+            target: target
+        )
+    }
+
+    /// Drops the forward for a stopped scheme task, cancelling the
+    /// transfer; `false` when the task belonged to the wrapped (local) arm.
+    func stop(_ schemeTask: WKURLSchemeTask) -> Bool {
+        guard let key = forwards.first(where: { $0.value.schemeTask === schemeTask })?.key else {
+            return false
+        }
+        forwards.removeValue(forKey: key)?.dataTask.cancel()
+        return true
+    }
+
+    // MARK: URLSessionDataDelegate
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        DispatchQueue.main.async {
+            guard let forward = self.forwards[ObjectIdentifier(dataTask)],
+                  let original = forward.schemeTask.request.url
+            else {
+                completionHandler(.cancel)
+                return
+            }
+            if let http = response as? HTTPURLResponse {
+                SameOriginAPIHandler.storeCookies(from: http, for: forward.target)
+            }
+            // Report against the URL the page asked for, not the forwarded
+            // one — the web layer validates same-origin responses.
+            let outgoing: URLResponse
+            if let http = response as? HTTPURLResponse {
+                outgoing = HTTPURLResponse(
+                    url: original,
+                    statusCode: http.statusCode,
+                    httpVersion: nil,
+                    headerFields: http.allHeaderFields as? [String: String]
+                ) ?? response
+            } else {
+                outgoing = response
+            }
+            forward.schemeTask.didReceive(outgoing)
+            completionHandler(.allow)
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive data: Data
+    ) {
+        DispatchQueue.main.async {
+            guard let forward = self.forwards[ObjectIdentifier(dataTask)] else {
+                return
+            }
+            forward.schemeTask.didReceive(data)
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        DispatchQueue.main.async {
+            guard let forward = self.forwards.removeValue(forKey: ObjectIdentifier(task)) else {
+                return
+            }
+            if let error {
+                forward.schemeTask.didFailWithError(error)
+            } else {
+                forward.schemeTask.didFinish()
+            }
+        }
     }
 }
