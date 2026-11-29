@@ -53,9 +53,6 @@
     "stopRunAria": "Detener la ejecución"
   },
   "activeChatView": {
-    "retryConfirm": "Reintentar",
-    "retryMessage": "Se descartará la última respuesta y se generará de nuevo. Esto no se puede deshacer.",
-    "retryTitle": "¿Reintentar esta respuesta?",
     "startingFirst": "Iniciando tu primera conversación…",
     "stillWorking": "Tu asistente sigue trabajando…",
     "takingLonger": "Tu asistente está tardando más de lo esperado.",
@@ -773,7 +770,6 @@
     "openInSlack": "Abrir en Slack",
     "playFailed": "No se pudo leer este mensaje.",
     "readAloud": "Leer en voz alta",
-    "retry": "Reintentar",
     "stop": "Detener",
     "inspect": "Inspeccionar"
   },
@@ -1198,10 +1194,7 @@
   "useConversationLoader": {
     "authFailed": "No se pudo autenticar al usuario."
   },
-  "useConversationSecondaryActions": {
-    "assistantBusy": "Tu asistente está ocupado. Inténtalo de nuevo cuando termine de responder.",
-    "retryFailed": "No se pudo reintentar la respuesta"
-  },
+  "useConversationSecondaryActions": {},
   "useSendMessage": {
     "commandFailed": "No se pudo ejecutar ese comando. Inténtalo de nuevo."
   },

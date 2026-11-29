@@ -5,7 +5,6 @@ import {
   FileCode,
   GitBranch,
   Loader2,
-  RotateCcw,
   Square,
   Volume2,
 } from "lucide-react";
@@ -26,7 +25,7 @@ export type MessageHoverActionsProps = {
   message: DisplayMessage;
   /** Hide Copy and Read aloud when the rendered row has no message text. */
   showTextActions?: boolean;
-  /** Conversation the message belongs to (read-aloud + retry scoping). */
+  /** Conversation the message belongs to (read-aloud scoping). */
   conversationId?: string | null;
   /** Slack permalink for the message, shown as a hover action when present. */
   openInSlackUrl?: string;
@@ -34,10 +33,6 @@ export type MessageHoverActionsProps = {
   onFork?: () => void;
   /** Callback when "Inspect" is clicked. */
   onInspect?: () => void;
-  /** Callback when "Retry" is clicked. Only provided on the latest assistant
-   *  message while no turn is in flight — retry discards that response and
-   *  regenerates it. */
-  onRetry?: () => void;
   /**
    * Always-visible control after the timestamp: the quiet-turn "Worked for"
    * summary that opens the turn's steps.
@@ -125,7 +120,6 @@ export function MessageHoverActions({
   openInSlackUrl,
   onFork,
   onInspect,
-  onRetry,
   workSummary,
 }: MessageHoverActionsProps) {
   const { t } = useTranslation("chat");
@@ -202,16 +196,6 @@ export function MessageHoverActions({
       )}
 
       <div className="flex items-center gap-0.5 opacity-0 pointer-events-none transition-opacity duration-200 ease-out group-hover/msg:opacity-100 group-hover/msg:pointer-events-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto group-data-[revealed=true]/msg:opacity-100 group-data-[revealed=true]/msg:pointer-events-auto motion-reduce:transition-none">
-        {onRetry && (
-          <Button
-            {...ACTION_BUTTON_PROPS}
-            onClick={onRetry}
-            title={t("messageHoverActions.retry")}
-            aria-label={t("messageHoverActions.retry")}
-            iconOnly={<RotateCcw />}
-          />
-        )}
-
         {openInSlackUrl && (
           <Button
             {...ACTION_BUTTON_PROPS}

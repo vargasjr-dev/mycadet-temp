@@ -53,9 +53,6 @@
     "stopRunAria": "停止运行"
   },
   "activeChatView": {
-    "retryConfirm": "重试",
-    "retryMessage": "最新回复将被丢弃并重新生成。此操作无法撤销。",
-    "retryTitle": "重试此回复？",
     "startingFirst": "正在开始您的首次对话…",
     "stillWorking": "您的助手仍在工作中…",
     "takingLonger": "您的助手响应时间超出预期。",
@@ -771,7 +768,6 @@
     "openInSlack": "在 Slack 中打开",
     "playFailed": "无法朗读这条消息。",
     "readAloud": "朗读",
-    "retry": "重试",
     "stop": "停止",
     "inspect": "检查"
   },
@@ -1192,10 +1188,7 @@
   "useConversationLoader": {
     "authFailed": "用户身份验证失败。"
   },
-  "useConversationSecondaryActions": {
-    "assistantBusy": "您的助手正忙。请在回复完成后重试。",
-    "retryFailed": "无法重试响应"
-  },
+  "useConversationSecondaryActions": {},
   "useSendMessage": {
     "commandFailed": "无法运行该命令。请重试。"
   },

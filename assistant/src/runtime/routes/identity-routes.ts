@@ -158,7 +158,6 @@ async function getDetailedHealth() {
     },
     capabilities: {
       memoryOptOut: true,
-      retryLastTurn: true,
       appPins: true,
       chatsSettings: true,
       composerSettings: true,
@@ -298,7 +297,6 @@ const cesHealthSchema = z.object({
 
 const healthCapabilitiesSchema = z.object({
   memoryOptOut: z.boolean(),
-  retryLastTurn: z.boolean(),
   appPins: z.boolean(),
   chatsSettings: z.boolean().optional(),
   composerSettings: z.boolean().optional(),

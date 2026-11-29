@@ -86,7 +86,6 @@ export interface TranscriptProps {
   /** Callback for "Fork from here" from a message's hover actions. */
   onForkConversation?: (messageId: string) => void;
   /** Callback for "Retry" from the latest assistant message's hover actions. */
-  onRetryLatestTurn?: () => void;
   /** Callback for "Inspect" from a message's hover actions. */
   onInspectMessage?: (messageId: string) => void;
 
@@ -687,7 +686,6 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
       acpConnectInlineToolUseId,
       onSurfaceAction: rest.onSurfaceAction,
       onForkConversation: rest.onForkConversation,
-      onRetryLatestTurn: rest.onRetryLatestTurn,
       onInspectMessage: rest.onInspectMessage,
       renderOnboardingChoice: rest.renderOnboardingChoice,
       assistantDisplayName: rest.assistantDisplayName,

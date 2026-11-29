@@ -397,7 +397,6 @@
     "openInSlack": "Открыть в Slack",
     "playFailed": "Не удалось прочитать это сообщение.",
     "readAloud": "Прочитать вслух",
-    "retry": "Повторить",
     "stop": "Остановить",
     "inspect": "Просмотр"
   },
@@ -502,10 +501,7 @@
   "useConversationLoader": {
     "authFailed": "Не удалось аутентифицировать пользователя."
   },
-  "useConversationSecondaryActions": {
-    "assistantBusy": "Ассистент занят. Повтор, когда закончит отвечать.",
-    "retryFailed": "Не удалось повторить ответ"
-  },
+  "useConversationSecondaryActions": {},
   "useSendMessage": {
     "commandFailed": "Не удалось выполнить эту команду. Повторите попытку."
   },
