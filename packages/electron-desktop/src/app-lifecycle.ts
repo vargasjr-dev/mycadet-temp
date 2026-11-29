@@ -69,10 +69,6 @@ import {
 import { registerCompanionSurfaceSync } from "./companion-menu";
 import { install as installShare } from "./features/share";
 import { install as installVoiceModeChord } from "./features/voice-mode-chord";
-import {
-  provisionCliForCurrentUser,
-  resolveCliPathFlowOptions,
-} from "./win32-cli/cli-path-flow";
 import { provisionCliForWrapper } from "./cli-path-installer";
 import { writeCliLocator } from "./cli-installer";
 import log from "./app-logger";
@@ -169,20 +165,6 @@ const applyUserDataSuffix = (environmentName: string): void => {
  * launcher flow instead.
  */
 const provisionPackagedCli = (): void => {
-  if (!app.isPackaged) {
-    return;
-  }
-  if (process.platform === "win32") {
-    try {
-      const result = provisionCliForCurrentUser(resolveCliPathFlowOptions());
-      if (["foreign", "shadowed"].includes(result.launcherState)) {
-        log.warn(`[cli] Windows launcher is ${result.launcherState}`);
-      }
-    } catch (error) {
-      log.error("[cli] Failed to provision the Windows CLI:", error);
-    }
-    return;
-  }
   writeCliLocator();
   void provisionCliForWrapper().catch((err: unknown) => {
     log.error("[app] startup CLI provisioning failed:", err);
