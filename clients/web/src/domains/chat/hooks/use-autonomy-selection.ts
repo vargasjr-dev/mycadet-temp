@@ -1,11 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useContext } from "react";
 import { toast } from "@mycadet/design-library";
 
-import {
-  composerSettingsGetQueryKey,
-  configGetOptions,
-} from "@/generated/daemon/@tanstack/react-query.gen";
+import { composerSettingsGetQueryKey } from "@/generated/daemon/@tanstack/react-query.gen";
 import { composerSettingsPatch } from "@/generated/daemon/sdk.gen";
 import { assistantCapabilityOptions } from "@/hooks/use-assistant-capability";
 import { useAssistantCapabilityQuery } from "@/hooks/use-assistant-capability";
@@ -16,15 +12,12 @@ import {
 } from "@/lib/threshold-api";
 import { useComposerStore } from "@/domains/chat/composer-store";
 import { useConversationStore } from "@/stores/conversation-store";
+import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
 import { badRequestMessage } from "@/utils/api-errors";
 import { findConversation } from "@/utils/conversation-cache";
 import { serializeComposerWrite } from "@/domains/chat/utils/composer-configuration";
 import type { Autonomy } from "@/domains/chat/utils/composer-configuration";
 import { composerGlobalThresholdOptions } from "@/domains/chat/utils/draft-composer-configuration";
-import {
-  ComposerIdentityContext,
-  type ComposerIdentity,
-} from "@/domains/chat/components/composer-configuration-provider";
 import {
   useComposerSelectionStore,
   type SelectionKind,
@@ -39,40 +32,23 @@ import {
  * store), then either park it as the draft's pending autonomy (a draft
  * conversation, promoted when the row exists) or serialize the override write
  * against the row, and record the choice as `lastAutonomy` in the composer
- * preferences last. The configuration's summary and this hook's control
- * display the same value because both read the same selection store.
- *
- * Throws outside a `ComposerConfigurationProvider` so a missing provider fails
- * loudly rather than silently no-op'ing.
+ * preferences last. The menu's summary and this hook's control display the
+ * same value because both call this hook.
  */
 export function useAutonomySelection() {
-  const identity = useContext(ComposerIdentityContext);
-  if (!identity) {
-    throw new Error(
-      "useAutonomySelection() called outside <ComposerConfigurationProvider>. " +
-        "Mount the consumer under the provider (composed in AppProviders).",
-    );
-  }
-  const { assistantId, conversationId }: ComposerIdentity = identity;
+  const assistantId = useResolvedAssistantStore.use.assistantId();
   const { t } = useTranslation("chat");
   const queryClient = useQueryClient();
   const sessionGeneration = useComposerStore.use.sessionGeneration();
   const capability = useAssistantCapabilityQuery("composerSettings");
   const supportsPreferences = capability.data === true;
-  const activeId = useConversationStore.use.activeConversationId();
   const draftIds = useConversationStore.use.draftConversationIds();
   const pendingAutonomy = useConversationStore.use.pendingDraftAutonomy();
-  const id = conversationId ?? activeId;
+  const id = useConversationStore.use.activeConversationId();
   const scope = `${sessionGeneration}:${assistantId}:${id ?? ""}`;
   const isDraft = !!id && draftIds.has(id);
   const hasRow =
-    !!conversationId &&
-    !isDraft &&
-    !findConversation(queryClient, assistantId, conversationId)?.draft;
-  const config = useQuery({
-    ...configGetOptions({ path: { assistant_id: assistantId } }),
-    staleTime: 30_000,
-  });
+    !!id && !isDraft && !findConversation(queryClient, assistantId, id)?.draft;
   const globalThreshold = useQuery({
     ...composerGlobalThresholdOptions(assistantId),
   });
@@ -99,12 +75,7 @@ export function useAutonomySelection() {
 
   const selectAutonomy = async (value: Autonomy): Promise<boolean> => {
     const kind: SelectionKind = "autonomy";
-    if (
-      !id ||
-      !config.isSuccess ||
-      !autonomy ||
-      (!hasRow && !supportsPreferences)
-    ) {
+    if (!id || !autonomy || (!hasRow && !supportsPreferences)) {
       return false;
     }
     const selectionStore = useComposerSelectionStore.getState();
@@ -173,7 +144,8 @@ export function useAutonomySelection() {
     }
   };
 
-  return { autonomy, selectAutonomy };
+  const autonomyReady = !!autonomy && !!id && (hasRow || supportsPreferences);
+  return { autonomy, autonomyReady, selectAutonomy };
 }
 
 /**

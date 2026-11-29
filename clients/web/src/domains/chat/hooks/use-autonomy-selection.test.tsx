@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { composerConfigurationFixture } from "@/domains/chat/components/composer-configuration.test-utils";
-import { ComposerIdentityContext } from "@/domains/chat/components/composer-configuration-provider";
+import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
 
 let supported: boolean | undefined = true;
 let capabilityError = false;
@@ -65,7 +65,7 @@ import { useConversationStore } from "@/stores/conversation-store";
 import { useComposerSelectionStore } from "@/domains/chat/composer-selection-store";
 
 const clients: QueryClient[] = [];
-function setup(id: string | null = "conv-1", existingClient?: QueryClient) {
+function setup(existingClient?: QueryClient) {
   const client =
     existingClient ??
     new QueryClient({
@@ -75,26 +75,17 @@ function setup(id: string | null = "conv-1", existingClient?: QueryClient) {
       },
     });
   clients.push(client);
-  const identityRef = {
-    current: {
-      assistantId: "assistant-1",
-      conversationId: id ?? undefined,
-    },
-  };
   const hook = renderHook(() => useAutonomySelection(), {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>
-        <ComposerIdentityContext.Provider value={identityRef.current}>
-          {children}
-        </ComposerIdentityContext.Provider>
-      </QueryClientProvider>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
   });
-  return { ...hook, client, identityRef };
+  return { ...hook, client };
 }
 beforeEach(() => {
   supported = true;
   capabilityError = false;
+  useResolvedAssistantStore.setState({ assistantId: "assistant-1" });
   probeCapability.mockReset();
   probeCapability.mockImplementation(async () => supported === true);
   prefs = { ...fixture.preferences };
@@ -129,7 +120,7 @@ test("a draft's autonomy selection parks the pending autonomy and saves the pref
     activeConversationId: "draft-1",
     draftConversationIds: new Set(["draft-1"]),
   });
-  const hook = setup(null);
+  const hook = setup();
   await waitFor(() => expect(hook.result.current.autonomy).toBe("medium"));
   await act(async () => {
     await hook.result.current.selectAutonomy("none");
@@ -213,7 +204,10 @@ test("last-used autonomy follows selection order across composer remounts", asyn
   });
   await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
   first.unmount();
-  const second = setup("conv-2", first.client);
+  act(() => {
+    useConversationStore.getState().setActiveConversationId("conv-2");
+  });
+  const second = setup(first.client);
   await waitFor(() => expect(second.result.current.autonomy).toBe("medium"));
   let later!: Promise<boolean>;
   act(() => {
@@ -254,10 +248,6 @@ test("an autonomy save finishing in another chat cannot replace its selection", 
     pending = hook.result.current.selectAutonomy("high");
   });
   act(() => {
-    hook.identityRef.current = {
-      assistantId: "assistant-1",
-      conversationId: "conv-2",
-    };
     useConversationStore.getState().setActiveConversationId("conv-2");
     hook.rerender();
   });

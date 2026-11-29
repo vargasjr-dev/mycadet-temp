@@ -122,17 +122,9 @@ function NewModeButton({
  * hooks mount only when the autonomy group's content renders; the selection
  * rides useAutonomySelection directly, not the configuration.
  */
-function AutonomySelection({
-  autonomy,
-  autonomyReady,
-  mobile,
-}: {
-  autonomy: Autonomy | null;
-  autonomyReady: boolean;
-  mobile: boolean;
-}) {
+function AutonomySelection({ mobile }: { mobile: boolean }) {
   const { t } = useTranslation("chat");
-  const { selectAutonomy } = useAutonomySelection();
+  const { autonomy, autonomyReady, selectAutonomy } = useAutonomySelection();
   return (
     <SegmentControl
       ariaLabel={t("composerConfiguration.autonomyTitle")}
@@ -160,6 +152,7 @@ export function ComposerConfigurationContent({
 }) {
   const { t } = useTranslation("chat");
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
+  const { autonomy } = useAutonomySelection();
   const [view, setView] = useState<"collapsed" | "autonomy" | "model" | "all">(
     "collapsed",
   );
@@ -171,8 +164,8 @@ export function ComposerConfigurationContent({
   const active = configuration.profiles.find(
     (entry) => entry.name === configuration.mode,
   );
-  const autonomyLabel = configuration.autonomy
-    ? t(AUTONOMY_COPY[configuration.autonomy].label)
+  const autonomyLabel = autonomy
+    ? t(AUTONOMY_COPY[autonomy].label)
     : t("composerConfiguration.loading");
   const available = (entry: ProfilePickerEntry) =>
     configuration.modeReady &&
@@ -352,7 +345,7 @@ export function ComposerConfigurationContent({
                 aria-label={t("composerConfiguration.autonomyTitle")}
               >
                 <span className="composer-config-icon">
-                  <AutonomyIcon value={configuration.autonomy} />
+                  <AutonomyIcon value={autonomy} />
                 </span>
                 <span className="composer-config-summary-text">
                   <span className="composer-config-summary-title">
@@ -365,11 +358,9 @@ export function ComposerConfigurationContent({
                   {view !== "autonomy" && (
                     <span
                       className="composer-config-summary-hint"
-                      data-tone={
-                        configuration.autonomy === "high" ? "danger" : undefined
-                      }
+                      data-tone={autonomy === "high" ? "danger" : undefined}
                     >
-                      <AutonomyDescription value={configuration.autonomy} />
+                      <AutonomyDescription value={autonomy} />
                     </span>
                   )}
                 </span>
@@ -377,19 +368,13 @@ export function ComposerConfigurationContent({
               </Collapsible.Trigger>
               <Collapsible.Content>
                 <div className="composer-config-expanded">
-                  <AutonomySelection
-                    autonomy={configuration.autonomy}
-                    autonomyReady={configuration.autonomyReady}
-                    mobile={mobile}
-                  />
+                  <AutonomySelection mobile={mobile} />
                   <p
                     className="composer-config-hint"
-                    data-tone={
-                      configuration.autonomy === "high" ? "danger" : undefined
-                    }
+                    data-tone={autonomy === "high" ? "danger" : undefined}
                     aria-live="polite"
                   >
-                    <AutonomyDescription value={configuration.autonomy} />
+                    <AutonomyDescription value={autonomy} />
                   </p>
                 </div>
               </Collapsible.Content>

@@ -17,7 +17,6 @@ export function composerConfigurationFixture(): ComposerConfiguration {
     open: true,
     setOpen: () => {},
     mode: "balanced",
-    autonomy: "medium",
     profiles,
     allProfiles: profiles,
     favorites: profiles.slice(0, 5),
@@ -29,7 +28,6 @@ export function composerConfigurationFixture(): ComposerConfiguration {
     preferencesAvailable: true,
     supportsPreferences: true,
     modeReady: true,
-    autonomyReady: true,
     readyForDraft: true,
     selectMode: async () => true,
   };

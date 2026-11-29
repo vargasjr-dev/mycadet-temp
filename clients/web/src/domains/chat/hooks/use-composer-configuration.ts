@@ -19,7 +19,6 @@ import {
   composerProfiles,
   favoriteModes,
   serializeComposerWrite,
-  type Autonomy,
 } from "@/domains/chat/utils/composer-configuration";
 import {
   composerGlobalThresholdOptions,
@@ -48,10 +47,7 @@ import {
 } from "@/hooks/use-assistant-capability";
 import { useTranslation } from "@/i18n";
 import { useSupportsCompleteProfileSnapshots } from "@/lib/backwards-compat/complete-profile-snapshots";
-import {
-  getConversationOverride,
-  setConversationOverride,
-} from "@/lib/threshold-api";
+import { setConversationOverride } from "@/lib/threshold-api";
 import { useComposerStore } from "@/domains/chat/composer-store";
 import {
   useComposerSelectionStore,
@@ -106,11 +102,6 @@ export function useComposerConfiguration(
   const globalThreshold = useQuery({
     ...composerGlobalThresholdOptions(assistantId),
   });
-  const threshold = useQuery({
-    queryKey: ["conversationThresholdOverride", assistantId, id],
-    queryFn: () => getConversationOverride(assistantId, id!),
-    enabled: hasRow,
-  });
   const settings = useQuery({
     ...composerSettingsGetOptions({ path: { assistant_id: assistantId } }),
     enabled: supportsPreferences,
@@ -132,19 +123,6 @@ export function useComposerConfiguration(
     conversation.data?.conversation.inferenceProfile ??
     config.data?.llm?.activeProfile ??
     null;
-  const rawAutonomy =
-    local?.autonomy ??
-    (id ? pendingAutonomy.get(id) : undefined) ??
-    (hasRow && !threshold.isSuccess
-      ? undefined
-      : (threshold.data ?? globalThreshold.data?.interactive));
-  const autonomy: Autonomy | null =
-    rawAutonomy === "none" ||
-    rawAutonomy === "low" ||
-    rawAutonomy === "medium" ||
-    rawAutonomy === "high"
-      ? rawAutonomy
-      : null;
   const visibleProfiles = visibleProfilesForPicker(allProfiles, [mode], {
     requireOwnProviderAndModel,
   });
@@ -433,7 +411,6 @@ export function useComposerConfiguration(
     open,
     setOpen,
     mode,
-    autonomy,
     profiles: visibleProfiles,
     allProfiles,
     favorites,
@@ -441,7 +418,6 @@ export function useComposerConfiguration(
     preferencesAvailable: settings.isSuccess,
     supportsPreferences,
     modeReady: config.isSuccess && !!id,
-    autonomyReady: !!autonomy && !!id && (hasRow || supportsPreferences),
     readyForDraft:
       !(saving[scope] ?? 0) &&
       (!isDraft ||

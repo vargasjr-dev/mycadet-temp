@@ -4,18 +4,6 @@ import {
   type ComposerConfiguration,
 } from "@/domains/chat/hooks/use-composer-configuration";
 
-/** The identity a composer selection flow writes against. */
-export interface ComposerIdentity {
-  assistantId: string;
-  conversationId: string | undefined;
-}
-
-const ComposerIdentityContextImpl = createContext<ComposerIdentity | null>(
-  null,
-);
-
-export const ComposerIdentityContext = ComposerIdentityContextImpl;
-
 const ConfigurationContext = createContext<ComposerConfiguration | null>(null);
 
 function ConnectedComposerConfigurationProvider({
@@ -29,13 +17,9 @@ function ConnectedComposerConfigurationProvider({
 }) {
   const configuration = useComposerConfiguration(assistantId, conversationId);
   return (
-    <ComposerIdentityContextImpl.Provider
-      value={{ assistantId, conversationId }}
-    >
-      <ConfigurationContext.Provider value={configuration}>
-        {children}
-      </ConfigurationContext.Provider>
-    </ComposerIdentityContextImpl.Provider>
+    <ConfigurationContext.Provider value={configuration}>
+      {children}
+    </ConfigurationContext.Provider>
   );
 }
 

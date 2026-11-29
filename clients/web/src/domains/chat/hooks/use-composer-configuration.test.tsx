@@ -136,7 +136,7 @@ afterEach(() => {
   }
 });
 
-test("draft autonomy remains scoped and defaults snapshot only once", async () => {
+test("draft init seeds the pending profile and autonomy defaults once", async () => {
   useConversationStore.setState({
     activeConversationId: "draft-1",
     draftConversationIds: new Set(["draft-1"]),
@@ -164,7 +164,6 @@ test("a failed capability probe keeps a draft pending until saved choices can lo
   const hook = setup(null);
   await waitFor(() => {
     expect(hook.result.current.modeReady).toBe(true);
-    expect(hook.result.current.autonomy).toBe("medium");
   });
   expect(hook.result.current.readyForDraft).toBe(false);
   expect(
@@ -224,7 +223,6 @@ test.each(["draft model", "conversation model"])(
     }
     const hook = setup();
     await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-    await waitFor(() => expect(hook.result.current.autonomy).toBe("medium"));
     let selection!: Promise<boolean>;
     act(() => {
       selection = hook.result.current.selectMode("quality-optimized");
@@ -278,7 +276,6 @@ test("existing conversations never inherit last-used settings on open", async ()
   const hook = setup();
   await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
   expect(hook.result.current.mode).toBe("balanced");
-  expect(hook.result.current.autonomy).toBe("medium");
   expect(put).not.toHaveBeenCalled();
   expect(setOverride).not.toHaveBeenCalled();
 });
@@ -384,9 +381,11 @@ test.each(["mode", "autonomy"] as const)(
     }
     const hook = setup();
     await waitFor(() => {
-      expect(hook.result.current[kind]).toBe(
-        kind === "mode" ? "balanced" : "medium",
-      );
+      if (kind === "mode") {
+        expect(hook.result.current.mode).toBe("balanced");
+      } else {
+        expect(setOverride).toHaveBeenCalledTimes(1);
+      }
     });
     expect(
       useConversationStore.getState().pendingDraftProfiles.has("conv-1"),
@@ -473,7 +472,7 @@ test("last-used mode follows selection order across composer remounts", async ()
     return { data: {} };
   });
   const first = setup();
-  await waitFor(() => expect(first.result.current.autonomyReady).toBe(true));
+  await waitFor(() => expect(first.result.current.modeReady).toBe(true));
   let earlier!: Promise<boolean>;
   act(() => {
     earlier = first.result.current.selectMode("os-beta");
@@ -481,7 +480,7 @@ test("last-used mode follows selection order across composer remounts", async ()
   await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
   first.unmount();
   const second = setup("conv-2", first.client);
-  await waitFor(() => expect(second.result.current.autonomyReady).toBe(true));
+  await waitFor(() => expect(second.result.current.modeReady).toBe(true));
   let later!: Promise<boolean>;
   act(() => {
     later = second.result.current.selectMode("latency-optimized");

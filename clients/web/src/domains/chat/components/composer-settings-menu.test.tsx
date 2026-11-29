@@ -22,7 +22,11 @@ const selectAutonomy = mock<(value: string) => Promise<boolean>>(
   async () => true,
 );
 mock.module("@/domains/chat/hooks/use-autonomy-selection", () => ({
-  useAutonomySelection: () => ({ selectAutonomy }),
+  useAutonomySelection: () => ({
+    autonomy: "medium",
+    autonomyReady: true,
+    selectAutonomy,
+  }),
 }));
 
 afterEach(() => {

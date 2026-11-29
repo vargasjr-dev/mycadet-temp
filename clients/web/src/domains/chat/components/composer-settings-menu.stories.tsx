@@ -18,8 +18,6 @@ function useDemoConfiguration({
     base.open = false;
     if (initialState === "loading") {
       base.modeReady = false;
-      base.autonomyReady = false;
-      base.autonomy = null;
       base.mode = null;
     }
     if (initialState === "legacy") {
@@ -66,10 +64,6 @@ function useDemoConfiguration({
           ).map((entry) => entry.name),
         },
       }));
-      return true;
-    },
-    selectAutonomy: async (autonomy: NonNullable<typeof state.autonomy>) => {
-      setState((current) => ({ ...current, autonomy }));
       return true;
     },
   };
