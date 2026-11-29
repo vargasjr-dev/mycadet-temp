@@ -275,7 +275,7 @@ export function useComposerConfiguration(
     [assistantId, queryClient, sessionGeneration],
   );
 
-  const select = async (value: string) => {
+  const selectMode = async (value: string) => {
     if (!id || !config.isSuccess) {
       return false;
     }
@@ -424,7 +424,7 @@ export function useComposerConfiguration(
         initializedDrafts.has(id!) ||
         (capabilityKnown &&
           (config.isError || globalThreshold.isError || settings.isError))),
-    selectMode: (name: string) => select(name),
+    selectMode,
   };
 }
 export type ComposerConfiguration = ReturnType<typeof useComposerConfiguration>;
