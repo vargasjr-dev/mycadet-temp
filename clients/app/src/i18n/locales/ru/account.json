@@ -282,7 +282,7 @@
     },
     "healthSection": "Состояние",
     "healthHealthy": "Здоров",
-    "healthUnhealthy": "Проблемы — {{detail}}",
+    "healthUnhealthy": "Проблемы — {detail}",
     "healthChecking": "Проверяем состояние...",
     "healthUnknown": "Состояние неизвестно"
   },
@@ -296,7 +296,7 @@
   },
   "vellumMigration": {
     "title": "Импорт из Vellum",
-    "body": "Мы перенесём ассистентов ({{count}}) — около {{size}} — из вашей установки Vellum в Cadet.",
+    "body": "Мы перенесём ассистентов ({count}) — около {size} — из вашей установки Vellum в Cadet.",
     "sleepNote": "Ассистенты Vellum засыпают на время переноса данных и просыпаются в Cadet, когда всё готово.",
     "neverAgain": "Больше не спрашивать",
     "begin": "Начать перенос",

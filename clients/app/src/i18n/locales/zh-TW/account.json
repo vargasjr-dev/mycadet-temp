@@ -211,7 +211,7 @@
   },
   "vellumMigration": {
     "title": "從 Vellum 匯入",
-    "body": "我們會把 {{count}} 個助手（約 {{size}}）從你的 Vellum 安裝遷入 Cadet。",
+    "body": "我們會把 {count} 個助手（約 {size}）從你的 Vellum 安裝遷入 Cadet。",
     "sleepNote": "資料遷移期間，你的 Vellum 助手會進入休眠，完成後在 Cadet 中醒來。",
     "neverAgain": "不要再詢問",
     "begin": "開始遷移",

@@ -282,7 +282,7 @@
     },
     "healthSection": "健康状态",
     "healthHealthy": "健康",
-    "healthUnhealthy": "异常 — {{detail}}",
+    "healthUnhealthy": "异常 — {detail}",
     "healthChecking": "正在检查健康状态...",
     "healthUnknown": "健康状态未知"
   },
@@ -296,7 +296,7 @@
   },
   "vellumMigration": {
     "title": "从 Vellum 导入",
-    "body": "我们会把 {{count}} 个助手（约 {{size}}）从你的 Vellum 安装迁入 Cadet。",
+    "body": "我们会把 {count} 个助手（约 {size}）从你的 Vellum 安装迁入 Cadet。",
     "sleepNote": "数据迁移期间，你的 Vellum 助手会进入休眠，完成后在 Cadet 中醒来。",
     "neverAgain": "不再询问",
     "begin": "开始迁移",
