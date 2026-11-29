@@ -7,6 +7,14 @@ import WebKit
 /// the control-plane default) — and every other request is handed to
 /// Capacitor's stock asset handler.
 ///
+/// The same forwarding carries the assistant surface's bundle mount: the
+/// app shell iframes the web bundle at `/web/assistant/*`, and the web
+/// build's hashed assets load from `/assistant/assets/*` (its vite base —
+/// the desktop shell's `app://` handler maps the same pair). Without the
+/// forward, the stock handler's SPA fallback would answer the frame's
+/// document with the STANDALONE bundle, whose router has no `/web` routes —
+/// the frame 404s inside itself.
+///
 /// Every other Cadet surface keeps this contract one way or another: the
 /// web dev server proxies `/v1`, the desktop shell's `app://` protocol
 /// handler forwards it, the edge and cloud takeovers route it. The mobile
@@ -47,7 +55,7 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url,
               let base,
-              url.path.hasPrefix("/v1"),
+              Self.isForwardedPath(url.path),
               let request = Self.forwardedRequest(for: task.request, to: base),
               let target = request.url
         else {
@@ -77,6 +85,26 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
         case nil:
             break
         }
+    }
+
+    /// The path prefixes the frame contract forwards to the base. `/v1` is
+    /// the API surface. `/web` is the assistant surface's document mount —
+    /// the app shell iframes the web bundle there — and
+    /// `/assistant/assets/` is the web build's vite base, the prefix its
+    /// hashed asset URLs carry regardless of the mount that served the
+    /// document. Everything else stays local: the shell's origin serves
+    /// only baked assets, and the stock handler's SPA fallback must keep
+    /// answering the shell's own document routes (`/assistant` included —
+    /// the assets arm deliberately sits one segment deeper).
+    ///
+    /// This prefix set is the shell's whole coupling to the web bundle's
+    /// shape: today the forward simply rides the base's current `/web`
+    /// mount. When the assistant's version picks the dist, the resolution
+    /// changes HERE and in the base — the routing shape stays.
+    static func isForwardedPath(_ path: String) -> Bool {
+        path.hasPrefix("/v1")
+            || path.hasPrefix("/web/")
+            || path.hasPrefix("/assistant/assets/")
     }
 
     /// Respond on the main thread, exactly once — after a `stop` the route
