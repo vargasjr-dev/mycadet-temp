@@ -18,7 +18,6 @@ mock.module("../plugin-index.js", () => ({
     model: "m",
     dimensions: 1,
   }),
-  computeSparseEmbedding: () => ({ indices: [], values: [] }),
   indexDocument: async (_cfg: unknown, plugin: string) => {
     received.plugin = plugin;
     return { documentId: "d", provider: "p", model: "m", dimensions: 1 };

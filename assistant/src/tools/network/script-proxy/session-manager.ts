@@ -436,7 +436,7 @@ function buildSessionStartHooks(): SessionStartHooks {
       return createProxyServer(config);
     },
 
-    getCAPath: (dataDir: string) => getCAPath(dataDir),
+    getCAPath,
   };
 }
 

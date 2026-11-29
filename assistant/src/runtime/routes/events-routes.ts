@@ -757,7 +757,7 @@ export const ROUTES: RouteDefinition[] = [
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
     },
-    handler: (args) => handleSubscribeAssistantEvents(args),
+    handler: handleSubscribeAssistantEvents,
   },
   {
     operationId: "events_tail_get",
@@ -806,6 +806,6 @@ export const ROUTES: RouteDefinition[] = [
           "Seq of the last returned event (or fromSeq when the tail is empty but contiguous). Null when complete is false.",
         ),
     }),
-    handler: (args) => handleEventsTail(args),
+    handler: handleEventsTail,
   },
 ];

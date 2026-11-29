@@ -121,7 +121,7 @@ export const credentialRequestRoutes: IpcRoute[] = [
         getConfigFileCache(),
         parsed,
         {
-          getCloudAssistantId: () => resolveCloudAssistantId(),
+          getCloudAssistantId: resolveCloudAssistantId,
           ensurePublicIngressLive: ensurePublicIngressLiveForCredentialLink,
         },
       );

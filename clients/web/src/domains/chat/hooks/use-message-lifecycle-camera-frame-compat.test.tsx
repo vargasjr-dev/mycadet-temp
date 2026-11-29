@@ -28,10 +28,10 @@ import { useMessageLifecycle } from "@/domains/chat/hooks/use-message-lifecycle"
 import { useTranscriptMessages } from "@/domains/chat/transcript/use-transcript-messages";
 import {
   makeServerMessage,
-  messageText,
   textBody,
   wireTextBody,
 } from "@/domains/chat/utils/message-test-helpers";
+import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 import * as messageMapper from "@/domains/chat/utils/map-runtime-message";
 import { __resetForTesting, publish } from "@/lib/event-bus";
 import { parseAssistantEvent } from "@/lib/streaming/event-parser";
@@ -242,7 +242,7 @@ describe("camera frames on a legacy web bundle", () => {
         thumbnailUrl: null,
       },
     ]);
-    expect(messageText(recovered[0])).toBe("(camera frame)");
+    expect(messagePlainText(recovered[0])).toBe("(camera frame)");
     expect(recovered[0]?.isCameraFrame).toBeUndefined();
     expect(useChatSessionStore.getState().optimisticSends).toEqual([
       optimistic,

@@ -182,10 +182,6 @@ const resetIdentities = (payload: Record<string, unknown>): void => {
 const show = (payload: Record<string, unknown>): Promise<ShowResult> =>
   wrapperFor(SHOW_CHANNEL)(defaultEvent, payload) as Promise<ShowResult>;
 
-/** The same, through the boundary schema, for what the parse itself decides. */
-const showParsed = (payload: Record<string, unknown>): Promise<ShowResult> =>
-  show(payload);
-
 /** What the boundary hands the handler, for asserting on what survived it. */
 const parseShowPayload = (
   payload: Record<string, unknown>,
@@ -734,14 +730,14 @@ describe("sender", () => {
       },
     });
 
-    await showParsed({
+    await show({
       category: "notificationIntent",
       title: "T",
       body: "B",
       deliveryId: "dropped-1",
       sender: { id: "assistant-1", name: "Aria" },
     });
-    await showParsed({
+    await show({
       category: "notificationIntent",
       title: "T",
       body: "B",

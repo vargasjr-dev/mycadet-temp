@@ -1,4 +1,3 @@
-import type { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { getSqlite } from "../persistence/db-connection.js";
@@ -10,10 +9,6 @@ import type { ToolContext } from "../tools/types.js";
 
 await initializeDb();
 
-function getRawDb(): Database {
-  return getSqlite();
-}
-
 const ctx: ToolContext = {
   workingDir: "/tmp",
   conversationId: "test-conversation",
@@ -21,7 +16,7 @@ const ctx: ToolContext = {
 };
 
 function clearFollowups(): void {
-  getRawDb().run("DELETE FROM followups");
+  getSqlite().run("DELETE FROM followups");
 }
 
 function extractFollowupId(content: string): string {

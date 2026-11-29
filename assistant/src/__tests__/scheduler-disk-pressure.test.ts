@@ -84,10 +84,6 @@ import { runScheduleOnce } from "../schedule/scheduler.js";
 
 await initializeDb();
 
-function rawDb(): import("bun:sqlite").Database {
-  return getSqlite();
-}
-
 describe("scheduler disk pressure gate", () => {
   beforeEach(() => {
     locked = true;
@@ -117,7 +113,7 @@ describe("scheduler disk pressure gate", () => {
     expect(mockProcessMessage).not.toHaveBeenCalled();
     expect(mockEmitNotificationSignal).not.toHaveBeenCalled();
 
-    const row = rawDb()
+    const row = getSqlite()
       .query<
         { status: string; next_run_at: number },
         SQLQueryBindings[]
@@ -125,7 +121,7 @@ describe("scheduler disk pressure gate", () => {
       .get(schedule.id);
     expect(row).toEqual({ status: "active", next_run_at: dueAt });
 
-    const runCount = rawDb()
+    const runCount = getSqlite()
       .query<{ count: number }, []>("SELECT COUNT(*) AS count FROM cron_runs")
       .get()!;
     expect(runCount.count).toBe(0);

@@ -657,16 +657,13 @@ export async function runAgentLoopImpl(
   const turnOverrideProfile = requestedOverrideProfile;
   const forceOverrideProfile = options?.forceOverrideProfile === true;
 
-  const readCurrentOverrideProfile = (): string | undefined =>
-    readRequestedOverrideProfile();
-
   // Best-effort attribution for error classification: names the resolved
   // connection and profile so credential/connection errors point at the
   // exact slot to fix instead of a generic banner. Resolution can itself
   // throw on a broken config — attribution must never mask the real error.
   const turnErrorAttribution = (): ConversationErrorAttribution => {
     try {
-      const overrideProfile = readCurrentOverrideProfile();
+      const overrideProfile = readRequestedOverrideProfile();
       // Mirrors dispatch's selection (including the resolvable-provider
       // healing) so attribution names the profile that actually ran.
       const resolveOpts = {
@@ -746,7 +743,7 @@ export async function runAgentLoopImpl(
 
   let appliedOverrideProfile = turnOverrideProfile;
   const refreshCurrentProfileState = (): string | undefined => {
-    const currentOverrideProfile = readCurrentOverrideProfile();
+    const currentOverrideProfile = readRequestedOverrideProfile();
     if (currentOverrideProfile !== appliedOverrideProfile) {
       currentEffectiveContextWindow = resolveEffectiveContextWindow({
         llm: config.llm,

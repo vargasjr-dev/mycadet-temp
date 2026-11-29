@@ -68,10 +68,6 @@ await initializeDb();
 
 let capturedMcpTools: string[] = [];
 
-function rawDb(): import("bun:sqlite").Database {
-  return getSqlite();
-}
-
 afterEach(() => {
   resetScheduleToolSurfaceReadinessForTests();
   processedPrompts.length = 0;
@@ -92,7 +88,9 @@ describe("automatic schedule MCP readiness", () => {
       message: "Tag new Reader documents",
       mode: "execute",
     });
-    rawDb().run("UPDATE cron_jobs SET next_run_at = ?", [Date.now() - 1000]);
+    getSqlite().run("UPDATE cron_jobs SET next_run_at = ?", [
+      Date.now() - 1000,
+    ]);
 
     const result = await runDueSchedulesOnce();
 
@@ -100,14 +98,14 @@ describe("automatic schedule MCP readiness", () => {
     expect(result.skipped).toBe(1);
     expect(result.completed).toBe(0);
     expect(processedPrompts).toEqual([]);
-    const runs = rawDb()
+    const runs = getSqlite()
       .query<
         { status: string },
         [string]
       >("SELECT status FROM cron_runs WHERE job_id = ?")
       .all(job.id);
     expect(runs).toEqual([]);
-    const row = rawDb()
+    const row = getSqlite()
       .query<
         { status: string; enabled: number },
         [string]
@@ -132,7 +130,9 @@ describe("automatic schedule MCP readiness", () => {
       mode: "script",
       script: "true",
     });
-    rawDb().run("UPDATE cron_jobs SET next_run_at = ?", [Date.now() - 1000]);
+    getSqlite().run("UPDATE cron_jobs SET next_run_at = ?", [
+      Date.now() - 1000,
+    ]);
 
     const result = await runDueSchedulesOnce();
 
@@ -162,7 +162,9 @@ describe("automatic schedule MCP readiness", () => {
       message: "Build the Reader digest",
       mode: "execute",
     });
-    rawDb().run("UPDATE cron_jobs SET next_run_at = ?", [Date.now() - 1000]);
+    getSqlite().run("UPDATE cron_jobs SET next_run_at = ?", [
+      Date.now() - 1000,
+    ]);
 
     const result = await runDueSchedulesOnce();
 

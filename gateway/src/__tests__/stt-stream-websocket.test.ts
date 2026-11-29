@@ -20,7 +20,7 @@ const mockFindCadetGuardian = mock(
   }),
 );
 mock.module("../auth/guardian-bootstrap.js", () => ({
-  findCadetGuardian: () => mockFindCadetGuardian(),
+  findCadetGuardian: mockFindCadetGuardian,
 }));
 
 let testConfig = makeConfig();

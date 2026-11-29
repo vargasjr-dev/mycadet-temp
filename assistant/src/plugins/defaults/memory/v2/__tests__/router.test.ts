@@ -71,7 +71,7 @@ function makeRecordingLogger(): unknown {
 }
 
 mock.module("../../../../../util/logger.js", () => ({
-  getLogger: () => makeRecordingLogger(),
+  getLogger: makeRecordingLogger,
 }));
 
 mock.module("../../substrate/skill-store.js", () => ({

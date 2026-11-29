@@ -394,7 +394,7 @@ export const ROUTES: RouteDefinition[] = [
     description: "Return current Twilio configuration status.",
     tags: ["integrations"],
     responseBody: TwilioConfigResultSchema,
-    handler: () => handleGetTwilioConfig(),
+    handler: handleGetTwilioConfig,
   },
   {
     operationId: "integrations_twilio_credentials_post",
@@ -426,7 +426,7 @@ export const ROUTES: RouteDefinition[] = [
     description: "Remove stored Twilio credentials.",
     tags: ["integrations"],
     responseBody: TwilioCredentialsResultSchema,
-    handler: () => handleClearTwilioCredentials(),
+    handler: handleClearTwilioCredentials,
   },
   {
     operationId: "integrations_twilio_numbers_get",
@@ -440,7 +440,7 @@ export const ROUTES: RouteDefinition[] = [
     description: "List phone numbers on the Twilio account.",
     tags: ["integrations"],
     responseBody: TwilioNumbersResultSchema,
-    handler: () => handleListTwilioNumbers(),
+    handler: handleListTwilioNumbers,
   },
   {
     operationId: "integrations_twilio_numbers_provision_post",

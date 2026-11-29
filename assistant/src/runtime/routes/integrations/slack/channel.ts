@@ -109,7 +109,7 @@ export const ROUTES: RouteDefinition[] = [
     description: "Check current Slack channel configuration status.",
     tags: ["integrations"],
     responseBody: SlackChannelConfigResultSchema,
-    handler: () => handleGetSlackChannelConfig(),
+    handler: handleGetSlackChannelConfig,
   },
   {
     operationId: "integrations_slack_channel_config_post",
@@ -153,6 +153,6 @@ export const ROUTES: RouteDefinition[] = [
     description: "Clear stored Slack channel credentials.",
     tags: ["integrations"],
     responseBody: SlackChannelConfigResultSchema,
-    handler: () => handleClearSlackChannelConfig(),
+    handler: handleClearSlackChannelConfig,
   },
 ];

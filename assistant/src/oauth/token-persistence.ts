@@ -40,8 +40,8 @@ import {
 // ---------------------------------------------------------------------------
 
 const secureKeyBackend: SecureKeyBackend = {
-  get: (key: string) => getSecureKeyAsync(key),
-  set: (key: string, value: string) => setSecureKeyAsync(key, value),
+  get: getSecureKeyAsync,
+  set: setSecureKeyAsync,
   delete: async (key: string) => deleteSecureKeyAsync(key),
   list: async () => [],
 };

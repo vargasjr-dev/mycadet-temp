@@ -30,10 +30,8 @@ const callTelegramBotApiMultipartMock = mock<
 const getAttachmentContentMock = mock<GetAttachmentContent>(() => null);
 
 mock.module("./api.js", () => ({
-  callTelegramBotApi: (method: string, body: Record<string, unknown>) =>
-    callTelegramBotApiMock(method, body),
-  callTelegramBotApiMultipart: (method: string, form: FormData) =>
-    callTelegramBotApiMultipartMock(method, form),
+  callTelegramBotApi: callTelegramBotApiMock,
+  callTelegramBotApiMultipart: callTelegramBotApiMultipartMock,
   TelegramNonRetryableError: class TelegramNonRetryableError extends Error {
     readonly description: string | undefined;
     constructor(message: string, description?: string) {
@@ -45,8 +43,7 @@ mock.module("./api.js", () => ({
 }));
 
 mock.module("../../../persistence/attachments-store.js", () => ({
-  getAttachmentContent: (attachmentId: string) =>
-    getAttachmentContentMock(attachmentId),
+  getAttachmentContent: getAttachmentContentMock,
 }));
 
 const { TelegramNonRetryableError } = await import("./api.js");

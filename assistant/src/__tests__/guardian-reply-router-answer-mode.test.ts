@@ -31,8 +31,7 @@ let requestsById = new Map<string, GuardianRequestWire>();
 let pendingList: GuardianRequestWire[] = [];
 
 mock.module("../approvals/guardian-decision-primitive.js", () => ({
-  applyGuardianDecision: (params: Record<string, unknown>) =>
-    applyGuardianDecisionMock(params),
+  applyGuardianDecision: applyGuardianDecisionMock,
 }));
 
 // Spread the actual module so transitive importers of names this

@@ -115,9 +115,9 @@ mock.module("../tts/provider-catalog.js", () => ({
     guardMocksActive
       ? fakeCatalog.map((e) => e.id)
       : realProviderCatalogModule.listCatalogProviderIds(),
-  getCatalogProvider: (id: string) => {
+  getProviderDefinition: (id: string) => {
     if (!guardMocksActive) {
-      return realProviderCatalogModule.getCatalogProvider(id);
+      return realProviderCatalogModule.getProviderDefinition(id);
     }
     const entry = fakeCatalog.find((e) => e.id === id);
     if (!entry) {

@@ -82,8 +82,9 @@ export async function embed(input: EmbeddingInput): Promise<EmbedResult> {
 export async function generateSparseEmbedding(
   text: string,
 ): Promise<SparseEmbedding> {
-  const { computeSparseEmbedding } = await import("./plugin-index.js");
-  return computeSparseEmbedding(text);
+  const { generateSparseEmbedding: encodeSparse } =
+    await import("./embedding-backend.js");
+  return encodeSparse(text);
 }
 
 /**

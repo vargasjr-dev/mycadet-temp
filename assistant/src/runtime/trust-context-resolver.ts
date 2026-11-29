@@ -111,12 +111,6 @@ export function resolveRoutingState(
  * Convenience: compute routing state from a TrustContext
  * (the shape persisted in stored payloads and used by the retry sweep).
  */
-export function resolveRoutingStateFromRuntime(
-  ctx: TrustContext,
-): RoutingState {
-  return resolveRoutingState(ctx);
-}
-
 /**
  * Override the sourceChannel on a resolved TrustContext.
  *

@@ -500,6 +500,6 @@ export const ROUTES: RouteDefinition[] = [
         .array(savedWorkflowSchema)
         .describe("Saved workflow entries"),
     }),
-    handler: () => handleListSavedWorkflows(),
+    handler: handleListSavedWorkflows,
   },
 ];

@@ -79,15 +79,6 @@ export function getSandboxRootDir(): string {
 }
 
 /**
- * Returns the default sandbox working directory ($CADET_WORKSPACE_DIR).
- * This is the workspace root — tool working directories should use this
- * path unless explicitly overridden.
- */
-export function getSandboxWorkingDir(): string {
-  return getWorkspaceDir();
-}
-
-/**
  * Returns the sounds directory ($CADET_WORKSPACE_DIR/data/sounds).
  * Custom sound files and sound configuration live here.
  */

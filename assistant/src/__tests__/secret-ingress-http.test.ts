@@ -43,12 +43,7 @@ const addMessageMock = mock(
 mock.module("../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,
-  addMessage: (
-    conversationId: string,
-    role: string,
-    content: string,
-    options?: { metadata?: Record<string, unknown> },
-  ) => addMessageMock(conversationId, role, content, options),
+  addMessage: addMessageMock,
   getMessages: () => [],
   provenanceFromTrustContext: () => undefined,
   setConversationOriginChannelIfUnset: () => {},

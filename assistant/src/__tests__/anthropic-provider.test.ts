@@ -128,17 +128,11 @@ mock.module("@anthropic-ai/sdk", () => ({
       };
     };
     messages = {
-      stream: (
-        params: Record<string, unknown>,
-        options?: Record<string, unknown>,
-      ) => this.#streamImpl(params, options),
+      stream: this.#streamImpl.bind(this),
     };
     beta = {
       messages: {
-        stream: (
-          params: Record<string, unknown>,
-          options?: Record<string, unknown>,
-        ) => this.#streamImpl(params, options),
+        stream: this.#streamImpl.bind(this),
       },
     };
   },

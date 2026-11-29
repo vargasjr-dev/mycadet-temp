@@ -1,7 +1,4 @@
-import {
-  profilePickerLabel,
-  type ProfilePickerEntry,
-} from "@/assistant/profile-pickers";
+import { type ProfilePickerEntry } from "@/assistant/profile-pickers";
 import { t } from "@/i18n";
 import type { ProfileMap } from "@/assistant/use-sticky-profiles";
 
@@ -54,10 +51,6 @@ const BUILTIN_KEYS: Record<
 
 export function isBuiltinMode(entry: ProfilePickerEntry): boolean {
   return entry.provider === "cadet" && entry.name in BUILTIN_KEYS;
-}
-
-export function modeLabel(entry: ProfilePickerEntry): string {
-  return profilePickerLabel(entry);
 }
 
 export function modeHint(entry: ProfilePickerEntry): string {

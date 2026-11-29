@@ -13,10 +13,9 @@
  * }
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { pathExists } from "../util/fs.js";
 import { getDataDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 
@@ -48,7 +47,7 @@ export function loadAllowlist(): void {
   }
 
   const filePath = join(getDataDir(), "secret-allowlist.json");
-  if (!pathExists(filePath)) {
+  if (!existsSync(filePath)) {
     fileChecked = true;
     return;
   }
@@ -186,7 +185,7 @@ function validateAllowlist(
  */
 export function validateAllowlistFile(): AllowlistValidationError[] | null {
   const filePath = join(getDataDir(), "secret-allowlist.json");
-  if (!pathExists(filePath)) {
+  if (!existsSync(filePath)) {
     return null;
   }
 

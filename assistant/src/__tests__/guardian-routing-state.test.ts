@@ -15,10 +15,7 @@ import { initializeDb } from "../persistence/db-init.js";
 import * as deliveryCrud from "../persistence/delivery-crud.js";
 import { channelInboundEvents, messages } from "../persistence/schema/index.js";
 import { sweepFailedEvents } from "../runtime/channel-retry-sweep.js";
-import {
-  resolveRoutingState,
-  resolveRoutingStateFromRuntime,
-} from "../runtime/trust-context-resolver.js";
+import { resolveRoutingState } from "../runtime/trust-context-resolver.js";
 import {
   handleChannelInbound,
   setAdapterProcessMessage,
@@ -120,14 +117,14 @@ describe("resolveRoutingState", () => {
   });
 });
 
-describe("resolveRoutingStateFromRuntime", () => {
+describe("resolveRoutingState", () => {
   test("produces same result as resolveRoutingState for guardian runtime context", () => {
     const runtimeCtx = {
       sourceChannel: "telegram" as const,
       trustClass: "trusted_contact" as const,
       guardianExternalUserId: "guardian-rt-1",
     };
-    const state = resolveRoutingStateFromRuntime(runtimeCtx);
+    const state = resolveRoutingState(runtimeCtx);
     expect(state.promptWaitingAllowed).toBe(true);
     expect(state.guardianRouteResolvable).toBe(true);
   });
@@ -138,7 +135,7 @@ describe("resolveRoutingStateFromRuntime", () => {
       trustClass: "trusted_contact" as const,
       // No guardianExternalUserId
     };
-    const state = resolveRoutingStateFromRuntime(runtimeCtx);
+    const state = resolveRoutingState(runtimeCtx);
     expect(state.promptWaitingAllowed).toBe(false);
     expect(state.guardianRouteResolvable).toBe(false);
   });

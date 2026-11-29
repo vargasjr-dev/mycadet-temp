@@ -59,7 +59,6 @@ import {
   syncMessageToDisk,
   updateMetaFile,
 } from "../persistence/conversation-disk-view.js";
-import { isSuppressedQueuedMessage } from "../persistence/conversation-types.js";
 import {
   isEchoSuppressedUserMessage,
   SIGHT_FRAME_ATTACHMENT_IDS_KEY,
@@ -939,10 +938,10 @@ export function enqueueMessage(
   // `position` counts visible items only: both mirror the list-messages
   // queued-snapshot filter so a live ack and a cold reload render the same
   // row at the same position.
-  if (!isSuppressedQueuedMessage(metadata)) {
+  if (!isEchoSuppressedUserMessage(metadata)) {
     const position = ctx.queue
       .snapshot()
-      .filter((item) => !isSuppressedQueuedMessage(item.metadata)).length;
+      .filter((item) => !isEchoSuppressedUserMessage(item.metadata)).length;
     onEvent?.({
       type: "message_queued",
       conversationId: ctx.conversationId,

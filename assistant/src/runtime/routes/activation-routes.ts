@@ -41,10 +41,6 @@ function parseBody<S extends z.ZodType>(
   return parsed.data;
 }
 
-function handleGetActivationProgress() {
-  return readActivationProgress();
-}
-
 /**
  * Link a task to the conversation its prompt is being sent to.
  *
@@ -109,7 +105,7 @@ export const ROUTES: RouteDefinition[] = [
       "Return the activation checklist progress: the frozen list, dismissed surfaces, and per-task state.",
     tags: ["activation"],
     responseBody: ActivationProgressSchema,
-    handler: handleGetActivationProgress,
+    handler: readActivationProgress,
   },
   {
     operationId: "activation_task_start_post",

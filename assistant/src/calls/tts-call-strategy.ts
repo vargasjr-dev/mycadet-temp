@@ -20,7 +20,7 @@
  */
 
 import { AssistantConfig } from "../config/schema.js";
-import { getCatalogProvider } from "../tts/provider-catalog.js";
+import { getProviderDefinition } from "../tts/provider-catalog.js";
 import { resolveTtsConfig } from "../tts/tts-config-resolver.js";
 import type { TtsCallMode, TtsProviderId } from "../tts/types.js";
 
@@ -55,7 +55,7 @@ export function resolveCallStrategy(
 ): TtsCallStrategy {
   try {
     const resolved = resolveTtsConfig(config, providerOverride);
-    const catalogEntry = getCatalogProvider(resolved.provider);
+    const catalogEntry = getProviderDefinition(resolved.provider);
     return {
       providerId: catalogEntry.id,
       callMode: catalogEntry.callMode,

@@ -200,7 +200,7 @@ export const ROUTES: RouteDefinition[] = [
       content: z.string().describe("Checklist markdown content"),
       isDefault: z.boolean().describe("True when no custom checklist exists"),
     }),
-    handler: () => handleGetChecklist(),
+    handler: handleGetChecklist,
   },
   {
     operationId: "writeHeartbeatChecklist",

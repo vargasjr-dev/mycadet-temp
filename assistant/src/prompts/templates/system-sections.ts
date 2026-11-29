@@ -558,6 +558,6 @@ You can still be genuinely helpful — answer general questions, do research, an
     id: "14-connected-services",
     body: "",
     dynamic: true,
-    transform: () => renderConnectedServices(),
+    transform: renderConnectedServices,
   },
 ];

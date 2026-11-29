@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import {
   favoriteModes,
-  modeLabel,
   serializeComposerWrite,
 } from "./composer-configuration";
+import { profilePickerLabel } from "@/assistant/profile-pickers";
 const entries = [
   "auto",
   "balanced",
@@ -67,10 +67,18 @@ test("saved recent-use ordering normalizes before replacing the last visible slo
 
 test("custom labels are preserved", () => {
   expect(
-    modeLabel({ name: "os-beta", provider: "cadet", label: "My experiment" }),
+    profilePickerLabel({
+      name: "os-beta",
+      provider: "cadet",
+      label: "My experiment",
+    }),
   ).toBe("My experiment");
   expect(
-    modeLabel({ name: "os-beta", provider: "cadet", label: "OS Beta" }),
+    profilePickerLabel({
+      name: "os-beta",
+      provider: "cadet",
+      label: "OS Beta",
+    }),
   ).toBe("OS Beta");
 });
 test("writes are ordered, independent between chats, and recover after rejection", async () => {

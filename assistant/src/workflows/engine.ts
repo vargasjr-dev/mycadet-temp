@@ -999,13 +999,13 @@ export async function executeWorkflow(
       string,
       (...a: unknown[]) => unknown | Promise<unknown>
     > = {
-      agent: (p, o) => hostAgent(p, o),
-      leaf: (p, o) => hostLeaf(p, o),
-      parallel: (s) => hostParallel(s),
-      workflow: (n, a) => hostWorkflow(n, a),
-      phase: (t) => hostPhase(t),
-      log: (m) => hostLog(m),
-      usage: () => hostUsage(),
+      agent: hostAgent,
+      leaf: hostLeaf,
+      parallel: hostParallel,
+      workflow: hostWorkflow,
+      phase: hostPhase,
+      log: hostLog,
+      usage: hostUsage,
     };
 
     // Manifest-declared host functions are injected by name as no-op-safe stubs

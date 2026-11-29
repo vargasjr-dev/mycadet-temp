@@ -54,8 +54,7 @@ mock.module("../runtime/confirmation-request-guardian-bridge.js", () => ({
 mock.module("../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,
-  addMessage: (conversationId: string, role: string) =>
-    addMessageMock(conversationId, role),
+  addMessage: addMessageMock,
   extractImageSourcePaths: () => undefined,
   getConversation: () => null,
   getConversationOverrideProfile: () => undefined,
@@ -67,10 +66,7 @@ mock.module("../persistence/conversation-crud.js", () => ({
   setConversationOriginChannelIfUnset: () => {},
   setConversationOriginInterfaceIfUnset: () => {},
   setConversationInferenceProfile: () => {},
-  setConversationEnabledPlugins: (
-    conversationId: string,
-    plugins: string[] | null,
-  ) => setConversationEnabledPluginsMock(conversationId, plugins),
+  setConversationEnabledPlugins: setConversationEnabledPluginsMock,
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
   recordConversationPersistedSeq: () => {},
 }));

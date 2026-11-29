@@ -407,7 +407,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/logs/export",
     method: "post",
     auth: "edge",
-    handler: (req) => handleLogExport(req),
+    handler: handleLogExport,
   },
 ];
 

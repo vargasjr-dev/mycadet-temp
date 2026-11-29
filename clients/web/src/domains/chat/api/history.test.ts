@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { ApiError } from "@/utils/api-errors";
-import {
-  messageText,
-  textBody,
-} from "@/domains/chat/utils/message-test-helpers";
+import { textBody } from "@/domains/chat/utils/message-test-helpers";
+import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 
 const recordedDiagnostics: Array<{
   kind: string;
@@ -190,9 +188,9 @@ describe("response parsing", () => {
     expect(new Set(ids).size).toBe(ids.length);
 
     expect(result.messages[0]!.role).toBe("user");
-    expect(messageText(result.messages[0]!)).toBe("hello");
+    expect(messagePlainText(result.messages[0]!)).toBe("hello");
     expect(result.messages[1]!.role).toBe("assistant");
-    expect(messageText(result.messages[1]!)).toBe("hi");
+    expect(messagePlainText(result.messages[1]!)).toBe("hi");
   });
 
   test("older-page response is parsed the same way", async () => {

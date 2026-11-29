@@ -125,7 +125,7 @@ function startScheduler(
       const r = await runDueSchedulesOnce();
       return r.completed + r.failed + r.skipped;
     },
-    runDueWorkOnce: (options) => runScheduleDueWorkOnce(options),
+    runDueWorkOnce: runScheduleDueWorkOnce,
     stop(): void {},
   };
 }

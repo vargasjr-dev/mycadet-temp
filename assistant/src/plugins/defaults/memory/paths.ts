@@ -36,7 +36,7 @@ export function getDataDir(): string {
 }
 
 export function getSandboxWorkingDir(): string {
-  return hostPlatform.getSandboxWorkingDir();
+  return hostPlatform.getWorkspaceDir();
 }
 
 export function getEmbeddingModelsDir(): string {

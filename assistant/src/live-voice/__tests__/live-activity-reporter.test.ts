@@ -37,9 +37,7 @@ class RecordingReporter extends LiveActivityReporter {
   readonly dispatched: Array<{ phase: string; event: string; detail: string }> =
     [];
 
-  waitForDispatches(): Promise<void> {
-    return this.waitForPendingDispatches();
-  }
+  waitForDispatches = this.waitForPendingDispatches.bind(this);
 
   protected override async dispatch(
     phase: string,
@@ -61,9 +59,7 @@ class BlockingReporter extends LiveActivityReporter {
     this.releaseFirstDispatch?.();
   }
 
-  waitForDispatches(): Promise<void> {
-    return this.waitForPendingDispatches();
-  }
+  waitForDispatches = this.waitForPendingDispatches.bind(this);
 
   protected override async dispatch(phase: string): Promise<void> {
     this.dispatched.push(phase);
@@ -77,9 +73,7 @@ class TimeoutReporter extends LiveActivityReporter {
   readonly dispatched: string[] = [];
   protected override readonly dispatchTimeoutMs = 1;
 
-  waitForDispatches(): Promise<void> {
-    return this.waitForPendingDispatches();
-  }
+  waitForDispatches = this.waitForPendingDispatches.bind(this);
 
   protected override async dispatch(phase: string): Promise<void> {
     this.dispatched.push(phase);

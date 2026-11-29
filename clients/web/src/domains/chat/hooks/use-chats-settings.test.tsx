@@ -70,7 +70,7 @@ mock.module("@/generated/daemon/@tanstack/react-query.gen", () => ({
   ) => client.setQueryData(configKey(path.assistant_id), data),
   useConfigPatchMutation: (options: object) =>
     useMutation({
-      mutationFn: (variables: ConfigPatchData) => patchConfig(variables),
+      mutationFn: patchConfig,
       ...options,
     }),
 }));
@@ -241,10 +241,10 @@ test("submits only changed leaves once and updates the owning cache", async () =
     await saving;
   });
   await waitFor(() => expect(hook.result.current.saveStatus).toBe("idle"));
-  expect(patchConfig).toHaveBeenCalledWith({
-    path: { assistant_id: "assistant-1" },
-    body: changes,
-  });
+  expect(patchConfig).toHaveBeenCalledWith(
+    { path: { assistant_id: "assistant-1" }, body: changes },
+    expect.objectContaining({ client }),
+  );
   expect(
     client.getQueryData<ConfigGetResponse>(configKey("assistant-1")),
   ).toEqual(savedConfig);

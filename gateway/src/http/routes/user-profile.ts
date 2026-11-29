@@ -83,10 +83,7 @@ export const UserProfileSchema = z.object({
 
 export const UserProfilePatchSchema = z
   .object({
-    username: z
-      .string()
-      .min(1)
-      .optional(),
+    username: z.string().min(1).optional(),
   })
   .strict();
 
@@ -112,9 +109,13 @@ function toApiShape(profile: {
 function unbound(): Response {
   // No guardian bound yet — the binding flow creates the guardian and its
   // channels; the profile reads as an empty shell until then.
-  return Response.json(
-    { id: "", username: "", email: "", first_name: "", last_name: "" },
-  );
+  return Response.json({
+    id: "",
+    username: "",
+    email: "",
+    first_name: "",
+    last_name: "",
+  });
 }
 
 /** DRF field-error body — the wire shape the web's parser already speaks. */
@@ -154,7 +155,10 @@ export async function handleUserMePatch(req: Request): Promise<Response> {
       username,
     );
     if (!applied) {
-      return Response.json({ detail: "No guardian is bound to this assistant yet." }, { status: 404 });
+      return Response.json(
+        { detail: "No guardian is bound to this assistant yet." },
+        { status: 404 },
+      );
     }
   }
 
@@ -182,7 +186,7 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.read",
     scoped: true,
-    handler: () => handleUserMeGet(),
+    handler: handleUserMeGet,
   },
   {
     path: "/user/me",
@@ -199,6 +203,6 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.write",
     scoped: true,
-    handler: (req) => handleUserMePatch(req),
+    handler: handleUserMePatch,
   },
 ];

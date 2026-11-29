@@ -53,23 +53,6 @@ export function selectableConnectionProvidersForAssistant(): ConnectionProvider[
 }
 
 /**
- * Inference providers the active assistant can dispatch through. Picker
- * option lists offer the full catalog;
- * this narrower set is for choosing a default, which must land on a provider
- * the assistant can actually use.
- */
-export function useSelectableInferenceProviders(): Array<
-  (typeof INFERENCE_PROVIDERS)[number]
-> {
-  return selectableInferenceProvidersForAssistant();
-}
-
-/** Connection providers the active assistant can connect, for defaulting. */
-export function useSelectableConnectionProviders(): ConnectionProvider[] {
-  return selectableConnectionProvidersForAssistant();
-}
-
-/**
  * Profile providers a set of connections can dispatch through, in
  * canonical picker order. A connection backs its own `provider`; the
  * Cadet Cloud connection surfaces as a single "Cadet" entry (listed

@@ -31,12 +31,12 @@ export const ROUTES: RouteDefinition[] = [
     path: "/tunnel/status",
     method: "get",
     auth: "edge",
-    handler: () => handleTunnelStatus(),
+    handler: handleTunnelStatus,
   },
   {
     path: /^\/assistants\/[^/]+\/tunnel\/status\/?$/,
     method: "get",
     auth: "edge-scoped",
-    handler: () => handleTunnelStatus(),
+    handler: handleTunnelStatus,
   },
 ];

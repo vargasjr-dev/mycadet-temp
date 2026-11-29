@@ -256,9 +256,6 @@ export interface AudioContextLike {
 /** Factory for the `AudioContext`. Overridable in tests. */
 export type AudioContextFactory = () => AudioContextLike;
 
-const defaultAudioContextFactory: AudioContextFactory = () =>
-  createAudioContext();
-
 /**
  * `paused` and `readyState` are read for diagnostics only. A route that was
  * accepted at `play()` and later paused itself is indistinguishable from a
@@ -479,8 +476,7 @@ export class LiveVoiceAudioPlayer {
     useMediaStreamOutput?: boolean;
     mediaStreamPlaybackElementFactory?: MediaStreamPlaybackElementFactory;
   }) {
-    this.createContext =
-      options?.audioContextFactory ?? defaultAudioContextFactory;
+    this.createContext = options?.audioContextFactory ?? createAudioContext;
     this.useMediaStreamOutput = options?.useMediaStreamOutput ?? isNativeIOS();
     this.createMediaStreamPlaybackElement =
       options?.mediaStreamPlaybackElementFactory ??

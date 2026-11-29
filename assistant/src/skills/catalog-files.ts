@@ -580,16 +580,9 @@ export function createCadetCatalogProvider(): SkillFileProvider {
       return cached.some((s) => s.id === skillId);
     },
 
-    listFiles(skillId: string): Promise<SkillFileEntry[] | null> {
-      return readCatalogSkillFiles(skillId);
-    },
+    listFiles: readCatalogSkillFiles,
 
-    readFileContent(
-      skillId: string,
-      sanitizedPath: string,
-    ): Promise<SkillFileEntry | null> {
-      return readCatalogSkillFileContent(skillId, sanitizedPath);
-    },
+    readFileContent: readCatalogSkillFileContent,
 
     async toSlimSkill(skillId: string): Promise<SlimSkillResponse | null> {
       const catalog = await getCatalog();

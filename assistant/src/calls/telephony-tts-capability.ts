@@ -25,7 +25,7 @@ import {
   getProviderKeyAsync,
   getSecureKeyAsync,
 } from "../security/secure-keys.js";
-import { getCatalogProvider } from "../tts/provider-catalog.js";
+import { getProviderDefinition } from "../tts/provider-catalog.js";
 import { TtsProviderCatalogEntry } from "../tts/provider-definition.js";
 import { resolveTtsConfig } from "../tts/tts-config-resolver.js";
 
@@ -88,7 +88,7 @@ export async function evaluateTelephonyTtsPlayability(
 ): Promise<TelephonyTtsCapability> {
   let entry: TtsProviderCatalogEntry;
   try {
-    entry = getCatalogProvider(providerId);
+    entry = getProviderDefinition(providerId);
   } catch {
     // Unknown providers have no declared playable format.
     return { status: "not-playable", providerId, reason: "unsupported-format" };

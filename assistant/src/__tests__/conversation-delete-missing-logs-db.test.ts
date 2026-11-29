@@ -63,10 +63,6 @@ function captureSchemaDdl(db: Database): string[] {
 const logsSchemaDdl = captureSchemaDdl(getLogsSqlite()!);
 const telemetrySchemaDdl = captureSchemaDdl(getTelemetrySqlite()!);
 
-function getRawDb(): Database {
-  return getSqlite();
-}
-
 /**
  * Simulate the pre-migration race: close every connection and remove the logs
  * and telemetry files so the next accessor sees them as not-yet-created.
@@ -90,8 +86,8 @@ function createTableLessDedicatedShells(): void {
 }
 
 beforeEach(() => {
-  getRawDb().run("DELETE FROM messages");
-  getRawDb().run("DELETE FROM conversations");
+  getSqlite().run("DELETE FROM messages");
+  getSqlite().run("DELETE FROM conversations");
 });
 
 // Rebuild the logs/telemetry files (which these tests delete) with their

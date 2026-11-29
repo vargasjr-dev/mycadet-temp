@@ -13,7 +13,6 @@ import {
   INTRO_DEMO_SHORTCUTS,
   introDemoState,
   introPhase,
-  introSpotlight,
 } from "@/components/companion-intro";
 import { CompanionCapturePicker } from "@/components/companion-capture-picker";
 import { CompanionPromptRow } from "@/components/companion-popover";
@@ -1346,7 +1345,7 @@ function IntroWalkthrough({
         avatarRef={avatarRef}
         rootRef={pillRef}
         phase={introPhase(beat) ?? args.phase}
-        spotlight={introSpotlight(beat)}
+        spotlight={companionIntroCallControlFor(beat)}
         avatarStaged={beat === "talk" || beat === "try"}
         avatarTucked={beat === "idle"}
         onAvatarClick={() => {

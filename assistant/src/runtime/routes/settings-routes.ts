@@ -3,13 +3,14 @@
  * OAuth connect, workspace files, tools, and diagnostics env vars.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { normalizePublicBaseUrl } from "@mycadet/service-contracts/ingress";
 import { z } from "zod";
 
 import {
+  getGatewayInternalBaseUrl,
   resolveCloudBaseUrl,
   setIngressPublicBaseUrl,
 } from "../../config/env.js";
@@ -28,7 +29,6 @@ import {
   type ToolResolutionContext,
 } from "../../daemon/conversation-tool-setup.js";
 import {
-  computeGatewayTarget,
   dropTunnelRecordsForNewUrl,
   getIngressConfigResult,
 } from "../../daemon/handlers/config-ingress.js";
@@ -71,7 +71,6 @@ import {
   injectActivityField,
 } from "../../tools/schema-transforms.js";
 import { ToolDefinition } from "../../tools/tool-types.js";
-import { pathExists } from "../../util/fs.js";
 import { getWorkspaceDir } from "../../util/layout.js";
 import { getLogger } from "../../util/logger.js";
 import {
@@ -309,7 +308,7 @@ async function handleWorkspaceFilesList() {
   const files = (await getWorkspaceFiles()).map((name) => ({
     path: name,
     name,
-    exists: pathExists(join(base, name)),
+    exists: existsSync(join(base, name)),
   }));
   return { type: "workspace_files_list_response", files };
 }
@@ -326,7 +325,7 @@ function handleWorkspaceFileRead({ queryParams = {} }: RouteHandlerArgs) {
   }
 
   try {
-    if (!pathExists(resolved)) {
+    if (!existsSync(resolved)) {
       throw new NotFoundError("File not found");
     }
     const content = readFileSync(resolved, "utf-8");
@@ -850,7 +849,7 @@ function handleUpdateIngressConfig({ body = {} }: RouteHandlerArgs) {
     return {
       enabled: isEnabled,
       publicBaseUrl: value ?? "",
-      localGatewayTarget: computeGatewayTarget(),
+      localGatewayTarget: getGatewayInternalBaseUrl(),
       success: true,
     };
   } catch (err) {
@@ -965,7 +964,7 @@ export const ROUTES: RouteDefinition[] = [
     summary: "List workspace files",
     description: "Return an array of files in the workspace directory.",
     tags: ["workspace"],
-    handler: () => handleWorkspaceFilesList(),
+    handler: handleWorkspaceFilesList,
   },
   {
     operationId: "workspacefiles_read_get",
@@ -1052,7 +1051,7 @@ export const ROUTES: RouteDefinition[] = [
     description:
       "Return environment variable names and values that are safe to expose (no secrets).",
     tags: ["diagnostics"],
-    handler: () => handleEnvVars(),
+    handler: handleEnvVars,
   },
   {
     operationId: "config_cloud_get",
@@ -1069,7 +1068,7 @@ export const ROUTES: RouteDefinition[] = [
       baseUrl: z.string(),
       success: z.boolean(),
     }),
-    handler: () => handleGetCloudConfig(),
+    handler: handleGetCloudConfig,
   },
   {
     operationId: "config_cloud_put",
@@ -1098,7 +1097,7 @@ export const ROUTES: RouteDefinition[] = [
     summary: "Get ingress config",
     description: "Return the current ingress tunnel configuration.",
     tags: ["config"],
-    handler: () => getIngressConfigResult(),
+    handler: getIngressConfigResult,
   },
   {
     operationId: "integrations_ingress_config_put",

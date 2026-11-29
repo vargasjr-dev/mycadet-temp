@@ -1555,8 +1555,8 @@ export class LiveVoiceSession implements LiveVoiceSessionContract {
     this.turnDetector =
       context.startFrame.turnDetection === "server_vad"
         ? new MediaTurnDetector(turnDetectorConfig, {
-            onTurnStart: () => this.handleVadSpeechStart(),
-            onTurnEnd: (reason) => this.handleVadUtteranceEnd(reason),
+            onTurnStart: this.handleVadSpeechStart.bind(this),
+            onTurnEnd: this.handleVadUtteranceEnd.bind(this),
           })
         : null;
     this.maxPendingAudioBytes =

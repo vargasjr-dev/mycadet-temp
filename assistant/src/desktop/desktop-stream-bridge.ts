@@ -63,7 +63,7 @@ export class DesktopStreamBridge {
     this.assertReady =
       options.assertReady ?? (() => desktopDependencies.assertReady());
     this.connect = options.connect ?? connectLoopback;
-    this.viewer = { onDesktopLost: (loss) => this.lose(loss) };
+    this.viewer = { onDesktopLost: this.lose.bind(this) };
   }
 
   /** Claim the viewer slot, start the desktop, and dial its VNC port. */
@@ -107,7 +107,7 @@ export class DesktopStreamBridge {
             this.fail(DESKTOP_CLOSE.failed, "Viewer too slow");
           }
         },
-        onDrain: () => this.flush(),
+        onDrain: this.flush.bind(this),
         onClose: () =>
           this.fail(DESKTOP_CLOSE.failed, "Desktop connection closed"),
         onError: () =>

@@ -36,7 +36,7 @@ import { RateLimitProvider } from "../providers/ratelimit.js";
 import { listProviders } from "../providers/registry.js";
 import type { Message, TextContent } from "../providers/types.js";
 import { createAbortReason } from "../util/abort-reasons.js";
-import { getSandboxWorkingDir } from "../util/layout.js";
+import { getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { sleep } from "../util/retry.js";
 import { injectMessageIntoParent } from "./notify.js";
@@ -680,7 +680,7 @@ export class SubagentManager {
         : {}),
       ...(config.forceOverrideProfile ? { forceOverrideProfile: true } : {}),
     }).maxTokens;
-    const workingDir = getSandboxWorkingDir();
+    const workingDir = getWorkspaceDir();
 
     // ── Initialise state ────────────────────────────────────────────
     const now = Date.now();

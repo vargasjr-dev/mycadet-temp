@@ -193,7 +193,6 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
   app.setMaxListeners(20);
 
   applyUserDataSuffix(resolveEnvironmentName());
-  const ensureMainWindow = () => ensureVisible();
 
   registerPrivilegedSchemes();
   configureMainWindow({ titleBarMode: inputs.titleBarMode });
@@ -204,10 +203,10 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
   // can fire before `whenReady`). Registering in `whenReady` misses
   // the launching URL — the #1 deep-link bug in Electron apps.
   configureDeepLinks({
-    ensureVisible: ensureMainWindow,
+    ensureVisible: ensureVisible,
   });
   installDeepLinks();
-  configureFileOpen({ ensureMainWindowVisible: ensureMainWindow });
+  configureFileOpen({ ensureMainWindowVisible: ensureVisible });
   installFileOpen();
   // Cold-launch argv: files the OS handed the first instance before the
   // handlers existed. macOS reads `open-file` events instead, so its input
@@ -224,7 +223,7 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
 
   const hasInstanceLock = app.requestSingleInstanceLock();
   if (!hasInstanceLock) app.quit();
-  app.on("second-instance", () => void ensureMainWindow());
+  app.on("second-instance", () => void ensureVisible());
 
   // Feature modules each attach cleanup listeners; lift the default cap of
   // 10 so they don't trip MaxListenersExceededWarning. The security wiring
@@ -277,7 +276,7 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
       installConnectivityIpc(retryProbe);
 
       configureNotifications({
-        ensureVisible: ensureMainWindow,
+        ensureVisible: ensureVisible,
         logger: log,
         ...nativeNotificationOverrides(),
       });
@@ -313,7 +312,7 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
       installGlobalShortcuts({
         handlers: {
           globalHotkey: () => {
-            void ensureMainWindow();
+            void ensureVisible();
           },
           // Registered through installGlobalShortcuts so the Keyboard
           // Shortcuts rebinding applies and the chord is bound exactly once.
@@ -326,7 +325,7 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
             // No renderer to act in. Building one necessarily shows
             // it, which is still better than a press that lands
             // nowhere.
-            void ensureMainWindow().then(() => {
+            void ensureVisible().then(() => {
               dispatchToMain({ kind: "toggleVoice" });
             });
           },

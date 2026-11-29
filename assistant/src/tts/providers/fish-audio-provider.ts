@@ -157,8 +157,8 @@ export function createFishAudioProvider(): TtsProvider {
     id: "fish-audio",
     capabilities,
     resolveOutputSampleRateHz: resolveFishPcmSampleRateHz,
-    synthesize: (request) => performSynthesis(request),
-    synthesizeStream: (request, onChunk) => performSynthesis(request, onChunk),
+    synthesize: performSynthesis,
+    synthesizeStream: performSynthesis,
   };
 }
 

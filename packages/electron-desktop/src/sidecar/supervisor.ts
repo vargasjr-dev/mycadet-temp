@@ -157,9 +157,9 @@ export class NativeSidecarClient {
     this.spawnOverride = options.spawn;
     this.supervisor = new SidecarSupervisor({
       logger: this.logger,
-      spawn: () => this.spawnChild(),
-      onStart: (child) => this.attachChild(child),
-      onExit: (reason) => this.handleExit(reason),
+      spawn: this.spawnChild.bind(this),
+      onStart: this.attachChild.bind(this),
+      onExit: this.handleExit.bind(this),
       initialBackoffMs: options.initialBackoffMs,
       maxBackoffMs: options.maxBackoffMs,
       stableResetMs: options.stableResetMs,

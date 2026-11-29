@@ -8,9 +8,7 @@ import { AdmissionPolicyStore } from "../db/admission-policy-store.js";
 import { credentialKey } from "../credential-key.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
-import {
-  resetAdmissionPolicyCache,
-} from "../risk/admission-policy-cache.js";
+import { resetAdmissionPolicyCache } from "../risk/admission-policy-cache.js";
 import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
 
 setTestSigningKey();
@@ -49,7 +47,7 @@ function createMockLogger(): Record<string, unknown> {
 }
 
 mock.module("../logger.js", () => ({
-  getLogger: () => createMockLogger(),
+  getLogger: createMockLogger,
 }));
 
 // Config, credential, and config-file singletons the plain handlers read at
@@ -248,7 +246,7 @@ function buildSignedRequest(
 
 describe("Twilio voice webhook", () => {
   test("rejects GET requests with 405", async () => {
-        const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
+    const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
       method: "GET",
     });
     const res = await handleTwilioVoiceWebhook(req);
@@ -256,7 +254,7 @@ describe("Twilio voice webhook", () => {
   });
 
   test("rejects missing signature with 403", async () => {
-        const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
+    const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: "CallSid=CA123&CallStatus=ringing",
@@ -266,7 +264,7 @@ describe("Twilio voice webhook", () => {
   });
 
   test("rejects invalid signature with 403", async () => {
-        const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
+    const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -279,7 +277,7 @@ describe("Twilio voice webhook", () => {
   });
 
   test("rejects when twilioAuthToken is not configured (fail-closed)", async () => {
-        activeCredentials = makeCaches({ authToken: undefined }).credentials;
+    activeCredentials = makeCaches({ authToken: undefined }).credentials;
     activeConfigFile = makeCaches({ authToken: undefined }).configFile;
     const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
       method: "POST",
@@ -291,7 +289,7 @@ describe("Twilio voice webhook", () => {
   });
 
   test("rejects while public ingress is disabled", async () => {
-        activeCredentials = makeCaches({ ingressEnabled: false }).credentials;
+    activeCredentials = makeCaches({ ingressEnabled: false }).credentials;
     activeConfigFile = makeCaches({ ingressEnabled: false }).configFile;
     const url = "http://localhost:7830/webhooks/twilio/voice";
     const req = buildSignedRequest(url, { From: "+15550100" }, AUTH_TOKEN);
@@ -312,7 +310,7 @@ describe("Twilio voice webhook", () => {
         }),
     );
 
-        const url =
+    const url =
       "http://localhost:7830/webhooks/twilio/voice?callSessionId=sess-1";
     const params = { CallSid: "CA123", AccountSid: "AC456" };
     const req = buildSignedRequest(url, params, AUTH_TOKEN);
@@ -341,7 +339,7 @@ describe("Twilio voice webhook", () => {
         }),
     );
 
-        const url = "http://localhost:7830/webhooks/twilio/voice";
+    const url = "http://localhost:7830/webhooks/twilio/voice";
     const params = { CallSid: "CA123" };
     const req = buildSignedRequest(url, params, AUTH_TOKEN);
 
@@ -358,8 +356,7 @@ describe("Twilio voice webhook", () => {
     const store = new AdmissionPolicyStore();
     store.set("phone", "no_one");
     resetAdmissionPolicyCache();
-    resetAdmissionPolicyCache();
-        const url = "http://localhost:7830/webhooks/twilio/voice";
+    const url = "http://localhost:7830/webhooks/twilio/voice";
     const params = { CallSid: "CA123", From: "+15550100", To: "+15550101" };
     const req = buildSignedRequest(url, params, AUTH_TOKEN);
 
@@ -378,7 +375,7 @@ describe("Twilio voice webhook", () => {
       throw new Error("Connection refused");
     });
 
-        // Use callSessionId to simulate an outbound call that bypasses routing
+    // Use callSessionId to simulate an outbound call that bypasses routing
     const url =
       "http://localhost:7830/webhooks/twilio/voice?callSessionId=sess-1";
     const params = { CallSid: "CA123" };
@@ -389,7 +386,7 @@ describe("Twilio voice webhook", () => {
   });
 
   test("rejects oversized payload via Content-Length header", async () => {
-        activeConfig = makeConfig({ maxWebhookPayloadBytes: 100 });
+    activeConfig = makeConfig({ maxWebhookPayloadBytes: 100 });
     const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
       method: "POST",
       headers: {
@@ -404,7 +401,7 @@ describe("Twilio voice webhook", () => {
   });
 
   test("rejects oversized payload via actual body size", async () => {
-        activeConfig = makeConfig({ maxWebhookPayloadBytes: 50 });
+    activeConfig = makeConfig({ maxWebhookPayloadBytes: 50 });
     const largeBody = "CallSid=" + "A".repeat(100);
     const url = "http://localhost:7830/webhooks/twilio/voice";
     const signature = computeSignature(
@@ -427,7 +424,7 @@ describe("Twilio voice webhook", () => {
 
 describe("Twilio status webhook", () => {
   test("rejects invalid signature with 403", async () => {
-        const invalidSignature = "bad";
+    const invalidSignature = "bad";
     const req = new Request("http://localhost:7830/webhooks/twilio/status", {
       method: "POST",
       headers: {
@@ -450,7 +447,7 @@ describe("Twilio status webhook", () => {
   test("forwards valid signed request to runtime", async () => {
     fetchMock = mock(async () => new Response(null, { status: 200 }));
 
-        const url = "http://localhost:7830/webhooks/twilio/status";
+    const url = "http://localhost:7830/webhooks/twilio/status";
     const params = { CallSid: "CA123", CallStatus: "completed" };
     const req = buildSignedRequest(url, params, AUTH_TOKEN);
 
@@ -466,7 +463,7 @@ describe("Twilio status webhook", () => {
       throw new Error("Runtime down");
     });
 
-        const url = "http://localhost:7830/webhooks/twilio/status";
+    const url = "http://localhost:7830/webhooks/twilio/status";
     const params = { CallSid: "CA123", CallStatus: "completed" };
     const req = buildSignedRequest(url, params, AUTH_TOKEN);
 
@@ -486,12 +483,12 @@ describe("Twilio webhook signature with canonical ingress base URL", () => {
     );
 
     const publicBaseUrl = "https://public.example.com";
-        activeCredentials = makeCaches({
-        ingressUrl: publicBaseUrl,
-      }).credentials;
+    activeCredentials = makeCaches({
+      ingressUrl: publicBaseUrl,
+    }).credentials;
     activeConfigFile = makeCaches({
-        ingressUrl: publicBaseUrl,
-      }).configFile;
+      ingressUrl: publicBaseUrl,
+    }).configFile;
 
     const localUrl =
       "http://localhost:7830/webhooks/twilio/voice?callSessionId=sig-test";
@@ -534,7 +531,7 @@ describe("Twilio webhook signature with canonical ingress base URL", () => {
     );
 
     const publicBaseUrl = "https://public.example.com";
-        activeCredentials = makeCaches({ ingressUrl: publicBaseUrl }).credentials;
+    activeCredentials = makeCaches({ ingressUrl: publicBaseUrl }).credentials;
     activeConfigFile = makeCaches({ ingressUrl: publicBaseUrl }).configFile;
 
     // Use callSessionId to bypass inbound routing — this test is about signature validation
@@ -603,7 +600,7 @@ describe("Twilio webhook signature with canonical ingress base URL", () => {
     );
 
     const publicBaseUrl = "https://public.example.com";
-        activeCredentials = makeCaches({ ingressUrl: publicBaseUrl }).credentials;
+    activeCredentials = makeCaches({ ingressUrl: publicBaseUrl }).credentials;
     activeConfigFile = makeCaches({ ingressUrl: publicBaseUrl }).configFile;
 
     // Use callSessionId to bypass inbound routing — this test is about signature validation
@@ -676,8 +673,12 @@ describe("Twilio webhook signature with canonical ingress base URL", () => {
     );
 
     const staleConfiguredBase = "https://stale.example.com";
-        activeCredentials = makeCaches({ ingressUrl: staleConfiguredBase }).credentials;
-    activeConfigFile = makeCaches({ ingressUrl: staleConfiguredBase }).configFile;
+    activeCredentials = makeCaches({
+      ingressUrl: staleConfiguredBase,
+    }).credentials;
+    activeConfigFile = makeCaches({
+      ingressUrl: staleConfiguredBase,
+    }).configFile;
 
     // Use callSessionId to bypass inbound routing — this test is about signature validation
     const localUrl =
@@ -762,7 +763,6 @@ describe("Twilio webhook signature with canonical ingress base URL", () => {
         }),
     );
 
-    
     // The cloud callback URL is what Twilio signs against — it includes
     // the /v1/gateway/callbacks/{assistantId}/ prefix that the gateway
     // never sees in the request path.
@@ -814,7 +814,9 @@ describe("Twilio webhook signature with canonical ingress base URL", () => {
         ),
     );
 
-        activeConfig = makeConfig({ tunnelBaseUrl: "https://staging-tunnel.mycadet.ai" });
+    activeConfig = makeConfig({
+      tunnelBaseUrl: "https://staging-tunnel.mycadet.ai",
+    });
 
     const platformCallbackUrl =
       `https://staging-cloud.mycadet.ai/v1/gateway/callbacks/${assistantId}` +
@@ -853,8 +855,12 @@ describe("Twilio webhook signature with canonical ingress base URL", () => {
     );
 
     const staleConfiguredBase = "https://stale.example.com";
-        activeCredentials = makeCaches({ ingressUrl: staleConfiguredBase }).credentials;
-    activeConfigFile = makeCaches({ ingressUrl: staleConfiguredBase }).configFile;
+    activeCredentials = makeCaches({
+      ingressUrl: staleConfiguredBase,
+    }).credentials;
+    activeConfigFile = makeCaches({
+      ingressUrl: staleConfiguredBase,
+    }).configFile;
 
     const platformCallbackUrl =
       "https://cloud.mycadet.ai/v1/gateway/callbacks/abc123/webhooks/twilio/voice";

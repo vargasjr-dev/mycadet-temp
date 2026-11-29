@@ -299,7 +299,7 @@ export class RuntimeHttpServer {
       hostname: this.hostname,
       idleTimeout: 0,
       maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
-      fetch: (req, server) => this.handleRequest(req, server),
+      fetch: this.handleRequest.bind(this),
       websocket: {
         open: (ws) => {
           const data = ws.data;

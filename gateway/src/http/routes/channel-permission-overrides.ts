@@ -221,7 +221,7 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.read",
     scoped: true,
-    handler: () => handleChannelPermissionOverridesList(),
+    handler: handleChannelPermissionOverridesList,
   },
   {
     path: "/channel-permission-overrides",
@@ -236,7 +236,7 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.write",
     scoped: true,
-    handler: (req) => handleChannelPermissionOverrideSet(req),
+    handler: handleChannelPermissionOverrideSet,
   },
   {
     path: "/channel-permission-overrides/resolve",
@@ -258,7 +258,7 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.read",
     scoped: true,
-    handler: (req) => handleChannelPermissionResolve(req),
+    handler: handleChannelPermissionResolve,
   },
   {
     path: "/channel-permission-overrides/delete",
@@ -273,6 +273,6 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.write",
     scoped: true,
-    handler: (req) => handleChannelPermissionOverrideDelete(req),
+    handler: handleChannelPermissionOverrideDelete,
   },
 ];

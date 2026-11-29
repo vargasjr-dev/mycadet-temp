@@ -49,7 +49,7 @@ import { finalizeEventDelivery } from "./finalize-event-delivery.js";
 import { deliverChannelReply } from "./gateway-client.js";
 import type { MessageProcessor } from "./http-types.js";
 import { prepareChannelInboundContent } from "./routes/inbound-stages/inbound-content-prep.js";
-import { resolveRoutingStateFromRuntime } from "./trust-context-resolver.js";
+import { resolveRoutingState } from "./trust-context-resolver.js";
 
 const log = getLogger("runtime-http");
 const DISK_PRESSURE_REMOTE_BLOCK_REPLY =
@@ -549,8 +549,7 @@ export async function sweepFailedEvents(
       assistantId,
       trustContext,
       author: trustContext,
-      isInteractive:
-        resolveRoutingStateFromRuntime(trustContext).promptWaitingAllowed,
+      isInteractive: resolveRoutingState(trustContext).promptWaitingAllowed,
       onEvent: observeAgentEvent,
       sourceChannel,
       sourceInterface,

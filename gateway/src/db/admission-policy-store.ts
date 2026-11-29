@@ -4,7 +4,7 @@ import {
   ADMISSION_POLICY_DEFAULT as ADMISSION_POLICY_DEFAULT_CONTRACT,
   ADMISSION_POLICY_VALUES as ADMISSION_POLICY_VALUES_CONTRACT,
   type AdmissionPolicy,
-  isAdmissionPolicy as isAdmissionPolicyContract,
+  isAdmissionPolicy,
 } from "@mycadet/gateway-client";
 import { type GatewayDb, getGatewayDb } from "./connection.js";
 import { channelAdmissionPolicy } from "./schema.js";
@@ -73,10 +73,6 @@ export function isExemptChannelType(channelType: string): boolean {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-export function isAdmissionPolicy(value: unknown): value is AdmissionPolicy {
-  return isAdmissionPolicyContract(value);
-}
 
 function coercePolicy(value: string): AdmissionPolicy {
   // Belt-and-suspenders: the schema accepts any text, but writes are

@@ -17,14 +17,10 @@ function createTestDb() {
   return drizzle(sqlite, { schema });
 }
 
-function getRawSqlite(db: ReturnType<typeof drizzle<typeof schema>>): Database {
-  return getSqliteFrom(db);
-}
-
 describe("schedule_syntax column migration", () => {
   test("fresh DB includes schedule_syntax with default cron", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
 
     raw.exec(/*sql*/ `
       CREATE TABLE IF NOT EXISTS cron_jobs (
@@ -97,7 +93,7 @@ describe("schedule_syntax column migration", () => {
 
   test("upgraded DB gains schedule_syntax column via ALTER TABLE", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
 
     // Old schema without schedule_syntax
     raw.exec(/*sql*/ `
@@ -172,7 +168,7 @@ describe("schedule_syntax column migration", () => {
 
   test("migration is idempotent", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
 
     raw.exec(/*sql*/ `
       CREATE TABLE IF NOT EXISTS cron_jobs (
@@ -252,7 +248,7 @@ describe("schedule_syntax column migration", () => {
 
   test("schedule description migration backfills non-defer rows once", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
 
     raw.exec(/*sql*/ `
       CREATE TABLE IF NOT EXISTS cron_jobs (

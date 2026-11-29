@@ -18,8 +18,7 @@ const actualSlackApi = await import("./api.js");
 
 mock.module("./api.js", () => ({
   ...actualSlackApi,
-  callSlackApi: (method: string, body: Record<string, unknown>) =>
-    callSlackApiMock(method, body),
+  callSlackApi: callSlackApiMock,
   callSlackApiForm: async () => ({}),
   completeSlackUpload: async () => {},
   uploadToSlackUrl: async () => {},

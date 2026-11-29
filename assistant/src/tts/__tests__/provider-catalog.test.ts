@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 
 import {
-  getCatalogProvider,
+  getProviderDefinition,
   listCatalogProviderIds,
   listCatalogProviders,
 } from "../provider-catalog.js";
@@ -85,23 +85,23 @@ describe("TTS provider catalog", () => {
     expect(ids).toEqual(entries.map((e) => e.id));
   });
 
-  test("getCatalogProvider returns the correct entry for each known ID", () => {
+  test("getProviderDefinition returns the correct entry for each known ID", () => {
     for (const entry of entries) {
-      const resolved = getCatalogProvider(entry.id);
-      expect(resolved).toBe(entry);
+      const resolved = getProviderDefinition(entry.id);
+      expect<typeof entry>(resolved).toBe(entry);
     }
   });
 
-  test("getCatalogProvider throws for unknown provider ID", () => {
-    expect(() => getCatalogProvider("nonexistent-provider")).toThrow(
+  test("getProviderDefinition throws for unknown provider ID", () => {
+    expect(() => getProviderDefinition("nonexistent-provider")).toThrow(
       /Unknown TTS provider "nonexistent-provider"/,
     );
   });
 
-  test("getCatalogProvider error message includes known provider IDs", () => {
+  test("getProviderDefinition error message includes known provider IDs", () => {
     try {
-      getCatalogProvider("nonexistent-provider");
-      throw new Error("Expected getCatalogProvider to throw");
+      getProviderDefinition("nonexistent-provider");
+      throw new Error("Expected getProviderDefinition to throw");
     } catch (err) {
       assert(err instanceof Error);
       const msg = err.message;
@@ -117,7 +117,7 @@ describe("TTS provider catalog", () => {
 // ---------------------------------------------------------------------------
 
 describe("ElevenLabs catalog entry", () => {
-  const entry = getCatalogProvider("elevenlabs");
+  const entry = getProviderDefinition("elevenlabs");
 
   test("uses native-twilio call mode", () => {
     expect(entry.callMode).toBe("native-twilio");
@@ -146,7 +146,7 @@ describe("ElevenLabs catalog entry", () => {
 });
 
 describe("Fish Audio catalog entry", () => {
-  const entry = getCatalogProvider("fish-audio");
+  const entry = getProviderDefinition("fish-audio");
 
   test("uses synthesized-play call mode", () => {
     expect(entry.callMode).toBe("synthesized-play");
@@ -177,7 +177,7 @@ describe("Fish Audio catalog entry", () => {
 });
 
 describe("Deepgram catalog entry", () => {
-  const entry = getCatalogProvider("deepgram");
+  const entry = getProviderDefinition("deepgram");
 
   test("uses synthesized-play call mode", () => {
     expect(entry.callMode).toBe("synthesized-play");
@@ -209,7 +209,7 @@ describe("Deepgram catalog entry", () => {
 });
 
 describe("xAI catalog entry", () => {
-  const entry = getCatalogProvider("xai");
+  const entry = getProviderDefinition("xai");
 
   test("uses synthesized-play call mode", () => {
     expect(entry.callMode).toBe("synthesized-play");

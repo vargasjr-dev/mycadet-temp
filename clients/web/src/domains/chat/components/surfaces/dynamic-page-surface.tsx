@@ -18,7 +18,8 @@ import {
   isSurfaceToolCallComplete,
   type Surface,
 } from "@/domains/chat/types/types";
-import { getDynamicPageAppId } from "@/domains/chat/components/surfaces/dynamic-page-app-id";
+
+import { readDynamicPageAppId } from "@/domains/chat/transcript/response-artifacts";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -107,7 +108,7 @@ export function DynamicPageSurface({
   const { t } = useTranslation("chat");
   const { pinnedAppIds, togglePin } = usePinnedApps(assistantId);
   const data = surface.data as unknown as DynamicPageSurfaceData;
-  const appId = getDynamicPageAppId(surface);
+  const appId = readDynamicPageAppId(surface);
   const isToolCallComplete = useMemo(
     () => isSurfaceToolCallComplete(surface, toolCalls),
     [surface, toolCalls],

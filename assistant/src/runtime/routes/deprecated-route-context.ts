@@ -46,12 +46,7 @@ export interface UserRouteContext {
 export function buildDeprecatedRouteContext(): UserRouteContext {
   return Object.freeze({
     assistantEventHub: Object.freeze({
-      publish: (
-        event: Parameters<typeof publishEvent>[0],
-        options?: Parameters<typeof publishEvent>[1],
-      ): ReturnType<typeof publishEvent> => {
-        return publishEvent(event, options);
-      },
+      publish: publishEvent,
     }),
     conversations: Object.freeze({
       postMessage: async (

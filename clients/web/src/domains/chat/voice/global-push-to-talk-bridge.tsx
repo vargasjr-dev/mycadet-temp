@@ -49,7 +49,8 @@ import {
   useVoiceKey as useVoiceKeySetting,
 } from "@/utils/voice-key";
 import { useVoiceKeyRegistrationStore } from "@/stores/voice-key-registration-store";
-import { mintVoiceDraftConversation } from "@/domains/chat/voice/voice-draft-conversation";
+
+import { prepareFreshConversation } from "@/utils/conversation-navigation";
 import { useVoiceRecordingStore } from "@/domains/chat/voice/voice-recording-store";
 import type { DictationPostResponse } from "@/generated/daemon/types.gen";
 import { supportsSelectionRewrite } from "@/lib/backwards-compat/selection-rewrite";
@@ -180,7 +181,7 @@ function appendTranscript(current: string, text: string): string {
 function ensureConversationKey(): string {
   return (
     useConversationStore.getState().activeConversationId ??
-    mintVoiceDraftConversation()
+    prepareFreshConversation()
   );
 }
 

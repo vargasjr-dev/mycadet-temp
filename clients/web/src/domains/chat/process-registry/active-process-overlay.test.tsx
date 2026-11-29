@@ -112,7 +112,7 @@ function fakeDescriptor(
   return {
     kind: "subagent",
     useActiveIds: () => [],
-    useCardSummary: (id) => summaryFor(id),
+    useCardSummary: summaryFor,
     renderCardLeading: (id) => <span data-testid="stub-leading" data-id={id} />,
     pill,
     overlayTitle: (count) => `${count} Active`,

@@ -131,14 +131,9 @@ import { runDueSchedulesOnce } from "../schedule/scheduler.js";
 
 await initializeDb();
 
-/** Access the underlying bun:sqlite Database for raw parameterized queries. */
-function getRawDb(): import("bun:sqlite").Database {
-  return getSqlite();
-}
-
 /** Force a schedule to be due by setting next_run_at in the past. */
 function forceScheduleDue(scheduleId: string): void {
-  getRawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+  getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
     Date.now() - 1000,
     scheduleId,
   ]);

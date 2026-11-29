@@ -80,7 +80,7 @@ export const ROUTES: RouteDefinition[] = [
     description: "Check whether a Discord bot token is configured.",
     tags: ["integrations"],
     responseBody: DiscordChannelConfigResultSchema,
-    handler: () => handleGetDiscordConfig(),
+    handler: handleGetDiscordConfig,
   },
   {
     operationId: "integrations_discord_config_post",
@@ -114,6 +114,6 @@ export const ROUTES: RouteDefinition[] = [
       "gateway's next watcher tick. Room choices are left alone.",
     tags: ["integrations"],
     responseBody: DiscordChannelConfigResultSchema,
-    handler: () => handleClearDiscordConfig(),
+    handler: handleClearDiscordConfig,
   },
 ];

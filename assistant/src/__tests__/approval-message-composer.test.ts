@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  composeApprovalMessage,
-  getFallbackMessage,
-} from "../runtime/approval-message-composer.js";
-import { ApprovalMessageContext } from "../runtime/message-composer-types.js";
+import { composeApprovalMessage } from "../runtime/approval-message-composer.js";
 import { ApprovalMessageScenario } from "../runtime/message-composer-types.js";
 
 // ---------------------------------------------------------------------------
@@ -26,17 +22,17 @@ describe("approval-message-composer", () => {
   // Fallback messages — every scenario produces non-empty output
   // -----------------------------------------------------------------------
 
-  describe("getFallbackMessage", () => {
+  describe("composeApprovalMessage", () => {
     for (const scenario of ALL_SCENARIOS) {
       test(`scenario "${scenario}" produces a non-empty string`, () => {
-        const msg = getFallbackMessage({ scenario });
+        const msg = composeApprovalMessage({ scenario });
         expect(typeof msg).toBe("string");
         expect(msg.trim().length).toBeGreaterThan(0);
       });
     }
 
     test("standard_prompt includes toolName when provided", () => {
-      const msg = getFallbackMessage({
+      const msg = composeApprovalMessage({
         scenario: "standard_prompt",
         toolName: "execute_shell",
       });
@@ -44,7 +40,7 @@ describe("approval-message-composer", () => {
     });
 
     test("guardian_prompt includes requester identifier and toolName", () => {
-      const msg = getFallbackMessage({
+      const msg = composeApprovalMessage({
         scenario: "guardian_prompt",
         toolName: "write_file",
         requesterIdentifier: "alice",
@@ -54,7 +50,7 @@ describe("approval-message-composer", () => {
     });
 
     test("guardian_verify_failed includes failureReason", () => {
-      const msg = getFallbackMessage({
+      const msg = composeApprovalMessage({
         scenario: "guardian_verify_failed",
         failureReason: "Code did not match.",
       });
@@ -62,7 +58,7 @@ describe("approval-message-composer", () => {
     });
 
     test("guardian_verify_challenge_setup includes verifyCommand in N-digit code format", () => {
-      const msg = getFallbackMessage({
+      const msg = composeApprovalMessage({
         scenario: "guardian_verify_challenge_setup",
         verifyCommand: "123456",
       });
@@ -83,29 +79,6 @@ describe("approval-message-composer", () => {
       });
       expect(msg).toContain("charlie");
       expect(msg).toContain("write_file");
-    });
-
-    test("fallback matches getFallbackMessage output", () => {
-      const ctx: ApprovalMessageContext = {
-        scenario: "reminder_prompt",
-      };
-      expect(composeApprovalMessage(ctx)).toBe(getFallbackMessage(ctx));
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Verification scenario resilience — composed messages contain key facts
-  // -----------------------------------------------------------------------
-
-  describe("verification scenario resilience", () => {
-    test("guardian_verify_challenge_setup includes verify code", () => {
-      const msg = composeApprovalMessage({
-        scenario: "guardian_verify_challenge_setup",
-        verifyCommand: "987654",
-      });
-      expect(typeof msg).toBe("string");
-      expect(msg.length).toBeGreaterThan(0);
-      expect(msg).toContain("6-digit code: 987654");
     });
 
     test("guardian_verify_failed includes failure reason", () => {

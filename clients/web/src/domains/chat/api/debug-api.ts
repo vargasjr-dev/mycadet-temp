@@ -61,7 +61,7 @@ export const eventsDebugApi: ChatDebugEventsApi = {
   getClients: getSseClients,
   getEvents: getSseEvents,
   getSeqCursor: getReconnectCursor,
-  reconnectClient: (timeoutMs) => requestSseReconnect(timeoutMs),
+  reconnectClient: requestSseReconnect,
   subscribe: () =>
     subscribeToBus("sse.event", (envelope) => {
       console.log("[_cadetDebug.events]", envelope);

@@ -69,11 +69,10 @@ const D = "- [Apr 27, 9:03 AM] Dave runs marathons.";
 function file(...entries: string[]): string {
   return entries.map((e) => `${e}\n`).join("");
 }
-function entries(content: string): BufferEntryLines[] {
-  return splitBufferContent(content);
-}
 function texts(): string[] {
-  return entries(readFileSync(bufferPath, "utf-8")).map(bufferEntryText);
+  return splitBufferContent(readFileSync(bufferPath, "utf-8")).map(
+    bufferEntryText,
+  );
 }
 
 describe("appendBufferAndArchive", () => {
@@ -95,7 +94,7 @@ describe("appendBufferAndArchive", () => {
 describe("consumeBufferEntries", () => {
   test("removes exactly the consumed entries and keeps the rest verbatim and in order", async () => {
     writeFileSync(bufferPath, file(A, B, C, D));
-    const pass = entries(file(A, B));
+    const pass = splitBufferContent(file(A, B));
 
     const result = await consumeBufferEntries(bufferPath, pass, {
       lateAppendGraceMs: 0,
@@ -115,7 +114,7 @@ describe("consumeBufferEntries", () => {
     // The snapshot held one copy of A; the same fact was remembered again
     // during the run. Multiset semantics: one copy goes, one stays.
     writeFileSync(bufferPath, file(A, B));
-    const pass = entries(file(A, B));
+    const pass = splitBufferContent(file(A, B));
     appendFileSync(bufferPath, file(C, A));
 
     const result = await consumeBufferEntries(bufferPath, pass, {
@@ -128,7 +127,7 @@ describe("consumeBufferEntries", () => {
 
   test("a consumed entry missing from the live file is counted, not searched for", async () => {
     writeFileSync(bufferPath, file(B, C));
-    const pass = entries(file(A, B));
+    const pass = splitBufferContent(file(A, B));
 
     const result = await consumeBufferEntries(bufferPath, pass, {
       lateAppendGraceMs: 0,
@@ -139,9 +138,13 @@ describe("consumeBufferEntries", () => {
   });
 
   test("a missing buffer file consumes nothing and creates nothing", async () => {
-    const result = await consumeBufferEntries(bufferPath, entries(file(A)), {
-      lateAppendGraceMs: 0,
-    });
+    const result = await consumeBufferEntries(
+      bufferPath,
+      splitBufferContent(file(A)),
+      {
+        lateAppendGraceMs: 0,
+      },
+    );
 
     expect(result).toEqual({
       removed: 0,
@@ -156,7 +159,7 @@ describe("consumeBufferEntries", () => {
   test("consuming everything leaves an empty file and no temp file behind", async () => {
     writeFileSync(bufferPath, file(A, B));
 
-    await consumeBufferEntries(bufferPath, entries(file(A, B)), {
+    await consumeBufferEntries(bufferPath, splitBufferContent(file(A, B)), {
       lateAppendGraceMs: 0,
     });
 
@@ -171,9 +174,13 @@ describe("consumeBufferEntries", () => {
     // synchronous phase, before the grace-window drain.
     writeFileSync(bufferPath, file(A, B));
     const lateFd = openSync(bufferPath, "a");
-    const consuming = consumeBufferEntries(bufferPath, entries(file(A)), {
-      lateAppendGraceMs: 50,
-    });
+    const consuming = consumeBufferEntries(
+      bufferPath,
+      splitBufferContent(file(A)),
+      {
+        lateAppendGraceMs: 50,
+      },
+    );
     // The synchronous phase (read, rewrite, rename) ran before the first
     // await inside consume, so this write lands on the orphaned inode.
     appendFileSync(lateFd, file(C));
@@ -194,9 +201,13 @@ describe("consumeBufferEntries", () => {
     // fails.
     writeFileSync(bufferPath, file(A, B));
     const lateFd = openSync(bufferPath, "a");
-    const consuming = consumeBufferEntries(bufferPath, entries(file(A)), {
-      lateAppendGraceMs: 50,
-    });
+    const consuming = consumeBufferEntries(
+      bufferPath,
+      splitBufferContent(file(A)),
+      {
+        lateAppendGraceMs: 50,
+      },
+    );
     chmodSync(bufferPath, 0o444);
     appendFileSync(lateFd, file(C));
     closeSync(lateFd);
@@ -245,7 +256,7 @@ async function lostUnder(
     childDone = true;
   });
   while (!childDone) {
-    const snapshot = entries(readFileSync(bufferPath, "utf-8"));
+    const snapshot = splitBufferContent(readFileSync(bufferPath, "utf-8"));
     const pass = snapshot.slice(0, passSize);
     if (pass.length === 0) {
       await Bun.sleep(1);
@@ -303,14 +314,16 @@ async function naiveConsume(
   betweenReadAndWrite?: () => void,
 ): Promise<void> {
   const pending = pass.map(bufferEntryText);
-  const remaining = entries(readFileSync(path, "utf-8")).filter((entry) => {
-    const index = pending.indexOf(bufferEntryText(entry));
-    if (index === -1) {
-      return true;
-    }
-    pending.splice(index, 1);
-    return false;
-  });
+  const remaining = splitBufferContent(readFileSync(path, "utf-8")).filter(
+    (entry) => {
+      const index = pending.indexOf(bufferEntryText(entry));
+      if (index === -1) {
+        return true;
+      }
+      pending.splice(index, 1);
+      return false;
+    },
+  );
   betweenReadAndWrite?.();
   writeFileSync(path, joinBufferEntries(remaining), "utf-8");
 }
@@ -342,7 +355,7 @@ describe("consumeBufferEntries under a concurrent appender in another process", 
     // depends on scheduling.
     const tag = "sens";
     writeFileSync(bufferPath, file(taggedEntry(tag, 0)));
-    const pass = entries(readFileSync(bufferPath, "utf-8"));
+    const pass = splitBufferContent(readFileSync(bufferPath, "utf-8"));
 
     await naiveConsume(bufferPath, pass, () => {
       appendFileSync(bufferPath, `${taggedEntry(tag, 1)}\n`, "utf-8");

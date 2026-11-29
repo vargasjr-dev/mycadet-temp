@@ -43,9 +43,9 @@ import {
   AUTONOMY_COPY,
   isBuiltinMode,
   modeHint,
-  modeLabel,
   type Autonomy,
 } from "@/domains/chat/utils/composer-configuration";
+import { profilePickerLabel } from "@/assistant/profile-pickers";
 import { useTouchMobile } from "@/hooks/use-touch-mobile";
 import { useTranslation } from "@/i18n";
 import { presetFromThreshold } from "@/utils/threshold-presets";
@@ -294,7 +294,7 @@ export function ComposerConfigurationContent({
                     >
                       <span className="min-w-0 flex-1">
                         <span className="composer-config-model-name">
-                          {modeLabel(entry)}
+                          {profilePickerLabel(entry)}
                         </span>
                         <span
                           className="composer-config-model-description"
@@ -404,7 +404,7 @@ export function ComposerConfigurationContent({
                         {" "}
                         ·{" "}
                         {active
-                          ? modeLabel(active)
+                          ? profilePickerLabel(active)
                           : t("composerConfiguration.loading")}
                       </span>
                     </span>
@@ -442,7 +442,7 @@ export function ComposerConfigurationContent({
                       }
                       items={favorites.map((entry) => ({
                         value: entry.name,
-                        label: modeLabel(entry),
+                        label: profilePickerLabel(entry),
                         disabled: !available(entry),
                       }))}
                       value={configuration.mode}

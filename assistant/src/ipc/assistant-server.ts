@@ -242,7 +242,7 @@ export class AssistantIpcServer {
       socketPath: this.socketPath,
       intervalMs: options?.watchdogIntervalMs,
       getServer: () => this.server,
-      createServer: () => this.createListeningServer(),
+      createServer: this.createListeningServer.bind(this),
       onRebind: (newServer, oldServer) => {
         this.server = newServer;
         this.legacyServers.add(oldServer);
@@ -392,7 +392,7 @@ export class AssistantIpcServer {
     // asynchronously during startup, so the IPC server can be answering before
     // the schema exists; dispatching a handler that calls getDb()/getSqlite()
     // would hit a "no such table" error.
-    const migrationGate = this.dbMigrationGateResponse(req.method, req.id);
+    const migrationGate = buildDbMigrationGateResponse(req.method, req.id);
     if (migrationGate) {
       this.sendResponse(socket, reader, migrationGate);
       return;
@@ -446,7 +446,7 @@ export class AssistantIpcServer {
             this.sendResponse(
               socket,
               reader,
-              this.buildErrorResponse(req.id, err),
+              buildIpcErrorResponse(req.id, err),
             );
           })
           .finally(removeDisconnectListener);
@@ -461,31 +461,8 @@ export class AssistantIpcServer {
       removeDisconnectListener();
       this.abortControllers.delete(req.id);
       log.warn({ err, method: req.method }, "IPC handler error");
-      this.sendResponse(socket, reader, this.buildErrorResponse(req.id, err));
+      this.sendResponse(socket, reader, buildIpcErrorResponse(req.id, err));
     }
-  }
-
-  /**
-   * Returns a retryable 503 error envelope when an ORM-touching IPC method is
-   * called while DB migrations are not ready, or `null` when the call may
-   * proceed. Exempt methods (health/healthz/ps/$cancel) always return `null` so
-   * the gateway can poll `health` to observe when migrations finish (see
-   * gateway/src/post-assistant-ready.ts), and the migration-repair surface
-   * (rollback/import — see daemon-readiness.ts) is additionally allowed in the
-   * terminal failed state so recovery is possible. Carrying `statusCode` maps
-   * this to an `IpcHandlerError` (not an `IpcTransportError`) on the gateway
-   * client, so the warm-pool claim path waits and retries instead of failing
-   * hard.
-   */
-  private dbMigrationGateResponse(
-    method: string,
-    id: string,
-  ): IpcResponse | null {
-    return buildDbMigrationGateResponse(method, id);
-  }
-
-  private buildErrorResponse(id: string, err: unknown): IpcResponse {
-    return buildIpcErrorResponse(id, err);
   }
 
   private sendResult(

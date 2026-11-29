@@ -682,18 +682,17 @@ export const hostShellTool = {
       }, timeoutMs);
 
       // Cooperative cancellation via AbortSignal
-      const onAbort = () => killTree();
       if (context.signal) {
         if (context.signal.aborted) {
           killTree();
         } else {
-          context.signal.addEventListener("abort", onAbort, { once: true });
+          context.signal.addEventListener("abort", killTree, { once: true });
         }
       }
 
       child.on("close", (code, signal) => {
         clearTimeout(timer);
-        context.signal?.removeEventListener("abort", onAbort);
+        context.signal?.removeEventListener("abort", killTree);
 
         const result = collector.format(code, timedOut, timeoutSec, {
           started: launch.didStart(),
@@ -709,7 +708,7 @@ export const hostShellTool = {
 
       child.on("error", (err) => {
         clearTimeout(timer);
-        context.signal?.removeEventListener("abort", onAbort);
+        context.signal?.removeEventListener("abort", killTree);
         let hint = "";
         if (("code" in err ? err.code : undefined) === "ENOENT") {
           hint = !existsSync(workingDir)

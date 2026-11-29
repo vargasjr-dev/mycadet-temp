@@ -49,6 +49,6 @@ export const ROUTES: RouteDefinition[] = [
     method: "post",
     auth: "edge-scoped",
     scope: "admin.write",
-    handler: (req) => handleUpgradeBroadcast(req),
+    handler: handleUpgradeBroadcast,
   },
 ];

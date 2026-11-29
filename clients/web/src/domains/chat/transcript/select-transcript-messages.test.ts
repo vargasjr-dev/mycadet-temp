@@ -2,10 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import { selectTranscriptMessages } from "@/domains/chat/transcript/select-transcript-messages";
 import type { DisplayMessage } from "@/domains/chat/types/types";
-import {
-  messageText,
-  textBody,
-} from "@/domains/chat/utils/message-test-helpers";
+import { textBody } from "@/domains/chat/utils/message-test-helpers";
+import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 
 function makeRow(
   overrides: Omit<DisplayMessage, "id"> & { id?: string },
@@ -109,7 +107,7 @@ describe("selectTranscriptMessages", () => {
     const result = selectTranscriptMessages(history, live);
 
     expect(result.map((m) => m.id)).toEqual(["u1", "a1"]);
-    expect(messageText(result[1])).toBe("the full streamed answer");
+    expect(messagePlainText(result[1])).toBe("the full streamed answer");
   });
 
   test("an optimistic user row overlays its server echo by clientMessageId (no duplicate)", () => {
@@ -167,7 +165,7 @@ describe("selectTranscriptMessages", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]!.id).toBe("a2");
-    expect(messageText(result[0])).toBe("live copy");
+    expect(messagePlainText(result[0])).toBe("live copy");
   });
 
   test("a live row that matches more than one history row still renders once", () => {
@@ -203,6 +201,6 @@ describe("selectTranscriptMessages", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]!.id).toBe("a1");
-    expect(messageText(result[0])).toBe("merged live");
+    expect(messagePlainText(result[0])).toBe("merged live");
   });
 });

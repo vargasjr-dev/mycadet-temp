@@ -1,10 +1,11 @@
+import { existsSync } from "node:fs";
 import { lstat, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { minimatch } from "minimatch";
 
 import { getErrorCode } from "../../../util/error-details.js";
-import { ensureDir, pathExists } from "../../../util/fs.js";
+import { ensureDir } from "../../../util/fs.js";
 import { surrogateSafeWindow } from "../../../util/unicode.js";
 import { isAbortLikeError } from "../abort.js";
 import { applyEdit } from "./edit-engine.js";
@@ -127,7 +128,7 @@ export class FileSystemOps {
     }
     const filePath = pathCheck.resolved;
 
-    if (!pathExists(filePath)) {
+    if (!existsSync(filePath)) {
       return { ok: false, error: Err.notFound(filePath) };
     }
 
@@ -201,7 +202,7 @@ export class FileSystemOps {
         ensureDir(dirname(filePath));
 
         let oldContent = "";
-        const isNewFile = !pathExists(filePath);
+        const isNewFile = !existsSync(filePath);
         if (!isNewFile) {
           try {
             oldContent = await readFile(filePath, "utf-8");
@@ -336,7 +337,7 @@ export class FileSystemOps {
     }
     const resolved = pathCheck.resolved;
 
-    if (!pathExists(resolved)) {
+    if (!existsSync(resolved)) {
       return { ok: false, error: Err.notFound(resolved) };
     }
 

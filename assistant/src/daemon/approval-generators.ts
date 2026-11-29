@@ -11,7 +11,7 @@ import {
   APPROVAL_COPY_SYSTEM_PROMPT,
   APPROVAL_COPY_TIMEOUT_MS,
   buildGenerationPrompt,
-  getFallbackMessage,
+  composeApprovalMessage,
   includesRequiredKeywords,
 } from "../runtime/approval-message-composer.js";
 import type {
@@ -94,7 +94,7 @@ export function createApprovalCopyGenerator(): ApprovalCopyGenerator {
     const provider = wrapWithCallSiteRouting(baseProvider, config);
 
     const fallbackText =
-      options.fallbackText?.trim() || getFallbackMessage(context);
+      options.fallbackText?.trim() || composeApprovalMessage(context);
     const requiredKeywords = options.requiredKeywords
       ?.map((kw) => kw.trim())
       .filter((kw) => kw.length > 0);

@@ -25,7 +25,7 @@ import { CONVERSATION_BUSY_MESSAGE } from "../daemon/conversation-messaging.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { DAEMON_INTERNAL_ASSISTANT_ID } from "../runtime/assistant-scope.js";
 import { computeToolApprovalDigest } from "../security/tool-approval-digest.js";
-import { getCatalogProvider } from "../tts/provider-catalog.js";
+import { getProviderDefinition } from "../tts/provider-catalog.js";
 import { createReasoningTagFilter } from "../tts/reasoning-tag-filter.js";
 import { extractSpeakableSegments } from "../tts/speakable-segments.js";
 import {
@@ -1379,7 +1379,7 @@ export class CallController {
           (this.transport.isPlaybackIdle?.() ?? true),
         playbackTailUntilMs: () => this.transport.playbackTailUntilMs?.() ?? 0,
         transcriptSoFar: () => callerTranscript,
-        language: () => this.resolveSynthesisLanguage(),
+        language: this.resolveSynthesisLanguage.bind(this),
         deltaEpoch: () => deltaEpoch,
         // Only the cadence's own phrases count as narration; the escalation
         // bridge speaks through the same helper and is part of the answer.
@@ -1519,7 +1519,7 @@ export class CallController {
               host: {
                 isLive: () =>
                   this.isCurrentRun(runVersion) && !runSignal.aborted,
-                language: () => this.resolveSynthesisLanguage(),
+                language: this.resolveSynthesisLanguage.bind(this),
                 progress: cadence,
                 onHold: () => this.holdCallerTurn(runVersion),
                 commit: () => {
@@ -1864,7 +1864,7 @@ export class CallController {
         // generic recovery message via native TTS instead — the
         // caller still hears *something*, but not the LLM's text
         // rendered in a mismatched voice.
-        const catalogEntry = getCatalogProvider(provider.id);
+        const catalogEntry = getProviderDefinition(provider.id);
         if (!catalogEntry.allowNativeFallback) {
           log.error(
             { err, provider: provider.id, errName, errCode },

@@ -13,7 +13,7 @@ const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 // Tests can override via `mockAutoInstall.mockImplementation(...)`.
 const mockAutoInstall = mock((_skillId: string) => Promise.resolve(false));
 mock.module("../skills/catalog-install.js", () => ({
-  autoInstallFromCatalog: (skillId: string) => mockAutoInstall(skillId),
+  autoInstallFromCatalog: mockAutoInstall,
   getRepoSkillsDir: () => undefined,
   resolveCatalog: (_skillId?: string) => Promise.resolve([]),
 }));
@@ -917,7 +917,7 @@ describe("skill_load tool", () => {
     expect(result.isError).toBe(false);
     expect(result.content).toContain("Skill: Auto Parent");
     expect(result.content).toContain("<loaded_skill");
-    expect(mockAutoInstall).toHaveBeenCalledWith("dep-a");
+    expect(mockAutoInstall).toHaveBeenCalledWith("dep-a", []);
   });
 
   test("auto-installs transitive missing includes across rounds", async () => {
@@ -948,8 +948,8 @@ describe("skill_load tool", () => {
     expect(result.isError).toBe(false);
     expect(result.content).toContain("Skill: Trans A");
     expect(result.content).toContain("<loaded_skill");
-    expect(mockAutoInstall).toHaveBeenCalledWith("trans-b");
-    expect(mockAutoInstall).toHaveBeenCalledWith("trans-c");
+    expect(mockAutoInstall).toHaveBeenCalledWith("trans-b", []);
+    expect(mockAutoInstall).toHaveBeenCalledWith("trans-c", []);
   });
 
   test("continues when auto-install of missing include fails", async () => {

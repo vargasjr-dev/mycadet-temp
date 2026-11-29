@@ -200,6 +200,6 @@ export const ROUTES: RouteDefinition[] = [
     // URL fragment is the credential to act.
     path: "/assistant/credentials/enter",
     method: "get",
-    handler: (req) => handleCredentialEntryPage(req),
+    handler: handleCredentialEntryPage,
   },
 ];

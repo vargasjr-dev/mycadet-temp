@@ -32,7 +32,8 @@ import {
   voiceReadiness,
 } from "@/domains/chat/voice/live-voice/voice-entry-guards";
 import { voiceEntryGreetingSeed } from "@/domains/chat/voice/live-voice/voice-entry-greeting";
-import { mintVoiceDraftConversation } from "@/domains/chat/voice/voice-draft-conversation";
+
+import { prepareFreshConversation } from "@/utils/conversation-navigation";
 import { formatVoiceError } from "@/domains/chat/utils/chat";
 import { supportsLiveVoice } from "@/lib/backwards-compat/use-supports-live-voice";
 import { companionIntroStaged } from "@/runtime/companion-intro-stage";
@@ -100,7 +101,7 @@ export type VoiceStartNavigate = (
  * next is that same id.
  */
 function bindFreshConversation(navigate: VoiceStartNavigate): string {
-  const draftId = mintVoiceDraftConversation();
+  const draftId = prepareFreshConversation();
   void navigate(routes.conversation(draftId, keptAppId()), { replace: true });
   return draftId;
 }

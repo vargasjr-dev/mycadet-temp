@@ -38,10 +38,6 @@ function successResult() {
   };
 }
 
-function executeAvatar(description: string) {
-  return generateAvatarImage(description);
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -54,7 +50,7 @@ describe("generateAvatarImage", () => {
   });
 
   test("successful generation returns PNG bytes and success message", async () => {
-    const result = await executeAvatar("a friendly purple cat");
+    const result = await generateAvatarImage("a friendly purple cat");
 
     expect(result.isError).toBe(false);
     expect(result.content).toContain("Avatar updated");
@@ -63,7 +59,7 @@ describe("generateAvatarImage", () => {
   });
 
   test("empty description returns error and no buffer", async () => {
-    const result = await executeAvatar("");
+    const result = await generateAvatarImage("");
 
     expect(result.isError).toBe(true);
     expect(result.pngBuffer).toBeNull();
@@ -74,7 +70,7 @@ describe("generateAvatarImage", () => {
   test("no image data returned yields error", async () => {
     mockRouterResult = { ...successResult(), imageBase64: "" };
 
-    const result = await executeAvatar("a cat");
+    const result = await generateAvatarImage("a cat");
 
     expect(result.isError).toBe(true);
     expect(result.pngBuffer).toBeNull();
@@ -86,7 +82,7 @@ describe("generateAvatarImage", () => {
     // generator just surfaces error.message directly.
     mockRouterError = new Error("Image generation failed: Network timeout");
 
-    const result = await executeAvatar("a cat");
+    const result = await generateAvatarImage("a cat");
 
     expect(result.isError).toBe(true);
     expect(result.pngBuffer).toBeNull();

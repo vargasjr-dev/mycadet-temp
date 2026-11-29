@@ -77,20 +77,20 @@ export const ROUTES: RouteDefinition[] = [
     method: "get",
     auth: "edge-scoped",
     scope: "settings.read",
-    handler: (req) => handleGetVercelConfig(req),
+    handler: handleGetVercelConfig,
   },
   {
     path: "/integrations/vercel/config",
     method: "post",
     auth: "edge-scoped",
     scope: "settings.write",
-    handler: (req) => handleSetVercelConfig(req),
+    handler: handleSetVercelConfig,
   },
   {
     path: "/integrations/vercel/config",
     method: "delete",
     auth: "edge-scoped",
     scope: "settings.write",
-    handler: (req) => handleDeleteVercelConfig(req),
+    handler: handleDeleteVercelConfig,
   },
 ];

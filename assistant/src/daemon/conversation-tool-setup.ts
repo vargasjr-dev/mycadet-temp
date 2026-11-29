@@ -1271,11 +1271,11 @@ export function createResolveToolsCallback(
       injectActivityField(defs, ACTIVITY_SKIP_SET);
 
     if (ctx.diskPressureCleanupModeActive === true) {
-      const survivesCleanup = (name: string): boolean =>
-        isDiskPressureCleanupToolName(name);
-      const cleanupDefs = allBaseDefs.filter((d) => survivesCleanup(d.name));
+      const cleanupDefs = allBaseDefs.filter((d) =>
+        isDiskPressureCleanupToolName(d.name),
+      );
       ctx.allowedToolNames = new Set(
-        Array.from(turnAllowed).filter(survivesCleanup),
+        Array.from(turnAllowed).filter(isDiskPressureCleanupToolName),
       );
       return applyActivityField(cleanupDefs);
     }

@@ -1177,9 +1177,9 @@ export async function disconnectOAuthProvider(
   // Wrap the assistant's secure-key functions into the SecureKeyBackend
   // interface expected by the shared deleteOAuthTokens helper.
   const backend: SecureKeyBackend = {
-    get: (key: string) => getSecureKeyAsync(key),
-    set: (key: string, value: string) => setSecureKeyAsync(key, value),
-    delete: (key: string) => deleteSecureKeyAsync(key),
+    get: getSecureKeyAsync,
+    set: setSecureKeyAsync,
+    delete: deleteSecureKeyAsync,
     list: async () => [],
   };
 

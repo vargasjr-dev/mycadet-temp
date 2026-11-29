@@ -50,12 +50,12 @@ export const ROUTES: RouteDefinition[] = [
     path: "/health",
     method: "get",
     auth: "edge",
-    handler: (req) => handleRuntimeHealth(req),
+    handler: handleRuntimeHealth,
   },
   {
     path: "/healthz",
     method: "get",
     auth: "edge",
-    handler: (req) => handleRuntimeHealth(req),
+    handler: handleRuntimeHealth,
   },
 ];

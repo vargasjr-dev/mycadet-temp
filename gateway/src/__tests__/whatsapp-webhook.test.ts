@@ -36,7 +36,7 @@ function createMockLogger(): Record<string, unknown> {
 }
 
 mock.module("../logger.js", () => ({
-  getLogger: () => createMockLogger(),
+  getLogger: createMockLogger,
 }));
 
 // Config and credential singletons the plain handler reads at request time.
@@ -44,7 +44,7 @@ let activeCredentials: CredentialCache;
 
 mock.module("../config.js", () => ({
   ...realConfig,
-  getConfig: () => makeConfig(),
+  getConfig: makeConfig,
 }));
 
 mock.module("../credential-cache.js", () => ({
@@ -62,9 +62,8 @@ mock.module("../config-file-cache.js", () => ({
   }),
 }));
 
-const { handleWhatsAppWebhook } = await import(
-  "../http/routes/whatsapp-webhook.js"
-);
+const { handleWhatsAppWebhook } =
+  await import("../http/routes/whatsapp-webhook.js");
 
 const APP_SECRET = "test-whatsapp-app-secret";
 
@@ -145,7 +144,6 @@ describe("WhatsApp webhook force retry on credential-missing", () => {
       invalidate: () => {},
     } as unknown as CredentialCache;
 
-
     const body = JSON.stringify(makeStatusPayload());
     const signature = computeSignature(body, APP_SECRET);
 
@@ -170,7 +168,6 @@ describe("WhatsApp webhook force retry on credential-missing", () => {
       get: async () => undefined,
       invalidate: () => {},
     } as unknown as CredentialCache;
-
 
     const body = JSON.stringify(makeStatusPayload());
 

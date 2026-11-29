@@ -37,7 +37,10 @@ export function handleDeleteLiveActivityToken(
   req: Request,
   token: string,
 ): Promise<Response> {
-  return forwardToCloud(req, `/live-activity/tokens/${encodeURIComponent(token)}/`);
+  return forwardToCloud(
+    req,
+    `/live-activity/tokens/${encodeURIComponent(token)}/`,
+  );
 }
 
 export const ROUTES: RouteDefinition[] = [
@@ -46,7 +49,7 @@ export const ROUTES: RouteDefinition[] = [
     method: "post",
     auth: "edge-scoped",
     scope: "settings.write",
-    handler: (req) => handleUpsertPushToken(req),
+    handler: handleUpsertPushToken,
   },
   {
     path: /^\/assistants\/[^/]+\/push-tokens\/([^/]+)\/?$/,
@@ -60,7 +63,7 @@ export const ROUTES: RouteDefinition[] = [
     method: "post",
     auth: "edge-scoped",
     scope: "settings.write",
-    handler: (req) => handleUpsertLiveActivityToken(req),
+    handler: handleUpsertLiveActivityToken,
   },
   {
     path: /^\/assistants\/[^/]+\/live-activity\/tokens\/([^/]+)\/?$/,

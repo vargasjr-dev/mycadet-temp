@@ -576,7 +576,7 @@ export class AssistantEventHub {
 
   // ── Client queries ──────────────────────────────────────────────────────────
 
-  private clientEntries(): ClientEntry[] {
+  listClients(): ClientEntry[] {
     const clients: ClientEntry[] = [];
     for (const entry of this.subscribers) {
       if (entry.active && entry.type === "client") {
@@ -589,13 +589,6 @@ export class AssistantEventHub {
   }
 
   /**
-   * Return all active client subscribers, sorted by `lastActiveAt` descending.
-   */
-  listClients(): ClientEntry[] {
-    return this.clientEntries();
-  }
-
-  /**
    * Return all client subscribers that support the given capability,
    * sorted by `lastActiveAt` descending.
    */
@@ -605,7 +598,7 @@ export class AssistantEventHub {
         _hubClientsOverrideForTesting.listClientsByCapability(capability),
       );
     }
-    return this.clientEntries().filter((c) =>
+    return this.listClients().filter((c) =>
       c.capabilities.includes(capability),
     );
   }
@@ -637,7 +630,7 @@ export class AssistantEventHub {
         _hubClientsOverrideForTesting.listClientsByInterface(interfaceId),
       );
     }
-    return this.clientEntries().filter((c) => c.interfaceId === interfaceId);
+    return this.listClients().filter((c) => c.interfaceId === interfaceId);
   }
 
   /**

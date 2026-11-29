@@ -27,10 +27,6 @@ import {
 import { isPlainObject } from "../../util/object.js";
 import { log } from "./shared.js";
 
-export function computeGatewayTarget(): string {
-  return getGatewayInternalBaseUrl();
-}
-
 /**
  * The `ingress` section of the raw workspace config.
  *
@@ -154,7 +150,7 @@ export function getIngressConfigResult(): {
         enabled: true,
         explicitlyDisabled: false,
         publicBaseUrl: `${cloudBase}/gateway/callbacks/${assistantId}`,
-        localGatewayTarget: computeGatewayTarget(),
+        localGatewayTarget: getGatewayInternalBaseUrl(),
         managedCallbacks: true,
         success: true,
       };
@@ -174,7 +170,7 @@ export function getIngressConfigResult(): {
     // callers asking whether ingress is live read this, not `!enabled`.
     explicitlyDisabled: isPublicIngressDisabled({ ingress: { enabled } }),
     publicBaseUrl,
-    localGatewayTarget: computeGatewayTarget(),
+    localGatewayTarget: getGatewayInternalBaseUrl(),
     managedCallbacks: false,
     success: true,
   };

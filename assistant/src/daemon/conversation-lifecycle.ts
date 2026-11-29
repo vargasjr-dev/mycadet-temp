@@ -16,7 +16,7 @@ import { getConfig } from "../config/loader.js";
 import { usesConceptPageMemory } from "../config/memory-v3-gate.js";
 import type { PermissionPrompter } from "../permissions/prompter.js";
 import type { SecretPrompter } from "../permissions/secret-prompter.js";
-import { isSuppressedQueuedMessage } from "../persistence/conversation-types.js";
+import { isEchoSuppressedUserMessage } from "../persistence/conversation-types.js";
 import {
   enqueueMemoryJob,
   isMemoryEnabled,
@@ -271,7 +271,7 @@ function preserveQueueAcrossInterrupt(
  * the terminal event for the queued row itself, the same one a user-issued
  * DELETE emits (`deleteQueuedMessage`). Without the second, a client holds the
  * pending indicator forever, since no `message_dequeued` is coming. Rows with
- * no client-visible queued counterpart ({@link isSuppressedQueuedMessage} —
+ * no client-visible queued counterpart ({@link isEchoSuppressedUserMessage} —
  * hidden sends and daemon-injected subagent/ACP/wake notifications) are
  * suppressed for the same reason they get no queued ack: they have no client
  * row to close.
@@ -291,7 +291,7 @@ export function discardQueueOnAbort(
       type: "generation_cancelled",
       conversationId: ctx.conversationId,
     });
-    if (isSuppressedQueuedMessage(queued.metadata)) {
+    if (isEchoSuppressedUserMessage(queued.metadata)) {
       continue;
     }
     queued.onEvent({
@@ -341,7 +341,7 @@ export function abortConversation(
           dispatch.messages.some(
             (message) =>
               message.metadata?.automated !== true &&
-              !isSuppressedQueuedMessage(message.metadata),
+              !isEchoSuppressedUserMessage(message.metadata),
           ),
         ),
       )

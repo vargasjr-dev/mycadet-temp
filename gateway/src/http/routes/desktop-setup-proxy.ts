@@ -21,6 +21,6 @@ export const ROUTES: RouteDefinition[] = [
     aliases: ["post"],
     scoped: true,
     auth: "edge-guardian",
-    handler: (req) => handleDesktopSetup(req),
+    handler: handleDesktopSetup,
   },
 ];

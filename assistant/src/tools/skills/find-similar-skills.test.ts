@@ -220,7 +220,7 @@ describe("find_similar_skills — enrichment", () => {
       makeContext(),
       {
         nearestExistingSkills: async () => [],
-        loadCatalog: () => catalog(),
+        loadCatalog: catalog,
       },
     );
 
@@ -597,7 +597,7 @@ describe("find_similar_skills — limit pass-through", () => {
         seenLimit = opts?.limit;
         return [];
       },
-      loadCatalog: () => catalog(),
+      loadCatalog: catalog,
     });
 
     expect(seenLimit).toBe(3);
@@ -610,7 +610,7 @@ describe("find_similar_skills — limit pass-through", () => {
         seenLimit = opts?.limit;
         return [];
       },
-      loadCatalog: () => catalog(),
+      loadCatalog: catalog,
     });
 
     expect(seenLimit).toBeUndefined();

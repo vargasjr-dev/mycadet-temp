@@ -5,9 +5,9 @@ import { mapRuntimeToDisplayMessage } from "@/domains/chat/utils/map-runtime-mes
 
 import {
   makeServerMessage,
-  messageText,
   wireTextBody,
 } from "@/domains/chat/utils/message-test-helpers";
+import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 function makeMessage(
   overrides: Partial<ConversationMessage>,
 ): ConversationMessage {
@@ -169,7 +169,7 @@ describe("mapRuntimeToDisplayMessage", () => {
 
     const display = mapRuntimeToDisplayMessage(m);
 
-    expect(messageText(display)).toBe("intro tail");
+    expect(messagePlainText(display)).toBe("intro tail");
     expect(display.textSegments).toEqual(["intro", "tail"]);
     expect(display.attachments?.[0]).toMatchObject({
       filename: "sheet.csv",

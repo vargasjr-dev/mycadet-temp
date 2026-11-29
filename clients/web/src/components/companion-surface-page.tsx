@@ -1,3 +1,4 @@
+import { companionIntroCallControlFor } from "@mycadet/ipc-contract";
 import {
   useCallback,
   useEffect,
@@ -24,7 +25,6 @@ import {
   INTRO_DEMO_SHORTCUTS,
   introDemoState,
   introPhase,
-  introSpotlight,
 } from "@/components/companion-intro";
 import {
   containsPoint,
@@ -1024,7 +1024,7 @@ export function CompanionSurfacePage() {
         // it, and dims the rest of the bar. The pill is open on those beats but
         // the pointer is wherever the user's hand happens to be, so without
         // this the beat names a control the user then has to hunt for.
-        spotlight={introSpotlight(intro)}
+        spotlight={companionIntroCallControlFor(intro)}
         // The Talk beat calls the creature into the middle of its card, where
         // the sentence asking for a click is.
         avatarStaged={staging}

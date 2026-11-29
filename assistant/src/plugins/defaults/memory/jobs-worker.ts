@@ -1338,7 +1338,7 @@ function enqueueV1MaintenanceJobs(
       intervalMs: filingConfig.intervalMs,
       jobType: "pkb_filing",
       enabled: filingConfig.enabled,
-      hasWork: () => hasPkbBufferContent(),
+      hasWork: hasPkbBufferContent,
     },
     {
       key: GRAPH_MAINTENANCE_CHECKPOINTS.pkbCompaction,

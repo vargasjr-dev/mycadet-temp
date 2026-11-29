@@ -81,8 +81,8 @@ export class TokenExpiredError extends Error {
 // interface expected by @mycadet/credential-storage helpers.
 
 const secureKeyBackend: SecureKeyBackend = {
-  get: (key: string) => getSecureKeyAsync(key),
-  set: (key: string, value: string) => setSecureKeyAsync(key, value),
+  get: getSecureKeyAsync,
+  set: setSecureKeyAsync,
   delete: async () => {
     // Not needed in this module — refresh persistence only writes tokens.
     return "not-found";

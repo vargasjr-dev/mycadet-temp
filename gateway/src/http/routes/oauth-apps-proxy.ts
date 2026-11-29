@@ -92,14 +92,14 @@ export const ROUTES: RouteDefinition[] = [
     method: "get",
     auth: "edge-scoped",
     scope: "settings.read",
-    handler: (req) => handleListApps(req),
+    handler: handleListApps,
   },
   {
     path: "/oauth/apps",
     method: "post",
     auth: "edge-scoped",
     scope: "settings.write",
-    handler: (req) => handleCreateApp(req),
+    handler: handleCreateApp,
   },
   {
     path: /^\/oauth\/apps\/([^/]+)\/?$/,

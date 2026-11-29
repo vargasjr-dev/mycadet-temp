@@ -80,12 +80,7 @@ mock.module("../runtime/confirmation-request-guardian-bridge.js", () => ({
 mock.module("../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,
-  addMessage: (
-    conversationId: string,
-    role: string,
-    content: string,
-    options?: { metadata?: Record<string, unknown> },
-  ) => addMessageMock(conversationId, role, content, options),
+  addMessage: addMessageMock,
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
   recordConversationPersistedSeq: () => {},
 }));

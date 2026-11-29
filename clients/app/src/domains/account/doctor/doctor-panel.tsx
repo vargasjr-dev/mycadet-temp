@@ -286,10 +286,13 @@ export function DoctorPanel() {
   });
 
   const sendMutation = useMutation({
-    mutationFn: (variables: {
+    mutationFn: ({
+      path,
+      body,
+    }: {
       path: { session_id: string };
       body: { content: string };
-    }) => doctorSessionsMessagesCreate(variables),
+    }) => doctorSessionsMessagesCreate({ path, body }),
     onMutate(variables) {
       const content = variables.body.content;
       const store = useDoctorPanelStore.getState();

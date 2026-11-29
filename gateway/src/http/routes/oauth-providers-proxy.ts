@@ -67,7 +67,7 @@ export const ROUTES: RouteDefinition[] = [
     method: "get",
     auth: "edge-scoped",
     scope: "settings.read",
-    handler: (req) => handleListProviders(req),
+    handler: handleListProviders,
   },
   {
     path: /^\/oauth\/providers\/([^/]+)\/?$/,

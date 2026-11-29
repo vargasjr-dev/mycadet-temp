@@ -9,7 +9,7 @@
 
 import { getConfig } from "../config/loader.js";
 import {
-  getCatalogProvider,
+  getProviderDefinition,
   getTtsProvider,
   listCatalogProviderIds,
 } from "../tts/provider-catalog.js";
@@ -126,7 +126,7 @@ export async function resolveCallTtsProvider(
           );
           providerId = fallbackId;
           useSynthesizedPath =
-            getCatalogProvider(fallbackId).callMode === "synthesized-play";
+            getProviderDefinition(fallbackId).callMode === "synthesized-play";
         } else {
           log.warn(
             { providerId, reason },

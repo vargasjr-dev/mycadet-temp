@@ -27,7 +27,7 @@ export const ROUTES: RouteDefinition[] = [
   {
     path: "/remote-web/pairing-token",
     method: "post",
-    handler: (req) => handleRemoteWebPairingToken(req),
+    handler: handleRemoteWebPairingToken,
   },
   {
     // The invite link token in the request body is the credential.

@@ -45,7 +45,7 @@ export const ROUTES: RouteDefinition[] = [
       "Return the current disk pressure status snapshot. When safe storage limits are disabled, returns a disabled status.",
     tags: ["disk-pressure"],
     responseBody: DiskPressureStatusResponseSchema,
-    handler: () => statusResponse(),
+    handler: statusResponse,
   },
   {
     operationId: "acknowledgeDiskPressure",

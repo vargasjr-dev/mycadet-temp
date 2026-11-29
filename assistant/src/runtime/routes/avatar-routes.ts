@@ -59,10 +59,6 @@ function changeOptions(
   };
 }
 
-function handleGetCharacterComponents() {
-  return getCharacterComponents();
-}
-
 /**
  * Reads the manifest, self-healing once if it is absent.
  *
@@ -371,7 +367,7 @@ export const ROUTES: RouteDefinition[] = [
       requiredScopes: ["settings.read"],
       allowedPrincipalTypes: ACTOR_PRINCIPALS,
     },
-    handler: handleGetCharacterComponents,
+    handler: getCharacterComponents,
     summary: "Get character components",
     description: "Return available avatar character components.",
     tags: ["avatar"],

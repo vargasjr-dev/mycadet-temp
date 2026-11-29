@@ -968,7 +968,7 @@ export const ROUTES: RouteDefinition[] = [
       ok: z.boolean(),
       contact: contactSchema.optional().describe("Merged (surviving) contact"),
     }),
-    handler: (args: RouteHandlerArgs) => handleMergeContactsRoute(args),
+    handler: handleMergeContactsRoute,
   },
   {
     operationId: "updateContactChannel",
@@ -992,7 +992,7 @@ export const ROUTES: RouteDefinition[] = [
         .optional()
         .describe("Updated contact (if applicable)"),
     }),
-    handler: (args: RouteHandlerArgs) => handleUpdateContactChannelRoute(args),
+    handler: handleUpdateContactChannelRoute,
   },
 ];
 

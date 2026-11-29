@@ -27,10 +27,8 @@ import {
   isToolCallCompleted,
   isToolCallRunning,
 } from "@/domains/chat/utils/tool-call-status";
-import {
-  messageText as text,
-  textBody as seg,
-} from "@/domains/chat/utils/message-test-helpers";
+import { messagePlainText as text } from "@/domains/chat/utils/message-plain-text";
+import { textBody as seg } from "@/domains/chat/utils/message-test-helpers";
 
 function makeAssistantMsg(
   overrides: Partial<DisplayMessage> = {},

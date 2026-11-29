@@ -45,11 +45,6 @@ import { getWorkspacePluginsDir } from "../util/layout.js";
 
 await initializeDb();
 
-/** Access the underlying bun:sqlite Database for raw parameterized queries. */
-function getRawDb(): import("bun:sqlite").Database {
-  return getSqlite();
-}
-
 async function waitFor(predicate: () => boolean): Promise<void> {
   // Event delivery is async (serialized through the hub's broadcast chain),
   // so poll until it lands. The deadline is generous to absorb scheduling
@@ -115,7 +110,7 @@ describe("schedule sync invalidation", () => {
       await updateSchedule(job.id, { name: "Updated sync test" });
       await expectScheduleSyncEvent(received);
 
-      getRawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+      getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
         Date.now() - 1000,
         job.id,
       ]);
@@ -197,7 +192,7 @@ describe("createSchedule (cron)", () => {
 
     expect(job.description).toBe("Daily executive summary");
 
-    const raw = getRawDb()
+    const raw = getSqlite()
       .query<
         { description: string },
         SQLQueryBindings[]
@@ -225,7 +220,7 @@ describe("createSchedule (cron)", () => {
     expect(job.createdFromConversationId).toBeNull();
     expect(getSchedule(job.id)!.createdFromConversationId).toBeNull();
 
-    const raw = getRawDb()
+    const raw = getSqlite()
       .query<
         { created_from_conversation_id: string | null },
         SQLQueryBindings[]
@@ -259,7 +254,7 @@ describe("createSchedule (cron)", () => {
       syntax: "cron",
     });
 
-    const raw = getRawDb()
+    const raw = getSqlite()
       .query<
         { schedule_syntax: string },
         SQLQueryBindings[]
@@ -316,7 +311,7 @@ describe("createSchedule (RRULE)", () => {
       expression: rrule,
     });
 
-    const raw = getRawDb()
+    const raw = getSqlite()
       .query<
         {
           schedule_syntax: string;
@@ -407,7 +402,7 @@ describe("createSchedule (RRULE set)", () => {
       expression,
     });
 
-    const raw = getRawDb()
+    const raw = getSqlite()
       .query<
         { cron_expression: string },
         SQLQueryBindings[]
@@ -482,7 +477,7 @@ describe("claimDueSchedules (RRULE set)", () => {
     });
 
     // Force due
-    getRawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+    getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
       Date.now() - 1000,
       job.id,
     ]);
@@ -545,7 +540,7 @@ describe("updateSchedule", () => {
     expect(updated!.nextRunAt).toBeGreaterThan(0);
 
     // Confirm DB has the right syntax
-    const raw = getRawDb()
+    const raw = getSqlite()
       .query<
         { schedule_syntax: string },
         SQLQueryBindings[]
@@ -615,7 +610,7 @@ describe("claimDueSchedules", () => {
     });
 
     // Force the schedule to be due
-    getRawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+    getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
       Date.now() - 1000,
       job.id,
     ]);
@@ -648,7 +643,7 @@ describe("claimDueSchedules", () => {
 
     // Force the schedule to be due
     const pastTs = Date.now() - 60_000;
-    getRawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+    getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
       pastTs,
       job.id,
     ]);
@@ -687,7 +682,7 @@ describe("claimDueSchedules", () => {
     const rrule = `DTSTART:${dtstart}\nRRULE:FREQ=DAILY;COUNT=1`;
     const id = "exhausted-rrule-test";
     const now = Date.now();
-    getRawDb().run(
+    getSqlite().run(
       `INSERT INTO cron_jobs (id, name, enabled, cron_expression, schedule_syntax, message, next_run_at, retry_count, created_by, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
@@ -728,7 +723,7 @@ describe("claimDueSchedules", () => {
       syntax: "cron",
     });
 
-    getRawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+    getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
       Date.now() - 1000,
       job.id,
     ]);
@@ -877,7 +872,7 @@ describe("claimDueSchedules (one-shot)", () => {
       message: "recurring",
       syntax: "cron",
     });
-    getRawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+    getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
       Date.now() - 1000,
       recurring.id,
     ]);
@@ -1080,7 +1075,7 @@ describe("routing and mode fields", () => {
       routingHints: hints,
     });
 
-    const raw = getRawDb()
+    const raw = getSqlite()
       .query<
         {
           mode: string;
@@ -1603,7 +1598,7 @@ describe("declared schedules", () => {
   }
 
   function rawJob(id: string): Record<string, unknown> {
-    return getRawDb()
+    return getSqlite()
       .query<
         Record<string, unknown>,
         SQLQueryBindings[]
@@ -1683,7 +1678,7 @@ describe("declared schedules", () => {
     const created = await upsertDeclaredSchedule(SOURCE_KEY, makeDefinition());
     // Recurrence exhaustion latch: the claim path disables the row, zeroes
     // nextRunAt, and stamps lastRunAt in one write.
-    getRawDb().run(
+    getSqlite().run(
       "UPDATE cron_jobs SET enabled = 0, next_run_at = 0, last_run_at = ? WHERE id = ?",
       [Date.now(), created.id],
     );
@@ -1723,7 +1718,7 @@ describe("declared schedules", () => {
 
     const disarmed = getSchedule(created.id);
     expect(disarmed!.enabled).toBe(false);
-    const runs = getRawDb()
+    const runs = getSqlite()
       .query<
         { n: number },
         SQLQueryBindings[]
@@ -1923,7 +1918,7 @@ describe("declared schedules", () => {
     );
 
     expect(getSchedule(created.id)).not.toBeNull();
-    const runs = getRawDb()
+    const runs = getSqlite()
       .query<
         { n: number },
         SQLQueryBindings[]

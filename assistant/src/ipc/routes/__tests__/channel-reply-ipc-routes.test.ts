@@ -24,8 +24,7 @@ const actualTelegramApi =
   await import("../../../messaging/providers/telegram-bot/api.js");
 mock.module("../../../messaging/providers/telegram-bot/api.js", () => ({
   ...actualTelegramApi,
-  callTelegramBotApi: (method: string, body: Record<string, unknown>) =>
-    callTelegramBotApiMock(method, body),
+  callTelegramBotApi: callTelegramBotApiMock,
 }));
 
 const { CHANNEL_REPLY_IPC_METHODS } =

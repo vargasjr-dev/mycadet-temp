@@ -498,7 +498,7 @@ function deferFrameReclaimDecision(
  * The wait before the next pass: quick while any record is still in its early
  * passes, slow once every one of them has outlasted those.
  */
-function nextFrameReclaimRecheckDelay(): number {
+export function _nextFrameReclaimRecheckDelayForTests(): number {
   return pendingFrameReclaims.some(
     (pending) => pending.attempts < RECLAIM_RECHECK_QUICK_PASSES,
   )
@@ -513,7 +513,7 @@ function scheduleFrameReclaimRecheck(): void {
   reclaimRecheckTimer = setTimeout(() => {
     reclaimRecheckTimer = null;
     drainFrameReclaimRechecks();
-  }, nextFrameReclaimRecheckDelay());
+  }, _nextFrameReclaimRecheckDelayForTests());
   // A pending reclaim is never a reason to keep the process alive.
   reclaimRecheckTimer.unref?.();
 }
@@ -605,10 +605,6 @@ export function _pendingFrameReclaimCountForTests(): number {
 }
 
 /** The wait the next recheck pass would use. */
-export function _nextFrameReclaimRecheckDelayForTests(): number {
-  return nextFrameReclaimRecheckDelay();
-}
-
 /** Ask the store now rather than on the recheck timer. */
 export function _drainFrameReclaimRechecksForTests(): void {
   drainFrameReclaimRechecks();

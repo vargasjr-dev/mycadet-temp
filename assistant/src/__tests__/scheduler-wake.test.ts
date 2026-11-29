@@ -34,14 +34,9 @@ import { runDueSchedulesOnce } from "../schedule/scheduler.js";
 
 await initializeDb();
 
-/** Access the underlying bun:sqlite Database for raw parameterized queries. */
-function getRawDb(): import("bun:sqlite").Database {
-  return getSqlite();
-}
-
 /** Force a schedule to be due by setting next_run_at in the past. */
 function forceScheduleDue(scheduleId: string): void {
-  getRawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+  getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
     Date.now() - 1000,
     scheduleId,
   ]);
@@ -133,7 +128,7 @@ describe("scheduler wake mode", () => {
       wakeConversationId: "conv-placeholder",
       nextRunAt: Date.now() - 1000,
     });
-    getRawDb().run(
+    getSqlite().run(
       "UPDATE cron_jobs SET wake_conversation_id = NULL WHERE id = ?",
       [schedule.id],
     );
@@ -146,7 +141,7 @@ describe("scheduler wake mode", () => {
     expect(mockWakeAgentForOpportunity).not.toHaveBeenCalled();
 
     // AND the one-shot is completed (not failed) — check status is 'fired' not 'cancelled'
-    const row = getRawDb()
+    const row = getSqlite()
       .query<
         { status: string },
         SQLQueryBindings[]
@@ -175,7 +170,7 @@ describe("scheduler wake mode", () => {
     await runDueSchedulesOnce();
 
     // THEN the one-shot is marked as completed (status = 'fired')
-    const row = getRawDb()
+    const row = getSqlite()
       .query<
         { status: string },
         SQLQueryBindings[]
@@ -201,7 +196,7 @@ describe("scheduler wake mode", () => {
     await runDueSchedulesOnce();
 
     // THEN the one-shot is reverted to 'active' for retry (failOneShot behavior)
-    const row = getRawDb()
+    const row = getSqlite()
       .query<
         { status: string },
         SQLQueryBindings[]
@@ -236,7 +231,7 @@ describe("scheduler wake mode", () => {
     await runDueSchedulesOnce();
 
     // THEN the job is NOT completed — it's reverted to 'active' for retry
-    const rowAfterFirst = getRawDb()
+    const rowAfterFirst = getSqlite()
       .query<
         { status: string; retry_count: number },
         SQLQueryBindings[]
@@ -249,7 +244,7 @@ describe("scheduler wake mode", () => {
     await runDueSchedulesOnce();
 
     // THEN the job IS completed (status = 'fired')
-    const rowAfterSecond = getRawDb()
+    const rowAfterSecond = getSqlite()
       .query<
         { status: string },
         SQLQueryBindings[]
@@ -279,7 +274,7 @@ describe("scheduler wake mode", () => {
     forceScheduleDue(schedule.id);
 
     // Simulate having already retried up to the max (set retry_count = 20)
-    getRawDb().run("UPDATE cron_jobs SET retry_count = 20 WHERE id = ?", [
+    getSqlite().run("UPDATE cron_jobs SET retry_count = 20 WHERE id = ?", [
       schedule.id,
     ]);
 
@@ -287,7 +282,7 @@ describe("scheduler wake mode", () => {
     await runDueSchedulesOnce();
 
     // THEN the job is permanently failed (status = 'cancelled', enabled = false)
-    const row = getRawDb()
+    const row = getSqlite()
       .query<
         { status: string; enabled: number },
         SQLQueryBindings[]

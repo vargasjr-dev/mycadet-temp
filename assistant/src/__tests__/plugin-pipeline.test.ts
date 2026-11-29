@@ -8,7 +8,7 @@ const resolveScopeMock = mock(
   (_conversationId: string): Set<string> | null => null,
 );
 mock.module("../daemon/conversation-plugin-scope.js", () => ({
-  resolveConversationPluginScope: (id: string) => resolveScopeMock(id),
+  resolveConversationPluginScope: resolveScopeMock,
 }));
 
 import { runHook } from "../plugins/pipeline.js";

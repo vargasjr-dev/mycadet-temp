@@ -9,8 +9,7 @@ const callTelegramBotApiMock = mock<
 >(async () => ({}));
 
 mock.module("./api.js", () => ({
-  callTelegramBotApi: (method: string, body: Record<string, unknown>) =>
-    callTelegramBotApiMock(method, body),
+  callTelegramBotApi: callTelegramBotApiMock,
 }));
 
 const { withdrawTelegramApprovalCard } = await import("./withdraw.js");

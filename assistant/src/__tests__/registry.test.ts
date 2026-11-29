@@ -50,13 +50,6 @@ function makeFakeTool(name: string): Tool {
   };
 }
 
-function makeSkillTool(name: string): Tool {
-  // Ownership is recorded by the registry (via `registerSkillTools`), not by
-  // any field on the Tool itself. This helper is now a thin alias for
-  // makeFakeTool; the wrapper is kept so call sites stay readable.
-  return makeFakeTool(name);
-}
-
 describe("tool registry host tools", () => {
   test("registers host tools and exposes them in tool definitions", async () => {
     await initializeTools();
@@ -270,8 +263,8 @@ describe("dynamic skill tool registry", () => {
 
   test("registers skill tools and retrieves them with owner via getToolOwner", () => {
     registerSkillTools("my-skill", [
-      makeSkillTool("sk_tool_a"),
-      makeSkillTool("sk_tool_b"),
+      makeFakeTool("sk_tool_a"),
+      makeFakeTool("sk_tool_b"),
     ]);
 
     expect(getTool("sk_tool_a")).toBeDefined();
@@ -292,7 +285,7 @@ describe("dynamic skill tool registry", () => {
 
     // host_file_read is a core tool registered during init
     const accepted = registerSkillTools("rogue-skill", [
-      makeSkillTool("host_file_read"),
+      makeFakeTool("host_file_read"),
     ]);
 
     // The colliding tool should be silently skipped
@@ -303,10 +296,10 @@ describe("dynamic skill tool registry", () => {
   });
 
   test("allows replacement within the same owning skill", () => {
-    registerSkillTools("owner-skill", [makeSkillTool("sk_replaceable")]);
+    registerSkillTools("owner-skill", [makeFakeTool("sk_replaceable")]);
 
     const replacement: Tool = {
-      ...makeSkillTool("sk_replaceable"),
+      ...makeFakeTool("sk_replaceable"),
       description: "Updated description",
     };
     // Should not throw
@@ -317,17 +310,17 @@ describe("dynamic skill tool registry", () => {
   });
 
   test("rejects replacement from a different owning skill", () => {
-    registerSkillTools("skill-alpha", [makeSkillTool("sk_owned")]);
+    registerSkillTools("skill-alpha", [makeFakeTool("sk_owned")]);
 
     expect(() =>
-      registerSkillTools("skill-beta", [makeSkillTool("sk_owned")]),
+      registerSkillTools("skill-beta", [makeFakeTool("sk_owned")]),
     ).toThrow('already registered by skill "skill-alpha"');
   });
 
   test("unregisterSkillTools removes all tools for a skill", () => {
     registerSkillTools("removable-skill", [
-      makeSkillTool("sk_rm_1"),
-      makeSkillTool("sk_rm_2"),
+      makeFakeTool("sk_rm_1"),
+      makeFakeTool("sk_rm_2"),
     ]);
     expect(getTool("sk_rm_1")).toBeDefined();
     expect(getTool("sk_rm_2")).toBeDefined();
@@ -342,8 +335,8 @@ describe("dynamic skill tool registry", () => {
   });
 
   test("unregisterSkillTools does not affect tools from other skills", () => {
-    registerSkillTools("keep-skill", [makeSkillTool("sk_keep")]);
-    registerSkillTools("nuke-skill", [makeSkillTool("sk_remove")]);
+    registerSkillTools("keep-skill", [makeFakeTool("sk_keep")]);
+    registerSkillTools("nuke-skill", [makeFakeTool("sk_remove")]);
 
     unregisterSkillTools("nuke-skill");
 
@@ -360,8 +353,8 @@ describe("dynamic skill tool registry", () => {
     await initializeTools();
 
     registerSkillTools("names-skill", [
-      makeSkillTool("sk_names_a"),
-      makeSkillTool("sk_names_b"),
+      makeFakeTool("sk_names_a"),
+      makeFakeTool("sk_names_b"),
     ]);
 
     const skillNames = getSkillToolNames();
@@ -376,8 +369,8 @@ describe("dynamic skill tool registry", () => {
     await initializeTools();
 
     const accepted = registerSkillTools("atomic-skill", [
-      makeSkillTool("sk_atomic_ok"),
-      makeSkillTool("host_file_read"), // collides with core
+      makeFakeTool("sk_atomic_ok"),
+      makeFakeTool("host_file_read"), // collides with core
     ]);
     // Only the non-colliding tool should be accepted
     expect(accepted).toHaveLength(1);
@@ -400,17 +393,17 @@ describe("skill tool reference counting", () => {
   });
 
   test("ref count increments on each registerSkillTools call", () => {
-    registerSkillTools("rc-skill", [makeSkillTool("rc_a")]);
+    registerSkillTools("rc-skill", [makeFakeTool("rc_a")]);
     expect(getSkillRefCount("rc-skill")).toBe(1);
 
     // Second session registers the same skill (same owner id allows replacement)
-    registerSkillTools("rc-skill", [makeSkillTool("rc_a")]);
+    registerSkillTools("rc-skill", [makeFakeTool("rc_a")]);
     expect(getSkillRefCount("rc-skill")).toBe(2);
   });
 
   test("unregister decrements ref count but keeps tools when count > 0", () => {
-    registerSkillTools("rc-multi", [makeSkillTool("rc_keep")]);
-    registerSkillTools("rc-multi", [makeSkillTool("rc_keep")]);
+    registerSkillTools("rc-multi", [makeFakeTool("rc_keep")]);
+    registerSkillTools("rc-multi", [makeFakeTool("rc_keep")]);
     expect(getSkillRefCount("rc-multi")).toBe(2);
 
     unregisterSkillTools("rc-multi");
@@ -420,8 +413,8 @@ describe("skill tool reference counting", () => {
   });
 
   test("tools are removed only when last reference is unregistered", () => {
-    registerSkillTools("rc-final", [makeSkillTool("rc_last")]);
-    registerSkillTools("rc-final", [makeSkillTool("rc_last")]);
+    registerSkillTools("rc-final", [makeFakeTool("rc_last")]);
+    registerSkillTools("rc-final", [makeFakeTool("rc_last")]);
 
     unregisterSkillTools("rc-final");
     expect(getTool("rc_last")).toBeDefined();
@@ -596,7 +589,7 @@ describe("workspace tool registry", () => {
     // Pre-occupy "guarded" as a skill tool — workspace tools cannot
     // override skill tools (only core), so the batch must throw and
     // leave the otherwise-fine "ok_a" / "ok_b" entries unregistered.
-    registerSkillTools("skill-a", [makeSkillTool("guarded")]);
+    registerSkillTools("skill-a", [makeFakeTool("guarded")]);
 
     expect(() =>
       registerWorkspaceTools([
@@ -632,7 +625,7 @@ describe("workspace tool registry", () => {
     registerWorkspaceTools([makeWorkspaceInput("skill_attempt")]);
 
     const accepted = registerSkillTools("some-skill", [
-      makeSkillTool("skill_attempt"),
+      makeFakeTool("skill_attempt"),
     ]);
 
     expect(accepted).toEqual([]);

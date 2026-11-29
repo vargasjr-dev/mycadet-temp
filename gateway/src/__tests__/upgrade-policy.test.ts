@@ -36,10 +36,6 @@ function makeRequest(body?: unknown, method = "PUT"): Request {
   return new Request("http://localhost/v1/upgrade-policy", { method });
 }
 
-function validPolicy() {
-  return defaultUpgradePolicy();
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -58,10 +54,10 @@ describe("upgrade policy", () => {
       const putHandler = handleUpgradePolicyPut;
 
       const policy = {
-        ...validPolicy(),
+        ...defaultUpgradePolicy(),
         enabled: false,
         schedule: {
-          ...validPolicy().schedule,
+          ...defaultUpgradePolicy().schedule,
           frequency: "monthly",
           days_of_week: [],
           days_of_month: [1, 15],
@@ -78,7 +74,7 @@ describe("upgrade policy", () => {
 
     test("answers defaults instead of erroring when the stored row is corrupt", async () => {
       const putHandler = handleUpgradePolicyPut;
-      await putHandler(makeRequest(validPolicy()));
+      await putHandler(makeRequest(defaultUpgradePolicy()));
 
       // Corrupt the singleton row directly — the read discipline (a bad
       // write can only cost the policy, never the runtime) answers defaults.
@@ -102,7 +98,7 @@ describe("upgrade policy", () => {
       const handler = handleUpgradePolicyPut;
 
       const policy = {
-        ...validPolicy(),
+        ...defaultUpgradePolicy(),
         timezone: "America/New_York",
         schedule: {
           frequency: "weekly",
@@ -147,9 +143,9 @@ describe("upgrade policy", () => {
       const handler = handleUpgradePolicyPut;
 
       const bad = {
-        ...validPolicy(),
+        ...defaultUpgradePolicy(),
         schedule: {
-          ...validPolicy().schedule,
+          ...defaultUpgradePolicy().schedule,
           window: { start: "25:99", end: "08:00" },
         },
       };

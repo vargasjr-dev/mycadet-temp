@@ -52,8 +52,8 @@ mock.module("@anthropic-ai/sdk", () => ({
         };
       },
     });
-    messages = { stream: () => this.#streamImpl() };
-    beta = { messages: { stream: () => this.#streamImpl() } };
+    messages = { stream: this.#streamImpl.bind(this) };
+    beta = { messages: { stream: this.#streamImpl.bind(this) } };
   },
 }));
 

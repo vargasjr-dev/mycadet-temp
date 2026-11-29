@@ -140,7 +140,7 @@ import { listConversationModeSessionsByIds } from "../../persistence/conversatio
 import { searchConversations } from "../../persistence/conversation-queries.js";
 import { isBackgroundEventMetadata } from "../../persistence/conversation-types.js";
 import { isHiddenMessageMetadata } from "../../persistence/conversation-types.js";
-import { isSuppressedQueuedMessage } from "../../persistence/conversation-types.js";
+import { isEchoSuppressedUserMessage } from "../../persistence/conversation-types.js";
 import { isSystemCardMetadata } from "../../persistence/conversation-types.js";
 import {
   computerUseScreenshotAttachmentIdsFromMetadata,
@@ -801,7 +801,7 @@ function buildQueuedMessagePayloads(
   // cancel.
   return conversation
     .snapshotQueuedMessages()
-    .filter((item) => !isSuppressedQueuedMessage(item.metadata))
+    .filter((item) => !isEchoSuppressedUserMessage(item.metadata))
     .map((item, index) => {
       const text = item.displayContent ?? item.content;
       const attachments: RuntimeAttachmentMetadata[] = item.attachments.map(
@@ -860,23 +860,6 @@ function displayRowFilter(conversationId: string): (m: MessageRow) => boolean {
   return (m: MessageRow) =>
     (isRetrospectiveFork || !isHiddenMessage(m.metadata)) &&
     (m.role === "user" || m.role === "assistant");
-}
-
-/**
- * Fold raw rows into the display turns a client holds: tool results merged
- * into the assistant row that called them, then consecutive assistant rows
- * merged into one turn.
- *
- * A merged run takes the FIRST row's id, so any route that compares an id a
- * client received against stored rows has to compare against these, not
- * against the raw tail.
- */
-function consolidateDisplayTurns(rows: MessageRow[]): {
-  messages: MessageRow[];
-  mergedIdMap: Map<string, string[]>;
-  modeSessionActivityMap: Map<string, { firstAt: number; lastAt: number }>;
-} {
-  return consolidateMessageRows(rows);
 }
 
 const MAX_REQUESTED_MODE_SESSION_IDS = 100;
@@ -1109,7 +1092,7 @@ export async function handleListMessages({
     messages: consolidatedMessages,
     mergedIdMap,
     modeSessionActivityMap,
-  } = consolidateDisplayTurns(projectionMessages);
+  } = consolidateMessageRows(projectionMessages);
   const liveConversation = findConversation(resolvedConversationId);
   const modeSessions = summaries
     .filter(
@@ -3489,7 +3472,7 @@ export const ROUTES: RouteDefinition[] = [
       },
     ],
     responseBody: listMessagesResponseSchema,
-    handler: (args) => handleListMessages(args),
+    handler: handleListMessages,
   },
   {
     operationId: "messages_post",

@@ -273,11 +273,8 @@ export class OpenRouterProvider extends OpenAIChatCompletionsProvider {
     );
   }
 
-  protected override resolveOutputTokenLimitField(
-    model: string,
-  ): "max_completion_tokens" | "max_tokens" {
-    return openRouterOutputTokenLimitField(model);
-  }
+  protected override resolveOutputTokenLimitField =
+    openRouterOutputTokenLimitField;
 
   private resolveEffectiveModel(options?: SendMessageOptions): string {
     const config: Record<string, unknown> | undefined = options?.config;

@@ -30,7 +30,7 @@ mock.module("../credential-cache.js", () => ({
 }));
 
 mock.module("../telegram/webhook-manager.js", () => ({
-  reconcileTelegramWebhook: () => reconcileTelegramWebhook(),
+  reconcileTelegramWebhook: reconcileTelegramWebhook,
 }));
 
 describe("startSleepWakeDetector", () => {

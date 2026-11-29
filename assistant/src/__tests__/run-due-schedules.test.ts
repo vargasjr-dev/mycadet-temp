@@ -64,10 +64,6 @@ import { getWorkspacePluginsDir } from "../util/layout.js";
 
 await initializeDb();
 
-function rawDb(): import("bun:sqlite").Database {
-  return getSqlite();
-}
-
 beforeEach(() => {
   mockEmitNotificationSignal.mockClear();
   quiesceAnswers = [];
@@ -91,12 +87,12 @@ async function createDueScriptAndNotifyJobs() {
     message: "ping",
     mode: "notify",
   });
-  rawDb().run("UPDATE cron_jobs SET next_run_at = ?", [Date.now() - 1000]);
+  getSqlite().run("UPDATE cron_jobs SET next_run_at = ?", [Date.now() - 1000]);
   return { script, notify };
 }
 
 function runsFor(jobId: string): Array<{ status: string }> {
-  return rawDb()
+  return getSqlite()
     .query<
       { status: string },
       SQLQueryBindings[]
@@ -132,7 +128,7 @@ describe("runDueSchedulesOnce (the schedule worker's tick)", () => {
     const result = await runDueSchedulesOnce();
 
     expect(result.completed).toBe(1);
-    const row = rawDb()
+    const row = getSqlite()
       .query<
         { status: string; enabled: number },
         SQLQueryBindings[]
@@ -162,7 +158,7 @@ describe("runDueSchedulesOnce (the schedule worker's tick)", () => {
     // Nothing executed and nothing was lost: no notification fired, and the
     // one-shot is back in the queue with a near-future retry time.
     expect(mockEmitNotificationSignal).not.toHaveBeenCalled();
-    const row = rawDb()
+    const row = getSqlite()
       .query<
         { status: string; next_run_at: number },
         SQLQueryBindings[]
@@ -181,14 +177,14 @@ describe("runDueSchedulesOnce (the schedule worker's tick)", () => {
     });
     // A bounded recurring schedule's FINAL occurrence is claimed by
     // exhausting the job: enabled = false, nextRunAt = 0.
-    rawDb().run(
+    getSqlite().run(
       "UPDATE cron_jobs SET enabled = 0, next_run_at = 0 WHERE id = ?",
       [recurring.id],
     );
 
     await deferClaimedSchedule(recurring.id, Date.now() + 30_000);
 
-    const row = rawDb()
+    const row = getSqlite()
       .query<
         {
           enabled: number;
@@ -211,12 +207,14 @@ describe("runDueSchedulesOnce (the schedule worker's tick)", () => {
       mode: "script",
       script: "echo boom >&2; exit 1",
     });
-    rawDb().run("UPDATE cron_jobs SET next_run_at = ?", [Date.now() - 1000]);
+    getSqlite().run("UPDATE cron_jobs SET next_run_at = ?", [
+      Date.now() - 1000,
+    ]);
 
     const result = await runDueSchedulesOnce();
 
     expect(result.failed).toBe(1);
-    const runs = rawDb()
+    const runs = getSqlite()
       .query<
         { status: string; error: string | null },
         SQLQueryBindings[]
@@ -225,7 +223,7 @@ describe("runDueSchedulesOnce (the schedule worker's tick)", () => {
     expect(runs).toHaveLength(1);
     expect(runs[0].status).toBe("error");
     expect(runs[0].error).toContain("boom");
-    const row = rawDb()
+    const row = getSqlite()
       .query<
         { retry_count: number; next_run_at: number },
         SQLQueryBindings[]
@@ -270,7 +268,7 @@ describe("fire-time source-availability gate", () => {
     status: string;
     error: string | null;
   }> {
-    return rawDb()
+    return getSqlite()
       .query<
         { status: string; error: string | null },
         SQLQueryBindings[]
@@ -293,7 +291,7 @@ describe("fire-time source-availability gate", () => {
       enabled: true,
       definitionHash: "hash-1",
     });
-    rawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+    getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
       Date.now() - 1000,
       job.id,
     ]);
@@ -369,7 +367,7 @@ describe("fire-time source-availability gate", () => {
     expect(result.completed).toBe(1);
     expect(result.skipped).toBe(0);
     expect(existsSync(marker)).toBe(true);
-    const runs = rawDb()
+    const runs = getSqlite()
       .query<
         { status: string },
         SQLQueryBindings[]
@@ -383,12 +381,14 @@ describe("fire-time source-availability gate", () => {
     const job = await seedDueSourcedScript();
     // A non-zero starting budget proves the counter is left alone rather than
     // merely still reading zero.
-    rawDb().run("UPDATE cron_jobs SET retry_count = 2 WHERE id = ?", [job.id]);
+    getSqlite().run("UPDATE cron_jobs SET retry_count = 2 WHERE id = ?", [
+      job.id,
+    ]);
     writeFileSync(join(pluginDir, ".disabled"), "");
 
     await runDueSchedulesOnce();
 
-    const row = rawDb()
+    const row = getSqlite()
       .query<
         { retry_count: number; next_run_at: number },
         SQLQueryBindings[]
@@ -408,7 +408,7 @@ describe("fire-time source-availability gate", () => {
 
     expect(result.completed).toBe(1);
     expect(existsSync(marker)).toBe(true);
-    const runs = rawDb()
+    const runs = getSqlite()
       .query<
         { status: string },
         SQLQueryBindings[]

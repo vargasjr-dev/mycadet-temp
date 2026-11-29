@@ -18,13 +18,6 @@ const log = getLogger("approval-message-composer");
 // Public API
 // ---------------------------------------------------------------------------
 
-/** Compose an approval message from its deterministic scenario template. */
-export function composeApprovalMessage(
-  context: ApprovalMessageContext,
-): string {
-  return getFallbackMessage(context);
-}
-
 /** @internal Exported for use by the daemon-injected generator implementation. */
 export function includesRequiredKeywords(
   text: string,
@@ -85,7 +78,7 @@ export async function composeApprovalMessageGenerative(
   generator?: ApprovalCopyGenerator,
 ): Promise<string> {
   const fallbackText =
-    options.fallbackText?.trim() || getFallbackMessage(context);
+    options.fallbackText?.trim() || composeApprovalMessage(context);
 
   if (process.env.NODE_ENV === "test") {
     return fallbackText;
@@ -119,7 +112,9 @@ export async function composeApprovalMessageGenerative(
  * strings while preserving all required semantic content (tool name,
  * who must approve, next action, etc.).
  */
-export function getFallbackMessage(context: ApprovalMessageContext): string {
+export function composeApprovalMessage(
+  context: ApprovalMessageContext,
+): string {
   switch (context.scenario) {
     case "standard_prompt":
       return `I'd like to use the tool "${

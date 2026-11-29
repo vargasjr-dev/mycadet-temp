@@ -1,7 +1,6 @@
 import type { ConversationMessage } from "@mycadet/assistant-api";
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import type { DisplayMessage } from "@/domains/chat/types/types";
-import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 
 /**
  * Translate the execution state a test wants into the wire fields the
@@ -20,19 +19,6 @@ export function toolCallStatusWireFields(
     case "error":
       return { isError: true };
   }
-}
-
-/**
- * Derive the flat plain text of a message row from its `contentBlocks`.
- *
- * Mirrors how the app renders and reconciles message bodies, so tests assert
- * on the same derived text the production code uses rather than a redundant
- * stored string.
- */
-export function messageText(
-  message: Pick<DisplayMessage, "contentBlocks"> | undefined,
-): string {
-  return messagePlainText(message);
 }
 
 /**

@@ -92,10 +92,6 @@ function createTestDb() {
   return drizzle(sqlite, { schema });
 }
 
-function getRaw(db: ReturnType<typeof drizzle<typeof schema>>): Database {
-  return getSqliteFrom(db);
-}
-
 /** Bootstrap the minimum DDL required by checkpoint-based migrations. */
 function bootstrapCheckpointsTable(raw: Database): void {
   raw.exec(/*sql*/ `
@@ -183,7 +179,7 @@ describe("crash-between-migrations: consistent state on re-run", () => {
     // checkpoint key), not the value. It also verifies that after re-running,
     // data is in the expected state.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
     bootstrapMemoryJobsTable(raw);
@@ -228,7 +224,7 @@ describe("crash-between-migrations: consistent state on re-run", () => {
     // Clean start: no checkpoint written. The migration should run, move the
     // attempts count into deferrals, and write the completion checkpoint.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
     bootstrapMemoryJobsTable(raw);
@@ -283,7 +279,7 @@ describe("crash-between-migrations: consistent state on re-run", () => {
 
   test("migrateJobDeferrals: migration is idempotent — second call is a no-op", () => {
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
     bootstrapMemoryJobsTable(raw);
@@ -332,7 +328,7 @@ describe("crash-between-migrations: consistent state on re-run", () => {
     // Simulate a crash mid-migration that left the temp staging table behind.
     // On retry the migration should clean up the temp table, then succeed.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
     bootstrapEntityRelationsTable(raw);
@@ -421,7 +417,7 @@ describe("crash-between-migrations: consistent state on re-run", () => {
     // on the first INSERT into memory_entity_relations (which happens after the
     // DELETE). The migration's catch block calls ROLLBACK, restoring the deleted rows.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
     bootstrapEntityRelationsTable(raw);
@@ -490,7 +486,7 @@ describe("crash-between-migrations: consistent state on re-run", () => {
     // but a second migration (memory_entity_relations_dedup) never ran.
     // On next startup, the first skips (checkpoint found), the second runs fresh.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
     bootstrapMemoryJobsTable(raw);
@@ -553,7 +549,7 @@ describe("schema-drift recovery: migration handles unexpected schema state", () 
     // validateMigrationState should detect this and (in production) log a warning.
     // Here we verify the detection logic directly by checking the crashed list.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
 
@@ -587,7 +583,7 @@ describe("schema-drift recovery: migration handles unexpected schema state", () 
     // its declared prerequisite migration has no checkpoint. This indicates the
     // migrations were applied out of order — a schema consistency violation.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
 
@@ -639,7 +635,7 @@ describe("schema-drift recovery: migration handles unexpected schema state", () 
     // The migration should detect this, rebuild the table without the constraint,
     // and write the completion checkpoint.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
     bootstrapOldMemoryItemsTable(raw);
@@ -714,7 +710,7 @@ describe("schema-drift recovery: migration handles unexpected schema state", () 
     // The migration should detect this and just write the checkpoint without
     // doing any table rebuild.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
 
@@ -765,7 +761,7 @@ describe("schema-drift recovery: migration handles unexpected schema state", () 
     // If the migration has already completed (checkpoint exists), a second run
     // must not modify the schema or data.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
 
@@ -814,7 +810,7 @@ describe("schema-drift recovery: migration handles unexpected schema state", () 
     // already exists, but migrateMemoryItemsFingerprintScopeUnique's transaction
     // will roll back cleanly.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
     bootstrapOldMemoryItemsTable(raw);
@@ -971,7 +967,7 @@ describe("schema-drift recovery: migration handles unexpected schema state", () 
     // If no duplicates exist, the migration should run without errors, write
     // the checkpoint, and leave the data unchanged.
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
 
     bootstrapCheckpointsTable(raw);
     bootstrapEntityRelationsTable(raw);
@@ -1031,7 +1027,7 @@ describe("schema-drift recovery: migration handles unexpected schema state", () 
 describe("rollbackMemoryMigration", () => {
   test("rolls back checkpoint-tracked migrations in reverse version order", () => {
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
     bootstrapCheckpointsTable(raw);
 
     // Track execution order of down() calls.
@@ -1135,7 +1131,7 @@ describe("rollbackMemoryMigration", () => {
      * step and never restores the rolled-back schema.
      */
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
     bootstrapCheckpointsTable(raw);
 
     const hasTable = () =>
@@ -1199,7 +1195,7 @@ describe("rollbackMemoryMigration", () => {
 
   test("handles transaction failure in down() — rolls back and preserves checkpoint", () => {
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
     bootstrapCheckpointsTable(raw);
 
     const now = Date.now();
@@ -1287,7 +1283,7 @@ describe("rollbackMemoryMigration", () => {
 
   test("down() with its own BEGIN/COMMIT succeeds without nested-transaction errors", () => {
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
     bootstrapCheckpointsTable(raw);
 
     const now = Date.now();
@@ -1359,7 +1355,7 @@ describe("rollbackMemoryMigration", () => {
 
   test("no-op when already at target version", () => {
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
     bootstrapCheckpointsTable(raw);
 
     const now = Date.now();
@@ -1434,7 +1430,7 @@ describe("rollbackMemoryMigration", () => {
 
   test("respects dependency ordering on rollback (children rolled back before parents)", () => {
     const db = createTestDb();
-    const raw = getRaw(db);
+    const raw = getSqliteFrom(db);
     bootstrapCheckpointsTable(raw);
 
     const now = Date.now();
@@ -1517,7 +1513,7 @@ describe("memory migration down() functions", () => {
   describe("v1: downJobDeferrals", () => {
     test("round-trip: forward + down restores original state", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       bootstrapCheckpointsTable(raw);
       bootstrapMemoryJobsTable(raw);
 
@@ -1564,7 +1560,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       bootstrapCheckpointsTable(raw);
       bootstrapMemoryJobsTable(raw);
 
@@ -1603,7 +1599,7 @@ describe("memory migration down() functions", () => {
   describe("v2: downMemoryEntityRelationDedup (no-op)", () => {
     test("does not throw and does not modify data", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       bootstrapEntityRelationsTable(raw);
 
       const now = Date.now();
@@ -1641,7 +1637,7 @@ describe("memory migration down() functions", () => {
   describe("v3: downMemoryItemsFingerprintScopeUnique", () => {
     test("round-trip: forward + down restores column-level UNIQUE", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       bootstrapCheckpointsTable(raw);
       bootstrapOldMemoryItemsTable(raw);
 
@@ -1697,7 +1693,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       bootstrapCheckpointsTable(raw);
       bootstrapOldMemoryItemsTable(raw);
 
@@ -1722,7 +1718,7 @@ describe("memory migration down() functions", () => {
   describe("v4: downMemoryItemsScopeSaltedFingerprints", () => {
     test("round-trip: forward + down restores unsalted fingerprints", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       bootstrapCheckpointsTable(raw);
 
       // Use modern schema (no column-level UNIQUE).
@@ -1788,7 +1784,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE IF NOT EXISTS memory_items (
@@ -1891,7 +1887,7 @@ describe("memory migration down() functions", () => {
   describe("v6: downRemoveAssistantIdColumns", () => {
     test("adds assistant_id column back to tables that lack it", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       // Create tables WITHOUT assistant_id (post-forward-migration state).
       raw.exec(/*sql*/ `
@@ -1923,7 +1919,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE conversations (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
@@ -1943,7 +1939,7 @@ describe("memory migration down() functions", () => {
   describe("v7: downLlmUsageEventsDropAssistantId", () => {
     test("adds assistant_id column back to llm_usage_events", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE llm_usage_events (
@@ -1970,7 +1966,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE llm_usage_events (
@@ -1993,7 +1989,7 @@ describe("memory migration down() functions", () => {
   describe("migrateLlmUsageAttribution", () => {
     test("adds nullable attribution columns without rewriting existing usage rows", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE llm_usage_events (
@@ -2060,7 +2056,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling migration twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE llm_usage_events (
@@ -2098,7 +2094,7 @@ describe("memory migration down() functions", () => {
   describe("v9: downDropActiveSearchIndex", () => {
     test("recreates the old index", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       bootstrapOldMemoryItemsTable(raw);
 
       downDropActiveSearchIndex(db);
@@ -2113,7 +2109,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       bootstrapOldMemoryItemsTable(raw);
 
       downDropActiveSearchIndex(db);
@@ -2126,7 +2122,7 @@ describe("memory migration down() functions", () => {
   describe("v11: downRenameChannelToCadet", () => {
     test("renames 'cadet' values back to 'macos'", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE guardian_action_deliveries (id TEXT PRIMARY KEY, destination_channel TEXT NOT NULL);
@@ -2156,7 +2152,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE guardian_action_deliveries (id TEXT PRIMARY KEY, destination_channel TEXT NOT NULL)`,
       );
@@ -2180,7 +2176,7 @@ describe("memory migration down() functions", () => {
   describe("v19: downDropAssistantIdColumns", () => {
     test("adds assistant_id column to tables that lack it", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       // Create a subset of the 16 tables without assistant_id.
       raw.exec(
@@ -2204,7 +2200,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE contacts (id TEXT PRIMARY KEY, name TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
       );
@@ -2219,7 +2215,7 @@ describe("memory migration down() functions", () => {
   describe("v21: downRenameVerificationTable", () => {
     test("renames channel_verification_sessions back to channel_guardian_verification_challenges", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       // Setup: new table name (post-forward-migration).
       raw.exec(/*sql*/ `
@@ -2268,7 +2264,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE channel_verification_sessions (id TEXT PRIMARY KEY, channel TEXT NOT NULL, challenge_hash TEXT, status TEXT NOT NULL, expected_external_user_id TEXT, expected_chat_id TEXT, destination_address TEXT, bootstrap_token_hash TEXT, created_at INTEGER NOT NULL)`,
       );
@@ -2283,7 +2279,7 @@ describe("memory migration down() functions", () => {
   describe("v22: downRenameVerificationSessionIdColumn", () => {
     test("renames verification_session_id back to guardian_verification_session_id", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE call_sessions (
@@ -2308,7 +2304,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE call_sessions (id TEXT PRIMARY KEY, verification_session_id TEXT, created_at INTEGER NOT NULL)`,
       );
@@ -2323,7 +2319,7 @@ describe("memory migration down() functions", () => {
   describe("v23: downRenameGuardianVerificationValues", () => {
     test("restores guardian_ prefix on call_mode and event_type values", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE call_sessions (id TEXT PRIMARY KEY, call_mode TEXT NOT NULL);
@@ -2364,7 +2360,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE call_sessions (id TEXT PRIMARY KEY, call_mode TEXT NOT NULL)`,
       );
@@ -2383,7 +2379,7 @@ describe("memory migration down() functions", () => {
   describe("v24: downRenameVoiceToPhone", () => {
     test("renames 'phone' values back to 'voice'", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE contact_channels (id TEXT PRIMARY KEY, type TEXT NOT NULL);
@@ -2434,7 +2430,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE contact_channels (id TEXT PRIMARY KEY, type TEXT NOT NULL)`,
       );
@@ -2503,7 +2499,7 @@ describe("memory migration down() functions", () => {
   describe("v25: migrateDropAccountsTableDown", () => {
     test("recreates the accounts table with correct schema", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       migrateDropAccountsTableDown(db);
 
@@ -2542,7 +2538,7 @@ describe("memory migration down() functions", () => {
   describe("v27: migrateDropRemindersTableDown", () => {
     test("recreates the reminders table with correct schema", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       migrateDropRemindersTableDown(db);
 
@@ -2587,7 +2583,7 @@ describe("memory migration down() functions", () => {
   describe("v28: migrateOAuthAppsClientSecretPathDown", () => {
     test("drops client_secret_credential_path column from oauth_apps", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE oauth_providers (provider_key TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -2613,7 +2609,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE oauth_providers (provider_key TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
       );
@@ -2631,7 +2627,7 @@ describe("memory migration down() functions", () => {
   describe("v31: migrateRenameGmailProviderKeyToGoogleDown", () => {
     test("renames integration:google back to integration:gmail", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE oauth_providers (provider_key TEXT PRIMARY KEY);
@@ -2662,7 +2658,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(`CREATE TABLE oauth_providers (provider_key TEXT PRIMARY KEY)`);
       raw.exec(
         `CREATE TABLE oauth_apps (id TEXT PRIMARY KEY, provider_key TEXT NOT NULL)`,
@@ -2682,7 +2678,7 @@ describe("memory migration down() functions", () => {
   describe("v32: migrateRenameThreadStartersTableDown", () => {
     test("renames conversation_starters back to thread_starters", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE conversation_starters (
@@ -2727,7 +2723,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE conversation_starters (id TEXT PRIMARY KEY, generation_batch TEXT, card_type TEXT, scope_id TEXT, created_at INTEGER NOT NULL)`,
       );
@@ -2742,7 +2738,7 @@ describe("memory migration down() functions", () => {
   describe("v35: migrateRenameThreadStartersCheckpointsDown", () => {
     test("renames conversation_starters: checkpoint keys back to thread_starters:", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       bootstrapCheckpointsTable(raw);
 
       const now = Date.now();
@@ -2774,7 +2770,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       bootstrapCheckpointsTable(raw);
 
       const now = Date.now();
@@ -2792,7 +2788,7 @@ describe("memory migration down() functions", () => {
   describe("v18: downBackfillContactInteractionStats", () => {
     test("clears last_interaction column", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE contacts (
@@ -2819,7 +2815,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE contacts (id TEXT PRIMARY KEY, last_interaction INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
       );
@@ -2837,7 +2833,7 @@ describe("memory migration down() functions", () => {
   describe("v12: downEmbeddingVectorBlob", () => {
     test("drops vector_blob column from memory_embeddings", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE memory_embeddings (
@@ -2876,7 +2872,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(/*sql*/ `
         CREATE TABLE memory_embeddings (
           id TEXT PRIMARY KEY,
@@ -2903,7 +2899,7 @@ describe("memory migration down() functions", () => {
   describe("v13: downEmbeddingsNullableVectorJson", () => {
     test("restores NOT NULL on vector_json column", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       // Post-forward-migration schema: vector_json is nullable.
       raw.exec(/*sql*/ `
@@ -2949,7 +2945,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(/*sql*/ `
         CREATE TABLE memory_embeddings (
           id TEXT PRIMARY KEY, target_type TEXT NOT NULL, target_id TEXT NOT NULL,
@@ -2970,7 +2966,7 @@ describe("memory migration down() functions", () => {
   describe("v15: downBackfillGuardianPrincipalId", () => {
     test("nulls out guardian_principal_id on channel_guardian_bindings", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE channel_guardian_bindings (
@@ -3007,7 +3003,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE channel_guardian_bindings (id TEXT PRIMARY KEY, guardian_principal_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
       );
@@ -3022,7 +3018,7 @@ describe("memory migration down() functions", () => {
   describe("v16: downGuardianPrincipalIdNotNull", () => {
     test("makes guardian_principal_id nullable again", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE channel_guardian_bindings (
@@ -3064,7 +3060,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(/*sql*/ `
         CREATE TABLE channel_guardian_bindings (
           id TEXT PRIMARY KEY, assistant_id TEXT NOT NULL, channel TEXT NOT NULL,
@@ -3085,7 +3081,7 @@ describe("memory migration down() functions", () => {
   describe("v29: migrateGuardianTimestampsEpochMsDown", () => {
     test("converts epoch ms integers back to ISO 8601 strings", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE canonical_guardian_requests (
@@ -3131,7 +3127,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
       raw.exec(
         `CREATE TABLE canonical_guardian_requests (id TEXT PRIMARY KEY, kind TEXT NOT NULL, source_type TEXT NOT NULL, source_channel TEXT, status TEXT NOT NULL, expires_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
       );
@@ -3158,7 +3154,7 @@ describe("memory migration down() functions", () => {
   describe("v30: migrateGuardianTimestampsRebuildDown", () => {
     test("rebuilds tables with TEXT affinity on timestamp columns", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       // Post-forward-migration state: INTEGER affinity on timestamp columns.
       raw.exec(/*sql*/ `
@@ -3206,7 +3202,7 @@ describe("memory migration down() functions", () => {
 
     test("idempotency: calling down twice does not throw", () => {
       const db = createTestDb();
-      const raw = getRaw(db);
+      const raw = getSqliteFrom(db);
 
       raw.exec(/*sql*/ `
         CREATE TABLE canonical_guardian_requests (

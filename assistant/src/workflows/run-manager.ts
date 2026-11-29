@@ -148,7 +148,7 @@ function defaultDeps(): WorkflowRunManagerDeps {
     getConfig,
     wake: wakeAgentForOpportunity,
     broadcast: broadcastMessage,
-    newRunId: () => randomUUID(),
+    newRunId: randomUUID,
     getWorkflow: library.getWorkflow,
   };
 }

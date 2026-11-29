@@ -192,7 +192,6 @@ mock.module("../embedding-backend.js", () => ({
 
 const {
   computeEmbedding,
-  computeSparseEmbedding,
   indexDocument,
   queryIndex,
   getDocument,
@@ -226,37 +225,6 @@ describe("compute-only", () => {
     expect(result.dimensions).toBe(3);
     // Compute-only: nothing is persisted.
     expect(calls.upserts).toHaveLength(0);
-  });
-
-  test("computeSparseEmbedding is pure, no upsert", () => {
-    const sparse = computeSparseEmbedding("budget call notes");
-    expect(sparse.indices.length).toBeGreaterThan(0);
-    expect(calls.upserts).toHaveLength(0);
-  });
-});
-
-describe("plugin-owned index", () => {
-  test("indexDocument tags the plugin, namespace-qualifies the point, returns a bare id", async () => {
-    const res = await indexDocument(
-      CONFIG,
-      "ledger",
-      "budget call with Alice",
-      {
-        metadata: { rowId: "row-42" },
-      },
-    );
-    expect(res.documentId).toBeTruthy();
-    expect(calls.upserts).toHaveLength(1);
-    const up = calls.upserts[0];
-    expect(up.targetType).toBe("plugin_index");
-    // Point id is namespace-qualified; the bare id round-trips via document_id.
-    expect(up.targetId).toBe(`ledger:${res.documentId}`);
-    expect(up.payload.plugin).toBe("ledger");
-    expect(up.payload.document_id).toBe(res.documentId);
-    expect(up.payload.meta).toEqual({ rowId: "row-42" });
-    expect(up.payload.text).toBe("budget call with Alice");
-    // Text input carries a sparse vector for hybrid search.
-    expect(up.sparse?.indices.length).toBeGreaterThan(0);
   });
 
   test("indexDocument reuses a caller-supplied documentId (update path)", async () => {

@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as pendingInteractions from "../../pending-interactions.js";
 import { BadRequestError, NotFoundError } from "../errors.js";
 import { ROUTES as QUESTION_ROUTES } from "../question-routes.js";
-import type { RouteDefinition, RouteHandlerArgs } from "../types.js";
+import type { RouteDefinition } from "../types.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -34,10 +34,6 @@ function findHandler(operationId: string): RouteDefinition["handler"] {
 }
 
 const handler = findHandler("question_response");
-
-async function call(args: RouteHandlerArgs): Promise<unknown> {
-  return await handler(args);
-}
 
 /**
  * Register a pending "question" interaction with the metadata the route
@@ -83,7 +79,7 @@ describe("POST /v1/question-response", () => {
       resolved.push(v),
     );
 
-    const result = await call({
+    const result = await handler({
       body: {
         requestId: "req-1",
         kind: "submit",
@@ -113,7 +109,7 @@ describe("POST /v1/question-response", () => {
       (v) => resolved.push(v),
     );
 
-    const result = await call({
+    const result = await handler({
       body: {
         requestId: "req-3",
         kind: "submit",
@@ -148,7 +144,7 @@ describe("POST /v1/question-response", () => {
       (v) => resolved.push(v),
     );
 
-    await call({
+    await handler({
       body: {
         requestId: "req-skip-all",
         kind: "submit",
@@ -179,7 +175,7 @@ describe("POST /v1/question-response", () => {
       (v) => resolved.push(v),
     );
 
-    const result = await call({
+    const result = await handler({
       body: { requestId: "req-close", kind: "close" },
     });
 
@@ -197,7 +193,7 @@ describe("POST /v1/question-response", () => {
   test("returns 404 when no pending interaction exists for the requestId", async () => {
     let thrown: unknown;
     try {
-      await call({
+      await handler({
         body: {
           requestId: "missing",
           kind: "submit",
@@ -216,7 +212,7 @@ describe("POST /v1/question-response", () => {
     let thrown: unknown;
     try {
       // Missing `responses` for kind: "submit".
-      await call({ body: { requestId: "req-bad", kind: "submit" } });
+      await handler({ body: { requestId: "req-bad", kind: "submit" } });
     } catch (err) {
       thrown = err;
     }
@@ -227,7 +223,7 @@ describe("POST /v1/question-response", () => {
   test("returns 400 when kind is unknown", async () => {
     let thrown: unknown;
     try {
-      await call({ body: { requestId: "req-1", kind: "bogus" } });
+      await handler({ body: { requestId: "req-1", kind: "bogus" } });
     } catch (err) {
       thrown = err;
     }
@@ -237,7 +233,7 @@ describe("POST /v1/question-response", () => {
   test("returns 400 when body is missing entirely", async () => {
     let thrown: unknown;
     try {
-      await call({});
+      await handler({});
     } catch (err) {
       thrown = err;
     }
@@ -257,7 +253,7 @@ describe("POST /v1/question-response", () => {
 
     let thrown: unknown;
     try {
-      await call({
+      await handler({
         body: {
           requestId: "req-miss",
           kind: "submit",
@@ -278,7 +274,7 @@ describe("POST /v1/question-response", () => {
 
     let thrown: unknown;
     try {
-      await call({
+      await handler({
         body: {
           requestId: "req-uq",
           kind: "submit",
@@ -299,7 +295,7 @@ describe("POST /v1/question-response", () => {
 
     let thrown: unknown;
     try {
-      await call({
+      await handler({
         body: {
           requestId: "req-uo",
           kind: "submit",
@@ -322,7 +318,7 @@ describe("POST /v1/question-response", () => {
 
     let thrown: unknown;
     try {
-      await call({
+      await handler({
         body: {
           requestId: "req-confirm",
           kind: "submit",
@@ -345,7 +341,7 @@ describe("POST /v1/question-response", () => {
       (v) => resolved.push(v),
     );
 
-    const result = await call({
+    const result = await handler({
       body: { requestId: "req-legacy", kind: "option", optionId: "yes" },
     });
 
@@ -364,7 +360,7 @@ describe("POST /v1/question-response", () => {
       (v) => resolved.push(v),
     );
 
-    await call({
+    await handler({
       body: { requestId: "req-legacy-ft", kind: "free_text", text: "maybe" },
     });
 
@@ -382,7 +378,7 @@ describe("POST /v1/question-response", () => {
 
     let thrown: unknown;
     try {
-      await call({
+      await handler({
         body: { requestId: "req-legacy-multi", kind: "option", optionId: "a" },
       });
     } catch (err) {
@@ -402,7 +398,7 @@ describe("POST /v1/question-response", () => {
   test("legacy option against a gone interaction is 404, not a validation 400", async () => {
     let thrown: unknown;
     try {
-      await call({
+      await handler({
         body: { requestId: "req-gone", kind: "option", optionId: "yes" },
       });
     } catch (err) {
@@ -414,7 +410,7 @@ describe("POST /v1/question-response", () => {
   test("legacy free-text against a gone interaction is 404, not a validation 400", async () => {
     let thrown: unknown;
     try {
-      await call({
+      await handler({
         body: { requestId: "req-gone", kind: "free_text", text: "maybe" },
       });
     } catch (err) {
@@ -426,7 +422,7 @@ describe("POST /v1/question-response", () => {
   test("close against a gone interaction is 404", async () => {
     let thrown: unknown;
     try {
-      await call({ body: { requestId: "req-gone", kind: "close" } });
+      await handler({ body: { requestId: "req-gone", kind: "close" } });
     } catch (err) {
       thrown = err;
     }
@@ -443,7 +439,7 @@ describe("POST /v1/question-response", () => {
 
     let thrown: unknown;
     try {
-      await call({
+      await handler({
         body: {
           requestId: "req-confirm-legacy",
           kind: "option",

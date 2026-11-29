@@ -5,7 +5,6 @@
  * Subcommands delegate the heavy lifting to dedicated modules under
  * {@link ../lib}.
  */
-
 import { join } from "node:path";
 
 import type { Command } from "commander";
@@ -613,9 +612,8 @@ export function registerPluginsCommand(program: Command): void {
               `Uninstalled plugin "${result.name}" from ${result.target}`,
             );
             for (const warning of result.warnings ?? []) {
-              console.warn(
-                `Warning: ${(await libs.uninstall()).resolvePluginUninstallWarning(warning)}`,
-              );
+              const { t } = await import("../../i18n/index.js");
+              console.warn(`Warning: ${t(warning)}`);
             }
           } catch (err) {
             if (

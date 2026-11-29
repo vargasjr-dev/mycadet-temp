@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 import {
-  getCatalogProvider,
+  getProviderDefinition,
   listCatalogProviderIds,
 } from "../tts/provider-catalog.js";
 
@@ -161,7 +161,7 @@ describe("TTS catalog parity: daemon vs client", () => {
 
     for (const clientEntry of clientCatalog.providers) {
       try {
-        const daemonEntry = getCatalogProvider(clientEntry.id);
+        const daemonEntry = getProviderDefinition(clientEntry.id);
         const expected = deriveCredentialMetadata(daemonEntry);
         if (clientEntry.credentialMode !== expected.credentialMode) {
           violations.push(
@@ -197,7 +197,7 @@ describe("TTS catalog parity: daemon vs client", () => {
       }
 
       try {
-        const daemonEntry = getCatalogProvider(clientEntry.id);
+        const daemonEntry = getProviderDefinition(clientEntry.id);
         const expected = deriveCredentialMetadata(daemonEntry);
         if (clientEntry.apiKeyProviderName !== expected.apiKeyProviderName) {
           violations.push(
@@ -233,7 +233,7 @@ describe("TTS catalog parity: daemon vs client", () => {
       }
 
       try {
-        const daemonEntry = getCatalogProvider(clientEntry.id);
+        const daemonEntry = getProviderDefinition(clientEntry.id);
         const expected = deriveCredentialMetadata(daemonEntry);
         if (clientEntry.credentialNamespace !== expected.credentialNamespace) {
           violations.push(
@@ -269,7 +269,7 @@ describe("TTS catalog parity: daemon vs client", () => {
 
     for (const clientEntry of clientCatalog.providers) {
       try {
-        const daemonEntry = getCatalogProvider(clientEntry.id);
+        const daemonEntry = getProviderDefinition(clientEntry.id);
         if (clientEntry.displayName !== daemonEntry.displayName) {
           violations.push(
             `Provider "${clientEntry.id}": client displayName="${clientEntry.displayName}" ` +

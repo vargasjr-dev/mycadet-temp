@@ -19,7 +19,7 @@ let pluginServers: Array<{
 }> = [];
 
 mock.module("../daemon/mcp-reload-service.js", () => ({
-  reloadMcpServers: () => mockReloadMcpServers(),
+  reloadMcpServers: mockReloadMcpServers,
 }));
 
 mock.module("../plugins/mcp-servers.js", () => ({

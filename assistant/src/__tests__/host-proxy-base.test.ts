@@ -55,21 +55,7 @@ class TestProxy extends HostProxyBase<TestRequest, TestResultPayload> {
   }
 
   // Re-expose the protected `dispatchRequest` so the tests can drive it directly.
-  send(
-    toolName: string,
-    input: TestRequest,
-    conversationId: string,
-    signal?: AbortSignal,
-    extraFields?: Record<string, unknown>,
-  ): Promise<TestResultPayload> {
-    return this.dispatchRequest(
-      toolName,
-      input,
-      conversationId,
-      signal,
-      extraFields,
-    );
-  }
+  send = this.dispatchRequest.bind(this);
 }
 
 describe("HostProxyBase", () => {

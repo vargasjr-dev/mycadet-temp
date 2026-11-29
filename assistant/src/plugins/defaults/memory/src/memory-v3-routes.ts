@@ -107,7 +107,7 @@ export const ROUTES: RouteDefinition[] = [
     method: "POST",
     policy: WRITE_POLICY,
     endpoint: "memory/v3/rebuild-index",
-    handler: () => handleMemoryV3RebuildIndex(),
+    handler: handleMemoryV3RebuildIndex,
     summary: "Invalidate the v3 lanes so the next turn rebuilds",
     tags: ["memory"],
     responseBody: MemoryV3RebuildIndexResultSchema,
@@ -117,7 +117,7 @@ export const ROUTES: RouteDefinition[] = [
     method: "POST",
     policy: WRITE_POLICY,
     endpoint: "memory/v3/backfill-sections",
-    handler: () => handleMemoryV3BackfillSections(),
+    handler: () => handleMemoryV3BackfillSections(getConfig()),
     summary:
       "One-time: embed every page's sections (incl synthetic skill/CLI rows) into the dense store",
     tags: ["memory"],
