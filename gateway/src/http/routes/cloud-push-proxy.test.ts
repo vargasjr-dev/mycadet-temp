@@ -45,10 +45,14 @@ const PLATFORM_BASE_URL = "https://test-cloud.mycadet.ai";
 const ASSISTANT_API_KEY = "assistant-api-key-123";
 
 function registeredCredentials() {
+  // Both ids: the cloud hop resolves the identity through
+  // `ensureCloudIdentityIds`, and an identity bound with only the assistant
+  // id is not "bound" — the ensure would fire a live platform validate
+  // ahead of the forward this suite pins.
   applyCloudIdentityIds({
     assistantId: PLATFORM_ASSISTANT_ID,
     organizationId: "",
-    userId: "",
+    userId: "platform-user-1",
   });
   process.env.CADET_CLOUD_URL = PLATFORM_BASE_URL;
   credentialValues = {

@@ -7,7 +7,6 @@
  */
 import { mock } from "bun:test";
 
-import { expandRoute } from "../../http/router.js";
 import "../test-preload.js";
 
 const actualProxyModule =
@@ -40,6 +39,12 @@ mock.module("../../http/routes/contact-prompt.js", () => ({
   handleContactPromptSubmit: marker("handleContactPromptSubmit"),
   handleContactRecordSubmit: marker("handleContactRecordSubmit"),
 }));
+
+// expandRoute (and the router module's own route-barrel import) must load
+// AFTER the marker mocks: the barrel evaluates every route table, and the
+// tables capture their handler references at evaluation time — importing the
+// router first would freeze the real handlers in ahead of the mocks.
+const { expandRoute } = await import("../../http/router.js");
 
 const { ROUTES: contactRoutes } =
   await import("../../http/routes/contacts-control-plane-route-table.js");
