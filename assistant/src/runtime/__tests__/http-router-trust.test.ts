@@ -84,11 +84,11 @@ mock.module("../routes/index.js", () => ({
 
 const { resolveScopeProfile } = await import("../auth/scopes.js");
 const { HttpRouter } = await import("../http-router.js");
-import type { AuthContext, ScopeProfile } from "../auth/types.js";
+import type { AuthContext } from "../auth/types.js";
 
 function context(
   subject: string,
-  scopeProfile: ScopeProfile,
+  scopeProfile: string,
   principalType: AuthContext["principalType"] = "actor",
 ): AuthContext {
   const actorPrincipalId =
@@ -223,7 +223,7 @@ describe("contact-role tokens", () => {
     const response = await dispatch(
       "POST",
       "messages",
-      context("actor:self:principal-alice", "bogus_v1" as ScopeProfile),
+      context("actor:self:principal-alice", "bogus_v1"),
     );
     expect(response.status).toBe(404);
     expect(reached).toBeUndefined();

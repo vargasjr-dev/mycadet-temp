@@ -15,7 +15,10 @@ import { followupCreateInputSchema } from "../followups/followup_create.js";
 import { followupListInputSchema } from "../followups/followup_list.js";
 import { followupResolveInputSchema } from "../followups/followup_resolve.js";
 import { toToolInputSchema } from "../shared/zod-tool-schema.js";
-import { expectNoSchemaDrift } from "./tool-schema-drift-harness.js";
+import {
+  expectNoSchemaDrift,
+  toolManifestSchema,
+} from "./tool-schema-drift-harness.js";
 
 /**
  * Drift guard between the followups / phone-calls / acp skills' hand-written
@@ -28,12 +31,17 @@ import { expectNoSchemaDrift } from "./tool-schema-drift-harness.js";
 function loadToolsJson(
   skill: string,
 ): Parameters<typeof expectNoSchemaDrift>[1] {
-  return JSON.parse(
-    readFileSync(
-      join(import.meta.dir, `../../config/bundled-skills/${skill}/TOOLS.json`),
-      "utf8",
+  return toolManifestSchema.parse(
+    JSON.parse(
+      readFileSync(
+        join(
+          import.meta.dir,
+          `../../config/bundled-skills/${skill}/TOOLS.json`,
+        ),
+        "utf8",
+      ),
     ),
-  ) as Parameters<typeof expectNoSchemaDrift>[1];
+  );
 }
 
 const CASES: {

@@ -70,8 +70,24 @@ interface PendingDispatch {
  * and dropping them would put wrong wording on a Lock Screen the user cannot
  * correct.
  */
+type LiveActivityFrame =
+  | {
+      type: Exclude<
+        LiveVoiceServerFramePayload["type"],
+        "stt_final" | "activity"
+      >;
+    }
+  | Pick<
+      Extract<LiveVoiceServerFramePayload, { type: "stt_final" }>,
+      "type" | "text"
+    >
+  | Pick<
+      Extract<LiveVoiceServerFramePayload, { type: "activity" }>,
+      "type" | "kind" | "label"
+    >;
+
 export function phaseForFrame(
-  frame: LiveVoiceServerFramePayload,
+  frame: LiveActivityFrame,
   lastPhase: LiveActivityPhase | null,
 ): LiveActivityPhase | null {
   switch (frame.type) {
@@ -141,7 +157,7 @@ export class LiveActivityReporter {
    * state: ActivityKit replaces the whole thing per push, so a dispatch that
    * carried only the field that moved would blank the other.
    */
-  report(frame: LiveVoiceServerFramePayload): void {
+  report(frame: LiveActivityFrame): void {
     if (this.ended) {
       return;
     }

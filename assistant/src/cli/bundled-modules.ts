@@ -1,6 +1,13 @@
+import { getObjectProperty } from "../util/object.js";
 export interface BundledCliModules {
-  configEnv: typeof import("../config/env.js");
-  providerSecretCatalog: typeof import("../providers/provider-secret-catalog.js");
+  configEnv: Pick<
+    typeof import("../config/env.js"),
+    "getApexDomain" | "getAssistantDomain"
+  >;
+  providerSecretCatalog: Pick<
+    typeof import("../providers/provider-secret-catalog.js"),
+    "API_KEY_PROVIDERS"
+  >;
   pluginCatalogCache: typeof import("./lib/plugin-catalog-cache.js");
   pluginDiff: typeof import("./lib/diff-plugin.js");
   pluginInspect: typeof import("./lib/inspect-plugin.js");
@@ -31,4 +38,37 @@ export async function importBundledCliModule<K extends keyof BundledCliModules>(
   fallback: () => Promise<BundledCliModules[K]>,
 ): Promise<BundledCliModules[K]> {
   return bundledCliModules?.[name] ?? fallback();
+}
+
+export function readCliDomains(
+  module: unknown,
+): BundledCliModules["configEnv"] {
+  function readDomain(key: "getApexDomain" | "getAssistantDomain"): string {
+    const getter = getObjectProperty(module, key);
+    if (typeof getter !== "function") {
+      throw new Error(`Missing CLI config export: ${key}`);
+    }
+    const result: unknown = getter();
+    if (typeof result !== "string") {
+      throw new Error(`Invalid CLI domain from ${key}`);
+    }
+    return result;
+  }
+  return {
+    getApexDomain: () => readDomain("getApexDomain"),
+    getAssistantDomain: () => readDomain("getAssistantDomain"),
+  };
+}
+
+export function readCliProviderCatalog(
+  module: unknown,
+): BundledCliModules["providerSecretCatalog"] {
+  const providers = getObjectProperty(module, "API_KEY_PROVIDERS");
+  if (
+    !Array.isArray(providers) ||
+    !providers.every((entry): entry is string => typeof entry === "string")
+  ) {
+    throw new Error("Invalid API key provider list");
+  }
+  return { API_KEY_PROVIDERS: providers };
 }

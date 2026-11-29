@@ -214,7 +214,8 @@ function watchProcessing(conversation: Conversation): {
   depth: number;
   maxDepth: number;
 } {
-  const seen = { calls: [] as boolean[], depth: 0, maxDepth: 0 };
+  const calls: boolean[] = [];
+  const seen = { calls, depth: 0, maxDepth: 0 };
   const record = (value: boolean): void => {
     seen.calls.push(value);
     seen.depth += value ? 1 : -1;

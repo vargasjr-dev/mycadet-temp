@@ -62,7 +62,8 @@ function response(content: ContentBlock[]): ProviderResponse {
     content,
     model: "mock",
     usage: { inputTokens: 0, outputTokens: 0 },
-  } as ProviderResponse;
+    stopReason: "end_turn",
+  };
 }
 
 const turn: MemoryRoutingTurn = {

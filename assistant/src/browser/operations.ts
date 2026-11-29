@@ -34,7 +34,7 @@ import { browserManager } from "../tools/browser/browser-manager.js";
 import { normalizeBrowserMode } from "../tools/browser/browser-mode.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import type { BrowserOperationContext as ToolContext } from "./types.js";
-import type { BrowserOperation } from "./types.js";
+import { BROWSER_OPERATIONS, type BrowserOperation } from "./types.js";
 
 export type BrowserOperationLifecycle = "action" | "terminal" | "status";
 
@@ -165,18 +165,18 @@ const DISPATCH_HANDLERS: Record<BrowserOperation, OperationHandler> = {
  *   result (`isError: true`) rather than throwing.
  */
 export async function executeBrowserOperation(
-  operation: BrowserOperation,
+  operation: string,
   input: Record<string, unknown>,
   context: ToolContext,
 ): Promise<ToolExecutionResult> {
-  const handler = DISPATCH_HANDLERS[operation];
-  if (!handler) {
+  const knownOperation = BROWSER_OPERATIONS.find((name) => name === operation);
+  if (!knownOperation) {
     return {
       content: `Error: Unknown browser operation "${operation}".`,
       isError: true,
     };
   }
-  return handler(input, context);
+  return DISPATCH_HANDLERS[knownOperation](input, context);
 }
 
 // ── Command-oriented metadata ────────────────────────────────────────

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Shared OAuth connect orchestrator.
  *
@@ -26,6 +28,7 @@ import {
   prepareOAuth2Flow,
   startOAuth2Flow,
 } from "../security/oauth2.js";
+import { parseJsonSafe } from "../util/json.js";
 import { getLogger } from "../util/logger.js";
 import type { OAuthConnectResult } from "./connect-types.js";
 import { verifyIdentity } from "./identity-verifier.js";
@@ -37,18 +40,6 @@ const log = getLogger("oauth-connect-orchestrator");
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Safely parse a JSON string, returning a fallback on failure or null/undefined input. */
-function safeJsonParse<T>(value: string | null | undefined, fallback: T): T {
-  if (value == null) {
-    return fallback;
-  }
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Options
@@ -134,10 +125,11 @@ export async function orchestrateOAuthConnect(
   }
 
   // Deserialize JSON fields from the DB row
-  const authorizeParams = safeJsonParse<Record<string, string> | undefined>(
-    providerRow.authorizeParams,
-    undefined,
-  );
+  const authorizeParams =
+    parseJsonSafe(
+      providerRow.authorizeParams,
+      z.record(z.string(), z.string()),
+    ) ?? undefined;
 
   // Resolve all protocol-level config from the DB
   const authorizeUrl = providerRow.authorizeUrl;
@@ -155,7 +147,7 @@ export async function orchestrateOAuthConnect(
   // provider itself rejects invalid scopes.
   const finalScopes = options.requestedScopes?.length
     ? options.requestedScopes
-    : safeJsonParse<string[]>(providerRow.defaultScopes, []);
+    : (parseJsonSafe(providerRow.defaultScopes, z.array(z.string())) ?? []);
 
   if (!authorizeUrl) {
     return {

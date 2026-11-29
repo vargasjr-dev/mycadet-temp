@@ -50,6 +50,13 @@ function makeFakeJournal() {
     rows,
     setStats,
     journal: {
+      appendJournalEntry() {
+        throw new Error("Unexpected journal append from fake workflow engine");
+      },
+      getJournalEntry: () => null,
+      finishRun() {
+        throw new Error("Unexpected finishRun from fake workflow engine");
+      },
       createRun: (input: CreateRunInput): WorkflowRun => {
         const run: WorkflowRun = {
           id: input.id,
@@ -111,7 +118,7 @@ function makeFakeJournal() {
           limit,
         );
       },
-    } as unknown as WorkflowRunManagerDeps["journal"],
+    },
   };
 }
 

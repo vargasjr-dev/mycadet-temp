@@ -190,7 +190,6 @@ async function callProxy(params: {
     req,
     url,
     // The proxy handler never touches `server`.
-    server: undefined as never,
     authContext: buildAuthContext(params.subject ?? SUBJECT),
     params: {
       provider: decodeURIComponent(pieces[4]),

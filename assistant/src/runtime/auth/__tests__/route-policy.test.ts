@@ -205,7 +205,7 @@ describe("enforcePolicy", () => {
     // profile carries.
     for (const profile of ["bogus_v1", "__proto__", "constructor"]) {
       const ctx = buildTestContext({
-        scopeProfile: profile as never,
+        scopeProfile: profile,
         scopes: [],
       });
       const result = enforcePolicy("_internal/health", null, ctx);

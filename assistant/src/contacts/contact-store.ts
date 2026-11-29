@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, like, sql } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
+import { z } from "zod";
 
 import { getDb } from "../persistence/db-connection.js";
 import {
@@ -1115,13 +1116,22 @@ export function repairChannelAddress(
 function parseAssistantMetadata(
   row: typeof assistantContactMetadata.$inferSelect,
 ): AssistantContactMetadata {
-  // Species–metadata pairing is enforced at write time; the cast bridges the
-  // runtime DB row into the compile-time discriminated union.
+  const raw: unknown = row.metadata ? JSON.parse(row.metadata) : null;
+  if (row.species === "cadet") {
+    return {
+      contactId: row.contactId,
+      species: "cadet",
+      metadata: z
+        .looseObject({ assistantId: z.string(), gatewayUrl: z.string() })
+        .nullable()
+        .parse(raw),
+    };
+  }
   return {
     contactId: row.contactId,
-    species: row.species,
-    metadata: row.metadata ? JSON.parse(row.metadata) : null,
-  } as AssistantContactMetadata;
+    species: "openclaw",
+    metadata: z.record(z.string(), z.unknown()).nullable().parse(raw),
+  };
 }
 
 export function getAssistantContactMetadata(

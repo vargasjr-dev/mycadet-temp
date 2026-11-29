@@ -17,15 +17,10 @@ import {
 } from "../live-activity-reporter.js";
 import type { LiveVoiceServerFramePayload } from "../protocol.js";
 
-/**
- * A server frame of `type`, with whatever else that variant requires.
- *
- * Cast rather than fully constructed: these tests care only about the
- * discriminant, and the protocol's frames carry fields (turn ids, audio
- * payloads) that say nothing about the phase.
- */
-function frame(type: string): LiveVoiceServerFramePayload {
-  return { type } as LiveVoiceServerFramePayload;
+function frame(
+  type: Exclude<LiveVoiceServerFramePayload["type"], "activity" | "stt_final">,
+) {
+  return { type };
 }
 
 function sttFinal(text: string): LiveVoiceServerFramePayload {

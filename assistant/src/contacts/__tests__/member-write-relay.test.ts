@@ -71,9 +71,28 @@ mock.module("../../ipc/gateway-client.js", () => ({
 }));
 
 // Local-mirror primitive.
+const channel: ContactWriteResult["channel"] = {
+  id: "ch1",
+  contactId: "c1",
+  type: "email",
+  address: "member@example.com",
+  isPrimary: true,
+  externalChatId: null,
+  createdAt: 0,
+  updatedAt: null,
+};
 const localResult: ContactWriteResult = {
-  contact: { id: "c1" } as ContactWriteResult["contact"],
-  channel: { id: "ch1" } as ContactWriteResult["channel"],
+  contact: {
+    id: "c1",
+    displayName: "Member",
+    notes: null,
+    createdAt: 0,
+    updatedAt: 0,
+    contactType: "human",
+    userFile: null,
+    channels: [channel],
+  },
+  channel,
 };
 let mirrorCallOrder = -1;
 const upsertContactChannelMock = mock(

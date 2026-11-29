@@ -28,16 +28,14 @@ mock.module("../runtime/approval-message-composer.js", () => ({
 // Import the module under test after mocks are set up
 // ---------------------------------------------------------------------------
 
-import type pino from "pino";
+import pino from "pino";
 
 import {
   clearStaleNotificationCache,
   deliverStaleApprovalReply,
 } from "../runtime/routes/guardian-approval-reply-helpers.js";
 
-const noopLogger = new Proxy({} as pino.Logger, {
-  get: () => () => {},
-});
+const noopLogger = pino({ level: "silent" });
 
 // ---------------------------------------------------------------------------
 // Tests

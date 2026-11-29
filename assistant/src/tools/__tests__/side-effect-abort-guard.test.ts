@@ -52,8 +52,9 @@ function abortedContext(overrides: Partial<ToolContext> = {}): ToolContext {
     conversationId: "conv-abort-guard",
     workingDir: "/tmp/abort-guard",
     signal: controller.signal,
+    trustClass: "guardian",
     ...overrides,
-  } as ToolContext;
+  };
 }
 
 /** Absolute path of the executor a bundled skill declares for one of its tools. */

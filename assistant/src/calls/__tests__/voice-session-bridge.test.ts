@@ -189,6 +189,7 @@ interface WaitForIdleCall {
 type RunOptions = NonNullable<Parameters<Conversation["runAgentLoop"]>[2]>;
 
 interface FakeConversation {
+  currentTurnSourceActorPrincipalId?: string;
   allowedToolNames?: Set<string>;
   conversationId: string;
   /** Per-conversation profile pin an escalated leg follows; absent = none. */
@@ -1831,9 +1832,7 @@ describe("startVoiceTurn actor principal", () => {
         conv!.currentTurnSourceActorPrincipalId = "principal-retry";
       },
     });
-    conv = fake.conversation as {
-      currentTurnSourceActorPrincipalId?: string;
-    };
+    conv = fake.conversation;
     const readState = wireTurnState(fake.conversation, {});
     fakeConversation = fake.conversation;
 
@@ -1929,9 +1928,8 @@ describe("startVoiceTurn race-loss state restore", () => {
           // The winner takes the conversation and stamps the same guardian,
           // the way an ordinary turn does: a direct write, counted but
           // otherwise invisible to this bridge.
-          (
-            fake.conversation as { currentTurnSourceActorPrincipalId?: string }
-          ).currentTurnSourceActorPrincipalId = "principal-guardian";
+          fake.conversation.currentTurnSourceActorPrincipalId =
+            "principal-guardian";
           fake.setProcessingFlag(true);
           throw new Error("Conversation is already processing a message");
         }

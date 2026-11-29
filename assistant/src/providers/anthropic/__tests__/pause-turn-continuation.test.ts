@@ -11,6 +11,7 @@ function makeMessage(overrides: {
 }): Anthropic.Message {
   return {
     id: "msg_test",
+    container: null,
     type: "message",
     role: "assistant",
     model: "claude-opus-4-6",
@@ -18,13 +19,17 @@ function makeMessage(overrides: {
     content: overrides.content,
     stop_reason: overrides.stop_reason,
     usage: {
+      cache_creation: null,
+      inference_geo: null,
+      server_tool_use: null,
+      service_tier: null,
       input_tokens: 0,
       output_tokens: 0,
       cache_creation_input_tokens: null,
       cache_read_input_tokens: null,
       ...overrides.usage,
-    } as Anthropic.Usage,
-  } as Anthropic.Message;
+    },
+  };
 }
 
 function textBlock(text: string): Anthropic.ContentBlock {

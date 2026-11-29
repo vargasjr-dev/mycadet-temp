@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
@@ -129,9 +130,11 @@ describe("task_progress surface compatibility", () => {
     });
 
     expect(result.isError).toBe(false);
-    const data = ctx.currentTurnSurfaces.find((s) => s.surfaceId === surfaceId)
-      ?.data as CardSurfaceData;
-    expect(jsonObjectSchema.parse(data.templateData).status).toBe("completed");
+    const card = ctx.currentTurnSurfaces.find((s) => s.surfaceId === surfaceId);
+    assert(card?.surfaceType === "card");
+    expect(jsonObjectSchema.parse(card.data.templateData).status).toBe(
+      "completed",
+    );
   });
 
   test("blocks ui_update when channel lacks dynamic UI support", async () => {

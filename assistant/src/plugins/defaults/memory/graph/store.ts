@@ -138,6 +138,22 @@ function rowToEdge(row: typeof memoryGraphEdges.$inferSelect): MemoryEdge {
   };
 }
 
+function decodeConditionEmbedding(value: unknown): Float32Array | null {
+  if (
+    value instanceof ArrayBuffer &&
+    value.byteLength % Float32Array.BYTES_PER_ELEMENT === 0
+  ) {
+    return new Float32Array(value);
+  }
+  if (
+    value instanceof Uint8Array &&
+    value.byteLength % Float32Array.BYTES_PER_ELEMENT === 0
+  ) {
+    return new Float32Array(Uint8Array.from(value).buffer);
+  }
+  return null;
+}
+
 function rowToTrigger(
   row: typeof memoryGraphTriggers.$inferSelect,
 ): MemoryTrigger {
@@ -147,9 +163,7 @@ function rowToTrigger(
     type: row.type,
     schedule: row.schedule,
     condition: row.condition,
-    conditionEmbedding: row.conditionEmbedding
-      ? new Float32Array(row.conditionEmbedding as ArrayBuffer)
-      : null,
+    conditionEmbedding: decodeConditionEmbedding(row.conditionEmbedding),
     threshold: row.threshold,
     eventDate: row.eventDate,
     rampDays: row.rampDays,

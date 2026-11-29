@@ -25,6 +25,7 @@ import {
   supersedePendingInteractionsOnEnqueue,
 } from "../daemon/handlers/conversations.js";
 import type { QuestionPromptResult } from "../permissions/question-prompter.js";
+import { questionPromptResultSchema } from "../permissions/question-prompter.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import {
   asConversation,
@@ -119,7 +120,7 @@ function registerInteraction(
             ),
           },
           rpcResolve: (value: unknown) => {
-            result = value as QuestionPromptResult;
+            result = questionPromptResultSchema.parse(value);
           },
         }
       : {}),

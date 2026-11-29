@@ -285,7 +285,7 @@ export async function runLeaf(opts: RunLeafOptions): Promise<LeafResult> {
   // fires before `initializeTools()` populates it) into `runSchemaLeaf` with no
   // schema, where `schemaToInputSchema(undefined)` throws.
   if (opts.schema !== undefined) {
-    return runSchemaLeaf(opts, overrideProfile);
+    return runSchemaLeaf(opts, opts.schema, overrideProfile);
   }
   return runToolLeaf(opts, overrideProfile);
 }
@@ -344,10 +344,9 @@ function profileExists(profile: string): boolean {
  */
 async function runSchemaLeaf(
   opts: RunLeafOptions,
+  schema: NonNullable<RunLeafOptions["schema"]>,
   overrideProfile: string | undefined,
 ): Promise<LeafResult> {
-  const schema = opts.schema as z.ZodType | Record<string, unknown>;
-
   const { systemPrompt, messages } = await resolveLeafContext(opts);
 
   const provider = await getConfiguredProvider(LEAF_CALL_SITE, {
@@ -621,10 +620,7 @@ function schemaToInputSchema(
   schema: z.ZodType | Record<string, unknown>,
 ): Record<string, unknown> {
   const converted = isZodSchema(schema)
-    ? (z.toJSONSchema(schema, { unrepresentable: "any" }) as Record<
-        string,
-        unknown
-      >)
+    ? z.toJSONSchema(schema, { unrepresentable: "any" })
     : schema;
   const { $schema: _dropped, ...rest } = converted;
   return rest;

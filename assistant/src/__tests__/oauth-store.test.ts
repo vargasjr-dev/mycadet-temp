@@ -2428,8 +2428,7 @@ describe("disconnectOAuthProvider", () => {
   });
 
   test("coerces non-string body template values to strings", async () => {
-    // seedProviderWithRevoke restricts to Record<string, string>; bypass it
-    // here by inserting a template with a numeric value via a direct seed.
+    // Use the seed path to exercise a stored template with a numeric value.
     seedProviders([
       {
         provider: "google",
@@ -2442,7 +2441,7 @@ describe("disconnectOAuthProvider", () => {
           token: "{access_token}",
           // expires_in is a number — must be coerced via String(value).
           expires_in: 3600,
-        } as unknown as Record<string, string>,
+        },
       },
     ]);
     const app = await upsertApp("google", "client-1");
@@ -2515,13 +2514,13 @@ describe("disconnectOAuthProvider", () => {
     // ordering. We do this by overriding globalThis.fetch with a wrapper
     // that calls through to the existing mock and records ordering first.
     const wrappedFetch = globalThis.fetch;
-    globalThis.fetch = (async (
-      input: RequestInfo | URL,
-      init?: RequestInit,
-    ) => {
-      order.push("fetch");
-      return wrappedFetch(input, init);
-    }) as typeof globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        order.push("fetch");
+        return wrappedFetch(input, init);
+      },
+      { preconnect: wrappedFetch.preconnect },
+    );
 
     try {
       const result = await disconnectOAuthProvider("google");

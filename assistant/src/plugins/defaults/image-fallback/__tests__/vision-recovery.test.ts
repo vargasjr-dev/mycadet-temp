@@ -147,7 +147,14 @@ beforeEach(() => {
   resetVisionRecoveryStoreForTests();
   resetCaptionCacheForTests();
   mockProfiles = [
-    { key: "vision-profile", isDisabled: false } as ModelProfileInfo,
+    {
+      key: "vision-profile",
+      label: "Vision profile",
+      description: null,
+      isActive: false,
+      isDisabled: false,
+      isMix: false,
+    },
   ];
   visionProfiles = new Set(["vision-profile"]);
 });

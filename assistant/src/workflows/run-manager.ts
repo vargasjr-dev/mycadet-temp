@@ -131,7 +131,8 @@ interface StartWorkflowCommon {
 export interface WorkflowRunManagerDeps {
   executeWorkflow: typeof executeWorkflow;
   leafRunner: typeof runLeaf;
-  journal: typeof journalStore;
+  journal: import("./engine.js").WorkflowJournal &
+    Pick<typeof journalStore, "markRunningAsInterrupted" | "listRuns">;
   getConfig: () => AssistantConfig;
   wake: typeof wakeAgentForOpportunity;
   broadcast: typeof broadcastMessage;

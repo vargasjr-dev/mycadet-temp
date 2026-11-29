@@ -5,7 +5,7 @@ import {
   browserOperationLifecycle,
   executeBrowserOperation,
 } from "../operations.js";
-import { BROWSER_OPERATIONS, type BrowserOperation } from "../types.js";
+import { BROWSER_OPERATIONS } from "../types.js";
 
 describe("browser operations contract", () => {
   // ── CLI subcommand / operation 1:1 parity ──────────────────────────
@@ -56,7 +56,7 @@ describe("browser operations contract", () => {
     // operations. For known operations, the handler itself exists (it would
     // attempt real browser work, which we do not test here).
     const result = await executeBrowserOperation(
-      "nonexistent" as BrowserOperation,
+      "nonexistent",
       {},
       {
         workingDir: "/tmp",

@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-const createMock = mock(async (_body: unknown, _opts?: unknown) => ({
-  data: [{ embedding: [0.1, 0.2, 0.3] }],
-}));
+import type { EmbeddingCreateParams } from "openai/resources/embeddings";
+
+const createMock = mock(
+  async (_body: EmbeddingCreateParams, _opts?: unknown) => ({
+    data: [{ embedding: [0.1, 0.2, 0.3] }],
+  }),
+);
 
 let lastCtorArgs: { apiKey?: string; baseURL?: string } | undefined;
 
@@ -79,14 +83,7 @@ describe("OpenAIEmbeddingBackend", () => {
     const vectors = await backend.embed(["hello"]);
     expect(vectors).toEqual([[0.1, 0.2, 0.3]]);
     expect(createMock).toHaveBeenCalledTimes(1);
-    const [body] = createMock.mock.calls[0] as [
-      {
-        model: string;
-        input: string[];
-        encoding_format: string;
-        dimensions?: number;
-      },
-    ];
+    const [body] = createMock.mock.calls[0];
     expect(body.model).toBe("embed-mistral");
     expect(body.input).toEqual(["hello"]);
     expect(body.encoding_format).toBe("float");
@@ -107,7 +104,7 @@ describe("OpenAIEmbeddingBackend", () => {
       "text-embedding-3-small",
     );
     await backend.embed(["hello"]);
-    const [body] = createMock.mock.calls[0] as [{ dimensions?: number }];
+    const [body] = createMock.mock.calls[0];
     expect(body.dimensions).toBeUndefined();
   });
 });

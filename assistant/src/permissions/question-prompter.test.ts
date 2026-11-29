@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -460,9 +461,8 @@ test("desktop help presentation survives broadcast and pending recovery until Do
       },
     ],
   });
-  const request = sent.find(
-    (event) => event.type === "question_request",
-  ) as QuestionRequestEvent;
+  const request = sent.find((event) => event.type === "question_request");
+  assert(request);
   expect(request.questions[0]?.presentation).toBe("virtual_desktop");
   expect(_piStore.get(request.requestId)?.questionDetails?.entries).toEqual(
     request.questions,

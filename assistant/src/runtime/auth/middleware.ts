@@ -117,7 +117,7 @@ export function buildAuthContextFromForwardedIdentity(
     iss: "cadet-auth",
     aud: "cadet-daemon",
     sub: subject,
-    scope_profile: scopeProfileHeader as TokenClaims["scope_profile"],
+    scope_profile: scopeProfileHeader,
     exp: 0,
     policy_epoch: CURRENT_POLICY_EPOCH,
     iat: 0,

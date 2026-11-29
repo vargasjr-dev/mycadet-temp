@@ -7,7 +7,7 @@ import {
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import type { RouteDefinition } from "./types.js";
 
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
     operationId: "workspace_theme_get",
     endpoint: "workspace/theme",
@@ -29,4 +29,4 @@ export const ROUTES: RouteDefinition[] = [
       issues: z.array(z.string()),
     }),
   },
-];
+] satisfies RouteDefinition[];

@@ -41,6 +41,7 @@ import {
   getCredentialMetadata,
   upsertCredentialMetadata,
 } from "../../tools/credentials/metadata-store.js";
+import { isObjectRecord } from "../../util/object.js";
 import {
   ACP_OAUTH_EXPIRES_AT_FIELD,
   ACP_OAUTH_REFRESH_TOKEN_FIELD,
@@ -120,10 +121,8 @@ function oauthMetadata() {
  */
 function soleInjectionMissWarnFields(): Record<string, unknown> {
   expect(mockLogWarn).toHaveBeenCalledTimes(1);
-  const [fields, message] = mockLogWarn.mock.calls[0] as [
-    Record<string, unknown>,
-    string,
-  ];
+  const [fields, message] = mockLogWarn.mock.calls[0];
+  assert(isObjectRecord(fields));
   expect(message).toBe("Claude OAuth token not injected for acp_spawn");
   expect(fields.field).toBe(ACP_OAUTH_TOKEN_FIELD);
   return fields;

@@ -7,10 +7,10 @@
  * (`urgency`, `status`) skip the channel hop — channel messages don't
  * carry that metadata, only body/title.
  */
-
 import type { FeedItem } from "../api/responses/home.js";
 import type { FeedItemStatus } from "../api/responses/home.js";
 import type { FeedItemUrgency } from "../api/responses/home.js";
+import { getDeliverableChannels } from "../channels/config.js";
 import { findConversation } from "../daemon/conversation-registry.js";
 import { patchFeedItemContent } from "../home/feed-writer.js";
 import { updateMessageContent } from "../persistence/conversation-crud.js";
@@ -26,7 +26,6 @@ import {
 import { getBroadcaster } from "./emit-signal.js";
 import { updateFeedItemConversationMessage } from "./home-feed-side-effect.js";
 import { nonEmpty } from "./notification-utils.js";
-import type { NotificationChannel } from "./types.js";
 
 const log = getLogger("edit-notification");
 
@@ -49,7 +48,7 @@ export type ChannelEditOutcome =
   | "failed";
 
 export interface ChannelEditResult {
-  channel: NotificationChannel;
+  channel: string;
   deliveryId: string;
   outcome: ChannelEditOutcome;
   /** Reason for skip/failure when `outcome` is not `"updated"`. */
@@ -167,7 +166,7 @@ async function updateChannelDeliveries(
   const rewrittenMessageIds = new Set<string>();
 
   for (const delivery of deliveries) {
-    const channel = delivery.channel as NotificationChannel;
+    const channel = delivery.channel;
     if (delivery.status !== "sent") {
       results.push({
         channel,
@@ -178,7 +177,10 @@ async function updateChannelDeliveries(
       continue;
     }
 
-    const adapter = broadcaster.getAdapter(channel);
+    const registered = getDeliverableChannels().find(
+      (candidate) => candidate === channel,
+    );
+    const adapter = registered ? broadcaster.getAdapter(registered) : undefined;
     if (!adapter?.update) {
       results.push({
         channel,

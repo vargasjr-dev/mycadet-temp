@@ -78,7 +78,6 @@ describe("clawhubInstall slug validation", () => {
 
 describe("clawhubInstall staging", () => {
   test("runs clawhub in a staging project root without touching the cloud skill", async () => {
-    const originalSpawn = Bun.spawn;
     const projectRoot = join(TEST_DIR, "clawhub-staging-project");
     const finalSkillDir = join(TEST_DIR, "skills", "demo-skill");
     const stagedSkillDir = join(projectRoot, "skills", "demo-skill");
@@ -111,9 +110,11 @@ describe("clawhubInstall staging", () => {
       };
     });
 
-    Bun.spawn = spawnMock as unknown as typeof Bun.spawn;
     try {
-      const result = await clawhubInstall("demo-skill", { projectRoot });
+      const result = await clawhubInstall("demo-skill", {
+        projectRoot,
+        spawn: spawnMock,
+      });
 
       expect(result.success).toBe(true);
       if (result.success) {
@@ -130,7 +131,6 @@ describe("clawhubInstall staging", () => {
       const meta = readInstallMeta(stagedSkillDir);
       expect(meta?.author).toBe("user");
     } finally {
-      Bun.spawn = originalSpawn;
       rmSync(projectRoot, { recursive: true, force: true });
       rmSync(finalSkillDir, { recursive: true, force: true });
     }

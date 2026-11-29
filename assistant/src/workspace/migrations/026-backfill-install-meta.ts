@@ -22,6 +22,7 @@ import { dirname, join } from "node:path";
 
 import { z } from "zod";
 
+import { parseJsonRecord } from "../../util/json.js";
 import type { WorkspaceMigration } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -134,20 +135,13 @@ function computeSkillHash(skillDir: string): string | null {
 // Integrity manifest helpers
 // ---------------------------------------------------------------------------
 
-interface IntegrityRecord {
-  sha256: string;
-  installedAt: string;
-}
-
-type IntegrityManifest = Record<string, IntegrityRecord>;
-
-function loadIntegrityManifest(skillsDir: string): IntegrityManifest {
+function loadIntegrityManifest(skillsDir: string): Record<string, unknown> {
   const path = join(skillsDir, INTEGRITY_JSON_FILENAME);
   if (!existsSync(path)) {
     return {};
   }
   try {
-    return JSON.parse(readFileSync(path, "utf-8")) as IntegrityManifest;
+    return parseJsonRecord(readFileSync(path, "utf-8"));
   } catch {
     return {};
   }
@@ -173,7 +167,7 @@ function loadIntegrityManifest(skillsDir: string): IntegrityManifest {
 function inferInstallMeta(
   skillDir: string,
   skillId: string,
-  integrityManifest: IntegrityManifest,
+  integrityManifest: Record<string, unknown>,
 ): SkillInstallMeta {
   const versionJsonPath = join(skillDir, VERSION_JSON_FILENAME);
   const hasIntegrityEntry = skillId in integrityManifest;

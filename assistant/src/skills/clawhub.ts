@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { parseJsonRecord } from "../util/json.js";
 import { getWorkspaceSkillsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { getObjectProperty } from "../util/object.js";
@@ -27,24 +28,17 @@ export function validateSlug(slug: string): boolean {
 
 // ─── Content hash verification (trust-on-first-use) ──────────────────────────
 
-interface IntegrityRecord {
-  sha256: string;
-  installedAt: string;
-}
-
-type IntegrityManifest = Record<string, IntegrityRecord>;
-
 function getIntegrityPath(): string {
   return join(getWorkspaceSkillsDir(), ".integrity.json");
 }
 
-function loadIntegrityManifest(): IntegrityManifest {
+function loadIntegrityManifest(): Record<string, unknown> {
   const path = getIntegrityPath();
   if (!existsSync(path)) {
     return {};
   }
   try {
-    return JSON.parse(readFileSync(path, "utf-8")) as IntegrityManifest;
+    return parseJsonRecord(readFileSync(path, "utf-8"));
   } catch {
     log.warn("Failed to parse integrity manifest, starting fresh");
     return {};
@@ -78,11 +72,8 @@ export function verifyAndRecordSkillHash(slug: string): void {
   } else {
     // Fall back to legacy .integrity.json manifest
     const manifest = loadIntegrityManifest();
-    const existing = manifest[slug];
-    if (existing) {
-      storedHash =
-        typeof existing.sha256 === "string" ? existing.sha256 : undefined;
-    }
+    const legacyHash = getObjectProperty(manifest[slug], "sha256");
+    storedHash = typeof legacyHash === "string" ? legacyHash : undefined;
   }
 
   if (storedHash) {
@@ -172,10 +163,26 @@ interface ClawhubUpdateCheckItem {
   latestVersion: string;
 }
 
+type ClawhubSpawn = (
+  command: string[],
+  options: {
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    stdout: "pipe";
+    stderr: "pipe";
+    windowsHide: boolean;
+  },
+) => {
+  stdout: ReadableStream;
+  stderr: ReadableStream;
+  exited: Promise<number>;
+  kill(): void;
+};
+
 // Helper to run clawhub commands
 async function runClawhub(
   args: string[],
-  opts?: { cwd?: string; timeout?: number },
+  opts?: { cwd?: string; timeout?: number; spawn?: ClawhubSpawn },
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const cwd = opts?.cwd ?? getClawhubProjectRoot();
   const timeout = opts?.timeout ?? 60000;
@@ -186,7 +193,7 @@ async function runClawhub(
 
   log.debug({ args, cwd }, "Running clawhub command");
 
-  const proc = Bun.spawn(["npx", "clawhub", ...args], {
+  const proc = (opts?.spawn ?? Bun.spawn)(["npx", "clawhub", ...args], {
     cwd,
     env: { ...process.env, CLAWHUB_DISABLE_TELEMETRY: "1" },
     stdout: "pipe",
@@ -270,7 +277,12 @@ function findInstalledClawhubSkillDir(
 
 export async function clawhubInstall(
   slug: string,
-  opts?: { version?: string; contactId?: string; projectRoot?: string },
+  opts?: {
+    version?: string;
+    contactId?: string;
+    projectRoot?: string;
+    spawn?: ClawhubSpawn;
+  },
 ): Promise<ClawhubInstallResult> {
   if (!validateSlug(slug)) {
     return { success: false, error: `Invalid skill slug: ${slug}` };
@@ -280,7 +292,10 @@ export async function clawhubInstall(
   const args = ["install", installSlug, "--force"]; // non-interactive
 
   try {
-    const result = await runClawhub(args, { cwd: opts?.projectRoot });
+    const result = await runClawhub(args, {
+      cwd: opts?.projectRoot,
+      spawn: opts?.spawn,
+    });
     if (result.exitCode !== 0) {
       const error =
         result.stderr.trim() || result.stdout.trim() || "Unknown error";

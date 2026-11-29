@@ -295,7 +295,7 @@ describe("scope profile contract", () => {
     // The type system ensures EXPECTED_PROFILES covers all ScopeProfile
     // values via the Record<ScopeProfile, ...> type. This test verifies
     // that resolveScopeProfile returns a non-empty set for each.
-    for (const profile of Object.keys(EXPECTED_PROFILES) as ScopeProfile[]) {
+    for (const profile of Object.keys(EXPECTED_PROFILES)) {
       const scopes = resolveScopeProfile(profile);
       expect(scopes.size).toBeGreaterThan(0);
     }

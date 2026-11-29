@@ -64,11 +64,12 @@ type FakeChild = EventEmitter & {
 let latestChild: FakeChild | undefined;
 
 function makeFakeChild(): FakeChild {
-  const child = new EventEmitter() as FakeChild;
-  child.pid = 12345;
-  child.stdout = new EventEmitter();
-  child.stderr = new EventEmitter();
-  child.kill = mock(() => {});
+  const child: FakeChild = Object.assign(new EventEmitter(), {
+    pid: 12345,
+    stdout: new EventEmitter(),
+    stderr: new EventEmitter(),
+    kill: mock(() => {}),
+  });
   latestChild = child;
   return child;
 }

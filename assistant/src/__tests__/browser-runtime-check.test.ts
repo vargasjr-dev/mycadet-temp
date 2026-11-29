@@ -9,6 +9,8 @@ let mockExecThrows = false;
 mock.module("playwright", () => {
   return {
     chromium: {
+      launch: mock(),
+      launchPersistentContext: mock(),
       executablePath: () => {
         if (mockExecThrows) {
           throw new Error("Browser not found");

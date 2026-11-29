@@ -9,6 +9,7 @@ import type { WorkflowsConfig } from "../config/schemas/workflows.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { finalizeTool } from "../tools/tool-defaults.js";
 import type { ResolvedCapabilities } from "./capabilities.js";
 import {
   executeWorkflow,
@@ -702,7 +703,14 @@ describe("executeWorkflow — schema vs tool leaf tool forwarding", () => {
   // A non-empty capability set, mirroring a real run (which always carries the
   // read-only baseline). The engine must forward these tools ONLY to tool leaves.
   const toolsCapabilities: ResolvedCapabilities = {
-    tools: [{ name: "file_read" } as ResolvedCapabilities["tools"][number]],
+    tools: [
+      finalizeTool({
+        name: "file_read",
+        description: "Read a file",
+        input_schema: { type: "object", properties: {} },
+        execute: async () => ({ content: "", isError: false }),
+      }),
+    ],
     hostFunctions: [],
     persona: false,
   };

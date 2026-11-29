@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
+import { parseJsonRecord } from "../../util/json.js";
 import { exchangeCodeForTokens, type OAuth2Config } from "../oauth2.js";
 
 const BASE_CONFIG: OAuth2Config = {
@@ -77,7 +78,7 @@ describe("exchangeCodeForTokens — Claude JSON + state", () => {
 
     expect(result.tokens.accessToken).toBe("sk-ant-oat-xyz");
     expect(captured?.contentType).toBe("application/json");
-    const body = JSON.parse(captured!.rawBody) as Record<string, string>;
+    const body = parseJsonRecord(captured!.rawBody);
     expect(body).toMatchObject({
       grant_type: "authorization_code",
       code: "auth-code",
@@ -113,7 +114,7 @@ describe("exchangeCodeForTokens — Claude JSON + state", () => {
       // no state argument
     );
 
-    const body = JSON.parse(captured!.rawBody) as Record<string, string>;
+    const body = parseJsonRecord(captured!.rawBody);
     expect(body.state).toBeUndefined();
   });
 });

@@ -133,14 +133,22 @@ describe("plugin-declared MCP servers", () => {
           ? "stored-oauth-token"
           : undefined,
     );
-    const client = new McpClient("abcdabcdabcd", pluginHttpServer(endpointA));
     const providers: unknown[] = [];
-    (client as any).createTransport = () => {
-      providers.push((client as any).oauthProvider);
-      return {};
-    };
-    (client as any).client.connect = async () => {};
-    (client as any).client.close = async () => {};
+    class ProbeClient extends McpClient {
+      constructor() {
+        super("abcdabcdabcd", pluginHttpServer(endpointA));
+        this.client.connect = mock(async () => {});
+        this.client.close = mock(async () => {});
+      }
+
+      protected override createTransport(
+        config: Parameters<InstanceType<typeof McpClient>["connect"]>[0],
+      ) {
+        providers.push(this.oauthProvider);
+        return super.createTransport(config);
+      }
+    }
+    const client = new ProbeClient();
 
     await client.connect({ type: "streamable-http", url: endpointA });
     await client.disconnect();

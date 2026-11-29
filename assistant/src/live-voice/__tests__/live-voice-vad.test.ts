@@ -5864,7 +5864,7 @@ describe("LiveVoiceSession unified front-door endpointing", () => {
   test("a discard that beats the bridge handle still rolls back the user row", async () => {
     const discard = mock(async () => {});
     const abort = mock();
-    let resolveHandle: (() => void) | null = null;
+    const delayed: { resolveHandle?: () => void } = {};
     const calls: VoiceTurnOptions[] = [];
     const startVoiceTurn: LiveVoiceTurnStarter = async (options) => {
       calls.push(options);
@@ -5872,7 +5872,7 @@ describe("LiveVoiceSession unified front-door endpointing", () => {
         // The speculative leg's handle resolution is delayed past the
         // discard — models startVoiceTurn still inside its persist wait.
         await new Promise<void>((resolve) => {
-          resolveHandle = resolve;
+          delayed.resolveHandle = resolve;
         });
         return { turnId: "bridge-slow", abort, discard };
       }
@@ -5895,9 +5895,8 @@ describe("LiveVoiceSession unified front-door endpointing", () => {
 
     // The handle finally arrives: it must complete the rollback via
     // discard(), not a plain abort that leaks the persisted user row.
-    await waitFor(() => resolveHandle !== null);
-    // Cast: TS narrows the closure-assigned resolver to null here.
-    (resolveHandle as (() => void) | null)?.();
+    await waitFor(() => delayed.resolveHandle !== undefined);
+    delayed.resolveHandle?.();
     await waitFor(() => discard.mock.calls.length === 1);
     expect(abort).not.toHaveBeenCalled();
   });

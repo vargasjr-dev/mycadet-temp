@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "bun:test";
 
 import { parseToolManifestFile } from "../../skills/tool-manifest.js";
+import { isPlainObject } from "../../util/object.js";
 import { explicitTools } from "../tool-manifest.js";
 
 /**
@@ -56,10 +57,11 @@ function coreSchemas(): SchemaCase[] {
     if (!tool.name) {
       throw new Error("core manifest entries carry explicit names");
     }
-    return {
-      label: tool.name,
-      schema: tool.input_schema as Record<string, unknown>,
-    };
+    const schema = tool.input_schema;
+    if (!isPlainObject(schema)) {
+      throw new Error(`Invalid input schema for ${tool.name}`);
+    }
+    return { label: tool.name, schema };
   });
 }
 

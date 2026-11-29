@@ -84,10 +84,7 @@ describe("plugin registry", () => {
   });
 
   test("throws when manifest is missing", () => {
-    // Cast through `unknown` to simulate a JS caller passing a malformed plugin.
-    expect(() => registerPlugin({} as unknown as Plugin)).toThrow(
-      PluginExecutionError,
-    );
+    expect(() => registerPlugin({})).toThrow(PluginExecutionError);
   });
 
   test("throws when manifest.name is missing", () => {
@@ -95,7 +92,7 @@ describe("plugin registry", () => {
       manifest: {
         version: "0.0.1",
       },
-    } as unknown as Plugin;
+    };
     expect(() => registerPlugin(bad)).toThrow(/manifest\.name is required/);
   });
 
@@ -136,7 +133,7 @@ describe("plugin registry", () => {
       manifest: {
         name: "missing-version",
       },
-    } as unknown as Plugin;
+    };
     expect(() => registerPlugin(bad)).toThrow(/manifest\.version is required/);
   });
 

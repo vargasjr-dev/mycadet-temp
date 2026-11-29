@@ -37,9 +37,7 @@ function fakeCdp(opts: {
           `unexpected CDP method in auth-detector test: ${method}`,
         );
       }
-      const expression = String(
-        (params as Record<string, unknown>)?.["expression"] ?? "",
-      );
+      const expression = String(params?.["expression"] ?? "");
       if (opts.throwOn?.(expression)) {
         throw new CdpError("cdp_error", "synthetic failure", {
           cdpMethod: method,

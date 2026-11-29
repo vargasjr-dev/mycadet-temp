@@ -33,11 +33,13 @@ let injectedRecordError: Error | null = null;
 
 mock.module("../persistence/raw-query.js", () => ({
   ...actualRawQuery,
-  rawRun: (label: string, sql: string, ...params: unknown[]): number => {
+  rawRun: (
+    ...[label, sql, ...params]: Parameters<typeof realRawRun>
+  ): number => {
     if (label === "conversation:recordPersistedSeq" && injectedRecordError) {
       throw injectedRecordError;
     }
-    return (realRawRun as (...a: unknown[]) => number)(label, sql, ...params);
+    return realRawRun(label, sql, ...params);
   },
 }));
 

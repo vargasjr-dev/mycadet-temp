@@ -96,7 +96,9 @@ describe("computeRetryDelayMs", () => {
 describe("retryableCall", () => {
   const silent = { debug() {}, warn() {} };
 
-  function spec<T>(overrides: Partial<RetryableCall<T>>): RetryableCall<T> {
+  function spec(
+    overrides: Partial<RetryableCall<unknown>>,
+  ): RetryableCall<unknown> {
     return {
       provider: "Test",
       operation: "doThing",
@@ -105,14 +107,14 @@ describe("retryableCall", () => {
       log: silent,
       doFetch: async () => new Response("{}", { status: 200 }),
       nonRetryableError: ({ message }) => new Error(message),
-      decode: (body) => JSON.parse(body) as T,
+      decode: (body): unknown => JSON.parse(body),
       ...overrides,
     };
   }
 
   test("returns the decoded body without retrying on success", async () => {
     let calls = 0;
-    const result = await retryableCall<{ v: number }>(
+    const result = await retryableCall(
       spec({
         doFetch: async () => {
           calls++;
@@ -126,7 +128,7 @@ describe("retryableCall", () => {
 
   test("repeats a rate limit and returns the eventual success", async () => {
     let calls = 0;
-    const result = await retryableCall<{ ok: boolean }>(
+    const result = await retryableCall(
       spec({
         doFetch: async () => {
           calls++;
@@ -242,7 +244,7 @@ describe("retryableCall", () => {
 
   test("passes an empty body to decode rather than assuming JSON", async () => {
     // A 204 has nothing to parse, and only the caller knows what that means.
-    const result = await retryableCall<string>(
+    const result = await retryableCall(
       spec({
         doFetch: async () => new Response(null, { status: 204 }),
         decode: (body) => (body === "" ? "empty" : "unexpected"),

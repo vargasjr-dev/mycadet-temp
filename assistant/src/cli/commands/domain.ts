@@ -4,7 +4,7 @@ import type { Command } from "commander";
 
 import { cliIpcCall, exitFromIpcResult } from "../../ipc/cli-client.js";
 import { getCliLogger } from "../../util/logger.js";
-import { resolveBundledCliModule } from "../bundled-modules.js";
+import { readCliDomains, resolveBundledCliModule } from "../bundled-modules.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
 import { registerCommand } from "../lib/register-command.js";
 import { shouldOutputJson, writeOutput } from "../output.js";
@@ -22,8 +22,7 @@ const log = getCliLogger("domain");
 function envDomains(): { apexDomain: string; baseDomain: string } {
   const { getApexDomain, getAssistantDomain } = resolveBundledCliModule(
     "configEnv",
-    () =>
-      loadModule("../../config/env.js") as typeof import("../../config/env.js"),
+    () => readCliDomains(loadModule("../../config/env.js")),
   );
   return { apexDomain: getApexDomain(), baseDomain: getAssistantDomain() };
 }

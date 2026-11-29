@@ -32,7 +32,9 @@ export interface NormalizedRecallInput {
 }
 
 export function normalizeRecallInput(
-  input: RecallInput,
+  input: Pick<RecallInput, "query" | "depth" | "max_results"> & {
+    sources?: readonly string[];
+  },
 ): NormalizedRecallInput {
   const depth = normalizeRecallDepth(input.depth);
 
@@ -46,7 +48,7 @@ export function normalizeRecallInput(
 }
 
 export function normalizeRecallSources(
-  sources: readonly RecallSource[] | undefined,
+  sources: readonly string[] | undefined,
 ): RecallSource[] {
   if (!sources || sources.length === 0) {
     return [...RecallSourceSchema.options];

@@ -6,22 +6,24 @@
  * A proxy handler forwards what the caller actually sent, so the adapter must
  * not normalize the URL, parse the body, or trust a caller-supplied subject.
  */
-
 import { describe, expect, test } from "bun:test";
+
+import { z } from "zod";
 
 import { resolveScopeProfile } from "../../auth/scopes.js";
 import type { AuthContext } from "../../auth/types.js";
 import { routeDefinitionsToHTTPRoutes } from "../http-adapter.js";
 import type { RouteDefinition } from "../types.js";
 
-interface EchoResult {
-  body: Record<string, unknown> | null;
-  rawBody: number[] | null;
-  rawPathname: string | null;
-  rawSearch: string | null;
-  queryParams: Record<string, string>;
-  subject: string | null;
-}
+const echoResultSchema = z.object({
+  body: z.record(z.string(), z.unknown()).nullable(),
+  rawBody: z.array(z.number()).nullable(),
+  rawPathname: z.string().nullable(),
+  rawSearch: z.string().nullable(),
+  queryParams: z.record(z.string(), z.string()),
+  subject: z.string().nullable(),
+});
+type EchoResult = z.infer<typeof echoResultSchema>;
 
 function echoRoute(rawRequestBody?: boolean): RouteDefinition {
   return {
@@ -81,12 +83,11 @@ async function invokeEcho(params: {
     req,
     url: new URL(req.url),
     // The echo handler doesn't touch `server`; a stub is fine.
-    server: undefined as never,
     authContext: params.authContext ?? buildAuthContext(),
     params: {},
   });
 
-  return (await response.json()) as EchoResult;
+  return echoResultSchema.parse(await response.json());
 }
 
 function bytesOf(text: string): number[] {

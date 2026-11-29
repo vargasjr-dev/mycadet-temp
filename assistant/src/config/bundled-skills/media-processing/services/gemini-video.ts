@@ -179,7 +179,7 @@ export async function analyzeVideoDirectly(
             ...(options.signal ? { abortSignal: options.signal } : {}),
             systemInstruction: options.systemPrompt,
             responseMimeType: "application/json",
-            responseSchema: options.outputSchema as never,
+            responseSchema: options.outputSchema,
           },
         });
 

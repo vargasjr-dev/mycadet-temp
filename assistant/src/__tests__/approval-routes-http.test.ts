@@ -10,7 +10,6 @@ import { z } from "zod";
 
 import type { AssistantEvent } from "../api/index.js";
 import type { Conversation } from "../daemon/conversation.js";
-import type { SecretPromptResult } from "../permissions/secret-prompt-types.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 import { mockUnownedModeSessions } from "./helpers/mock-conversation.js";
 
@@ -522,11 +521,11 @@ describe("standalone approval endpoints — HTTP layer", () => {
       await startServer(() => makeIdleSession());
 
       // AND a conversation-less secret interaction whose resolver is captured
-      let resolved: SecretPromptResult | undefined;
+      let resolved: unknown;
       pendingInteractions.register("standalone-secret-1", {
         kind: "secret",
         rpcResolve: (value: unknown) => {
-          resolved = value as SecretPromptResult;
+          resolved = value;
         },
       });
 

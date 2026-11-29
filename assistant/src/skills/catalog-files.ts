@@ -13,7 +13,6 @@
  * Crucially, this code does NOT extract any tar/gzip archives. Previewing a
  * skill's files never installs it or touches the install flow.
  */
-
 import {
   existsSync,
   lstatSync,
@@ -23,6 +22,8 @@ import {
   statSync,
 } from "node:fs";
 import { basename, join, posix, sep } from "node:path";
+
+import { z } from "zod";
 
 import { resolveCloudBaseUrl } from "../config/env.js";
 import type { SlimSkillResponse } from "../daemon/message-types/skills.js";
@@ -68,19 +69,20 @@ import type { SkillFileEntry } from "./skill-file-types.js";
 // daemon's camelCase shape inside this module so nothing downstream needs to
 // know about the cloud contract.
 
-interface PlatformFileListResponse {
-  skill_id: string;
-  files: Array<{ path: string; name: string; size: number; sha: string }>;
-}
+const platformFileListSchema = z.object({
+  files: z.array(
+    z.object({ path: z.string(), name: z.string(), size: z.number() }),
+  ),
+});
 
-interface PlatformFileContentResponse {
-  path: string;
-  name: string;
-  size: number;
-  mime_type: string;
-  is_binary: boolean;
-  content: string | null;
-}
+const platformFileContentSchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  size: z.number(),
+  mime_type: z.string(),
+  is_binary: z.boolean(),
+  content: z.string().nullable(),
+});
 
 // ─── Path sanitization ───────────────────────────────────────────────────────
 
@@ -246,6 +248,7 @@ function isSafeDevSkillRoot(candidate: string, repoSkillsDir: string): boolean {
  * messages to avoid leaking user-supplied file paths.
  */
 async function fetchPlatformJson<T>(
+  schema: z.ZodType<T>,
   path: string,
   query?: Record<string, string>,
 ): Promise<T | null> {
@@ -270,7 +273,7 @@ async function fetchPlatformJson<T>(
       );
       return null;
     }
-    return (await response.json()) as T;
+    return schema.parse(await response.json());
   } catch (err) {
     log.warn({ err, path }, "Platform preview API request failed");
     return null;
@@ -394,7 +397,8 @@ export async function readCatalogSkillFiles(
     return entries;
   }
 
-  const response = await fetchPlatformJson<PlatformFileListResponse>(
+  const response = await fetchPlatformJson(
+    platformFileListSchema,
     `/v1/skills/${encodeURIComponent(skillId)}/files/`,
   );
   if (!response) {
@@ -519,7 +523,8 @@ export async function readCatalogSkillFileContent(
     };
   }
 
-  const response = await fetchPlatformJson<PlatformFileContentResponse>(
+  const response = await fetchPlatformJson(
+    platformFileContentSchema,
     `/v1/skills/${encodeURIComponent(skillId)}/files/content/`,
     { path: sanitized },
   );

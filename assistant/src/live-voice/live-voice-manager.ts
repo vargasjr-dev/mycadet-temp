@@ -14,14 +14,20 @@ import { createRequire } from "node:module";
 import { isModeSessionRecoveryHealthy } from "../config/session-groups-gate.js";
 import type { SubagentParentNotification } from "../subagent/parent-notification.js";
 import { getLogger } from "../util/logger.js";
-import { LiveVoiceSessionManager } from "./live-voice-session-manager.js";
+import {
+  type LiveVoiceSession,
+  LiveVoiceSessionManager,
+} from "./live-voice-session-manager.js";
 
 const require = createRequire(import.meta.url);
 
 const log = getLogger("live-voice-manager");
 
-type LiveVoiceSessionFactory =
-  typeof import("./live-voice-session.js").createLiveVoiceSession;
+type LiveVoiceSessionFactory = (
+  ...args: Parameters<
+    typeof import("./live-voice-session.js").createLiveVoiceSession
+  >
+) => LiveVoiceSession;
 
 let manager: LiveVoiceSessionManager | null = null;
 let bundledSessionFactory: LiveVoiceSessionFactory | null = null;

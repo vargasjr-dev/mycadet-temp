@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { beforeAll, describe, expect, test } from "bun:test";
 
 import { ensureConversationExists } from "../persistence/conversation-crud.js";
@@ -517,8 +518,8 @@ describe("subagent_spawn fork parameter", () => {
         makeContext("parent-conv-copy", { sendToClient: () => {} }),
       );
 
-      expect(capturedConfig).toBeDefined();
-      const passedMessages = capturedConfig!.parentMessages as Message[];
+      const passedMessages = capturedConfig?.parentMessages;
+      assert(passedMessages);
       // Should be a different array reference (shallow copy via spread)
       expect(passedMessages).not.toBe(originalMessages);
       // But same content

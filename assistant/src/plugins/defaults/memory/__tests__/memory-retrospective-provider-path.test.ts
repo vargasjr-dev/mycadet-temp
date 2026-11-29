@@ -320,10 +320,15 @@ function rememberToolUseResponse(): ProviderResponse {
 // ---------------------------------------------------------------------------
 
 function makeForkConversationDouble(): Conversation {
-  const messages: Message[] = (messageStores[FORK_ID] ?? []).map((row) => ({
-    role: row.role as Message["role"],
-    content: contentBlockArraySchema.parse(JSON.parse(row.content)),
-  }));
+  const messages: Message[] = (messageStores[FORK_ID] ?? []).map((row) => {
+    if (row.role !== "user" && row.role !== "assistant") {
+      throw new Error(`Unexpected fixture role: ${row.role}`);
+    }
+    return {
+      role: row.role,
+      content: contentBlockArraySchema.parse(JSON.parse(row.content)),
+    };
+  });
   const realLoop = new AgentLoop({
     provider: fakeProvider,
     systemPrompt: "test",

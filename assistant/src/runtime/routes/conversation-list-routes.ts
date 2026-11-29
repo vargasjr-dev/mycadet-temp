@@ -146,7 +146,7 @@ const groupSummarySchema = z.object({
   isSystemGroup: z.boolean(),
 });
 
-const listConversationsResponseSchema = z.object({
+export const listConversationsResponseSchema = z.object({
   conversations: z.array(conversationSummarySchema),
   nextOffset: z.number(),
   hasMore: z.boolean(),

@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 
 import type { ServerWebSocket } from "bun";
+import { z } from "zod";
 
 import {
   type CdpWsTransport,
@@ -22,12 +23,13 @@ import {
   connectCdpWsTransport,
 } from "../ws-transport.js";
 
-interface WsFrame {
-  id?: number;
-  method?: string;
-  params?: Record<string, unknown>;
-  sessionId?: string;
-}
+const wsFrameSchema = z.object({
+  id: z.number().optional(),
+  method: z.string().optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
+  sessionId: z.string().optional(),
+});
+type WsFrame = z.infer<typeof wsFrameSchema>;
 
 interface FakeWsServer {
   url: string;
@@ -68,7 +70,7 @@ function startFakeWsServer(options: {
             : new TextDecoder().decode(message);
         let parsed: WsFrame;
         try {
-          parsed = JSON.parse(raw) as WsFrame;
+          parsed = wsFrameSchema.parse(JSON.parse(raw));
         } catch {
           return;
         }
@@ -327,10 +329,10 @@ describe("connectCdpWsTransport", () => {
   });
 
   test("forwards sessionId on the wire when opts.sessionId is provided", async () => {
-    let seen: WsFrame | null = null;
+    const seen: WsFrame[] = [];
     const server = startFakeWsServer({
       onMessage(ws, frame) {
-        seen = frame;
+        seen.push(frame);
         ws.send(JSON.stringify({ id: frame.id, result: {} }));
       },
     });
@@ -340,11 +342,8 @@ describe("connectCdpWsTransport", () => {
           sessionId: "sess-42",
         });
       });
-      expect(seen).not.toBeNull();
-      // seen is WsFrame | null; narrow via unknown for the
-      // assertions below (TS narrows `seen` to `null` inside the
-      // closure, which is why a direct cast trips noImplicitAny).
-      const frame = seen as unknown as WsFrame;
+      assert.equal(seen.length, 1);
+      const [frame] = seen;
       expect(frame.sessionId).toBe("sess-42");
       expect(frame.method).toBe("Runtime.enable");
     } finally {

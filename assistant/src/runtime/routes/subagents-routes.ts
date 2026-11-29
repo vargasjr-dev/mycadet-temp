@@ -74,7 +74,9 @@ function stripForkDirectiveFraming(text: string): string {
  */
 export function parseSubagentMessages(
   subagentId: string,
-  messages: MessageRow[],
+  messages: (Pick<MessageRow, "id" | "role" | "createdAt"> & {
+    content: unknown[];
+  })[],
 ): SubagentDetailResult {
   // Extract objective from the first user message
   let objective: string | undefined;
@@ -82,9 +84,10 @@ export function parseSubagentMessages(
   if (firstUser) {
     try {
       const textBlock = firstUser.content.find(
-        (b) => b.type === "text" && typeof b.text === "string",
+        (b): b is { type: "text"; text: string } =>
+          isRecord(b) && b.type === "text" && typeof b.text === "string",
       );
-      if (textBlock && "text" in textBlock) {
+      if (textBlock && typeof textBlock.text === "string") {
         objective = stripForkDirectiveFraming(textBlock.text);
       }
     } catch {

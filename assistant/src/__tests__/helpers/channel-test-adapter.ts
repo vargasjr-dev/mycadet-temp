@@ -18,8 +18,9 @@
  * Tests should reset the override in `beforeEach` via
  * `setAdapterProcessMessage(undefined)`.
  */
-
 import { mock } from "bun:test";
+
+import { isPlainObject } from "../../util/object.js";
 
 // ---------------------------------------------------------------------------
 // Module-level processMessage + approval-generators mock.
@@ -142,7 +143,9 @@ export async function handleChannelInbound(
  * to null) so absent-verdict / explicit-verdict tests keep their setup.
  */
 function stampTrustVerdict(body: Record<string, unknown>): void {
-  const meta = body.sourceMetadata as Record<string, unknown> | undefined;
+  const meta = isPlainObject(body.sourceMetadata)
+    ? body.sourceMetadata
+    : undefined;
   if (meta && "trustVerdict" in meta) {
     return;
   }

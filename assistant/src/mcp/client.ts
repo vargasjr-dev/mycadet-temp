@@ -51,14 +51,14 @@ export class McpClient {
    */
   readonly source: McpServerSource;
   private readonly serverConfig: ResolvedMcpServerConfig | null;
-  private client: Client;
+  protected client: Client;
   private transport:
     | StdioClientTransport
     | SSEClientTransport
     | StreamableHTTPClientTransport
     | null = null;
   private connected = false;
-  private oauthProvider: McpOAuthProvider | null = null;
+  protected oauthProvider: McpOAuthProvider | null = null;
   private _lastError: Error | null = null;
 
   /** The last connection error, if any. Null when connected or not yet attempted. */
@@ -315,7 +315,7 @@ export class McpClient {
     log.info({ serverId: this.serverId }, "MCP client disconnected");
   }
 
-  private createTransport(
+  protected createTransport(
     config: McpTransport,
   ): StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport {
     switch (config.type) {

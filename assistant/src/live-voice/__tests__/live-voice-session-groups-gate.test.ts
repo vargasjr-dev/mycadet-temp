@@ -36,7 +36,7 @@ async function captureProductionOptions(): Promise<LiveVoiceSessionOptions> {
       options: LiveVoiceSessionOptions = {},
     ) => {
       captured = options;
-      return fakeSession() as never;
+      return fakeSession();
     },
   );
   setLiveVoiceSessionManagerForTesting(null);

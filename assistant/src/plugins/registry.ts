@@ -13,7 +13,11 @@ import {
   resetHookRegistryForTests,
   unregisterPluginHooks,
 } from "../hooks/registry.js";
-import { type Plugin, PluginExecutionError } from "./types.js";
+import {
+  type Plugin,
+  PluginExecutionError,
+  type PluginManifest,
+} from "./types.js";
 
 // ─── Internal state ──────────────────────────────────────────────────────────
 
@@ -39,7 +43,13 @@ let registrationClosed = false;
  * {@link registerPluginHooks} in the hooks registry. Also tracks the plugin
  * name for `getRegisteredPlugins` test assertions.
  */
-export function registerPlugin(plugin: Plugin): void {
+type PluginRegistration = Omit<Plugin, "manifest"> & {
+  manifest?: Partial<PluginManifest>;
+};
+
+function validateManifest(
+  plugin: PluginRegistration,
+): asserts plugin is Plugin {
   if (!plugin || typeof plugin !== "object") {
     throw new PluginExecutionError(
       "registerPlugin requires a Plugin object",
@@ -69,6 +79,11 @@ export function registerPlugin(plugin: Plugin): void {
       name,
     );
   }
+}
+
+export function registerPlugin(plugin: PluginRegistration): void {
+  validateManifest(plugin);
+  const { name } = plugin.manifest;
   // Duplicate-name check — runs BEFORE the closed-registration check so
   // `registerDefaultPlugins()` (which replays every default) keeps seeing
   // the familiar "already registered" error it catches and swallows.

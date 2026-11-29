@@ -26,6 +26,7 @@ import { z } from "zod";
 
 import { mockUnownedModeSessions } from "../../__tests__/helpers/mock-conversation.js";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
+import { OpenConversationEventSchema } from "../../api/events/open-conversation.js";
 import { setHubPublishOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 
 // ── Module-level mocks ─────────────────────────────────────────────
@@ -220,18 +221,13 @@ function openConversationEvents(): Array<{
         .parse(e);
       return ev.message?.type === "open_conversation";
     })
-    .map(
-      (e) =>
-        e as {
-          conversationId?: string;
-          message: {
-            type: "open_conversation";
-            conversationId: string;
-            title?: string;
-            anchorMessageId?: string;
-            focus?: boolean;
-          };
-        },
+    .map((event) =>
+      z
+        .object({
+          conversationId: z.string().optional(),
+          message: OpenConversationEventSchema,
+        })
+        .parse(event),
     );
 }
 

@@ -18,20 +18,14 @@ import {
   getWorkspaceRoutesDir,
 } from "../../../util/layout.js";
 import { BadRequestError } from "../errors.js";
-import type { RouteHandlerArgs } from "../types.js";
 import { ROUTES } from "../user-routes-cli.js";
 
-interface RouteEntry {
-  routePath: string;
-  methods: string[];
-  filePath: string;
-}
-
-const listHandler = ROUTES.find((r) => r.operationId === "user_routes_list")!
-  .handler as () => Promise<{ ok: true; routes: RouteEntry[] }>;
+const listHandler = ROUTES.find(
+  (r) => r.operationId === "user_routes_list",
+)!.handler;
 const inspectHandler = ROUTES.find(
   (r) => r.operationId === "user_routes_inspect",
-)!.handler as (args: RouteHandlerArgs) => Promise<{ route: RouteEntry }>;
+)!.handler;
 
 const GET_HANDLER = `export async function GET() { return Response.json({ ok: true }); }\n`;
 

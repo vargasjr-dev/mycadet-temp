@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { getObjectProperty } from "../util/object.js";
+
 mock.module("../persistence/attachments-store.js", () => ({
   getAttachmentsByIds: () => [],
   resolveAttachmentsForPersist: () => [],
@@ -278,16 +280,16 @@ describe("processMessageInBackground Slack option propagation", () => {
 
     await waitForRunAgentLoopCall();
 
-    const loopOptions = activeConversation.runAgentLoop.mock.calls[0][2] as
-      | { onEvent?: (msg: unknown) => void }
-      | undefined;
-    const loopOnEvent = loopOptions?.onEvent;
+    const loopOptions = activeConversation.runAgentLoop.mock.calls[0][2];
+    const loopOnEvent = getObjectProperty(loopOptions, "onEvent");
     const delta = {
       type: "assistant_text_delta",
       text: "Working on it.",
       conversationId: "conv-background-slack",
     };
-    loopOnEvent?.(delta);
+    if (typeof loopOnEvent === "function") {
+      loopOnEvent(delta);
+    }
 
     expect(broadcastMessages).toEqual([
       {

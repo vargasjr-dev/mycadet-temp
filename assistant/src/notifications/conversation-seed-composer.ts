@@ -41,7 +41,7 @@ const RICH_INTERFACES = new Set<InterfaceId>([
  *   3. Channel default (cadet → macos → rich, telegram → compact).
  */
 export function resolveVerbosity(
-  channel: NotificationChannel,
+  channel: string,
   contextPayload: Record<string, unknown>,
 ): SurfaceVerbosity {
   const hint =

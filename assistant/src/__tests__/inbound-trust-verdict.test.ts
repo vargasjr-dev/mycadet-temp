@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { RuntimeMessageConversationOptions } from "../runtime/http-types.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 
 // Real flag cache seeded to mirror the former module mock: every flag off
@@ -48,9 +49,9 @@ function captureTrustContextProcessor(captured: { ctx?: TrustContext }) {
   return async (
     conversationId: string,
     _content: string,
-    options?: Record<string, unknown>,
+    options?: RuntimeMessageConversationOptions,
   ) => {
-    captured.ctx = options?.trustContext as TrustContext | undefined;
+    captured.ctx = options?.trustContext;
     const messageId = `msg-${Date.now()}-${Math.random()
       .toString(36)
       .slice(2, 8)}`;

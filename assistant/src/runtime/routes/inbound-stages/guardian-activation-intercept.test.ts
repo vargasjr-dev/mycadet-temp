@@ -138,13 +138,16 @@ describe("handleGuardianActivationIntercept", () => {
 
     // Verify emitNotificationSignal was called with guardian.channel_activation
     expect(emitNotificationSignalCalls).toHaveLength(1);
-    const signalArgs = emitNotificationSignalCalls[0] as Record<string, any>;
-    expect(signalArgs.sourceEventName).toBe("guardian.channel_activation");
-    expect(signalArgs.contextPayload.verificationCode).toBe("123456");
-    expect(signalArgs.contextPayload.sourceChannel).toBe("telegram");
-    expect(signalArgs.contextPayload.actorExternalId).toBe("user-42");
-    expect(signalArgs.contextPayload.sessionId).toBe("sess-1");
-    expect(signalArgs.dedupeKey).toBe("guardian-activation:sess-1");
+    expect(emitNotificationSignalCalls[0]).toMatchObject({
+      sourceEventName: "guardian.channel_activation",
+      contextPayload: {
+        verificationCode: "123456",
+        sourceChannel: "telegram",
+        actorExternalId: "user-42",
+        sessionId: "sess-1",
+      },
+      dedupeKey: "guardian-activation:sess-1",
+    });
   });
 
   test("bare /start with existing guardian returns null", async () => {

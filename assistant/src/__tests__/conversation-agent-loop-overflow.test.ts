@@ -48,11 +48,11 @@ import { ContextOverflowError } from "../providers/types.js";
 import { ToolDefinition } from "../tools/tool-types.js";
 import { setConfig } from "./helpers/set-config.js";
 
+const tokenEstimatorModule: unknown = createRequire(import.meta.url)(
+  "../context/token-estimator.js",
+);
 const tokenEstimatorRealSnapshot = {
-  ...(createRequire(import.meta.url)("../context/token-estimator.js") as Record<
-    string,
-    unknown
-  >),
+  ...z.looseObject({}).parse(tokenEstimatorModule),
 };
 // ── Module mocks (must precede imports of the module under test) ─────
 
@@ -184,7 +184,15 @@ function makeOverflowLadderStub(stubOpts: { maxInputTokens?: number } = {}): {
       state = makeInitialReducerState();
     }
     const step = z
-      .looseObject({ state: z.unknown() })
+      .looseObject({
+        messages: z.array(z.unknown()),
+        state: z.looseObject({
+          appliedTiers: z.array(z.string()),
+          injectionMode: z.string(),
+          exhausted: z.boolean(),
+        }),
+        compactionResult: z.looseObject({}).optional(),
+      })
       .parse(await runMockReducer(msgs, opts, state));
     state = step.state;
     return step;
@@ -216,16 +224,7 @@ function makeOverflowLadderStub(stubOpts: { maxInputTokens?: number } = {}): {
         targetTokens,
         estimatedInputTokens,
       };
-      const step = (await reduceOverflowOneRung(msgs, enrichedOpts)) as {
-        messages: Message[];
-        estimatedTokens?: number;
-        state: {
-          appliedTiers: string[];
-          injectionMode: string;
-          exhausted: boolean;
-        };
-        compactionResult?: Record<string, unknown>;
-      };
+      const step = await reduceOverflowOneRung(msgs, enrichedOpts);
       const base = step.compactionResult ?? {
         compacted: false,
         messages: step.messages,

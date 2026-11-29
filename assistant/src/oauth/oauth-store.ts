@@ -80,7 +80,7 @@ export function seedProviders(
     pingHeaders?: Record<string, string>;
     pingBody?: unknown;
     revokeUrl?: string;
-    revokeBodyTemplate?: Record<string, string>;
+    revokeBodyTemplate?: Record<string, string | number>;
     baseUrl?: string;
     defaultScopes: string[];
     availableScopes?: AvailableScopes;

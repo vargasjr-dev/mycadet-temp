@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 /**
  * Tests for the `browser_execute` route.
  *
@@ -468,10 +469,13 @@ describe("browser_execute route", () => {
       isError: false,
     };
 
-    const result = (await callHandler({
-      operation: "snapshot",
-      input: {},
-    })) as Record<string, unknown>;
+    const result = await callHandler({ operation: "snapshot", input: {} });
+    assert(
+      result &&
+        typeof result === "object" &&
+        "content" in result &&
+        "isError" in result,
+    );
 
     expect(result.content).toBe("Snapshot taken");
     expect(result.isError).toBe(false);

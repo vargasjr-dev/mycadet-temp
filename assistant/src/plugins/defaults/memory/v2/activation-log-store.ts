@@ -8,6 +8,14 @@ import { memorySqliteOrNull } from "../memory-db.js";
 
 const log = getLogger("memory-v2-activation-log-store");
 
+const activationModeSchema = z.enum([
+  "context-load",
+  "per-turn",
+  "errored",
+  "router",
+  "v3_shadow",
+]);
+
 export interface MemoryV2ConceptRowRecord {
   slug: string;
   finalActivation: number;
@@ -182,7 +190,7 @@ export interface RecordMemoryV2ActivationLogParams {
    * `mode='router'`, so `v3_shadow` rows never pollute it; the inspector can
    * still surface them.
    */
-  mode: "context-load" | "per-turn" | "errored" | "router" | "v3_shadow";
+  mode: z.infer<typeof activationModeSchema>;
   concepts: MemoryV2ConceptRowRecord[];
   config: MemoryV2ConfigSnapshot;
 }
@@ -255,7 +263,7 @@ export function backfillMemoryV2ActivationMessageId(
 export interface MemoryV2ActivationLog {
   conversationId: string;
   turn: number;
-  mode: "context-load" | "per-turn" | "errored" | "router" | "v3_shadow";
+  mode: z.infer<typeof activationModeSchema>;
   concepts: MemoryV2ConceptRowRecord[];
   config: MemoryV2ConfigSnapshot;
 }
@@ -295,12 +303,7 @@ export function getMemoryV2ActivationLogByMessageIds(
   return {
     conversationId: row.conversation_id,
     turn: row.turn,
-    mode: row.mode as
-      | "context-load"
-      | "per-turn"
-      | "errored"
-      | "router"
-      | "v3_shadow",
+    mode: activationModeSchema.parse(row.mode),
     concepts: parseActivationConcepts(row.concepts_json),
     config: z
       .looseObject({

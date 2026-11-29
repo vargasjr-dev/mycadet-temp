@@ -6,9 +6,9 @@
  * outage. Writes are best-effort: a missing or unready database never
  * throws back into the hub.
  */
-
 import { and, asc, eq, lt, lte, type SQL } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
+import { z } from "zod";
 
 import type { InterfaceId } from "../channels/types.js";
 import { getLogger } from "../util/logger.js";
@@ -32,6 +32,8 @@ export const CLIENT_CONNECTION_EVENT_REASONS = [
   "force_disconnect",
   "cap_evicted",
 ] as const;
+
+const reasonSchema = z.enum(CLIENT_CONNECTION_EVENT_REASONS);
 
 export type ClientConnectionEventReason =
   (typeof CLIENT_CONNECTION_EVENT_REASONS)[number];
@@ -133,7 +135,7 @@ function rowToEvent(
     clientId: row.clientId,
     interfaceId: row.interfaceId,
     connectionId: row.connectionId,
-    reason: row.reason as ClientConnectionEventReason,
+    reason: reasonSchema.parse(row.reason),
     occurredAt: row.occurredAt,
     actorPrincipalId: row.actorPrincipalId ?? null,
     clientVersion: row.clientVersion ?? null,

@@ -31,7 +31,10 @@ import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
 } from "../../assistant-event-hub.js";
-import { ROUTES as CONVERSATION_LIST_ROUTES } from "../conversation-list-routes.js";
+import {
+  listConversationsResponseSchema,
+  ROUTES as CONVERSATION_LIST_ROUTES,
+} from "../conversation-list-routes.js";
 import { BadRequestError, NotFoundError } from "../errors.js";
 import type { RouteDefinition } from "../types.js";
 
@@ -60,20 +63,6 @@ function seedArchived(title: string): string {
 // Helpers
 // ---------------------------------------------------------------------------
 
-interface ConversationSummary {
-  id: string;
-  title: string;
-  archivedAt?: number;
-}
-
-interface ListResponse {
-  conversations: ConversationSummary[];
-  nextOffset: number;
-  hasMore: boolean;
-  groups?: unknown[];
-  orderedBy: string;
-}
-
 function findHandler(routes: RouteDefinition[], operationId: string) {
   const route = routes.find((r) => r.operationId === operationId);
   if (!route) {
@@ -84,8 +73,10 @@ function findHandler(routes: RouteDefinition[], operationId: string) {
 
 const listHandler = findHandler(CONVERSATION_LIST_ROUTES, "listConversations");
 
-function invoke(queryParams: Record<string, string> = {}) {
-  return listHandler({ queryParams }) as ListResponse | Promise<ListResponse>;
+async function invoke(queryParams: Record<string, string> = {}) {
+  return listConversationsResponseSchema.parse(
+    await listHandler({ queryParams }),
+  );
 }
 
 // Sanity guard — `findConversation` is a daemon-store side-effect call in the

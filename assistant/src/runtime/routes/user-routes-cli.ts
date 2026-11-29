@@ -246,9 +246,9 @@ async function handleUserRoutesInspect({ body = {} }: RouteHandlerArgs) {
 
 // ── Route definitions ───────────────────────────────────────────────
 
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
-    operationId: "user_routes_list",
+    operationId: "user_routes_list" as const,
     method: "GET",
     policy: {
       requiredScopes: ["settings.read"],
@@ -262,7 +262,7 @@ export const ROUTES: RouteDefinition[] = [
     tags: ["user-routes"],
   },
   {
-    operationId: "user_routes_inspect",
+    operationId: "user_routes_inspect" as const,
     method: "POST",
     policy: {
       requiredScopes: ["settings.read"],
@@ -276,4 +276,4 @@ export const ROUTES: RouteDefinition[] = [
     tags: ["user-routes"],
     requestBody: InspectParams,
   },
-];
+] satisfies RouteDefinition[];

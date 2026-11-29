@@ -890,10 +890,11 @@ describe("RetryProvider — streaming corruption retries", () => {
     failCount: number,
     error: Error,
   ): Provider & { calls: number; seen: Message[][] } {
+    const seen: Message[][] = [];
     const p = {
       name: "capturing",
       calls: 0,
-      seen: [] as Message[][],
+      seen,
       async sendMessage(messages: Message[]): Promise<ProviderResponse> {
         p.calls++;
         p.seen.push(messages);

@@ -8,6 +8,8 @@
  */
 import { describe, expect, mock, test } from "bun:test";
 
+import { mockAuthContext } from "./helpers/mock-actor-context.js";
+
 process.env.DISABLE_HTTP_AUTH = "true";
 
 let cancelledId: string | undefined;
@@ -87,8 +89,7 @@ describe("POST /v1/conversations/:id/cancel", () => {
       }),
       url,
       params: { id: directId },
-      authContext: {} as never,
-      server: {} as never,
+      authContext: mockAuthContext(),
     });
 
     expect(response.status).toBe(202);

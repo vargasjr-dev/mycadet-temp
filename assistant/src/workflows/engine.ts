@@ -748,7 +748,7 @@ export async function executeWorkflow(
       const result = await leafRunner({
         prompt,
         ...(leafOpts.label !== undefined ? { label: leafOpts.label } : {}),
-        ...(isSchemaLeaf ? { schema: leafOpts.schema as never } : {}),
+        ...(isObjectRecord(leafOpts.schema) ? { schema: leafOpts.schema } : {}),
         ...(leafOpts.profile !== undefined
           ? { profile: leafOpts.profile }
           : {}),
@@ -886,8 +886,9 @@ export async function executeWorkflow(
       // A spec built by `leaf()` already carries the child label prefix; a
       // bare-string spec (sugar) bypassed `leaf()`, so prefix it here. Either
       // way the prefix is applied EXACTLY once.
-      const specs = toSpecArray(specsArg).map((spec, i) =>
-        typeof (specsArg as unknown[])[i] === "string"
+      const args = Array.isArray(specsArg) ? specsArg : undefined;
+      const specs = toSpecArray(args).map((spec, i) =>
+        typeof args?.[i] === "string"
           ? { ...spec, opts: withLabelPrefix(labelPrefix, spec.opts) }
           : spec,
       );
@@ -1117,6 +1118,11 @@ function normalizeLeafOpts(optsArg: unknown): LeafCallOptions {
   const o = optsArg;
   const out: LeafCallOptions = {};
   if (o.schema !== undefined) {
+    if (!isObjectRecord(o.schema) || Array.isArray(o.schema)) {
+      throw new WorkflowScriptError(
+        "leaf schema must be a JSON Schema object.",
+      );
+    }
     out.schema = o.schema;
   }
   if (typeof o.label === "string") {

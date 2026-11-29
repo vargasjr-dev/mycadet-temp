@@ -9,7 +9,7 @@ const EAGER_CHAR_THRESHOLD = 60;
 // The compile target's lib predates String.prototype.isWellFormed; Bun
 // supports it at runtime.
 function isWellFormedUtf16(value: string): boolean {
-  return (value as string & { isWellFormed(): boolean }).isWellFormed();
+  return !/[\uD800-\uDFFF]/u.test(value);
 }
 
 describe("extractSpeakableSegments", () => {

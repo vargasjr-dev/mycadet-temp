@@ -73,13 +73,13 @@ import {
 } from "../runtime/routes/subagents-routes.js";
 
 let msgCounter = 0;
-function msg(role: string, content: unknown[]): MessageRow {
+function msg<T extends unknown[]>(role: string, content: T) {
   msgCounter += 1;
   return {
     id: `msg-${msgCounter}`,
     conversationId: "conv-1",
     role,
-    content: content as MessageRow["content"],
+    content,
     createdAt: Date.now(),
     metadata: null,
     clientMessageId: null,
@@ -276,8 +276,10 @@ function fetchDetail(id: string, conversationId?: string): DetailResponse {
 
 function seedConversation(conversationId: string, text: string): void {
   conversations.set(conversationId, [
-    msg("user", [{ type: "text", text: `objective for ${conversationId}` }]),
-    msg("assistant", [{ type: "text", text }]),
+    msg<MessageRow["content"]>("user", [
+      { type: "text", text: `objective for ${conversationId}` },
+    ]),
+    msg<MessageRow["content"]>("assistant", [{ type: "text", text }]),
   ]);
 }
 

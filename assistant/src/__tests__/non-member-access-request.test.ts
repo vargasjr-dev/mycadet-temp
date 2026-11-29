@@ -9,6 +9,7 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { getObjectProperty } from "../util/object.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 
 // ---------------------------------------------------------------------------
@@ -112,7 +113,7 @@ function listRequests(
 ): SimGuardianRequest[] {
   return [...bridgeState.requests.values()].filter((row) =>
     Object.entries(filter).every(
-      ([key, value]) => row[key as keyof SimGuardianRequest] === value,
+      ([key, value]) => getObjectProperty(row, key) === value,
     ),
   );
 }

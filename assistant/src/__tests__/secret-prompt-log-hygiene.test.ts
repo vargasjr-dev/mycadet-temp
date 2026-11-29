@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { SecretRequestEvent } from "../api/events/secret-request.js";
 import { SecretRequestEventSchema } from "../api/events/secret-request.js";
 import type { AssistantEvent } from "../api/index.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
+import { getObjectProperty } from "../util/object.js";
 import { setConfig } from "./helpers/set-config.js";
 
 // Capture all logger calls so we can verify secret values never appear
@@ -122,11 +122,9 @@ describe("secret prompt log hygiene", () => {
 
   test("sent message contains value=undefined (value flows through event, not logs)", async () => {
     const promise = prompter.prompt("svc", "tok", "Token");
-    const msg = broadcastedMessages[0] as SecretRequestEvent & {
-      value?: unknown;
-    };
+    const msg = SecretRequestEventSchema.parse(broadcastedMessages[0]);
     // The message should NOT contain a value field
-    expect(msg.value).toBeUndefined();
+    expect(getObjectProperty(broadcastedMessages[0], "value")).toBeUndefined();
     prompter.resolveSecret(msg.requestId, undefined);
     await promise;
   });

@@ -85,9 +85,10 @@ class FakeSocket implements WatchStreamSocket {
   firstOfType<T extends WatchStreamServerFrame["type"]>(
     type: T,
   ): Extract<WatchStreamServerFrame, { type: T }> | undefined {
-    return this.frames.find((frame) => frame.type === type) as
-      | Extract<WatchStreamServerFrame, { type: T }>
-      | undefined;
+    return this.frames.find(
+      (frame): frame is Extract<WatchStreamServerFrame, { type: T }> =>
+        frame.type === type,
+    );
   }
 }
 

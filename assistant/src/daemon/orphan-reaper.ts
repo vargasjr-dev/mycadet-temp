@@ -55,13 +55,17 @@ let scanTimer: ReturnType<typeof setInterval> | null = null;
 /** Zombie child PIDs observed on the previous scan (the grace set). */
 let seenLastScan: Set<number> = new Set();
 
-type WaitpidFn = (pid: number, statusPtr: unknown, options: number) => number;
+type WaitpidFn = (
+  pid: number,
+  statusPtr: ReturnType<typeof ptr>,
+  options: number,
+) => number;
 
 let waitpid: WaitpidFn | null = null;
 // Held at module scope so the backing buffer is not GC'd while `waitStatusPtr`
 // keeps only a raw pointer into it (waitpid writes the exit status here).
 let waitStatusBuf: Int32Array | null = null;
-let waitStatusPtr: unknown = null;
+let waitStatusPtr: ReturnType<typeof ptr> | null = null;
 
 /**
  * Bind libc `waitpid` via FFI. Returns false (and disables the reaper) if FFI
@@ -81,7 +85,7 @@ function initWaitpid(): boolean {
     // Reusable out-param buffer for the wstatus we don't inspect.
     waitStatusBuf = new Int32Array(1);
     waitStatusPtr = ptr(waitStatusBuf);
-    waitpid = lib.symbols.waitpid as unknown as WaitpidFn;
+    waitpid = lib.symbols.waitpid;
     return true;
   } catch (err) {
     log.warn(
@@ -175,7 +179,7 @@ function findZombieChildren(): ZombieChild[] {
  * leaving newly-defunct children for libuv to reap first.
  */
 function reapScan(): void {
-  if (!waitpid) {
+  if (!waitpid || waitStatusPtr === null) {
     return;
   }
   const zombies = findZombieChildren();

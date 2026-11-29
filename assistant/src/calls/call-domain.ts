@@ -135,18 +135,17 @@ type CallerIdentityResult =
  */
 export async function resolveCallerIdentity(
   config: AssistantConfig,
-  requestedMode?: "assistant_number" | "user_number",
+  requestedMode?: string,
 ): Promise<CallerIdentityResult> {
   const identityConfig = config.calls.callerIdentity;
   let mode: "assistant_number" | "user_number";
   let source: CallerIdentitySource;
 
   if (requestedMode != null) {
-    if (
-      !VALID_CALLER_IDENTITY_MODES.some(
-        (candidate: string) => candidate === requestedMode,
-      )
-    ) {
+    const validatedMode = VALID_CALLER_IDENTITY_MODES.find(
+      (candidate) => candidate === requestedMode,
+    );
+    if (!validatedMode) {
       return {
         ok: false,
         error: `Invalid callerIdentityMode: "${requestedMode}". Must be one of: ${VALID_CALLER_IDENTITY_MODES.join(
@@ -164,7 +163,7 @@ export async function resolveCallerIdentity(
         error: "Per-call caller identity override is disabled in configuration",
       };
     }
-    mode = requestedMode;
+    mode = validatedMode;
     source = "per_call_override";
   } else {
     // Implicit calls always use assistant_number regardless of config

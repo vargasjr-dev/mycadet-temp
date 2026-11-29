@@ -81,7 +81,7 @@ async function dispatchOne(plugin: { name: string }): Promise<unknown> {
     plugin.name,
   ]);
   expect(entries).toHaveLength(1);
-  return (entries[0]!.fn as () => unknown)();
+  return entries[0]!.fn(undefined);
 }
 
 describe("hook reload primitives", () => {

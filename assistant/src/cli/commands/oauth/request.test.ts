@@ -100,7 +100,7 @@ async function runRequestCommand(
   const originalStderrWrite = process.stderr.write;
   const originalExit = process.exit;
   const callbackOf = (rest: unknown[]): (() => void) | undefined =>
-    rest.find((arg) => typeof arg === "function") as (() => void) | undefined;
+    rest.find((arg): arg is () => void => typeof arg === "function");
   process.stdout.write = (chunk: string | Uint8Array, ...rest: unknown[]) => {
     chunks.push(
       typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk),

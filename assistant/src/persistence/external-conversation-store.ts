@@ -55,13 +55,11 @@ export function normalizeExternalThreadId(
  * An upsert value that leaves the stored column alone when the caller said
  * nothing about it, distinguishing "I do not know" from "there is none".
  */
-function keepStoredIfAbsent<T extends string | null | undefined>(
-  value: T,
+function keepStoredIfAbsent(
+  value: string | null | undefined,
   column: AnySQLiteColumn,
-): Exclude<T, undefined> | SQL {
-  return value === undefined
-    ? sql`${column}`
-    : (value as Exclude<T, undefined>);
+): string | null | SQL {
+  return value === undefined ? sql`${column}` : value;
 }
 
 function normalizeExternalChatName(

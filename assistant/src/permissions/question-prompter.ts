@@ -59,7 +59,7 @@ export type QuestionPromptEntryResult = z.infer<
  * match the original `questions` array; `overall` summarizes how the
  * card lifecycle ended.
  */
-const questionPromptResultSchema = z.looseObject({
+export const questionPromptResultSchema = z.looseObject({
   entries: z.array(questionPromptEntryResultSchema),
   overall: z.enum(["completed", "closed", "timed_out", "aborted"]),
   /**
