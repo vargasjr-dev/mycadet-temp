@@ -86,6 +86,26 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
         }
     }
 
+    /// The path prefixes the frame contract forwards to the base. `/v1` is
+    /// the API surface. `/web` is the assistant surface's document mount —
+    /// the app shell iframes the web bundle there — and
+    /// `/assistant/assets/` is the web build's vite base, the prefix its
+    /// hashed asset URLs carry regardless of the mount that served the
+    /// document. Everything else stays local: the shell's origin serves
+    /// only baked assets, and the stock handler's SPA fallback must keep
+    /// answering the shell's own document routes (`/assistant` included —
+    /// the assets arm deliberately sits one segment deeper).
+    ///
+    /// This prefix set is the shell's whole coupling to the web bundle's
+    /// shape: today the forward simply rides the base's current `/web`
+    /// mount. When the assistant's version picks the dist, the resolution
+    /// changes HERE and in the base — the routing shape stays.
+    static func isForwardedPath(_ path: String) -> Bool {
+        path.hasPrefix("/v1")
+            || path.hasPrefix("/web/")
+            || path.hasPrefix("/assistant/assets/")
+    }
+
     /// Persist the response's cookies against the TARGET origin — the jar
     /// the next forward reads. Parsed from the raw header fields rather
     /// than left to URLSession's implicit path so the storage contract is
