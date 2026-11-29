@@ -429,4 +429,3 @@ export function extractUserPromptText(content: ContentBlock[]): string {
     .join("\n")
     .trim();
 }
-

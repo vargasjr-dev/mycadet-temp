@@ -63,11 +63,7 @@ import {
   publishConversationTitleChanged,
 } from "../sync/resource-sync-events.js";
 import { conversationSummarySchema } from "./conversation-list-routes.js";
-import {
-  BadRequestError,
-  InternalError,
-  NotFoundError,
-} from "./errors.js";
+import { BadRequestError, InternalError, NotFoundError } from "./errors.js";
 import { setInferenceProfileSession } from "./inference-profile-session-handler.js";
 import { inferenceProfileSessionResponseSchema } from "./inference-profile-session-schema.js";
 import { parseBody } from "./parse-body.js";
