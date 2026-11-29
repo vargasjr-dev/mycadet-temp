@@ -15,7 +15,9 @@ const spawnSpy = (
   options?: realChildProcess.SpawnOptions,
 ) => {
   spawnCalls.push({ command, args });
-  return originalSpawn(command, args, options);
+  return options
+    ? originalSpawn(command, args, options)
+    : originalSpawn(command, args);
 };
 
 mock.module("node:child_process", () => ({
