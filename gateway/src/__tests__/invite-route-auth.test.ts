@@ -33,14 +33,16 @@ mock.module("../auth/token-exchange.js", () => ({
   validateEdgeToken: (token: string) => mockValidateEdgeToken(token),
 }));
 
+// The helper BEFORE the router: the helper installs its marker mocks and
+// only then pulls the router (whose route-barrel import evaluates the contact
+// route table — the tables capture handler references at evaluation time, so
+// a router import first would freeze the real handlers in ahead of the
+// mocks).
+const { buildMarkedContactRoutes, markedHandlerName } = await import(
+  "./helpers/contact-route-table.js"
+);
+
 const { dispatchRoute } = await import("../http/router.js");
-
-// ---------------------------------------------------------------------------
-// Registration pinning — the route table index.ts spreads
-// ---------------------------------------------------------------------------
-
-const { buildMarkedContactRoutes, markedHandlerName } =
-  await import("./helpers/contact-route-table.js");
 
 describe("invite route registrations (contact route table)", () => {
   test("all five invite routes use edge-scoped auth with the original runtime scopes", async () => {

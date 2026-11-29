@@ -699,6 +699,14 @@ describe("web_search_tool_result structural guard", () => {
     // reasoning as caption-blocks.ts above.
     "providers/media-resolve.ts",
 
+    // Folds the deferred-web-search nudge into the targeted block's TEXT
+    // content. web_search_tool_result's content is an array of result
+    // objects (no foldable text), so the fold skips it — and skips safely:
+    // the non-tool_result branch appends the context blocks as SIBLINGS of
+    // the result block rather than dropping them, so the nudge still reaches
+    // the model on the same turn.
+    "agent/tool-result-follow-up.ts",
+
     // Walks a tool_result's rich `contentBlocks` to materialize nested base64
     // media into workspace references at persist time. web_search_tool_result
     // blocks carry no contentBlocks, so only tool_result is relevant. Same

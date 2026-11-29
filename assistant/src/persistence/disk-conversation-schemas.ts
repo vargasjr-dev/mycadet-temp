@@ -3,9 +3,14 @@ import { z } from "zod";
 /** The legacy conversation view written to meta.json and messages.jsonl. */
 export const diskConversationMetaSchema = z.object({
   id: z.string(),
-  title: z.string().optional(),
+  // The disk view writes JSON null for an absent title/channel
+  // (initConversationDir/updateMetaFile stringify `title: conv.title` and
+  // `channel: conv.originChannel` verbatim), so both must accept null — a
+  // plain `.optional()` rejects the whole meta.json and the recovery
+  // migration silently skips the conversation.
+  title: z.string().nullable().optional(),
   type: z.string().optional(),
-  channel: z.string().optional(),
+  channel: z.string().nullable().optional(),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
 });

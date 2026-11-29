@@ -562,6 +562,11 @@ describe("the pairing rows — POST /v1/remote-web/pairing-*", () => {
       status: "imported" as const,
       assistantId: "desk",
       accessOnly: true,
+      // The poll route registers the pairing host-side before answering
+      // `imported`, so the exchange result must carry the gateway URL (and
+      // name) the lockfile registration reads.
+      name: "desk",
+      gatewayUrl: "https://gateway.example:8443",
     }));
     const imported = await dispatchAnswered(
       "/v1/remote-web/pairing-poll",

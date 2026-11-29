@@ -460,6 +460,11 @@ export class AssistantEventHub {
    * required to belong to `clientId`.
    */
   hasActiveClientConnection(connectionId: string, clientId?: string): boolean {
+    if (_hubClientsOverrideForTesting && clientId != null) {
+      // Fixture hub: the fixtures replace the real SSE registry here, so the
+      // connection is active iff the target client's fixture carries it.
+      return this.getClientById(clientId)?.connectionId === connectionId;
+    }
     for (const entry of this.subscribers) {
       if (entry.connectionId !== connectionId) {
         continue;
