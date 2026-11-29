@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { composerConfigurationFixture } from "@/domains/chat/components/composer-configuration.test-utils";
 import { configGetQueryKey } from "@/generated/daemon/@tanstack/react-query.gen";
 
+// The mode selection flow moved to use-mode-selection.test.tsx (its hooks,
+// its harness). This file covers the CONTEXT's remaining surface: the draft
+// initialization gate and the send gate.
 let supported: boolean | undefined = true;
 let capabilityError = false;
 const probeCapability = mock(async () => supported === true);
@@ -37,48 +39,36 @@ mock.module("@/lib/threshold-api", () => ({
   setConversationOverride: setOverride,
   setGlobalThresholds: setGlobal,
 }));
-const fixture = composerConfigurationFixture();
-let prefs = { ...fixture.preferences };
+let prefs = {
+  lastModeId: null as string | null,
+  lastAutonomy: null as string | null,
+  favoriteModeIds: [] as string[],
+};
 const getSettings = mock(async () => ({ data: { preferences: prefs } }));
-const modes = new Map<string, string>();
-const put = mock(
-  async ({
-    path,
-    body,
-  }: {
-    path: { id: string };
-    body: { profile: string };
-  }) => {
-    modes.set(path.id, body.profile);
-    return { data: {} };
-  },
-);
-const patch = mock(async ({ body }: { body: Partial<typeof prefs> }) => {
-  prefs = { ...prefs, ...body };
-  return { data: { preferences: prefs } };
-});
+const put = mock(async () => ({ data: {} }));
 mock.module("@/generated/daemon/sdk.gen", () => ({
   configGet: async () => ({
     data: {
       llm: {
         profiles: Object.fromEntries(
-          fixture.profiles.map(({ name, ...profile }) => [name, profile]),
+          modePickerProfiles.map(({ name, ...profile }) => [name, profile]),
         ),
-        profileOrder: fixture.profiles.map((entry) => entry.name),
+        profileOrder: modePickerProfiles.map((entry) => entry.name),
         activeProfile: "balanced",
       },
     },
   }),
-  conversationsByIdGet: async ({ path }: { path: { id: string } }) => ({
-    data: { conversation: { inferenceProfile: modes.get(path.id) ?? null } },
+  conversationsByIdGet: async () => ({
+    data: { conversation: { inferenceProfile: null } },
   }),
   composerSettingsGet: getSettings,
-  composerSettingsPatch: patch,
+  composerSettingsPatch: async () => ({ data: { preferences: prefs } }),
   conversationsByIdInferenceprofilePut: put,
 }));
 import { useComposerConfiguration } from "./use-composer-configuration";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useComposerStore } from "@/domains/chat/composer-store";
+import { modePickerProfiles } from "@/domains/chat/components/composer-configuration.test-utils";
 
 const clients: QueryClient[] = [];
 function setup(id: string | null = "conv-1", existingClient?: QueryClient) {
@@ -108,26 +98,21 @@ beforeEach(() => {
   capabilityError = false;
   probeCapability.mockReset();
   probeCapability.mockImplementation(async () => supported === true);
-  prefs = { ...fixture.preferences };
+  prefs = { lastModeId: null, lastAutonomy: null, favoriteModeIds: [] };
   getSettings.mockReset();
   getSettings.mockImplementation(async () => ({
     data: { preferences: prefs },
   }));
-  modes.clear();
   overrides.clear();
   useConversationStore.getState().reset();
   useConversationStore.getState().setActiveConversationId("conv-1");
   put.mockReset();
-  put.mockImplementation(async ({ path, body }) => {
-    modes.set(path.id, body.profile);
-    return { data: {} };
-  });
+  put.mockImplementation(async () => ({ data: {} }));
   setOverride.mockReset();
   setOverride.mockImplementation(async (_assistant, id, threshold) => {
     overrides.set(id, threshold);
   });
   setGlobal.mockClear();
-  patch.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -135,6 +120,17 @@ afterEach(() => {
     client.clear();
   }
 });
+
+/** The config query settled — the draft-init effect's hard input is ready. */
+async function configSettled(hook: ReturnType<typeof setup>) {
+  await waitFor(() =>
+    expect(
+      hook.client.getQueryState(
+        configGetQueryKey({ path: { assistant_id: "assistant-1" } }),
+      )?.dataUpdateCount,
+    ).toBeGreaterThan(0),
+  );
+}
 
 test("draft init seeds the pending profile and autonomy defaults once", async () => {
   useConversationStore.setState({
@@ -162,15 +158,10 @@ test("a failed capability probe keeps a draft pending until saved choices can lo
   });
   prefs = { ...prefs, lastModeId: "quality-optimized", lastAutonomy: "none" };
   const hook = setup(null);
-  await waitFor(() => {
-    expect(hook.result.current.modeReady).toBe(true);
-  });
+  await configSettled(hook);
   expect(hook.result.current.readyForDraft).toBe(false);
   expect(
     useConversationStore.getState().initializedDraftComposerIds.has("draft-1"),
-  ).toBe(false);
-  expect(
-    useConversationStore.getState().pendingDraftProfiles.has("draft-1"),
   ).toBe(false);
 
   capabilityError = false;
@@ -207,353 +198,32 @@ test.each([false, true])(
     ).toBe(knownSupport ? "low" : undefined);
   },
 );
-test.each(["draft model", "conversation model"])(
-  "a %s selection waits for unknown capability support before saving preferences",
-  async (scenario) => {
-    supported = undefined;
-    let resolveSupport!: (value: boolean) => void;
-    probeCapability.mockImplementation(
-      () =>
-        new Promise<boolean>((resolve) => {
-          resolveSupport = resolve;
-        }),
-    );
-    if (scenario === "draft model") {
-      useConversationStore.getState().registerDraftConversationId("conv-1");
-    }
-    const hook = setup();
-    await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-    let selection!: Promise<boolean>;
-    act(() => {
-      selection = hook.result.current.selectMode("quality-optimized");
-    });
-    await waitFor(() => expect(probeCapability).toHaveBeenCalledTimes(1));
-    expect(patch).not.toHaveBeenCalled();
-    expect(getSettings).not.toHaveBeenCalled();
-    await act(async () => {
-      resolveSupport(true);
-      expect(await selection).toBe(true);
-    });
-    expect(prefs.lastModeId).toBe("quality-optimized");
-    expect(prefs.favoriteModeIds).toContain("quality-optimized");
-    expect(patch).toHaveBeenCalledTimes(1);
-  },
-);
-
-test.each(["unsupported", "logout"])(
-  "a pending preference intent is discarded after %s",
-  async (outcome) => {
-    supported = undefined;
-    let resolveSupport!: (value: boolean) => void;
-    probeCapability.mockImplementation(
-      () =>
-        new Promise<boolean>((resolve) => {
-          resolveSupport = resolve;
-        }),
-    );
-    const hook = setup();
-    await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-    let selection!: Promise<boolean>;
-    act(() => {
-      selection = hook.result.current.selectMode("quality-optimized");
-    });
-    await waitFor(() => expect(probeCapability).toHaveBeenCalledTimes(1));
-    await act(async () => {
-      if (outcome === "logout") {
-        useComposerStore.getState().resetForLogout();
-      }
-      resolveSupport(outcome !== "unsupported");
-      expect(await selection).toBe(true);
-    });
-    expect(modes.get("conv-1")).toBe("quality-optimized");
-    expect(patch).not.toHaveBeenCalled();
-    expect(getSettings).not.toHaveBeenCalled();
-  },
-);
-
 test("existing conversations never inherit last-used settings on open", async () => {
   prefs = { ...prefs, lastModeId: "quality-optimized", lastAutonomy: "high" };
   const hook = setup();
-  await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-  expect(hook.result.current.mode).toBe("balanced");
+  await configSettled(hook);
+  await waitFor(() => expect(hook.result.current.readyForDraft).toBe(true));
   expect(put).not.toHaveBeenCalled();
   expect(setOverride).not.toHaveBeenCalled();
 });
-test("rapid mode changes are serialized and the latest choice wins", async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  put.mockImplementation(async ({ path, body }) => {
-    if (body.profile === "quality-optimized") {
-      await gate;
-    }
-    modes.set(path.id, body.profile);
-    return { data: {} };
-  });
-  const hook = setup();
-  await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-  let first!: Promise<boolean>;
-  let second!: Promise<boolean>;
-  act(() => {
-    first = hook.result.current.selectMode("quality-optimized");
-    second = hook.result.current.selectMode("latency-optimized");
-  });
-  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-  expect(hook.result.current.mode).toBe("latency-optimized");
-  expect(hook.result.current.readyForDraft).toBe(false);
-  await act(async () => {
-    release();
-    await Promise.all([first, second]);
-  });
-  expect(modes.get("conv-1")).toBe("latency-optimized");
-  expect(prefs.lastModeId).toBe("latency-optimized");
-  expect(prefs.favoriteModeIds).toEqual([
-    "auto",
-    "balanced",
-    "quality-optimized",
-    "latency-optimized",
-    "cost-optimized",
-  ]);
-});
-test("failed saves restore the confirmed value and preserve preferences", async () => {
-  const hook = setup();
-  await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-  put.mockRejectedValueOnce(new Error("offline"));
-  await act(async () => {
-    expect(await hook.result.current.selectMode("quality-optimized")).toBe(
-      false,
-    );
-  });
-  expect(hook.result.current.mode).toBe("balanced");
-  expect(prefs.lastModeId).toBeNull();
-});
-test("model changes wait for saved favorites before updating preferences", async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  prefs = { ...prefs, favoriteModeIds: ["os-beta", "balanced"] };
-  getSettings.mockImplementation(async () => {
-    await gate;
-    return { data: { preferences: prefs } };
-  });
-  const hook = setup();
-  await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-  let pending!: Promise<boolean>;
-  act(() => {
-    pending = hook.result.current.selectMode("quality-optimized");
-  });
-  await waitFor(() => expect(modes.get("conv-1")).toBe("quality-optimized"));
-  expect(patch).not.toHaveBeenCalled();
-  await act(async () => {
-    release();
-    expect(await pending).toBe(true);
-  });
-  expect(prefs.favoriteModeIds).toContain("os-beta");
-  expect(prefs.lastModeId).toBe("quality-optimized");
-});
-test("failed preference reads cannot replace saved favorites with defaults", async () => {
-  prefs = { ...prefs, favoriteModeIds: ["os-beta", "balanced"] };
-  getSettings.mockRejectedValue(new Error("offline"));
-  const hook = setup();
-  await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-  await act(async () => {
-    expect(await hook.result.current.selectMode("quality-optimized")).toBe(
-      true,
-    );
-  });
-  expect(patch).not.toHaveBeenCalled();
-  expect(prefs.favoriteModeIds).toEqual(["os-beta", "balanced"]);
-  expect(modes.get("conv-1")).toBe("quality-optimized");
-});
-test.each(["mode", "autonomy"] as const)(
-  "a failed pending %s promotion restores the confirmed choice",
-  async (kind) => {
-    if (kind === "mode") {
-      useConversationStore
-        .getState()
-        .setPendingDraftProfile("conv-1", "quality-optimized");
-      put.mockRejectedValueOnce(new Error("offline"));
-    } else {
-      useConversationStore.getState().setPendingDraftAutonomy("conv-1", "none");
-      setOverride.mockRejectedValueOnce(new Error("offline"));
-    }
-    const hook = setup();
-    await waitFor(() => {
-      if (kind === "mode") {
-        expect(hook.result.current.mode).toBe("balanced");
-      } else {
-        expect(setOverride).toHaveBeenCalledTimes(1);
-      }
-    });
-    expect(
-      useConversationStore.getState().pendingDraftProfiles.has("conv-1"),
-    ).toBe(false);
-    expect(
-      useConversationStore.getState().pendingDraftAutonomy.has("conv-1"),
-    ).toBe(false);
-    expect(kind === "mode" ? put : setOverride).toHaveBeenCalledTimes(1);
-  },
-);
-test.each([false, true])(
-  "a newer pending choice is promoted after an in-flight save settles (failed: %s)",
-  async (failed) => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    put.mockImplementationOnce(async ({ path, body }) => {
-      await gate;
-      if (failed) {
-        throw new Error("offline");
-      }
-      modes.set(path.id, body.profile);
-      return { data: {} };
-    });
-    useConversationStore
-      .getState()
-      .setPendingDraftProfile("conv-1", "quality-optimized");
-    const hook = setup();
-    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-    act(() => {
-      useConversationStore
-        .getState()
-        .setPendingDraftProfile("conv-1", "latency-optimized");
-    });
-    await act(async () => {
-      release();
-    });
-    await waitFor(() => {
-      expect(modes.get("conv-1")).toBe("latency-optimized");
-      expect(
-        useConversationStore.getState().pendingDraftProfiles.has("conv-1"),
-      ).toBe(false);
-    });
-    expect(hook.result.current.mode).toBe("latency-optimized");
-    expect(put).toHaveBeenCalledTimes(2);
-  },
-);
-test("a save finishing in another chat cannot replace its selection", async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  put.mockImplementation(async ({ path, body }) => {
-    await gate;
-    modes.set(path.id, body.profile);
-    return { data: {} };
-  });
-  const hook = setup();
-  await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-  let pending!: Promise<boolean>;
-  act(() => {
-    pending = hook.result.current.selectMode("quality-optimized");
-  });
-  act(() => {
-    useConversationStore.getState().setActiveConversationId("conv-2");
-    hook.rerender({ conversationId: "conv-2" });
-  });
-  await act(async () => {
-    release();
-    await pending;
-  });
-  expect(hook.result.current.mode).toBe("balanced");
-  expect(modes.get("conv-2")).toBeUndefined();
-});
-test("last-used mode follows selection order across composer remounts", async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  put.mockImplementationOnce(async ({ path, body }) => {
-    await gate;
-    modes.set(path.id, body.profile);
-    return { data: {} };
-  });
-  const first = setup();
-  await waitFor(() => expect(first.result.current.modeReady).toBe(true));
-  let earlier!: Promise<boolean>;
-  act(() => {
-    earlier = first.result.current.selectMode("os-beta");
-  });
-  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-  first.unmount();
-  const second = setup("conv-2", first.client);
-  await waitFor(() => expect(second.result.current.modeReady).toBe(true));
-  let later!: Promise<boolean>;
-  act(() => {
-    later = second.result.current.selectMode("latency-optimized");
-  });
-  await waitFor(() => expect(modes.get("conv-2")).toBe("latency-optimized"));
-  await act(async () => {
-    release();
-    expect(await Promise.all([earlier, later])).toEqual([true, true]);
-  });
-  expect(prefs.lastModeId).toBe("latency-optimized");
-  expect(prefs.favoriteModeIds).toContain("os-beta");
-});
-test("a newly created model is saved as a favorite from the current config cache", async () => {
-  const hook = setup();
-  await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-  act(() => {
-    hook.client.setQueryData(
-      configGetQueryKey({ path: { assistant_id: "assistant-1" } }),
-      {
-        llm: {
-          activeProfile: "balanced",
-          profiles: {
-            ...Object.fromEntries(
-              fixture.profiles.map(({ name, ...profile }) => [name, profile]),
-            ),
-            "custom-new": {
-              label: "Custom",
-              provider: "anthropic",
-              model: "claude-fable-5",
-            },
-          },
-          profileOrder: [
-            ...fixture.profiles.map((entry) => entry.name),
-            "custom-new",
-          ],
-        },
-      },
-    );
-  });
-  await act(async () => {
-    await hook.result.current.selectMode("custom-new");
-  });
-  await waitFor(() => expect(prefs.lastModeId).toBe("custom-new"));
-  expect(prefs.favoriteModeIds).toContain("custom-new");
-  await act(async () => {
-    await hook.result.current.selectMode("balanced");
-  });
-  expect(prefs.favoriteModeIds).toContain("custom-new");
-});
-
-test("queued selections cannot write using a later login session", async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  put.mockImplementation(async () => {
-    await gate;
-    return { data: {} };
-  });
-  const hook = setup();
-  await waitFor(() => expect(hook.result.current.modeReady).toBe(true));
-  let first!: Promise<boolean>;
-  let second!: Promise<boolean>;
-  act(() => {
-    first = hook.result.current.selectMode("quality-optimized");
-    second = hook.result.current.selectMode("latency-optimized");
-  });
-  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-  await act(async () => {
-    useComposerStore.getState().resetForLogout();
-    release();
-    expect(await Promise.all([first, second])).toEqual([false, false]);
-  });
-  expect(put).toHaveBeenCalledTimes(1);
-  expect(patch).not.toHaveBeenCalled();
+test("the send gate's selection counter floors at zero per scope", () => {
+  // Pure store mechanics — co-run sibling files reset the shared stores
+  // between awaits, so this asserts the counter, not a rendered gate.
+  const store = useComposerStore.getState();
+  store.bumpSelectionSaving("send-gate-test-scope", 1);
+  expect(
+    useComposerStore.getState().selectionSaving["send-gate-test-scope"],
+  ).toBe(1);
+  store.bumpSelectionSaving("send-gate-test-scope", 1);
+  expect(
+    useComposerStore.getState().selectionSaving["send-gate-test-scope"],
+  ).toBe(2);
+  store.bumpSelectionSaving("send-gate-test-scope", -1);
+  expect(
+    useComposerStore.getState().selectionSaving["send-gate-test-scope"],
+  ).toBe(1);
+  store.bumpSelectionSaving("send-gate-test-scope", -5);
+  expect(
+    useComposerStore.getState().selectionSaving["send-gate-test-scope"],
+  ).toBe(0);
 });

@@ -35,6 +35,10 @@ import {
 } from "@/assistant/profile-pickers";
 import type { useComposerAttachmentPickers } from "@/domains/chat/components/chat-composer/use-composer-attachment-pickers";
 import { type ComposerConfiguration } from "@/domains/chat/hooks/use-composer-configuration";
+import {
+  useModeSelection,
+  type ModeSelection,
+} from "@/domains/chat/hooks/use-mode-selection";
 import { ComposerAutonomyGroup } from "@/domains/chat/components/composer-autonomy-group";
 import { useProfileQuickAdd } from "@/components/profile-quick-add-provider";
 import { useSupportsCompleteProfileSnapshots } from "@/lib/backwards-compat/complete-profile-snapshots";
@@ -65,26 +69,28 @@ function modelHintTone(entry: ProfilePickerEntry | undefined) {
  * (the only place the button exists) renders.
  */
 function NewModeButton({
-  configuration,
+  selection,
+  setOpen,
 }: {
-  configuration: ComposerConfiguration;
+  selection: ModeSelection;
+  setOpen: (open: boolean) => void;
 }) {
   const { t } = useTranslation("chat");
   const { openProfileQuickAdd } = useProfileQuickAdd();
   const newMode = useCallback(() => {
-    configuration.setOpen(false);
+    setOpen(false);
     openProfileQuickAdd({
-      existingNames: configuration.allProfiles.map((entry) => entry.name),
-      onCreated: (name) => void configuration.selectMode(name),
+      existingNames: selection.allProfiles.map((entry) => entry.name),
+      onCreated: (name) => void selection.selectMode(name),
     });
-  }, [configuration, openProfileQuickAdd]);
+  }, [selection, setOpen, openProfileQuickAdd]);
   return (
     <Button
       variant="ghost"
       className="composer-config-link"
       leftIcon={<Plus aria-hidden className="size-3.5" />}
       onClick={newMode}
-      disabled={!configuration.modeReady}
+      disabled={!selection.modeReady}
     >
       {t("composerConfiguration.newMode")}
     </Button>
@@ -102,6 +108,7 @@ export function ComposerConfigurationContent({
 }) {
   const { t } = useTranslation("chat");
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
+  const selection = useModeSelection();
   const [view, setView] = useState<"collapsed" | "autonomy" | "model" | "all">(
     "collapsed",
   );
@@ -109,13 +116,13 @@ export function ComposerConfigurationContent({
   const contentRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
-  const favorites = configuration.favorites;
-  const active = configuration.profiles.find(
-    (entry) => entry.name === configuration.mode,
+  const favorites = selection.favorites;
+  const active = selection.profiles.find(
+    (entry) => entry.name === selection.mode,
   );
   const available = (entry: ProfilePickerEntry) =>
-    configuration.modeReady &&
-    isDispatchableProfile(entry, configuration.allProfiles, {
+    selection.modeReady &&
+    isDispatchableProfile(entry, selection.allProfiles, {
       requireOwnProviderAndModel,
     });
   const back = () => {
@@ -127,7 +134,7 @@ export function ComposerConfigurationContent({
     setView("all");
   };
   const selectMode = (name: string) => {
-    void configuration.selectMode(name);
+    void selection.selectMode(name);
     if (view === "all") {
       back();
     }
@@ -151,8 +158,8 @@ export function ComposerConfigurationContent({
           : "composerConfiguration.allModelsLink",
         {
           count: mobile
-            ? Math.max(0, configuration.profiles.length - favorites.length)
-            : configuration.profiles.length,
+            ? Math.max(0, selection.profiles.length - favorites.length)
+            : selection.profiles.length,
         },
       )}
     </Button>
@@ -190,10 +197,13 @@ export function ComposerConfigurationContent({
             </Button>
             <span className="composer-config-list-title">
               {t("composerConfiguration.allModes", {
-                count: configuration.profiles.length,
+                count: selection.profiles.length,
               })}
             </span>
-            <NewModeButton configuration={configuration} />
+            <NewModeButton
+              selection={selection}
+              setOpen={configuration.setOpen}
+            />
           </div>
           <div
             className="composer-config-list"
@@ -202,7 +212,7 @@ export function ComposerConfigurationContent({
             aria-label={t("composerConfiguration.allModelsList")}
           >
             {([true, false] as const).map((builtin) => {
-              const entries = configuration.profiles.filter(
+              const entries = selection.profiles.filter(
                 (entry) => isBuiltinMode(entry) === builtin,
               );
               if (!entries.length) {
@@ -231,10 +241,8 @@ export function ComposerConfigurationContent({
                       className="composer-config-model-row"
                       disabled={!available(entry)}
                       onClick={() => selectMode(entry.name)}
-                      aria-pressed={configuration.mode === entry.name}
-                      data-selected={
-                        configuration.mode === entry.name || undefined
-                      }
+                      aria-pressed={selection.mode === entry.name}
+                      data-selected={selection.mode === entry.name || undefined}
                     >
                       <span className="min-w-0 flex-1">
                         <span className="composer-config-model-name">
@@ -248,7 +256,7 @@ export function ComposerConfigurationContent({
                         </span>
                       </span>
                       <span className="size-[18px] shrink-0">
-                        {configuration.mode === entry.name && (
+                        {selection.mode === entry.name && (
                           <Check
                             aria-hidden
                             className="composer-config-check size-[18px]"
@@ -260,7 +268,7 @@ export function ComposerConfigurationContent({
                 </section>
               );
             })}
-            {!configuration.profiles.length && (
+            {!selection.profiles.length && (
               <p className="composer-config-hint">
                 {t("composerConfiguration.noModes")}
               </p>
@@ -343,7 +351,7 @@ export function ComposerConfigurationContent({
                         label: profilePickerLabel(entry),
                         disabled: !available(entry),
                       }))}
-                      value={configuration.mode}
+                      value={selection.mode}
                       onChange={selectMode}
                     />
                     {mobile && moreButton}
@@ -361,10 +369,10 @@ export function ComposerConfigurationContent({
               </Collapsible.Content>
             </Collapsible.Item>
           </Collapsible.Root>
-          {!configuration.preferencesAvailable && (
+          {!selection.preferencesAvailable && (
             <p className="composer-config-hint composer-config-notice">
               {t(
-                configuration.supportsPreferences
+                selection.supportsPreferences
                   ? "composerConfiguration.preferencesUnavailable"
                   : "composerConfiguration.updateRequired",
               )}

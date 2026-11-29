@@ -235,9 +235,19 @@ export interface ComposerState {
   attachmentLastError: string | null;
   /** Advances when authenticated ownership changes so late async work is ignored. */
   sessionGeneration: number;
+
+  // --- Selection writes in flight, per composer scope ---
+  /** Per-scope count of composer selection writes (mode) currently saving. */
+  selectionSaving: Record<string, number>;
 }
 
 export interface ComposerActions {
+  /**
+   * Count a selection write starting (delta +1) or settling (delta -1) for a
+   * composer scope — the send gate reads it to hold sending while a mode
+   * selection is still in flight.
+   */
+  bumpSelectionSaving: (scope: string, delta: number) => void;
   // --- Draft input actions ---
   setInput: (value: string | ((prev: string) => string)) => void;
   /**
@@ -361,6 +371,17 @@ const useComposerStoreBase = create<ComposerStore>()((set, get) => ({
   attachments: [],
   attachmentLastError: null,
   sessionGeneration: 0,
+  selectionSaving: {},
+
+  // --- Selection write counting ---
+  bumpSelectionSaving: (scope, delta) => {
+    set((s) => ({
+      selectionSaving: {
+        ...s.selectionSaving,
+        [scope]: Math.max((s.selectionSaving[scope] ?? 0) + delta, 0),
+      },
+    }));
+  },
 
   // --- Draft input actions ---
   setInput: (value) => {

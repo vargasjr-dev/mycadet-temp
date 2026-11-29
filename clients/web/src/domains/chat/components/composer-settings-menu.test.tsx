@@ -4,12 +4,18 @@ import {
   ComposerConfigurationContent,
   ComposerSettingsSurface,
 } from "@/domains/chat/components/composer-settings-menu";
-import { composerConfigurationFixture } from "@/domains/chat/components/composer-configuration.test-utils";
+import {
+  composerConfigurationFixture,
+  composerModeSelectionFixture,
+  modePickerProfiles,
+} from "@/domains/chat/components/composer-configuration.test-utils";
 
 // The menu invokes the quick-add hook directly (the newMode unwind), so the
 // tests observe the flow through the hook's mock rather than a spied
-// configuration field. The autonomy control does the same through
-// useAutonomySelection.
+// configuration field. The autonomy and mode selection flows do the same
+// through their hooks — mocked at module scope with a shared fixture the
+// per-test cases can mutate (the content component reads the mode selection
+// from useModeSelection, not from the configuration prop).
 interface QuickAddInvite {
   existingNames: string[];
   onCreated: (name: string) => void;
@@ -28,11 +34,26 @@ mock.module("@/domains/chat/hooks/use-autonomy-selection", () => ({
     selectAutonomy,
   }),
 }));
+const selectMode = mock<(value: string) => Promise<boolean>>(async () => true);
+const modeSelection = composerModeSelectionFixture();
+mock.module("@/domains/chat/hooks/use-mode-selection", () => ({
+  useModeSelection: () => ({
+    ...modeSelection,
+    selectMode,
+  }),
+}));
 
 afterEach(() => {
   cleanup();
   openProfileQuickAdd.mockClear();
   selectAutonomy.mockClear();
+  selectMode.mockClear();
+  modeSelection.mode = "balanced";
+  modeSelection.modeReady = true;
+  modeSelection.profiles = modePickerProfiles;
+  modeSelection.allProfiles = modePickerProfiles;
+  modeSelection.preferencesAvailable = true;
+  modeSelection.supportsPreferences = true;
 });
 describe("composer configuration menu", () => {
   test.each(["ctrlKey", "metaKey"])(
@@ -103,19 +124,17 @@ describe("composer configuration menu", () => {
     },
   );
   test("All models groups custom profiles and reuses the creation action", () => {
-    const configuration = composerConfigurationFixture();
-    configuration.profiles.push(
-      ...[1, 2, 3].map((i) => ({
-        name: `custom-${i}`,
-        label: `Custom ${i}`,
-        provider: "anthropic" as const,
-        model: "claude-fable-5",
-      })),
-    );
-    configuration.selectMode = mock(async () => true);
+    const customs = [1, 2, 3].map((i) => ({
+      name: `custom-${i}`,
+      label: `Custom ${i}`,
+      provider: "anthropic" as const,
+      model: "claude-fable-5",
+    }));
+    modeSelection.profiles = [...modePickerProfiles, ...customs];
+    modeSelection.allProfiles = [...modePickerProfiles, ...customs];
     render(
       <ComposerConfigurationContent
-        configuration={configuration}
+        configuration={composerConfigurationFixture()}
         mobile
         attachments={null}
       />,
@@ -129,14 +148,13 @@ describe("composer configuration menu", () => {
     const invite = openProfileQuickAdd.mock.calls[0]?.[0];
     expect(invite?.existingNames).toContain("custom-1");
     invite?.onCreated("custom-1");
-    expect(configuration.selectMode).toHaveBeenCalledWith("custom-1");
+    expect(selectMode).toHaveBeenCalledWith("custom-1");
   });
   test("Escape from All models returns to the group before closing the menu", () => {
-    const configuration = composerConfigurationFixture();
-    configuration.setOpen = mock(() => {});
+    const setOpen = mock(() => {});
     render(
       <ComposerConfigurationContent
-        configuration={configuration}
+        configuration={{ ...composerConfigurationFixture(), setOpen }}
         mobile={false}
         attachments={null}
       />,
@@ -147,19 +165,18 @@ describe("composer configuration menu", () => {
       key: "Escape",
     });
     expect(screen.getByRole("radiogroup", { name: "Model" })).toBeTruthy();
-    expect(configuration.setOpen).not.toHaveBeenCalled();
+    expect(setOpen).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByRole("button", { name: "Model" }), {
       key: "Escape",
     });
-    expect(configuration.setOpen).toHaveBeenCalledWith(false);
+    expect(setOpen).toHaveBeenCalledWith(false);
   });
   test("legacy preferences explain the update without a visibility toggle", () => {
-    const configuration = composerConfigurationFixture();
-    configuration.preferencesAvailable = false;
-    configuration.supportsPreferences = false;
+    modeSelection.preferencesAvailable = false;
+    modeSelection.supportsPreferences = false;
     render(
       <ComposerConfigurationContent
-        configuration={configuration}
+        configuration={composerConfigurationFixture()}
         mobile={false}
         attachments={null}
       />,

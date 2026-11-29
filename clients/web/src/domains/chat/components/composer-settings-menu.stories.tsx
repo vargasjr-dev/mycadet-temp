@@ -1,33 +1,32 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { useState, type SetStateAction } from "react";
+import { useMemo, useState } from "react";
 import { ComposerSettingsSurface } from "@/domains/chat/components/composer-settings-menu";
-import { composerConfigurationFixture } from "@/domains/chat/components/composer-configuration.test-utils";
-import { favoriteModes } from "@/domains/chat/utils/composer-configuration";
+import {
+  composerConfigurationFixture,
+  modePickerProfiles,
+} from "@/domains/chat/components/composer-configuration.test-utils";
+import { useConversationStore } from "@/stores/conversation-store";
+import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
+import { client as daemonClient } from "@/generated/daemon/client.gen";
+import { stubClientFetch } from "@/lib/stub-client-fetch";
 
-function useDemoConfiguration({
-  manyModes = false,
-  state: initialState = "ready",
-}: {
-  mobile?: boolean;
-  manyModes?: boolean;
-  state?: "ready" | "loading" | "legacy";
-}) {
-  const [state, setState] = useState(() => {
-    const base = composerConfigurationFixture();
-    base.open = false;
-    if (initialState === "loading") {
-      base.modeReady = false;
-      base.mode = null;
-    }
-    if (initialState === "legacy") {
-      base.supportsPreferences = false;
-      base.preferencesAvailable = false;
-    }
-    if (manyModes) {
-      base.profiles = [
-        ...base.profiles,
-        ...Array.from({ length: 3 }, (_, i) => ({
+/**
+ * The menu reads its mode selection from the real `useModeSelection` hook
+ * (the chrome — open state + send gate — rides the configuration prop). The
+ * stories stub the daemon endpoints the hook fetches so the picker renders
+ * from fixtures; the per-demo state knobs shape the stub's answers.
+ */
+const ASSISTANT_ID = "assistant-1";
+const CONVERSATION_ID = "conv-1";
+
+type DemoState = "ready" | "loading" | "legacy";
+
+function stubDaemon(state: DemoState, manyModes: boolean) {
+  const profiles = [
+    ...modePickerProfiles,
+    ...(manyModes
+      ? Array.from({ length: 3 }, (_, i) => ({
           name: `custom-${i}`,
           label: ["Research", "Creative", "Code"][i],
           description: [
@@ -38,48 +37,87 @@ function useDemoConfiguration({
           provider: "anthropic" as const,
           model: "claude-fable-5",
           source: "user" as const,
-        })),
-      ];
-      base.allProfiles = base.profiles;
+        }))
+      : []),
+  ];
+  const preferences = {
+    favoriteModeIds: [] as string[],
+    lastModeId: null as string | null,
+    lastAutonomy: null as string | null,
+  };
+  return stubClientFetch(daemonClient, (request) => {
+    const url = new URL(request.url);
+    const { pathname, method } = {
+      pathname: url.pathname,
+      method: request.method,
+    };
+    if (pathname.endsWith("/healthz")) {
+      return new Response(
+        JSON.stringify({
+          capabilities: {
+            composerSettings: state !== "legacy",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
     }
-    return base;
+    if (pathname.endsWith("/config") && method === "GET") {
+      if (state === "loading") {
+        return new Promise<Response>(() => {});
+      }
+      return new Response(
+        JSON.stringify({
+          llm: {
+            profiles: Object.fromEntries(
+              profiles.map(({ name, ...profile }) => [name, profile]),
+            ),
+            profileOrder: profiles.map((entry) => entry.name),
+            activeProfile: "balanced",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (pathname.endsWith("/composer/settings")) {
+      if (method === "GET") {
+        return new Response(JSON.stringify({ preferences }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (method === "PATCH") {
+        const body = request.body
+          ? (JSON.parse(String(request.body)) as Partial<typeof preferences>)
+          : {};
+        Object.assign(preferences, body);
+        return new Response(JSON.stringify({ preferences }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+    if (pathname.endsWith("/inferenceprofile")) {
+      return new Response(null, { status: 204 });
+    }
+    return new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
   });
-  const configuration = {
-    ...state,
-    favorites: favoriteModes(
-      state.preferences.favoriteModeIds,
-      state.profiles,
-      state.mode,
-    ),
-    selectMode: async (mode: string) => {
-      setState((current) => ({
-        ...current,
-        mode,
-        preferences: {
-          ...current.preferences,
-          favoriteModeIds: favoriteModes(
-            current.preferences.favoriteModeIds,
-            current.profiles,
-            mode,
-          ).map((entry) => entry.name),
-        },
-      }));
-      return true;
-    },
-  };
-  return {
-    ...configuration,
-    setOpen: (next: SetStateAction<boolean>) =>
-      setState((current) => {
-        const open = typeof next === "function" ? next(current.open) : next;
-        return { ...current, open };
-      }),
-  };
 }
 
-function SurfaceDemo(props: Parameters<typeof useDemoConfiguration>[0]) {
-  const { mobile = false } = props;
-  const configuration = useDemoConfiguration(props);
+function SurfaceDemo({
+  mobile = false,
+}: {
+  mobile?: boolean;
+  manyModes?: boolean;
+  state?: DemoState;
+}) {
+  const [open, setOpen] = useState(false);
+  const configuration = useMemo(
+    () => ({ ...composerConfigurationFixture(), open, setOpen }),
+    [open],
+  );
   return (
     <div className="flex min-h-screen flex-col justify-end bg-[var(--surface-base)] p-6">
       <div className="max-w-3xl rounded-[18px] border border-[var(--border-subtle)] bg-[var(--surface-lift)] p-4">
@@ -92,7 +130,7 @@ function SurfaceDemo(props: Parameters<typeof useDemoConfiguration>[0]) {
             pickers={{
               camera: () => {},
               photos: () => {},
-              files: () => configuration.setOpen(false),
+              files: () => setOpen(false),
             }}
           />
         </div>
@@ -107,6 +145,14 @@ const meta = {
   args: { manyModes: true },
   globals: { theme: "dark" },
   parameters: { layout: "fullscreen" },
+  beforeEach: (context) => {
+    const { manyModes = false, state: demoState = "ready" } = (context.args ??
+      {}) as { manyModes?: boolean; state?: DemoState };
+    useResolvedAssistantStore.setState({ assistantId: ASSISTANT_ID });
+    useConversationStore.getState().reset();
+    useConversationStore.getState().setActiveConversationId(CONVERSATION_ID);
+    return stubDaemon(demoState, manyModes);
+  },
   play: async ({ canvasElement }) => openMenu(canvasElement),
 } satisfies Meta<typeof SurfaceDemo>;
 export default meta;

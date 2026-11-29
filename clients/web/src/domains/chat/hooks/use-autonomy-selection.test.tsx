@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { composerConfigurationFixture } from "@/domains/chat/components/composer-configuration.test-utils";
+import {
+  composerModeSelectionFixture,
+  modePickerProfiles,
+} from "@/domains/chat/components/composer-configuration.test-utils";
 import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
 
 let supported: boolean | undefined = true;
@@ -34,8 +37,8 @@ mock.module("@/lib/threshold-api", () => ({
   setConversationOverride: setOverride,
   setGlobalThresholds: setGlobal,
 }));
-const fixture = composerConfigurationFixture();
-let prefs = { ...fixture.preferences };
+const modeSelection = composerModeSelectionFixture();
+let prefs = { ...modeSelection.preferences };
 const getSettings = mock(async () => ({ data: { preferences: prefs } }));
 const patch = mock(async ({ body }: { body: Partial<typeof prefs> }) => {
   prefs = { ...prefs, ...body };
@@ -46,9 +49,9 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
     data: {
       llm: {
         profiles: Object.fromEntries(
-          fixture.profiles.map(({ name, ...profile }) => [name, profile]),
+          modePickerProfiles.map(({ name, ...profile }) => [name, profile]),
         ),
-        profileOrder: fixture.profiles.map((entry) => entry.name),
+        profileOrder: modePickerProfiles.map((entry) => entry.name),
         activeProfile: "balanced",
       },
     },
@@ -87,7 +90,7 @@ beforeEach(() => {
   useResolvedAssistantStore.setState({ assistantId: "assistant-1" });
   probeCapability.mockReset();
   probeCapability.mockImplementation(async () => supported === true);
-  prefs = { ...fixture.preferences };
+  prefs = { ...modeSelection.preferences };
   getSettings.mockReset();
   getSettings.mockImplementation(async () => ({
     data: { preferences: prefs },
@@ -251,4 +254,42 @@ test("an autonomy save finishing in another chat cannot replace its selection", 
   });
   expect(hook.result.current.autonomy).toBe("medium");
   expect(overrides.get("conv-2")).toBeUndefined();
+});
+
+test("a failed pending autonomy promotion restores the confirmed choice", async () => {
+  useConversationStore.getState().setPendingDraftAutonomy("conv-1", "none");
+  setOverride.mockRejectedValueOnce(new Error("offline"));
+  const hook = setup();
+  await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
+  expect(hook.result.current.autonomy).toBe("medium");
+  expect(
+    useConversationStore.getState().pendingDraftAutonomy.has("conv-1"),
+  ).toBe(false);
+});
+
+test("a newer pending autonomy is promoted after an in-flight save settles", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  setOverride.mockImplementationOnce(async (_assistant, id, threshold) => {
+    await gate;
+    overrides.set(id, threshold);
+  });
+  useConversationStore.getState().setPendingDraftAutonomy("conv-1", "none");
+  setup();
+  await waitFor(() => expect(setOverride).toHaveBeenCalledTimes(1));
+  act(() => {
+    useConversationStore.getState().setPendingDraftAutonomy("conv-1", "high");
+  });
+  await act(async () => {
+    release();
+  });
+  await waitFor(() => {
+    expect(overrides.get("conv-1")).toBe("high");
+    expect(
+      useConversationStore.getState().pendingDraftAutonomy.has("conv-1"),
+    ).toBe(false);
+  });
+  expect(setOverride).toHaveBeenCalledTimes(2);
 });
