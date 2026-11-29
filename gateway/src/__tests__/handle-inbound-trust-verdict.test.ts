@@ -132,13 +132,8 @@ function insertChannel(args: {
 function makeConfig(): GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
-    maxAttachmentBytes: { default: 50 * 1024 * 1024 },
-    maxAttachmentConcurrency: 3,
-    maxWebhookPayloadBytes: 1048576,
     port: 7830,
     routingEntries: [],
-    runtimeInitialBackoffMs: 500,
-    runtimeMaxRetries: 2,
     runtimeProxyRequireAuth: false,
     runtimeTimeoutMs: 30000,
     trustProxy: false,

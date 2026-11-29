@@ -13,7 +13,11 @@
 import type { Logger } from "pino";
 
 import type { GatewayInboundAttachment } from "../channels/inbound-event.js";
-import type { AttachmentByteChannel, GatewayConfig } from "../config.js";
+import type { AttachmentByteLimits, AttachmentByteChannel } from "../config.js";
+import {
+  ATTACHMENT_BYTE_LIMITS,
+  MAX_ATTACHMENT_CONCURRENCY,
+} from "../config.js";
 import type { UploadAttachmentInput } from "../runtime/client.js";
 
 export type IngestibleAttachment = Omit<GatewayInboundAttachment, "type">;
@@ -55,7 +59,6 @@ export type AttachmentIngestResult = {
 };
 
 export async function ingestAttachments(
-  config: GatewayConfig,
   channel: AttachmentByteChannel,
   attachments: readonly IngestibleAttachment[],
   log: Logger,
@@ -72,12 +75,20 @@ export async function ingestAttachments(
           isSkippableError: (error: unknown) => boolean;
         };
   },
+  /**
+   * Limits default to the gateway's constants; the explicit override exists
+   * for tests, which exercise the oversized-rejection paths against tiny
+   * payloads.
+   */
+  {
+    limits = ATTACHMENT_BYTE_LIMITS,
+    concurrency = MAX_ATTACHMENT_CONCURRENCY,
+  }: { limits?: AttachmentByteLimits; concurrency?: number } = {},
 ): Promise<AttachmentIngestResult> {
   const attachmentIds: string[] = [];
   const failedAttachmentNames: string[] = [];
   const oversizedAttachments: OversizedAttachment[] = [];
-  const maxBytes =
-    config.maxAttachmentBytes[channel] ?? config.maxAttachmentBytes.default;
+  const maxBytes = limits[channel] ?? limits.default;
 
   const eligible = attachments.filter((attachment) => {
     if (attachment.fileSize !== undefined && attachment.fileSize > maxBytes) {
@@ -99,8 +110,8 @@ export async function ingestAttachments(
     return true;
   });
 
-  for (let i = 0; i < eligible.length; i += config.maxAttachmentConcurrency) {
-    const batch = eligible.slice(i, i + config.maxAttachmentConcurrency);
+  for (let i = 0; i < eligible.length; i += concurrency) {
+    const batch = eligible.slice(i, i + concurrency);
     const results = await Promise.allSettled(
       batch.map(async (attachment) => {
         const downloaded = await options.download(attachment, maxBytes);

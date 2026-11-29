@@ -16,26 +16,44 @@ export type AttachmentByteLimits = {
 export type GatewayConfig = {
   assistantRuntimeBaseUrl: string;
   tunnelBaseUrl?: string;
-  maxAttachmentBytes: AttachmentByteLimits;
-  maxAttachmentConcurrency: number;
-  maxWebhookPayloadBytes: number;
-  /**
-   * Body cap for the inbound email webhook (`/webhooks/email`). Email
-   * attachments arrive inlined as base64 in the payload, so this ceiling is
-   * much larger than {@link maxWebhookPayloadBytes} to fit the cloud's
-   * per-file / per-message attachment cap. Optional — callers fall back to
-   * {@link maxWebhookPayloadBytes} when unset.
-   */
-  maxEmailWebhookPayloadBytes?: number;
   port: number;
   routingEntries: RoutingEntry[];
-  runtimeInitialBackoffMs: number;
-  runtimeMaxRetries: number;
   runtimeProxyRequireAuth: boolean;
   runtimeTimeoutMs: number;
   /** When true, trust X-Forwarded-For for client IP resolution (set when behind a reverse proxy). */
   trustProxy: boolean;
 };
+
+// ---------------------------------------------------------------------------
+// Limits — constants, not configuration
+//
+// These live beside the config type because that is where readers look for
+// them, but they are deliberately plain exports: nothing feeds them through
+// loadConfig, so there is no illusion of tunability.
+// ---------------------------------------------------------------------------
+
+/** Per-channel inbound attachment caps. */
+export const ATTACHMENT_BYTE_LIMITS: AttachmentByteLimits = {
+  telegram: 20 * 1024 * 1024, // Telegram Bot API getFile (download) limit
+  slack: 100 * 1024 * 1024, // Slack standard plan
+  whatsapp: 16 * 1024 * 1024, // WhatsApp Business API limit
+  // Discord's attachment limit can exceed this value; the runtime's
+  // MAX_UPLOAD_BYTES cap of 100 MB is the effective ceiling.
+  discord: 100 * 1024 * 1024,
+  email: 25 * 1024 * 1024, // Platform inbound-attachment per-file cap
+  default: 100 * 1024 * 1024, // Fallback; capped by runtime MAX_UPLOAD_BYTES (100 MB)
+};
+
+export const MAX_ATTACHMENT_CONCURRENCY = 3;
+
+export const MAX_WEBHOOK_PAYLOAD_BYTES = 1024 * 1024;
+
+/** Fits the cloud's inbound-attachment cap (25 MB/file × 10 files), expanded by base64 (~4/3) plus body/JSON overhead. */
+export const MAX_EMAIL_WEBHOOK_PAYLOAD_BYTES = 350 * 1024 * 1024;
+
+export const RUNTIME_RETRY_INITIAL_BACKOFF_MS = 500;
+
+export const RUNTIME_RETRY_MAX_RETRIES = 2;
 
 type RoutingEntry = {
   type: "conversation_id" | "actor_id";
@@ -180,25 +198,8 @@ export function loadConfig(): GatewayConfig {
   return {
     assistantRuntimeBaseUrl,
     tunnelBaseUrl,
-    maxAttachmentBytes: {
-      telegram: 20 * 1024 * 1024, // Telegram Bot API getFile (download) limit
-      slack: 100 * 1024 * 1024, // Slack standard plan
-      whatsapp: 16 * 1024 * 1024, // WhatsApp Business API limit
-      // Discord's attachment limit can exceed this value; the runtime's
-      // MAX_UPLOAD_BYTES cap of 100 MB is the effective ceiling.
-      discord: 100 * 1024 * 1024,
-      email: 25 * 1024 * 1024, // Platform inbound-attachment per-file cap
-      default: 100 * 1024 * 1024, // Fallback; capped by runtime MAX_UPLOAD_BYTES (100 MB)
-    },
-    maxAttachmentConcurrency: 3,
-    maxWebhookPayloadBytes: 1024 * 1024,
-    // Fits the cloud's inbound-attachment cap (25 MB/file × 10 files),
-    // expanded by base64 (~4/3) plus body/JSON overhead.
-    maxEmailWebhookPayloadBytes: 350 * 1024 * 1024,
     port,
     routingEntries,
-    runtimeInitialBackoffMs: 500,
-    runtimeMaxRetries: 2,
     runtimeProxyRequireAuth,
     runtimeTimeoutMs,
     trustProxy,

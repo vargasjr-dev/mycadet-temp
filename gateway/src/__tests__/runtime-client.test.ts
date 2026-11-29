@@ -42,16 +42,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     port: 7830,
     runtimeProxyRequireAuth: true,
     runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
     trustProxy: false,
     ...overrides,
   };
@@ -222,7 +212,7 @@ describe("circuit breaker state transitions", () => {
 
   test("4xx errors do not trip the circuit breaker", async () => {
     fetchMock = mock(async () => new Response("Bad request", { status: 400 }));
-    const config = makeConfig({ runtimeMaxRetries: 0 });
+    const config = makeConfig();
 
     // Fire multiple 4xx errors — should never trip the breaker
     for (let i = 0; i < 10; i++) {
@@ -239,11 +229,11 @@ describe("circuit breaker state transitions", () => {
 
   test("consecutive 5xx errors trip the breaker after threshold", async () => {
     fetchMock = mock(async () => new Response("Server error", { status: 500 }));
-    const config = makeConfig({ runtimeMaxRetries: 0 });
+    const config = makeConfig();
 
-    // Each call that exhausts retries with 5xx increments the failure counter.
-    // With runtimeMaxRetries=0, each call = 1 failure + cbOnFailure.
-    // Threshold is 5, so after 5 failed calls the breaker opens.
+    // Each forward that exhausts the (fixed) retries with 5xx increments
+    // the failure counter once. Threshold is 5, so after 5 failed forwards
+    // the breaker opens.
     for (let i = 0; i < 5; i++) {
       await forwardToRuntime(config, payload).catch(() => {});
     }
@@ -252,10 +242,10 @@ describe("circuit breaker state transitions", () => {
     await expect(forwardToRuntime(config, payload)).rejects.toBeInstanceOf(
       CircuitBreakerOpenError,
     );
-  });
+  }, 30000);
 
   test("successful call after failures resets the breaker", async () => {
-    const config = makeConfig({ runtimeMaxRetries: 0 });
+    const config = makeConfig();
 
     // Accumulate some failures (but below threshold)
     fetchMock = mock(async () => new Response("Server error", { status: 500 }));
@@ -281,7 +271,7 @@ describe("circuit breaker state transitions", () => {
     );
     const result = await forwardToRuntime(config, payload);
     expect(result.accepted).toBe(true);
-  });
+  }, 30000);
 });
 
 describe("forwardTwilioVoiceWebhook", () => {

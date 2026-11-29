@@ -116,20 +116,10 @@ const FOUR_HOURS_MS = 4 * 60 * 60 * 1_000;
 function makeConfig(): GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    maxWebhookPayloadBytes: 1024 * 1024,
     port: 7830,
     // Intentionally empty: no conversation_id entry for CHANNEL, so
     // `isChannelSubscribed` cannot mask the arming behaviour under test.
     routingEntries: [],
-    runtimeInitialBackoffMs: 500,
-    runtimeMaxRetries: 2,
     runtimeProxyRequireAuth: false,
     runtimeTimeoutMs: 30000,
     trustProxy: false,

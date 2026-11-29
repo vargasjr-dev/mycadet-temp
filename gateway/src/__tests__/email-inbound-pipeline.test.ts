@@ -37,10 +37,7 @@ mock.module("../runtime/client.js", () => ({
   resetConversation: mock(() => Promise.resolve()),
 }));
 
-const attachmentConfig = {
-  maxAttachmentBytes: { email: 25 * 1024 * 1024, default: 100 * 1024 * 1024 },
-  maxAttachmentConcurrency: 3,
-} as unknown as GatewayConfig;
+const attachmentConfig = {} as unknown as GatewayConfig;
 
 const { runEmailInboundPipeline } =
   await import("../email/inbound-pipeline.js");

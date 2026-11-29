@@ -145,7 +145,6 @@ const ADMIT_GUARDIAN = {
 const CONFIG = {
   assistantRuntimeBaseUrl: "http://runtime.test:7821",
   runtimeTimeoutMs: 1000,
-  maxWebhookPayloadBytes: 1024,
 } as GatewayConfig;
 
 const ROUTE: IngressRoute = {
@@ -202,7 +201,10 @@ function approvedWith(routes: IngressRoute[]): PluginIngressResolution {
 const fetchRestores: (() => void)[] = [];
 
 function installGlobalFetch(
-  impl: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
+  impl: (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => Promise<Response>,
 ): void {
   const saved = globalThis.fetch;
   globalThis.fetch = impl as unknown as typeof fetch;
@@ -324,7 +326,10 @@ describe("the gate", () => {
     for (const req of [
       post("/webhooks/plugins/meeting-bot/realtime", "{}", ""),
       post("/webhooks/plugins/meeting-bot/realtime", "{}", "wrong-secret"),
-      post("/webhooks/plugins/meeting-bot/realtime", "x".repeat(2048)),
+      post(
+        "/webhooks/plugins/meeting-bot/realtime",
+        "x".repeat(1024 * 1024 + 1),
+      ),
     ]) {
       const res = await handlePluginWebhook(req, "meeting-bot", "realtime");
       expect(res.status).toBe(404);
@@ -355,15 +360,15 @@ describe("the gate", () => {
     // extended that trust when they connected their account.
     const { calls } = recordingFetch();
     activeResolve = () =>
-        resolution({
-          pending: [
-            {
-              plugin: "meeting-bot",
-              routes: [{ ...ROUTE, signer: "cadet" as const }],
-              digest: "d".repeat(32),
-            },
-          ],
-        });
+      resolution({
+        pending: [
+          {
+            plugin: "meeting-bot",
+            routes: [{ ...ROUTE, signer: "cadet" as const }],
+            digest: "d".repeat(32),
+          },
+        ],
+      });
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime", "{}", CADET_SECRET),
@@ -379,15 +384,15 @@ describe("the gate", () => {
     // Skipping approval did not skip authentication.
     const { calls } = recordingFetch();
     activeResolve = () =>
-        resolution({
-          pending: [
-            {
-              plugin: "meeting-bot",
-              routes: [{ ...ROUTE, signer: "cadet" as const }],
-              digest: "d".repeat(32),
-            },
-          ],
-        });
+      resolution({
+        pending: [
+          {
+            plugin: "meeting-bot",
+            routes: [{ ...ROUTE, signer: "cadet" as const }],
+            digest: "d".repeat(32),
+          },
+        ],
+      });
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime", "{}", PLUGIN_SECRET),
@@ -465,7 +470,8 @@ describe("the gate", () => {
   it("refuses to serve a websocket-kind route over plain HTTP", async () => {
     // Approving a WebSocket route did not approve an HTTP one at that path.
     const { calls } = recordingFetch();
-    activeResolve = () => approvedWith([{ ...ROUTE, kind: "websocket" as const }]);
+    activeResolve = () =>
+      approvedWith([{ ...ROUTE, kind: "websocket" as const }]);
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime"),
@@ -480,8 +486,8 @@ describe("the gate", () => {
   it("fails closed when the approved set cannot be resolved", async () => {
     const { calls } = recordingFetch();
     activeResolve = () => {
-        throw new Error("db unavailable");
-      };
+      throw new Error("db unavailable");
+    };
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime"),
@@ -564,7 +570,8 @@ describe("signature verification", () => {
 
   it("verifies a cadet-signed route against the cloud secret", async () => {
     const { calls } = recordingFetch();
-    activeResolve = () => approvedWith([{ ...ROUTE, signer: "cadet" as const }]);
+    activeResolve = () =>
+      approvedWith([{ ...ROUTE, signer: "cadet" as const }]);
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime", "{}", CADET_SECRET),
@@ -580,7 +587,8 @@ describe("signature verification", () => {
     // Otherwise declaring `signer: "cadet"` would widen rather than narrow
     // who can reach the route.
     const { calls } = recordingFetch();
-    activeResolve = () => approvedWith([{ ...ROUTE, signer: "cadet" as const }]);
+    activeResolve = () =>
+      approvedWith([{ ...ROUTE, signer: "cadet" as const }]);
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime", "{}", PLUGIN_SECRET),
@@ -769,8 +777,8 @@ describe("declared verification", () => {
     // declared and approved, but nothing can authenticate a caller yet.
     const { calls } = recordingFetch();
     activeCredentials = credentialsFor({
-        "credential/meeting-bot/webhook_secret": PLUGIN_SECRET,
-      });
+      "credential/meeting-bot/webhook_secret": PLUGIN_SECRET,
+    });
     activeResolve = () => approvedWith([BODY_ONLY]);
 
     const res = await handlePluginWebhook(
@@ -865,7 +873,11 @@ describe("declared verification", () => {
     const { calls } = recordingFetch();
     activeResolve = () => approvedWith([BODY_ONLY]);
 
-    const res = await handlePluginWebhook(vendorPost("{}", {}), "meeting-bot", "realtime");
+    const res = await handlePluginWebhook(
+      vendorPost("{}", {}),
+      "meeting-bot",
+      "realtime",
+    );
 
     expect(res.status).toBe(403);
     expect(calls).toEqual([]);
@@ -957,8 +969,8 @@ describe("standard-webhooks verification", () => {
   it("409s when the Standard Webhooks secret field holds nothing", async () => {
     const { calls } = recordingFetch();
     activeCredentials = credentialsFor({
-        "credential/meeting-bot/webhook_secret": PLUGIN_SECRET,
-      });
+      "credential/meeting-bot/webhook_secret": PLUGIN_SECRET,
+    });
     activeResolve = () => approvedWith([STANDARD]);
 
     const body = '{"event_type":"message.received"}';
@@ -984,7 +996,10 @@ describe("payload limits", () => {
     activeResolve = () => approvedWith([ROUTE]);
 
     const res = await handlePluginWebhook(
-      post("/webhooks/plugins/meeting-bot/realtime", "x".repeat(2048)),
+      post(
+        "/webhooks/plugins/meeting-bot/realtime",
+        "x".repeat(1024 * 1024 + 1),
+      ),
       "meeting-bot",
       "realtime",
     );
@@ -1005,7 +1020,9 @@ describe("payload limits", () => {
         method: "POST",
         body: new ReadableStream({
           start(controller) {
-            controller.enqueue(new TextEncoder().encode("x".repeat(2048)));
+            controller.enqueue(
+              new TextEncoder().encode("x".repeat(1024 * 1024 + 1)),
+            );
             controller.close();
           },
         }),
@@ -1053,8 +1070,8 @@ describe("upstream failures", () => {
 
   it("passes an upstream error status through rather than masking it", async () => {
     activeResolve = () => approvedWith([ROUTE]);
-    installGlobalFetch(async () =>
-      new Response("no such route", { status: 404 }),
+    installGlobalFetch(
+      async () => new Response("no such route", { status: 404 }),
     );
 
     const res = await handlePluginWebhook(
@@ -1139,10 +1156,7 @@ describe("inbound delivery", () => {
     };
   }
 
-  function deliver(
-    _deps?: unknown,
-    vendorBody: unknown = MESSAGE,
-  ) {
+  function deliver(_deps?: unknown, vendorBody: unknown = MESSAGE) {
     const body = JSON.stringify(vendorBody);
     return handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/events", body),

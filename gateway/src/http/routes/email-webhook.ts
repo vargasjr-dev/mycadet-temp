@@ -1,5 +1,5 @@
 import { buildEmailTransportMetadata } from "../../channels/transport-hints.js";
-import { getConfig } from "../../config.js";
+import { getConfig, MAX_EMAIL_WEBHOOK_PAYLOAD_BYTES } from "../../config.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {
@@ -48,7 +48,7 @@ export async function handleEmailWebhook(req: Request): Promise<Response> {
   // larger ceiling than the generic webhook cap.
   const bodyResult = await readLimitedBody(
     req,
-    config.maxEmailWebhookPayloadBytes ?? config.maxWebhookPayloadBytes,
+    MAX_EMAIL_WEBHOOK_PAYLOAD_BYTES,
   );
   if (bodyResult.status === "too_large") {
     tlog.warn("Email webhook payload too large");

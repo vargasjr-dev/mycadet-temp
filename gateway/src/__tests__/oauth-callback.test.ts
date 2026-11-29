@@ -3,6 +3,7 @@ import type { GatewayConfig } from "../config.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
+import * as realConfig from "../config.js";
 setTestSigningKey();
 initSigningKey();
 
@@ -21,14 +22,12 @@ mock.module("../fetch.js", () => ({
 let activeConfig: GatewayConfig;
 
 mock.module("../config.js", () => ({
+  ...realConfig,
   getConfig: () => activeConfig,
 }));
 
-const {
-  handleOAuthCallback,
-  _resetConsumedStates,
-  MAX_CONSUMED_STATES,
-} = await import("../http/routes/oauth-callback.js");
+const { handleOAuthCallback, _resetConsumedStates, MAX_CONSUMED_STATES } =
+  await import("../http/routes/oauth-callback.js");
 
 activeConfig = makeConfig();
 
@@ -43,16 +42,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     port: 7830,
     runtimeProxyRequireAuth: true,
     runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
     trustProxy: false,
     ...overrides,
   };

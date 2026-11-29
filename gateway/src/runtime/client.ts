@@ -16,6 +16,10 @@ import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { ChannelId } from "../channels/types.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
 import { mintRelayToken } from "../auth/token-exchange.js";
+import {
+  RUNTIME_RETRY_INITIAL_BACKOFF_MS,
+  RUNTIME_RETRY_MAX_RETRIES,
+} from "../config.js";
 import type { GatewayConfig } from "../config.js";
 import { fetchImpl } from "../fetch.js";
 import { getLogger } from "../logger.js";
@@ -227,11 +231,11 @@ export async function forwardToRuntime(
 
   // Half-open probes get a single attempt — retries would defeat the
   // purpose of cautiously testing whether the runtime has recovered.
-  const maxRetries = isHalfOpenProbe ? 0 : config.runtimeMaxRetries;
+  const maxRetries = isHalfOpenProbe ? 0 : RUNTIME_RETRY_MAX_RETRIES;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (attempt > 0) {
-      const delay = config.runtimeInitialBackoffMs * Math.pow(2, attempt - 1);
+      const delay = RUNTIME_RETRY_INITIAL_BACKOFF_MS * Math.pow(2, attempt - 1);
       log.debug({ attempt, delay }, "Retrying runtime forward");
       await new Promise((r) => setTimeout(r, delay));
     }

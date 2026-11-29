@@ -7,6 +7,7 @@ import { credentialKey } from "../../credential-key.js";
 
 // --- Mocks ----------------------------------------------------------------
 
+import * as realConfig from "../../config.js";
 type MockInboundResult = {
   forwarded: boolean;
   rejected: boolean;
@@ -47,6 +48,7 @@ let activeConfig: GatewayConfig;
 let activeCredentials: CredentialCache;
 
 mock.module("../../config.js", () => ({
+  ...realConfig,
   getConfig: () => activeConfig,
 }));
 
@@ -56,9 +58,8 @@ mock.module("../../credential-cache.js", () => ({
 
 // Import after mocks are registered
 const { handleEmailWebhook } = await import("./email-webhook.js");
-const { getEmailDedupCache, resetForTests } = await import(
-  "../../email/dedup.js"
-);
+const { getEmailDedupCache, resetForTests } =
+  await import("../../email/dedup.js");
 
 // --- Helpers ---------------------------------------------------------------
 
@@ -204,13 +205,6 @@ describe("email-webhook", () => {
     expect(res2.status).toBe(200);
     // Second call should be deduped
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("rejects payloads exceeding size limit", async () => {
-    activeConfig = { ...baseConfig, maxWebhookPayloadBytes: 10 };
-    const body = makeEmailPayload();
-    const res = await handleEmailWebhook(postRequest(body));
-    expect(res.status).toBe(413);
   });
 
   it("rejects invalid JSON with 400", async () => {
@@ -361,7 +355,9 @@ describe("email-webhook", () => {
     await handleEmailWebhook(postRequest(body));
 
     // The dedup cache should have reserved this message ID
-    const status = getEmailDedupCache().reserve("<unique-dedup-id@example.com>");
+    const status = getEmailDedupCache().reserve(
+      "<unique-dedup-id@example.com>",
+    );
     // Should return false because it's already reserved/marked
     expect(status).toBe(false);
   });
@@ -431,14 +427,14 @@ describe("email-webhook", () => {
     // Simulate: initial cache miss, force-refresh returns real secret,
     // but signature doesn't match. Should be 403 (not 409 "not configured").
     activeCredentials = {
-        get: async (_key: string, opts?: { force?: boolean }) => {
-          // First call: cache miss
-          if (!opts?.force) return undefined;
-          // Force-refresh: return real secret
-          return TEST_WEBHOOK_SECRET;
-        },
-        invalidate: () => {},
-      } as unknown as CredentialCache;
+      get: async (_key: string, opts?: { force?: boolean }) => {
+        // First call: cache miss
+        if (!opts?.force) return undefined;
+        // Force-refresh: return real secret
+        return TEST_WEBHOOK_SECRET;
+      },
+      invalidate: () => {},
+    } as unknown as CredentialCache;
 
     const body = makeEmailPayload({
       messageId: "<stale-var-fix@example.com>",
@@ -545,8 +541,8 @@ describe("email-webhook", () => {
     expect(res.status).toBe(500);
     expect(handleInboundMock).not.toHaveBeenCalled();
     // Unreserved so the cloud's retry delivery can be processed.
-    expect(getEmailDedupCache().reserve("<transient-upload-fail@example.com>")).toBe(
-      true,
-    );
+    expect(
+      getEmailDedupCache().reserve("<transient-upload-fail@example.com>"),
+    ).toBe(true);
   });
 });

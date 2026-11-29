@@ -27,7 +27,7 @@ import {
 import { PLUGIN_WEBHOOK_PATH_PATTERN } from "../../channels/plugin-ingress.js";
 import type { IngressSigner } from "../../channels/plugin-ingress.js";
 import type { RouteDefinition } from "./types.js";
-import { getConfig, type GatewayConfig } from "../../config.js";
+import { getConfig, MAX_WEBHOOK_PAYLOAD_BYTES } from "../../config.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {
@@ -59,13 +59,13 @@ const log = getLogger("plugin-webhook-ws");
  * a webhook payload, so a hundred of them would be gigabytes. Queued bytes
  * are capped as well, and an oversized single frame is refused outright —
  * a frame is a webhook-sized request to the plugin, so
- * `maxWebhookPayloadBytes` is the size that has to hold.
+ * MAX_WEBHOOK_PAYLOAD_BYTES is the size that has to hold.
  */
 const MAX_PENDING_FRAMES = 100;
 
 /** Total bytes a connection may hold queued, across all pending frames. */
-function maxQueuedBytes(config: GatewayConfig): number {
-  return config.maxWebhookPayloadBytes * 8;
+function maxQueuedBytes(): number {
+  return MAX_WEBHOOK_PAYLOAD_BYTES * 8;
 }
 
 function frameByteLength(frame: string | Uint8Array): number {
@@ -340,7 +340,7 @@ export function messagePluginWebhookWebsocket(
   // A single oversized frame is refused rather than queued: it could
   // never be delivered anyway, since it exceeds what the plugin's route
   // accepts as a webhook payload.
-  if (size > getConfig().maxWebhookPayloadBytes) {
+  if (size > MAX_WEBHOOK_PAYLOAD_BYTES) {
     log.warn(
       { plugin: data.plugin, path: data.path, size },
       "Plugin webhook frame exceeds the webhook payload cap — closing connection",
@@ -351,7 +351,7 @@ export function messagePluginWebhookWebsocket(
 
   if (
     data.queue.length >= MAX_PENDING_FRAMES ||
-    data.queuedBytes + size > maxQueuedBytes(getConfig())
+    data.queuedBytes + size > maxQueuedBytes()
   ) {
     log.warn(
       {

@@ -158,16 +158,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     port: 7830,
     runtimeProxyRequireAuth: true,
     runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
     trustProxy: false,
     ...overrides,
   };
@@ -385,12 +375,12 @@ describe("Twilio voice webhook", () => {
   });
 
   test("rejects oversized payload via Content-Length header", async () => {
-    activeConfig = makeConfig({ maxWebhookPayloadBytes: 100 });
+    activeConfig = makeConfig();
     const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        "Content-Length": "999999",
+        "Content-Length": "1048577",
         "X-Twilio-Signature": "irrelevant",
       },
       body: "x".repeat(200),
@@ -400,8 +390,8 @@ describe("Twilio voice webhook", () => {
   });
 
   test("rejects oversized payload via actual body size", async () => {
-    activeConfig = makeConfig({ maxWebhookPayloadBytes: 50 });
-    const largeBody = "CallSid=" + "A".repeat(100);
+    activeConfig = makeConfig();
+    const largeBody = "CallSid=" + "A".repeat(1024 * 1024);
     const url = "http://localhost:7830/webhooks/twilio/voice";
     const signature = computeSignature(
       url,

@@ -159,18 +159,8 @@ function makeManualTimerApi(delays: number[], callbacks: Array<() => void>) {
 function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
-    maxAttachmentBytes: {
-      telegram: 1,
-      slack: 1,
-      whatsapp: 1,
-      default: 1,
-    },
-    maxAttachmentConcurrency: 1,
-    maxWebhookPayloadBytes: 1,
     port: 7830,
     routingEntries: [],
-    runtimeInitialBackoffMs: 1,
-    runtimeMaxRetries: 0,
     runtimeProxyRequireAuth: true,
     runtimeTimeoutMs: 1,
     trustProxy: false,

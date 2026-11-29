@@ -263,16 +263,6 @@ describe("runtime proxy enforcement", () => {
       port: 7830,
       runtimeProxyRequireAuth: true,
       runtimeTimeoutMs: 30000,
-      runtimeMaxRetries: 2,
-      runtimeInitialBackoffMs: 500,
-      maxWebhookPayloadBytes: 1048576,
-      maxAttachmentBytes: {
-        telegram: 50 * 1024 * 1024,
-        slack: 100 * 1024 * 1024,
-        whatsapp: 16 * 1024 * 1024,
-        default: 50 * 1024 * 1024,
-      },
-      maxAttachmentConcurrency: 3,
       trustProxy: false,
     };
   }

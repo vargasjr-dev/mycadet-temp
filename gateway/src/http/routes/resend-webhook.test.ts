@@ -6,6 +6,7 @@ import { credentialKey } from "../../credential-key.js";
 
 // --- Mocks ----------------------------------------------------------------
 
+import * as realConfig from "../../config.js";
 const handleInboundMock = mock(() =>
   Promise.resolve({ forwarded: true, rejected: false } as Record<
     string,
@@ -34,6 +35,7 @@ mock.module("../../runtime/client.js", () => ({
 let activeCredentials: CredentialCache;
 
 mock.module("../../config.js", () => ({
+  ...realConfig,
   getConfig: () => config,
 }));
 
@@ -42,8 +44,12 @@ mock.module("../../credential-cache.js", () => ({
 }));
 
 // Import after mocks are registered
-const { handleResendWebhook, getResendDedupCache, resetForTests, normalizeResendToCadetPayload } =
-  await import("./resend-webhook.js");
+const {
+  handleResendWebhook,
+  getResendDedupCache,
+  resetForTests,
+  normalizeResendToCadetPayload,
+} = await import("./resend-webhook.js");
 
 activeCredentials = makeCaches().credentials;
 
@@ -128,11 +134,7 @@ describe("normalizeResendToCadetPayload sender authentication", () => {
 const SECRET_BYTES = Buffer.from("resend-webhook-secret-key-bytes");
 const WEBHOOK_SECRET = `whsec_${SECRET_BYTES.toString("base64")}`;
 
-const config = {
-  maxWebhookPayloadBytes: 1024 * 1024,
-  maxAttachmentBytes: { email: 25 * 1024 * 1024, default: 100 * 1024 * 1024 },
-  maxAttachmentConcurrency: 3,
-} as unknown as GatewayConfig;
+const config = {} as unknown as GatewayConfig;
 
 function makeCaches(opts?: { apiKey?: string; apiKeyThrows?: boolean }) {
   const credentials = {

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Logger } from "pino";
 import { z } from "zod";
-import { getConfig } from "../../config.js";
+import { getConfig, MAX_WEBHOOK_PAYLOAD_BYTES } from "../../config.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {
@@ -303,142 +303,136 @@ export async function handleResendWebhook(req: Request): Promise<Response> {
   const traceId = req.headers.get("x-trace-id") ?? undefined;
   const tlog = traceId ? log.child({ traceId }) : log;
 
-    if (req.method !== "POST") {
-      return Response.json({ error: "Method not allowed" }, { status: 405 });
-    }
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
 
-    // Cap body buffering before the (unauthenticated) signature check; a
-    // header-only guard is bypassable via chunked / absent Content-Length.
-    const bodyResult = await readLimitedBody(
-      req,
-      config.maxWebhookPayloadBytes,
+  // Cap body buffering before the (unauthenticated) signature check; a
+  // header-only guard is bypassable via chunked / absent Content-Length.
+  const bodyResult = await readLimitedBody(req, MAX_WEBHOOK_PAYLOAD_BYTES);
+  if (bodyResult.status === "too_large") {
+    tlog.warn("Resend webhook payload too large");
+    return Response.json({ error: "Payload too large" }, { status: 413 });
+  }
+  if (bodyResult.status === "unreadable") {
+    return Response.json({ error: "Failed to read body" }, { status: 400 });
+  }
+  const rawBody = bodyResult.text;
+
+  // ── Credential resolution ───────────────────────────────────────
+  // We need two credentials:
+  //   resend/webhook_secret — for Svix signature verification
+  //   resend/api_key        — for fetching email content from the API
+
+  const webhookSecret = await resolveCredentialWithRefresh(
+    credentials,
+    credentialKey("resend", "webhook_secret"),
+  );
+
+  if (!webhookSecret) {
+    tlog.warn("Resend webhook secret not configured — rejecting request");
+    return Response.json(
+      { error: "Webhook secret not configured" },
+      { status: 409 },
     );
-    if (bodyResult.status === "too_large") {
-      tlog.warn("Resend webhook payload too large");
-      return Response.json({ error: "Payload too large" }, { status: 413 });
-    }
-    if (bodyResult.status === "unreadable") {
-      return Response.json({ error: "Failed to read body" }, { status: 400 });
-    }
-    const rawBody = bodyResult.text;
+  }
 
-    // ── Credential resolution ───────────────────────────────────────
-    // We need two credentials:
-    //   resend/webhook_secret — for Svix signature verification
-    //   resend/api_key        — for fetching email content from the API
+  // ── Signature verification ──────────────────────────────────────
 
-    const webhookSecret = await resolveCredentialWithRefresh(
-      credentials,
-      credentialKey("resend", "webhook_secret"),
-    );
+  const signatureValid = await verifySecretWithRefresh({
+    credentials: credentials,
+    key: credentialKey("resend", "webhook_secret"),
+    verify: (secret) => verifySvixSignature(req.headers, rawBody, secret),
+    log: tlog,
+    label: "Resend webhook signature",
+  });
 
-    if (!webhookSecret) {
-      tlog.warn("Resend webhook secret not configured — rejecting request");
-      return Response.json(
-        { error: "Webhook secret not configured" },
-        { status: 409 },
-      );
-    }
+  if (!signatureValid) {
+    tlog.warn("Resend webhook signature verification failed");
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
 
-    // ── Signature verification ──────────────────────────────────────
+  // ── Parse event ─────────────────────────────────────────────────
 
-    const signatureValid = await verifySecretWithRefresh({
-      credentials: credentials,
-      key: credentialKey("resend", "webhook_secret"),
-      verify: (secret) => verifySvixSignature(req.headers, rawBody, secret),
-      log: tlog,
-      label: "Resend webhook signature",
-    });
-
-    if (!signatureValid) {
-      tlog.warn("Resend webhook signature verification failed");
-      return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    // ── Parse event ─────────────────────────────────────────────────
-
-    let event: ResendReceivedEvent;
-    try {
-      const parsed = JSON.parse(rawBody) as Record<string, unknown>;
-      if (parsed.type !== "email.received") {
-        // Acknowledge non-email events silently (delivery status, bounces, etc.)
-        tlog.debug({ type: parsed.type }, "Ignoring non-received Resend event");
-        return Response.json({ ok: true });
-      }
-      const validated = resendReceivedEventSchema.safeParse(parsed);
-      if (!validated.success) {
-        // An `email.received` event whose payload is unusable carries nothing
-        // to process — acknowledge without forwarding, as Resend expects a 2xx.
-        tlog.debug("Ignoring malformed Resend email.received event");
-        return Response.json({ ok: true });
-      }
-      event = validated.data;
-    } catch {
-      return Response.json({ error: "Invalid JSON" }, { status: 400 });
-    }
-
-    const emailId = event.data?.email_id;
-    const messageId = event.data?.message_id;
-
-    if (!emailId || !messageId) {
-      tlog.debug("Resend event missing email_id or message_id, acknowledging");
+  let event: ResendReceivedEvent;
+  try {
+    const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+    if (parsed.type !== "email.received") {
+      // Acknowledge non-email events silently (delivery status, bounces, etc.)
+      tlog.debug({ type: parsed.type }, "Ignoring non-received Resend event");
       return Response.json({ ok: true });
     }
-
-    // Dedup by message ID
-    if (!dedupCache.reserve(messageId)) {
-      tlog.info({ messageId }, "Duplicate Resend event, ignoring");
+    const validated = resendReceivedEventSchema.safeParse(parsed);
+    if (!validated.success) {
+      // An `email.received` event whose payload is unusable carries nothing
+      // to process — acknowledge without forwarding, as Resend expects a 2xx.
+      tlog.debug("Ignoring malformed Resend email.received event");
       return Response.json({ ok: true });
     }
+    event = validated.data;
+  } catch {
+    return Response.json({ error: "Invalid JSON" }, { status: 400 });
+  }
 
-    // ── Fetch email content ─────────────────────────────────────────
-    // The webhook payload only has metadata — we need the API to get
-    // the actual email body and headers.
+  const emailId = event.data?.email_id;
+  const messageId = event.data?.message_id;
 
-    const apiKeyResult = await resolveEmailCredentialOrRelease({
-      credentials: credentials,
-      key: credentialKey("resend", "api_key"),
-      dedupCache,
-      dedupKey: messageId,
-      log: tlog,
-      label: "Resend",
-    });
-    if (!apiKeyResult.ok) {
-      return apiKeyResult.response;
-    }
-    const apiKey = apiKeyResult.value;
+  if (!emailId || !messageId) {
+    tlog.debug("Resend event missing email_id or message_id, acknowledging");
+    return Response.json({ ok: true });
+  }
 
-    let emailContent: Awaited<ReturnType<typeof fetchResendEmailContent>> =
-      null;
-    if (apiKey) {
-      emailContent = await fetchResendEmailContent(emailId, apiKey);
-    } else {
-      tlog.warn(
-        "Resend API key not configured — email body will be unavailable",
-      );
-    }
+  // Dedup by message ID
+  if (!dedupCache.reserve(messageId)) {
+    tlog.info({ messageId }, "Duplicate Resend event, ignoring");
+    return Response.json({ ok: true });
+  }
 
-    // ── Normalize to CadetEmailPayload ─────────────────────────────
+  // ── Fetch email content ─────────────────────────────────────────
+  // The webhook payload only has metadata — we need the API to get
+  // the actual email body and headers.
 
-    const cadetPayload = normalizeResendToCadetPayload(event, emailContent);
-    if (!cadetPayload) {
-      tlog.debug("Resend event missing required fields, acknowledging");
-      dedupCache.mark(messageId);
-      return Response.json({ ok: true });
-    }
+  const apiKeyResult = await resolveEmailCredentialOrRelease({
+    credentials: credentials,
+    key: credentialKey("resend", "api_key"),
+    dedupCache,
+    dedupKey: messageId,
+    log: tlog,
+    label: "Resend",
+  });
+  if (!apiKeyResult.ok) {
+    return apiKeyResult.response;
+  }
+  const apiKey = apiKeyResult.value;
 
-    // ── Forward through the shared email pipeline ───────────────────
+  let emailContent: Awaited<ReturnType<typeof fetchResendEmailContent>> = null;
+  if (apiKey) {
+    emailContent = await fetchResendEmailContent(emailId, apiKey);
+  } else {
+    tlog.warn("Resend API key not configured — email body will be unavailable");
+  }
 
-    return runEmailInboundPipeline({
-      config,
-      log: tlog,
-      label: "Resend",
-      source: "resend",
-      dedupCache,
-      dedupKey: messageId,
-      cadetPayload,
-      traceId,
-      sendReply: apiKey ? buildResendReplySender(apiKey, tlog) : undefined,
-      logFields: { emailId },
-    });
+  // ── Normalize to CadetEmailPayload ─────────────────────────────
+
+  const cadetPayload = normalizeResendToCadetPayload(event, emailContent);
+  if (!cadetPayload) {
+    tlog.debug("Resend event missing required fields, acknowledging");
+    dedupCache.mark(messageId);
+    return Response.json({ ok: true });
+  }
+
+  // ── Forward through the shared email pipeline ───────────────────
+
+  return runEmailInboundPipeline({
+    config,
+    log: tlog,
+    label: "Resend",
+    source: "resend",
+    dedupCache,
+    dedupKey: messageId,
+    cadetPayload,
+    traceId,
+    sendReply: apiKey ? buildResendReplySender(apiKey, tlog) : undefined,
+    logFields: { emailId },
+  });
 }

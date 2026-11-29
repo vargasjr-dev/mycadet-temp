@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import pino from "pino";
-import type { GatewayConfig } from "../config.js";
+import type { AttachmentByteLimits } from "../config.js";
 import {
   appendFailedAttachmentNotice,
   AttachmentTooLargeError,
@@ -9,27 +9,19 @@ import {
 
 const log = pino({ level: "silent" });
 
-function config(overrides?: Partial<GatewayConfig>): GatewayConfig {
-  const base: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    maxAttachmentBytes: {
-      telegram: 20,
-      slack: 100,
-      whatsapp: 16,
-      discord: 100,
-      default: 100,
-    },
-    maxAttachmentConcurrency: 2,
-    maxWebhookPayloadBytes: 1024 * 1024,
-    port: 7830,
-    routingEntries: [],
-    runtimeInitialBackoffMs: 1,
-    runtimeMaxRetries: 0,
-    runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 1000,
-    trustProxy: false,
-  };
-  return { ...base, ...overrides };
+// Tiny limits so the oversized-rejection tests can use byte-sized payloads.
+const tinyLimits: AttachmentByteLimits = {
+  telegram: 20,
+  slack: 100,
+  whatsapp: 16,
+  discord: 100,
+  default: 100,
+};
+
+function overrides(
+  extra?: Partial<{ limits: AttachmentByteLimits; concurrency: number }>,
+): { limits: AttachmentByteLimits; concurrency: number } {
+  return { limits: tinyLimits, concurrency: 2, ...extra };
 }
 
 function attachment(fileId: string, fileSize?: number) {
@@ -50,7 +42,6 @@ describe("ingestAttachments", () => {
   test("filters oversized attachments", async () => {
     const downloadedIds: string[] = [];
     const result = await ingestAttachments(
-      config(),
       "telegram",
       [attachment("small", 10), attachment("large", 21)],
       log,
@@ -62,6 +53,7 @@ describe("ingestAttachments", () => {
         upload: async (att) => ({ id: att.filename }),
         failurePolicy: { mode: "skip" },
       },
+      overrides(),
     );
 
     expect(downloadedIds).toEqual(["small"]);
@@ -86,7 +78,6 @@ describe("ingestAttachments", () => {
     const upload = async () => ({ id: "unused" });
 
     const rethrowing = await ingestAttachments(
-      config(),
       "telegram",
       [attachment("unsized")],
       log,
@@ -98,6 +89,7 @@ describe("ingestAttachments", () => {
           isSkippableError: () => false,
         },
       },
+      overrides(),
     );
     expect(rethrowing.oversizedAttachments).toEqual([
       { name: "unsized.txt", fileSize: 25, limit: 20 },
@@ -105,11 +97,11 @@ describe("ingestAttachments", () => {
     expect(rethrowing.failedAttachmentNames).toEqual([]);
 
     const skipping = await ingestAttachments(
-      config(),
       "slack",
       [attachment("unsized")],
       log,
       { download, upload, failurePolicy: { mode: "skip" } },
+      overrides(),
     );
     expect(skipping.oversizedAttachments).toEqual([
       { name: "unsized.txt", fileSize: 25, limit: 20 },
@@ -119,7 +111,6 @@ describe("ingestAttachments", () => {
 
   test("a stream that overflowed without a stated size is oversized with the size unknown", async () => {
     const result = await ingestAttachments(
-      config(),
       "discord",
       [attachment("stream")],
       log,
@@ -130,6 +121,7 @@ describe("ingestAttachments", () => {
         upload: async () => ({ id: "unused" }),
         failurePolicy: { mode: "skip" },
       },
+      overrides(),
     );
     expect(result.oversizedAttachments).toEqual([
       { name: "stream.txt", limit: 100 },
@@ -140,7 +132,6 @@ describe("ingestAttachments", () => {
     let active = 0;
     let maximum = 0;
     const result = await ingestAttachments(
-      config({ maxAttachmentConcurrency: 2 }),
       "discord",
       [attachment("1"), attachment("2"), attachment("3"), attachment("4")],
       log,
@@ -155,6 +146,7 @@ describe("ingestAttachments", () => {
         upload: async () => ({ id: "uploaded" }),
         failurePolicy: { mode: "skip" },
       },
+      overrides(),
     );
 
     expect(maximum).toBe(2);
@@ -163,7 +155,6 @@ describe("ingestAttachments", () => {
 
   test("skips classified errors and rethrows transient errors", async () => {
     const skipped = await ingestAttachments(
-      config(),
       "telegram",
       [attachment("bad"), attachment("good")],
       log,
@@ -181,6 +172,7 @@ describe("ingestAttachments", () => {
             error instanceof Error && error.message === "validation",
         },
       },
+      overrides(),
     );
     expect(skipped).toEqual({
       attachmentIds: ["good-id"],
@@ -189,16 +181,22 @@ describe("ingestAttachments", () => {
     });
 
     await expect(
-      ingestAttachments(config(), "telegram", [attachment("transient")], log, {
-        download: async () => {
-          throw new Error("transient");
+      ingestAttachments(
+        "telegram",
+        [attachment("transient")],
+        log,
+        {
+          download: async () => {
+            throw new Error("transient");
+          },
+          upload: async () => ({ id: "unused" }),
+          failurePolicy: {
+            mode: "rethrow-unless-skippable",
+            isSkippableError: () => false,
+          },
         },
-        upload: async () => ({ id: "unused" }),
-        failurePolicy: {
-          mode: "rethrow-unless-skippable",
-          isSkippableError: () => false,
-        },
-      }),
+        overrides(),
+      ),
     ).rejects.toThrow("transient");
   });
 });

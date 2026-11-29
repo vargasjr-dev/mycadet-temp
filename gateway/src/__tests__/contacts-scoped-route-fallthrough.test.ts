@@ -73,16 +73,6 @@ function makeConfig(): import("../config.js").GatewayConfig {
     port: 7830,
     runtimeProxyRequireAuth: false,
     runtimeTimeoutMs: 30000,
-    maxAttachmentConcurrency: 3,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 50 * 1024 * 1024,
-      whatsapp: 50 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
     trustProxy: false,
   };
 }

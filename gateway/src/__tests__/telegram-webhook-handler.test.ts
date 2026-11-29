@@ -5,9 +5,7 @@ import type { CredentialCache } from "../credential-cache.js";
 import { credentialKey } from "../credential-key.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
-import {
-  resetAdmissionPolicyCache,
-} from "../risk/admission-policy-cache.js";
+import { resetAdmissionPolicyCache } from "../risk/admission-policy-cache.js";
 import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -67,16 +65,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     port: 7830,
     runtimeProxyRequireAuth: false,
     runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
     trustProxy: false,
     ...overrides,
   };
@@ -622,7 +610,6 @@ describe("telegram webhook handler: in-flight dedup", () => {
       routingEntries: [
         { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
       ],
-      runtimeMaxRetries: 0,
     });
 
     let callCount = 0;
@@ -651,8 +638,9 @@ describe("telegram webhook handler: in-flight dedup", () => {
 
         if (url.includes("/v1/channels/inbound")) {
           callCount++;
-          if (callCount === 1) {
-            // First call fails
+          if (callCount <= 3) {
+            // All three attempts of the first forward fail (the retry
+            // count is a fixed constant now)
             return new Response("Internal error", { status: 500 });
           }
           // Subsequent calls succeed
@@ -855,7 +843,9 @@ describe("telegram webhook handler: rooms", () => {
     });
     installFetchMock();
 
-    const res = await handleTelegramWebhook(makeWebhookRequest(makeGroupPayload(5001)));
+    const res = await handleTelegramWebhook(
+      makeWebhookRequest(makeGroupPayload(5001)),
+    );
     expect(res.status).toBe(200);
 
     const runtimeCall = fetchCalls.find((c) => c.url.includes("/inbound"));
@@ -901,7 +891,9 @@ describe("telegram webhook handler: rooms", () => {
     });
     installFetchMock();
 
-    await handleTelegramWebhook(makeWebhookRequest(makeTelegramPayload("hello", 5301)));
+    await handleTelegramWebhook(
+      makeWebhookRequest(makeTelegramPayload("hello", 5301)),
+    );
 
     expect(fetchCalls.filter((c) => c.url.endsWith("/getMe"))).toHaveLength(0);
     expect(fetchCalls.filter((c) => c.url.includes("/inbound"))).toHaveLength(

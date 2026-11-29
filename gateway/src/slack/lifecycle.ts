@@ -191,7 +191,6 @@ async function start(
             }
 
             const result = await ingestAttachments(
-              config,
               "slack",
               eventAttachments,
               log,

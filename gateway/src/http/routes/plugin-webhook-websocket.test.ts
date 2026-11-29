@@ -18,7 +18,6 @@ initSigningKey();
 const CONFIG = {
   assistantRuntimeBaseUrl: "http://runtime.test:7821",
   runtimeTimeoutMs: 1000,
-  maxWebhookPayloadBytes: 1024,
 } as GatewayConfig;
 
 // The upgrade handler reads its seams at call time; the tests swap them
@@ -684,7 +683,7 @@ describe("frame delivery", () => {
 
     messagePluginWebhookWebsocket(
       ws,
-      JSON.stringify({ event: "x".repeat(2048) }),
+      JSON.stringify({ event: "x".repeat(1024 * 1024 + 1) }),
     );
     await settle();
 
@@ -709,7 +708,7 @@ describe("frame delivery", () => {
     for (let i = 0; i < 20; i++) {
       messagePluginWebhookWebsocket(
         ws,
-        JSON.stringify({ event: "x".repeat(900) }),
+        JSON.stringify({ event: "x".repeat(450 * 1024) }),
       );
     }
 

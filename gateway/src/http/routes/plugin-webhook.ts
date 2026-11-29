@@ -50,6 +50,7 @@ import {
   admitInbound,
   type InboundAdmission,
 } from "../../handlers/handle-inbound.js";
+import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../config.js";
 import type { GatewayConfig } from "../../config.js";
 import { credentialKey } from "../../credential-key.js";
 import {
@@ -263,7 +264,6 @@ async function notifyPluginAdmissionDenied(opts: {
   }
 }
 
-
 /**
  * Handle `/webhooks/plugins/:plugin/:path`.
  *
@@ -298,143 +298,148 @@ export async function handlePluginWebhook(
   // a tunnel registering a public base is picked up without a restart.
   const ingressPublicBaseUrl = (): string | undefined =>
     getConfigFileCache().getString("ingress", "publicBaseUrl");
-    let match: ReturnType<typeof findDeclaredRoute>;
-    try {
-      // WebSocket routes are declared here but upgraded elsewhere; serving one
-      // over plain HTTP would be a different thing than was declared.
-      match = findDeclaredRoute(resolveCachedPluginIngress(), plugin, path, "http");
-    } catch (err) {
-      log.error({ err, plugin }, "Failed to resolve plugin ingress");
-      return Response.json({ error: "Internal server error" }, { status: 500 });
-    }
-
-    if (!match) {
-      // Deliberately quiet: this path is reachable by anyone on the internet,
-      // so logging every miss at info would hand out a log-flooding lever.
-      log.debug({ plugin, path }, "No declared HTTP ingress route");
-      return notFound();
-    }
-    const route = match.route;
-
-    // Cap the body on the streamed bytes before anything forwards it. The
-    // caller is unauthenticated and Content-Length is attacker-controlled
-    // (and absent on chunked requests), so without this each request could
-    // buffer up to the server-wide maxRequestBodySize. See gateway/AGENTS.md.
-    const body = await readLimitedBodyBytes(req, config.maxWebhookPayloadBytes);
-    if (body.status === "too_large") {
-      log.warn({ plugin, path }, "Plugin webhook payload too large");
-      return match.servable
-        ? Response.json({ error: "Payload Too Large" }, { status: 413 })
-        : notFound();
-    }
-    if (body.status === "unreadable") {
-      return match.servable
-        ? Response.json({ error: "Bad Request" }, { status: 400 })
-        : notFound();
-    }
-
-    // Signature check before the forward, and fail-closed when no secret is
-    // configured: serving a public route unsigned because its secret is
-    // missing would turn a setup mistake into an open endpoint.
-    const verification = route.verification;
-    const secretKey = signingCredentialKey(plugin, route);
-    const secret = await resolveCredentialWithRefresh(credentials, secretKey);
-    if (!secret) {
-      log.warn(
-        { plugin, path, signer: route.signer, secretKey },
-        "Plugin webhook secret is not configured, rejecting request",
-      );
-      return match.servable
-        ? Response.json(
-            { error: "Webhook secret not configured" },
-            { status: 409 },
-          )
-        : notFound();
-    }
-
-    // Kept for the log line only. The retry inside verifySecretWithRefresh can
-    // overwrite it, which is what we want: the reason reported is the one from
-    // the last secret tried, not the stale-cache attempt that preceded it.
-    let rejection: VerificationRejection | undefined;
-    const signatureValid = await verifySecretWithRefresh({
-      credentials,
-      key: secretKey,
-      verify: (candidate) => {
-        if (!verification) {
-          return verifyCadetSignature(req.headers, body.bytes, candidate);
-        }
-        const result = verifyDeclaredSignature({
-          verification,
-          headers: req.headers,
-          body: body.bytes,
-          secret: candidate,
-          // Only HMAC payloads containing `request-url` read this context.
-          requestUrl: req.url,
-          publicBaseUrl: ingressPublicBaseUrl?.(),
-        });
-        rejection = result.ok ? undefined : result.reason;
-        return result.ok;
-      },
-      log,
-      label: "Plugin webhook signature",
-    });
-    if (!signatureValid) {
-      log.warn(
-        {
-          plugin,
-          path,
-          signer: route.signer,
-          scheme: verification?.kind ?? "cadet",
-          rejection,
-        },
-        "Plugin webhook signature verification failed",
-      );
-      return match.servable
-        ? Response.json({ error: "Forbidden" }, { status: 403 })
-        : notFound();
-    }
-
-    // Verified, and only now does the gate speak. The caller signed with this
-    // plugin's own secret, so they are the party the route was declared for and
-    // already know it exists; 404ing them here is the answer written for a
-    // prober, and it reads as "wrong URL", which sends whoever is debugging to
-    // the one thing that is not wrong.
-    if (!match.servable) {
-      log.info(
-        { plugin, path, signer: route.signer },
-        "Verified delivery to an ingress route awaiting guardian approval",
-      );
-      return Response.json(
-        {
-          error: "Ingress route awaiting approval",
-          detail:
-            `The route "${path}" is declared by the "${plugin}" plugin but a ` +
-            "guardian has not approved its ingress declaration yet, so the " +
-            "gateway is not serving it. Deliveries are refused, not queued.",
-        },
-        { status: 409 },
-      );
-    }
-
-    const search = new URL(req.url).search;
-
-    const forward = {
-      config,
+  let match: ReturnType<typeof findDeclaredRoute>;
+  try {
+    // WebSocket routes are declared here but upgraded elsewhere; serving one
+    // over plain HTTP would be a different thing than was declared.
+    match = findDeclaredRoute(
+      resolveCachedPluginIngress(),
       plugin,
-      routePath: route.path,
-      req,
-      body: body.bytes,
-      search,
-    };
+      path,
+      "http",
+    );
+  } catch (err) {
+    log.error({ err, plugin }, "Failed to resolve plugin ingress");
+    return Response.json({ error: "Internal server error" }, { status: 500 });
+  }
 
-    const inbound = route.inbound;
-    if (!inbound) {
-      // A route that receives no messages is a plain proxy: nothing to read,
-      // nothing to gate.
-      return forwardToPlugin(forward);
-    }
+  if (!match) {
+    // Deliberately quiet: this path is reachable by anyone on the internet,
+    // so logging every miss at info would hand out a log-flooding lever.
+    log.debug({ plugin, path }, "No declared HTTP ingress route");
+    return notFound();
+  }
+  const route = match.route;
 
-    return deliverGatedInbound({ inbound, forward });
+  // Cap the body on the streamed bytes before anything forwards it. The
+  // caller is unauthenticated and Content-Length is attacker-controlled
+  // (and absent on chunked requests), so without this each request could
+  // buffer up to the server-wide maxRequestBodySize. See gateway/AGENTS.md.
+  const body = await readLimitedBodyBytes(req, MAX_WEBHOOK_PAYLOAD_BYTES);
+  if (body.status === "too_large") {
+    log.warn({ plugin, path }, "Plugin webhook payload too large");
+    return match.servable
+      ? Response.json({ error: "Payload Too Large" }, { status: 413 })
+      : notFound();
+  }
+  if (body.status === "unreadable") {
+    return match.servable
+      ? Response.json({ error: "Bad Request" }, { status: 400 })
+      : notFound();
+  }
+
+  // Signature check before the forward, and fail-closed when no secret is
+  // configured: serving a public route unsigned because its secret is
+  // missing would turn a setup mistake into an open endpoint.
+  const verification = route.verification;
+  const secretKey = signingCredentialKey(plugin, route);
+  const secret = await resolveCredentialWithRefresh(credentials, secretKey);
+  if (!secret) {
+    log.warn(
+      { plugin, path, signer: route.signer, secretKey },
+      "Plugin webhook secret is not configured, rejecting request",
+    );
+    return match.servable
+      ? Response.json(
+          { error: "Webhook secret not configured" },
+          { status: 409 },
+        )
+      : notFound();
+  }
+
+  // Kept for the log line only. The retry inside verifySecretWithRefresh can
+  // overwrite it, which is what we want: the reason reported is the one from
+  // the last secret tried, not the stale-cache attempt that preceded it.
+  let rejection: VerificationRejection | undefined;
+  const signatureValid = await verifySecretWithRefresh({
+    credentials,
+    key: secretKey,
+    verify: (candidate) => {
+      if (!verification) {
+        return verifyCadetSignature(req.headers, body.bytes, candidate);
+      }
+      const result = verifyDeclaredSignature({
+        verification,
+        headers: req.headers,
+        body: body.bytes,
+        secret: candidate,
+        // Only HMAC payloads containing `request-url` read this context.
+        requestUrl: req.url,
+        publicBaseUrl: ingressPublicBaseUrl?.(),
+      });
+      rejection = result.ok ? undefined : result.reason;
+      return result.ok;
+    },
+    log,
+    label: "Plugin webhook signature",
+  });
+  if (!signatureValid) {
+    log.warn(
+      {
+        plugin,
+        path,
+        signer: route.signer,
+        scheme: verification?.kind ?? "cadet",
+        rejection,
+      },
+      "Plugin webhook signature verification failed",
+    );
+    return match.servable
+      ? Response.json({ error: "Forbidden" }, { status: 403 })
+      : notFound();
+  }
+
+  // Verified, and only now does the gate speak. The caller signed with this
+  // plugin's own secret, so they are the party the route was declared for and
+  // already know it exists; 404ing them here is the answer written for a
+  // prober, and it reads as "wrong URL", which sends whoever is debugging to
+  // the one thing that is not wrong.
+  if (!match.servable) {
+    log.info(
+      { plugin, path, signer: route.signer },
+      "Verified delivery to an ingress route awaiting guardian approval",
+    );
+    return Response.json(
+      {
+        error: "Ingress route awaiting approval",
+        detail:
+          `The route "${path}" is declared by the "${plugin}" plugin but a ` +
+          "guardian has not approved its ingress declaration yet, so the " +
+          "gateway is not serving it. Deliveries are refused, not queued.",
+      },
+      { status: 409 },
+    );
+  }
+
+  const search = new URL(req.url).search;
+
+  const forward = {
+    config,
+    plugin,
+    routePath: route.path,
+    req,
+    body: body.bytes,
+    search,
+  };
+
+  const inbound = route.inbound;
+  if (!inbound) {
+    // A route that receives no messages is a plain proxy: nothing to read,
+    // nothing to gate.
+    return forwardToPlugin(forward);
+  }
+
+  return deliverGatedInbound({ inbound, forward });
 }
 
 /**

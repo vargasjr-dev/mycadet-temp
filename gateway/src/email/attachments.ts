@@ -65,7 +65,7 @@ export async function ingestEmailAttachments(
     return reference;
   });
 
-  return ingestAttachments(config, "email", references, log, {
+  return ingestAttachments("email", references, log, {
     download: async (reference) => {
       const att = source.get(reference);
       if (!att) {

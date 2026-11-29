@@ -62,7 +62,6 @@ export function createDiscordInboundEventHandler(options: {
         const eventAttachments = event.message.attachments;
         if (eventAttachments && eventAttachments.length > 0 && attachmentRefs) {
           const result = await ingestAttachments(
-            config,
             "discord",
             eventAttachments,
             log,

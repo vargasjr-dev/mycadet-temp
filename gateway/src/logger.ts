@@ -124,7 +124,13 @@ function openSecureDestination(filePath: string): pino.DestinationStream {
   return dest;
 }
 
-function buildLogger(config: LogFileConfig | null): pino.Logger {
+/**
+ * Builds the logger against the module's current log config. Takes no
+ * parameter — the destination is always the module's own constant (resolved
+ * into `activeConfig` by `initLogger` or first use), never injected.
+ */
+function buildLogger(): pino.Logger {
+  const config = activeConfig;
   if (process.env["GATEWAY_LOG_SILENT"]?.trim() === "1") {
     return pino({ name: "gateway", level: "silent" });
   }
@@ -174,13 +180,13 @@ function ensureCurrentDate(): void {
   if (!activeConfig?.dir || !activeLogDate) return;
   const today = formatDate(new Date());
   if (today !== activeLogDate) {
-    rootLogger = buildLogger(activeConfig);
+    rootLogger = buildLogger();
   }
 }
 
 export function initLogger(config?: LogFileConfig): void {
   activeConfig = config ?? defaultLogConfig();
-  rootLogger = buildLogger(activeConfig);
+  rootLogger = buildLogger();
 }
 
 /**
@@ -198,7 +204,7 @@ export function getLogger(name: string): pino.Logger {
         // First use bootstraps the logger against the gateway's own log
         // dir — no init call needed anywhere in production.
         activeConfig ??= defaultLogConfig();
-        rootLogger = buildLogger(activeConfig);
+        rootLogger = buildLogger();
       }
       const child = rootLogger.child({ module: name });
       const value = Reflect.get(child, prop, receiver);

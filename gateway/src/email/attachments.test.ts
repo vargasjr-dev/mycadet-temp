@@ -31,16 +31,7 @@ const silentLog = {
   error: () => {},
 } as unknown as Logger;
 
-const config = {
-  maxAttachmentBytes: {
-    telegram: 20 * 1024 * 1024,
-    slack: 100 * 1024 * 1024,
-    whatsapp: 16 * 1024 * 1024,
-    email: 25 * 1024 * 1024,
-    default: 100 * 1024 * 1024,
-  },
-  maxAttachmentConcurrency: 3,
-} as unknown as GatewayConfig;
+const config = {} as unknown as GatewayConfig;
 
 function att(overrides?: Partial<EmailAttachment>): EmailAttachment {
   return {
@@ -137,23 +128,6 @@ describe("ingestEmailAttachments", () => {
     await expect(
       ingestEmailAttachments(config, [att()], silentLog),
     ).rejects.toThrow("upstream 503");
-  });
-
-  it("falls back to the default cap when no email cap is configured", async () => {
-    const noEmailCap = {
-      maxAttachmentBytes: { default: 10 },
-      maxAttachmentConcurrency: 3,
-    } as unknown as GatewayConfig;
-    const result = await ingestEmailAttachments(
-      noEmailCap,
-      [att({ filename: "over.pdf", size: 20 })],
-      silentLog,
-    );
-    expect(result.attachmentIds).toEqual([]);
-    expect(result.failedAttachmentNames).toEqual([]);
-    expect(result.oversizedAttachments).toEqual([
-      { name: "over.pdf", fileSize: 20, limit: 10 },
-    ]);
   });
 });
 
