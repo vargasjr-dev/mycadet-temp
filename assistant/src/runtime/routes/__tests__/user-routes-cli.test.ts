@@ -28,7 +28,6 @@ interface RouteEntry {
   routePath: string;
   methods: string[];
   filePath: string;
-  publicUrl: string | null;
 }
 
 const listHandler = ROUTES.find((r) => r.operationId === "user_routes_list")!
@@ -215,25 +214,7 @@ describe("public URL", () => {
     await server.stop();
   });
 
-  test("the URL list and inspect print actually serves the route", async () => {
-    writeWorkspaceRoute("ping.ts");
-    const { routes } = await listHandler();
-    const { route } = await inspectHandler({ body: { path: "ping" } });
-
-    for (const url of [routes[0].publicUrl, route.publicUrl]) {
-      const res = await fetch(url!, {
-        headers: {
-          "x-cadet-subject": "actor:self:test-principal",
-          "x-cadet-principal-type": "actor",
-          "x-cadet-scope-profile": "actor_client_v1",
-        },
-      });
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ ok: true });
-    }
-  });
-
-  test("the bare /x/ spelling serves the same route", async () => {
+  test("both spellings of the namespace serve the route", async () => {
     writeWorkspaceRoute("ping.ts");
     const origin = `http://127.0.0.1:${server.actualPort}`;
     const headers = {
@@ -242,16 +223,17 @@ describe("public URL", () => {
       "x-cadet-scope-profile": "actor_client_v1",
     };
 
-    // Both spellings of the namespace serve identically, trailing slash or
-    // not — the bare form is what clients and docs naturally write.
-    for (const path of ["/x/ping", "/x/ping/"]) {
+    // The canonical /v1/ spelling and the bare namespace spelling serve
+    // identically, trailing slash or not — the bare form is what clients
+    // and docs naturally write, and list/inspect report it as routePath.
+    for (const path of ["/x/ping", "/x/ping/", "/v1/x/ping", "/v1/x/ping/"]) {
       const res = await fetch(`${origin}${path}`, { headers });
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true });
     }
   });
 
-  test("the bare spelling stays dead outside the x/ namespace", async () => {
+  test("a bare path that names no route 404s naturally", async () => {
     writeWorkspaceRoute("ping.ts");
     const origin = `http://127.0.0.1:${server.actualPort}`;
     const headers = {
@@ -260,9 +242,8 @@ describe("public URL", () => {
       "x-cadet-scope-profile": "actor_client_v1",
     };
 
-    // The posture: only /v1/ routes, the bare x/ namespace, and shareable
-    // pages resolve. A /v1-only route's name spelled bare must never reach
-    // it — no user routes exist yet, so this 404s on the path resolver.
+    // Bare paths match the route table under their own name; this one names
+    // nothing, so it 404s in the matcher rather than being refused up front.
     const res = await fetch(`${origin}/user-routes-cli-probe`, { headers });
     expect(res.status).toBe(404);
   });

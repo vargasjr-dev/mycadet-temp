@@ -22,7 +22,6 @@ interface DiscoveredRoute {
   methods: string[];
   description: string | null;
   filePath: string;
-  publicUrl: string | null;
 }
 
 interface InspectedRoute {
@@ -30,7 +29,6 @@ interface InspectedRoute {
   methods: string[];
   description: string | null;
   filePath: string;
-  publicUrl: string | null;
   fileSize: number;
   modifiedAt: string;
 }
@@ -122,14 +120,7 @@ export function registerRoutesCommand(program: Command): void {
 
         log.info("");
         const countLabel = discovered.length === 1 ? "route" : "routes";
-        const summary = `${discovered.length} ${countLabel}`;
-        const firstPublicUrl = discovered.find((r) => r.publicUrl)?.publicUrl;
-        if (firstPublicUrl) {
-          const publicBase = firstPublicUrl.replace(/\/v1\/x\/.*$/, "");
-          log.info(`  ${summary} • Public base: ${publicBase}`);
-        } else {
-          log.info(`  ${summary}`);
-        }
+        log.info(`  ${discovered.length} ${countLabel}`);
         log.info("");
       });
 
@@ -164,9 +155,6 @@ export function registerRoutesCommand(program: Command): void {
             log.info(`  Description: ${route.description}`);
           }
           log.info(`  File:        ${route.filePath}`);
-          if (route.publicUrl) {
-            log.info(`  Public URL:  ${route.publicUrl}`);
-          }
           log.info(`  File Size:   ${route.fileSize} bytes`);
           log.info(`  Modified:    ${route.modifiedAt}`);
           log.info("");
