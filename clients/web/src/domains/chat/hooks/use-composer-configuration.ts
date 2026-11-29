@@ -49,10 +49,6 @@ import { useTranslation } from "@/i18n";
 import { useSupportsCompleteProfileSnapshots } from "@/lib/backwards-compat/complete-profile-snapshots";
 import { setConversationOverride } from "@/lib/threshold-api";
 import { useComposerStore } from "@/domains/chat/composer-store";
-import {
-  useComposerSelectionStore,
-  type SelectionKind,
-} from "@/domains/chat/composer-selection-store";
 import { useConversationStore } from "@/stores/conversation-store";
 import { badRequestMessage } from "@/utils/api-errors";
 import { findConversation } from "@/utils/conversation-cache";
@@ -115,7 +111,10 @@ export function useComposerConfiguration(
     () => composerProfiles(profiles, profileOrder),
     [profiles, profileOrder],
   );
-  const optimistic = useComposerSelectionStore.use.optimistic();
+  const [optimistic, setOptimistic] = useState<{
+    scope: string;
+    mode?: string;
+  }>({ scope });
   const local = optimistic.scope === scope ? optimistic : undefined;
   const mode =
     local?.mode ??
@@ -131,12 +130,13 @@ export function useComposerConfiguration(
     visibleProfiles,
     mode,
   );
-  const saving = useComposerSelectionStore.use.saving();
+  const [saving, setSaving] = useState<Record<string, number>>({});
   const [open, setOpen] = useState(false);
   const currentScope = useRef(scope);
   useLayoutEffect(() => {
     currentScope.current = scope;
   }, [scope]);
+  const revision = useRef(0);
   useEffect(() => {
     setOpen(false);
   }, [scope]);
@@ -280,10 +280,13 @@ export function useComposerConfiguration(
       return false;
     }
     const target = id;
-    const kind: SelectionKind = "mode";
-    const selectionStore = useComposerSelectionStore.getState();
-    const version = selectionStore.beginSelection(scope, kind);
-    selectionStore.setOptimistic(scope, { mode: value });
+    const kind = "mode";
+    setSaving((current) => ({
+      ...current,
+      [scope]: (current[scope] ?? 0) + 1,
+    }));
+    const version = ++revision.current;
+    setOptimistic({ scope, mode: value });
     try {
       const selection = (async () => {
         if (!hasRow) {
@@ -324,11 +327,11 @@ export function useComposerConfiguration(
       if (
         currentScope.current === scope &&
         useComposerStore.getState().sessionGeneration === sessionGeneration &&
-        useComposerSelectionStore.getState().revisions[kind] === version
+        revision.current === version
       ) {
-        useComposerSelectionStore
-          .getState()
-          .clearOptimistic(scope, kind, version);
+        setOptimistic((current) =>
+          current.scope === scope ? { scope } : current,
+        );
       }
       await preferencesSaved;
       return true;
@@ -336,18 +339,21 @@ export function useComposerConfiguration(
       if (
         currentScope.current === scope &&
         useComposerStore.getState().sessionGeneration === sessionGeneration &&
-        useComposerSelectionStore.getState().revisions[kind] === version
+        revision.current === version
       ) {
-        useComposerSelectionStore
-          .getState()
-          .clearOptimistic(scope, kind, version);
+        setOptimistic((current) =>
+          current.scope === scope ? { scope } : current,
+        );
         toast.error(
           badRequestMessage(error) ?? t("composerConfiguration.saveFailed"),
         );
       }
       return false;
     } finally {
-      useComposerSelectionStore.getState().endSelection(scope, kind);
+      setSaving((current) => ({
+        ...current,
+        [scope]: Math.max((current[scope] ?? 1) - 1, 0),
+      }));
     }
   };
 

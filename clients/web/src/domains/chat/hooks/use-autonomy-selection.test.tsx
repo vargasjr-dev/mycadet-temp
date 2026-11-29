@@ -62,7 +62,6 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
 }));
 import { useAutonomySelection } from "./use-autonomy-selection";
 import { useConversationStore } from "@/stores/conversation-store";
-import { useComposerSelectionStore } from "@/domains/chat/composer-selection-store";
 
 const clients: QueryClient[] = [];
 function setup(existingClient?: QueryClient) {
@@ -96,11 +95,6 @@ beforeEach(() => {
   overrides.clear();
   useConversationStore.getState().reset();
   useConversationStore.getState().setActiveConversationId("conv-1");
-  useComposerSelectionStore.getState().resetOptimistic();
-  useComposerSelectionStore.setState({
-    saving: {},
-    revisions: { mode: 0, autonomy: 0 },
-  });
   setOverride.mockReset();
   setOverride.mockImplementation(async (_assistant, id, threshold) => {
     overrides.set(id, threshold);

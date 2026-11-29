@@ -14,7 +14,6 @@ import {
   Check,
   File,
   Image,
-  LoaderCircle,
   Paperclip,
   Plus,
   Sparkles,
@@ -36,45 +35,20 @@ import {
 } from "@/assistant/profile-pickers";
 import type { useComposerAttachmentPickers } from "@/domains/chat/components/chat-composer/use-composer-attachment-pickers";
 import { type ComposerConfiguration } from "@/domains/chat/hooks/use-composer-configuration";
-import { useAutonomySelection } from "@/domains/chat/hooks/use-autonomy-selection";
+import { ComposerAutonomyGroup } from "@/domains/chat/components/composer-autonomy-group";
 import { useProfileQuickAdd } from "@/components/profile-quick-add-provider";
 import { useSupportsCompleteProfileSnapshots } from "@/lib/backwards-compat/complete-profile-snapshots";
 import {
-  AUTONOMY_LEVELS,
-  AUTONOMY_COPY,
   isBuiltinMode,
   modeHint,
-  type Autonomy,
 } from "@/domains/chat/utils/composer-configuration";
 import { profilePickerLabel } from "@/assistant/profile-pickers";
 import { useTouchMobile } from "@/hooks/use-touch-mobile";
 import { useTranslation } from "@/i18n";
-import { presetFromThreshold } from "@/utils/threshold-presets";
 
 import "./composer-settings-menu.css";
 
 const ATTACH_SHORTCUT = "CmdOrCtrl+U";
-
-function AutonomyIcon({ value }: { value: Autonomy | null }) {
-  const Icon = value ? presetFromThreshold(value).icon : LoaderCircle;
-  return (
-    <Icon
-      aria-hidden
-      className={`size-4 shrink-0${value ? "" : " animate-spin motion-reduce:animate-none"}`}
-    />
-  );
-}
-
-function AutonomyDescription({ value }: { value: Autonomy | null }) {
-  const { t } = useTranslation("chat");
-  return (
-    <>
-      {value
-        ? t(AUTONOMY_COPY[value].hint)
-        : t("composerConfiguration.loading")}
-    </>
-  );
-}
 
 function modelHintTone(entry: ProfilePickerEntry | undefined) {
   return entry &&
@@ -117,30 +91,6 @@ function NewModeButton({
   );
 }
 
-/**
- * The autonomy segment control. Its own component so the selection flow's
- * hooks mount only when the autonomy group's content renders; the selection
- * rides useAutonomySelection directly, not the configuration.
- */
-function AutonomySelection({ mobile }: { mobile: boolean }) {
-  const { t } = useTranslation("chat");
-  const { autonomy, autonomyReady, selectAutonomy } = useAutonomySelection();
-  return (
-    <SegmentControl
-      ariaLabel={t("composerConfiguration.autonomyTitle")}
-      className={`composer-config-segments${mobile ? " composer-config-autonomy-mobile" : ""}`}
-      items={AUTONOMY_LEVELS.map((level) => ({
-        value: level,
-        label: t(AUTONOMY_COPY[level].label),
-        icon: mobile ? <AutonomyIcon value={level} /> : undefined,
-        disabled: !autonomyReady,
-      }))}
-      value={autonomy}
-      onChange={(value) => void selectAutonomy(value)}
-    />
-  );
-}
-
 export function ComposerConfigurationContent({
   configuration,
   attachments,
@@ -152,7 +102,6 @@ export function ComposerConfigurationContent({
 }) {
   const { t } = useTranslation("chat");
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
-  const { autonomy } = useAutonomySelection();
   const [view, setView] = useState<"collapsed" | "autonomy" | "model" | "all">(
     "collapsed",
   );
@@ -164,9 +113,6 @@ export function ComposerConfigurationContent({
   const active = configuration.profiles.find(
     (entry) => entry.name === configuration.mode,
   );
-  const autonomyLabel = autonomy
-    ? t(AUTONOMY_COPY[autonomy].label)
-    : t("composerConfiguration.loading");
   const available = (entry: ProfilePickerEntry) =>
     configuration.modeReady &&
     isDispatchableProfile(entry, configuration.allProfiles, {
@@ -336,49 +282,10 @@ export function ComposerConfigurationContent({
             }
             className="composer-config-groups"
           >
-            <Collapsible.Item
-              value="autonomy"
-              className="composer-config-group"
-            >
-              <Collapsible.Trigger
-                className="composer-config-summary"
-                aria-label={t("composerConfiguration.autonomyTitle")}
-              >
-                <span className="composer-config-icon">
-                  <AutonomyIcon value={autonomy} />
-                </span>
-                <span className="composer-config-summary-text">
-                  <span className="composer-config-summary-title">
-                    {t("composerConfiguration.autonomyTitle")}
-                    <span className="composer-config-summary-suffix">
-                      {" "}
-                      · {autonomyLabel}
-                    </span>
-                  </span>
-                  {view !== "autonomy" && (
-                    <span
-                      className="composer-config-summary-hint"
-                      data-tone={autonomy === "high" ? "danger" : undefined}
-                    >
-                      <AutonomyDescription value={autonomy} />
-                    </span>
-                  )}
-                </span>
-                <ChevronDown aria-hidden className="composer-config-chevron" />
-              </Collapsible.Trigger>
-              <Collapsible.Content>
-                <div className="composer-config-expanded">
-                  <AutonomySelection mobile={mobile} />
-                  <p
-                    className="composer-config-hint"
-                    data-tone={autonomy === "high" ? "danger" : undefined}
-                    aria-live="polite"
-                  >
-                    <AutonomyDescription value={autonomy} />
-                  </p>
-                </div>
-              </Collapsible.Content>
-            </Collapsible.Item>
+            <ComposerAutonomyGroup
+              mobile={mobile}
+              expanded={view === "autonomy"}
+            />
             <Collapsible.Item value="model" className="composer-config-group">
               <div className="composer-config-model-header">
                 <Collapsible.Trigger

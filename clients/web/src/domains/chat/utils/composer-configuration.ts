@@ -1,9 +1,11 @@
 import { type ProfilePickerEntry } from "@/assistant/profile-pickers";
 import { t } from "@/i18n";
 import type { ProfileMap } from "@/assistant/use-sticky-profiles";
+import { z } from "zod";
 
-export const AUTONOMY_LEVELS = ["none", "low", "medium", "high"] as const;
-export type Autonomy = (typeof AUTONOMY_LEVELS)[number];
+export const AutonomySchema = z.enum(["none", "low", "medium", "high"]);
+export type Autonomy = z.infer<typeof AutonomySchema>;
+export const AUTONOMY_LEVELS = AutonomySchema.options;
 
 export function composerProfiles(
   profiles: ProfileMap,
