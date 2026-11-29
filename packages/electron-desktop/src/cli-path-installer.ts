@@ -12,6 +12,8 @@ import {
   ensureCliInstalled,
   getCliLocatorPath,
   isCliInstalled,
+  provisionCliRuntime,
+  resolveCliRuntimePaths,
   shQuote,
   writeFileAtomicSync,
 } from "./cli-installer";
@@ -20,7 +22,23 @@ import {
   resolveShellPath,
   splitPathEntries,
 } from "./shell-path";
+import { resolveEnvironmentName } from "@mycadet/shared";
+import { app, clipboard } from "electron";
+
+import {
+  getCliLauncherState,
+  installCliLauncher,
+  readUserPath,
+  resolveCliLauncherPaths,
+  systemRegistryRunner,
+  uninstallCliLauncher,
+  type RegistryRunner,
+} from "./cli-launcher";
 import { refreshDesktopMenuCliPath } from "./menu";
+import { isFishShell } from "./shell-path";
+
+export const PATH_EXPORT_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
+export const FISH_ADD_PATH_LINE = 'fish_add_path "$HOME/.local/bin"';
 
 /** Ownership/migration marker embedded in every wrapper we write. */
 export const WRAPPER_MARKER = "# cadet-cli-wrapper v1";
@@ -33,6 +51,44 @@ export function getWrapperDir(): string {
 /** Absolute path of the `cadet` PATH wrapper. */
 export function getWrapperPath(): string {
   return path.join(getWrapperDir(), "cadet");
+}
+
+/**
+ * Absolute path of the platform's `cadet` shim: the user-bin wrapper on
+ * macOS/Linux, the launcher's cadet.cmd on Windows.
+ */
+export function getShimPath(): string {
+  if (process.platform === "win32") {
+    const options = resolveCliPathFlowOptions();
+    return resolveCliLauncherPaths(options.localAppData, options.releaseChannel)
+      .executable;
+  }
+  return getWrapperPath();
+}
+
+/**
+ * Human instructions for repairing PATH resolution after an install, with the
+ * fix copied to the clipboard. POSIX shells need the profile export (fish
+ * persists PATH via fish_add_path, not an export); the Windows registry write
+ * handles PATH itself, so there is nothing to repair by hand.
+ */
+export function getPathRepairHelp(): string | null {
+  if (process.platform === "win32") {
+    return null;
+  }
+  if (isFishShell()) {
+    clipboard.writeText(FISH_ADD_PATH_LINE);
+    return (
+      "~/.local/bin isn't in your shell's PATH. The fish command to add " +
+      "it has been copied to your clipboard. Run it once in a fish " +
+      "terminal."
+    );
+  }
+  clipboard.writeText(PATH_EXPORT_LINE);
+  return (
+    "~/.local/bin isn't in your shell's PATH. The line to add to your " +
+    "shell profile has been copied to your clipboard."
+  );
 }
 
 /**
@@ -121,6 +177,105 @@ export async function provisionCliForWrapper(): Promise<boolean> {
   return true;
 }
 
+/**
+ * Install the platform's shim: the user-bin wrapper on macOS/Linux, the
+ * launcher shim (with the runtime provisioned from the app bundle to point
+ * at) on Windows. Foreign shims are never overwritten unless the caller
+ * explicitly opts in after confirming with the user; the Windows arm never
+ * overwrites a foreign shim and reports it instead.
+ */
+export function installShim(opts: {
+  overwriteForeign: boolean;
+}): "installed" | "needs-overwrite-confirmation" | "foreign" {
+  if (process.platform === "win32") {
+    const options = resolveCliPathFlowOptions();
+    const runtime = provisionCliRuntime(
+      resolveCliRuntimePaths(
+        options.userDataDir,
+        options.resourcesDir,
+        options.version,
+      ),
+    );
+    const sourcePath = path.join(runtime.installDir, "cadet.cmd");
+    const paths = resolveCliLauncherPaths(
+      options.localAppData,
+      options.releaseChannel,
+    );
+    const state = installCliLauncher(
+      sourcePath,
+      options.version,
+      paths,
+      options.registryRunner,
+      { ownerId: options.resourcesDir },
+    );
+    return state === "foreign" ? "foreign" : "installed";
+  }
+  return installWrapper(opts);
+}
+
+/**
+ * Make the runtime behind the shim exist. The Windows arm already provisioned
+ * it from the app bundle inside `installShim`; macOS/Linux download the
+ * pinned build.
+ */
+export async function ensureCliRuntime(): Promise<void> {
+  if (process.platform === "win32") {
+    return;
+  }
+  await ensureCliInstalled();
+}
+
+/** Remove the shim, but only if it's one we installed. */
+export function uninstallShim(): "removed" | "not-ours" | "absent" | "blocked" {
+  if (process.platform === "win32") {
+    const options = resolveCliPathFlowOptions();
+    const paths = resolveCliLauncherPaths(
+      options.localAppData,
+      options.releaseChannel,
+    );
+    const result = uninstallCliLauncher(
+      paths,
+      options.registryRunner ?? systemRegistryRunner,
+      options.resourcesDir,
+    );
+    return result === "not-owned" ? "not-ours" : result;
+  }
+  return uninstallWrapper();
+}
+
+/**
+ * The packaged CLI provisioning every shell ships: Windows provisions the
+ * runtime and refreshes the launcher shim on every launch (version bumps
+ * re-point it); macOS/Linux self-heal only when the wrapper is ours. Returns
+ * whether provisioning ran.
+ */
+export async function provisionCliForStartup(): Promise<boolean> {
+  if (process.platform === "win32") {
+    const options = resolveCliPathFlowOptions();
+    const runtime = provisionCliRuntime(
+      resolveCliRuntimePaths(
+        options.userDataDir,
+        options.resourcesDir,
+        options.version,
+      ),
+    );
+    const sourcePath = path.join(runtime.installDir, "cadet.cmd");
+    const paths = resolveCliLauncherPaths(
+      options.localAppData,
+      options.releaseChannel,
+    );
+    const state = installCliLauncher(
+      sourcePath,
+      options.version,
+      paths,
+      options.registryRunner,
+      { ownerId: options.resourcesDir },
+    );
+    return state === "installed" || state === "shadowed";
+  }
+  return provisionCliForWrapper();
+}
+
 export type CliPathInstallState =
   | { kind: "not-installed" }
   | { kind: "foreign-file" }
@@ -141,13 +296,6 @@ function realpathOr(p: string): string {
 }
 
 /**
- * The CLI wrapper family: the platforms whose `cadet` command this module
- * manages through the shared user-bin wrapper (macOS + Linux). Windows runs
- * the launcher family's flow instead (win32-cli) and owns its own state.
- */
-export const isWrapperFamily = (): boolean => process.platform !== "win32";
-
-/**
  * Determine how the `cadet` command resolves on the user's login-shell
  * PATH. `shadowed` means another executable wins over our wrapper (e.g. an
  * npm-global install earlier in PATH); symlink/case variants that resolve
@@ -158,7 +306,75 @@ export const isWrapperFamily = (): boolean => process.platform !== "win32";
  * `runtimeReady` reports whether the pinned CLI runtime is provisioned; when
  * false the wrapper exists but can't run, and the menu offers a repair path.
  */
+/** Provisioning inputs for the running packaged app. */
+export function resolveCliPathFlowOptions(): {
+  userDataDir: string;
+  resourcesDir: string;
+  localAppData: string;
+  releaseChannel: string;
+  version: string;
+  registryRunner?: RegistryRunner;
+} {
+  return {
+    userDataDir: app.getPath("userData"),
+    resourcesDir: process.resourcesPath,
+    localAppData:
+      process.env.LOCALAPPDATA ??
+      path.join(app.getPath("home"), "AppData", "Local"),
+    releaseChannel: resolveEnvironmentName(),
+    version: app.getVersion(),
+  };
+}
+
+/**
+ * The launcher's install state as the menu's CliPathInstallState — the
+ * Windows arm of the same detection the wrapper answers, so the menu renders
+ * from one state machine on every platform.
+ */
+export async function getCliLauncherMenuState(): Promise<CliPathInstallState> {
+  const { localAppData, releaseChannel, registryRunner } =
+    resolveCliPathFlowOptions();
+  const paths = resolveCliLauncherPaths(localAppData, releaseChannel);
+  const userPath = readUserPath(registryRunner ?? systemRegistryRunner);
+  switch (getCliLauncherState(paths, undefined, userPath)) {
+    case "missing":
+      return { kind: "not-installed" };
+    case "foreign":
+      return { kind: "foreign-file" };
+    case "shadowed":
+      return {
+        kind: "shadowed",
+        shadowedBy: "(an earlier PATH entry)",
+        inPath: true,
+        runtimeReady: true,
+      };
+    case "stale":
+      // Ownership or source drifted from this app; re-running the install
+      // flow re-provisions, so surface the repair row.
+      return { kind: "installed", inPath: false, runtimeReady: false };
+    case "installed":
+      return { kind: "installed", inPath: true, runtimeReady: true };
+  }
+}
+
+/**
+ * Determine how the `cadet` command resolves for the user. One state machine:
+ * the shim's ownership (the user-bin wrapper on macOS/Linux, the launcher shim
+ * on Windows), the runtime behind it, and the PATH that resolves it.
+ * `shadowed` means another executable wins over ours (e.g. an npm-global
+ * install earlier in PATH); symlink/case variants that resolve to the shim
+ * itself don't count. Never throws: when PATH resolution fails (null),
+ * degrades to `installed` with `inPath: false` rather than reporting states
+ * we can't actually attest to.
+ *
+ * `runtimeReady` reports whether the CLI runtime is provisioned; when false
+ * the shim exists but can't run, and the menu offers a repair path.
+ */
 export async function getCliPathInstallState(): Promise<CliPathInstallState> {
+  if (process.platform === "win32") {
+    return getCliLauncherMenuState();
+  }
+
   const ownership = readWrapperOwnership();
   if (ownership === "absent") {
     return { kind: "not-installed" };

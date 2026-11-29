@@ -74,6 +74,10 @@ mock.module("node:fs", () => ({
   copyFileSync: (src: string, dst: string) => {
     copyFileSyncCalls.push([src, dst]);
   },
+  // The Windows runtime provisioning arm (merged into this module) copies
+  // whole runtime trees from the app bundle.
+  cpSync: () => {},
+  lstatSync: () => ({ isDirectory: () => true }),
   existsSync: (p: string) =>
     p in existsSyncByPath ? existsSyncByPath[p] : existsSyncDefault,
   mkdirSync: (p: string, opts: object) => {

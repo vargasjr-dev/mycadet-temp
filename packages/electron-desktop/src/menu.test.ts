@@ -129,11 +129,14 @@ mock.module("electron-updater", () => ({
     quitAndInstall: () => undefined,
   },
 }));
-// The CLI family, per platform, exactly as the shells' modules answer.
+// The CLI install detection, exactly as the unified installer answers.
 const cliFlowCalls: string[] = [];
+let cliPathDetections = 0;
 mock.module("./cli-path-installer", () => ({
-  isWrapperFamily: () => process.platform !== "win32",
-  getCliPathInstallState: async () => cliPathState,
+  getCliPathInstallState: async () => {
+    cliPathDetections += 1;
+    return cliPathState;
+  },
 }));
 mock.module("./cli-path-flow", () => ({
   isCliPathFlowInFlight: () => false,
@@ -142,11 +145,6 @@ mock.module("./cli-path-flow", () => ({
   },
   runUninstallCliCommandFlow: async () => {
     cliFlowCalls.push("uninstall");
-  },
-}));
-mock.module("./win32-cli/cli-path-flow", () => ({
-  runInstallCliCommandFlow: async () => {
-    cliFlowCalls.push("launcher-install");
   },
 }));
 
@@ -411,10 +409,15 @@ describe("buildDesktopMenu (shared template)", () => {
     });
   });
 
-  test("unpackaged builds render no CLI rows and never detect", () =>
-    withPlatform("darwin", () => {
+  test("unpackaged builds detect but render no CLI rows", async () =>
+    withPlatform("darwin", async () => {
       electronApp.isPackaged = false;
       try {
+        const detectionsBefore = cliPathDetections;
+        // Detection is unconditional; only the rows are gated.
+        await refreshDesktopMenuCliPath();
+        expect(cliPathDetections).toBeGreaterThan(detectionsBefore);
+
         const rows = labels(
           (buildDesktopMenu()[0]?.submenu ?? []) as MenuItem[],
         );

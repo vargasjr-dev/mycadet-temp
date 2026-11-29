@@ -1,21 +1,20 @@
 /**
- * UX orchestration for "Install cadet Command…": wraps the cli-path-installer
- * primitives with confirmation/success dialogs and clipboard help. Both flows
- * surface failures via showErrorBox and never throw to the caller.
+ * UX orchestration for "Install cadet Command…": wraps the CLI installer
+ * primitives with confirmation/success dialogs and clipboard help. The flows
+ * are platform-free — the installer owns the per-platform shim, PATH, and
+ * runtime mechanics — and surface failures via showErrorBox, never throwing
+ * to the caller.
  */
-import { clipboard, dialog } from "electron";
+import { dialog } from "electron";
 
-import { ensureCliInstalled } from "./cli-installer";
 import {
+  ensureCliRuntime,
   getCliPathInstallState,
-  getWrapperPath,
-  installWrapper,
-  uninstallWrapper,
+  getPathRepairHelp,
+  getShimPath,
+  installShim,
+  uninstallShim,
 } from "./cli-path-installer";
-import { isFishShell } from "./shell-path";
-
-const PATH_EXPORT_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
-const FISH_ADD_PATH_LINE = 'fish_add_path "$HOME/.local/bin"';
 
 // Shared by both flows: they mutate the same wrapper file, and re-entrant
 // runs stack dialogs and overwrite each other's answers.
@@ -34,7 +33,7 @@ async function confirmReplaceForeignFile(): Promise<boolean> {
     type: "warning",
     message: "Replace existing cadet file?",
     detail:
-      `A "cadet" file already exists at ${getWrapperPath()} but wasn't ` +
+      `A "cadet" file already exists at ${getShimPath()} but wasn't ` +
       "installed by Cadet (it may have been installed by npm with a custom " +
       "prefix). Do you want to replace it with the Cadet Cloud command?",
     buttons: ["Replace", "Cancel"],
@@ -44,49 +43,32 @@ async function confirmReplaceForeignFile(): Promise<boolean> {
   return response === 0;
 }
 
-// Copies the shell-appropriate PATH fix and returns matching instructions:
-// fish persists PATH via fish_add_path, not a POSIX export in a profile.
-function copyPathExportHelp(): string {
-  if (isFishShell()) {
-    clipboard.writeText(FISH_ADD_PATH_LINE);
-    return (
-      "~/.local/bin isn't in your shell's PATH. The fish command to add " +
-      "it has been copied to your clipboard. Run it once in a fish " +
-      "terminal."
-    );
-  }
-  clipboard.writeText(PATH_EXPORT_LINE);
-  return (
-    "~/.local/bin isn't in your shell's PATH. The line to add to your " +
-    "shell profile has been copied to your clipboard."
-  );
-}
-
 async function showInstallSuccessDialog(): Promise<void> {
   const state = await getCliPathInstallState();
-  const wrapperPath = getWrapperPath();
+  const shimPath = getShimPath();
+  const repairHelp =
+    (state.kind === "installed" || state.kind === "shadowed") && !state.inPath
+      ? getPathRepairHelp()
+      : undefined;
 
   let detail: string;
-  if (state.kind === "installed" && !state.inPath) {
+  if (state.kind === "shadowed") {
     detail =
-      `The cadet command is installed at ${wrapperPath}, but ` +
-      copyPathExportHelp();
-  } else if (state.kind === "shadowed") {
-    detail =
-      `The cadet command is installed at ${wrapperPath}, but another ` +
-      `"cadet" was found at ${state.shadowedBy} (installed via npm) and ` +
-      `will take precedence in your terminal. That install is fine to ` +
-      "keep — hatching local assistants runs through it — and the " +
-      "app-managed version stays at " +
-      wrapperPath +
+      `The cadet command is installed at ${shimPath}, but another ` +
+      `"cadet" was found at ${state.shadowedBy} and will take precedence ` +
+      "in your terminal. That install is fine to keep — hatching local " +
+      `assistants runs through it — and the app-managed version stays at ` +
+      shimPath +
       ".";
-    if (!state.inPath) {
-      detail += ` Also, ${copyPathExportHelp()}`;
+    if (repairHelp) {
+      detail += ` Also, ${repairHelp}`;
     }
+  } else if (repairHelp) {
+    detail = `The cadet command is installed at ${shimPath}, but ` + repairHelp;
   } else {
     // `installed` in PATH, plus a defensive default for anything else.
     detail =
-      `The cadet command is installed at ${wrapperPath}. ` +
+      `The cadet command is installed at ${shimPath}. ` +
       'Open a new terminal and run "cadet".';
   }
 
@@ -103,21 +85,29 @@ export async function runInstallCliCommandFlow(): Promise<void> {
   }
   flowInFlight = true;
   try {
-    if (
-      installWrapper({ overwriteForeign: false }) ===
-      "needs-overwrite-confirmation"
-    ) {
+    const result = installShim({ overwriteForeign: false });
+    if (result === "needs-overwrite-confirmation") {
       if (!(await confirmReplaceForeignFile())) {
         return;
       }
-      installWrapper({ overwriteForeign: true });
+      installShim({ overwriteForeign: true });
+    } else if (result === "foreign") {
+      // The Windows arm never overwrites a foreign shim; report and stop.
+      await dialog.showMessageBox({
+        type: "warning",
+        message: "Cadet CLI not installed",
+        detail:
+          `A "cadet" file already exists at ${getShimPath()} but wasn't ` +
+          "installed by Cadet, so it was left in place.",
+      });
+      return;
     }
 
     try {
-      await ensureCliInstalled();
+      await ensureCliRuntime();
     } catch (err) {
       throw new Error(
-        `The cadet command was installed at ${getWrapperPath()}, but ` +
+        `The cadet command was installed at ${getShimPath()}, but ` +
           `downloading the CLI runtime failed: ${errorMessage(err)}. Use ` +
           '"Repair cadet Command" in the Cadet menu to retry now, or it ' +
           "will be retried automatically the next time it's needed.",
@@ -141,7 +131,7 @@ export async function runUninstallCliCommandFlow(): Promise<void> {
     const { response } = await dialog.showMessageBox({
       type: "warning",
       message: "Uninstall cadet command?",
-      detail: `This removes the cadet command at ${getWrapperPath()}.`,
+      detail: `This removes the cadet command at ${getShimPath()}.`,
       buttons: ["Uninstall", "Cancel"],
       defaultId: 1,
       cancelId: 1,
@@ -160,7 +150,7 @@ export async function runUninstallCliCommandFlow(): Promise<void> {
         type: "warning",
         message: "Cadet command not removed",
         detail:
-          `The file at ${getWrapperPath()} wasn't installed by Cadet, ` +
+          `The file at ${getShimPath()} wasn't installed by Cadet, ` +
           "not removing it.",
       },
       absent: {
@@ -168,8 +158,15 @@ export async function runUninstallCliCommandFlow(): Promise<void> {
         message: "Nothing to uninstall",
         detail: "The cadet command is not installed.",
       },
+      blocked: {
+        type: "warning",
+        message: "Cadet command not removed",
+        detail:
+          `The cadet command at ${getShimPath()} is in use. Close any ` +
+          "terminals running it and try again.",
+      },
     } as const;
-    await dialog.showMessageBox(resultDialogs[uninstallWrapper()]);
+    await dialog.showMessageBox(resultDialogs[uninstallShim()]);
   } catch (err) {
     dialog.showErrorBox("Failed to uninstall cadet command", errorMessage(err));
   } finally {

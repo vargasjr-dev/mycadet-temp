@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { electronMock } from "@mycadet/electron-desktop/test-setup";
+import { PATH_EXPORT_LINE, FISH_ADD_PATH_LINE } from "./cli-path-installer";
+
+const writeTextMock = mock((_text: string) => undefined);
 
 // --- Mocks ---
 // Must be installed before the `await import` of the module under test so
@@ -27,6 +30,7 @@ mock.module("electron", () =>
       },
       isPackaged: true,
     },
+    clipboard: { writeText: writeTextMock },
   }),
 );
 
@@ -67,6 +71,7 @@ mock.module("node:fs", () => ({
   statSync: () => ({ isFile: () => true }),
   constants: { X_OK: 1 },
   copyFileSync: () => {},
+  cpSync: () => {},
   existsSync: () => cliBinExists,
   readdirSync: () => [],
   // Used by cli-path-installer.
@@ -147,6 +152,8 @@ const {
   uninstallWrapper,
   getCliPathInstallState,
   provisionCliForWrapper,
+  getShimPath,
+  getPathRepairHelp,
 } = await import("./cli-path-installer");
 
 const wrapperDir = `${mockHome}/.local/bin`;
@@ -347,6 +354,37 @@ describe("uninstallWrapper", () => {
 });
 
 // --- provisionCliForWrapper ---
+
+describe("getPathRepairHelp", () => {
+  test("bash shells get the profile export line, copied to the clipboard", () => {
+    writeTextMock.mockClear();
+    process.env.SHELL = "/bin/bash";
+
+    const help = getPathRepairHelp();
+
+    expect(help).toContain("shell profile");
+    expect(help).toContain("copied to your clipboard");
+    expect(writeTextMock).toHaveBeenCalledTimes(1);
+    expect(writeTextMock).toHaveBeenCalledWith(PATH_EXPORT_LINE);
+  });
+
+  test("fish shells get fish_add_path instead of a profile export", () => {
+    writeTextMock.mockClear();
+    process.env.SHELL = "/usr/bin/fish";
+
+    const help = getPathRepairHelp();
+
+    expect(help).toContain("fish command");
+    expect(help).toContain("copied to your clipboard");
+    expect(help).not.toContain("shell profile");
+    expect(writeTextMock).toHaveBeenCalledTimes(1);
+    expect(writeTextMock).toHaveBeenCalledWith(FISH_ADD_PATH_LINE);
+  });
+
+  test("the shim path agrees with the wrapper on this platform", () => {
+    expect(getShimPath()).toBe(getWrapperPath());
+  });
+});
 
 describe("provisionCliForWrapper", () => {
   test("provisions the CLI when the wrapper is ours", async () => {

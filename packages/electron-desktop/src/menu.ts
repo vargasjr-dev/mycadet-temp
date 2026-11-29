@@ -37,16 +37,12 @@ import {
   companionVisibilityItem,
   setCompanionSurfaceVisible,
 } from "./companion-menu";
-// The CLI rows ride this process's own platform family: the wrapper
-// (macOS + Linux, a symlink in the user's bin dir) or the Windows launcher
-// (a PATH entry written for the current user).
 import {
   isCliPathFlowInFlight,
-  runInstallCliCommandFlow as runWrapperCliInstallFlow,
+  runInstallCliCommandFlow,
   runUninstallCliCommandFlow,
 } from "./cli-path-flow";
-import { getCliPathInstallState, isWrapperFamily } from "./cli-path-installer";
-import { runInstallCliCommandFlow as runLauncherCliInstallFlow } from "./win32-cli/cli-path-flow";
+import { getCliPathInstallState } from "./cli-path-installer";
 
 /** Builds one command row: the accelerator flavor + the focused-window
  * dispatch (which owns the palette-aware routing). */
@@ -290,21 +286,15 @@ export function setDesktopHasCloudSession(): void {
 let cliPathState: CliPathMenuState | null = null;
 
 /**
- * Re-runs the CLI wrapper detection and rebuilds the menu. Kick off after
+ * Re-runs the CLI install detection and rebuilds the menu. Kick off after
  * startup provisioning so a version bump rewrites the rows without waiting
  * for the next menu-triggering event.
  */
 export const refreshDesktopMenuCliPath = async (): Promise<void> => {
-  // Only the wrapper family drives the menu rows from a detected state —
-  // the launcher family (Windows) owns its state in win32-cli — and only
-  // packaged builds manage the shared wrapper.
-  if (!isWrapperFamily()) return;
-  if (app.isPackaged) {
-    try {
-      cliPathState = await getCliPathInstallState();
-    } catch {
-      cliPathState = null;
-    }
+  try {
+    cliPathState = await getCliPathInstallState();
+  } catch {
+    cliPathState = null;
   }
   applyMenu();
 };
@@ -325,7 +315,7 @@ const cliPathFlowItem = (
 });
 
 const cliPathItems = (): MenuItemConstructorOptions[] => {
-  // Only packaged builds manage the shared ~/.local/bin/cadet wrapper.
+  // Only packaged builds manage the user's CLI install.
   if (!app.isPackaged) return [];
   const cliState = cliPathState;
   if (cliState?.kind === "installed" || cliState?.kind === "shadowed") {
@@ -338,13 +328,13 @@ const cliPathItems = (): MenuItemConstructorOptions[] => {
             },
           ]
         : []),
-      // Wrapper exists but the CLI runtime never provisioned; the install
+      // The command exists but the runtime never provisioned; the install
       // flow is idempotent, so re-running it doubles as repair.
       ...(!cliState.runtimeReady
         ? [
             cliPathFlowItem(
               "Repair cadet Command\u2026",
-              runWrapperCliInstallFlow,
+              runInstallCliCommandFlow,
             ),
           ]
         : []),
@@ -352,7 +342,7 @@ const cliPathItems = (): MenuItemConstructorOptions[] => {
     ];
   }
   return [
-    cliPathFlowItem("Install cadet Command\u2026", runWrapperCliInstallFlow),
+    cliPathFlowItem("Install cadet Command\u2026", runInstallCliCommandFlow),
   ];
 };
 
@@ -411,24 +401,13 @@ const appMenu = (): MenuItemConstructorOptions => {
   };
 };
 
-/**
- * The File tail's install row: the direct click for this process's CLI
- * family. The wrapper family's macOS build carries the family's rows in its
- * app menu — the one platform Electron renders that menu natively — so the
- * tail's row belongs to every other platform.
- */
-const installCliAction = (): (() => void) | undefined => {
-  if (!app.isPackaged || process.platform === "darwin") {
-    return undefined;
-  }
-  return isWrapperFamily()
+/** The File tail's install row: this process's CLI family's flow. */
+const installCliAction = (): (() => void) | undefined =>
+  app.isPackaged
     ? () => {
-        void runWrapperCliInstallFlow();
+        void runInstallCliCommandFlow();
       }
-    : () => {
-        void runLauncherCliInstallFlow();
-      };
-};
+    : undefined;
 
 /**
  * The desktop menu template — the darwin app menu prepended on macOS.
