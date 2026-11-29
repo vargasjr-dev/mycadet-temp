@@ -34,7 +34,6 @@ const unifiedTurnContextInjector: Injector = {
     const text = buildUnifiedTurnContextBlock({
       timestamp,
       interfaceName: ctx.interfaceName,
-      clientOs: ctx.clientOs,
       visibleApp: ctx.visibleApp,
       channelName: ctx.channelName,
       // The chat and thread this turn arrived through, from its trust snapshot.
