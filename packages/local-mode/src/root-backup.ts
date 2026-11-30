@@ -58,7 +58,7 @@ export async function packRoot(root: string, output: string): Promise<void> {
         strict: true,
         portable: true,
         filter: (path, stat) => {
-          if (!persistent(path, stat)) return false;
+          if (!persistent(stat)) return false;
           if (
             "isFile" in stat
               ? stat.isSymbolicLink()
