@@ -46,7 +46,11 @@ exit 0`;
 
 const createSpec = (executable?: string): HostShellSpec => ({
   buildSpawn: (command) => {
-    if (process.platform === "win32") {
+    // An explicitly requested PowerShell (CI + dev machines on non-Windows
+    // hosts exercise the real -EncodedCommand shape through PowerShell Core)
+    // and the Windows production default both ride the PowerShell shape;
+    // the platform fallback is bash only when nothing else was asked for.
+    if (process.platform === "win32" || executable !== undefined) {
       return {
         file: executable ?? "powershell.exe",
         args: [
