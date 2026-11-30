@@ -156,6 +156,88 @@ describe("useSendMessage: a draft resolving to its server id", () => {
     );
   });
 
+  test("persists a profile picked while the mint was in flight onto the minted row", async () => {
+    useAssistantIdentityStore.getState().setIdentity("Assistant", "0.10.12");
+    useResolvedAssistantStore.getState().setAssistantId("assistant-1");
+    useConversationStore.getState().setActiveConversationId(DRAFT_ID);
+
+    let finishPost!: (value: {
+      data: { accepted: boolean; conversationId: string; messageId: string };
+      error: null;
+      response: Response;
+    }) => void;
+    daemonClient.post = mock(
+      () =>
+        new Promise((resolve) => {
+          finishPost = resolve;
+        }),
+    ) as typeof daemonClient.post;
+    const putCalls: Array<{
+      path: { assistant_id: string; id: string };
+      body: { profile: string };
+    }> = [];
+    const originalPut = daemonClient.put;
+    daemonClient.put = mock(
+      async (options: {
+        path: { assistant_id: string; id: string };
+        body: { profile: string };
+      }) => {
+        putCalls.push(options);
+        return { data: {}, response: new Response(null, { status: 200 }) };
+      },
+    ) as unknown as typeof daemonClient.put;
+    // The push invalidates the row's query — answer the refetch so it
+    // doesn't dial a real socket.
+    const originalGet = daemonClient.get;
+    daemonClient.get = mock(async () => ({
+      data: { conversation: { id: SERVER_ID } },
+      response: new Response(null, { status: 200 }),
+    })) as unknown as typeof daemonClient.get;
+
+    try {
+      const { result } = renderHook(() => useSendMessage(baseProps()), {
+        wrapper: Wrapper,
+      });
+      let pendingSend!: Promise<void>;
+      await act(async () => {
+        pendingSend = result.current.sendMessage("first message");
+      });
+      // The pick lands while the mint POST is in flight — the POST read the
+      // stash before it, so the minted row was created without the choice.
+      act(() => {
+        useConversationStore
+          .getState()
+          .setPendingDraftProfile(DRAFT_ID, "quality-optimized");
+      });
+      await act(async () => {
+        finishPost({
+          data: { accepted: true, conversationId: SERVER_ID, messageId: "m1" },
+          error: null,
+          response: new Response(null, { status: 200 }),
+        });
+        await pendingSend;
+      });
+      for (let i = 0; i < 100 && putCalls.length === 0; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+
+      // Subset: the SDK's call options carry transport fields beyond the
+      // path/body this pin cares about.
+      expect(putCalls).toHaveLength(1);
+      expect(putCalls[0]!.path).toEqual({
+        assistant_id: "assistant-1",
+        id: SERVER_ID,
+      });
+      expect(putCalls[0]!.body).toEqual({ profile: "quality-optimized" });
+      expect(
+        useConversationStore.getState().pendingDraftProfiles.has(DRAFT_ID),
+      ).toBe(false);
+    } finally {
+      daemonClient.put = originalPut;
+      daemonClient.get = originalGet;
+    }
+  });
+
   test("keeps the app an overlay covers, which the URL still names", async () => {
     // `keptAppId()` reads the app on screen and an overlay leaves none, so
     // the rewrite reads the URL instead of releasing an app the user has.

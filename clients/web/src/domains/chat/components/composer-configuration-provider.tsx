@@ -3,7 +3,6 @@ import {
   useComposerConfiguration,
   type ComposerConfiguration,
 } from "@/domains/chat/hooks/use-composer-configuration";
-import { useDraftConfigurationPromotion } from "@/domains/chat/hooks/use-draft-configuration-promotion";
 
 const ConfigurationContext = createContext<ComposerConfiguration | null>(null);
 
@@ -17,7 +16,6 @@ function ConnectedComposerConfigurationProvider({
   children: ReactNode;
 }) {
   const configuration = useComposerConfiguration(assistantId, conversationId);
-  useDraftConfigurationPromotion(assistantId);
   return (
     <ConfigurationContext.Provider value={configuration}>
       {children}
