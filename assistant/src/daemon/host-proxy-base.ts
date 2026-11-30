@@ -15,7 +15,7 @@
  */
 import { v4 as uuid } from "uuid";
 
-import type { AssistantEvent } from "../api/index.js";
+import { AssistantEventSchema } from "../api/index.js";
 import {
   assistantEventHub,
   broadcastMessage,
@@ -32,16 +32,16 @@ const log = getLogger("host-proxy-base");
 /**
  * `broadcastMessage` is statically typed against the discriminated
  * `AssistantEvent` union. The base class assembles envelopes from
- * constructor-supplied event names and untyped extra fields, so static
- * narrowing is impossible — subclasses are responsible for passing event
- * names that match a real `AssistantEvent` variant.
+ * constructor-supplied event names and proxy-specific fields. Validate
+ * the assembled event before sending it to the requested desktop.
  */
 function broadcastDynamic(
   envelope: Record<string, unknown>,
   targetClientId?: string,
 ): void {
+  const event = AssistantEventSchema.parse(envelope);
   broadcastMessage(
-    envelope as unknown as AssistantEvent,
+    { ...envelope, ...event },
     undefined,
     targetClientId ? { targetClientId } : undefined,
   );

@@ -48,6 +48,7 @@ import { readDaemonHeartbeat } from "./daemon-heartbeat.js";
 import { topProcessesByFd } from "./file-descriptors.js";
 import { sweepInheritedOomProtection } from "./oom-inheritance-sweep.js";
 import { getTrackedDataFiles, readFileResidency } from "./page-cache.js";
+import { resourceSampleSchema } from "./persisted-sample-schemas.js";
 import { topProcessesByMemory } from "./process-memory.js";
 import {
   createProcessUsageTracker,
@@ -255,6 +256,7 @@ export function startResourceSampler(
   const buffer = new SampleRingBuffer<ResourceSample>(
     join(dataDir, SAMPLES_FILE),
     config.ringBufferSize,
+    resourceSampleSchema.parse,
   );
 
   let lastSnapshotAt = 0;

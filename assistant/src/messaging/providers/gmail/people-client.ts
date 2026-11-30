@@ -14,7 +14,13 @@ import type {
 
 const PERSON_FIELDS = "names,emailAddresses,phoneNumbers,organizations";
 
+import {
+  peopleConnectionsResponseSchema,
+  peopleSearchResponseSchema,
+} from "./people-types.js";
+
 async function request<T>(
+  decode: (value: unknown) => T,
   connection: OAuthConnection,
   path: string,
   query?: Record<string, string | string[]>,
@@ -38,7 +44,7 @@ async function request<T>(
     );
   }
 
-  return resp.body as T;
+  return decode(resp.body);
 }
 
 /** List the user's contacts with pagination. */
@@ -54,7 +60,8 @@ export async function listContacts(
   if (pageToken) {
     query.pageToken = pageToken;
   }
-  return request<PeopleConnectionsResponse>(
+  return request(
+    peopleConnectionsResponseSchema.parse,
     connection,
     "/people/me/connections",
     query,
@@ -66,8 +73,13 @@ export async function searchContacts(
   connection: OAuthConnection,
   query: string,
 ): Promise<PeopleSearchResponse> {
-  return request<PeopleSearchResponse>(connection, "/people:searchContacts", {
-    query,
-    readMask: PERSON_FIELDS,
-  });
+  return request(
+    peopleSearchResponseSchema.parse,
+    connection,
+    "/people:searchContacts",
+    {
+      query,
+      readMask: PERSON_FIELDS,
+    },
+  );
 }

@@ -270,11 +270,10 @@ describe("stripOrphanedSurrogatesDeep", () => {
       // Intentionally no `push` method — mimics the shape ArraySpeciesCreate
       // would produce for a subclass that returns a non-Array constructor.
     }
-    class WeirdArray extends Array {
-      static get [Symbol.species](): ArrayConstructor {
-        return HostileContainer as unknown as ArrayConstructor;
-      }
-    }
+    class WeirdArray extends Array {}
+    Object.defineProperty(WeirdArray, Symbol.species, {
+      value: HostileContainer,
+    });
     const input = new WeirdArray();
     input.push("clean", `bad${HIGH}`);
     const result = stripOrphanedSurrogatesDeep(input);

@@ -1,41 +1,52 @@
 /** Types for the Google People API (Contacts). */
 
-export interface PersonName {
-  displayName?: string;
-  givenName?: string;
-  familyName?: string;
-}
+import { z } from "zod";
 
-export interface PersonEmail {
-  value?: string;
-  type?: string;
-}
+const personNameSchema = z.looseObject({
+  displayName: z.string().optional(),
+  givenName: z.string().optional(),
+  familyName: z.string().optional(),
+});
+export type PersonName = z.infer<typeof personNameSchema>;
 
-export interface PersonPhone {
-  value?: string;
-  type?: string;
-}
+const personEmailSchema = z.looseObject({
+  value: z.string().optional(),
+  type: z.string().optional(),
+});
+export type PersonEmail = z.infer<typeof personEmailSchema>;
 
-export interface PersonOrganization {
-  name?: string;
-  title?: string;
-}
+const personPhoneSchema = z.looseObject({
+  value: z.string().optional(),
+  type: z.string().optional(),
+});
+export type PersonPhone = z.infer<typeof personPhoneSchema>;
 
-export interface Person {
-  resourceName: string;
-  names?: PersonName[];
-  emailAddresses?: PersonEmail[];
-  phoneNumbers?: PersonPhone[];
-  organizations?: PersonOrganization[];
-}
+const personOrganizationSchema = z.looseObject({
+  name: z.string().optional(),
+  title: z.string().optional(),
+});
+export type PersonOrganization = z.infer<typeof personOrganizationSchema>;
 
-export interface PeopleConnectionsResponse {
-  connections?: Person[];
-  nextPageToken?: string;
-  totalPeople?: number;
-  totalItems?: number;
-}
+const personSchema = z.looseObject({
+  resourceName: z.string(),
+  names: z.array(personNameSchema).optional(),
+  emailAddresses: z.array(personEmailSchema).optional(),
+  phoneNumbers: z.array(personPhoneSchema).optional(),
+  organizations: z.array(personOrganizationSchema).optional(),
+});
+export type Person = z.infer<typeof personSchema>;
 
-export interface PeopleSearchResponse {
-  results?: Array<{ person: Person }>;
-}
+export const peopleConnectionsResponseSchema = z.looseObject({
+  connections: z.array(personSchema).optional(),
+  nextPageToken: z.string().optional(),
+  totalPeople: z.number().optional(),
+  totalItems: z.number().optional(),
+});
+export type PeopleConnectionsResponse = z.infer<
+  typeof peopleConnectionsResponseSchema
+>;
+
+export const peopleSearchResponseSchema = z.looseObject({
+  results: z.array(z.looseObject({ person: personSchema })).optional(),
+});
+export type PeopleSearchResponse = z.infer<typeof peopleSearchResponseSchema>;

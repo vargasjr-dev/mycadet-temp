@@ -6,7 +6,7 @@
  * keeping the constructor body focused on wiring.
  */
 
-import type { AssistantEvent } from "../api/index.js";
+import { AssistantEventSchema } from "../api/index.js";
 import { shouldUseVirtualDesktopBrowser } from "../browser/virtual-desktop-target.js";
 import { supportsHostProxy } from "../channels/types.js";
 import { getIsCloud } from "../config/env-registry.js";
@@ -456,9 +456,8 @@ export function createToolExecutor(
       attribution: resolveConversationAttribution(ctx),
       enabledPluginSet: effectiveEnabledPluginSet,
       sendToClient: (msg) => {
-        // Tool context's sendToClient uses a loose { type: string; [key: string]: unknown }
-        // signature, but at runtime these are always AssistantEvent instances.
-        ctx.emit(msg as AssistantEvent);
+        const event = AssistantEventSchema.parse(msg);
+        ctx.emit({ ...msg, ...event });
         if (msg.type === "ui_surface_show") {
           // The tool-context sendToClient signature is loose, so the show
           // message's fields are untyped here; map them through the same

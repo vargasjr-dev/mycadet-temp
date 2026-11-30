@@ -26,8 +26,10 @@ import {
   boundIdentity,
   hashVerificationSecret,
   VERIFICATION_SESSIONS_IPC_METHODS,
+  VerificationSessionSchema,
   type VerificationSessionWire,
 } from "@mycadet/gateway-client";
+import { z } from "zod";
 
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX_ATTEMPTS = 5;
@@ -596,65 +598,94 @@ export async function handleVerificationSessionsIpc(
   params: Record<string, unknown> = {},
 ): Promise<unknown> {
   const M = VERIFICATION_SESSIONS_IPC_METHODS;
-  const p = params as Record<string, never>;
+  const string = z.string();
+  const shape = VerificationSessionSchema.shape;
   switch (method) {
     case M.createInbound:
       return createInboundVerificationSession(
-        p.channel,
-        p.sourceConversationId,
+        string.parse(params.channel),
+        string.nullish().parse(params.sourceConversationId) ?? undefined,
       );
     case M.createOutbound:
       return createOutboundSessionGuarded(
-        params as unknown as Parameters<typeof createOutboundSessionGuarded>[0],
+        z
+          .object({
+            channel: string,
+            expectedExternalUserId: string.optional(),
+            expectedChatId: string.optional(),
+            expectedPhoneE164: string.optional(),
+            identityBindingStatus: shape.identityBindingStatus
+              .unwrap()
+              .optional(),
+            destinationAddress: string.optional(),
+            codeDigits: shape.codeDigits.optional(),
+            maxAttempts: shape.maxAttempts.optional(),
+            verificationPurpose: shape.verificationPurpose.optional(),
+            bootstrapTokenHash: string.optional(),
+            sessionId: string.optional(),
+            requireSourceSessionPending: string.optional(),
+            ifNoneActiveForExternalUserId: string.optional(),
+          })
+          .parse(params),
       );
     case M.getPending:
-      return getPendingSession(p.channel);
+      return getPendingSession(string.parse(params.channel));
     case M.findActive:
-      return findActiveSession(p.channel);
+      return findActiveSession(string.parse(params.channel));
     case M.resolveBootstrap:
-      return resolveBootstrapToken(p.channel, p.token);
+      return resolveBootstrapToken(
+        string.parse(params.channel),
+        string.parse(params.token),
+      );
     case M.bindIdentity:
-      bindSessionIdentity(p.sessionId, p.externalUserId, p.chatId);
+      bindSessionIdentity(
+        string.parse(params.sessionId),
+        string.parse(params.externalUserId),
+        string.parse(params.chatId),
+      );
       return { ok: true };
     case M.updateStatus: {
-      const extra: Partial<{
-        consumedByExternalUserId: string;
-        consumedByChatId: string;
-      }> = {};
-      if (p.consumedByExternalUserId != null) {
-        extra.consumedByExternalUserId = p.consumedByExternalUserId;
-      }
-      if (p.consumedByChatId != null) {
-        extra.consumedByChatId = p.consumedByChatId;
-      }
-      updateSessionStatus(p.sessionId, p.status, extra);
+      const externalUserId = string
+        .nullish()
+        .parse(params.consumedByExternalUserId);
+      const chatId = string.nullish().parse(params.consumedByChatId);
+      updateSessionStatus(
+        string.parse(params.sessionId),
+        shape.status.parse(params.status),
+        {
+          ...(externalUserId == null
+            ? {}
+            : { consumedByExternalUserId: externalUserId }),
+          ...(chatId == null ? {} : { consumedByChatId: chatId }),
+        },
+      );
       return { ok: true };
     }
     case M.updateDelivery:
       updateSessionDelivery(
-        p.sessionId,
-        p.lastSentAt,
-        p.sendCount,
-        p.nextResendAt ?? null,
+        string.parse(params.sessionId),
+        z.number().parse(params.lastSentAt),
+        shape.sendCount.parse(params.sendCount),
+        shape.nextResendAt.optional().parse(params.nextResendAt) ?? null,
       );
       return { ok: true };
     case M.countRecentSends:
       return {
         count: countRecentSendsToDestination(
-          p.channel,
-          p.destinationAddress,
-          p.windowMs,
+          string.parse(params.channel),
+          string.parse(params.destinationAddress),
+          z.number().parse(params.windowMs),
         ),
       };
     case M.revokePending:
-      revokePendingSessions(p.channel);
+      revokePendingSessions(string.parse(params.channel));
       return { ok: true };
     case M.validateConsume:
       return validateAndConsumeVerification(
-        p.channel,
-        p.secret,
-        p.actorExternalUserId,
-        p.actorChatId,
+        string.parse(params.channel),
+        string.parse(params.secret),
+        string.parse(params.actorExternalUserId),
+        string.parse(params.actorChatId),
       );
     default:
       throw new Error(`sim: unhandled verification_sessions method ${method}`);

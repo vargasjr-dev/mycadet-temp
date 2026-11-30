@@ -76,7 +76,7 @@ export interface ReadinessCheckResult {
 
 /** Point-in-time snapshot of a channel's readiness state. */
 export interface ChannelReadinessSnapshot {
-  channel: ChannelId;
+  channel: string;
   /** Configured and confirmed working: `setupStatus === "ready"` and health is not in doubt. */
   ready: boolean;
   setupStatus: SetupStatus;

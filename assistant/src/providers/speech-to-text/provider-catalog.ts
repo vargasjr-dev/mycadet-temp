@@ -442,13 +442,13 @@ export function supportsDiarization(id: string): boolean {
  * a model setting a provider does not implement is inert rather than fatal.
  * The parameter is structural to keep the catalog free of config imports.
  */
-export function resolveSttCatalogKey(stt: {
-  readonly provider: string;
+export function resolveSttCatalogKey<TProvider extends string>(stt: {
+  readonly provider: TProvider;
   readonly providers?:
     | Record<string, { readonly model?: unknown } | undefined>
     | undefined;
-}): SttProviderId {
-  const provider = stt.provider as SttProviderId;
+}): SttProviderId | TProvider {
+  const provider = stt.provider;
   return sttCatalogKeyFor(provider, stt.providers?.[provider]?.model);
 }
 
@@ -460,10 +460,10 @@ export function resolveSttCatalogKey(stt: {
  * own provider and family, and has to reach the same row that pair would
  * reach anywhere else.
  */
-export function sttCatalogKeyFor(
-  provider: SttProviderId,
+export function sttCatalogKeyFor<TProvider extends string>(
+  provider: TProvider,
   model: unknown,
-): SttProviderId {
+): SttProviderId | TProvider {
   if (typeof model !== "string") {
     return provider;
   }

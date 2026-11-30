@@ -18,17 +18,11 @@ import {
   resolveGuardianForm,
 } from "../guardian-form-registry.js";
 
-interface TestResult {
-  ok: boolean;
-  error?: string;
-  wrote?: string;
-}
-
 /** Open a form and hand back its requestId plus the parked promise. */
 function openForm(options: { kind?: string; timeoutMs?: number } = {}) {
   const closed = mock((_id: string, _reason: GuardianFormClosedReason) => {});
   let requestId = "";
-  const settled = openGuardianForm<TestResult>({
+  const settled = openGuardianForm({
     kind: options.kind ?? "test.form",
     timeoutMs: options.timeoutMs ?? 30_000,
     meta: { verify: true },
@@ -57,19 +51,25 @@ describe("openGuardianForm", () => {
     expect(done).toBe(false);
 
     resolveGuardianForm(requestId, { ok: true, wrote: "contact-1" });
-    expect(await settled).toEqual({ ok: true, wrote: "contact-1" });
+    expect<unknown>(await settled).toEqual({ ok: true, wrote: "contact-1" });
   });
 
   test("hands the writer's own fields back to the parked call", async () => {
     const { requestId, settled } = openForm();
     resolveGuardianForm(requestId, { ok: false, error: "Cancelled by user" });
-    expect(await settled).toEqual({ ok: false, error: "Cancelled by user" });
+    expect<unknown>(await settled).toEqual({
+      ok: false,
+      error: "Cancelled by user",
+    });
   });
 
   test("an unanswered form ends and tells the clients showing it", async () => {
     const { requestId, settled, closed } = openForm({ timeoutMs: 30 });
 
-    expect(await settled).toEqual({ ok: false, error: "Prompt timed out" });
+    expect<unknown>(await settled).toEqual({
+      ok: false,
+      error: "Prompt timed out",
+    });
     expect(closed).toHaveBeenCalledWith(requestId, "timed_out");
   });
 });
@@ -113,7 +113,7 @@ describe("claimGuardianForm", () => {
     expect(closed).not.toHaveBeenCalled();
 
     resolveGuardianForm(requestId, { ok: true, wrote: "late" });
-    expect(await settled).toEqual({ ok: true, wrote: "late" });
+    expect<unknown>(await settled).toEqual({ ok: true, wrote: "late" });
   });
 
   test("a resolved form cannot be claimed again", async () => {

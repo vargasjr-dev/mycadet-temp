@@ -1,4 +1,4 @@
-import { ChannelId } from "@mycadet/service-contracts/channels";
+import { isChannelId } from "@mycadet/service-contracts/channels";
 
 import { consumeGrantForInvocation } from "../approvals/approval-primitive.js";
 import {
@@ -1071,7 +1071,7 @@ export class ToolApprovalHandler {
       if (
         sensitiveDecision === "escalate-and-wait" &&
         context.assistantId &&
-        context.executionChannel &&
+        isChannelId(context.executionChannel) &&
         context.requesterExternalUserId
       ) {
         const inputDigest =
@@ -1079,7 +1079,7 @@ export class ToolApprovalHandler {
           computeToolApprovalDigest(name, input);
         const escalation = await createOrReuseToolGrantRequest({
           assistantId: context.assistantId,
-          sourceChannel: context.executionChannel as ChannelId,
+          sourceChannel: context.executionChannel,
           conversationId: context.conversationId,
           requesterExternalUserId: context.requesterExternalUserId,
           requesterChatId: context.requesterChatId,

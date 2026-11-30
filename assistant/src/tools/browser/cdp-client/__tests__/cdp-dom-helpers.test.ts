@@ -1119,13 +1119,13 @@ describe("evaluateExpression", () => {
       return { result: { value: 3 } };
     });
 
-    const value = await evaluateExpression<number>(cdp, "1 + 2");
+    const value = await evaluateExpression(cdp, "1 + 2");
     expect(value).toBe(3);
   });
 
   test("honors awaitPromise: false override", async () => {
     const cdp = fakeCdp(() => ({ result: { value: "ok" } }));
-    await evaluateExpression<string>(cdp, "'ok'", { awaitPromise: false });
+    await evaluateExpression(cdp, "'ok'", { awaitPromise: false });
     expect(cdp.calls[0]!.params).toMatchObject({
       awaitPromise: false,
     });

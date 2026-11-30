@@ -28,8 +28,10 @@ export class SampleRingBuffer<T> {
   private readonly rotatedPath: string;
   private readonly capacity: number;
   private lineCount: number;
+  private readonly decode: (value: unknown) => T;
 
-  constructor(path: string, capacity: number) {
+  constructor(path: string, capacity: number, decode: (value: unknown) => T) {
+    this.decode = decode;
     this.activePath = path;
     this.rotatedPath = `${path}.1`;
     this.capacity = Math.max(1, capacity);
@@ -56,8 +58,8 @@ export class SampleRingBuffer<T> {
    */
   readRecent(limit?: number): T[] {
     const records = [
-      ...parseJsonl<T>(this.rotatedPath),
-      ...parseJsonl<T>(this.activePath),
+      ...parseJsonl(this.rotatedPath, this.decode),
+      ...parseJsonl(this.activePath, this.decode),
     ];
     if (limit != null && records.length > limit) {
       return records.slice(records.length - limit);
@@ -93,7 +95,7 @@ function countLines(path: string): number {
   }
 }
 
-function parseJsonl<T>(path: string): T[] {
+function parseJsonl<T>(path: string, decode: (value: unknown) => T): T[] {
   if (!existsSync(path)) {
     return [];
   }
@@ -109,7 +111,7 @@ function parseJsonl<T>(path: string): T[] {
       continue;
     }
     try {
-      out.push(JSON.parse(line) as T);
+      out.push(decode(JSON.parse(line)));
     } catch {
       // Skip a malformed (e.g. partially-written) line.
     }

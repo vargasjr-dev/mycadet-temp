@@ -7,22 +7,18 @@
 
 import { describe, expect, test } from "bun:test";
 
-import {
-  type GuardianFormResult,
-  openGuardianForm,
-} from "../../guardian-form-registry.js";
+import { openGuardianForm } from "../../guardian-form-registry.js";
 import { resolveFormFromCallback } from "../guardian-form-routes.js";
 
 /**
  * What a parked form settles as here. The rail passes a writer's own fields
  * through, so the base result alone would reject them as excess properties.
  */
-type PassthroughResult = GuardianFormResult & Record<string, unknown>;
 
 /** Park a form and hand back the id its broadcast carried. */
 function park() {
   let requestId = "";
-  const settled = openGuardianForm<PassthroughResult>({
+  const settled = openGuardianForm({
     kind: "test.form",
     broadcast: {
       open: (id) => {
@@ -44,7 +40,7 @@ describe("resolveFormFromCallback", () => {
       }),
     ).toEqual({ resolved: true });
 
-    expect(await settled).toEqual({
+    expect<unknown>(await settled).toEqual({
       ok: false,
       error: "Cancelled by user",
       cancelled: true,
@@ -58,7 +54,10 @@ describe("resolveFormFromCallback", () => {
       body: { requestId, ok: true, error: "The write failed" },
     });
 
-    expect(await settled).toEqual({ ok: false, error: "The write failed" });
+    expect<unknown>(await settled).toEqual({
+      ok: false,
+      error: "The write failed",
+    });
   });
 
   test("a result with no error still passes its fields through as a success", async () => {
@@ -70,7 +69,7 @@ describe("resolveFormFromCallback", () => {
       body: { requestId, contactId: "ct_1", verified: true },
     });
 
-    expect(await settled).toEqual({
+    expect<unknown>(await settled).toEqual({
       ok: true,
       contactId: "ct_1",
       verified: true,

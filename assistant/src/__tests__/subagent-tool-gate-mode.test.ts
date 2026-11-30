@@ -1296,15 +1296,16 @@ describe("createResolveToolsCallback: wire tool surface record and replay", () =
 
   test("replays wireToolReplay verbatim on the wire while execution still derives from the fork's own context", () => {
     projectedSkillToolNames = ["scaffold_cloud_skill"];
+    const serverTool = {
+      ...makeToolDef("web_search"),
+      type: "web_search_20250305",
+      max_uses: 5,
+    };
     const replay: ToolDefinition[] = [
       makeToolDef("bash"),
       makeToolDef("remember"),
       makeToolDef("bell_jingle"),
-      {
-        type: "web_search_20250305",
-        name: "web_search",
-        max_uses: 5,
-      } as unknown as ToolDefinition,
+      serverTool,
     ];
     // The fork's own registry lacks bell_jingle (a user-plugin tool the
     // worker never loads) and web_search (a server tool the loop appends).

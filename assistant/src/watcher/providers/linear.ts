@@ -13,6 +13,8 @@
  * and issues.
  */
 
+import { z } from "zod";
+
 import type { OAuthConnection } from "../../oauth/connection.js";
 import { resolveOAuthConnection } from "../../oauth/connection-resolver.js";
 import { getLogger } from "../../util/logger.js";
@@ -27,68 +29,74 @@ const log = getLogger("watcher:linear");
 
 // ── GraphQL response types ────────────────────────────────────────────────────
 
-interface LinearNotification {
-  id: string;
-  type: string;
-  createdAt: string;
-  updatedAt: string;
-  issue?: {
-    id: string;
-    identifier: string;
-    title: string;
-    url: string;
-    state?: {
-      id: string;
-      name: string;
-      type: string;
-    };
-    assignee?: {
-      id: string;
-      name: string;
-      email: string;
-    };
-    team?: {
-      id: string;
-      name: string;
-    };
-  };
-  comment?: {
-    id: string;
-    body: string;
-  };
+const linearNotificationSchema = z.looseObject({
+  id: z.string(),
+  type: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  issue: z
+    .looseObject({
+      id: z.string(),
+      identifier: z.string(),
+      title: z.string(),
+      url: z.string(),
+      state: z
+        .looseObject({ id: z.string(), name: z.string(), type: z.string() })
+        .nullish(),
+      assignee: z
+        .looseObject({ id: z.string(), name: z.string(), email: z.string() })
+        .nullish(),
+      team: z.looseObject({ id: z.string(), name: z.string() }).nullish(),
+    })
+    .nullish(),
+  comment: z.looseObject({ id: z.string(), body: z.string() }).nullish(),
+});
+type LinearNotification = z.infer<typeof linearNotificationSchema>;
+
+const linearIssueSchema = z.looseObject({
+  id: z.string(),
+  identifier: z.string(),
+  title: z.string(),
+  url: z.string(),
+  updatedAt: z.string(),
+  state: z.looseObject({ id: z.string(), name: z.string(), type: z.string() }),
+  team: z.looseObject({ id: z.string(), name: z.string() }),
+  assignee: z.looseObject({ id: z.string(), name: z.string() }).nullish(),
+});
+type LinearIssue = z.infer<typeof linearIssueSchema>;
+
+const linearViewerSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+});
+type LinearViewer = z.infer<typeof linearViewerSchema>;
+
+function paginated<T>(node: z.ZodType<T>) {
+  return z.object({
+    nodes: z.array(node),
+    pageInfo: z.object({
+      hasNextPage: z.boolean(),
+      endCursor: z.string().nullable(),
+    }),
+  });
 }
 
-interface LinearIssue {
-  id: string;
-  identifier: string;
-  title: string;
-  url: string;
-  updatedAt: string;
-  state: {
-    id: string;
-    name: string;
-    type: string;
-  };
-  team: {
-    id: string;
-    name: string;
-  };
-  assignee?: {
-    id: string;
-    name: string;
-  };
-}
+const notificationsResponseSchema = z.object({
+  notifications: paginated(linearNotificationSchema),
+});
 
-interface LinearViewer {
-  id: string;
-  name: string;
-  email: string;
-}
+const issuesResponseSchema = z.object({ issues: paginated(linearIssueSchema) });
+
+const idsResponseSchema = z.object({
+  issues: paginated(z.object({ id: z.string() })),
+});
 
 // ── GraphQL helpers ───────────────────────────────────────────────────────────
 
 async function graphql<T>(
   connection: OAuthConnection,
+  schema: z.ZodType<T>,
   query: string,
   variables?: Record<string, unknown>,
 ): Promise<T> {
@@ -104,10 +112,12 @@ async function graphql<T>(
     throw new Error(`Linear API ${resp.status}: ${body}`);
   }
 
-  const result = resp.body as {
-    data?: T;
-    errors?: Array<{ message: string }>;
-  };
+  const result = z
+    .object({
+      data: z.unknown(),
+      errors: z.array(z.object({ message: z.string() })).optional(),
+    })
+    .parse(resp.body);
 
   if (result.errors?.length) {
     throw new Error(
@@ -119,13 +129,14 @@ async function graphql<T>(
     throw new Error("Linear API returned no data");
   }
 
-  return result.data;
+  return schema.parse(result.data);
 }
 
 /** Fetch the authenticated user's ID and name. */
 async function fetchViewer(connection: OAuthConnection): Promise<LinearViewer> {
-  const data = await graphql<{ viewer: LinearViewer }>(
+  const data = await graphql(
     connection,
+    z.object({ viewer: linearViewerSchema }),
     `
       query {
         viewer {
@@ -151,16 +162,10 @@ async function fetchNotifications(
   const allNodes: LinearNotification[] = [];
   let cursor: string | null = null;
 
-  type NotificationsResponse = {
-    notifications: {
-      nodes: LinearNotification[];
-      pageInfo: { hasNextPage: boolean; endCursor: string };
-    };
-  };
-
   do {
-    const data: NotificationsResponse = await graphql<NotificationsResponse>(
+    const data: z.infer<typeof notificationsResponseSchema> = await graphql(
       connection,
+      notificationsResponseSchema,
       `
         query FetchNotifications($after: DateTime, $cursor: String) {
           notifications(
@@ -244,16 +249,10 @@ async function fetchAssignedIssueUpdates(
   const allNodes: LinearIssue[] = [];
   let cursor: string | null = null;
 
-  type IssuesResponse = {
-    issues: {
-      nodes: LinearIssue[];
-      pageInfo: { hasNextPage: boolean; endCursor: string };
-    };
-  };
-
   do {
-    const data: IssuesResponse = await graphql<IssuesResponse>(
+    const data: z.infer<typeof issuesResponseSchema> = await graphql(
       connection,
+      issuesResponseSchema,
       `
         query FetchAssignedIssues(
           $assigneeId: ID
@@ -320,16 +319,10 @@ async function fetchAllAssignedIssueIds(
   const ids = new Set<string>();
   let cursor: string | null = null;
 
-  type IdsResponse = {
-    issues: {
-      nodes: { id: string }[];
-      pageInfo: { hasNextPage: boolean; endCursor: string };
-    };
-  };
-
   do {
-    const data: IdsResponse = await graphql<IdsResponse>(
+    const data: z.infer<typeof idsResponseSchema> = await graphql(
       connection,
+      idsResponseSchema,
       `
         query FetchAllAssignedIssueIds($assigneeId: ID, $cursor: String) {
           issues(

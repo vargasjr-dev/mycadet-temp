@@ -20,6 +20,15 @@ export interface TabInfo {
   pinned: boolean;
 }
 
+/** A CDP peer whose results are decoded by the caller. */
+export interface CdpCommandSender {
+  send(
+    method: string,
+    params?: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+}
+
 export interface CdpClient {
   /**
    * Send a CDP command and await the result. `method` must be a

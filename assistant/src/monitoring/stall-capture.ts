@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { getMonitoringDataDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { readDaemonHeartbeat } from "./daemon-heartbeat.js";
+import { stallCaptureSchema } from "./persisted-sample-schemas.js";
 import { readStallWaitState, type StallWaitState } from "./proc-wait-state.js";
 import { prunePrefixedJsonFiles } from "./prune-snapshots.js";
 import type { ResourceSample } from "./resource-sample-types.js";
@@ -196,7 +197,7 @@ export async function findRecentStallCapture(
   }
   try {
     const raw = await readFile(join(snapshotsDir, newest), "utf-8");
-    return JSON.parse(raw) as StallCapture;
+    return stallCaptureSchema.parse(JSON.parse(raw));
   } catch {
     return null;
   }

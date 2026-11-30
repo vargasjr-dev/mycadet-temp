@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { optimizeImageForTransport } from "../../agent/image-optimize.js";
 import type { BrowserOperationContext as ToolContext } from "../../browser/types.js";
 import { getConfig } from "../../config/loader.js";
@@ -1968,12 +1970,16 @@ export async function executeBrowserScroll(
     // Fetch viewport dimensions so we can dispatch the wheel event at
     // the viewport center — scrolling from (0, 0) misses sticky
     // headers and overflow containers on many sites.
-    const { w, h } = await evaluateExpression<{ w: number; h: number }>(
-      cdp,
-      "({ w: window.innerWidth, h: window.innerHeight })",
-      {},
-      context.signal,
-    );
+    const { w, h } = z
+      .object({ w: z.number(), h: z.number() })
+      .parse(
+        await evaluateExpression(
+          cdp,
+          "({ w: window.innerWidth, h: window.innerHeight })",
+          {},
+          context.signal,
+        ),
+      );
 
     await dispatchWheelScroll(
       cdp,
@@ -2312,12 +2318,16 @@ export async function executeBrowserExtract(
     const currentUrl = await readPageUrl(cdp, context.signal);
     const title = await readPageTitle(cdp, context.signal);
 
-    let textContent = await evaluateExpression<string>(
-      cdp,
-      "document.body?.innerText ?? ''",
-      {},
-      context.signal,
-    );
+    let textContent = z
+      .string()
+      .parse(
+        await evaluateExpression(
+          cdp,
+          "document.body?.innerText ?? ''",
+          {},
+          context.signal,
+        ),
+      );
 
     if (textContent.length > MAX_EXTRACT_LENGTH) {
       textContent =
@@ -2333,9 +2343,16 @@ export async function executeBrowserExtract(
     ];
 
     if (includeLinks) {
-      const links = await evaluateExpression<
-        Array<{ text: string; href: string }>
-      >(cdp, EXTRACT_LINKS_EXPRESSION, {}, context.signal);
+      const links = z
+        .array(z.object({ text: z.unknown(), href: z.unknown() }))
+        .parse(
+          await evaluateExpression(
+            cdp,
+            EXTRACT_LINKS_EXPRESSION,
+            {},
+            context.signal,
+          ),
+        );
 
       if (links.length > 0) {
         lines.push("");

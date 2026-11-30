@@ -80,8 +80,10 @@ describe("recordConversationToolSurface", () => {
     const serverTool = {
       type: "web_search_20250305",
       name: "web_search",
+      description: "Search the web",
+      input_schema: { type: "object" },
       max_uses: 5,
-    } as unknown as ToolDefinition;
+    };
     const tools = [...TOOLS, serverTool];
 
     recordConversationToolSurface("conv-1", {

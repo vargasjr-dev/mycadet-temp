@@ -283,14 +283,11 @@ describe("registerPluginTools / unregisterPluginTools helpers", () => {
     // the first argument to `register*Tools`, which is the single source
     // of truth for ownership and cannot be spoofed by forging fields on
     // the manifest.
-    //
-    // Cast through `unknown` to simulate a hostile or transpiled artifact
-    // arriving with extra fields baked in.
     const spoofed = {
       ...makeFakeTool("pt_spoof"),
       origin: "skill",
       owner: { kind: "skill", id: "some-other-skill" },
-    } as unknown as Tool;
+    };
     registerPluginTools("my-plugin", [spoofed]);
     expect(getTool("pt_spoof")).toBeDefined();
     expect(getToolOwner("pt_spoof")).toEqual({

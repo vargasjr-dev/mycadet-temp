@@ -10,8 +10,10 @@
  * unit-test against a fake in-memory client.
  */
 
+import { z } from "zod";
+
 import { CdpError } from "./errors.js";
-import type { CdpClient } from "./types.js";
+import type { CdpClient, CdpCommandSender } from "./types.js";
 
 // ── Selector / node resolution ────────────────────────────────────────
 
@@ -767,15 +769,16 @@ export async function dispatchWheelScroll(
 
 /** Get the current page URL via `Runtime.evaluate("document.location.href")`. */
 export async function getCurrentUrl(
-  cdp: CdpClient,
+  cdp: CdpCommandSender,
   signal?: AbortSignal,
 ): Promise<string> {
-  const { result } = await cdp.send<{ result: { value: string } }>(
+  const response = await cdp.send(
     "Runtime.evaluate",
     { expression: "document.location.href", returnByValue: true },
     signal,
   );
-  return result.value;
+  return z.object({ result: z.object({ value: z.string() }) }).parse(response)
+    .result.value;
 }
 
 /** Get the current page title via `Runtime.evaluate("document.title")`. */
@@ -798,27 +801,33 @@ export async function getPageTitle(
  *
  * Defaults: `returnByValue: true`, `awaitPromise: true`, `userGesture: true`.
  */
-export async function evaluateExpression<T = unknown>(
-  cdp: CdpClient,
+const evaluateResponseSchema = z.object({
+  result: z.object({ value: z.unknown() }).optional(),
+  exceptionDetails: z
+    .object({
+      text: z.string().optional(),
+      exception: z.object({ description: z.string().optional() }).optional(),
+    })
+    .optional(),
+});
+
+export async function evaluateExpression(
+  cdp: CdpCommandSender,
   expression: string,
   opts?: { awaitPromise?: boolean },
   signal?: AbortSignal,
-): Promise<T> {
-  const res = await cdp.send<{
-    result: { value: T };
-    exceptionDetails?: {
-      text?: string;
-      exception?: { description?: string };
-    };
-  }>(
-    "Runtime.evaluate",
-    {
-      expression,
-      returnByValue: true,
-      awaitPromise: opts?.awaitPromise ?? true,
-      userGesture: true,
-    },
-    signal,
+): Promise<unknown> {
+  const res = evaluateResponseSchema.parse(
+    await cdp.send(
+      "Runtime.evaluate",
+      {
+        expression,
+        returnByValue: true,
+        awaitPromise: opts?.awaitPromise ?? true,
+        userGesture: true,
+      },
+      signal,
+    ),
   );
   if (res.exceptionDetails) {
     const msg =
@@ -830,7 +839,7 @@ export async function evaluateExpression<T = unknown>(
       cdpParams: { expression },
     });
   }
-  return res.result.value;
+  return res.result?.value;
 }
 
 // ── Screenshot ────────────────────────────────────────────────────────
@@ -952,15 +961,19 @@ export async function navigateAndWait(
     // the two observations come from the same execution context and
     // cannot straddle a commit boundary.
     try {
-      const snapshot = await evaluateExpression<{
-        readyState: string;
-        href: string;
-      }>(
-        cdp,
-        "({ readyState: document.readyState, href: document.location.href })",
-        {},
-        signal,
-      );
+      const snapshot = z
+        .object({
+          readyState: z.string().optional(),
+          href: z.string().optional(),
+        })
+        .safeParse(
+          await evaluateExpression(
+            cdp,
+            "({ readyState: document.readyState, href: document.location.href })",
+            {},
+            signal,
+          ),
+        ).data;
       if (snapshot && typeof snapshot.href === "string") {
         lastKnownHref = snapshot.href;
       }
@@ -1056,12 +1069,7 @@ export async function waitForSelector(
     if (signal?.aborted) {
       throw new CdpError("aborted", "waitForSelector aborted");
     }
-    const ready = await evaluateExpression<boolean>(
-      cdp,
-      expression,
-      {},
-      signal,
-    );
+    const ready = await evaluateExpression(cdp, expression, {}, signal);
     if (ready) {
       return await querySelectorBackendNodeId(cdp, selector, signal);
     }
@@ -1086,7 +1094,7 @@ export async function waitForText(
     if (signal?.aborted) {
       throw new CdpError("aborted", "waitForText aborted");
     }
-    const found = await evaluateExpression<boolean>(
+    const found = await evaluateExpression(
       cdp,
       `(document.body?.innerText ?? "").includes(${escaped})`,
       {},

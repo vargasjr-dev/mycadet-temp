@@ -642,7 +642,7 @@ const discordProbe: ChannelProbe = {
 // ── Service ─────────────────────────────────────────────────────────────────
 
 export class ChannelReadinessService {
-  private probes = new Map<ChannelId, ChannelProbe>();
+  private probes = new Map<string, ChannelProbe>();
   private snapshots = new Map<string, ChannelReadinessSnapshot>();
 
   registerProbe(probe: ChannelProbe): void {
@@ -656,7 +656,7 @@ export class ChannelReadinessService {
    * missing.
    */
   async getReadiness(
-    channel?: ChannelId,
+    channel?: string,
     includeRemote?: boolean,
   ): Promise<ChannelReadinessSnapshot[]> {
     const channels = channel ? [channel] : Array.from(this.probes.keys());
@@ -807,7 +807,7 @@ export class ChannelReadinessService {
     this.snapshots.clear();
   }
 
-  private unsupportedSnapshot(channel: ChannelId): ChannelReadinessSnapshot {
+  private unsupportedSnapshot(channel: string): ChannelReadinessSnapshot {
     return {
       channel,
       ready: false,
@@ -824,7 +824,7 @@ export class ChannelReadinessService {
     };
   }
 
-  private snapshotCacheKey(channel: ChannelId): string {
+  private snapshotCacheKey(channel: string): string {
     return `${channel}::__default__`;
   }
 }

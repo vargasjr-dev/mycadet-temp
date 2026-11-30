@@ -11,48 +11,30 @@
  * Each entry maps a channel ID to a ChannelPermissionProfile.
  */
 
+import { z } from "zod";
+
 import { getConfig } from "../config/loader.js";
+import { getObjectProperty } from "../util/object.js";
 
 // ── Types ───────────────────────────────────────────────────────────
 
-export interface ChannelPermissionProfile {
-  /** Human-readable label for this channel's permission set. */
-  label?: string;
-  /** Tool categories allowed in this channel. When set, only tools in these
-   *  categories can be invoked. Empty array means no tool restrictions. */
-  allowedToolCategories?: string[];
-  /** Specific tool names blocked in this channel, regardless of category. */
-  blockedTools?: string[];
-  /** Trust level override for messages from this channel.
-   *  "restricted" limits tool access; "standard" uses defaults. */
-  trustLevel?: "restricted" | "standard";
-}
-
+const channelPermissionProfileSchema = z.object({
+  label: z.string().optional(),
+  allowedToolCategories: z.array(z.string()).optional(),
+  blockedTools: z.array(z.string()).optional(),
+  trustLevel: z.enum(["restricted", "standard"]).optional(),
+});
+export type ChannelPermissionProfile = z.infer<
+  typeof channelPermissionProfileSchema
+>;
 export type ChannelPermissionMap = Record<string, ChannelPermissionProfile>;
 
-// ── Config accessors ────────────────────────────────────────────────
-
-/**
- * Get all channel permission mappings from config.
- */
-function getChannelPermissions(): ChannelPermissionMap {
-  const config = getConfig();
-  const perms = config.skills?.entries?.slack?.config?.channelPermissions;
-  if (perms && typeof perms === "object" && !Array.isArray(perms)) {
-    return perms as ChannelPermissionMap;
-  }
-  return {};
-}
-
-/**
- * Get the permission profile for a specific channel.
- * Returns null if no profile is configured for the channel.
- */
 function getChannelPermissionProfile(
   channelId: string,
 ): ChannelPermissionProfile | null {
-  const perms = getChannelPermissions();
-  return perms[channelId] ?? null;
+  const perms = getConfig().skills?.entries?.slack?.config?.channelPermissions;
+  const profile = getObjectProperty(perms, channelId);
+  return profile == null ? null : channelPermissionProfileSchema.parse(profile);
 }
 
 // ── Permission resolution ───────────────────────────────────────────

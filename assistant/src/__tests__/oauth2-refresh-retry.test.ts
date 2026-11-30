@@ -57,8 +57,11 @@ globalThis.fetch = fetchMock(
 
 // Suppress real timers for speed — override setTimeout to fire immediately.
 const origSetTimeout = globalThis.setTimeout;
-globalThis.setTimeout = ((fn: (...args: unknown[]) => void) =>
-  origSetTimeout(fn, 0)) as typeof setTimeout;
+globalThis.setTimeout = new Proxy(origSetTimeout, {
+  apply(target, receiver, [callback, _delay, ...args]) {
+    return Reflect.apply(target, receiver, [callback, 0, ...args]);
+  },
+});
 
 import { refreshOAuth2Token } from "../security/oauth2.js";
 
