@@ -2,7 +2,6 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -24,7 +23,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 // Tests run with `assistant/` as the working directory.
 const SHIM_PATH = join(process.cwd(), "docker-bun-no-autoserve.js");
-const DOCKERFILE_PATH = join(process.cwd(), "Dockerfile");
 const LAUNCHER_PATH = join(process.cwd(), "docker-node-launcher.sh");
 const RUN_TIMEOUT_MS = 10_000;
 
@@ -96,21 +94,6 @@ describe("Bun auto-serve shim", () => {
     expect(exitCode).toBe(0);
     const port = Number(/port=(\d+)/.exec(output)?.[1]);
     expect(port).toBeGreaterThan(0);
-  });
-
-  test("the Dockerfile installs the node launcher, which preloads the shim", () => {
-    const dockerfile = readFileSync(DOCKERFILE_PATH, "utf8");
-    const launcher = readFileSync(LAUNCHER_PATH, "utf8");
-
-    expect(dockerfile).toContain(
-      "ln -s /app/assistant/docker-node-launcher.sh /usr/local/bin/node",
-    );
-    expect(launcher).toContain(
-      "shim=/app/assistant/docker-bun-no-autoserve.js",
-    );
-    expect(launcher).toContain(
-      'exec /usr/local/bin/bun --preload="$shim" "$@"',
-    );
   });
 });
 

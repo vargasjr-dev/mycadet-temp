@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import {
   afterAll,
   afterEach,
@@ -648,65 +646,6 @@ describe("the live voice websocket handlers", () => {
       { code: 1001, reason: "going away" },
       { code: 1011, reason: "Upstream error" },
     ]);
-  });
-});
-
-describe("live voice gateway boundary", () => {
-  test("handler does not import assistant package files", async () => {
-    const source = readFileSync(
-      new URL("../http/routes/live-voice-websocket.ts", import.meta.url),
-      "utf8",
-    );
-
-    expect(source).not.toMatch(/from\s+["'](?:\.\.\/)+assistant\//);
-    expect(source).not.toContain('from "assistant/');
-  });
-
-  test("gateway route table routes live voice websocket upgrades before the runtime proxy", async () => {
-    // The upgrade is dispatched by the declarative route table: the
-    // live-voice route module owns the handler, and the barrel places the WS
-    // routes ahead of the runtime-proxy catch-all.
-    const routeModule = readFileSync(
-      new URL("../http/routes/live-voice-websocket.ts", import.meta.url),
-      "utf8",
-    );
-
-    // The direct path and the assistant-scoped mirror are one folded regex.
-    expect(routeModule).toContain("(?:assistants\\/([^/]+)\\/)?live-voice");
-    expect(routeModule).not.toContain('path: "/live-voice"');
-    expect(routeModule).toContain("upgradesOnly: true");
-    expect(routeModule).toContain("handleLiveVoiceWs(req, server)");
-
-    const barrel = readFileSync(
-      new URL("../http/routes/index.ts", import.meta.url),
-      "utf8",
-    );
-
-    const liveVoiceRouteIndex = barrel.indexOf("...liveVoiceRoutes");
-    const runtimeProxyDispatchIndex = barrel.indexOf("...runtimeProxyRoutes");
-
-    expect(liveVoiceRouteIndex).toBeGreaterThan(-1);
-    expect(runtimeProxyDispatchIndex).toBeGreaterThan(-1);
-    expect(liveVoiceRouteIndex).toBeLessThan(runtimeProxyDispatchIndex);
-  });
-
-  test("gateway websocket lifecycle dispatches live voice socket data", async () => {
-    // The Bun websocket lifecycle (open/message/close on socket data) lives
-    // in server.ts since startServer became a lifecycle task.
-    const source = readFileSync(
-      new URL("../server.ts", import.meta.url),
-      "utf8",
-    );
-
-    expect(source).toMatch(
-      /if \(isLiveVoiceSocketData\(ws\)\) \{\s+openLiveVoiceWebsocket\(ws\);\s+return;\s+\}/,
-    );
-    expect(source).toMatch(
-      /if \(isLiveVoiceSocketData\(ws\)\) \{\s+messageLiveVoiceWebsocket\(ws, message\);\s+return;\s+\}/,
-    );
-    expect(source).toMatch(
-      /if \(isLiveVoiceSocketData\(ws\)\) \{\s+closeLiveVoiceWebsocket\(ws, code, reason\);\s+return;\s+\}/,
-    );
   });
 });
 

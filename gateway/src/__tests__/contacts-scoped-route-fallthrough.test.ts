@@ -9,35 +9,8 @@
  */
 
 import { describe, expect, mock, test } from "bun:test";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 
 import "./test-preload.js";
-
-// ---------------------------------------------------------------------------
-// Source pinning — no scoped contact registrations in index.ts
-// ---------------------------------------------------------------------------
-
-// Belt-and-suspenders grep over index.ts; the route-table tests below pin the
-// real registrations.
-describe("contact route registrations (index.ts)", () => {
-  test("no route path scopes a contact-family path under /v1/assistants", () => {
-    const routesDir = join(import.meta.dir, "..", "http", "routes");
-    const pathLines = readdirSync(routesDir)
-      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
-      .flatMap((f) =>
-        readFileSync(join(routesDir, f), "utf8")
-          .split("\n")
-          .filter((line) => /^\s*path:/.test(line)),
-      );
-
-    expect(pathLines.length).toBeGreaterThan(0);
-    const scopedContactPaths = pathLines.filter(
-      (line) => line.includes("assistants") && line.includes("contact"),
-    );
-    expect(scopedContactPaths).toEqual([]);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // Behavioral — scoped contact writes fall through to the catch-all

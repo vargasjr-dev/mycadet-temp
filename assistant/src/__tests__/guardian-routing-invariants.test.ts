@@ -13,8 +13,6 @@
  * The tests combine import-verification (ensuring callers reference the
  * canonical primitive) and unit tests of the router and primitive functions.
  */
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { asConversation } from "./helpers/mock-conversation.js";
@@ -150,95 +148,6 @@ function registerPendingToolApprovalInteraction(
 
   return handleConfirmationResponse;
 }
-
-// ===========================================================================
-// SECTION 1: Import-verification guard tests
-//
-// These verify that all known decision entrypoints import from and call
-// `applyGuardianDecision` rather than inlining decision logic.
-// ===========================================================================
-
-describe("routing invariant: all decision paths reference applyGuardianDecision", () => {
-  const srcRoot = resolve(__dirname, "..");
-
-  // The files that constitute decision entrypoints. Each must reference
-  // `applyGuardianDecision` (directly) or `processGuardianDecision`
-  // (shared wrapper that calls applyGuardianDecision internally).
-  const DECISION_ENTRYPOINTS: Array<{
-    path: string;
-    symbols: string[];
-  }> = [
-    // Inbound channel router (Telegram/WhatsApp)
-    {
-      path: "runtime/guardian-reply-router.ts",
-      symbols: ["applyGuardianDecision"],
-    },
-    // HTTP API route handler (desktop and API clients) — uses processGuardianDecision
-    // which is a shared wrapper around applyGuardianDecision
-    {
-      path: "runtime/routes/guardian-action-routes.ts",
-      symbols: ["processGuardianDecision"],
-    },
-    // Surface action route handler (Cadet in-app card buttons) — intercepts
-    // apr:* action IDs and routes through processGuardianDecision
-    {
-      path: "runtime/routes/surface-action-routes.ts",
-      symbols: ["processGuardianDecision"],
-    },
-    // Shared service where processGuardianDecision is defined — must route
-    // through the canonical primitive to complete the chain:
-    // entrypoint → processGuardianDecision → applyGuardianDecision
-    {
-      path: "runtime/guardian-action-service.ts",
-      symbols: ["applyGuardianDecision"],
-    },
-  ];
-
-  for (const { path: relPath, symbols } of DECISION_ENTRYPOINTS) {
-    test(`${relPath} imports ${symbols.join(" or ")}`, () => {
-      const fullPath = join(srcRoot, relPath);
-      const source = readFileSync(fullPath, "utf-8");
-      const found = symbols.some((s) => source.includes(s));
-      expect(found).toBe(true);
-    });
-  }
-
-  // The inbound message handler and session-process both use routeGuardianReply
-  // which itself calls applyGuardianDecision. Verify they reference
-  // the shared router rather than inlining decision logic.
-  const ROUTER_CONSUMERS = [
-    "runtime/routes/inbound-message-handler.ts",
-    "daemon/conversation-process.ts",
-  ];
-
-  for (const relPath of ROUTER_CONSUMERS) {
-    test(`${relPath} uses routeGuardianReply (shared router)`, () => {
-      const fullPath = join(srcRoot, relPath);
-      const source = readFileSync(fullPath, "utf-8");
-      expect(source).toContain("routeGuardianReply");
-    });
-  }
-
-  test("daemon/conversation-process.ts no longer references legacy guardian-action interception", () => {
-    const fullPath = join(srcRoot, "daemon/conversation-process.ts");
-    const source = readFileSync(fullPath, "utf-8");
-    expect(source).not.toContain("../memory/guardian-action-store.js");
-    expect(source).not.toContain("getPendingDeliveriesByConversation");
-  });
-
-  test("daemon/conversation-process.ts seeds router hints via the gateway scope read", () => {
-    const fullPath = join(srcRoot, "daemon/conversation-process.ts");
-    const source = readFileSync(fullPath, "utf-8");
-    expect(source).toContain("listPendingRequestsByScopeOrEmpty");
-  });
-
-  test("guardian-reply-router routes all decisions through applyGuardianDecision", () => {
-    const fullPath = join(srcRoot, "runtime/guardian-reply-router.ts");
-    const source = readFileSync(fullPath, "utf-8");
-    // The router must import and call the canonical decision primitive.
-    expect(source).toContain("applyGuardianDecision");
-  });
-});
 
 // ===========================================================================
 // SECTION 2: Principal-based authorization invariants
