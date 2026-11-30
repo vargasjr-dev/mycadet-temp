@@ -19,7 +19,7 @@ import { GATEWAY_INTERNAL_PORT } from "./ports";
 import { sleepDocker } from "./remotes/docker/sleep";
 import { resolveDataDir } from "./config";
 import { loadGuardianToken } from "./guardian-token";
-import { classifyReadyzResponse, waitForReady } from "./daemon-readiness";
+import { waitForReady } from "./daemon-readiness";
 
 export { waitForReady };
 
@@ -35,7 +35,6 @@ import {
 } from "./remotes/docker/statefulset";
 import { execOutput } from "./exec";
 import { compareVersions } from "./version-compat";
-import { stripVersionPrefix } from "./version";
 import { dockerResourceNames } from "./remotes/docker/common";
 
 /**

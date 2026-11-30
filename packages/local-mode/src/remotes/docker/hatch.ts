@@ -41,10 +41,7 @@ import { configureHatchProviderApiKey } from "../../provider-credentials";
 import { saveLockfileAssistant } from "../../lockfile";
 import { exec, execOutput } from "../../exec";
 import { buildImage, serviceImageConfigs, startFileWatcher } from "./watch";
-import type {
-  DockerAssistant,
-  LockfileAssistant,
-} from "../../lockfile-contract";
+import type { LockfileAssistant } from "../../lockfile-contract";
 import { getGatewayUrl } from "../../lockfile-contract";
 import { getOrCreateHostDeviceId } from "../../device-id";
 import {

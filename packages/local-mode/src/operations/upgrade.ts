@@ -203,10 +203,8 @@ export async function upgradeFinalize(
   entry: LockfileAssistant,
   version: string | null,
   cliVersion?: string,
-  reporter?: LifecycleReporter,
+  _reporter?: LifecycleReporter,
 ): Promise<void> {
-  const log = (msg: string): void => reporter?.log(msg) ?? console.log(msg);
-  const err = (msg: string): void => reporter?.error(msg) ?? console.error(msg);
   if (!version) {
     throw new UpgradeError(
       "UNKNOWN",

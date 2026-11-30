@@ -38,10 +38,10 @@ describe("installGatewayRequestGuard", () => {
       resolveAllowedOrigin: () => APP_ORIGIN,
     });
 
+    // The legacy __gateway proxy paths stopped being client surfaces (#479);
+    // only the scoped data plane is gated now.
     expect(registeredFilter?.urls).toEqual([
       "app://mycadet.ai/v1/assistants/*",
-      "app://mycadet.ai/assistant/__gateway/*",
-      "app://mycadet.ai/__gateway/*",
     ]);
 
     let cancel: boolean | undefined;

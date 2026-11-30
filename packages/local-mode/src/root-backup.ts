@@ -8,11 +8,8 @@ import {
   lstat,
   mkdir,
   mkdtemp,
-  readdir,
-  readFile,
   rename,
   rm,
-  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -30,9 +27,12 @@ import { getLocalInstanceDir } from "./remotes/local/instance";
 import { sleepAssistant } from "./operations/sleep";
 import { captureRoot } from "./operations/capture";
 
-import { consoleLifecycleReporter, type LifecycleReporter } from "./lifecycle-reporter";
+import {
+  consoleLifecycleReporter,
+  type LifecycleReporter,
+} from "./lifecycle-reporter";
 import { wakeAssistant } from "./operations/wake";
-import type { DockerAssistant, LocalAssistant } from "./lockfile-contract";
+import type { LocalAssistant } from "./lockfile-contract";
 import type { LockfileAssistant } from "./lockfile-contract";
 import { getBackupsDir } from "./backup-ops";
 import {
@@ -572,7 +572,9 @@ export async function createRootBackup(
   output: string,
   options: { reporter?: LifecycleReporter } = {},
 ): Promise<void> {
-  return withRootOperationLock(entry, () => captureBackup(entry, output, options));
+  return withRootOperationLock(entry, () =>
+    captureBackup(entry, output, options),
+  );
 }
 
 /**

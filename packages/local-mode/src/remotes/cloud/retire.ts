@@ -5,7 +5,6 @@ import {
 } from "../../cloud-auth";
 import { getCloudBaseUrl } from "@mycadet/shared";
 import { loopbackSafeFetch } from "../../loopback-fetch";
-import { getGatewayUrl } from "../../lockfile-contract";
 import type { LockfileAssistant } from "../../lockfile-contract";
 
 /**

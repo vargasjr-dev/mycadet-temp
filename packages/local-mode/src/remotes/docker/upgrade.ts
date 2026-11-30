@@ -5,7 +5,6 @@
  * it. Narration rides the caller's reporter; failures throw `UpgradeError`
  * for the command layer to map onto the CLI's error taxonomy.
  */
-import { platform } from "node:os";
 
 import { pullImage, resolveImageRefs } from "./hatch";
 import { dockerResourceNames } from "./common";
@@ -36,7 +35,7 @@ import { wakeDocker } from "./wake";
 import type { LifecycleReporter } from "../../lifecycle-reporter";
 import { createBackup, pruneOldBackups, restoreBackup } from "../../backup-ops";
 import { compareVersions, versionsEqual } from "../../version-compat";
-import { exec, execOutput } from "../../exec";
+import { execOutput } from "../../exec";
 import { loopbackSafeFetch } from "../../loopback-fetch";
 
 export interface UpgradeDockerParams {

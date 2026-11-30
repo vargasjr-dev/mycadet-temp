@@ -147,7 +147,6 @@ async function waitForCloudUpgrade(
 ): Promise<void> {
   const log = (msg: string) => reporter.log(msg);
   const warn = (msg: string) => reporter.warn(msg);
-  const gatewayUrl = getGatewayUrl(entry);
   const timeoutMs = cloudUpgradeTimeoutMs();
   const start = Date.now();
   let sawInProgress = false;
@@ -216,7 +215,6 @@ export async function upgradeCloud(params: UpgradeCloudParams): Promise<void> {
   const { reporter } = params;
   const log = (msg: string) => reporter.log(msg);
   const warn = (msg: string) => reporter.warn(msg);
-  const err = (msg: string) => reporter.error(msg);
   const entry = params.entry;
   const version = params.version;
   const wait = params.wait;

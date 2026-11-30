@@ -16,14 +16,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { Socket } from "node:net";
 import { homedir, platform } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { getLocalSourceRoot } from "../../source-root";
 
 import {
-  isNamedPipePath,
   removeIpcEndpointFile,
   resolveIpcEndpoint,
 } from "@mycadet/ipc-server-utils";
@@ -747,8 +745,8 @@ const STARTING_SENTINEL_POLL_MS = 250;
 async function startDaemonFromSource(
   assistantIndex: string,
   entry: LocalAssistant,
-  daemonPort: number,
-  options?: DaemonStartOptions,
+  _daemonPort: number,
+  _options?: DaemonStartOptions,
 ): Promise<DaemonSpawn | null> {
   const daemonMainPath = resolveDaemonMainPath(assistantIndex);
 
@@ -814,8 +812,8 @@ async function startDaemonFromSource(
 async function startDaemonWatchFromSource(
   assistantIndex: string,
   entry: LocalAssistant,
-  daemonPort: number,
-  options?: DaemonStartOptions,
+  _daemonPort: number,
+  _options?: DaemonStartOptions,
 ): Promise<DaemonSpawn | null> {
   const mainPath = resolveDaemonMainPath(assistantIndex);
   if (!existsSync(mainPath)) {

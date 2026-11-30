@@ -113,7 +113,6 @@ async function recordSandbox(params: {
   gatewayPort: number;
   reporter: LifecycleReporter;
 }): Promise<{ entry: LockfileAssistant; gatewayUrl: string }> {
-  const warn = (msg: string) => params.reporter.warn(msg);
   const assistantId =
     readLockfile().assistants.find(
       (a) => a.cloud === "baseten" && a.name === params.name,
@@ -178,7 +177,6 @@ export async function hatchBaseten(
   const { name, verbose = false } = params;
   const reporter = params.reporter ?? consoleLifecycleReporter;
   const log = (msg: string) => reporter.log(msg);
-  const warn = (msg: string) => reporter.warn(msg);
   try {
     if (Object.keys(params.configValues ?? {}).length > 0) {
       log(

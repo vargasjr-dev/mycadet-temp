@@ -11,7 +11,6 @@
 import { readFileSync } from "node:fs";
 
 import type { LockfileAssistant } from "../../lockfile-contract";
-import { getGatewayUrl } from "../../lockfile-contract";
 import { readCloudToken } from "../../cloud-auth";
 import { cliCommand } from "../../environment";
 import { validateRootArchive } from "../../root-backup";
@@ -165,7 +164,6 @@ export async function restoreCloud(
     };
   }
 
-  const gatewayUrl = getGatewayUrl(entry);
   const bundleData = readFileSync(opts.fromPath);
 
   // Upload the root archive through the cloud API; it owns cloud restore.
