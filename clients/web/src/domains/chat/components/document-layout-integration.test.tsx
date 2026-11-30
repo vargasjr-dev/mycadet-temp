@@ -979,7 +979,12 @@ describe("document session chat handoff", () => {
         }
       });
       if (outcome === "failed") {
-        await screen.findByTestId("preparation-error");
+        // The error status is set the moment the write fails (probed:
+        // isCurrent=true, status flips synchronously) — under a saturated
+        // CI shard the re-render misses the 1s default, so use a real
+        // budget. Every other findBy in this file stays at the default:
+        // negative-assertion tests rely on fast misses.
+        await screen.findByTestId("preparation-error", {}, { timeout: 10_000 });
       }
       expect(send).not.toHaveBeenCalled();
       expect(startVoice).not.toHaveBeenCalled();

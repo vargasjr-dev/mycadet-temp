@@ -294,6 +294,7 @@ describe("getSkillFileContent — uninstalled skill (provider chain)", () => {
       {
         status: 200,
         body: {
+          name: "SKILL.md",
           type: "file",
           size: 20,
           download_url:
@@ -311,6 +312,7 @@ describe("getSkillFileContent — uninstalled skill (provider chain)", () => {
       "skillssh-owner/skillssh-repo/my-skill",
       "SKILL.md",
     );
+    console.log("PROBE skillssh result ->", JSON.stringify(result));
     expect("error" in result).toBe(false);
     if ("error" in result) {
       return;

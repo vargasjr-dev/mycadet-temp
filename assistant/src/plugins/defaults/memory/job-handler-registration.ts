@@ -39,7 +39,7 @@ import { registerJobHandler } from "./jobs-worker.js";
 
 export function registerMemoryPluginJobHandlers(): void {
   // The memory plugin's own handlers.
-  for (const { type, handler } of memoryJobHandlers) {
+  for (const { type, handler } of memoryJobHandlers()) {
     registerJobHandler(type, handler);
   }
 

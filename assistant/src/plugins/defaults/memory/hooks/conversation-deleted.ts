@@ -30,7 +30,7 @@ import { purgeConversationMemoryTables } from "../conversation-memory-purge.js";
 import { memoryJobHandlers } from "../job-handlers.js";
 import { cancelPendingJobsForConversation } from "../task-memory-cleanup.js";
 
-const MEMORY_JOB_TYPES: readonly string[] = memoryJobHandlers.map(
+const MEMORY_JOB_TYPES: readonly string[] = memoryJobHandlers().map(
   (entry) => entry.type,
 );
 

@@ -182,155 +182,161 @@ async function graphBootstrapJob(
  * The memory feature's per-job-type handlers, registered directly into the
  * worker dispatch table by the memory plugin's `init` hook.
  */
-export const memoryJobHandlers: readonly JobHandlerEntry[] = [
-  // V1 — delete with v1.
-  // Segment/summary/media embedding, the Qdrant index-maintenance jobs, the
-  // graph lifecycle, and PKB filing. Their stale-row guards live at dispatch
-  // (`V1_QDRANT_JOB_TYPES` in `jobs-worker.ts`), in `isStaleV1GraphJob` above,
-  // and at the `jobs-worker.ts` scheduling sites — all three on the one
-  // `isMemoryV1Active` condition.
-  {
-    type: "embed_segment",
-    handler: embedSegmentJob,
-  },
-  {
-    type: "embed_summary",
-    handler: embedSummaryJob,
-  },
-  { type: "backfill", handler: backfillJob },
-  { type: "rebuild_index", handler: rebuildIndexJob },
-  {
-    type: "delete_qdrant_vectors",
-    handler: deleteQdrantVectorsJob,
-  },
-  {
-    type: "sweep_orphaned_graph_node_points",
-    handler: sweepOrphanedGraphNodePointsJob,
-  },
-  { type: "embed_media", handler: embedMediaJob },
-  {
-    type: "embed_attachment",
-    handler: embedAttachmentJob,
-  },
-  {
-    type: "embed_graph_node",
-    handler: embedGraphNodeJob,
-  },
-  {
-    type: "embed_pkb_file",
-    handler: embedPkbFileJob,
-  },
-  {
-    type: "graph_extract",
-    handler: async (job, config) => {
-      // Stale rows enqueued by any unguarded v1 path must not consume
-      // embedding/extraction budget while v1 is not the live tier.
-      if (isStaleV1GraphJob(job, config)) {
-        return;
-      }
-      await graphExtractJob(job, config);
+export function memoryJobHandlers(): readonly JobHandlerEntry[] {
+  // Built inside the call so every `handler:` entry reads its import binding
+  // when registration asks for the table — after a test's `mock.module` has
+  // patched the owning module — not when this module first loads. See the
+  // dispatch-time-binding note on `registerMemoryPluginJobHandlers`.
+  return [
+    // V1 — delete with v1.
+    // Segment/summary/media embedding, the Qdrant index-maintenance jobs, the
+    // graph lifecycle, and PKB filing. Their stale-row guards live at dispatch
+    // (`V1_QDRANT_JOB_TYPES` in `jobs-worker.ts`), in `isStaleV1GraphJob` above,
+    // and at the `jobs-worker.ts` scheduling sites — all three on the one
+    // `isMemoryV1Active` condition.
+    {
+      type: "embed_segment",
+      handler: embedSegmentJob,
     },
-  },
-  { type: "graph_decay", handler: graphDecayJob },
-  {
-    type: "graph_consolidate",
-    handler: graphConsolidateJob,
-  },
-  {
-    type: "graph_pattern_scan",
-    handler: graphPatternScanJob,
-  },
-  {
-    type: "graph_narrative_refine",
-    handler: graphNarrativeRefineJob,
-  },
-  {
-    type: "graph_bootstrap",
-    handler: graphBootstrapJob,
-  },
-  {
-    type: "pkb_filing",
-    handler: pkbFilingJob,
-  },
-  {
-    type: "pkb_compaction",
-    handler: pkbCompactionJob,
-  },
+    {
+      type: "embed_summary",
+      handler: embedSummaryJob,
+    },
+    { type: "backfill", handler: backfillJob },
+    { type: "rebuild_index", handler: rebuildIndexJob },
+    {
+      type: "delete_qdrant_vectors",
+      handler: deleteQdrantVectorsJob,
+    },
+    {
+      type: "sweep_orphaned_graph_node_points",
+      handler: sweepOrphanedGraphNodePointsJob,
+    },
+    { type: "embed_media", handler: embedMediaJob },
+    {
+      type: "embed_attachment",
+      handler: embedAttachmentJob,
+    },
+    {
+      type: "embed_graph_node",
+      handler: embedGraphNodeJob,
+    },
+    {
+      type: "embed_pkb_file",
+      handler: embedPkbFileJob,
+    },
+    {
+      type: "graph_extract",
+      handler: async (job, config) => {
+        // Stale rows enqueued by any unguarded v1 path must not consume
+        // embedding/extraction budget while v1 is not the live tier.
+        if (isStaleV1GraphJob(job, config)) {
+          return;
+        }
+        await graphExtractJob(job, config);
+      },
+    },
+    { type: "graph_decay", handler: graphDecayJob },
+    {
+      type: "graph_consolidate",
+      handler: graphConsolidateJob,
+    },
+    {
+      type: "graph_pattern_scan",
+      handler: graphPatternScanJob,
+    },
+    {
+      type: "graph_narrative_refine",
+      handler: graphNarrativeRefineJob,
+    },
+    {
+      type: "graph_bootstrap",
+      handler: graphBootstrapJob,
+    },
+    {
+      type: "pkb_filing",
+      handler: pkbFilingJob,
+    },
+    {
+      type: "pkb_compaction",
+      handler: pkbCompactionJob,
+    },
 
-  // SUBSTRATE (v2+v3).
-  // Concept-page embedding, the buffer sweep and consolidator, and the
-  // corpus reembed — shared by the v2 injection engine and v3, so they
-  // outlive v1 and v2 alike. `graph_trigger_embed` deliberately lives here
-  // rather than with the v1 graph jobs: it embeds trigger text the substrate
-  // reads (locked by `__tests__/jobs-worker-v2-graph-trigger-embed.test.ts`).
-  {
-    type: "graph_trigger_embed",
-    handler: embedGraphTriggerJob,
-  },
-  {
-    type: "embed_concept_page",
-    handler: embedConceptPageJob,
-  },
-  {
-    type: "memory_v2_sweep",
-    handler: memoryV2SweepJob,
-  },
-  {
-    type: "memory_v2_consolidate",
-    handler: async (job, config) =>
-      resolveConsolidationOutcome(
-        await memoryV2ConsolidateJob(job, config, { listOverlongSections }),
-      ),
-  },
-  {
-    type: "memory_v2_reembed",
-    handler: memoryV2ReembedJob,
-  },
+    // SUBSTRATE (v2+v3).
+    // Concept-page embedding, the buffer sweep and consolidator, and the
+    // corpus reembed — shared by the v2 injection engine and v3, so they
+    // outlive v1 and v2 alike. `graph_trigger_embed` deliberately lives here
+    // rather than with the v1 graph jobs: it embeds trigger text the substrate
+    // reads (locked by `__tests__/jobs-worker-v2-graph-trigger-embed.test.ts`).
+    {
+      type: "graph_trigger_embed",
+      handler: embedGraphTriggerJob,
+    },
+    {
+      type: "embed_concept_page",
+      handler: embedConceptPageJob,
+    },
+    {
+      type: "memory_v2_sweep",
+      handler: memoryV2SweepJob,
+    },
+    {
+      type: "memory_v2_consolidate",
+      handler: async (job, config) =>
+        resolveConsolidationOutcome(
+          await memoryV2ConsolidateJob(job, config, { listOverlongSections }),
+        ),
+    },
+    {
+      type: "memory_v2_reembed",
+      handler: memoryV2ReembedJob,
+    },
 
-  // V2 ENGINE — delete with v2.
-  // Operator-triggered backfills owned by the activation/router engine: the
-  // one-shot v1→v2 synthesis and the persisted-activation recompute. The job
-  // types share the `memory_v2_` prefix with the substrate entries above, but
-  // the work is engine-local.
-  {
-    type: "memory_v2_migrate",
-    handler: memoryV2MigrateJob,
-  },
-  {
-    type: "memory_v2_activation_recompute",
-    handler: memoryV2ActivationRecomputeJob,
-  },
+    // V2 ENGINE — delete with v2.
+    // Operator-triggered backfills owned by the activation/router engine: the
+    // one-shot v1→v2 synthesis and the persisted-activation recompute. The job
+    // types share the `memory_v2_` prefix with the substrate entries above, but
+    // the work is engine-local.
+    {
+      type: "memory_v2_migrate",
+      handler: memoryV2MigrateJob,
+    },
+    {
+      type: "memory_v2_activation_recompute",
+      handler: memoryV2ActivationRecomputeJob,
+    },
 
-  // V3.
-  // Topic-tree self-maintenance; the handler no-ops when v3 is not live.
-  {
-    type: "memory_v3_maintain",
-    handler: memoryV3MaintainJob,
-  },
+    // V3.
+    // Topic-tree self-maintenance; the handler no-ops when v3 is not live.
+    {
+      type: "memory_v3_maintain",
+      handler: memoryV3MaintainJob,
+    },
 
-  // RETROSPECTIVE (all tiers).
-  // The retrospective pass and its cross-conversation sweep are tier-agnostic
-  // and survive every tier deletion. `skill_card_insert` and
-  // `skill_update_receipt` are emitted only on v3 but are owned by the
-  // retrospective, so they group here.
-  {
-    type: "memory_retrospective",
-    handler: async (job, config) =>
-      resolveRetrospectiveOutcome(await memoryRetrospectiveJob(job, config)),
-  },
-  {
-    type: "memory_retrospective_sweep",
-    handler: memoryRetrospectiveSweepJob,
-  },
-  {
-    type: "skill_card_insert",
-    handler: skillCardInsertJob,
-  },
-  {
-    type: "skill_update_receipt",
-    handler: skillUpdateReceiptJob,
-  },
-];
+    // RETROSPECTIVE (all tiers).
+    // The retrospective pass and its cross-conversation sweep are tier-agnostic
+    // and survive every tier deletion. `skill_card_insert` and
+    // `skill_update_receipt` are emitted only on v3 but are owned by the
+    // retrospective, so they group here.
+    {
+      type: "memory_retrospective",
+      handler: async (job, config) =>
+        resolveRetrospectiveOutcome(await memoryRetrospectiveJob(job, config)),
+    },
+    {
+      type: "memory_retrospective_sweep",
+      handler: memoryRetrospectiveSweepJob,
+    },
+    {
+      type: "skill_card_insert",
+      handler: skillCardInsertJob,
+    },
+    {
+      type: "skill_update_receipt",
+      handler: skillUpdateReceiptJob,
+    },
+  ];
+}
 
 /**
  * Terminal `last_error` for a retrospective row whose source conversation
