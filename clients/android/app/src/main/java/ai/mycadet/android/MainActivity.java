@@ -50,7 +50,9 @@ public class MainActivity extends BridgeActivity {
     private final Handler launchScreenHandler = new Handler(Looper.getMainLooper());
     private AlertDialog unreachableDialog;
     private AlertDialog connectConfirmDialog;
-    private URI effectiveServer;
+    // Package-private: the same-origin planes (SameOriginForwarder,
+    // CadetNativeHttpPlugin) read it for the control-plane base.
+    URI effectiveServer;
     private URI pendingAppLink;
     private ConnectDeepLink pendingConnect;
     private boolean pendingNewChat;

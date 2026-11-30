@@ -299,16 +299,16 @@ final class SameOriginForwarder {
     private WebResourceResponse response(HttpURLConnection connection, int status) throws IOException {
         String contentType = header(connection, "Content-Type");
         InputStream body = bodyOf(connection, status);
-        WebResourceResponse response = new WebResourceResponse(
+        String reason = reasonFor(status, connection.getResponseMessage());
+        storeCookies(connection.getURL(), connection.getHeaderFields());
+        return new WebResourceResponse(
             mimeTypeOf(contentType),
             encodingOf(contentType),
+            status,
+            reason,
+            responseHeaders(connection),
             body == null ? new ByteArrayInputStream(new byte[0]) : body
         );
-        response.setStatusCode(status);
-        response.setReasonPhrase(connection.getResponseMessage());
-        response.setResponseHeaders(responseHeaders(connection));
-        storeCookies(connection.getURL(), connection.getHeaderFields());
-        return response;
     }
 
     private static InputStream bodyOf(HttpURLConnection connection, int status) throws IOException {
@@ -342,14 +342,37 @@ final class SameOriginForwarder {
     /** A JSON error the web layer can read as a failed fetch, not markup. */
     private static WebResourceResponse errorResponse() {
         String body = "{\"error\":{\"message\":\"same-origin forward failed\"}}";
-        WebResourceResponse response = new WebResourceResponse(
+        return new WebResourceResponse(
             "application/json",
             null,
+            502,
+            "Bad Gateway",
+            Map.of(),
             new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))
         );
-        response.setStatusCode(502);
-        response.setReasonPhrase("Bad Gateway");
-        return response;
+    }
+
+    /**
+     * {@link android.webkit.WebResourceResponse} rejects a null or empty
+     * reason phrase — and a connection's message is nullable — so a known
+     * phrase per status class, else a generic one.
+     */
+    private static String reasonFor(int status, String message) {
+        if (message != null && !message.isEmpty()) return message;
+        switch (status) {
+            case 200: return "OK";
+            case 301: return "Moved Permanently";
+            case 302: return "Found";
+            case 304: return "Not Modified";
+            case 400: return "Bad Request";
+            case 401: return "Unauthorized";
+            case 403: return "Forbidden";
+            case 404: return "Not Found";
+            case 500: return "Internal Server Error";
+            case 502: return "Bad Gateway";
+            case 503: return "Service Unavailable";
+            default: return "Status " + status;
+        }
     }
 
     /** The origin-bound headers the body-ful plugin path shares with this plane. */
@@ -379,7 +402,7 @@ final class SameOriginForwarder {
         if (url == null) return null;
         try {
             return URI.create(url.toString());
-        } catch (IllegalArgumentException | RuntimeException exception) {
+        } catch (RuntimeException exception) {
             return null;
         }
     }
