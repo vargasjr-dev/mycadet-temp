@@ -6,8 +6,9 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -227,8 +228,11 @@ public class SameOriginForwarderTest {
 
     @Test
     public void thePatchScriptCarriesTheContractAnchors() throws Exception {
-        String patch = Files.readString(
-            Path.of("src/main/res/raw/cadet_http_patch.js")
+        // Files.readString is Java 11/API 33 — the unit-test compile surface
+        // is older, so read the bytes and decode explicitly.
+        String patch = new String(
+            Files.readAllBytes(Paths.get("src/main/res/raw/cadet_http_patch.js")),
+            StandardCharsets.UTF_8
         );
 
         // One-shot guard, so the page-start and page-load injections compose.
