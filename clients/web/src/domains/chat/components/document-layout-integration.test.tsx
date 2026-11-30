@@ -39,6 +39,7 @@ import type * as Progress from "./progress-stack";
 import type * as ChatInfo from "./chat-info-panel";
 import type * as Surfaces from "../api/surfaces";
 import { useOpenDocumentFromChat } from "../hooks/use-open-app-from-chat";
+import { _resetPendingDocumentSavesForTest } from "../api/document-save";
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
 import { useComposerSubmit } from "../hooks/use-composer-submit";
 import { useComposerStore } from "../composer-store";
@@ -272,6 +273,7 @@ const viewer = useViewerStore.getState();
 let queryClient: QueryClient;
 
 beforeEach(() => {
+  _resetPendingDocumentSavesForTest();
   send.mockClear();
   sentDocument = undefined;
   startVoice.mockClear();
