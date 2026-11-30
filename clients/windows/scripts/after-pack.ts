@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { CLI_RUNTIME_ENTRIES } from "@mycadet/electron-desktop";
+import { CLI_RUNTIME_ENTRIES } from "./cli/cli-installer";
 import { argValue } from "./cli-args";
 
 /**

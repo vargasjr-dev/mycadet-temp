@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import path from "node:path";
 
-import { resolveCliLauncherPaths } from "@mycadet/electron-desktop";
+import { resolveCliLauncherPaths } from "./cli/cli-launcher";
 import { uninstallPackagedCli } from "./uninstall-cli";
 
 const EXEC_PATH = path.join(
