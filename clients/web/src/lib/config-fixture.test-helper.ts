@@ -3,9 +3,9 @@ import type { ConfigGetResponse } from "@/generated/daemon/types.gen";
 /**
  * The config GET response at schema defaults — generated from
  * `AssistantConfigSchema.pick({ conversations, notifications, llm, memory,
- * services }).parse({})`, the response contract the spec documents for
- * `GET /v1/config`, so a schema-default change regenerates this fixture
- * instead of drifting by hand.
+ * services, llmRequestLogs }).parse({})`, the response contract the spec
+ * documents for `GET /v1/config`, so a schema-default change regenerates
+ * this fixture instead of drifting by hand.
  */
 const MATERIALIZED_DEFAULTS: ConfigGetResponse = {
   conversations: {
@@ -332,6 +332,10 @@ const MATERIALIZED_DEFAULTS: ConfigGetResponse = {
     "calendly-oauth": {
       mode: "your-own",
     },
+  },
+  llmRequestLogs: {
+    enabled: true,
+    readSource: "local",
   },
 };
 

@@ -48,6 +48,7 @@ import { useDraftPersistence } from "@/domains/chat/hooks/use-draft-persistence"
 import { useOnboardingOrchestrator } from "@/domains/chat/hooks/use-onboarding-orchestrator";
 
 import { useConversationSecondaryActions } from "@/domains/chat/hooks/use-conversation-secondary-actions";
+import { useInspectAvailable } from "@/domains/chat/inspector/use-inspect-available";
 import { useSendMessage } from "@/domains/chat/hooks/use-send-message";
 import { useMessageLifecycle } from "@/domains/chat/hooks/use-message-lifecycle";
 import { useActiveAppPinSync } from "@/domains/chat/hooks/use-active-app-pin-sync";
@@ -462,11 +463,17 @@ export function ActiveChatView() {
   // -------------------------------------------------------------------------
   // Layout header slot registration — supplements, top bar right
   // -------------------------------------------------------------------------
+  // Inspect entry points (message hover actions + conversation header) hide
+  // while llm request logging is off — nothing is being recorded to inspect.
+  const inspectAvailable = useInspectAvailable();
+
   useChatHeaderRegistration({
     assetsRefreshKey,
     handleForkConversationFromMenu,
     handleOpenInNewWindow,
-    handleInspectConversation,
+    handleInspectConversation: inspectAvailable
+      ? handleInspectConversation
+      : undefined,
     handleCopyConversation,
     onRefresh: handleRefreshLatest,
   });
@@ -515,7 +522,7 @@ export function ActiveChatView() {
 
     // Conversation secondary actions
     handleForkConversation,
-    handleInspectMessage,
+    handleInspectMessage: inspectAvailable ? handleInspectMessage : undefined,
 
     // History pagination
     historyPagination: historyResult.pagination,
