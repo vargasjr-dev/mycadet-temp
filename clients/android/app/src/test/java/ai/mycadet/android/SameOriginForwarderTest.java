@@ -200,8 +200,23 @@ public class SameOriginForwarderTest {
         headers.put("Content-Type", List.of("application/json"));
         headers.put(null, List.of("ignored"));
 
+        // Order across distinct header keys is the map's business; every
+        // value just has to be collected.
+        List<String> collected = SameOriginForwarder.setCookies(headers);
+        assertEquals(3, collected.size());
+        assertTrue(collected.containsAll(List.of("session=a", "pairing=b", "scope=c")));
+    }
+
+    @Test
+    public void preservesOrderWithinOneHeaderKey() {
+        // A real response delivers every Set-Cookie under one key — order
+        // there is meaningful (a later cookie overwrites an earlier one in
+        // the jar), so the list order must survive.
+        Map<String, List<String>> headers = new HashMap<>();
+        headers.put("Set-Cookie", List.of("session=a", "scope=c", "pairing=b"));
+
         assertEquals(
-            List.of("session=a", "pairing=b", "scope=c"),
+            List.of("session=a", "scope=c", "pairing=b"),
             SameOriginForwarder.setCookies(headers)
         );
     }

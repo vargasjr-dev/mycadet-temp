@@ -171,7 +171,8 @@ final class SameOriginForwarder {
      */
     static URI reanchor(URI base, URI source) {
         if (base == null || source == null) return null;
-        String path = source.getRawPath() == null ? "/" : source.getRawPath();
+        String path = source.getRawPath();
+        if (path == null || path.isEmpty()) path = "/";
         String query = source.getRawQuery();
         try {
             return new URI(base.getScheme(), base.getRawAuthority(), path, query, null);
