@@ -175,6 +175,30 @@ if (runtimeInstall.status !== 0) {
   );
 }
 
+// Packages like tree-sitter-bash bundle every platform's prebuilds inside the
+// npm tarball, so the install stages Linux/Darwin ELF/Mach-O `.node` files
+// that nothing on Windows can load — and that the Windows signer rejects
+// ("This file format cannot be signed"), failing the whole packaging queue.
+// Prune every non-win32 prebuild directory after the install.
+const pruneForeignPrebuilds = (dir: string): void => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const child = path.join(dir, entry.name);
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    if (entry.name === "prebuilds") {
+      for (const prebuild of readdirSync(child)) {
+        if (!prebuild.startsWith("win32")) {
+          rmSync(path.join(child, prebuild), { recursive: true, force: true });
+        }
+      }
+    } else {
+      pruneForeignPrebuilds(child);
+    }
+  }
+};
+pruneForeignPrebuilds(path.join(outputDir, "node_modules"));
+
 // Entry-point shims. Everything the runtime launches goes through bun.exe:
 // spawn sites either reference these paths directly or derive them from the
 // running bun (dirname(process.execPath) is the runtime root).
