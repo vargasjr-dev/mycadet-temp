@@ -8,6 +8,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import {
   estimatePromptTokens,
   estimateToolsTokens,
@@ -1208,7 +1210,7 @@ async function countTokensViaApi(
     }),
   }));
 
-  const params: Record<string, unknown> = {
+  const params: Parameters<typeof client.messages.countTokens>[0] = {
     model: MODEL,
     messages: anthropicMessages,
     system: systemPrompt,
@@ -1218,13 +1220,13 @@ async function countTokensViaApi(
     params.tools = tools.map((t) => ({
       name: t.name,
       description: t.description,
-      input_schema: t.input_schema,
+      input_schema: z
+        .looseObject({ type: z.literal("object") })
+        .parse(t.input_schema),
     }));
   }
 
-  const result = await client.messages.countTokens(
-    params as unknown as Parameters<typeof client.messages.countTokens>[0],
-  );
+  const result = await client.messages.countTokens(params);
   return { input_tokens: result.input_tokens };
 }
 

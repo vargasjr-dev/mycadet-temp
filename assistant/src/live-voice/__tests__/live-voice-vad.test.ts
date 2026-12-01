@@ -18,7 +18,7 @@ import {
 } from "../../config/loader.js";
 import type { VoiceFrontModelConfig } from "../../config/schemas/voice.js";
 import type {
-  ConversationModeSessionCoordinator,
+  ModeSessionSourceActivation,
   ModeSessionSourceHandle,
 } from "../../daemon/conversation-mode-session.js";
 import type {
@@ -3830,11 +3830,10 @@ describe("LiveVoiceSession server VAD", () => {
     let activation = 0;
     let activeSource: ModeSessionSourceHandle | undefined;
     const modeSessions = {
-      activateSource: (input: {
-        sourceId: string;
-        generation: number;
-        mode: "ambient" | "live_vision";
-      }) => {
+      activateSource: (input: ModeSessionSourceActivation) => {
+        if (input.mode !== "ambient" && input.mode !== "live_vision") {
+          return undefined;
+        }
         activation += 1;
         activeSource = {
           sourceId: input.sourceId,
@@ -3865,7 +3864,7 @@ describe("LiveVoiceSession server VAD", () => {
         return true;
       },
       trackPersistedRow: () => {},
-    } as unknown as ConversationModeSessionCoordinator;
+    };
     // The first turn stays thinking so the barge-in lands on it. Every
     // speculative leg afterwards answers with the hold token while it is
     // offered one (`unifiedVerdict`), and answers for real on the replay.

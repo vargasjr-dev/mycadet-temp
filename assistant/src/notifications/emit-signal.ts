@@ -351,14 +351,13 @@ export async function emitNotificationSignal<TEventName extends string>(
   // failure path learns which channels already ran.
   const channelResults: NotificationDeliveryResult[] = [];
 
-  const signal: NotificationSignal<TEventName> = {
+  const signal: NotificationSignal = {
     signalId,
     createdAt: Date.now(),
     sourceChannel: params.sourceChannel,
     sourceContextId: params.sourceContextId,
     sourceEventName: params.sourceEventName,
-    contextPayload: (params.contextPayload ??
-      {}) as NotificationContextPayload<TEventName>,
+    contextPayload: params.contextPayload ?? {},
     attentionHints: params.attentionHints,
     dedupeKey: params.dedupeKey,
     routingIntent: params.routingIntent,

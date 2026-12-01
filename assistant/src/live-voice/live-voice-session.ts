@@ -69,10 +69,7 @@ import {
   VoiceFrontModelConfigSchema,
 } from "../config/schemas/voice.js";
 import { ABORT_WATCHDOG_MS } from "../daemon/abort-watchdog.js";
-import type {
-  ConversationModeSessionCoordinator,
-  ModeSessionSourceHandle,
-} from "../daemon/conversation-mode-session.js";
+import type { ModeSessionSourceHandle } from "../daemon/conversation-mode-session.js";
 import { isRefusedInReadOnlyPass } from "../daemon/conversation-tool-setup.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { isInstalledStaticSkillLoad } from "../permissions/checker.js";
@@ -125,7 +122,10 @@ import {
   dismissesUiSurface,
   revealsUiSurface,
 } from "./activity-label.js";
-import { CameraModeSessionProducer } from "./camera-mode-session.js";
+import {
+  type CameraModeSessionCoordinator,
+  CameraModeSessionProducer,
+} from "./camera-mode-session.js";
 import {
   type ContinuationJudgement,
   createContinuationJudge,
@@ -374,7 +374,7 @@ export interface LiveVoiceSessionOptions {
   resolveCredentialReadiness?: LiveVoiceCredentialReadinessResolver | null;
   startVoiceTurn?: LiveVoiceTurnStarter;
   acquireModeSessionResidency?: (conversationId: string) => Promise<{
-    coordinator: ConversationModeSessionCoordinator;
+    coordinator: CameraModeSessionCoordinator;
     release: () => void;
   }>;
   streamTtsAudio?: LiveVoiceTtsStreamer | null;
@@ -1203,7 +1203,7 @@ export class LiveVoiceSession implements LiveVoiceSessionContract {
   private readonly acquireModeSessionResidency?: (
     conversationId: string,
   ) => Promise<{
-    coordinator: ConversationModeSessionCoordinator;
+    coordinator: CameraModeSessionCoordinator;
     release: () => void;
   }>;
   private releaseModeSessionResidency?: () => void;

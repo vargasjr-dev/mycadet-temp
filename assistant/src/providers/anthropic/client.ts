@@ -6,7 +6,43 @@ import Anthropic from "@anthropic-ai/sdk";
  * superset carrying beta-only block kinds like compaction).
  */
 type FinalMessage = Anthropic.Message | ParsedBetaMessage<null>;
-type FinalContentBlock = FinalMessage["content"][number];
+type SalvagedMessage = SalvagedStream["message"] & {
+  model: string;
+};
+type CompletedMessage = FinalMessage | SalvagedMessage;
+
+const providerContentSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string() }),
+  z.object({
+    type: z.literal("thinking"),
+    thinking: z.string(),
+    signature: z.string(),
+  }),
+  z.object({ type: z.literal("redacted_thinking"), data: z.string() }),
+  z.object({
+    type: z.literal("tool_use"),
+    id: z.string(),
+    name: z.string(),
+    input: z.preprocess(
+      (value) => value ?? {},
+      z.record(z.string(), z.unknown()),
+    ),
+  }),
+  z.object({
+    type: z.literal("server_tool_use"),
+    id: z.string(),
+    name: z.string(),
+    input: z.preprocess(
+      (value) => value ?? {},
+      z.record(z.string(), z.unknown()),
+    ),
+  }),
+  z.object({
+    type: z.literal("web_search_tool_result"),
+    tool_use_id: z.string(),
+    content: z.unknown(),
+  }),
+]);
 import type { ParsedBetaMessage } from "@anthropic-ai/sdk/lib/beta-parser.js";
 import { z } from "zod";
 
@@ -55,6 +91,7 @@ import {
   extractOverflowTokensFromMessage,
 } from "../types.js";
 import {
+  type SalvagedStream,
   StreamContentShadow,
   toShadowStreamEvent,
 } from "./stream-content-shadow.js";
@@ -1443,7 +1480,7 @@ export class AnthropicProvider implements Provider {
         betas.push("fast-mode-2026-02-01");
       }
 
-      let response: FinalMessage;
+      let response: CompletedMessage;
       // Paused segments accumulated by the `pause_turn` continuation loop,
       // in stream order, excluding the final response. Empty for the normal
       // single-request case.
@@ -1466,21 +1503,23 @@ export class AnthropicProvider implements Provider {
         // accumulators) instead of inheriting a prior segment's buffers.
         const streamOnce = async (
           streamParams: Anthropic.MessageStreamParams,
-        ): Promise<FinalMessage> => {
+        ): Promise<CompletedMessage> => {
           inspectableRequest = streamParams;
           let stream: UnifiedStream;
           if (useFastMode || betas.length > 0) {
             // The beta endpoint carries fast mode and the explicit beta
             // headers; its param type is a superset of MessageStreamParams.
-            const { stream: _stream, ...baseParams } = streamParams;
-            // The beta wire accepts effort tiers and output_config shapes the
-            // SDK's beta param types lag behind on — one documented boundary
-            // instead of field-by-field casts.
+            const {
+              stream: _stream,
+              output_config,
+              ...baseParams
+            } = streamParams;
             const betaParams = {
               ...baseParams,
+              ...(output_config == null ? {} : { output_config }),
               ...(useFastMode ? { speed: "fast" as const } : {}),
               ...(betas.length > 0 ? { betas } : {}),
-            } as Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
+            };
             stream = this.client.beta.messages.stream(
               betaParams,
               requestOptions,
@@ -1721,7 +1760,7 @@ export class AnthropicProvider implements Provider {
             return {
               ...salvaged.message,
               model: streamParams.model,
-            } as unknown as Anthropic.Message;
+            };
           }
         };
 
@@ -1791,9 +1830,9 @@ export class AnthropicProvider implements Provider {
           ? values.reduce<number>((acc, v) => acc + (v ?? 0), 0)
           : undefined;
       return {
-        content: segments
-          .flatMap((segment): FinalContentBlock[] => [...segment.content])
-          .map((block) => this.fromAnthropicBlock(block)),
+        content: segments.flatMap((segment) =>
+          segment.content.map((block) => this.fromAnthropicBlock(block)),
+        ),
         model: response.model,
         resolvedEndpoint: this.client.baseURL,
         usage: {
@@ -1801,8 +1840,12 @@ export class AnthropicProvider implements Provider {
             (acc, segment) =>
               acc +
               segment.usage.input_tokens +
-              (segment.usage.cache_creation_input_tokens ?? 0) +
-              (segment.usage.cache_read_input_tokens ?? 0),
+              ("cache_creation_input_tokens" in segment.usage
+                ? (segment.usage.cache_creation_input_tokens ?? 0)
+                : 0) +
+              ("cache_read_input_tokens" in segment.usage
+                ? (segment.usage.cache_read_input_tokens ?? 0)
+                : 0),
             0,
           ),
           outputTokens: segments.reduce(
@@ -1810,12 +1853,18 @@ export class AnthropicProvider implements Provider {
             0,
           ),
           cacheCreationInputTokens: sumOptional(
-            segments.map(
-              (segment) => segment.usage.cache_creation_input_tokens,
+            segments.map((segment) =>
+              "cache_creation_input_tokens" in segment.usage
+                ? segment.usage.cache_creation_input_tokens
+                : undefined,
             ),
           ),
           cacheReadInputTokens: sumOptional(
-            segments.map((segment) => segment.usage.cache_read_input_tokens),
+            segments.map((segment) =>
+              "cache_read_input_tokens" in segment.usage
+                ? segment.usage.cache_read_input_tokens
+                : undefined,
+            ),
           ),
         },
         stopReason: response.stop_reason ?? "unknown",
@@ -2387,51 +2436,11 @@ export class AnthropicProvider implements Provider {
     }
   }
 
-  private fromAnthropicBlock(block: FinalContentBlock): ContentBlock {
-    switch (block.type) {
-      case "text":
-        return { type: "text", text: block.text };
-      case "thinking":
-        return {
-          type: "thinking",
-          thinking: block.thinking,
-          signature: block.signature,
-        };
-      case "redacted_thinking":
-        return {
-          type: "redacted_thinking",
-          data: block.data,
-        };
-      case "tool_use": {
-        return {
-          type: "tool_use",
-          id: block.id,
-          name: block.name,
-          input: z.record(z.string(), z.unknown()).parse(block.input ?? {}),
-        };
-      }
-      case "server_tool_use": {
-        return {
-          type: "server_tool_use",
-          id: block.id,
-          name: block.name,
-          input: z.record(z.string(), z.unknown()).parse(block.input ?? {}),
-        };
-      }
-      case "web_search_tool_result": {
-        return {
-          type: "web_search_tool_result",
-          tool_use_id: block.tool_use_id,
-          content: block.content,
-        };
-      }
-      default:
-        // All Anthropic.ContentBlock members are handled above; this arm is
-        // unreachable (block: never) and kept for exhaustiveness.
-        return {
-          type: "text",
-          text: "[unsupported block type]",
-        };
+  private fromAnthropicBlock(block: unknown): ContentBlock {
+    const result = providerContentSchema.safeParse(block);
+    if (result.success) {
+      return result.data;
     }
+    return { type: "text", text: "[unsupported block type]" };
   }
 }

@@ -11,7 +11,7 @@
  * aborts.
  */
 
-import type { AdmissionPolicy, TrustVerdict } from "@mycadet/gateway-client";
+import type { AdmissionPolicy } from "@mycadet/gateway-client";
 
 import { getPendingSession } from "../channels/gateway-verification-sessions.js";
 import { getConfig } from "../config/loader.js";
@@ -24,6 +24,7 @@ import {
 } from "../runtime/routes/inbound-stages/admission-policy.js";
 import {
   actorTrustContextFromVerdict,
+  type UncheckedTrustVerdict,
   verdictUsability,
 } from "../runtime/trust-verdict-consumer.js";
 import { getLogger } from "../util/logger.js";
@@ -61,7 +62,7 @@ interface SetupContext {
    * A missing/failed/member-unresolvable verdict fails closed (inbound deny,
    * outbound setup abort).
    */
-  verdict?: TrustVerdict | null;
+  verdict?: UncheckedTrustVerdict | null;
 }
 
 // ── Setup outcomes ───────────────────────────────────────────────────

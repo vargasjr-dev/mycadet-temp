@@ -174,11 +174,29 @@ function toHttpStatus(status: string): HttpStatusCode {
  * For plain JSON Schema objects (backward compat), pass as-is —
  * createDocument accepts SchemaObject too.
  */
+const jsonSchemaType = z.enum([
+  "integer",
+  "number",
+  "string",
+  "boolean",
+  "object",
+  "null",
+  "array",
+]);
+const inlineSchema = z.looseObject({
+  type: z.union([jsonSchemaType, z.array(jsonSchemaType)]).optional(),
+  format: z.string().optional(),
+});
+
+function isInlineSchema(value: unknown): value is oas31.SchemaObject {
+  return inlineSchema.safeParse(value).success;
+}
+
 function resolveSchemaForDocument(schemaSource: unknown): ContentSchema {
-  if (schemaSource == null || typeof schemaSource !== "object") {
-    return { type: "object" } satisfies oas31.SchemaObject;
+  if (schemaSource instanceof z.ZodType) {
+    return schemaSource;
   }
-  return schemaSource as ContentSchema;
+  return isInlineSchema(schemaSource) ? schemaSource : { type: "object" };
 }
 
 // ---------------------------------------------------------------------------

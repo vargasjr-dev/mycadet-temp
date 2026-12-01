@@ -119,7 +119,8 @@ describe("memory jobs worker lane scheduling", () => {
     registerJobHandler("memory_v2_activation_recompute", async (job) => {
       completions.push({
         type: "memory_v2_activation_recompute",
-        conversationId: (job.payload as { scopeId?: string }).scopeId ?? "",
+        conversationId:
+          typeof job.payload.scopeId === "string" ? job.payload.scopeId : "",
         completedAt: Date.now(),
       });
       return 0;

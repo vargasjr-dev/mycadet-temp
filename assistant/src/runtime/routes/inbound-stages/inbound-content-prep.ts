@@ -17,12 +17,9 @@
  */
 import { ChannelId } from "@mycadet/service-contracts/channels";
 
-import type {
-  SlackAppContext,
-  SlackAppContextEntity,
-} from "../../../daemon/handlers/shared.js";
 import type { TrustContext } from "../../../daemon/trust-context-types.js";
 import { wrapUntrustedContent } from "../../../security/untrusted-content.js";
+import { getObjectProperty } from "../../../util/object.js";
 
 /** Slack `app_context` entity types whose `value` is a plain object id. */
 const SLACK_APP_CONTEXT_ID_LABELS = new Map<string, string>([
@@ -69,7 +66,7 @@ const MAX_APP_CONTEXT_ENTITIES = 8;
  * sender had open when they sent the message, not what they have open now.
  */
 function renderSlackAppContext(
-  entities: readonly SlackAppContextEntity[],
+  entities: readonly unknown[],
 ): string | undefined {
   const lines: string[] = [];
 
@@ -82,27 +79,30 @@ function renderSlackAppContext(
     if (!entity || typeof entity !== "object") {
       continue;
     }
-    const idLabel = SLACK_APP_CONTEXT_ID_LABELS.get(entity.type);
+    const type = getObjectProperty(entity, "type");
+    const value = getObjectProperty(entity, "value");
+    if (typeof type !== "string") {
+      continue;
+    }
+    const idLabel = SLACK_APP_CONTEXT_ID_LABELS.get(type);
     if (idLabel) {
-      if (
-        typeof entity.value === "string" &&
-        SLACK_OBJECT_ID_PATTERN.test(entity.value)
-      ) {
-        lines.push(`${idLabel}: ${entity.value}`);
+      if (typeof value === "string" && SLACK_OBJECT_ID_PATTERN.test(value)) {
+        lines.push(`${idLabel}: ${value}`);
       }
       continue;
     }
     if (
-      entity.type !== SLACK_APP_CONTEXT_MESSAGE_TYPE ||
-      !entity.value ||
-      typeof entity.value !== "object"
+      type !== SLACK_APP_CONTEXT_MESSAGE_TYPE ||
+      !value ||
+      typeof value !== "object"
     ) {
       continue;
     }
-    const { channelId, messageTs } = entity.value;
+    const channelId = getObjectProperty(value, "channelId");
+    const messageTs = getObjectProperty(value, "messageTs");
     if (
-      channelId &&
-      messageTs &&
+      typeof channelId === "string" &&
+      typeof messageTs === "string" &&
       SLACK_OBJECT_ID_PATTERN.test(channelId) &&
       SLACK_TS_PATTERN.test(messageTs)
     ) {
@@ -157,7 +157,7 @@ export function prepareChannelInboundContent(params: {
    * The sender's active Slack context, when the inbound event carried one.
    * Ignored for non-Slack channels.
    */
-  slackAppContext?: SlackAppContext;
+  slackAppContext?: { entities?: readonly unknown[] };
 }): PreparedChannelInboundContent {
   const {
     trimmedContent,

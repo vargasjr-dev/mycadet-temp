@@ -6,7 +6,7 @@ import type {
 } from "../daemon/conversation-mode-session.js";
 import type { LiveVoiceSightSource } from "./protocol.js";
 
-type ModeSessionCoordinator = Pick<
+export type CameraModeSessionCoordinator = Pick<
   ConversationModeSessionCoordinator,
   | "activateSource"
   | "claimTurn"
@@ -37,14 +37,17 @@ function modeFor(source: LiveVoiceSightSource): ModeSessionMode {
 
 /** Maps one voice session's negotiated camera epochs onto durable sessions. */
 export class CameraModeSessionProducer {
-  readonly #coordinator: ModeSessionCoordinator;
+  readonly #coordinator: CameraModeSessionCoordinator;
   readonly #sourceId: string;
   readonly #runs = new Map<number, CameraRun>();
   readonly #pendingFrameTokens = new Set<CameraFrameToken>();
   #activeRun?: CameraRun;
   #highestEpoch = 0;
 
-  constructor(coordinator: ModeSessionCoordinator, voiceSessionId: string) {
+  constructor(
+    coordinator: CameraModeSessionCoordinator,
+    voiceSessionId: string,
+  ) {
     this.#coordinator = coordinator;
     this.#sourceId = `live-voice-camera:${voiceSessionId}`;
   }

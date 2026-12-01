@@ -15,6 +15,8 @@
 
 import { randomInt } from "node:crypto";
 
+import { z } from "zod";
+
 import { channelStatusToMemberStatus } from "../contacts/member-status.js";
 import type { ChannelStatus } from "../contacts/types.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
@@ -30,6 +32,7 @@ import {
   GUARDIAN_VERIFY_TEMPLATE_KEYS,
 } from "../runtime/verification-templates.js";
 import { getLogger } from "../util/logger.js";
+import { getObjectProperty } from "../util/object.js";
 import { getTtsPlaybackDelayMs } from "./call-constants.js";
 import type { postPointerMessageSafe as postPointerMessageSafeFn } from "./call-pointer-messages.js";
 import type {
@@ -64,6 +67,42 @@ const INVITE_CODE_LENGTH = 6;
 // 30-second name-capture window — enough time to speak a name but short
 // enough to avoid keeping the call open for callers who never respond.
 const NAME_CAPTURE_TIMEOUT_MS = 30_000;
+
+const identity = { assistantId: z.string(), fromNumber: z.string() };
+const setupOutcomeSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("normal_call"), isInbound: z.boolean() }),
+  z.object({ action: z.literal("verification"), ...identity }),
+  z.object({
+    action: z.literal("outbound_verification"),
+    assistantId: z.string(),
+    sessionId: z.string(),
+    toNumber: z.string(),
+  }),
+  z.object({
+    action: z.literal("callee_verification"),
+    verificationConfig: z.object({
+      maxAttempts: z.number(),
+      codeLength: z.number(),
+    }),
+  }),
+  z.object({
+    action: z.literal("invite_redemption"),
+    ...identity,
+    inviteeName: z.string().nullable(),
+  }),
+  z.object({ action: z.literal("name_capture"), ...identity }),
+  z.object({
+    action: z.literal("unverified_caller"),
+    ...identity,
+    displayName: z.string(),
+    isGuardian: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("deny"),
+    message: z.string(),
+    logReason: z.string(),
+  }),
+]) satisfies z.ZodType<SetupOutcome>;
 
 // ── Errors ───────────────────────────────────────────────────────────
 
@@ -441,7 +480,7 @@ export class CallSetupFlow {
    * Act on a routing outcome. Runs at most once per flow instance;
    * terminal continuation is delivered via `deps.onComplete`.
    */
-  async start(outcome: SetupOutcome, resolved: SetupResolved): Promise<void> {
+  async start(input: unknown, resolved: SetupResolved): Promise<void> {
     // Mark started before dispatching: async paths (e.g. deny awaits TTS)
     // stay in `idle` state until their terminal continuation, so the state
     // check alone would admit a concurrent second start().
@@ -450,6 +489,14 @@ export class CallSetupFlow {
     }
     this.started = true;
 
+    const result = setupOutcomeSchema.safeParse(input);
+    if (!result.success) {
+      const action = getObjectProperty(input, "action");
+      throw new UnsupportedSetupFlowError(
+        typeof action === "string" ? action : "unknown",
+      );
+    }
+    const outcome = result.data;
     const { action } = outcome;
     switch (action) {
       case "normal_call":
