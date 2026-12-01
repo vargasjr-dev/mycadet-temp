@@ -12,10 +12,7 @@ import {
 
 import { proxyForward } from "../proxy-forward.js";
 
-import {
-  httpToWs,
-  buildWsUpstreamUrl,
-} from "../websocket-upstream.js";
+import { httpToWs, buildWsUpstreamUrl } from "../websocket-upstream.js";
 
 // ---------------------------------------------------------------------------
 // http-client: URL normalization
@@ -108,10 +105,7 @@ describe("stripHopByHop", () => {
 describe("prepareUpstreamHeaders", () => {
   test("injects the forwarded identity as x-cadet headers", () => {
     const source = new Headers({ "content-type": "application/json" });
-    const prepared = prepareUpstreamHeaders(
-      source,
-      GATEWAY_SERVICE_IDENTITY,
-    );
+    const prepared = prepareUpstreamHeaders(source, GATEWAY_SERVICE_IDENTITY);
     expect(prepared.get("x-cadet-subject")).toBe(
       GATEWAY_SERVICE_IDENTITY.subject,
     );
@@ -180,6 +174,37 @@ describe("createTimeoutController", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(controller.signal.aborted).toBe(false);
   });
+
+  test("aborts with the parent's reason when the parent aborts", () => {
+    const parent = new AbortController();
+    const { controller, clear } = createTimeoutController(5000, parent.signal);
+    const reason = new DOMException("client left", "AbortError");
+
+    parent.abort(reason);
+
+    expect(controller.signal.aborted).toBe(true);
+    expect(controller.signal.reason).toBe(reason);
+    expect(isTimeoutError(controller.signal.reason)).toBe(false);
+    clear();
+  });
+
+  test("starts aborted when the parent already has", () => {
+    const parent = new AbortController();
+    parent.abort();
+    const { controller, clear } = createTimeoutController(5000, parent.signal);
+    expect(controller.signal.aborted).toBe(true);
+    clear();
+  });
+
+  test("a parent abort after clear still aborts, so a stream can be cancelled", () => {
+    const parent = new AbortController();
+    const { controller, clear } = createTimeoutController(5000, parent.signal);
+    clear();
+
+    parent.abort();
+
+    expect(controller.signal.aborted).toBe(true);
+  });
 });
 
 describe("isTimeoutError", () => {
@@ -234,6 +259,36 @@ describe("proxyForward", () => {
     expect(result.body).toContain("Gateway Timeout");
   });
 
+  test("a client that goes away cancels the upstream request and reports 499", async () => {
+    const client = new AbortController();
+    const req = new Request("http://gateway/v1/slow", {
+      method: "GET",
+      signal: client.signal,
+    });
+    let upstreamSignal: AbortSignal | undefined;
+
+    const pending = proxyForward(req, {
+      baseUrl: "http://localhost:7821",
+      path: "/v1/slow",
+      timeoutMs: 5000,
+      // An upstream that answers only when its request is cancelled.
+      fetchImpl: (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          upstreamSignal = init?.signal ?? undefined;
+          upstreamSignal?.addEventListener("abort", () =>
+            reject(upstreamSignal?.reason),
+          );
+        }),
+    });
+    client.abort();
+    const result = await pending;
+
+    expect(upstreamSignal?.aborted).toBe(true);
+    expect(result.status).toBe(499);
+    expect(result.gatewayError).toBe(true);
+    expect(result.body).toContain("Client Closed Request");
+  });
+
   test("maps connection failure to 502 Bad Gateway", async () => {
     const req = new Request("http://gateway/v1/health", { method: "GET" });
     const result = await proxyForward(req, {
@@ -276,8 +331,7 @@ describe("proxyForward", () => {
       baseUrl: "http://localhost:7821",
       path: "/v1/missing",
       timeoutMs: 5000,
-      fetchImpl: async () =>
-        new Response("Not Found", { status: 404 }),
+      fetchImpl: async () => new Response("Not Found", { status: 404 }),
     });
     expect(result.status).toBe(404);
     expect(result.gatewayError).toBe(false);
@@ -311,8 +365,8 @@ describe("proxyForward", () => {
       String(JSON.stringify({ message: "hello" }).length),
     );
     expect(capturedHeaders?.get("x-cadet-subject")).toBe(
-        GATEWAY_SERVICE_IDENTITY.subject,
-      );
+      GATEWAY_SERVICE_IDENTITY.subject,
+    );
     expect(capturedBody).not.toBeNull();
   });
 });
@@ -372,7 +426,9 @@ describe("buildWsUpstreamUrl", () => {
       path: "/v1/calls/media-stream",
       extraParams: { callSessionId: "sess-1" },
     });
-    expect(result.logSafeUrl).toBe("ws://localhost:7821/v1/calls/media-stream?callSessionId=sess-1");
+    expect(result.logSafeUrl).toBe(
+      "ws://localhost:7821/v1/calls/media-stream?callSessionId=sess-1",
+    );
   });
 
   test("passes a caller token param through untouched", () => {
@@ -400,6 +456,8 @@ describe("buildWsUpstreamUrl", () => {
       baseUrl: "https://runtime.example.com",
       path: "/v1/calls/media-stream",
     });
-    expect(result.url).toStartWith("wss://runtime.example.com/v1/calls/media-stream");
+    expect(result.url).toStartWith(
+      "wss://runtime.example.com/v1/calls/media-stream",
+    );
   });
 });

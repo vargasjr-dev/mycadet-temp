@@ -2,6 +2,7 @@ import {
   buildUpstreamUrl,
   GATEWAY_SERVICE_IDENTITY,
   prepareUpstreamHeaders,
+  CLIENT_CLOSED_REQUEST_STATUS,
   createTimeoutController,
   isTimeoutError,
   stripHopByHop,
@@ -223,6 +224,7 @@ export async function handleRuntimeProxy(
     // cleared so streaming responses (SSE, chunked) can run indefinitely.
     const { controller, clear } = createTimeoutController(
       config.runtimeTimeoutMs,
+      req.signal,
     );
 
     // Buffer the request body instead of streaming req.body to avoid
@@ -246,6 +248,15 @@ export async function handleRuntimeProxy(
     } catch (err) {
       clear();
       const duration = Math.round(performance.now() - start);
+      // A client that went away cancelled the upstream request; that is not
+      // an upstream failure, so it is logged at info and kept out of 502.
+      if (req.signal.aborted) {
+        log.info(
+          { method: req.method, path: url.pathname, duration },
+          "Client closed request before the upstream responded",
+        );
+        return new Response(null, { status: CLIENT_CLOSED_REQUEST_STATUS });
+      }
       if (isTimeoutError(err)) {
         log.error(
           {

@@ -33,6 +33,8 @@ function withForwardedFor(req: Request, clientIp?: string): Request {
     method: req.method,
     headers,
     body: req.body,
+    // Kept so the forwarded request still learns when the client goes away.
+    signal: req.signal,
     // @ts-expect-error -- Bun supports duplex on Request but the types lag
     duplex: "half",
   });
