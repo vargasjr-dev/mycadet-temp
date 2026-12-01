@@ -249,7 +249,7 @@ describe("plugin notice routes", () => {
         principalType: z.union([z.null(), z.string()]),
       })
       .parse(await new Response(response.body).json());
-    expect(body.pathname).toBe(`/v1/${NOTICE_ENDPOINT}`);
+    expect(body.pathname).toBe(`/${NOTICE_ENDPOINT}`);
     expect(body.principalType).toBe("svc_gateway");
   });
 });

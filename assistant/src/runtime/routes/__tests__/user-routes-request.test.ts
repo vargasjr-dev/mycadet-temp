@@ -119,7 +119,7 @@ describe("user route request URL", () => {
       headers: IDENTITY_HEADERS_IN,
     });
 
-    expect(body.pathname).toBe("/v1/x/hello%20world");
+    expect(body.pathname).toBe("/x/hello%20world");
     expect(body.tags).toEqual(["b"]);
   });
 
@@ -139,7 +139,7 @@ describe("user route request URL", () => {
     });
 
     expect(body.origin).toBe("http://localhost");
-    expect(body.pathname).toBe("/v1/x/hello%20world");
+    expect(body.pathname).toBe("/x/hello%20world");
     expect(body.tags).toEqual(["b"]);
   });
 
