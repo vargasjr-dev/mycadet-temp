@@ -104,19 +104,24 @@ export const ONBOARDING_PROVIDERS: readonly OnboardingProvider[] = [
     apiKeyPlaceholder: null,
     docsUrl: "https://ollama.com/download",
     requiresKey: false,
-    defaultModel: "llama3.2",
+    defaultModel: "qwen3:4b",
+    // Best-in-class ollama models under ~4GB of RAM (Q4), per
+    // ollama.com/library — refresh when the sub-4GB tier moves.
     models: [
       {
-        id: "llama3.2",
-        displayName: "Llama 3.2",
-        contextWindowTokens: 128_000,
-        maxOutputTokens: 4_096,
+        id: "qwen3:4b",
+        displayName: "Qwen3 4B",
+        contextWindowTokens: 262_144,
       },
       {
-        id: "mistral",
-        displayName: "Mistral",
-        contextWindowTokens: 32_768,
-        maxOutputTokens: 4_096,
+        id: "gemma4:e2b",
+        displayName: "Gemma 4 E2B",
+        contextWindowTokens: 131_072,
+      },
+      {
+        id: "phi4-mini",
+        displayName: "Phi-4 Mini",
+        contextWindowTokens: 131_072,
       },
     ],
   },

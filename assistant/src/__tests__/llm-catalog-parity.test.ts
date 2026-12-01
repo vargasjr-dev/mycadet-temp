@@ -346,20 +346,20 @@ describe("LLM catalog parity: daemon vs client", () => {
     }
   });
 
-  test("sub-200k model defaults are clamped to model context caps", () => {
+  test("ollama defaults stay at the local 32k window regardless of context caps", () => {
     const ollama = PROVIDER_CATALOG.find((entry) => entry.id === "ollama");
+    for (const model of ollama?.models ?? []) {
+      expect(
+        model.defaultContextWindowTokens,
+        `${model.id} default context`,
+      ).toBe(32768);
+    }
     expect(
-      ollama?.models.find((model) => model.id === "llama3.2"),
-    ).toMatchObject({
-      contextWindowTokens: 128000,
-      defaultContextWindowTokens: 128000,
-    });
+      ollama?.models.find((model) => model.id === "qwen3:4b"),
+    ).toMatchObject({ contextWindowTokens: 262144 });
     expect(
-      ollama?.models.find((model) => model.id === "mistral"),
-    ).toMatchObject({
-      contextWindowTokens: 32768,
-      defaultContextWindowTokens: 32768,
-    });
+      ollama?.models.find((model) => model.id === "gemma4:e2b"),
+    ).toMatchObject({ contextWindowTokens: 131072 });
   });
 
   test("OpenAI catalog includes long-context pricing metadata", () => {

@@ -176,7 +176,13 @@ export function inferProviderFromModel(model: string): string | undefined {
   if (model.includes("/")) {
     return "openrouter";
   }
-  if (model === "llama3.2" || model === "mistral") {
+  if (
+    model === "llama3.2" ||
+    model === "mistral" ||
+    model === "qwen3:4b" ||
+    model === "gemma4:e2b" ||
+    model === "phi4-mini"
+  ) {
     return "ollama";
   }
   return undefined;

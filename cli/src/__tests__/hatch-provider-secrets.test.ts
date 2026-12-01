@@ -138,6 +138,18 @@ describe("hatch provider secrets", () => {
     expect(
       resolveHatchProvider({
         "llm.activeProfile": "local",
+        "llm.profiles.local.model": "qwen3:4b",
+      }),
+    ).toBeNull();
+    expect(
+      resolveHatchProvider({
+        "llm.activeProfile": "local",
+        "llm.profiles.local.model": "gemma4:e2b",
+      }),
+    ).toBeNull();
+    expect(
+      resolveHatchProvider({
+        "llm.activeProfile": "local",
         "llm.profiles.local.model": "llama3.2",
       }),
     ).toBeNull();
