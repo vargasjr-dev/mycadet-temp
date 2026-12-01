@@ -19,7 +19,7 @@ import { mintRelayToken } from "../auth/token-exchange.js";
 import {
   RUNTIME_RETRY_INITIAL_BACKOFF_MS,
   RUNTIME_RETRY_MAX_RETRIES,
-} from "../config.js";
+} from "../constants.js";
 import type { GatewayConfig } from "../config.js";
 import { fetchImpl } from "../fetch.js";
 import { getLogger } from "../logger.js";

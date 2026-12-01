@@ -506,17 +506,6 @@ describe("edge auth refuses a single-route grant", () => {
 });
 
 // =========================================================================
-// Loopback fallback + trustProxy — proxied-remote vs direct-local
-//
-// A same-host reverse proxy / tunnel always connects over 127.0.0.1, so the
-// raw socket peer is loopback for every forwarded request. trustProxy tells the
-// guard to judge by the real client IP (first X-Forwarded-For entry) instead,
-// which closes the loopback grace period for proxied REMOTE callers while
-// keeping it for genuinely-local clients (no X-Forwarded-For). trustProxy
-// defaults false, so existing deployments are unaffected.
-// =========================================================================
-
-// =========================================================================
 // Device last-used stamping: the edge allow path records activity for the
 // presenting device so the "Paired devices" list can show it.
 // =========================================================================

@@ -27,7 +27,8 @@ import {
 import { PLUGIN_WEBHOOK_PATH_PATTERN } from "../../channels/plugin-ingress.js";
 import type { IngressSigner } from "../../channels/plugin-ingress.js";
 import type { RouteDefinition } from "./types.js";
-import { getConfig, MAX_WEBHOOK_PAYLOAD_BYTES } from "../../config.js";
+import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
+import { getConfig } from "../../config.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {

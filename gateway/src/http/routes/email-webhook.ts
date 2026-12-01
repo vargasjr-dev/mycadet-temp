@@ -1,5 +1,6 @@
 import { buildEmailTransportMetadata } from "../../channels/transport-hints.js";
-import { getConfig, MAX_EMAIL_WEBHOOK_PAYLOAD_BYTES } from "../../config.js";
+import { MAX_EMAIL_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
+import { getConfig } from "../../config.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {

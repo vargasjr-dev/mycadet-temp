@@ -163,7 +163,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     routingEntries: [],
     runtimeProxyRequireAuth: true,
     runtimeTimeoutMs: 1,
-    trustProxy: false,
     ...overrides,
   };
 }

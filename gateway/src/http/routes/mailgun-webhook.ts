@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Logger } from "pino";
-import { getConfig, MAX_WEBHOOK_PAYLOAD_BYTES } from "../../config.js";
+import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
+import { getConfig } from "../../config.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {

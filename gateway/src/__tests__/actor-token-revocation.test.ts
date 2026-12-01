@@ -263,7 +263,6 @@ describe("runtime proxy enforcement", () => {
       port: 7830,
       runtimeProxyRequireAuth: true,
       runtimeTimeoutMs: 30000,
-      trustProxy: false,
     };
   }
 

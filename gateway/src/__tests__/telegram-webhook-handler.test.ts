@@ -65,7 +65,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     port: 7830,
     runtimeProxyRequireAuth: false,
     runtimeTimeoutMs: 30000,
-    trustProxy: false,
     ...overrides,
   };
   return merged;

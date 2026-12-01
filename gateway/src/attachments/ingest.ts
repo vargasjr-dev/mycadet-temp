@@ -13,11 +13,11 @@
 import type { Logger } from "pino";
 
 import type { GatewayInboundAttachment } from "../channels/inbound-event.js";
-import type { AttachmentByteLimits, AttachmentByteChannel } from "../config.js";
 import {
   ATTACHMENT_BYTE_LIMITS,
   MAX_ATTACHMENT_CONCURRENCY,
-} from "../config.js";
+  type AttachmentByteChannel,
+} from "../constants.js";
 import type { UploadAttachmentInput } from "../runtime/client.js";
 
 export type IngestibleAttachment = Omit<GatewayInboundAttachment, "type">;
@@ -75,20 +75,12 @@ export async function ingestAttachments(
           isSkippableError: (error: unknown) => boolean;
         };
   },
-  /**
-   * Limits default to the gateway's constants; the explicit override exists
-   * for tests, which exercise the oversized-rejection paths against tiny
-   * payloads.
-   */
-  {
-    limits = ATTACHMENT_BYTE_LIMITS,
-    concurrency = MAX_ATTACHMENT_CONCURRENCY,
-  }: { limits?: AttachmentByteLimits; concurrency?: number } = {},
 ): Promise<AttachmentIngestResult> {
   const attachmentIds: string[] = [];
   const failedAttachmentNames: string[] = [];
   const oversizedAttachments: OversizedAttachment[] = [];
-  const maxBytes = limits[channel] ?? limits.default;
+  const maxBytes =
+    ATTACHMENT_BYTE_LIMITS[channel] ?? ATTACHMENT_BYTE_LIMITS.default;
 
   const eligible = attachments.filter((attachment) => {
     if (attachment.fileSize !== undefined && attachment.fileSize > maxBytes) {
@@ -110,8 +102,8 @@ export async function ingestAttachments(
     return true;
   });
 
-  for (let i = 0; i < eligible.length; i += concurrency) {
-    const batch = eligible.slice(i, i + concurrency);
+  for (let i = 0; i < eligible.length; i += MAX_ATTACHMENT_CONCURRENCY) {
+    const batch = eligible.slice(i, i + MAX_ATTACHMENT_CONCURRENCY);
     const results = await Promise.allSettled(
       batch.map(async (attachment) => {
         const downloaded = await options.download(attachment, maxBytes);

@@ -109,7 +109,6 @@ function makeConfig(): GatewayConfig {
     routingEntries: [],
     runtimeProxyRequireAuth: false,
     runtimeTimeoutMs: 30000,
-    trustProxy: false,
   };
 }
 

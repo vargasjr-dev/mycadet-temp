@@ -46,7 +46,6 @@ function makeConfig(): import("../config.js").GatewayConfig {
     port: 7830,
     runtimeProxyRequireAuth: false,
     runtimeTimeoutMs: 30000,
-    trustProxy: false,
   };
 }
 

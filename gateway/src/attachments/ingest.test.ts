@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import pino from "pino";
-import type { AttachmentByteLimits } from "../config.js";
+import {
+  ATTACHMENT_BYTE_LIMITS,
+  MAX_ATTACHMENT_CONCURRENCY,
+} from "../constants.js";
 import {
   appendFailedAttachmentNotice,
   AttachmentTooLargeError,
@@ -9,20 +12,10 @@ import {
 
 const log = pino({ level: "silent" });
 
-// Tiny limits so the oversized-rejection tests can use byte-sized payloads.
-const tinyLimits: AttachmentByteLimits = {
-  telegram: 20,
-  slack: 100,
-  whatsapp: 16,
-  discord: 100,
-  default: 100,
-};
-
-function overrides(
-  extra?: Partial<{ limits: AttachmentByteLimits; concurrency: number }>,
-): { limits: AttachmentByteLimits; concurrency: number } {
-  return { limits: tinyLimits, concurrency: 2, ...extra };
-}
+const TELEGRAM_CAP =
+  ATTACHMENT_BYTE_LIMITS.telegram ?? ATTACHMENT_BYTE_LIMITS.default;
+const DISCORD_CAP =
+  ATTACHMENT_BYTE_LIMITS.discord ?? ATTACHMENT_BYTE_LIMITS.default;
 
 function attachment(fileId: string, fileSize?: number) {
   return {
@@ -43,7 +36,7 @@ describe("ingestAttachments", () => {
     const downloadedIds: string[] = [];
     const result = await ingestAttachments(
       "telegram",
-      [attachment("small", 10), attachment("large", 21)],
+      [attachment("small", 1000), attachment("large", TELEGRAM_CAP + 1)],
       log,
       {
         download: async (att) => {
@@ -53,14 +46,13 @@ describe("ingestAttachments", () => {
         upload: async (att) => ({ id: att.filename }),
         failurePolicy: { mode: "skip" },
       },
-      overrides(),
     );
 
     expect(downloadedIds).toEqual(["small"]);
     expect(result.attachmentIds).toEqual(["file.txt"]);
     // The oversized file is accounted for, never dropped in silence.
     expect(result.oversizedAttachments).toEqual([
-      { name: "large.txt", fileSize: 21, limit: 20 },
+      { name: "large.txt", fileSize: TELEGRAM_CAP + 1, limit: TELEGRAM_CAP },
     ]);
     expect(result.failedAttachmentNames).toEqual([]);
   });
@@ -71,8 +63,8 @@ describe("ingestAttachments", () => {
     // never transient, so the rethrow policy does not see it either.
     const download = async () => {
       throw new AttachmentTooLargeError("too big", {
-        limit: 20,
-        fileSize: 25,
+        limit: TELEGRAM_CAP,
+        fileSize: TELEGRAM_CAP + 5 * 1024 * 1024,
       });
     };
     const upload = async () => ({ id: "unused" });
@@ -89,10 +81,13 @@ describe("ingestAttachments", () => {
           isSkippableError: () => false,
         },
       },
-      overrides(),
     );
     expect(rethrowing.oversizedAttachments).toEqual([
-      { name: "unsized.txt", fileSize: 25, limit: 20 },
+      {
+        name: "unsized.txt",
+        fileSize: TELEGRAM_CAP + 5 * 1024 * 1024,
+        limit: TELEGRAM_CAP,
+      },
     ]);
     expect(rethrowing.failedAttachmentNames).toEqual([]);
 
@@ -101,10 +96,13 @@ describe("ingestAttachments", () => {
       [attachment("unsized")],
       log,
       { download, upload, failurePolicy: { mode: "skip" } },
-      overrides(),
     );
     expect(skipping.oversizedAttachments).toEqual([
-      { name: "unsized.txt", fileSize: 25, limit: 20 },
+      {
+        name: "unsized.txt",
+        fileSize: TELEGRAM_CAP + 5 * 1024 * 1024,
+        limit: TELEGRAM_CAP,
+      },
     ]);
     expect(skipping.failedAttachmentNames).toEqual([]);
   });
@@ -116,15 +114,14 @@ describe("ingestAttachments", () => {
       log,
       {
         download: async () => {
-          throw new AttachmentTooLargeError("too big", { limit: 100 });
+          throw new AttachmentTooLargeError("too big", { limit: DISCORD_CAP });
         },
         upload: async () => ({ id: "unused" }),
         failurePolicy: { mode: "skip" },
       },
-      overrides(),
     );
     expect(result.oversizedAttachments).toEqual([
-      { name: "stream.txt", limit: 100 },
+      { name: "stream.txt", limit: DISCORD_CAP },
     ]);
   });
 
@@ -146,10 +143,9 @@ describe("ingestAttachments", () => {
         upload: async () => ({ id: "uploaded" }),
         failurePolicy: { mode: "skip" },
       },
-      overrides(),
     );
 
-    expect(maximum).toBe(2);
+    expect(maximum).toBe(MAX_ATTACHMENT_CONCURRENCY);
     expect(result.attachmentIds).toHaveLength(4);
   });
 
@@ -172,7 +168,6 @@ describe("ingestAttachments", () => {
             error instanceof Error && error.message === "validation",
         },
       },
-      overrides(),
     );
     expect(skipped).toEqual({
       attachmentIds: ["good-id"],
@@ -181,22 +176,16 @@ describe("ingestAttachments", () => {
     });
 
     await expect(
-      ingestAttachments(
-        "telegram",
-        [attachment("transient")],
-        log,
-        {
-          download: async () => {
-            throw new Error("transient");
-          },
-          upload: async () => ({ id: "unused" }),
-          failurePolicy: {
-            mode: "rethrow-unless-skippable",
-            isSkippableError: () => false,
-          },
+      ingestAttachments("telegram", [attachment("transient")], log, {
+        download: async () => {
+          throw new Error("transient");
         },
-        overrides(),
-      ),
+        upload: async () => ({ id: "unused" }),
+        failurePolicy: {
+          mode: "rethrow-unless-skippable",
+          isSkippableError: () => false,
+        },
+      }),
     ).rejects.toThrow("transient");
   });
 });

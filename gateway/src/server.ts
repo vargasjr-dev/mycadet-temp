@@ -110,13 +110,7 @@ function closeUnknownSocket(
 function getClientIp(
   req: Request,
   server: Server<unknown> | undefined,
-  trustProxy: boolean,
 ): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (trustProxy && forwarded) {
-    const first = forwarded.split(",")[0].trim();
-    if (first) return first;
-  }
   const addr = server?.requestIP(req);
   return addr ? addr.address : "unknown";
 }
@@ -397,8 +391,7 @@ export async function startServer(): Promise<() => void> {
 
     // Per-request IP resolver — scoped to this request so it remains
     // correct across async yields under concurrent load.
-    const resolveClientIp: GetClientIp = () =>
-      getClientIp(req, svr, config.trustProxy);
+    const resolveClientIp: GetClientIp = () => getClientIp(req, svr);
 
     const rateLimitResponse = checkAuthRateLimit(
       url,

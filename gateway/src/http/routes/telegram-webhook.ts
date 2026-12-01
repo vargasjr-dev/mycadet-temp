@@ -1,6 +1,7 @@
 import { eventRefersToAnotherMessage } from "../../channels/inbound-event.js";
 import { buildTelegramTransportMetadata } from "../../channels/transport-hints.js";
-import { getConfig, MAX_WEBHOOK_PAYLOAD_BYTES } from "../../config.js";
+import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
+import { getConfig } from "../../config.js";
 import { getConfigFileCache } from "../../config-file-cache.js";
 import { readSavedIngressPublicBaseUrl } from "../../remote-web/public-base-url.js";
 import { getCredentials } from "../../credential-cache.js";

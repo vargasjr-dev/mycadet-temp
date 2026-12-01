@@ -6,7 +6,7 @@ import {
 
 import type { CredentialCache } from "../credential-cache.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
-import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../config.js";
+import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../constants.js";
 import type { GatewayConfig } from "../config.js";
 import { credentialKey } from "../credential-key.js";
 import { getLogger } from "../logger.js";
