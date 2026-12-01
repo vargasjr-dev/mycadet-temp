@@ -668,6 +668,7 @@ describe("SystemTasksSection", () => {
           effectiveTimezone: null,
           nextRunAt: null,
           lastRunAt: null,
+          maxRunCostUsd: null,
           success: true,
         },
         consolidationConfig: undefined,

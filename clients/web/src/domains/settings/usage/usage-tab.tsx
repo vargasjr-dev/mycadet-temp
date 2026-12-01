@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import {
   useCallback,
@@ -58,13 +58,16 @@ import type {
 import { usageBreakdownGet } from "@/generated/daemon/sdk.gen";
 import {
   configGetOptions,
+  configGetSetQueryData,
   configLlmCallsitesGetOptions,
   usageBreakdownGetQueryKey,
   usageDailyGetOptions,
   usageSeriesGetOptions,
   usageTotalsGetOptions,
   schedulesGetQueryKey,
+  useConfigPatchMutation,
 } from "@/generated/daemon/@tanstack/react-query.gen";
+import { OptionalUsdField } from "@/components/optional-usd-field";
 import { PromptLaunchButton } from "@/components/prompt-launch-button";
 import { useTranslation } from "@/i18n";
 import { navigateToConversation } from "@/utils/conversation-navigation";
@@ -72,7 +75,10 @@ import { isModifiedLinkClick } from "@/utils/link-click";
 import { extractUsageProfileMetadata } from "@/utils/profile-metadata";
 import { routes } from "@/utils/routes";
 import { fetchSchedules, type AssistantSchedule } from "@/utils/schedules";
+import { MIN_SPEND_AMOUNT_USD } from "@/utils/spending";
 import { useEffectiveTimezone } from "@/utils/use-effective-timezone";
+import { captureError } from "@/lib/error-reporting/capture-error";
+import { toast } from "@mycadet/design-library/components/toast";
 
 interface UsageTabProps {
   assistantId: string;
@@ -489,6 +495,8 @@ export function UsageTab({ assistantId }: UsageTabProps) {
 
       <BreakdownSection query={breakdownQuery} groups={decoratedBreakdown} />
 
+      <DailySpendAlertSection assistantId={assistantId} />
+
       <CostAssistantSection />
     </div>
   );
@@ -526,6 +534,65 @@ function buildSelectedScheduleLegendItems(
     colorIndex,
     state: schedule.id === selectedScheduleId ? "active" : "inactive",
   }));
+}
+
+/**
+ * The daily spending alert: one notification on a day the assistant's spend
+ * passes the amount. Hidden when the assistant's config does not carry the
+ * setting, since an older assistant cannot send the alert.
+ */
+function DailySpendAlertSection({ assistantId }: { assistantId: string }) {
+  const { t } = useTranslation("settings");
+  const queryClient = useQueryClient();
+  const path = { assistant_id: assistantId };
+  const configQuery = useQuery(configGetOptions({ path }));
+  const mutation = useConfigPatchMutation({
+    onSuccess: (data, variables) => {
+      configGetSetQueryData(queryClient, { path: variables.path }, data);
+    },
+    onError: (error) => {
+      captureError(error, { context: "daily_spend_alert" });
+      toast.error(t("usageTab.dailyAlertChangeFailed"));
+    },
+  });
+
+  const thresholdUsd = configQuery.data?.notifications?.dailySpendAlertUsd;
+  if (thresholdUsd === undefined) {
+    return null;
+  }
+
+  return (
+    <Section
+      title={t("usageTab.dailyAlertTitle")}
+      subtitle={t("usageTab.dailyAlertSubtitle")}
+    >
+      <div className="flex min-h-6 items-center justify-between gap-4">
+        <span
+          className="text-body-medium-lighter"
+          style={{ color: "var(--content-secondary)" }}
+        >
+          {t("usageTab.dailyAlertLabel")}
+        </span>
+        <OptionalUsdField
+          value={thresholdUsd}
+          formatValue={formatCost}
+          emptyLabel={t("usageTab.dailyAlertOff")}
+          inputLabel={t("usageTab.dailyAlertLabel")}
+          editLabel={t("usageTab.dailyAlertEditAria")}
+          invalidMessage={t("usageTab.dailyAlertInvalid")}
+          min={MIN_SPEND_AMOUNT_USD}
+          isSaving={mutation.isPending}
+          // null removes the key, and the setting defaults to no alert.
+          onChange={(next) =>
+            mutation.mutate({
+              path,
+              body: { notifications: { dailySpendAlertUsd: next } },
+            })
+          }
+        />
+      </div>
+    </Section>
+  );
 }
 
 function CostAssistantSection() {

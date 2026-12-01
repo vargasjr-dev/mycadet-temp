@@ -40,7 +40,7 @@ import { getWorkflowRunManager } from "../workflows/run-manager.js";
 import { declarationExistsOnDisk } from "./plugin-schedule-declarations.js";
 import { hasSetConstructs } from "./recurrence-engine.js";
 import { applyRetryDecision, decideRetry } from "./retry-policy.js";
-import { startRunCostGuard } from "./run-cost-guard.js";
+import { describeRunOverspend, startRunCostGuard } from "./run-cost-guard.js";
 import { runScript, type ScriptResult } from "./run-script.js";
 import {
   claimDueSchedules,
@@ -414,7 +414,7 @@ function describeOverspend(
   limitUsd: number,
   isOneShot: boolean,
 ): string {
-  const spent = `This run spent $${costUsd.toFixed(2)}, over its $${limitUsd.toFixed(2)} spending limit, so it was stopped.`;
+  const spent = describeRunOverspend(costUsd, limitUsd);
   return isOneShot
     ? spent
     : `${spent} The schedule is paused until you enable it again.`;

@@ -13,7 +13,9 @@ import {
 import { StatSquare } from "@mycadet/design-library/components/stat-square";
 
 import { InsetDetailCard } from "@/components/inset-detail-card";
+import { OptionalUsdField } from "@/components/optional-usd-field";
 import { useTranslation } from "@/i18n";
+import { MIN_SPEND_AMOUNT_USD } from "@/utils/spending";
 import { SCHEDULE_USAGE_WINDOW_DAYS } from "@/utils/usage-window";
 import {
   disarmReasonLabelKey,
@@ -46,7 +48,7 @@ import {
 } from "@/generated/daemon/@tanstack/react-query.gen";
 import { navigateToConversation } from "@/utils/conversation-navigation";
 import { routes } from "@/utils/routes";
-import { Button, Input, Skeleton, cn } from "@mycadet/design-library";
+import { Button, Skeleton, cn } from "@mycadet/design-library";
 import { ConfirmDialog } from "@mycadet/design-library/components/confirm-dialog";
 import { toast } from "@mycadet/design-library/components/toast";
 
@@ -221,25 +223,6 @@ function ScheduleModelProfileField({
   );
 }
 
-/** Smallest per-run limit the daemon accepts, in USD. */
-const MIN_SPEND_LIMIT_USD = 0.01;
-
-/**
- * Parse what the user typed into the limit field: empty clears the limit
- * (null); otherwise a number of at least {@link MIN_SPEND_LIMIT_USD}.
- * Undefined when the text is neither.
- */
-function parseSpendLimitDraft(draft: string): number | null | undefined {
-  const trimmed = draft.trim();
-  if (trimmed === "") {
-    return null;
-  }
-  const value = Number(trimmed);
-  return Number.isFinite(value) && value >= MIN_SPEND_LIMIT_USD
-    ? value
-    : undefined;
-}
-
 /**
  * The schedule's per-run spending limit, and the control that changes it.
  *
@@ -260,8 +243,6 @@ function ScheduleSpendLimitField({
   isPast: boolean;
 }) {
   const { t } = useTranslation("schedules");
-  // The text being typed, or null while the field is not being edited.
-  const [draft, setDraft] = useState<string | null>(null);
   const limitMutation = useScheduleFieldMutation({
     assistantId,
     scheduleId: schedule.id,
@@ -276,76 +257,25 @@ function ScheduleSpendLimitField({
   }
 
   const limit = schedule.maxRunCostUsd;
-  const limitLabel =
-    limit == null
-      ? t("scheduleDetail.noSpendLimit")
-      : formatScheduleCost(limit);
-  const parsedDraft = draft === null ? undefined : parseSpendLimitDraft(draft);
-  const draftInvalid = draft !== null && parsedDraft === undefined;
-
-  const commitDraft = () => {
-    if (parsedDraft === undefined) {
-      return;
-    }
-    if (parsedDraft !== limit) {
-      limitMutation.mutate(parsedDraft);
-    }
-    setDraft(null);
-  };
-
-  let value: ReactNode;
-  if (isPast) {
-    value = limitLabel;
-  } else if (draft === null) {
-    value = (
-      <Button
-        variant="ghost"
-        size="compact"
-        aria-label={t("scheduleDetail.spendLimitEditAria")}
-        loading={limitMutation.isPending}
-        onClick={() => setDraft(limit == null ? "" : String(limit))}
-        // The negative margin cancels the button's own padding, so its
-        // value lines up with the values above and below it.
-        className="-mr-2"
-      >
-        {limitLabel}
-      </Button>
-    );
-  } else {
-    value = (
-      <Input
-        type="number"
-        inputMode="decimal"
-        min={MIN_SPEND_LIMIT_USD}
-        step={MIN_SPEND_LIMIT_USD}
-        autoFocus
-        aria-label={t("scheduleDetail.spendLimit")}
-        aria-invalid={draftInvalid}
-        placeholder={t("scheduleDetail.noSpendLimit")}
-        leftIcon={<span aria-hidden="true">$</span>}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commitDraft}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            commitDraft();
-          } else if (event.key === "Escape") {
-            setDraft(null);
-          }
-        }}
-        wrapperClassName="w-32"
-      />
-    );
-  }
-
   return (
     <>
-      <InfoRow label={t("scheduleDetail.spendLimit")} value={value} />
-      {draftInvalid ? (
-        <p className="text-body-small-lighter text-[var(--system-negative-strong)]">
-          {t("scheduleDetail.spendLimitInvalid")}
-        </p>
-      ) : null}
+      <InfoRow
+        label={t("scheduleDetail.spendLimit")}
+        value={
+          <OptionalUsdField
+            value={limit}
+            formatValue={formatScheduleCost}
+            emptyLabel={t("scheduleDetail.noSpendLimit")}
+            inputLabel={t("scheduleDetail.spendLimit")}
+            editLabel={t("scheduleDetail.spendLimitEditAria")}
+            invalidMessage={t("scheduleDetail.spendLimitInvalid")}
+            min={MIN_SPEND_AMOUNT_USD}
+            isSaving={limitMutation.isPending}
+            readOnly={isPast}
+            onChange={(next) => limitMutation.mutate(next)}
+          />
+        }
+      />
       {!schedule.enabled && limit != null ? (
         <p className="text-body-small-lighter text-[var(--content-tertiary)]">
           {t("scheduleDetail.spendLimitPausedNote")}

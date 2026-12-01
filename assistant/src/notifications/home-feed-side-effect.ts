@@ -488,6 +488,7 @@ const EVENT_CATEGORY_MAP: Record<string, FeedItemCategory> = {
   "guardian.channel_activation": "security",
   "ingress.access_request": "security",
   "telegram.webhook_health_alert": "system",
+  "usage.daily_spend_alert": "system",
 };
 
 /**
@@ -613,6 +614,9 @@ const NOTEWORTHY_EVENT_NAMES: ReadonlySet<string> = new Set([
   // A dark messaging channel is inbox-worthy: the guardian may be waiting on
   // replies that are silently queueing at Telegram.
   "telegram.webhook_health_alert",
+  // Spending past the guardian's own threshold is worth a look in the inbox,
+  // not just a line in the activity feed.
+  "usage.daily_spend_alert",
 ]);
 
 function deriveNoteworthy(signal: NotificationSignal): boolean {

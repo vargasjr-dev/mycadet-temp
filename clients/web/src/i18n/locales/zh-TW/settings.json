@@ -953,7 +953,14 @@
     "tokensLabel": "權杖",
     "totalsAriaLabel": "總計",
     "turnsLabel": "回合",
-    "unknownSchedule": "未知排程 ({scheduleId})"
+    "unknownSchedule": "未知排程 ({scheduleId})",
+    "dailyAlertTitle": "每日花費提醒",
+    "dailyAlertSubtitle": "當助理某天的花費超過此金額時，當天傳送一則通知。",
+    "dailyAlertLabel": "單日超過時提醒",
+    "dailyAlertOff": "關閉",
+    "dailyAlertEditAria": "變更每日花費提醒",
+    "dailyAlertInvalid": "請輸入至少 $0.01 的金額，或留空以關閉提醒。",
+    "dailyAlertChangeFailed": "變更每日花費提醒失敗。"
   },
   "usageTrendChart": {
     "noDailyData": "無每日資料",
@@ -985,7 +992,8 @@
     "heartbeatRunFailed": "執行心跳失敗。",
     "heartbeatSkipped": "心跳已跳過。",
     "heartbeatStarted": "心跳已啟動。",
-    "heartbeatToggleFailed": "切換心跳失敗。"
+    "heartbeatToggleFailed": "切換心跳失敗。",
+    "heartbeatLimitChangeFailed": "變更心跳的花費上限失敗。"
   },
   "voicePage": {
     "activationKeyLabel": "啟用金鑰：",

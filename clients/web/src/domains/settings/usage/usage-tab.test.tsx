@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useMutation,
+  type UseMutationOptions,
+} from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -178,6 +183,15 @@ function createQueryKeyMock(id: string, options: unknown) {
   return [{ _id: id, path: opts?.path, query: opts?.query }];
 }
 
+// The config the assistant reports, per test. `{}` is an assistant that
+// predates the daily spending alert.
+let configResponse: Record<string, unknown> = {};
+type ConfigPatchVariables = {
+  path: { assistant_id: string };
+  body: Record<string, unknown>;
+};
+const configPatchCalls: ConfigPatchVariables[] = [];
+
 mock.module("@/generated/daemon/@tanstack/react-query.gen", () => ({
   usageTotalsGetOptions: (opts: Record<string, unknown>) => ({
     queryKey: createQueryKeyMock("usageTotalsGet", opts),
@@ -208,8 +222,23 @@ mock.module("@/generated/daemon/@tanstack/react-query.gen", () => ({
   }),
   configGetOptions: (opts: Record<string, unknown>) => ({
     queryKey: createQueryKeyMock("configGet", opts),
-    queryFn: async () => ({}),
+    queryFn: async () => configResponse,
   }),
+  configGetSetQueryData: (
+    client: QueryClient,
+    opts: Record<string, unknown>,
+    data: unknown,
+  ) => client.setQueryData(createQueryKeyMock("configGet", opts), data),
+  useConfigPatchMutation: (
+    options?: UseMutationOptions<unknown, Error, ConfigPatchVariables>,
+  ) =>
+    useMutation({
+      ...options,
+      mutationFn: async (variables: ConfigPatchVariables) => {
+        configPatchCalls.push(variables);
+        return { ...configResponse, ...variables.body };
+      },
+    }),
   schedulesGetQueryKey: (opts: { path: { assistant_id: string } }) =>
     createQueryKeyMock("schedulesGet", opts),
 }));
@@ -239,6 +268,8 @@ const { UsageTab } = await import("./usage-tab");
 
 afterEach(() => {
   cleanup();
+  configResponse = {};
+  configPatchCalls.length = 0;
   schedulesResponse = [...defaultSchedules];
   fetchSchedulesMock.mockClear();
   usageTotalsGetMock.mockClear();
@@ -410,5 +441,71 @@ describe("UsageTab", () => {
       (await screen.findAllByText("Morning digest")).length,
     ).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: "Morning digest" })).toBeNull();
+  });
+});
+
+describe("UsageTab daily spending alert", () => {
+  const USAGE_PATH = "/assistant/settings/usage";
+
+  function alertButton(): HTMLElement | null {
+    return screen.queryByRole("button", {
+      name: "Change the daily spending alert",
+    });
+  }
+
+  function enterThreshold(text: string) {
+    fireEvent.click(alertButton()!);
+    const input = screen.getByRole("spinbutton", {
+      name: "Alert when a day passes",
+    });
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: "Enter" });
+  }
+
+  test("is hidden when the assistant does not report the setting", async () => {
+    renderUsageTab(USAGE_PATH);
+    await waitFor(() => {
+      expect(usageTotalsGetMock).toHaveBeenCalled();
+    });
+    expect(screen.queryByText("Daily spending alert")).toBeNull();
+  });
+
+  test("shows the alert is off and saves an amount", async () => {
+    configResponse = {
+      notifications: { newMessageEnabled: true, dailySpendAlertUsd: null },
+    };
+    renderUsageTab(USAGE_PATH);
+    await waitFor(() => {
+      expect(alertButton()?.textContent).toContain("Off");
+    });
+
+    enterThreshold("10");
+
+    await waitFor(() => {
+      expect(configPatchCalls).toHaveLength(1);
+    });
+    expect(configPatchCalls[0]).toEqual({
+      path: { assistant_id: "assistant-1" },
+      body: { notifications: { dailySpendAlertUsd: 10 } },
+    });
+  });
+
+  test("shows the amount in force and turns the alert off when emptied", async () => {
+    configResponse = {
+      notifications: { newMessageEnabled: true, dailySpendAlertUsd: 5 },
+    };
+    renderUsageTab(USAGE_PATH);
+    await waitFor(() => {
+      expect(alertButton()?.textContent).toContain("$5.00");
+    });
+
+    enterThreshold("");
+
+    await waitFor(() => {
+      expect(configPatchCalls).toHaveLength(1);
+    });
+    expect(configPatchCalls[0]?.body).toEqual({
+      notifications: { dailySpendAlertUsd: null },
+    });
   });
 });

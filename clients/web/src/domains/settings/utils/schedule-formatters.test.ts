@@ -92,6 +92,7 @@ describe("heartbeatSubtitle", () => {
         effectiveTimezone: null,
         nextRunAt: null,
         lastRunAt: null,
+        maxRunCostUsd: null,
         success: true,
       }),
     ).toBe("Every 1 hr (8:00–22:00)");
@@ -110,6 +111,7 @@ describe("heartbeatSubtitle", () => {
           effectiveTimezone: null,
           nextRunAt: null,
           lastRunAt: null,
+          maxRunCostUsd: null,
           success: true,
         },
         "America/Los_Angeles",
@@ -130,6 +132,7 @@ describe("heartbeatSubtitle", () => {
           effectiveTimezone: "America/Chicago",
           nextRunAt: null,
           lastRunAt: null,
+          maxRunCostUsd: null,
           success: true,
         },
         "America/Los_Angeles",
@@ -178,6 +181,7 @@ describe("schedule formatters localization", () => {
       lastRunAt: null,
       nextRunAt: null,
       available: true,
+      maxRunCostUsd: null,
       success: true,
     };
     expect(consolidationSubtitle(config)).toBe("每 2 小时");
@@ -195,6 +199,7 @@ describe("schedule formatters localization", () => {
       cronExpression: null,
       timezone: null,
       effectiveTimezone: null,
+      maxRunCostUsd: null,
       success: true,
     };
     expect(heartbeatSubtitle(config)).toBe("每 1 小时 (9:00–18:00)");

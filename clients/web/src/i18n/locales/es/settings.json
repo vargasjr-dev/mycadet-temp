@@ -975,7 +975,14 @@
     "tokensLabel": "Tokens",
     "totalsAriaLabel": "Totales",
     "turnsLabel": "Turnos",
-    "unknownSchedule": "Programación desconocida ({scheduleId})"
+    "unknownSchedule": "Programación desconocida ({scheduleId})",
+    "dailyAlertTitle": "Alerta de gasto diario",
+    "dailyAlertSubtitle": "Recibe una notificación el día en que el gasto de tu asistente supere este importe.",
+    "dailyAlertLabel": "Avisar cuando un día supere",
+    "dailyAlertOff": "Desactivada",
+    "dailyAlertEditAria": "Cambiar la alerta de gasto diario",
+    "dailyAlertInvalid": "Introduce un importe de al menos $0.01, o déjalo vacío para desactivar la alerta.",
+    "dailyAlertChangeFailed": "No se pudo cambiar la alerta de gasto diario."
   },
   "usageTrendChart": {
     "noDailyData": "Sin datos diarios",
@@ -1007,7 +1014,8 @@
     "heartbeatRunFailed": "No se pudo ejecutar el latido.",
     "heartbeatSkipped": "Latido omitido.",
     "heartbeatStarted": "Latido iniciado.",
-    "heartbeatToggleFailed": "No se pudo cambiar el latido."
+    "heartbeatToggleFailed": "No se pudo cambiar el latido.",
+    "heartbeatLimitChangeFailed": "No se pudo cambiar el límite de gasto del latido."
   },
   "voicePage": {
     "activationKeyLabel": "Tecla de activación:",

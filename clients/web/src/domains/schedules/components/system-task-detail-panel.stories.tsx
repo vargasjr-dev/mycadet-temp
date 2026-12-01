@@ -105,3 +105,22 @@ export const HeartbeatDisabled: Story = {
   },
   decorators: [withPanelBox, withQueryCache(seedCache)],
 };
+
+/** A heartbeat whose runs are capped at $1.00 each. */
+export const HeartbeatWithSpendingLimit: Story = {
+  args: {
+    systemTasks: {
+      ...makeSystemTasks(),
+      heartbeatConfig: {
+        enabled: true,
+        nextRunAt: Date.now() + 1_800_000,
+        lastRunAt: Date.now() - 5_400_000,
+        intervalMs: 3_600_000,
+        maxRunCostUsd: 1,
+      },
+      setHeartbeatMaxRunCost: () => {},
+      isHeartbeatLimitSaving: false,
+    },
+  },
+  decorators: [withPanelBox, withQueryCache(seedCache)],
+};

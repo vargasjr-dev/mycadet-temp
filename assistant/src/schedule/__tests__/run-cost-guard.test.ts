@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  MIN_RUN_COST_LIMIT_USD,
-  startRunCostGuard,
-  validateMaxRunCostUsd,
-} from "../run-cost-guard.js";
+import { MIN_RUN_COST_LIMIT_USD } from "../../usage/run-cost-limit.js";
+import { startRunCostGuard, validateMaxRunCostUsd } from "../run-cost-guard.js";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

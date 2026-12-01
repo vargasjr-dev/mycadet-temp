@@ -119,6 +119,38 @@ describe("setHeartbeatConfig handler", () => {
       heartbeat: { intervalMs: 60000, enabled: true },
     });
   });
+
+  test("sets, returns, and clears the per-run spending limit", async () => {
+    writeFileSync(configPath, JSON.stringify({}, null, 2) + "\n");
+    const handler = findHandler("updateHeartbeatConfig");
+    const limitResponse = z.looseObject({
+      maxRunCostUsd: z.union([z.null(), z.number()]),
+    });
+
+    const set = limitResponse.parse(
+      await handler({ body: { maxRunCostUsd: 2.5 } }),
+    );
+    expect(set.maxRunCostUsd).toBe(2.5);
+    expect(readConfig()).toEqual({ heartbeat: { maxRunCostUsd: 2.5 } });
+
+    const cleared = limitResponse.parse(
+      await handler({ body: { maxRunCostUsd: null } }),
+    );
+    expect(cleared.maxRunCostUsd).toBeNull();
+    expect(readConfig()).toEqual({ heartbeat: { maxRunCostUsd: null } });
+  });
+
+  test("rejects a spending limit below the minimum and writes nothing", async () => {
+    writeFileSync(configPath, JSON.stringify({}, null, 2) + "\n");
+    const handler = findHandler("updateHeartbeatConfig");
+
+    for (const invalid of [0.001, -1, "5"]) {
+      await expect(
+        handler({ body: { maxRunCostUsd: invalid } }),
+      ).rejects.toThrow("maxRunCostUsd must be null or a number of at least");
+    }
+    expect(readConfig()).toEqual({});
+  });
 });
 
 describe("getHeartbeatConfig handler", () => {

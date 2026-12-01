@@ -16,6 +16,7 @@ const MATERIALIZED_DEFAULTS: ConfigGetResponse = {
   },
   notifications: {
     newMessageEnabled: true,
+    dailySpendAlertUsd: null,
   },
   llm: {
     profiles: {},

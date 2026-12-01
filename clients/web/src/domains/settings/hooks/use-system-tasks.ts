@@ -284,6 +284,16 @@ export function useSystemTasks(assistantId: string | undefined, tz: string) {
     },
   });
 
+  const heartbeatLimit = useHeartbeatConfigPutMutation({
+    onSuccess: (data) => {
+      heartbeatConfigGetSetQueryData(queryClient, pathOpts, data);
+    },
+    onError: (error) => {
+      captureError(error, { context: "heartbeat_max_run_cost" });
+      toast.error(t("settings:useSystemTasks.heartbeatLimitChangeFailed"));
+    },
+  });
+
   // ---------------------------------------------------------------------------
   // Handlers
   // ---------------------------------------------------------------------------
@@ -308,6 +318,17 @@ export function useSystemTasks(assistantId: string | undefined, tz: string) {
     }
     heartbeatToggle.mutate({
       body: { enabled },
+      path: { assistant_id: assistantId },
+    });
+  };
+
+  /** Set the heartbeat's per-run spending limit; null removes it. */
+  const setHeartbeatMaxRunCost = (maxRunCostUsd: number | null) => {
+    if (!assistantId) {
+      return;
+    }
+    heartbeatLimit.mutate({
+      body: { maxRunCostUsd },
       path: { assistant_id: assistantId },
     });
   };
@@ -349,6 +370,8 @@ export function useSystemTasks(assistantId: string | undefined, tz: string) {
     runHeartbeatNow,
     runConsolidationNow,
     toggleHeartbeat,
+    setHeartbeatMaxRunCost,
+    isHeartbeatLimitSaving: heartbeatLimit.isPending,
     refetchAll,
   };
 }

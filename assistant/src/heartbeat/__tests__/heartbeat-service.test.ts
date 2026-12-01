@@ -15,6 +15,7 @@ import {
 function seedHeartbeat(
   overrides: {
     maxConsecutiveRuns?: number | null;
+    maxRunCostUsd?: number | null;
   } = {},
 ): void {
   setConfig("heartbeat", {
@@ -166,6 +167,22 @@ mock.module("../../persistence/lifecycle-quiesce.js", () => ({
 }));
 
 const { HeartbeatService } = await import("../heartbeat-service.js");
+const { HeartbeatConfigSchema } =
+  await import("../../config/schemas/heartbeat.js");
+// LLM spend per conversation, read by the service through its
+// `readConversationCostUsd` dependency.
+const conversationSpendUsd = new Map<string, number>();
+function recordHeartbeatSpend(costUsd: number): void {
+  conversationSpendUsd.set(
+    STUB_CONVERSATION_ID,
+    (conversationSpendUsd.get(STUB_CONVERSATION_ID) ?? 0) + costUsd,
+  );
+}
+function serviceWithSpend() {
+  return new HeartbeatService({
+    readConversationCostUsd: (id) => conversationSpendUsd.get(id) ?? 0,
+  });
+}
 
 let origWorkspaceDir: string | undefined;
 
@@ -181,6 +198,7 @@ beforeEach(() => {
   completeHeartbeatRunCalls.length = 0;
   lastRunAtFromHistory = null;
   preFirstMessageGateOpen = true;
+  conversationSpendUsd.clear();
   seedHeartbeat();
   runBackgroundJobImpl = async () => ({
     conversationId: STUB_CONVERSATION_ID,
@@ -516,5 +534,77 @@ describe("HeartbeatService", () => {
         await service.stop();
       }
     });
+  });
+});
+
+describe("HeartbeatService per-run spending limit", () => {
+  function spendingRun(costUsd: number) {
+    runBackgroundJobImpl = async () => {
+      recordHeartbeatSpend(costUsd);
+      return { conversationId: STUB_CONVERSATION_ID, ok: true };
+    };
+  }
+
+  test("a run that spends past its limit is recorded as stopped over it", async () => {
+    // GIVEN a $1.00 per-run limit and a run that spends $2.50
+    seedHeartbeat({ maxRunCostUsd: 1 });
+    spendingRun(2.5);
+
+    await serviceWithSpend().runOnce({ force: true });
+
+    // THEN the run is recorded as an error naming the spend and the limit
+    expect(completeHeartbeatRunCalls).toHaveLength(1);
+    const { result } = completeHeartbeatRunCalls[0]!;
+    expect(result.status).toBe("error");
+    expect(result.error).toContain("$2.50");
+    expect(result.error).toContain("$1.00");
+  });
+
+  test("a run within its limit completes normally", async () => {
+    seedHeartbeat({ maxRunCostUsd: 5 });
+    spendingRun(2);
+
+    await serviceWithSpend().runOnce({ force: true });
+
+    expect(completeHeartbeatRunCalls[0]?.result.status).toBe("ok");
+  });
+
+  test("without a limit a run is never stopped for spend", async () => {
+    // The default: no limit configured
+    spendingRun(100);
+
+    await serviceWithSpend().runOnce({ force: true });
+
+    expect(completeHeartbeatRunCalls[0]?.result.status).toBe("ok");
+  });
+
+  test("a run that already failed keeps its own failure", async () => {
+    seedHeartbeat({ maxRunCostUsd: 1 });
+    runBackgroundJobImpl = async () => {
+      recordHeartbeatSpend(2.5);
+      return {
+        conversationId: STUB_CONVERSATION_ID,
+        ok: false,
+        error: new Error("LLM call failed"),
+        errorKind: "exception",
+      };
+    };
+
+    await serviceWithSpend().runOnce({ force: true });
+
+    expect(completeHeartbeatRunCalls[0]?.result).toMatchObject({
+      status: "error",
+      error: "LLM call failed",
+    });
+  });
+
+  test("the config defaults to no limit and rejects one below $0.01", () => {
+    expect(HeartbeatConfigSchema.parse({}).maxRunCostUsd).toBeNull();
+    expect(
+      HeartbeatConfigSchema.safeParse({ maxRunCostUsd: 0.001 }).success,
+    ).toBe(false);
+    expect(
+      HeartbeatConfigSchema.parse({ maxRunCostUsd: 2 }).maxRunCostUsd,
+    ).toBe(2);
   });
 });

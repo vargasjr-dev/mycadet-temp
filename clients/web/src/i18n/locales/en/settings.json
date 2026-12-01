@@ -1047,7 +1047,14 @@
     "tokensLabel": "Tokens",
     "totalsAriaLabel": "Totals",
     "turnsLabel": "Turns",
-    "unknownSchedule": "Unknown schedule ({scheduleId})"
+    "unknownSchedule": "Unknown schedule ({scheduleId})",
+    "dailyAlertTitle": "Daily spending alert",
+    "dailyAlertSubtitle": "Get one notification on any day your assistant's spending passes this amount.",
+    "dailyAlertLabel": "Alert when a day passes",
+    "dailyAlertOff": "Off",
+    "dailyAlertEditAria": "Change the daily spending alert",
+    "dailyAlertInvalid": "Enter an amount of at least $0.01, or leave it empty to turn the alert off.",
+    "dailyAlertChangeFailed": "Failed to change the daily spending alert."
   },
   "usageTrendChart": {
     "noDailyData": "No daily data",
@@ -1079,7 +1086,8 @@
     "heartbeatRunFailed": "Failed to run heartbeat.",
     "heartbeatSkipped": "Heartbeat skipped.",
     "heartbeatStarted": "Heartbeat started.",
-    "heartbeatToggleFailed": "Failed to toggle heartbeat."
+    "heartbeatToggleFailed": "Failed to toggle heartbeat.",
+    "heartbeatLimitChangeFailed": "Failed to change the heartbeat's spending limit."
   },
   "voicePage": {
     "activationKeyLabel": "Activation Key:",

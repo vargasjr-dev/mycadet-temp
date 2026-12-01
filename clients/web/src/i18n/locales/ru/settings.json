@@ -956,7 +956,14 @@
     "tokensLabel": "Токены",
     "totalsAriaLabel": "Итого",
     "turnsLabel": "Ходы",
-    "unknownSchedule": "Неизвестное расписание ({scheduleId})"
+    "unknownSchedule": "Неизвестное расписание ({scheduleId})",
+    "dailyAlertTitle": "Уведомление о дневных расходах",
+    "dailyAlertSubtitle": "Получайте одно уведомление в день, когда расходы ассистента превысят эту сумму.",
+    "dailyAlertLabel": "Уведомить, когда за день больше",
+    "dailyAlertOff": "Выключено",
+    "dailyAlertEditAria": "Изменить уведомление о дневных расходах",
+    "dailyAlertInvalid": "Введите сумму не меньше $0.01 или оставьте поле пустым, чтобы выключить уведомление.",
+    "dailyAlertChangeFailed": "Не удалось изменить уведомление о дневных расходах."
   },
   "usageTrendChart": {
     "noDailyData": "Нет дневных данных",
@@ -988,7 +995,8 @@
     "heartbeatRunFailed": "Не удалось запустить пульс.",
     "heartbeatSkipped": "Пульс пропущен.",
     "heartbeatStarted": "Пульс запущен.",
-    "heartbeatToggleFailed": "Не удалось переключить пульс."
+    "heartbeatToggleFailed": "Не удалось переключить пульс.",
+    "heartbeatLimitChangeFailed": "Не удалось изменить лимит расходов пульса."
   },
   "voicePage": {
     "activationKeyLabel": "Клавиша активации:",

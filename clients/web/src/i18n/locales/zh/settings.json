@@ -956,7 +956,14 @@
     "tokensLabel": "Token",
     "totalsAriaLabel": "总计",
     "turnsLabel": "轮次",
-    "unknownSchedule": "未知定时任务 ({scheduleId})"
+    "unknownSchedule": "未知定时任务 ({scheduleId})",
+    "dailyAlertTitle": "每日花费提醒",
+    "dailyAlertSubtitle": "当助手某天的花费超过此金额时，当天发送一条通知。",
+    "dailyAlertLabel": "单日超过时提醒",
+    "dailyAlertOff": "关闭",
+    "dailyAlertEditAria": "更改每日花费提醒",
+    "dailyAlertInvalid": "请输入至少 $0.01 的金额，或留空以关闭提醒。",
+    "dailyAlertChangeFailed": "更改每日花费提醒失败。"
   },
   "usageTrendChart": {
     "noDailyData": "无每日数据",
@@ -988,7 +995,8 @@
     "heartbeatRunFailed": "运行心跳失败。",
     "heartbeatSkipped": "心跳已跳过。",
     "heartbeatStarted": "心跳已启动。",
-    "heartbeatToggleFailed": "切换心跳失败。"
+    "heartbeatToggleFailed": "切换心跳失败。",
+    "heartbeatLimitChangeFailed": "更改心跳的花费上限失败。"
   },
   "voicePage": {
     "activationKeyLabel": "激活键：",
