@@ -87,24 +87,10 @@ mock.module("../plugins/defaults/memory/v1/graph/consolidation.js", () => ({
 }));
 
 // Fast-lane handler: resolves on the next microtask. The test fires this
-// many times in parallel; nothing should block.
-mock.module("../plugins/defaults/memory/v2/backfill-jobs.js", () => ({
-  memoryV2ActivationRecomputeJob: async (job: {
-    payload: { scopeId?: string };
-  }): Promise<number> => {
-    completions.push({
-      type: "memory_v2_activation_recompute",
-      conversationId: job.payload.scopeId ?? "",
-      completedAt: Date.now(),
-    });
-    return 0;
-  },
-  memoryV2MigrateJob: async (): Promise<void> => {},
-}));
-
-mock.module("../plugins/defaults/memory/substrate/reembed-job.js", () => ({
-  memoryV2ReembedJob: async (): Promise<void> => {},
-}));
+// many times in parallel; nothing should block. Registered directly into the
+// worker registry below (later registrations overwrite earlier ones) rather
+// than via `mock.module` — a static dispatch table freezes module bindings at
+// eval, so patched handler entry points never reach the registry.
 
 // Stub remaining heavy boundaries that we never exercise but that get pulled
 // in transitively through jobs-worker's eager imports. These aren't strictly
@@ -120,11 +106,26 @@ import { _resetQdrantBreaker } from "../persistence/embeddings/qdrant-circuit-br
 import { enqueueMemoryJob } from "../persistence/jobs-store.js";
 import { memoryJobs } from "../persistence/schema/index.js";
 import { registerMemoryPluginJobHandlers } from "../plugins/defaults/memory/job-handler-registration.js";
-import { runMemoryJobsOnce } from "../plugins/defaults/memory/jobs-worker.js";
+import {
+  registerJobHandler,
+  runMemoryJobsOnce,
+} from "../plugins/defaults/memory/jobs-worker.js";
 
 describe("memory jobs worker lane scheduling", () => {
   beforeAll(async () => {
     registerMemoryPluginJobHandlers();
+    // Fake handlers for the types this test instruments — the registry is the
+    // injection seam, so no `mock.module` of the handler modules.
+    registerJobHandler("memory_v2_activation_recompute", async (job) => {
+      completions.push({
+        type: "memory_v2_activation_recompute",
+        conversationId: (job.payload as { scopeId?: string }).scopeId ?? "",
+        completedAt: Date.now(),
+      });
+      return 0;
+    });
+    registerJobHandler("memory_v2_migrate", async () => {});
+    registerJobHandler("memory_v2_reembed", async () => {});
     await initializeDb();
   });
 
