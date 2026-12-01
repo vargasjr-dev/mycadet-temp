@@ -152,9 +152,7 @@ function jobStatus(jobId: string): string | undefined {
 }
 
 function handlerFor(type: string) {
-  const entry = memoryJobHandlers().find(
-    (candidate) => candidate.type === type,
-  );
+  const entry = memoryJobHandlers.find((candidate) => candidate.type === type);
   if (!entry) {
     throw new Error(`No handler registered for job type: ${type}`);
   }

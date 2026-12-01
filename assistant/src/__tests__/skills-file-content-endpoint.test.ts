@@ -312,7 +312,6 @@ describe("getSkillFileContent — uninstalled skill (provider chain)", () => {
       "skillssh-owner/skillssh-repo/my-skill",
       "SKILL.md",
     );
-    console.log("PROBE skillssh result ->", JSON.stringify(result));
     expect("error" in result).toBe(false);
     if ("error" in result) {
       return;

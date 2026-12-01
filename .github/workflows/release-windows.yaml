@@ -225,11 +225,6 @@ jobs:
           AZURE_TRUSTED_SIGNING_ENDPOINT: https://eus.codesigning.azure.net/
           AZURE_TRUSTED_SIGNING_ACCOUNT: mycadet
           AZURE_TRUSTED_SIGNING_PROFILE: mycadet
-          # electron-builder's Azure manager hands authentication to the
-          # TrustedSigning module, whose DefaultAzureCredential chain ends at
-          # the CLI session the login step above created — but only when the
-          # tenant/client-id env vars name the principal. Without them the
-          # chain never reaches the CLI credential (run 177).
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         run: bunx electron-builder --win --config electron-builder.config.cjs --publish never
