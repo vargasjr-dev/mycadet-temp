@@ -1,4 +1,7 @@
-import { isModelInCatalog, PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+import {
+  isModelInCatalog,
+  PROVIDER_CATALOG,
+} from "@mycadet/shared/providers/llm-catalog";
 
 import { resolveCallSiteConfig } from "../config/llm-resolver.js";
 import { type LLMConfig } from "../config/schemas/llm.js";
