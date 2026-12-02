@@ -52,6 +52,7 @@ import { isOutOfWorkspaceFileInvocation } from "../permissions/workspace-policy.
 import { ConversationGraphMemory } from "../plugins/defaults/memory/graph/conversation-graph-memory.js";
 import { buildSystemPrompt } from "../prompts/system-prompt.js";
 import {
+  type ConfiguredProviderOptions,
   extractToolUse,
   getConfiguredProvider,
 } from "../providers/provider-send-message.js";
@@ -203,6 +204,12 @@ export interface RunLeafOptions {
   /** Optional human-readable label for logging/diagnostics. */
   label?: string;
   /**
+   * Workflow run the leaf belongs to. Every LLM call the leaf makes is
+   * recorded in the usage ledger under this run, which is how the run's
+   * spend is read back (see `getUsageCostForWorkflowRun`).
+   */
+  runId?: string;
+  /**
    * When provided (and `tools` is absent), runs the schema path: a single
    * forced-tool-choice call whose returned input is validated against this
    * schema and returned as `output`.
@@ -283,6 +290,17 @@ export async function runLeaf(opts: RunLeafOptions): Promise<LeafResult> {
   return runToolLeaf(opts, overrideProfile);
 }
 
+/** Provider resolution options shared by the schema and tool leaf paths. */
+function leafProviderOptions(
+  opts: RunLeafOptions,
+  overrideProfile: string | undefined,
+): ConfiguredProviderOptions {
+  return {
+    ...(overrideProfile !== undefined ? { overrideProfile } : {}),
+    ...(opts.runId !== undefined ? { usageRunId: opts.runId } : {}),
+  };
+}
+
 /**
  * Resolve the `overrideProfile` forwarded into the per-call-site config
  * resolution for a leaf.
@@ -342,9 +360,10 @@ async function runSchemaLeaf(
 ): Promise<LeafResult> {
   const { systemPrompt, messages } = await resolveLeafContext(opts);
 
-  const provider = await getConfiguredProvider(LEAF_CALL_SITE, {
-    ...(overrideProfile !== undefined ? { overrideProfile } : {}),
-  });
+  const provider = await getConfiguredProvider(
+    LEAF_CALL_SITE,
+    leafProviderOptions(opts, overrideProfile),
+  );
   if (!provider) {
     throw new Error(
       `Workflow leaf provider unavailable for call site "${LEAF_CALL_SITE}".`,
@@ -415,9 +434,10 @@ async function runToolLeaf(
 
   const { systemPrompt, messages } = await resolveLeafContext(opts);
 
-  const provider = await getConfiguredProvider(LEAF_CALL_SITE, {
-    ...(overrideProfile !== undefined ? { overrideProfile } : {}),
-  });
+  const provider = await getConfiguredProvider(
+    LEAF_CALL_SITE,
+    leafProviderOptions(opts, overrideProfile),
+  );
   if (!provider) {
     throw new Error(
       `Workflow leaf provider unavailable for call site "${LEAF_CALL_SITE}".`,

@@ -703,8 +703,9 @@ function normalizeSendMessageOptions(
   }
 
   // `overrideProfile`, `forceOverrideProfile`, `selectionSeed`,
-  // `conversationId`, and `nativeWebSearchSentinel` are routing/resolution-time
-  // concerns (consumed by the resolver below, `CallSiteRoutingProvider`'s
+  // `conversationId`, `usageRunId`, and `nativeWebSearchSentinel` are
+  // routing/resolution-time concerns (consumed by the resolver below,
+  // `CallSiteRoutingProvider`'s
   // provider selection, `UsageTrackingProvider`'s ledger attribution, and the
   // fallback tool filter); none is a wire-format field. Strip unconditionally
   // (after the `openai` promptCacheKey copy above) so they never leak into
@@ -713,6 +714,7 @@ function normalizeSendMessageOptions(
   delete nextConfig.forceOverrideProfile;
   delete nextConfig.selectionSeed;
   delete nextConfig.conversationId;
+  delete nextConfig.usageRunId;
   delete nextConfig.nativeWebSearchSentinel;
 
   if (config.callSite !== undefined) {

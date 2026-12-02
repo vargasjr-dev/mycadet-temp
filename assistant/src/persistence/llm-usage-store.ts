@@ -416,6 +416,23 @@ export function getUsageCostForRun({
 }
 
 /**
+ * Total spend of one workflow run: the usage rows its leaves stamped with the
+ * run's id (`run_id`).
+ */
+export function getUsageCostForWorkflowRun(runId: string): number {
+  const rows = rawAll<{ total_cost: number | null }>(
+    "usage:costForWorkflowRun",
+    /*sql*/ `
+    SELECT COALESCE(SUM(estimated_cost_usd), 0) AS total_cost
+    FROM llm_usage_events
+    WHERE run_id = ?1
+    `,
+    runId,
+  );
+  return rows[0]?.total_cost ?? 0;
+}
+
+/**
  * Return the distinct conversation ids touched by a single cron firing,
  * identified by its `cron_run_id` stamp on the usage ledger. Rows with a null
  * `conversation_id` are excluded, and the result is deduped. Returns an empty

@@ -110,7 +110,7 @@
           },
           "max_run_cost_usd": {
             "type": "number",
-            "description": "Most a single run may spend on LLM calls, in US dollars (at least 0.01). A run that goes over is stopped, and the schedule is paused until the user enables it again. Applies to execute-mode and wake-mode runs. Omit for no limit."
+            "description": "Most a single run may spend on LLM calls, in US dollars (at least 0.01). A run that goes over is stopped, and the schedule is paused until the user enables it again. Applies to execute-, wake-, and workflow-mode runs; for a workflow it counts every step of the run. Omit for no limit."
           },
           "inference_profile": {
             "type": "string",
@@ -237,7 +237,7 @@
           },
           "max_run_cost_usd": {
             "type": ["number", "null"],
-            "description": "Most a single run may spend on LLM calls, in US dollars (at least 0.01). A run that goes over is stopped, and the schedule is paused until the user enables it again. Applies to execute-mode and wake-mode runs. Pass null to remove the limit."
+            "description": "Most a single run may spend on LLM calls, in US dollars (at least 0.01). A run that goes over is stopped, and the schedule is paused until the user enables it again. Applies to execute-, wake-, and workflow-mode runs; for a workflow it counts every step of the run. Pass null to remove the limit."
           },
           "inference_profile": {
             "type": ["string", "null"],

@@ -54,7 +54,13 @@ export interface ConfiguredProviderResult {
 export type ConfiguredProviderOptions = Pick<
   ResolveCallSiteOpts,
   "overrideProfile" | "forceOverrideProfile" | "selectionSeed"
->;
+> & {
+  /**
+   * Workflow run every call through the provider is billed to; see
+   * `SendMessageConfig.usageRunId`.
+   */
+  usageRunId?: string;
+};
 
 /**
  * Cached promise for the lazy initialization path inside
@@ -86,6 +92,7 @@ export class CallSiteConfiguredProvider implements Provider {
     private readonly callSite: LLMCallSite,
     private readonly overrideProfile?: string,
     private readonly forceOverrideProfile?: boolean,
+    private readonly usageRunId?: string,
   ) {
     this.name = inner.name;
     this.tokenEstimationProvider = inner.tokenEstimationProvider;
@@ -119,6 +126,9 @@ export class CallSiteConfiguredProvider implements Provider {
         ...(config?.forceOverrideProfile === undefined &&
         this.forceOverrideProfile !== undefined
           ? { forceOverrideProfile: this.forceOverrideProfile }
+          : {}),
+        ...(config?.usageRunId === undefined && this.usageRunId !== undefined
+          ? { usageRunId: this.usageRunId }
           : {}),
       },
     });
@@ -266,6 +276,7 @@ export async function resolveConfiguredProvider(
       callSite,
       opts.overrideProfile,
       opts.forceOverrideProfile,
+      opts.usageRunId,
     ),
     // The dispatched vendor kind, not the config label: an entry-name
     // provider reports its row's kind so provider-keyed consumers

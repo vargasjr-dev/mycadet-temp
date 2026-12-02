@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
@@ -128,6 +136,10 @@ import {
   updateSchedule,
 } from "./schedule/schedule-store.js";
 import { runDueSchedulesOnce } from "./schedule/scheduler.js";
+import {
+  type StartWorkflowOptions,
+  WorkflowRunManager,
+} from "./workflows/run-manager.js";
 
 await initializeDb();
 
@@ -788,4 +800,75 @@ describe("scheduler per-run spending limit", () => {
       processMessageImpl = captureProcessedMessage;
     }
   }, 10_000);
+});
+
+describe("scheduler workflow-mode spending limit", () => {
+  // The workflow run outlives the tick, so the run manager guards its spend;
+  // these tests capture what the scheduler hands it.
+  let started: StartWorkflowOptions[] = [];
+  let startSpy: ReturnType<typeof spyOn> | undefined;
+
+  beforeEach(() => {
+    const db = getDb();
+    db.run("DELETE FROM cron_runs");
+    db.run("DELETE FROM cron_jobs");
+    started = [];
+    startSpy = spyOn(WorkflowRunManager.prototype, "start").mockImplementation(
+      (opts: StartWorkflowOptions) => {
+        started.push(opts);
+        return { runId: `wf-run-${started.length}` };
+      },
+    );
+  });
+
+  afterEach(() => {
+    startSpy?.mockRestore();
+  });
+
+  async function createWorkflowSchedule(name: string) {
+    const rruleExpr = buildEveryMinuteRrule();
+    return createSchedule({
+      name,
+      cronExpression: rruleExpr,
+      message: "",
+      syntax: "rrule",
+      expression: rruleExpr,
+      mode: "workflow",
+      workflowName: "nightly-digest",
+    });
+  }
+
+  test("a workflow run that goes over the schedule's limit pauses the schedule", async () => {
+    // GIVEN a recurring workflow schedule limited to $1.00 per run
+    const schedule = await createWorkflowSchedule("Costly workflow");
+    await updateSchedule(schedule.id, { maxRunCostUsd: 1 });
+
+    // WHEN it fires
+    forceScheduleDue(schedule.id);
+    await runDueSchedulesOnce();
+
+    // THEN the workflow run carries the limit and the launch is recorded
+    expect(started).toHaveLength(1);
+    expect(started[0]!.maxCostUsd).toBe(1);
+    expect(getScheduleRuns(schedule.id)[0]?.status).toBe("ok");
+    expect(getSchedule(schedule.id)?.enabled).toBe(true);
+
+    // AND when the run manager reports $2.50 spent, the schedule is paused
+    await started[0]!.onCostLimitExceeded?.(2.5);
+    expect(getSchedule(schedule.id)?.enabled).toBe(false);
+    forceScheduleDue(schedule.id);
+    await runDueSchedulesOnce();
+    expect(started).toHaveLength(1);
+  });
+
+  test("a workflow schedule without a limit starts an unguarded run", async () => {
+    const schedule = await createWorkflowSchedule("Unlimited workflow");
+
+    forceScheduleDue(schedule.id);
+    await runDueSchedulesOnce();
+
+    expect(started).toHaveLength(1);
+    expect(started[0]).not.toHaveProperty("maxCostUsd");
+    expect(started[0]).not.toHaveProperty("onCostLimitExceeded");
+  });
 });

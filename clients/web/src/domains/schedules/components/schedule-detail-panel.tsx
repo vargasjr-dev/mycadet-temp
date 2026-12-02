@@ -243,7 +243,7 @@ function parseSpendLimitDraft(draft: string): number | null | undefined {
 /**
  * The schedule's per-run spending limit, and the control that changes it.
  *
- * Shown for execute-mode and wake-mode schedules only, since the limit
+ * Shown for execute-, wake-, and workflow-mode schedules only, since the limit
  * governs their LLM-executed runs; on any other mode it would claim a setting
  * that does nothing. A one-shot that has already fired shows its limit read-only, like
  * its model. While the schedule is off, a note explains that going over the
@@ -271,7 +271,11 @@ function ScheduleSpendLimitField({
     failureMessage: t("scheduleDetail.spendLimitChangeFailed"),
   });
 
-  if (schedule.mode !== "execute" && schedule.mode !== "wake") {
+  if (
+    schedule.mode !== "execute" &&
+    schedule.mode !== "wake" &&
+    schedule.mode !== "workflow"
+  ) {
     return null;
   }
 
