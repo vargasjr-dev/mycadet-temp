@@ -18,11 +18,15 @@ import {
 import {
   collectProviderApiKey,
   promptProviderChoice,
-  resolveHatchProvider,
   shouldPromptForHatchProvider,
 } from "../lib/provider-secrets.js";
 import { green } from "../lib/color";
-import { HATCH_ART, HATCHED_EMOJI, VALID_REMOTE_HOSTS, isRemoteHost } from "../lib/constants";
+import {
+  HATCH_ART,
+  HATCHED_EMOJI,
+  VALID_REMOTE_HOSTS,
+  isRemoteHost,
+} from "../lib/constants";
 import type { RemoteHost } from "../lib/constants";
 import { logHatchNextSteps } from "../lib/hatch-next-steps.js";
 import { printInstanceDetails } from "../lib/instance-details.js";
@@ -35,7 +39,6 @@ interface HatchArgs {
   remote: RemoteHost;
   watch: boolean;
   sourcePath: string | null;
-  configValues: Record<string, string>;
   netnsContainer: string | null;
   gatewayPort: number | null;
   assistantCaCert: string | null;
@@ -48,7 +51,6 @@ function parseArgs(): HatchArgs {
   let remote: RemoteHost = DEFAULT_REMOTE;
   let watch = false;
   let sourcePath: string | null = null;
-  const configValues: Record<string, string> = {};
   let netnsContainer: string | null = null;
   let gatewayPort: number | null = null;
   let assistantCaCert: string | null = null;
@@ -73,9 +75,6 @@ function parseArgs(): HatchArgs {
       );
       console.log(
         "  --source <path>           Build images from a local source tree at <path>",
-      );
-      console.log(
-        "  --config <key=value>      Set a workspace config value (repeatable)",
       );
       console.log(
         "  --netns-container <name>  Join an existing container's network namespace instead of creating a per-instance network.",
@@ -125,23 +124,6 @@ function parseArgs(): HatchArgs {
       }
       remote = next;
       i++;
-    } else if (arg === "--config") {
-      const next = args[i + 1];
-      if (!next || next.startsWith("-")) {
-        console.error("Error: --config requires a key=value argument");
-        process.exit(1);
-      }
-      const eqIndex = next.indexOf("=");
-      if (eqIndex <= 0) {
-        console.error(
-          `Error: --config value must be in key=value format, got '${next}'`,
-        );
-        process.exit(1);
-      }
-      const key = next.slice(0, eqIndex);
-      const value = next.slice(eqIndex + 1);
-      configValues[key] = value;
-      i++;
     } else if (arg === "--netns-container") {
       const next = args[i + 1];
       if (!next || next.startsWith("-")) {
@@ -171,7 +153,7 @@ function parseArgs(): HatchArgs {
       i++;
     } else {
       console.error(
-        `Error: Unknown argument '${arg}'. Valid options: -v, --verbose, --watch, --source <path>, --name <name>, --remote <${VALID_REMOTE_HOSTS.join("|")}>, --config <key=value>, --netns-container <name>, --gateway-port <port>, --assistant-ca-cert <path>`,
+        `Error: Unknown argument '${arg}'. Valid options: -v, --verbose, --watch, --source <path>, --name <name>, --remote <${VALID_REMOTE_HOSTS.join("|")}>, --netns-container <name>, --gateway-port <port>, --assistant-ca-cert <path>`,
       );
       process.exit(1);
     }
@@ -183,7 +165,6 @@ function parseArgs(): HatchArgs {
     remote,
     watch,
     sourcePath,
-    configValues,
     netnsContainer,
     gatewayPort,
     assistantCaCert,
@@ -205,7 +186,6 @@ export const hatch = Object.assign(
       remote,
       watch,
       sourcePath,
-      configValues,
       netnsContainer,
       gatewayPort,
       assistantCaCert,
@@ -246,14 +226,15 @@ export const hatch = Object.assign(
 
     // The provider choice is remote-agnostic setup: every hatch wants the
     // LLM credentials settled before the assistant starts. Collected right
-    // after the key check so the two prompts sit back-to-back.
-    let provider = resolveHatchProvider(configValues);
+    // after the key check so the two prompts sit back-to-back. With no key
+    // in the environment the prompt runs on any TTY; otherwise the daemon
+    // resolves the provider from the config the key implies.
+    let provider: string | undefined;
     let precollectedApiKey: string | undefined;
     const apiKeyCheck = checkProviderApiKey();
     let pickedProvider = false;
     if (
       shouldPromptForHatchProvider({
-        configValues,
         setupProviderCredentials: true,
         hasProviderApiKey: apiKeyCheck.hasKey,
         stdinIsTTY: process.stdin.isTTY,
@@ -311,7 +292,6 @@ export const hatch = Object.assign(
       remote,
       name,
       watch,
-      configValues,
       verbose,
       version: cliVersion,
       sourcePath,

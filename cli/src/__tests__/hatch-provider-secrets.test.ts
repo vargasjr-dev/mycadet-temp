@@ -6,12 +6,8 @@ import {
   isSupportedLlmProvider,
   type ProviderSecretFetch,
 } from "@mycadet/local-mode";
-import {
-  hasExplicitHatchProvider,
-  HATCH_PROVIDER_CHOICES,
-  resolveHatchProvider,
-  shouldPromptForHatchProvider,
-} from "../lib/provider-secrets.js";
+import { shouldPromptForHatchProvider } from "../lib/provider-secrets.js";
+import { PROVIDER_PICK_ORDER } from "@mycadet/shared/providers/llm-catalog";
 
 interface RecordedFetchCall {
   url: string;
@@ -48,119 +44,6 @@ function makeFetch(responses: Response[]): {
 }
 
 describe("hatch provider secrets", () => {
-  test("defaults hatch provider setup to Anthropic", () => {
-    expect(resolveHatchProvider({})).toBe("anthropic");
-  });
-
-  test("uses llm.default.provider override for hatch provider setup", () => {
-    expect(resolveHatchProvider({ "llm.default.provider": "openai" })).toBe(
-      "openai",
-    );
-  });
-
-  test("uses active profile provider for hatch provider setup", () => {
-    expect(
-      resolveHatchProvider({
-        "llm.activeProfile": "work",
-        "llm.profiles.work.provider": "openai",
-      }),
-    ).toBe("openai");
-  });
-
-  test("infers active profile provider from model for hatch provider setup", () => {
-    expect(
-      resolveHatchProvider({
-        "llm.activeProfile": "work",
-        "llm.profiles.work.model": "gpt-5.4",
-      }),
-    ).toBe("openai");
-  });
-
-  test("active profile provider wins over main agent call-site provider", () => {
-    expect(
-      resolveHatchProvider({
-        "llm.activeProfile": "work",
-        "llm.profiles.work.provider": "openai",
-        "llm.callSites.mainAgent.provider": "gemini",
-      }),
-    ).toBe("openai");
-  });
-
-  test("uses default provider before static main agent call-site provider", () => {
-    expect(
-      resolveHatchProvider({
-        "llm.default.provider": "anthropic",
-        "llm.callSites.mainAgent.provider": "gemini",
-      }),
-    ).toBe("anthropic");
-  });
-
-  test("uses default provider before static main agent call-site profile", () => {
-    expect(
-      resolveHatchProvider({
-        "llm.default.provider": "anthropic",
-        "llm.callSites.mainAgent.profile": "work",
-        "llm.profiles.work.provider": "openai",
-      }),
-    ).toBe("anthropic");
-  });
-
-  test("uses main agent call-site provider when no hatch default exists", () => {
-    expect(
-      resolveHatchProvider({
-        "llm.callSites.mainAgent.provider": "gemini",
-      }),
-    ).toBe("gemini");
-  });
-
-  test("uses main agent call-site profile when no hatch default exists", () => {
-    expect(
-      resolveHatchProvider({
-        "llm.callSites.mainAgent.profile": "work",
-        "llm.profiles.work.provider": "openai",
-      }),
-    ).toBe("openai");
-  });
-
-  test("infers default provider from model before falling back to Anthropic", () => {
-    expect(
-      resolveHatchProvider({ "llm.default.model": "gemini-2.5-flash" }),
-    ).toBe("gemini");
-  });
-
-  test("skips hatch provider setup for ollama", () => {
-    expect(
-      resolveHatchProvider({ "llm.default.provider": "ollama" }),
-    ).toBeNull();
-  });
-
-  test("skips hatch provider setup for active Ollama profile", () => {
-    expect(
-      resolveHatchProvider({
-        "llm.activeProfile": "local",
-        "llm.profiles.local.model": "qwen3:4b",
-      }),
-    ).toBeNull();
-    expect(
-      resolveHatchProvider({
-        "llm.activeProfile": "local",
-        "llm.profiles.local.model": "gemma4:e2b",
-      }),
-    ).toBeNull();
-    expect(
-      resolveHatchProvider({
-        "llm.activeProfile": "local",
-        "llm.profiles.local.model": "llama3.2",
-      }),
-    ).toBeNull();
-  });
-
-  test("rejects unsupported hatch providers before hatch starts", () => {
-    expect(() =>
-      resolveHatchProvider({ "llm.default.provider": "custom" }),
-    ).toThrow("supported API-key setup flow");
-  });
-
   test("configures default Anthropic credentials from the environment", async () => {
     const { calls, fetchImpl } = makeFetch([
       jsonResponse({ found: false }),
@@ -170,7 +53,7 @@ describe("hatch provider secrets", () => {
 
     await configureHatchProviderApiKey({
       gatewayUrl: "http://127.0.0.1:7830",
-      provider: resolveHatchProvider({}),
+      provider: "anthropic",
       bearerToken: "guardian-token",
       env: { ANTHROPIC_API_KEY: "test-anthropic-key" },
       fetchImpl,
@@ -196,14 +79,14 @@ describe("hatch provider secrets", () => {
     expect(logs.join("\n")).not.toContain("test-anthropic-key");
   });
 
-  test("uses OpenAI override and skips prompt when credentials already exist", async () => {
+  test("skips the prompt when credentials already exist", async () => {
     const { calls, fetchImpl } = makeFetch([jsonResponse({ found: true })]);
     const logs: string[] = [];
     let prompted = false;
 
     await configureHatchProviderApiKey({
       gatewayUrl: "http://127.0.0.1:7830",
-      provider: resolveHatchProvider({ "llm.default.provider": "openai" }),
+      provider: "openai",
       bearerToken: "guardian-token",
       env: {},
       fetchImpl,
@@ -224,7 +107,7 @@ describe("hatch provider secrets", () => {
     expect(logs.join("\n")).toBe("");
   });
 
-  test("uses active profile provider when selecting environment credential", async () => {
+  test("stores the environment credential for the picked provider", async () => {
     const { calls, fetchImpl } = makeFetch([
       jsonResponse({ found: false }),
       jsonResponse({ success: true }),
@@ -232,10 +115,7 @@ describe("hatch provider secrets", () => {
 
     await configureHatchProviderApiKey({
       gatewayUrl: "http://127.0.0.1:7830",
-      provider: resolveHatchProvider({
-        "llm.activeProfile": "work",
-        "llm.profiles.work.provider": "openai",
-      }),
+      provider: "openai",
       bearerToken: "guardian-token",
       env: { OPENAI_API_KEY: "test-openai-key" },
       fetchImpl,
@@ -303,8 +183,8 @@ describe("hatch provider secrets", () => {
     expect(formatProviderName("opencode")).toBe("OpenCode");
   });
 
-  test("HATCH_PROVIDER_CHOICES only lists labeled providers", () => {
-    for (const provider of HATCH_PROVIDER_CHOICES) {
+  test("the hatch pick order only lists labeled providers", () => {
+    for (const provider of PROVIDER_PICK_ORDER) {
       expect(formatProviderName(provider)).toBeTruthy();
       // Cadet Cloud is the cloud-connection exception: no env var, no
       // key collection — everything else must have a supported setup flow.
@@ -314,8 +194,8 @@ describe("hatch provider secrets", () => {
     }
   });
 
-  test("HATCH_PROVIDER_CHOICES ranks Cadet Cloud first", () => {
-    expect(HATCH_PROVIDER_CHOICES.slice(0, 8)).toEqual([
+  test("the hatch pick order ranks Cadet Cloud first", () => {
+    expect(PROVIDER_PICK_ORDER.slice(0, 8)).toEqual([
       "cadet",
       "fireworks",
       "baseten",
@@ -348,39 +228,11 @@ describe("hatch provider secrets", () => {
     // Listed so their keys can be collected, but hatch must not write them
     // as llm.default.provider — the assistant's selection schema rejects
     // them and the defaults would fall back to anthropic at resolution.
-    expect(HATCH_PROVIDER_CHOICES.slice(-2)).toEqual(["litellm", "opencode"]);
-  });
-
-  describe("hasExplicitHatchProvider", () => {
-    test("is false for an empty config", () => {
-      expect(hasExplicitHatchProvider({})).toBe(false);
-    });
-
-    test("is true when llm.default.provider is set", () => {
-      expect(
-        hasExplicitHatchProvider({ "llm.default.provider": "openai" }),
-      ).toBe(true);
-    });
-
-    test("is true for an active-profile provider", () => {
-      expect(
-        hasExplicitHatchProvider({
-          "llm.activeProfile": "work",
-          "llm.profiles.work.provider": "openai",
-        }),
-      ).toBe(true);
-    });
-
-    test("is true when a model implies the provider", () => {
-      expect(hasExplicitHatchProvider({ "llm.default.model": "gpt-5.4" })).toBe(
-        true,
-      );
-    });
+    expect(PROVIDER_PICK_ORDER.slice(-2)).toEqual(["litellm", "opencode"]);
   });
 
   describe("shouldPromptForHatchProvider", () => {
     const base = {
-      configValues: {},
       setupProviderCredentials: true,
       hasProviderApiKey: false,
       stdinIsTTY: true,
@@ -402,15 +254,6 @@ describe("hatch provider secrets", () => {
     test("does not prompt when an API key is already present", () => {
       expect(
         shouldPromptForHatchProvider({ ...base, hasProviderApiKey: true }),
-      ).toBe(false);
-    });
-
-    test("does not prompt when the provider is explicitly configured", () => {
-      expect(
-        shouldPromptForHatchProvider({
-          ...base,
-          configValues: { "llm.default.provider": "openai" },
-        }),
       ).toBe(false);
     });
 

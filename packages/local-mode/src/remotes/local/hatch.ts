@@ -81,7 +81,6 @@ export async function allocateLocalPlacement(
 export async function hatchLocal(params: {
   name?: string | null;
   watch?: boolean;
-  configValues?: Record<string, string>;
   /** Show the per-service startup logs the wake leg emits. */
   verbose?: boolean;
   /** The caller's release version — stamped into the daemon's env. */
@@ -92,13 +91,7 @@ export async function hatchLocal(params: {
   /** The narration sink (defaults to the console reporter). */
   reporter?: LifecycleReporter;
 }): Promise<HatchAssistantResult> {
-  const {
-    name,
-    watch = false,
-    configValues = {},
-    provider,
-    precollectedApiKey,
-  } = params;
+  const { name, watch = false, provider, precollectedApiKey } = params;
   const reporter = params.reporter ?? consoleLifecycleReporter;
   const log = (msg: string) => reporter.log(msg);
   setStartupLogging(params.verbose ?? false);
@@ -185,7 +178,7 @@ export async function hatchLocal(params: {
     };
   }
 
-  const hatchConfigValues = buildHatchConfigValues(configValues, provider);
+  const hatchConfigValues = buildHatchConfigValues(provider);
 
   // Lease a guardian token so the desktop app can import it on first launch
   // instead of hitting /v1/guardian/init itself.

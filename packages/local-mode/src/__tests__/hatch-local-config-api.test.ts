@@ -206,23 +206,4 @@ describe("hatchLocal's config API handoff", () => {
       "llm.default.provider": "fireworks",
     });
   });
-
-  test("explicit config wins over the pick", async () => {
-    const result = await hatchLocal({
-      name: "config-api-probe-2",
-      provider: "fireworks",
-      configValues: { "llm.default.provider": "openai" },
-      reporter: {
-        progress: () => {},
-        log: () => {},
-        warn: () => {},
-        error: () => {},
-      },
-    });
-    expect(result.ok).toBe(true);
-    expect(capturedApply).toBeDefined();
-    expect(capturedApply?.configValues).toMatchObject({
-      "llm.default.provider": "openai",
-    });
-  });
 });

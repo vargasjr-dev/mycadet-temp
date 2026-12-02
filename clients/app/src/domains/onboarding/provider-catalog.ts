@@ -1,25 +1,15 @@
-// Onboarding "Connect a Model Provider" catalog, derived at import time from
-// the canonical catalog in @mycadet/shared — one source, no drift. What the
-// app adds locally is only what the shared catalog shouldn't own: which
-// providers onboarding supports and the API-key input placeholders. The
-// display order comes from the shared PROVIDER_PICK_ORDER (the same ranking
-// the `cadet hatch` CLI prompt uses — cadet filtered out until Cadet Cloud
-// stabilizes, so the default selection is Fireworks; the keyless local
-// providers trail).
-
 import {
   PROVIDER_CATALOG,
   PROVIDER_PICK_ORDER,
 } from "@mycadet/shared/providers/llm-catalog";
 
+/** The shared pick order minus Cadet Cloud, whose connection is set up
+ * through the cloud login, not the API-key screen. */
+type RankedProviderId = (typeof PROVIDER_PICK_ORDER)[number];
+
 export type OnboardingProviderId =
-  | "anthropic"
-  | "openai"
-  | "gemini"
+  | Exclude<RankedProviderId, "cadet">
   | "ollama"
-  | "fireworks"
-  | "openrouter"
-  | "vercel-ai-gateway"
   | "openai-compatible";
 
 export interface OnboardingProvider {
@@ -48,18 +38,6 @@ export interface OnboardingModel {
   readonly maxOutputTokens?: number;
 }
 
-/** Providers the shared catalog ranks that onboarding also supports. */
-const CORE_ONBOARDING_PROVIDER_IDS: readonly OnboardingProviderId[] = [
-  "fireworks",
-  "openrouter",
-  "vercel-ai-gateway",
-  "openai",
-  "anthropic",
-  "gemini",
-];
-
-const coreIds = new Set<string>(CORE_ONBOARDING_PROVIDER_IDS);
-
 /** Keyless local providers the hatch ranking doesn't cover, in trail order. */
 const LOCAL_ONBOARDING_PROVIDER_IDS: readonly OnboardingProviderId[] = [
   "ollama",
@@ -67,8 +45,8 @@ const LOCAL_ONBOARDING_PROVIDER_IDS: readonly OnboardingProviderId[] = [
 ];
 
 const ONBOARDING_ORDER: readonly OnboardingProviderId[] = [
-  ...PROVIDER_PICK_ORDER.filter((id): id is OnboardingProviderId =>
-    coreIds.has(id),
+  ...PROVIDER_PICK_ORDER.filter(
+    (id): id is Exclude<RankedProviderId, "cadet"> => id !== "cadet",
   ),
   ...LOCAL_ONBOARDING_PROVIDER_IDS,
 ];

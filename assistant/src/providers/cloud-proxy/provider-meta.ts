@@ -4,6 +4,11 @@
  * Each managed-capable provider maps to a deterministic proxy base path
  * used when routing LLM requests through the cloud's cloud proxy.
  * Providers marked as non-managed (e.g. ollama) are excluded.
+ *
+ * This table is daemon-internal runtime wiring (managed bootstrap, image
+ * gen, embeddings, proxy paths) — deliberately NOT the shared catalog
+ * surface. The catalog's cloud-auth answer is simpler and cadet-only: see
+ * `supportsCloudAuth` in @mycadet/shared/providers/llm-catalog.
  */
 
 export interface CloudProviderMeta {

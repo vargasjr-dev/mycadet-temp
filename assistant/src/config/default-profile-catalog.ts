@@ -576,7 +576,7 @@ if (getCloudUpstream(JEV_MANAGED_PROFILE_TEMPLATE.model ?? "") !== "typesafe") {
   throw new Error(
     `JEV_MANAGED_PROFILE_TEMPLATE references model "${JEV_MANAGED_PROFILE_TEMPLATE.model ?? ""}" ` +
       `which the cloud route does not serve through typesafe. ` +
-      `Update packages/shared/providers/llm-catalog.ts, packages/shared/providers/cloud-proxy-meta.ts, or default-profile-catalog.ts.`,
+      `Update packages/shared/providers/llm-catalog.ts, providers/cloud-proxy/provider-meta.ts, or default-profile-catalog.ts.`,
   );
 }
 

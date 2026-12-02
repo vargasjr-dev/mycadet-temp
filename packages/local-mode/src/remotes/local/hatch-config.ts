@@ -1,42 +1,12 @@
 /**
  * Hatch-time config values and their delivery to the assistant.
  *
- * Hatch collects flat dot-notation key=value pairs (plus the onboarding
- * provider and the client's detected timezone) and applies them through the
- * assistant's public config API (`POST /v1/config/set`) after the assistant
- * is up — the same API the web client and `assistant config set` use. There
- * is no side channel: a remote hatch and a local hatch speak the same route.
+ * Hatch seeds the onboarding provider and the client's detected timezone,
+ * and applies them through the assistant's public config API
+ * (`POST /v1/config/set`) after the assistant is up — the same API the web
+ * client and `assistant config set` use. There is no side channel: a remote
+ * hatch and a local hatch speak the same route.
  */
-
-/**
- * Convert flat dot-notation key=value pairs into a nested config object.
- *
- * e.g. {"llm.default.provider": "anthropic", "llm.default.model": "claude-opus-4-6"}
- *   → {llm: {default: {provider: "anthropic", model: "claude-opus-4-6"}}}
- */
-export function buildNestedConfig(
-  configValues: Record<string, string>,
-): Record<string, unknown> {
-  const config: Record<string, unknown> = {};
-  for (const [dotKey, value] of Object.entries(configValues)) {
-    const parts = dotKey.split(".");
-    let target: Record<string, unknown> = config;
-    for (let i = 0; i < parts.length - 1; i++) {
-      const part = parts[i];
-      const existing = target[part];
-      if (
-        existing == null ||
-        typeof existing !== "object" ||
-        Array.isArray(existing)
-      ) {
-        target[part] = {};
-      }
-      target = target[part] as Record<string, unknown>;
-    }
-    target[parts[parts.length - 1]] = value;
-  }
-  return config;
-}
 
 /**
  * Ensure hatch always provides enough initial LLM config for the assistant to
@@ -52,21 +22,18 @@ export function buildNestedConfig(
  * must not silently re-anchor when a later message arrives from PST.
  */
 export function buildHatchConfigValues(
-  configValues: Record<string, string>,
   provider: string | null | undefined,
 ): Record<string, string> {
   if (!provider) {
-    return configValues;
+    return {};
   }
-  const withProvider = configValues["llm.default.provider"]
-    ? configValues
-    : { ...configValues, "llm.default.provider": provider };
+  const withProvider: Record<string, string> = {
+    "llm.default.provider": provider,
+  };
 
-  if (!withProvider["ui.detectedTimezone"]) {
-    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (timeZone) {
-      return { ...withProvider, "ui.detectedTimezone": timeZone };
-    }
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (timeZone) {
+    withProvider["ui.detectedTimezone"] = timeZone;
   }
   return withProvider;
 }

@@ -14,11 +14,12 @@
  * codec — no I/O, no wiring — so it can be adopted incrementally.
  */
 
-import { PLATFORM_PROVIDER_META } from "@mycadet/shared/providers/cloud-proxy-meta";
 import {
   getCatalogProviderForModel,
   isModelInCatalog,
 } from "@mycadet/shared/providers/llm-catalog";
+
+import { PLATFORM_PROVIDER_META } from "./cloud-proxy/provider-meta.js";
 
 /**
  * Provider ids that can front a Cadet Cloud (platform-proxied) route.

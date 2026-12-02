@@ -1,5 +1,3 @@
-import { PLATFORM_PROVIDER_META } from "./cloud-proxy-meta.js";
-
 export type LongContextMode =
   | "native-model"
   | "provider-request-option"
@@ -126,25 +124,12 @@ export interface CatalogModel {
    * projected into the client catalog (clients derive it via @mycadet/assistant-api).
    */
   supportedEfforts?: readonly ("low" | "medium" | "high" | "xhigh" | "max")[];
-  /**
-   * Daemon-only: when true, the direct-OpenAI Responses transport sends
-   * explicit prompt-cache breakpoints for this model (GPT-5.6+ semantics:
-   * request-wide `prompt_cache_options: { mode: "explicit" }` plus
-   * block-level `prompt_cache_breakpoint` markers and `prompt_cache_key`).
-   * Not projected into the client catalog (clients derive it via @mycadet/assistant-api).
-   */
   supportsPromptCacheBreakpoints?: boolean;
 }
 
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 200000;
 const OPENAI_LONG_CONTEXT_PRICING_THRESHOLD_TOKENS = 272000;
 
-/**
- * Presentation overlays: which model line an id belongs to and which
- * organisation made it. Keyed by model id; ids carry the same vendor and
- * family under every provider that hosts them. Applied at catalog build
- * time so every consumer sees the same values.
- */
 const FAMILY_BY_MODEL_ID: Record<string, string> = {
   "MiniMax-M2.7": "minimax-m",
   "MiniMax-M3": "minimax-m",
@@ -3089,7 +3074,7 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
  * prompt and the app's onboarding picker both derive their display order
  * from this list.
  */
-export const PROVIDER_PICK_ORDER: readonly string[] = [
+export const PROVIDER_PICK_ORDER = [
   "cadet",
   "fireworks",
   "baseten",
@@ -3105,17 +3090,17 @@ export const PROVIDER_PICK_ORDER: readonly string[] = [
   "poolside",
   "litellm",
   "opencode",
-];
+] as const;
 
 export const PROVIDER_CATALOG: ProviderCatalogEntry[] =
   RAW_PROVIDER_CATALOG.map((entry) => ({
     ...entry,
     models: entry.models.map(catalogModel),
-    // Derive supportsCloudAuth from PLATFORM_PROVIDER_META so the catalog
-    // and the proxy routing table can never drift. Adding a provider to
-    // PLATFORM_PROVIDER_META with `managed: true` automatically opts it into
-    // the cloud auth-type dropdown in the clients.
-    supportsCloudAuth: PLATFORM_PROVIDER_META[entry.id]?.managed === true,
+    // Cadet is the only entry whose requests ride the cloud's runtime
+    // proxy; every other provider is BYO-key and called directly, so the
+    // clients' "Platform (managed by Cadet)" auth option exists for it
+    // alone.
+    supportsCloudAuth: entry.id === "cadet",
   }));
 
 /**

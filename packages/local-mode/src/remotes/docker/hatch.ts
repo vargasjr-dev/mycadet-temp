@@ -575,7 +575,6 @@ export interface HatchDockerParams {
   /** Build from a local source tree and hot-reload on change. */
   watch?: boolean;
   /** Hatch-time config values (key → value). */
-  configValues?: Record<string, string>;
   /**
    * The provider the caller's interactive flow settled on. `undefined` =
    * skip provider credential setup entirely (internal hatches); `null` =
@@ -632,7 +631,7 @@ export interface HatchDockerParams {
 export async function hatchDocker(
   params: HatchDockerParams,
 ): Promise<HatchAssistantResult> {
-  const { name = null, configValues = {} } = params;
+  const { name = null } = params;
   let watch = params.watch ?? false;
   const reporter = params.reporter ?? consoleLifecycleReporter;
   const log = (msg: string) => reporter.log(msg);
@@ -831,7 +830,7 @@ export async function hatchDocker(
     // The hatch's config values ride the assistant's public config API once
     // the container is up (see the `if (ready)` block below) — no side
     // channel, the same route a local hatch and the web client use.
-    const hatchConfigValues = buildHatchConfigValues(configValues, provider);
+    const hatchConfigValues = buildHatchConfigValues(provider);
     const extraAssistantEnv: Record<string, string> = {};
 
     const hostDeviceId = getOrCreateHostDeviceId();

@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { PLATFORM_PROVIDER_META } from "@mycadet/shared/providers/cloud-proxy-meta";
-
 import { getOllamaBaseUrlEnv } from "../../config/env.js";
 import { resolveCallSiteConfig } from "../../config/llm-resolver.js";
 import { isMemoryEnabled } from "../../config/memory-v3-gate.js";
 import { AssistantConfig } from "../../config/schema.js";
 import { resolveCloudProxyContext } from "../../providers/cloud-proxy/context.js";
+import { PLATFORM_PROVIDER_META } from "../../providers/cloud-proxy/provider-meta.js";
 import { getProviderKeyAsync } from "../../security/secure-keys.js";
 import { getLogger } from "../../util/logger.js";
 import {
