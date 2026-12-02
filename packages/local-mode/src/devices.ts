@@ -11,15 +11,18 @@ import { dockerResourceNames } from "./remotes/docker/common";
 import { gatewayPairInvocation } from "./remotes/local/pair";
 import { execViaTerminalSession } from "./remotes/cloud/exec";
 import { appleContainerGatewayCommand } from "./remotes/apple-container/exec";
+import { basetenGatewayCommand } from "./remotes/baseten/exec";
+import { customGatewayCommand } from "./remotes/custom/exec";
 
 /**
  * Run the gateway's own `devices` command (`gateway devices list --json`,
  * `gateway devices revoke <id>`) for ANY assistant topology and return its
- * stdout — the same seams `cadet pair`'s mint uses per topology: local runs
- * the instance-pinned `gateway` shim, Docker execs into the gateway
- * container, apple-container rides the management socket's captured exec,
- * and the cloud-home topologies (cloud, custom, baseten) go through the
- * platform's terminal-session exec into the gateway service.
+ * stdout — each topology's own remote module owns its execution surface,
+ * the same way `cadet pair`'s mint does: local runs the instance-pinned
+ * `gateway` shim, Docker execs into the gateway container, apple-container
+ * rides the management socket's captured exec, cloud goes through the
+ * platform's terminal-session exec, and baseten through the sandbox
+ * execution API (custom is an SSH stub until its invocation state exists).
  */
 export async function runGatewayDevicesCommand(
   entry: LockfileAssistant,
@@ -33,8 +36,14 @@ export async function runGatewayDevicesCommand(
       { timeoutMs: 30_000 },
     );
   }
-  if (isCloudHomeEntry(entry)) {
+  if (entry.cloud === "cloud") {
     return cloudGatewayCommand(entry, ["devices", ...args]);
+  }
+  if (entry.cloud === "baseten") {
+    return basetenGatewayCommand(entry, ["devices", ...args]);
+  }
+  if (entry.cloud === "custom") {
+    return customGatewayCommand(entry, args);
   }
   if (entry.cloud === "apple-container") {
     return appleContainerGatewayCommand(entry, ["devices", ...args]);
@@ -47,22 +56,8 @@ export async function runGatewayDevicesCommand(
   });
 }
 
-/** The cloud-home topologies: cloud, custom, baseten. */
-export function isCloudHomeEntry(
-  entry: LockfileAssistant,
-): entry is Extract<
-  LockfileAssistant,
-  { cloud: "cloud" | "custom" | "baseten" }
-> {
-  return (
-    entry.cloud === "cloud" ||
-    entry.cloud === "custom" ||
-    entry.cloud === "baseten"
-  );
-}
-
 /**
- * Run a gateway CLI command on a cloud-home assistant — the platform's
+ * Run a gateway CLI command on a cloud assistant — the platform's
  * terminal-session exec API, the same seam `cadet exec --service gateway`
  * drives (the platform runs it inside the gateway service's context).
  * Returns the command's stdout; its last line is the command's own output.

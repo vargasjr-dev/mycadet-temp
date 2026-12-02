@@ -871,7 +871,7 @@ describe("pair command", () => {
         activeAssistant: "pair-test",
       }),
     );
-    // cloudPair requires a cloud login (the exec API authenticates with it).
+    // The cloud mint requires a cloud login (the exec API authenticates with it).
     writeFileSync(join(testDir, "cadet", "cloud-token"), "test-cloud-token");
 
     // The mint runs ON the assistant's gateway through the platform's

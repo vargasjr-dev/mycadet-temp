@@ -393,13 +393,11 @@ describe("cadet devices", () => {
     expect(gatewayCalls).toHaveLength(0);
   });
 
-  test("a cloud-home assistant lists through the gateway command too", async () => {
+  test("a cloud assistant lists through the gateway command too", async () => {
     saveLockfileAssistant({
-      assistantId: "paired-box",
-      name: "Paired Box",
-      cloud: "custom",
-      ipAddress: "paired.example.com",
-      port: 443,
+      assistantId: "cloud-box",
+      name: "Cloud Box",
+      cloud: "cloud",
     });
 
     stubGateway(() =>
@@ -415,13 +413,13 @@ describe("cadet devices", () => {
         },
       ]),
     );
-    process.argv = ["bun", "cadet", "devices", "paired-box"];
+    process.argv = ["bun", "cadet", "devices", "cloud-box"];
     const { exited, logs } = await runDevices();
 
     expect(exited).toBe(false);
     expect(logs).toContain("hashCCC333");
     expect(gatewayCalls).toEqual([
-      { assistantId: "paired-box", args: ["list", "--json"] },
+      { assistantId: "cloud-box", args: ["list", "--json"] },
     ]);
     expect(fetchCalls).toHaveLength(0);
   });

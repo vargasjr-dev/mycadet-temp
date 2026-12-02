@@ -34,7 +34,7 @@ interface TerminalCall {
   exitCode: number;
   output: string;
 }
-let terminalCalls: TerminalCall[] = [];
+const terminalCalls: TerminalCall[] = [];
 let nextTerminalResponse: { exitCode: number; output: string } = {
   exitCode: 0,
   output: "",
@@ -61,6 +61,18 @@ const realAppleExecModule = {
   ...(await import("../remotes/apple-container/exec")),
 };
 let appleCommandArgs: string[][] = [];
+const realBasetenExecModule = { ...(await import("../remotes/baseten/exec")) };
+let basetenCommandArgs: string[][] = [];
+mock.module("../remotes/baseten/exec", () => ({
+  ...realBasetenExecModule,
+  basetenGatewayCommand: async (
+    _entry: unknown,
+    args: string[],
+  ): Promise<string> => {
+    basetenCommandArgs.push(args);
+    return "baseten-ok";
+  },
+}));
 mock.module("../remotes/apple-container/exec", () => ({
   ...realAppleExecModule,
   appleContainerGatewayCommand: async (
@@ -111,21 +123,21 @@ test("a failing remote gateway command raises its output", async () => {
   ).rejects.toThrow("no such device");
 });
 
-test("custom and baseten take the cloud-home arm; apple-container its socket", async () => {
-  nextTerminalResponse = { exitCode: 0, output: "ok" };
-  terminalCalls = [];
-  await runGatewayDevicesCommand(
-    { assistantId: "custom-1", cloud: "custom" } as never,
-    ["list", "--json"],
-  );
-  expect(terminalCalls).toHaveLength(1);
+test("custom is an ssh stub; baseten rides the sandbox API; apple-container its socket", async () => {
+  await expect(
+    runGatewayDevicesCommand(
+      { assistantId: "custom-1", cloud: "custom" } as never,
+      ["list", "--json"],
+    ),
+  ).rejects.toThrow("custom (SSH) assistant");
 
-  terminalCalls = [];
-  await runGatewayDevicesCommand(
+  basetenCommandArgs = [];
+  const basetenOut = await runGatewayDevicesCommand(
     { assistantId: "bt-1", cloud: "baseten" } as never,
     ["list", "--json"],
   );
-  expect(terminalCalls).toHaveLength(1);
+  expect(basetenOut).toBe("baseten-ok");
+  expect(basetenCommandArgs).toEqual([["devices", "list", "--json"]]);
 
   appleCommandArgs = [];
   const out = await runGatewayDevicesCommand(

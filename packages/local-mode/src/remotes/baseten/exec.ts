@@ -9,6 +9,7 @@
  */
 
 import { spawn } from "node:child_process";
+import type { LockfileAssistant } from "../../lockfile-contract";
 import { readBasetenSandboxToken } from "../../guardian-token.js";
 import { resolveBasetenCli } from "./baseten-cli.js";
 import { basetenTeamId } from "./api.js";
@@ -144,8 +145,18 @@ export async function execBasetenSandbox(
           stdin: options.interactive,
           timeoutSeconds: options.timeoutSeconds,
         }),
-        { stdio: "inherit", windowsHide: true },
+        // A caller that captures output needs pipes; the terminal path
+        // inherits so interactive exec still works.
+        {
+          stdio: options.onOutput ? "pipe" : "inherit",
+          windowsHide: true,
+        },
       );
+      if (options.onOutput) {
+        const onOutput = options.onOutput;
+        child.stdout?.on("data", (d: Buffer) => onOutput(d.toString(), "stdout"));
+        child.stderr?.on("data", (d: Buffer) => onOutput(d.toString(), "stderr"));
+      }
       child.on("error", reject);
       child.on("exit", (code) => resolve(code ?? 1));
     });
@@ -214,4 +225,43 @@ export async function execBasetenSandbox(
     }
   }
   return { code: code ?? 1 };
+}
+
+/**
+ * Run a gateway CLI command inside a baseten sandbox's gateway service —
+ * the sandbox execution API's `cadet exec --service gateway`, with the
+ * output CAPTURED (the caller needs the command's stdout, not a terminal
+ * stream). Returns the command's stdout; its last line is the command's
+ * own output.
+ */
+export async function basetenGatewayCommand(
+  entry: LockfileAssistant & { cloud: "baseten" },
+  args: string[],
+): Promise<string> {
+  if (!entry.name || !entry.sandboxUrl) {
+    throw new Error(
+      `assistant '${entry.assistantId}' has no sandbox name recorded — ` +
+        "re-hatch with `cadet hatch --remote baseten` to fix.",
+    );
+  }
+  let stdout = "";
+  let stderr = "";
+  const { code } = await execBasetenSandbox({
+    assistantId: entry.assistantId,
+    sandboxUrl: entry.sandboxUrl,
+    name: entry.name,
+    command: ["bun", "run", "src/cli/index.ts", ...args],
+    service: "gateway",
+    timeoutSeconds: 30,
+    onOutput: (chunk, stream) => {
+      if (stream === "stdout") stdout += chunk;
+      else stderr += chunk;
+    },
+  });
+  if (code !== 0) {
+    throw new Error(
+      stderr.trim() || stdout.trim() || `gateway command exited ${code}`,
+    );
+  }
+  return stdout;
 }

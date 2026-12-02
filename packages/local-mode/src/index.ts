@@ -2,7 +2,6 @@
  * @mycadet/local-mode - shared assistant-agnostic operations for assistant operators
  */
 export {
-  stripSensitiveFields,
   isLoopbackAddr,
   headerHostIsLoopback,
   originIsAllowed,
@@ -21,19 +20,14 @@ export {
   guardianTokenPath,
 } from "./config";
 export { stageBasetenBuildContext } from "./remotes/baseten/context";
-export { execBasetenSandbox } from "./remotes/baseten/exec";
-export { localExecDirForService } from "./remotes/local/exec";
 export { getGatewayPidPath } from "./remotes/local/instance";
 export { assistantAsleepMessage, isAssistantAsleep } from "./assistant-asleep";
 export {
-  ensureLocalBinShims,
   localRuntimeWebDist,
 } from "./remotes/local/common";
 export { DEFAULT_EXEC_TIMEOUT, execCommand } from "./operations/exec";
 export {
-  appleContainerGatewayCommand,
   appleContainerPair,
-  execAppleContainer,
   sshAppleContainer,
 } from "./remotes/apple-container/exec";
 export {
@@ -43,18 +37,12 @@ export {
   parseSentinelOutput,
   stripAnsi,
   interactiveSession,
-  nonInteractiveExec,
-  resizeTerminalSession,
   sendTerminalInput,
-  shellEscapeArgs,
   subscribeTerminalEvents,
 } from "./remotes/cloud/exec";
 export type {
-  NonInteractiveExecOptions,
   ResolvedManagedAssistant,
 } from "./remotes/cloud/exec";
-export { RemoteExecTimeoutError } from "./remotes/cloud/exec";
-export type { ExecCommandOptions, ExecCommandResult } from "./operations/exec";
 export { createBackup, formatSize } from "./backup-ops";
 
 export { type ManagedProcessEntry } from "./daemon-readiness";
@@ -83,19 +71,14 @@ export {
   isDockerEntry,
   isLocalEntry,
   LockfileAssistantSchema,
-  parseLockfile,
 } from "./lockfile-contract";
 export type {
   Lockfile,
   LockfileAssistant,
   LocalAssistant,
-  AppleContainerAssistant,
   CloudAssistant,
   LockfileWriteResult,
-  MachinePolicy,
-  MachineMemoryPolicy,
 } from "./lockfile-contract";
-export { configureCliPaths, resolveCliInvocation } from "./cli-invocation";
 export { machinePolicyPaths } from "./lockfile-contract";
 export { forwardOperatorRequest } from "./operations/routes";
 export type { CookieJar } from "./operations/cookie-jar";
@@ -116,11 +99,9 @@ export { SEARCH_PROVIDER_ENV_VAR_NAMES } from "./provider-env-vars";
 export {
   computeDeviceId,
   getOrCreatePersistedDeviceId,
-  GuardianLeasePermanentError,
   guardianTokenDueForRenewal,
   leaseGuardianToken,
   loadFreshGuardianToken,
-  parseGuardianToken,
 } from "./guardian-token";
 export {
   configureHatchProviderApiKey,
@@ -171,11 +152,8 @@ export {
 } from "./operations/machine";
 export { planMachine } from "./operations/machine-plan";
 export type {
-  MachinePlanResult,
   MachinePlanChange,
-  AppliedMemoryState,
 } from "./operations/machine-plan";
-export { machineMemoryRunArgs } from "./remotes/docker/memory";
 export { parseWaitDuration } from "./remotes/local/drain";
 export {
   loadAllAssistants,
@@ -241,7 +219,6 @@ export {
 } from "./pair";
 export type { PairingFailureReason } from "./pair";
 export {
-  isCloudHomeEntry,
   parseDeviceRecords,
   runDevicesList,
   runDevicesRevoke,
@@ -262,7 +239,6 @@ export {
 } from "./remotes/cloud/migrations";
 export {
   getGuardianAccessToken,
-  isConfidentialRefreshUrl,
   saveGuardianToken,
   loadGuardianToken,
 } from "./guardian-token";
