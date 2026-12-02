@@ -1,12 +1,14 @@
 /**
  * `cadet devices [name]` and `cadet devices revoke <hashedDeviceId> [name] [--yes]`
  *
- * Host-side of pairing lifecycle: list and revoke the devices paired to a
- * local or Docker assistant. Runs the gateway's own `devices list --json` and
+ * Pairing lifecycle host side: list and revoke the devices paired to any
+ * assistant. Runs the gateway's own `devices list --json` and
  * `devices revoke <id>` commands, the same way `cadet pair` runs
- * `gateway pairing mint`. The gateway only ever stores the HASHED device id,
- * so list returns and revoke accepts the same `hashedDeviceId` (the raw device
- * id is never persisted anywhere).
+ * `gateway pairing mint` (per topology: the instance-pinned shim locally,
+ * `docker exec`, the management socket, or the platform's exec API). The
+ * gateway only ever stores the HASHED device id, so list returns and revoke
+ * accepts the same `hashedDeviceId` (the raw device id is never persisted
+ * anywhere).
  */
 
 import { createHash } from "node:crypto";
@@ -20,13 +22,7 @@ import {
   parseDeviceRecords,
   runGatewayDevicesCommand,
 } from "@mycadet/local-mode";
-import {
-  isDockerEntry,
-  isLocalEntry,
-  type DockerAssistant,
-  type LocalAssistant,
-  type LockfileAssistant,
-} from "@mycadet/local-mode/contract";
+import type { LockfileAssistant } from "@mycadet/local-mode/contract";
 import type { GuardianTokenData } from "@mycadet/local-mode";
 import { computeDeviceId } from "@mycadet/local-mode";
 import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
@@ -36,22 +32,21 @@ import {
 } from "../lib/confirm-action.js";
 
 function printUsage(): void {
-  console.log(`cadet devices - List and revoke devices paired to a local assistant
+  console.log(`cadet devices - List and revoke devices paired to an assistant
 
 USAGE:
     cadet devices [name]
     cadet devices revoke <hashedDeviceId> [name] [--yes]
 
 ARGUMENTS:
-    [name]              Name or id of the local assistant (defaults to the active/sole one)
+    [name]              Name or id of the assistant (defaults to the active/sole one)
     <hashedDeviceId>    The device's hashed id (copy it from the list output)
 
 OPTIONS:
     --yes              Skip the interactive confirmation prompt when revoking (for automation)
     --json             Print machine-readable JSON on stdout (revoke requires --yes)
 
-Lists the devices paired to a local (host-side) assistant, or revokes one by its
-hashed id. Runs on the machine that hosts the assistant.
+Lists the devices paired to an assistant, or revokes one by its hashed id.
 
 EXAMPLES:
     cadet devices
@@ -61,23 +56,9 @@ EXAMPLES:
 `);
 }
 
-type HostAssistant = LocalAssistant | DockerAssistant;
-
-/**
- * Narrow to an assistant whose gateway runs on this machine, or exit with a
- * helpful error.
- */
-function requireHostAssistant(entry: LockfileAssistant): HostAssistant {
-  if (isLocalEntry(entry) || isDockerEntry(entry)) return entry;
-  console.error(
-    `Error: no local gateway found for '${getAssistantDisplayName(entry)}'. \`cadet devices\` runs on the machine hosting a local or Docker assistant.`,
-  );
-  process.exit(1);
-}
-
 /** Run the gateway's `devices` command, or exit with its error. */
 async function gatewayDevices(
-  entry: HostAssistant,
+  entry: LockfileAssistant,
   args: string[],
 ): Promise<string> {
   try {
@@ -136,7 +117,7 @@ function formatTimestamp(ms: number | null, absent: string): string {
 }
 
 async function listDevices(
-  entry: HostAssistant,
+  entry: LockfileAssistant,
   jsonOutput: boolean,
 ): Promise<void> {
   const displayName = getAssistantDisplayName(entry);
@@ -203,7 +184,7 @@ async function listDevices(
 }
 
 async function revokeDevice(
-  entry: HostAssistant,
+  entry: LockfileAssistant,
   hashedDeviceId: string,
   yes: boolean,
   jsonOutput: boolean,
@@ -303,12 +284,7 @@ export const devices = Object.assign(
         );
         process.exit(1);
       }
-      await revokeDevice(
-        requireHostAssistant(entry),
-        hashedDeviceId,
-        yes,
-        jsonOutput,
-      );
+      await revokeDevice(entry, hashedDeviceId, yes, jsonOutput);
       return;
     }
 
@@ -322,7 +298,7 @@ export const devices = Object.assign(
       );
       process.exit(1);
     }
-    await listDevices(requireHostAssistant(entry), jsonOutput);
+    await listDevices(entry, jsonOutput);
   },
   { description: "List or revoke devices paired to a local assistant" },
 );

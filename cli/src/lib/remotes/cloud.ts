@@ -3,8 +3,7 @@
  * commands ride the platform's terminal-session exec API — the same seam
  * `cadet exec` drives for these topologies.
  */
-import { execViaTerminalSession, readCloudToken } from "@mycadet/local-mode";
-import { getCloudBaseUrl } from "@mycadet/shared";
+import { cloudGatewayCommand } from "@mycadet/local-mode";
 import type { LockfileAssistant } from "@mycadet/local-mode/contract";
 
 /**
@@ -16,21 +15,5 @@ import type { LockfileAssistant } from "@mycadet/local-mode/contract";
  * is the challenge JSON.
  */
 export async function cloudPair(entry: LockfileAssistant): Promise<string> {
-  const token = readCloudToken();
-  if (!token) {
-    throw new Error(
-      "Not logged in. Run `cadet login` first to authenticate with Cadet Cloud.",
-    );
-  }
-  const assistant = {
-    assistantId: entry.assistantId,
-    token,
-    cloudUrl: getCloudBaseUrl(),
-  };
-  const { output } = await execViaTerminalSession(
-    assistant,
-    ["bun", "run", "src/cli/index.ts", "pairing", "mint"],
-    { timeoutMs: 30_000, service: "gateway" },
-  );
-  return output;
+  return cloudGatewayCommand(entry, ["pairing", "mint"]);
 }

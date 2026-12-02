@@ -1,19 +1,28 @@
 import { spawn } from "node:child_process";
 
+import { getCloudBaseUrl } from "@mycadet/shared";
+
 import type { CliInvocation } from "./util";
 import { resolveCliInvocation } from "./cli-invocation";
+import { readCloudToken } from "./cloud-auth";
 import { execOutput } from "./exec";
-import type { DockerAssistant, LocalAssistant } from "./lockfile-contract";
+import type { LockfileAssistant } from "./lockfile-contract";
 import { dockerResourceNames } from "./remotes/docker/common";
 import { gatewayPairInvocation } from "./remotes/local/pair";
+import { execViaTerminalSession } from "./remotes/cloud/exec";
+import { appleContainerGatewayCommand } from "./remotes/apple-container/exec";
 
 /**
  * Run the gateway's own `devices` command (`gateway devices list --json`,
- * `gateway devices revoke <id>`) for a local or Docker assistant, the same
- * way `cadet pair` runs `gateway pairing mint`, and return its stdout.
+ * `gateway devices revoke <id>`) for ANY assistant topology and return its
+ * stdout — the same seams `cadet pair`'s mint uses per topology: local runs
+ * the instance-pinned `gateway` shim, Docker execs into the gateway
+ * container, apple-container rides the management socket's captured exec,
+ * and the cloud-home topologies (cloud, custom, baseten) go through the
+ * platform's terminal-session exec into the gateway service.
  */
-export function runGatewayDevicesCommand(
-  entry: LocalAssistant | DockerAssistant,
+export async function runGatewayDevicesCommand(
+  entry: LockfileAssistant,
   args: string[],
 ): Promise<string> {
   if (entry.cloud === "docker") {
@@ -24,12 +33,59 @@ export function runGatewayDevicesCommand(
       { timeoutMs: 30_000 },
     );
   }
+  if (isCloudHomeEntry(entry)) {
+    return cloudGatewayCommand(entry, ["devices", ...args]);
+  }
+  if (entry.cloud === "apple-container") {
+    return appleContainerGatewayCommand(entry, ["devices", ...args]);
+  }
   const invocation = gatewayPairInvocation(entry);
   return execOutput("gateway", ["devices", ...args], {
     cwd: invocation.cwd,
     env: invocation.env,
     timeoutMs: 30_000,
   });
+}
+
+/** The cloud-home topologies: cloud, custom, baseten. */
+export function isCloudHomeEntry(
+  entry: LockfileAssistant,
+): entry is Extract<
+  LockfileAssistant,
+  { cloud: "cloud" | "custom" | "baseten" }
+> {
+  return (
+    entry.cloud === "cloud" ||
+    entry.cloud === "custom" ||
+    entry.cloud === "baseten"
+  );
+}
+
+/**
+ * Run a gateway CLI command on a cloud-home assistant — the platform's
+ * terminal-session exec API, the same seam `cadet exec --service gateway`
+ * drives (the platform runs it inside the gateway service's context).
+ * Returns the command's stdout; its last line is the command's own output.
+ */
+export async function cloudGatewayCommand(
+  entry: LockfileAssistant,
+  args: string[],
+): Promise<string> {
+  const token = readCloudToken();
+  if (!token) {
+    throw new Error(
+      "Not logged in. Run `cadet login` first to authenticate with Cadet Cloud.",
+    );
+  }
+  const { output, exitCode } = await execViaTerminalSession(
+    { assistantId: entry.assistantId, token, cloudUrl: getCloudBaseUrl() },
+    ["bun", "run", "src/cli/index.ts", ...args],
+    { timeoutMs: 30_000, service: "gateway" },
+  );
+  if (exitCode !== 0) {
+    throw new Error(output.trim() || `gateway command exited ${exitCode}`);
+  }
+  return output;
 }
 
 // Fast loopback HTTP calls; well under the lifecycle-op timeouts.

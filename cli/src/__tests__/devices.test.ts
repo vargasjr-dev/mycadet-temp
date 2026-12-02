@@ -393,7 +393,7 @@ describe("cadet devices", () => {
     expect(gatewayCalls).toHaveLength(0);
   });
 
-  test("host-gates a paired connection (points to the host)", async () => {
+  test("a cloud-home assistant lists through the gateway command too", async () => {
     saveLockfileAssistant({
       assistantId: "paired-box",
       name: "Paired Box",
@@ -402,12 +402,28 @@ describe("cadet devices", () => {
       port: 443,
     });
 
+    stubGateway(() =>
+      devicesJson([
+        {
+          hashedDeviceId: "hashCCC333",
+          platform: "cli",
+          issuedAt: 1_700_000_000_000,
+          expiresAt: null,
+          lastUsedAt: null,
+          pairingUserAgent: null,
+          clientReportedName: "remote-box",
+        },
+      ]),
+    );
     process.argv = ["bun", "cadet", "devices", "paired-box"];
-    const { exited, errors } = await runDevices();
+    const { exited, logs } = await runDevices();
 
-    expect(exited).toBe(true);
-    expect(errors).toContain("cadet devices");
-    expect(gatewayCalls).toHaveLength(0);
+    expect(exited).toBe(false);
+    expect(logs).toContain("hashCCC333");
+    expect(gatewayCalls).toEqual([
+      { assistantId: "paired-box", args: ["list", "--json"] },
+    ]);
+    expect(fetchCalls).toHaveLength(0);
   });
 
   test("list --json emits a single JSON document and no human text", async () => {

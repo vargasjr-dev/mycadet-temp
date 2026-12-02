@@ -31,6 +31,7 @@ export {
 } from "./remotes/local/common";
 export { DEFAULT_EXEC_TIMEOUT, execCommand } from "./operations/exec";
 export {
+  appleContainerGatewayCommand,
   appleContainerPair,
   execAppleContainer,
   sshAppleContainer,
@@ -240,10 +241,12 @@ export {
 } from "./pair";
 export type { PairingFailureReason } from "./pair";
 export {
+  isCloudHomeEntry,
   parseDeviceRecords,
   runDevicesList,
   runDevicesRevoke,
   runGatewayDevicesCommand,
+  cloudGatewayCommand,
 } from "./devices";
 export type { DeviceRecord } from "./devices";
 export { stripVersionPrefix } from "./version";
