@@ -71,7 +71,7 @@ export interface CatalogModel {
    * The model's serving surface accepts OpenAI chat-completions `input_audio`
    * content parts (base64 wav/mp3), so eligible audio attachments are sent
    * inline instead of as a text placeholder. Daemon-only: not projected into
-   * the client catalog (see scripts/sync-llm-catalog.ts).
+   * the client catalog (clients derive it via @mycadet/assistant-api).
    */
   supportsAudioInput?: boolean;
   supportsToolUse?: boolean;
@@ -88,7 +88,7 @@ export interface CatalogModel {
    * Whether this provider/model serving surface accepts a forced OpenAI
    * chat-completions tool choice while thinking is enabled. Omit unless the
    * combination is known incompatible. Daemon-only: not projected into the
-   * client catalog (see scripts/sync-llm-catalog.ts).
+   * client catalog (clients derive it via @mycadet/assistant-api).
    */
   supportsForcedToolChoiceWithThinking?: boolean;
   pricing?: CatalogModelPricing;
@@ -106,7 +106,7 @@ export interface CatalogModel {
    * `maxEffort` ceiling clamp, provider clients snap an unsupported value
    * down to the nearest listed value ("none" is exempt: it is the explicit
    * opt-out and keeps its own rejection handling). Daemon-only: not
-   * projected into the client catalog (see scripts/sync-llm-catalog.ts).
+   * projected into the client catalog (clients derive it via @mycadet/assistant-api).
    */
   supportedEfforts?: readonly ("low" | "medium" | "high" | "xhigh" | "max")[];
   /**
@@ -114,7 +114,7 @@ export interface CatalogModel {
    * explicit prompt-cache breakpoints for this model (GPT-5.6+ semantics:
    * request-wide `prompt_cache_options: { mode: "explicit" }` plus
    * block-level `prompt_cache_breakpoint` markers and `prompt_cache_key`).
-   * Not projected into the client catalog (see scripts/sync-llm-catalog.ts).
+   * Not projected into the client catalog (clients derive it via @mycadet/assistant-api).
    */
   supportsPromptCacheBreakpoints?: boolean;
 }
@@ -173,9 +173,10 @@ export interface ProviderCatalogEntry {
 
 /**
  * Canonical assistant catalog for inference provider metadata and models.
- * `meta/llm-provider-catalog.json` mirrors the client-facing subset and is
- * kept in parity by `llm-catalog-parity.test.ts`; native-client fallbacks
- * mirror only the startup-critical display/setup/context metadata.
+ * Clients derive it at import time via @mycadet/assistant-api (the web
+ * catalog, the app onboarding catalog, and the CLI's provider resolution
+ * all read this file through that package); the daemon's own invariants
+ * live in llm-catalog-parity.test.ts.
  *
  * Model limits verified 2026-04-30 against official provider docs:
  * - Anthropic model overview and context window docs:

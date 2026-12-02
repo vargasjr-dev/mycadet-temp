@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@mycadet/avatar-manifest": "workspace:*",
+    "@mycadet/assistant-api": "workspace:*",
     "@mycadet/ipc-server-utils": "workspace:*",
     "@mycadet/service-contracts": "workspace:*",
     "@mycadet/shared": "workspace:*",

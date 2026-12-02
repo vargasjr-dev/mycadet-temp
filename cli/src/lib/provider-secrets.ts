@@ -5,6 +5,7 @@ import {
   LLM_PROVIDER_ENV_VAR_NAMES,
   promptSecret,
 } from "@mycadet/local-mode";
+import { getCatalogProviderForModel } from "@mycadet/assistant-api";
 
 // Ranked for the hatch prompt: Cadet Cloud first (the cloud connection —
 // no key to collect), then the hosted-inference gateways, then the BYO-key
@@ -122,14 +123,18 @@ function readConfigValue(
 }
 
 /**
- * Infer the provider a bare model ID implies, mirroring the assistant
- * resolver's `getCatalogProviderForModel`: an ID listed by multiple catalog
- * providers resolves to the FIRST one in catalog order. Vendor prefixes unique
- * to one provider map to it; shared gateway IDs (e.g. `anthropic/*`) fall
- * through to openrouter, the earlier catalog entry. Drift guard:
- * `cli/src/__tests__/provider-inference-parity.test.ts`. Exported for tests.
+ * Infer the provider a bare model ID implies, using the assistant's catalog
+ * resolver (imported, not mirrored): an ID listed by multiple catalog
+ * providers resolves to the FIRST one in catalog order, matching how the
+ * daemon itself resolves ids. IDs outside the catalog fall through to
+ * vendor-prefix heuristics — uncataloged snapshots and legacy profiles
+ * (e.g. the pre-catalog ollama defaults) still resolve.
  */
 export function inferProviderFromModel(model: string): string | undefined {
+  const fromCatalog = getCatalogProviderForModel(model);
+  if (fromCatalog) {
+    return fromCatalog;
+  }
   if (model.startsWith("claude-")) {
     return "anthropic";
   }
@@ -176,13 +181,9 @@ export function inferProviderFromModel(model: string): string | undefined {
   if (model.includes("/")) {
     return "openrouter";
   }
-  if (
-    model === "llama3.2" ||
-    model === "mistral" ||
-    model === "qwen3:4b" ||
-    model === "gemma4:e2b" ||
-    model === "phi4-mini"
-  ) {
+  // Legacy ollama defaults, dropped from the catalog but still live in old
+  // profiles — never edit.
+  if (model === "llama3.2" || model === "mistral") {
     return "ollama";
   }
   return undefined;

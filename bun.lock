@@ -159,6 +159,7 @@
         "@capacitor/app": "8.1.0",
         "@capacitor/browser": "8.0.3",
         "@capacitor/core": "8.3.4",
+        "@mycadet/assistant-api": "workspace:*",
         "@mycadet/avatar-catalog": "workspace:*",
         "@mycadet/avatar-manifest": "workspace:*",
         "@mycadet/design-library": "workspace:*",
@@ -770,6 +771,7 @@
       "name": "@mycadet/local-mode",
       "version": "0.0.1",
       "dependencies": {
+        "@mycadet/assistant-api": "workspace:*",
         "@mycadet/avatar-manifest": "workspace:*",
         "@mycadet/ipc-server-utils": "workspace:*",
         "@mycadet/service-contracts": "workspace:*",

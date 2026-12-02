@@ -1,30 +1,22 @@
+import { PROVIDER_CATALOG } from "@mycadet/assistant-api";
+
 /**
- * LLM provider env var names, keyed by provider ID. Mirrors the assistant
- * daemon's `PROVIDER_CATALOG` entries with an `envVar`; drift is caught by
- * the CLI's parity tests.
+ * LLM provider env var names, keyed by provider ID, derived at import time
+ * from the assistant's canonical catalog (via @mycadet/assistant-api) — one
+ * source, no mirror.
  */
-export const LLM_PROVIDER_ENV_VAR_NAMES: Record<string, string> = {
-  anthropic: "ANTHROPIC_API_KEY",
-  openai: "OPENAI_API_KEY",
-  gemini: "GEMINI_API_KEY",
-  fireworks: "FIREWORKS_API_KEY",
-  openrouter: "OPENROUTER_API_KEY",
-  "vercel-ai-gateway": "AI_GATEWAY_API_KEY",
-  minimax: "MINIMAX_API_KEY",
-  atlascloud: "ATLASCLOUD_API_KEY",
-  together: "TOGETHER_API_KEY",
-  litellm: "LITELLM_API_KEY",
-  opencode: "OPENCODE_API_KEY",
-  baseten: "BASETEN_API_KEY",
-  ionet: "IONET_API_KEY",
-  poolside: "POOLSIDE_API_KEY",
-  typesafe: "TYPESAFE_API_KEY",
-};
+export const LLM_PROVIDER_ENV_VAR_NAMES: Record<string, string> =
+  Object.fromEntries(
+    PROVIDER_CATALOG.filter(
+      (p): p is typeof p & { envVar: string } => p.envVar !== undefined,
+    ).map((p) => [p.id, p.envVar]),
+  );
 
 /**
  * Search-provider env var names. Mirrors `SEARCH_PROVIDER_CATALOG` BYOK
  * entries — locally-maintained mirror of the canonical catalog in
- * `assistant/src/providers/`; drift is caught by the CLI's parity tests.
+ * `assistant/src/providers/` (the web-search catalog still ships via the
+ * meta package shim).
  */
 export const SEARCH_PROVIDER_ENV_VAR_NAMES: Record<string, string> = {
   perplexity: "PERPLEXITY_API_KEY",

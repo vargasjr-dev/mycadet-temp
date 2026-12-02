@@ -14,10 +14,12 @@ import type {
   ProviderConnection,
 } from "@/generated/daemon/types.gen";
 
-/** Every provider the model catalog knows, in catalog order. */
-export const CATALOG_PROVIDERS = Object.keys(MODELS_BY_PROVIDER) as Array<
-  keyof typeof MODELS_BY_PROVIDER
->;
+/** Every provider the model catalog knows, in catalog order. The generated
+ * ConnectionProvider union covers the same daemon catalog plus the web-only
+ * chatgpt identity, so the cast only ever widens usage, never lies. */
+export const CATALOG_PROVIDERS = Object.keys(
+  MODELS_BY_PROVIDER,
+) as ConnectionProvider[];
 
 /**
  * Whether a connection (identified by its stored `provider`) can serve

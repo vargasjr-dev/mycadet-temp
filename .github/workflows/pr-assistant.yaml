@@ -19,7 +19,6 @@ on:
       - "packages/slack-text/**"
       - "packages/twilio-client/**"
       - "scripts/skills/**"
-      - "meta/llm-provider-catalog.json"
       - ".github/workflows/pr-assistant.yaml"
   workflow_dispatch:
 concurrency:

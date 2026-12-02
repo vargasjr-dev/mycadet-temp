@@ -152,6 +152,12 @@ export {
   isInterfaceId,
 } from "../channels/types.js";
 export {
+  type CatalogModel,
+  getCatalogProviderForModel,
+  PROVIDER_CATALOG,
+  type ProviderCatalogEntry,
+} from "../providers/model-catalog.js";
+export {
   APP_MUTATION_TOOL_NAMES,
   APP_MUTATION_TOOLS,
   type AppMutationTool,

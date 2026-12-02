@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 import { DEFAULT_PROVIDER_CHOICES } from "../config/schemas/llm.js";
@@ -14,136 +12,22 @@ import {
 import { resolvePricing, resolvePricingForUsage } from "../util/pricing.js";
 
 /**
- * Parity guard: daemon LLM provider catalog vs client LLM catalog JSON.
- *
- * The daemon maintains its canonical provider catalog in
- * `assistant/src/providers/model-catalog.ts`.
- * The client-facing metadata lives in `meta/llm-provider-catalog.json` and is
- * bundled into native clients at build time (wired up in follow-up PRs).
- *
- * These tests enforce exact structural equality between the two catalogs on
- * every field they share: provider-level metadata, per-model capabilities,
- * and pricing. CI fails when they drift, forcing the developer to update
- * whichever side fell behind.
+ * Invariant guards for the daemon LLM provider catalog
+ * (`assistant/src/providers/model-catalog.ts`) — the single source of truth
+ * every client derives from at import time (via @mycadet/assistant-api), so
+ * there is no mirror to drift against. These tests pin the catalog's
+ * internal consistency and its cross-checks against pricing.ts and
+ * PLATFORM_PROVIDER_META instead.
  */
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Resolve repo root (tests run from assistant/) */
-function getRepoRoot(): string {
-  return join(process.cwd(), "..");
-}
-
-const META_JSON_PATH = join(getRepoRoot(), "meta", "llm-provider-catalog.json");
-
-interface ClientCatalogCredentialsGuide {
-  description: string;
-  url: string;
-  linkLabel: string;
-}
-
-interface ClientCatalogModel {
-  id: string;
-  displayName: string;
-  contextWindowTokens?: number;
-  maxOutputTokens?: number;
-  defaultContextWindowTokens?: number;
-  longContextPricingThresholdTokens?: number;
-  longContextMode?: "native-model" | "provider-request-option" | "unsupported";
-  supportsThinking?: boolean;
-  adaptiveThinkingOnly?: boolean;
-  thinkingFloor?: "minimal" | "low";
-  supportsCaching?: boolean;
-  supportsVision?: boolean;
-  supportsToolUse?: boolean;
-  supportsText?: boolean;
-  pricing?: {
-    inputPer1mTokens: number;
-    outputPer1mTokens: number;
-    cacheWritePer1mTokens?: number;
-    cacheReadPer1mTokens?: number;
-    tiers?: Array<{
-      inputTokenThreshold: number;
-      inputPer1mTokens: number;
-      outputPer1mTokens: number;
-      cacheReadPer1mTokens?: number;
-      cacheWritePer1mTokens?: number;
-    }>;
-  };
-  featureFlag?: string;
-}
-
-interface ClientCatalogEntry {
-  id: string;
-  displayName: string;
-  subtitle?: string;
-  setupMode?: string;
-  setupHint?: string;
-  envVar?: string;
-  apiKeyPlaceholder?: string;
-  credentialsGuide?: ClientCatalogCredentialsGuide;
-  supportsCloudAuth?: boolean;
-  featureFlag?: string;
-  defaultModel: string;
-  models: ClientCatalogModel[];
-}
-
-interface ClientCatalog {
-  version: number;
-  providers: ClientCatalogEntry[];
-}
-
-function loadClientCatalog(): ClientCatalog {
-  const raw = readFileSync(META_JSON_PATH, "utf-8");
-  return JSON.parse(raw);
-}
 
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
-describe("LLM catalog parity: daemon vs client", () => {
+describe("LLM catalog invariants", () => {
   // -----------------------------------------------------------------------
   // Structural sanity
   // -----------------------------------------------------------------------
-
-  test("client catalog JSON has version 1", () => {
-    const json = loadClientCatalog();
-    expect(json.version).toBe(1);
-  });
-
-  test("client catalog provider count matches daemon", () => {
-    const json = loadClientCatalog();
-    expect(json.providers.length).toBe(PROVIDER_CATALOG.length);
-  });
-
-  // -----------------------------------------------------------------------
-  // Provider-level field parity
-  // -----------------------------------------------------------------------
-
-  test("each provider's top-level fields match the daemon catalog", () => {
-    const json = loadClientCatalog();
-
-    for (let i = 0; i < PROVIDER_CATALOG.length; i++) {
-      const daemonEntry = PROVIDER_CATALOG[i]!;
-      const clientEntry = json.providers[i]!;
-
-      expect(clientEntry.id).toBe(daemonEntry.id);
-      expect(clientEntry.displayName).toBe(daemonEntry.displayName);
-      expect(clientEntry.subtitle).toBe(daemonEntry.subtitle);
-      expect(clientEntry.setupMode).toBe(daemonEntry.setupMode);
-      expect(clientEntry.setupHint).toBe(daemonEntry.setupHint);
-      expect(clientEntry.envVar).toBe(daemonEntry.envVar);
-      expect(clientEntry.apiKeyPlaceholder).toBe(daemonEntry.apiKeyPlaceholder);
-      expect(clientEntry.supportsCloudAuth).toBe(daemonEntry.supportsCloudAuth);
-      expect(clientEntry.credentialsGuide).toEqual(
-        daemonEntry.credentialsGuide,
-      );
-      expect(clientEntry.defaultModel).toBe(daemonEntry.defaultModel);
-    }
-  });
 
   test("supportsCloudAuth mirrors PLATFORM_PROVIDER_META", () => {
     // The catalog field is derived from PLATFORM_PROVIDER_META at build
@@ -155,58 +39,6 @@ describe("LLM catalog parity: daemon vs client", () => {
       const expectedSupportsManagedAuth =
         PLATFORM_PROVIDER_META[entry.id]?.managed === true;
       expect(entry.supportsCloudAuth).toBe(expectedSupportsManagedAuth);
-    }
-  });
-
-  test("each provider's model count matches the daemon catalog", () => {
-    const json = loadClientCatalog();
-
-    for (let i = 0; i < PROVIDER_CATALOG.length; i++) {
-      const daemonEntry = PROVIDER_CATALOG[i]!;
-      const clientEntry = json.providers[i]!;
-      expect(clientEntry.models.length).toBe(daemonEntry.models.length);
-    }
-  });
-
-  // -----------------------------------------------------------------------
-  // Per-model field parity
-  // -----------------------------------------------------------------------
-
-  test("each model's fields match the daemon catalog", () => {
-    const json = loadClientCatalog();
-
-    for (let i = 0; i < PROVIDER_CATALOG.length; i++) {
-      const daemonEntry = PROVIDER_CATALOG[i]!;
-      const clientEntry = json.providers[i]!;
-
-      for (let j = 0; j < daemonEntry.models.length; j++) {
-        const daemonModel = daemonEntry.models[j]!;
-        const clientModel = clientEntry.models[j]!;
-
-        expect(clientModel.id).toBe(daemonModel.id);
-        expect(clientModel.displayName).toBe(daemonModel.displayName);
-        expect(clientModel.contextWindowTokens).toBe(
-          daemonModel.contextWindowTokens,
-        );
-        expect(clientModel.maxOutputTokens).toBe(daemonModel.maxOutputTokens);
-        expect(clientModel.defaultContextWindowTokens).toBe(
-          daemonModel.defaultContextWindowTokens,
-        );
-        expect(clientModel.longContextPricingThresholdTokens).toBe(
-          daemonModel.longContextPricingThresholdTokens,
-        );
-        expect(clientModel.longContextMode).toBe(daemonModel.longContextMode);
-        expect(clientModel.supportsThinking).toBe(daemonModel.supportsThinking);
-        expect(clientModel.adaptiveThinkingOnly).toBe(
-          daemonModel.adaptiveThinkingOnly,
-        );
-        expect(clientModel.thinkingFloor).toBe(daemonModel.thinkingFloor);
-        expect(clientModel.supportsCaching).toBe(daemonModel.supportsCaching);
-        expect(clientModel.supportsVision).toBe(daemonModel.supportsVision);
-        expect(clientModel.supportsToolUse).toBe(daemonModel.supportsToolUse);
-        expect(clientModel.supportsText).toBe(daemonModel.supportsText);
-        expect(clientModel.pricing).toEqual(daemonModel.pricing);
-      }
     }
   });
 
@@ -317,8 +149,6 @@ describe("LLM catalog parity: daemon vs client", () => {
   });
 
   test("every model default context is capped by its context window", () => {
-    const json = loadClientCatalog();
-
     for (const entry of PROVIDER_CATALOG) {
       for (const model of entry.models) {
         expect(model.defaultContextWindowTokens).toBeGreaterThan(0);
@@ -328,19 +158,6 @@ describe("LLM catalog parity: daemon vs client", () => {
         expect(
           model.defaultContextWindowTokens,
           `${entry.id}/${model.id} default context exceeds context window`,
-        ).toBeLessThanOrEqual(model.contextWindowTokens);
-      }
-    }
-
-    for (const entry of json.providers) {
-      for (const model of entry.models) {
-        expect(model.defaultContextWindowTokens).toBeGreaterThan(0);
-        if (model.contextWindowTokens === undefined) {
-          continue;
-        }
-        expect(
-          model.defaultContextWindowTokens,
-          `${entry.id}/${model.id} JSON default context exceeds context window`,
         ).toBeLessThanOrEqual(model.contextWindowTokens);
       }
     }

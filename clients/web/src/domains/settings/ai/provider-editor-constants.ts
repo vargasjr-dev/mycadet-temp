@@ -20,10 +20,10 @@ export type AuthType = Auth["type"];
 
 /**
  * Providers that can be selected when creating a provider connection. Must
- * list exactly the meta/llm-provider-catalog.json provider ids (including
- * daemon-only ones like ollama and the openai-compatible escape hatch);
- * parity is enforced by llm-model-catalog.test.ts. Array order is the
- * picker's display order.
+ * list exactly the canonical catalog provider ids (assistant's
+ * PROVIDER_CATALOG, minus the cadet routing identity — the same set the
+ * onboarding and model catalogs derive from; parity is enforced by
+ * llm-model-catalog.test.ts). Array order is the picker's display order.
  */
 export const CONNECTION_PROVIDERS: ConnectionProvider[] = [
   "anthropic",
