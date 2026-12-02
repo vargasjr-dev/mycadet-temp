@@ -14,6 +14,7 @@ import type {
 
 import {
   groupSessionItems,
+  sessionTailProseItem,
   type SessionGroupSegment,
 } from "./group-session-items";
 
@@ -125,6 +126,105 @@ describe("assistant-first session grouping", () => {
         memberships: { "user-1": membership() },
       }),
     ).toEqual([user]);
+  });
+});
+
+describe("session tail prose escape", () => {
+  function textItem(
+    id: string,
+    role: DisplayMessage["role"],
+    timestamp: number,
+    text: string,
+  ): MessageItem {
+    return messageItem(id, role, timestamp, {
+      contentBlocks: [{ type: "text", text }],
+    } as Partial<DisplayMessage>);
+  }
+
+  test("offers the trailing assistant prose so it can render beside the collapsed card", () => {
+    const narration = textItem(
+      "assistant-1",
+      "assistant",
+      2_000,
+      "Opening the dashboard.",
+    );
+    const answer = textItem(
+      "assistant-2",
+      "assistant",
+      5_000,
+      "The workflow completed successfully.",
+    );
+    const result = project({
+      items: [narration, answer],
+      memberships: {
+        "assistant-1": membership(),
+        "assistant-2": membership(),
+      },
+    });
+    const segment = expectSegment(result[0]!);
+
+    expect(sessionTailProseItem(segment)).toBe(answer);
+    // Ownership is untouched: the tail is still a session member, so
+    // summaries, reveal, and inspector scoping keep working.
+    expect(segment.memberMessageIds).toContain("assistant-2");
+    expect(segment.containsLastBoundary).toBe(true);
+  });
+
+  test("keeps a silent tail inside the fold", () => {
+    const narration = textItem(
+      "assistant-1",
+      "assistant",
+      2_000,
+      "Opening the dashboard.",
+    );
+    const toolResult = messageItem("tool-result-1", "assistant", 3_000);
+    const result = project({
+      items: [narration, toolResult],
+      memberships: {
+        "assistant-1": membership(),
+        "tool-result-1": membership(),
+      },
+    });
+    const segment = expectSegment(result[0]!);
+
+    expect(sessionTailProseItem(segment)).toBeUndefined();
+  });
+
+  test("does not escape a single-message group", () => {
+    const answer = textItem(
+      "assistant-1",
+      "assistant",
+      2_000,
+      "All jobs passed.",
+    );
+    const result = project({
+      items: [answer],
+      memberships: { "assistant-1": membership() },
+    });
+    const segment = expectSegment(result[0]!);
+
+    // Escaping the only member would leave the session card empty.
+    expect(sessionTailProseItem(segment)).toBeUndefined();
+  });
+
+  test("does not escape a user-role tail", () => {
+    const narration = textItem(
+      "assistant-1",
+      "assistant",
+      2_000,
+      "Opening the dashboard.",
+    );
+    const user = textItem("user-2", "user", 4_000, "Thanks — what ran?");
+    const result = project({
+      items: [narration, user],
+      memberships: {
+        "assistant-1": membership(),
+        "user-2": membership(),
+      },
+    });
+    const segment = expectSegment(result[0]!);
+
+    expect(sessionTailProseItem(segment)).toBeUndefined();
   });
 });
 

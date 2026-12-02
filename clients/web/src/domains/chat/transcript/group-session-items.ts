@@ -1,5 +1,6 @@
 import type { ModeSession, ModeSessionSummary } from "@mycadet/assistant-api";
 
+import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 import type { DisplayMessage } from "@/domains/chat/types/types";
 import type {
   MessageItem,
@@ -211,6 +212,32 @@ function createSegment(
     ),
   };
   return [...prefix, segment];
+}
+
+/**
+ * A settled session's trailing assistant prose escapes the collapse.
+ *
+ * A browser (or computer-use) operation claims the whole turn as its session,
+ * so the assistant's final text row is stamped as session-owned like the tool
+ * churn. Left alone, the closed session card swallows the actual answer —
+ * there'd be nothing to read without expanding the disclosure. The session
+ * still owns the row (summaries, reveal, inspector scoping unchanged); this
+ * only says the transcript may render the answer as a normal row beside the
+ * collapsed card.
+ */
+export function sessionTailProseItem(
+  segment: SessionGroupSegment,
+): MessageItem | undefined {
+  const last = segment.items.at(-1);
+  if (
+    segment.items.length > 1 &&
+    last?.kind === "message" &&
+    last.message.role === "assistant" &&
+    messagePlainText(last.message).trim().length > 0
+  ) {
+    return last;
+  }
+  return undefined;
 }
 
 /**

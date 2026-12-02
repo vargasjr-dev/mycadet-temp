@@ -38,6 +38,7 @@ import type { ModeSessionDescriptor } from "@mycadet/assistant-api";
 import {
   groupSessionItems,
   sameSessionGroupIdentity,
+  sessionTailProseItem,
   type SessionGroupedTranscriptItem,
   type SessionGroupSegment,
   type SessionGroupIdentity,
@@ -719,6 +720,11 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
       if (item.kind === "sessionGroup") {
         const descriptor = descriptorsById.get(item.modeSession.id);
         if (descriptor) {
+          // The session's trailing assistant prose renders beside the
+          // collapsed card, not inside it — the answer stays readable while
+          // the session's tool churn stays folded.
+          const tailItem =
+            item === anchorGroup ? undefined : sessionTailProseItem(item);
           return (
             <TranscriptColumn key={item.key}>
               <SessionSegment
@@ -738,9 +744,19 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
                 {renderHistoryRows(
                   item === anchorGroup
                     ? item.items.slice(0, anchorGroupIndex)
-                    : item.items,
+                    : tailItem
+                      ? item.items.slice(0, -1)
+                      : item.items,
                 )}
               </SessionSegment>
+              {tailItem ? (
+                <TranscriptRow
+                  item={tailItem}
+                  {...rowProps}
+                  responseArtifacts={responseArtifactsByKey.get(tailItem.key)}
+                  isLatestMessage={tailItem === latestHistoryMessage}
+                />
+              ) : null}
             </TranscriptColumn>
           );
         }
@@ -829,33 +845,61 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
               item.items.every(
                 (row, index) => row === partition.responseItems[index],
               );
-            return (
-              <SessionSegment
-                key={
-                  preservesLatestResponse ? "latest-session-shell" : item.key
-                }
-                segment={item}
-                spaceBefore={
-                  (grouped.latest[index - 1] ?? grouped.history.at(-1))
-                    ?.kind !== "sessionGroup"
-                }
-                descriptor={descriptor}
-                disclosure={disclosure}
-                onBeforeToggle={rest.onBeforeSessionDisclosureToggle}
-                clockConnected={rest.sessionClockConnected}
-                clockNow={rest.sessionClockNow}
-              >
-                {preservesLatestResponse ? (
+            if (preservesLatestResponse) {
+              return (
+                <SessionSegment
+                  key="latest-session-shell"
+                  segment={item}
+                  spaceBefore={
+                    (grouped.latest[index - 1] ?? grouped.history.at(-1))
+                      ?.kind !== "sessionGroup"
+                  }
+                  descriptor={descriptor}
+                  disclosure={disclosure}
+                  onBeforeToggle={rest.onBeforeSessionDisclosureToggle}
+                  clockConnected={rest.sessionClockConnected}
+                  clockNow={rest.sessionClockNow}
+                >
                   <LatestTurnResponse
                     responseItems={partition.responseItems}
                     {...rowProps}
                     responseArtifactsByKey={responseArtifactsByKey}
                     isStreaming={latestStreaming}
                   />
-                ) : (
-                  renderLatestRows(item.items)
-                )}
-              </SessionSegment>
+                </SessionSegment>
+              );
+            }
+            // Same escape as the history path: the settled session's final
+            // prose renders beside the card, the tool churn stays folded.
+            const tailItem = sessionTailProseItem(item);
+            return (
+              <Fragment key={item.key}>
+                <SessionSegment
+                  segment={item}
+                  spaceBefore={
+                    (grouped.latest[index - 1] ?? grouped.history.at(-1))
+                      ?.kind !== "sessionGroup"
+                  }
+                  descriptor={descriptor}
+                  disclosure={disclosure}
+                  onBeforeToggle={rest.onBeforeSessionDisclosureToggle}
+                  clockConnected={rest.sessionClockConnected}
+                  clockNow={rest.sessionClockNow}
+                >
+                  {renderLatestRows(
+                    tailItem ? item.items.slice(0, -1) : item.items,
+                  )}
+                </SessionSegment>
+                {tailItem ? (
+                  <TranscriptRow
+                    item={tailItem}
+                    {...rowProps}
+                    responseArtifacts={responseArtifactsByKey.get(tailItem.key)}
+                    isStreaming={latestStreaming}
+                    isLatestMessage={tailItem === latestMessageItem}
+                  />
+                ) : null}
+              </Fragment>
             );
           }
           return (
