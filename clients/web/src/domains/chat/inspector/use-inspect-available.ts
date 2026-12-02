@@ -12,10 +12,12 @@ import { configGetOptions } from "@/generated/daemon/@tanstack/react-query.gen";
  * so there is nothing to inspect and the entry points (message hover actions,
  * conversation header, side-menu rows) hide instead of dead-ending.
  *
- * Defaults to showing: `enabled` defaults to `true` daemon-side, the raw
- * config omits the block entirely when the user never touched it, and while
- * the config query is in flight (or against an older daemon without the
- * config endpoint) the buttons must not flash away. The inspect page itself
+ * Defaults to hidden: the buttons only come back once the config positively
+ * confirms logging is on. The daemon materializes schema defaults into every
+ * config answer (`getConfig()` runs `applyNestedDefaults`), so an untouched
+ * config still reads `enabled: true` — but an in-flight query, a fetch
+ * failure, or an older daemon without the `/v1/config` endpoint all read as
+ * "unknown", and unknown keeps the buttons down. The inspect page itself
  * still owns the disabled state for deep links — its enable-logging toggle
  * invalidates this same query, so the buttons reappear without a reload.
  */
@@ -23,10 +25,7 @@ export function useInspectAvailable(): boolean {
   const assistantId = useActiveAssistantId();
   const { data: config } = useQuery({
     ...configGetOptions({ path: { assistant_id: assistantId } }),
-    enabled: assistantId.length > 0,
     staleTime: 60_000,
   });
-  // Mirrors the daemon's own read idiom (llm-request-logs-access.ts):
-  // only an explicit `false` turns the feature off.
-  return config?.llmRequestLogs?.enabled !== false;
+  return config?.llmRequestLogs?.enabled === true;
 }

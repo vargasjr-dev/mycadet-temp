@@ -118,6 +118,7 @@ import {
 } from "@/domains/chat/transcript/transcript-message-body-shared";
 import { workspaceFileContentGet } from "@/generated/daemon/sdk.gen";
 import { saveFile } from "@/runtime/native-file";
+import { useInspectAvailable } from "@/domains/chat/inspector/use-inspect-available";
 
 /**
  * Word-fade cutoff for the streaming trailing text group. The fade wraps
@@ -187,6 +188,7 @@ export function TranscriptMessageBody({
   isLatestMessage = false,
 }: TranscriptMessageBodyProps) {
   const { t } = useTranslation("chat");
+  const inspectAvailable = useInspectAvailable();
   const isSlackMessage = Boolean(message.slackMessage);
   const isSlackReaction = getMessageRenderKind(message) === "slackReaction";
   const isUser = message.role === "user";
@@ -317,8 +319,9 @@ export function TranscriptMessageBody({
       ? () => onForkConversation(actionMessageId)
       : undefined;
   const inspectMessageId = message.id;
+  // Hidden while llm request logging is off — nothing is recorded to inspect.
   const inspectHandler =
-    inspectMessageId && onInspectMessage
+    inspectAvailable && inspectMessageId && onInspectMessage
       ? () => onInspectMessage(inspectMessageId)
       : undefined;
   const { wrapperRef, revealed, toggleRevealed } = useCoarsePointerReveal();

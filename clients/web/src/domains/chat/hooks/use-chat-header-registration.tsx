@@ -36,9 +36,7 @@ export interface UseChatHeaderRegistrationOptions {
    *  passes the staff gate, which drops the menu item. */
   handleForkConversationFromMenu?: () => void;
   handleOpenInNewWindow: (conversation: Conversation) => void;
-  /** Opens the inspector for the conversation. Omitted while llm request
-   *  logging is off — the entry point hides rather than dead-ending. */
-  handleInspectConversation?: (conversation: Conversation) => void;
+  handleInspectConversation: (conversation: Conversation) => void;
   handleCopyConversation: () => void;
   onRefresh: () => void;
 }
@@ -119,7 +117,7 @@ export function useChatHeaderRegistration({
       channelSourceLinkHref,
       onForkConversation: handleForkConversationFromMenu ?? null,
       onOpenInNewWindow: handleOpenInNewWindow,
-      onInspect: handleInspectConversation ?? null,
+      onInspect: handleInspectConversation,
       onCopyConversation: messages.length > 0 ? handleCopyConversation : null,
       onRefresh,
     }),

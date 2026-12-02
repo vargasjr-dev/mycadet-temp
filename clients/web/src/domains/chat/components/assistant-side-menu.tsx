@@ -40,6 +40,7 @@ import { useTranslation } from "@/i18n";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { NATIVE_MOBILE_BARE_ICON_BUTTON } from "@/domains/chat/utils/native-mobile-button-constants";
 import type { Conversation } from "@/types/conversation-types";
+import { useInspectAvailable } from "@/domains/chat/inspector/use-inspect-available";
 import { Button, cn, SideMenu, toast } from "@mycadet/design-library";
 
 export interface AssistantSideMenuProps extends UseSidebarStateParams {
@@ -276,6 +277,10 @@ export function AssistantSideMenu({
     conversationGroups,
   });
 
+  // Per-row Inspect menu items hide while llm request logging is off —
+  // nothing is being recorded to inspect.
+  const inspectAvailable = useInspectAvailable();
+
   const isCollapsedRail = collapsed && variant === "rail";
   /* Mirrors `SideMenu`'s own condition for mounting the resize handle. */
   const isResizable = variant === "rail" && !collapsed && onWidthChange != null;
@@ -410,7 +415,7 @@ export function AssistantSideMenu({
     onMarkUnread: onMarkConversationUnread,
     onOpenInNewWindow,
     onShareFeedback,
-    onInspect,
+    onInspect: inspectAvailable ? onInspect : undefined,
     conversationGroups,
     onMoveToGroup,
     onCreateGroupInto,

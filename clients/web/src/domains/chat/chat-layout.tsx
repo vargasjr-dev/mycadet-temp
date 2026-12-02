@@ -100,7 +100,6 @@ import { GroupNameDialogFromStore } from "./group-name-dialog-from-store";
 import { RenameDialogFromStore } from "./rename-dialog-from-store";
 import { useTranslation } from "@/i18n";
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
-import { useInspectAvailable } from "@/domains/chat/inspector/use-inspect-available";
 
 const CommandPalette = lazy(() =>
   import("@/components/command-palette/command-palette").then((m) => ({
@@ -603,10 +602,6 @@ export function ChatLayout({
     [navigate],
   );
 
-  // Side-menu Inspect items hide while llm request logging is off — nothing
-  // is being recorded to inspect.
-  const inspectAvailable = useInspectAvailable();
-
   const handleOpenInNewWindow = useCallback(
     (conversation: Conversation) => {
       if (electron) {
@@ -652,7 +647,7 @@ export function ChatLayout({
       onMarkAllReadInGroup={handleMarkAllReadInGroup}
       onArchiveAllInGroup={requestArchiveAll}
       onOpenInNewWindow={isNative ? undefined : handleOpenInNewWindow}
-      onInspect={inspectAvailable ? handleInspectConversation : undefined}
+      onInspect={handleInspectConversation}
       onMoveToGroup={handleMoveToGroup}
       onCreateGroupInto={handleRequestCreateGroup}
       onRemoveFromGroup={handleRemoveFromGroup}

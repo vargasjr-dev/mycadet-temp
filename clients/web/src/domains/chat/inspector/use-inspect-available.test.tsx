@@ -12,14 +12,10 @@ import { describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 
-let assistantIdStub: string = "asst-1";
-
-// Fixed query key the mocked options hand out; tests prime it with
-// `setQueryData` so the hook sees the config on its first render.
 const CONFIG_TEST_KEY = ["configGet", "test"];
 
 mock.module("@/assistant/use-active-assistant-id", () => ({
-  useActiveAssistantId: () => assistantIdStub,
+  useActiveAssistantId: () => "asst-1",
 }));
 
 mock.module("@/generated/daemon/@tanstack/react-query.gen", () => ({
@@ -65,22 +61,15 @@ describe("useInspectAvailable", () => {
     ).toBe(true);
   });
 
-  test("shows while the config has not loaded yet (default-open)", () => {
-    expect(renderInspectAvailable(undefined)).toBe(true);
+  test("hides while the config has not loaded yet (default-closed)", () => {
+    expect(renderInspectAvailable(undefined)).toBe(false);
   });
 
-  test("shows when the config omits the llmRequestLogs block entirely", () => {
-    expect(renderInspectAvailable({ conversations: {} })).toBe(true);
+  test("hides when the config omits the llmRequestLogs block entirely", () => {
+    expect(renderInspectAvailable({ conversations: {} })).toBe(false);
   });
 
-  test("shows before an assistant id is resolved (query never fired)", () => {
-    assistantIdStub = "";
-    try {
-      // Nothing primed: pre-resolution no config fetch has ever run, so
-      // the cache is empty and the gate defaults open.
-      expect(renderInspectAvailable(undefined)).toBe(true);
-    } finally {
-      assistantIdStub = "asst-1";
-    }
+  test("hides when the config fetch fails (query error)", () => {
+    expect(renderInspectAvailable(null)).toBe(false);
   });
 });
