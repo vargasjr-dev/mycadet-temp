@@ -112,13 +112,30 @@ export async function importPlaywright(): Promise<ChromiumModule> {
       writeFileSync(join(externalDir, "package.json"), '{"private":true}\n');
     }
     const bunPath = await ensureBun();
+    // Bound the install: an unbounded `bun add` against a slow or wedged
+    // registry left the first browser command hanging with no feedback.
+    const installTimeoutMs = 120_000;
     const proc = Bun.spawn([bunPath, "add", "playwright"], {
       cwd: externalDir,
       stdout: "pipe",
       stderr: "pipe",
       windowsHide: true,
     });
-    const exitCode = await proc.exited;
+    let installTimer: ReturnType<typeof setTimeout>;
+    const exitCode = await Promise.race([
+      proc.exited.finally(() => clearTimeout(installTimer)),
+      new Promise<never>(
+        (_, reject) =>
+          (installTimer = setTimeout(() => {
+            proc.kill();
+            reject(
+              new Error(
+                `playwright install timed out after ${installTimeoutMs / 1000}s`,
+              ),
+            );
+          }, installTimeoutMs)),
+      ),
+    ]);
     if (exitCode !== 0) {
       const stderr = await new Response(proc.stderr).text();
       throw new Error(`Failed to install playwright: ${stderr}`);

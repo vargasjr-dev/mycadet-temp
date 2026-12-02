@@ -224,6 +224,7 @@ describe("IPC payload mapping", () => {
     expect(lastIpcCall!.method).toBe("browser_execute");
     expect(lastBody().operation).toBe("navigate");
     expect(lastBody().input).toEqual({
+      browser_mode: "local",
       url: "https://example.com",
     });
     expect(lastBody().sessionId).toBe("default");
@@ -238,6 +239,7 @@ describe("IPC payload mapping", () => {
       "--allow-private-network",
     ]);
     expect(lastBody().input).toEqual({
+      browser_mode: "local",
       url: "http://localhost:3000",
       allow_private_network: true,
     });
@@ -255,6 +257,7 @@ describe("IPC payload mapping", () => {
     ]);
     expect(lastBody().operation).toBe("type");
     expect(lastBody().input).toEqual({
+      browser_mode: "local",
       text: "hello world",
       element_id: "e14",
       clear_first: true,
@@ -280,7 +283,7 @@ describe("IPC payload mapping", () => {
   test("press-key maps --key", async () => {
     await runCommand(["browser", "press-key", "--key", "Enter"]);
     expect(lastBody().operation).toBe("press_key");
-    expect(lastBody().input).toEqual({ key: "Enter" });
+    expect(lastBody().input).toEqual({ browser_mode: "local", key: "Enter" });
   });
 
   test("fill-credential maps --service, --field, --press-enter", async () => {
@@ -295,6 +298,7 @@ describe("IPC payload mapping", () => {
     ]);
     expect(lastBody().operation).toBe("fill_credential");
     expect(lastBody().input).toEqual({
+      browser_mode: "local",
       service: "github",
       field: "token",
       press_enter: true,
@@ -312,6 +316,7 @@ describe("IPC payload mapping", () => {
     ]);
     expect(lastBody().operation).toBe("select_option");
     expect(lastBody().input).toEqual({
+      browser_mode: "local",
       value: "us",
       selector: "#country",
     });
@@ -340,19 +345,20 @@ describe("IPC payload mapping", () => {
   test("snapshot sends empty input", async () => {
     await runCommand(["browser", "snapshot"]);
     expect(lastBody().operation).toBe("snapshot");
-    expect(lastBody().input).toEqual({});
+    expect(lastBody().input).toEqual({ browser_mode: "local" });
   });
 
   test("screenshot sends empty input by default", async () => {
     await runCommand(["browser", "screenshot"]);
     expect(lastBody().operation).toBe("screenshot");
-    expect(lastBody().input).toEqual({});
+    expect(lastBody().input).toEqual({ browser_mode: "local" });
   });
 
   test("status maps --check-local-launch", async () => {
     await runCommand(["browser", "status", "--check-local-launch"]);
     expect(lastBody().operation).toBe("status");
     expect(lastBody().input).toEqual({
+      browser_mode: "local",
       check_local_launch: true,
     });
   });
@@ -402,32 +408,26 @@ describe("IPC payload mapping", () => {
     expect(lastBody().conversationId).toBe("conv-fallback");
   });
 
-  test("--browser-mode injects browser_mode into input", async () => {
-    await runCommand([
-      "browser",
-      "--browser-mode",
-      "local",
-      "navigate",
-      "--url",
-      "http://localhost:3000",
-    ]);
+  test("pins browser_mode to local in the operation input", async () => {
+    await runCommand(["browser", "navigate", "--url", "http://localhost:3000"]);
     expect(lastBody().operation).toBe("navigate");
     const input = jsonObjectSchema.parse(lastBody().input);
     expect(input.browser_mode).toBe("local");
     expect(input.url).toBe("http://localhost:3000");
   });
 
-  test("--browser-mode is omitted from input when not specified", async () => {
-    await runCommand(["browser", "snapshot"]);
+  test("--target-client-id opts out of the pinned local mode", async () => {
+    await runCommand(["browser", "--target-client-id", "client-1", "snapshot"]);
     const input = jsonObjectSchema.parse(lastBody().input);
     expect(input.browser_mode).toBeUndefined();
+    expect(input.target_client_id).toBe("client-1");
   });
 
-  test("--browser-mode rejects invalid modes", async () => {
+  test("--browser-mode is no longer an accepted option", async () => {
     const { exitCode } = await runCommand([
       "browser",
       "--browser-mode",
-      "invalid",
+      "local",
       "snapshot",
     ]);
     expect(exitCode).not.toBe(0);
@@ -626,82 +626,55 @@ describe("error exit codes", () => {
   });
 });
 
-for (const desktopFlag of ["--virtual-desktop", "--desktop"]) {
-  describe(`virtual desktop routing via ${desktopFlag}`, () => {
-    test("routes semantic actions through IPC with conversation and element identity", async () => {
-      process.env.__CONVERSATION_ID = "conv-desktop";
-      const result = await runCommand([
-        "browser",
-        desktopFlag,
-        "--json",
-        "click",
-        "--element-id",
-        "e7",
-      ]);
-      expect(result.exitCode).toBe(0);
-      expect(lastIpcCall?.method).toBe("browser_execute");
-      expect(lastBody()).toMatchObject({
-        desktop: true,
-        conversationId: "conv-desktop",
-        operation: "click",
-        input: { element_id: "e7" },
-      });
-      expect(jsonObjectSchema.parse(lastBody().input).desktop).toBeUndefined();
+describe("tabs routing", () => {
+  test.each([
+    { args: ["list"] },
+    { args: ["select", "--tab-id", "7"] },
+    { args: ["new"] },
+    { args: ["close", "--tab-id", "7"] },
+  ])("tabs $args pins the local playwright backend", async ({ args }) => {
+    mockIpcResult = { ok: true, result: { ok: true, tabs: [] } };
+    const result = await runCommand(["browser", "--json", "tabs", ...args]);
+    expect(result.exitCode).toBe(0);
+    expect(lastIpcCall?.method).toBe("browser_tabs");
+    expect(lastBody()).toMatchObject({
+      browserMode: "local",
+      command: args[0],
     });
+  });
 
-    test.each([
-      { args: ["list"] },
-      { args: ["select", "--tab-id", "7"] },
-      { args: ["new"] },
-      { args: ["close", "--tab-id", "7"] },
-    ])("routes desktop tabs $args through IPC", async ({ args }) => {
+  test.each([{ args: ["list"] }, { args: ["select", "--tab-id", "7"] }])(
+    "tabs $args with --target-client-id routes to that client instead",
+    async ({ args }) => {
       mockIpcResult = { ok: true, result: { ok: true, tabs: [] } };
       const result = await runCommand([
         "browser",
-        desktopFlag,
         "--json",
+        "--target-client-id",
+        "client-123",
         "tabs",
         ...args,
       ]);
       expect(result.exitCode).toBe(0);
       expect(lastIpcCall?.method).toBe("browser_tabs");
-      expect(lastBody()).toMatchObject({ desktop: true, command: args[0] });
-    });
-
-    test.each([
-      { flags: ["--browser-mode", "extension"] },
-      { flags: ["--target-client-id", "client-123"] },
-    ])("rejects conflicting desktop targets before IPC", async ({ flags }) => {
-      const result = await runCommand([
-        "browser",
-        desktopFlag,
-        ...flags,
-        "tabs",
-        "list",
-      ]);
-      expect(result.exitCode).not.toBe(0);
-      expect(lastIpcCall).toBeNull();
-    });
-  });
-}
+      expect(lastBody()).toMatchObject({
+        targetClientId: "client-123",
+        command: args[0],
+      });
+      expect(lastBody().browserMode).toBeUndefined();
+    },
+  );
+});
 
 test.each([
-  { args: ["list"] },
-  { args: ["select", "--tab-id", "1"] },
-  { args: ["new", "--url", "https://example.com"] },
-  { args: ["close", "--tab-id", "1"] },
+  { flags: ["--virtual-desktop"] },
+  { flags: ["--desktop"] },
+  { flags: ["--browser-mode", "extension"] },
 ])(
-  "tab command $args forwards an explicit backend override",
-  async ({ args }) => {
-    mockIpcResult = { ok: true, result: { ok: true, tabs: [] } };
-    await runCommand([
-      "browser",
-      "--browser-mode",
-      "extension",
-      "tabs",
-      ...args,
-    ]);
-    expect(lastIpcCall?.method).toBe("browser_tabs");
-    expect(lastBody().browserMode).toBe("extension");
+  "the removed cloud-only flag $flags is rejected before IPC",
+  async ({ flags }) => {
+    const result = await runCommand(["browser", ...flags, "tabs", "list"]);
+    expect(result.exitCode).not.toBe(0);
+    expect(lastIpcCall).toBeNull();
   },
 );

@@ -51,20 +51,6 @@ function fieldToFlag(field: OperationField): string {
   return `--${kebab} <${field.type === "number" ? "number" : "value"}>`;
 }
 
-/**
- * Valid browser mode values for the --browser-mode option.
- * Includes canonical values and compatibility aliases accepted by
- * `normalizeBrowserMode` (cdp-debugger → cdp-inspect, playwright → local).
- */
-const BROWSER_MODES = [
-  "auto",
-  "extension",
-  "cdp-inspect",
-  "cdp-debugger",
-  "local",
-  "playwright",
-] as const;
-
 // ── Per-operation subcommand derivation ──────────────────────────────
 
 function operationToSubcommand(meta: BrowserOperationMeta): CliSubcommandHelp {
@@ -98,15 +84,6 @@ export const browserHelp: CliCommandHelp = {
   description: "Control the browser via the running assistant.",
   options: [
     {
-      flags: "--desktop",
-      description: "Compatibility alias for --virtual-desktop.",
-    },
-    {
-      flags: "--virtual-desktop",
-      description:
-        "Use Chrome in the cloud-hosted virtual desktop with visible cursor feedback.",
-    },
-    {
       flags: "--session <id>",
       description: "Session ID to preserve browser state across invocations.",
       defaultValue: "default",
@@ -116,11 +93,6 @@ export const browserHelp: CliCommandHelp = {
       description: "Output results as machine-readable JSON.",
     },
     {
-      flags: "--browser-mode <mode>",
-      description: "Browser backend to use. Overrides automatic selection.",
-      choices: BROWSER_MODES,
-    },
-    {
       flags: "--target-client-id <id>",
       description:
         "Route browser operations to a specific client. Obtain IDs from `assistant clients list --capability host_browser`.",
@@ -128,37 +100,23 @@ export const browserHelp: CliCommandHelp = {
   ],
   helpText: `
 Browser operations are executed through the running assistant.
-Virtual desktop is available only for cloud-hosted assistants.
-In the web client, automatic selection prefers virtual desktop Chrome when
-its feature is enabled and the conversation has an
-identified guardian. The macOS and Windows apps keep their existing browser
-selection and fallback behavior; use --virtual-desktop to select it there.
-Existing sessions and explicit backend/client choices take priority.
---browser-mode local (alias playwright) means the assistant's Playwright browser,
-not the user's Chrome. --desktop remains an alias for --virtual-desktop.
-Use --virtual-desktop for Chrome in the Desktop panel.
-Run navigate --url <url> directly to open a page.
-A desktop-enabled assistant image is required.
-Chrome and desktop components are included in the image. The first browser command
-starts Chrome and completes the requested action without downloading or installing
-anything. Missing components require an assistant image update.
-Report other availability errors without switching to a personal computer.
-The assistant manages Chrome startup. Do not launch a separate desktop stack,
-install desktop packages, or drive webpages with shell-level xdotool.
-With --virtual-desktop, screenshot captures the page directly from Chrome over CDP
-as a color JPEG. Use --output to save it and file_read to view it. Do not use
-shell-level xwd or custom screenshot conversion scripts.
+The CLI always drives the assistant's own Playwright-managed Chromium
+(local mode); pass --target-client-id to route to a specific client's
+browser instead. Run navigate --url <url> directly to open a page.
+The first browser command starts Chromium and completes the requested
+action without downloading or installing anything when the browser is
+already on the machine.
+Report availability errors without switching to a personal computer.
+The assistant manages Chromium startup. Do not launch a separate browser
+stack, install desktop packages, or drive webpages with shell-level xdotool.
+Screenshot captures the page directly over CDP as a color JPEG. Use --output
+to save it and file_read to view it. Do not use shell-level xwd or custom
+screenshot conversion scripts.
 Use snapshot for current element IDs and tabs list for current tab IDs.
 Refresh the snapshot after navigation, tab changes or stale-element errors.
 Inspect the result before retrying a failed action; it may have happened.
-A purple page pointer shows CDP mouse movement in the stream. Browser toolbar
-controls, native dialogs and other apps are outside this CLI's page controls.
-Do not combine --virtual-desktop with personal browser targets, other browser modes
-or --use-active-tab. Download waiting is unavailable on this target.
-Users can interact directly with the expanded desktop. If they ask you to pause,
-stop and wait. Take a fresh snapshot before resuming. Closing the viewer does not
-end automation. Run assistant browser --virtual-desktop detach when finished or
-blocked. Chrome stays running.
+Browser toolbar controls, native dialogs and other apps are outside this
+CLI's page controls.
 For logins, use saved credentials first. Securely collect missing credentials
 with assistant credentials prompt, then fill the login form yourself.
 ${DESKTOP_HELP_GUIDANCE}

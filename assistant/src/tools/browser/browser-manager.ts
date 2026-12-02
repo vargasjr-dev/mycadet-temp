@@ -262,15 +262,20 @@ class BrowserManager {
 
         if (!chromiumInstalled) {
           log.info("Chromium not installed, installing via playwright...");
+          // No --with-deps: it shells out to apt-get, which hangs (or takes
+          // many minutes) in rootless containers and non-sudo environments.
+          // Chromium's bundled libraries cover the common Linux desktop
+          // cases; if shared libraries are genuinely missing the launch
+          // fails fast with a clear loader error instead of hanging here.
           const proc = Bun.spawn(
-            ["bunx", "playwright", "install", "--with-deps", "chromium"],
+            ["bunx", "playwright", "install", "chromium"],
             {
               stdout: "pipe",
               stderr: "pipe",
               windowsHide: true,
             },
           );
-          const timeoutMs = 300_000;
+          const timeoutMs = 180_000;
           let timer: ReturnType<typeof setTimeout>;
           const exitCode = await Promise.race([
             proc.exited.finally(() => clearTimeout(timer)),
