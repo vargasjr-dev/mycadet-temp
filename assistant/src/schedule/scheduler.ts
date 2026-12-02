@@ -48,6 +48,7 @@ import {
   completeScheduleRun,
   createScheduleRun,
   deferClaimedSchedule,
+  discardScheduleRun,
   failOneShotPermanently,
   getLastScheduleConversationId,
   recordAdministrativeSkipRun,
@@ -946,17 +947,36 @@ export async function runDueSchedulesOnce(
         continue;
       }
 
+      // The run is recorded for the whole firing, so the woken turn's usage is
+      // stamped with its id (which the spending guard reads) and the run shows
+      // as in progress. A wake that turns out not to run leaves no record.
+      const runId = await createScheduleRun(job.id, wakeConversationId);
+      const costGuard = startRunCostGuard({
+        runId,
+        limitUsd: job.maxRunCostUsd,
+        onExceeded: (costUsd) => {
+          log.warn(
+            { jobId: job.id, runId, costUsd, limitUsd: job.maxRunCostUsd },
+            "Wake schedule run went over its spending limit; stopping it",
+          );
+          cancelScheduledRunWork(wakeConversationId, runId);
+        },
+      });
+
       let failed = false;
       try {
         log.info(
           { jobId: job.id, name: job.name, wakeConversationId, isOneShot },
           "Executing wake schedule",
         );
-        const result = await wakeAgentForOpportunity(
-          buildWakeScheduleOptions(job, wakeConversationId),
-        );
+        const result = await wakeAgentForOpportunity({
+          ...buildWakeScheduleOptions(job, wakeConversationId),
+          cronRunId: runId,
+        });
+        const overspendUsd = costGuard.finish();
 
         if (result.reason === "timeout" && isOneShot) {
+          await discardScheduleRun(runId);
           // The conversation is busy processing a tool call. Retry on
           // the next scheduler tick unless we've exceeded the retry cap.
           if (job.retryCount >= WAKE_MAX_RETRIES) {
@@ -990,6 +1010,7 @@ export async function runDueSchedulesOnce(
         // a recurring schedule, not_found, archived, no_resolver), skip
         // the success feed event — the wake did not actually fire.
         if (!result.invoked) {
+          await discardScheduleRun(runId);
           log.warn(
             {
               jobId: job.id,
@@ -1006,25 +1027,30 @@ export async function runDueSchedulesOnce(
           continue;
         }
 
-        if (isOneShot) {
-          const successRunId = await createScheduleRun(
-            job.id,
-            `wake-ok:${job.id}`,
+        if (overspendUsd !== null && job.maxRunCostUsd !== null) {
+          const message = describeOverspend(
+            overspendUsd,
+            job.maxRunCostUsd,
+            isOneShot,
           );
-          await completeScheduleRun(successRunId, { status: "ok" });
-          await completeOneShot(job.id);
+          await completeScheduleRun(runId, { status: "error", error: message });
+          cancelScheduledRunWork(wakeConversationId, runId);
+          await stopScheduleOverCostLimit({ job, isOneShot, message });
+          failed = true;
+        } else {
+          await completeScheduleRun(runId, { status: "ok" });
+          if (isOneShot) {
+            await completeOneShot(job.id);
+          }
         }
       } catch (err) {
+        costGuard.finish();
         log.warn(
           { err, jobId: job.id, name: job.name, wakeConversationId, isOneShot },
           "Wake schedule execution failed",
         );
         const errorMsg = err instanceof Error ? err.message : String(err);
-        const wakeErrorRunId = await createScheduleRun(
-          job.id,
-          `wake-error:${job.id}`,
-        );
-        await completeScheduleRun(wakeErrorRunId, {
+        await completeScheduleRun(runId, {
           status: "error",
           error: errorMsg,
         });

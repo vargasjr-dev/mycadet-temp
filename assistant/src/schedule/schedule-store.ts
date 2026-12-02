@@ -1438,6 +1438,23 @@ export async function createScheduleRun(
   return id;
 }
 
+/**
+ * Delete a run that never ran: a still-`running` row whose firing turned out
+ * to be a no-op, such as a wake whose target conversation was busy or gone.
+ * Finished runs are history and are never removed.
+ */
+export async function discardScheduleRun(runId: string): Promise<void> {
+  const db = getDb();
+  await withSqliteRetry(
+    () =>
+      db
+        .delete(cronRuns)
+        .where(and(eq(cronRuns.id, runId), eq(cronRuns.status, "running")))
+        .run(),
+    { op: "discardScheduleRun", context: { runId } },
+  );
+}
+
 export function getScheduleRunStatus(
   runId: string,
 ): ScheduleRun["status"] | undefined {

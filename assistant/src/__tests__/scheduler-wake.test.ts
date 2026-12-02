@@ -2,7 +2,9 @@ import type { SQLQueryBindings } from "bun:sqlite";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 const mockWakeAgentForOpportunity = mock(
-  (): Promise<{
+  (_opts?: {
+    cronRunId?: string;
+  }): Promise<{
     invoked: boolean;
     producedToolCalls: boolean;
     reason?: string;
@@ -29,6 +31,9 @@ import { resolveDefaultScheduleInferenceProfile } from "../schedule/inference-pr
 import {
   createOwnerDeferredWake,
   createSchedule,
+  getSchedule,
+  getScheduleRuns,
+  updateSchedule,
 } from "../schedule/schedule-store.js";
 import { runDueSchedulesOnce } from "../schedule/scheduler.js";
 
@@ -82,6 +87,8 @@ describe("scheduler wake mode", () => {
       // Every schedule is pinned at creation, so the row always carries a
       // profile for the woken turn to run under.
       forceOverrideProfile: resolveDefaultScheduleInferenceProfile()!,
+      // The firing's run id, which stamps the woken turn's usage.
+      cronRunId: expect.any(String),
     });
 
     // AND processMessage is never called (wake mode doesn't use it)
@@ -114,6 +121,8 @@ describe("scheduler wake mode", () => {
       source: "defer",
       persistTriggerAsEvent: true,
       forceOverrideProfile: resolveDefaultScheduleInferenceProfile()!,
+      // The firing's run id, which stamps the woken turn's usage.
+      cronRunId: expect.any(String),
     });
   });
 
@@ -290,5 +299,113 @@ describe("scheduler wake mode", () => {
       .get(schedule.id);
     expect(row?.status).toBe("cancelled");
     expect(row?.enabled).toBe(0);
+  });
+});
+
+describe("scheduler wake mode run records and spending limit", () => {
+  beforeEach(() => {
+    const db = getDb();
+    db.run("DELETE FROM cron_runs");
+    db.run("DELETE FROM cron_jobs");
+    db.run("DELETE FROM messages");
+    db.run("DELETE FROM conversations");
+    db.run("DELETE FROM llm_usage_events");
+    mockWakeAgentForOpportunity.mockClear();
+    mockWakeAgentForOpportunity.mockImplementation(() =>
+      Promise.resolve({ invoked: true, producedToolCalls: false }),
+    );
+  });
+
+  /** A wake that records `costUsd` of LLM spend against its firing's run. */
+  function wakeSpending(costUsd: number) {
+    mockWakeAgentForOpportunity.mockImplementation(async (opts) => {
+      getSqlite().run(
+        `INSERT INTO llm_usage_events
+           (id, created_at, cron_run_id, actor, provider, model,
+            input_tokens, output_tokens, estimated_cost_usd, pricing_status)
+         VALUES (?, ?, ?, 'main_agent', 'test', 'test-model', 0, 0, ?, 'priced')`,
+        [crypto.randomUUID(), Date.now(), opts?.cronRunId ?? null, costUsd],
+      );
+      return { invoked: true, producedToolCalls: false };
+    });
+  }
+
+  async function createRecurringWake(name: string) {
+    createConversation({ id: "conv-wake" });
+    return createSchedule({
+      name,
+      message: "Check in",
+      mode: "wake",
+      wakeConversationId: "conv-wake",
+      syntax: "cron",
+      expression: "0 9 * * *",
+      cronExpression: "0 9 * * *",
+    });
+  }
+
+  test("a recurring wake that runs is recorded against its conversation", async () => {
+    const schedule = await createRecurringWake("Recurring wake");
+    forceScheduleDue(schedule.id);
+
+    await runDueSchedulesOnce();
+
+    const runs = getScheduleRuns(schedule.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      status: "ok",
+      conversationId: "conv-wake",
+    });
+  });
+
+  test("a wake that does not run leaves no run record", async () => {
+    mockWakeAgentForOpportunity.mockImplementation(() =>
+      Promise.resolve({
+        invoked: false,
+        producedToolCalls: false,
+        reason: "not_found",
+      }),
+    );
+    const schedule = await createRecurringWake("Missing target");
+    forceScheduleDue(schedule.id);
+
+    await runDueSchedulesOnce();
+
+    expect(getScheduleRuns(schedule.id)).toHaveLength(0);
+  });
+
+  test("a wake that spends past its limit fails and pauses the schedule", async () => {
+    // GIVEN a recurring wake limited to $1.00 per run
+    const schedule = await createRecurringWake("Costly wake");
+    await updateSchedule(schedule.id, { maxRunCostUsd: 1 });
+
+    // WHEN its woken turn spends $2.50
+    wakeSpending(2.5);
+    forceScheduleDue(schedule.id);
+    await runDueSchedulesOnce();
+
+    // THEN the run is an error naming the spend and the limit
+    const runs = getScheduleRuns(schedule.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.status).toBe("error");
+    expect(runs[0]?.error).toContain("$2.50");
+    expect(runs[0]?.error).toContain("$1.00");
+
+    // AND the schedule is paused, so it does not wake again even when due
+    expect(getSchedule(schedule.id)?.enabled).toBe(false);
+    forceScheduleDue(schedule.id);
+    await runDueSchedulesOnce();
+    expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
+  });
+
+  test("a wake within its limit completes normally", async () => {
+    const schedule = await createRecurringWake("Cheap wake");
+    await updateSchedule(schedule.id, { maxRunCostUsd: 5 });
+
+    wakeSpending(2);
+    forceScheduleDue(schedule.id);
+    await runDueSchedulesOnce();
+
+    expect(getScheduleRuns(schedule.id)[0]?.status).toBe("ok");
+    expect(getSchedule(schedule.id)?.enabled).toBe(true);
   });
 });

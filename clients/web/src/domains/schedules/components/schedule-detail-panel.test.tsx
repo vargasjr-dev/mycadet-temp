@@ -586,6 +586,13 @@ describe("ScheduleDetailPanel spending limit", () => {
     expect(patchCalls).toHaveLength(0);
   });
 
+  test("a wake schedule shows its limit, since its woken turns are governed too", async () => {
+    renderPanel(limitSchedule({ mode: "wake", maxRunCostUsd: 1 }));
+    await waitFor(() => {
+      expect(limitButton()?.textContent).toContain("1.00");
+    });
+  });
+
   test("a schedule whose runs the limit does not govern shows no limit", async () => {
     renderPanel(limitSchedule({ mode: "script" }));
     await waitFor(() => {
