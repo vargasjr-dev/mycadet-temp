@@ -264,7 +264,7 @@ The gateway acts as the single ingress point for all traffic. Dedicated gateway 
 
 ### Auth behavior
 
-By default, proxied requests must present a valid edge credential — a JWT (aud `cadet-gateway`) signed with the gateway's signing key. The gateway verifies it and forwards the verified identity to the runtime in `x-cadet-*` headers (the runtime verifies no tokens). Setting `RUNTIME_PROXY_REQUIRE_AUTH=false` in the gateway process environment drops that requirement; workspace config is not consulted.
+Proxied requests must present a valid edge credential — a JWT (aud `cadet-gateway`) signed with the gateway's signing key. The gateway verifies it and forwards the verified identity to the runtime in `x-cadet-*` headers (the runtime verifies no tokens).
 
 `OPTIONS` requests are always allowed without auth (CORS preflight). Telegram webhook requests use their own secret-based verification and are not affected by proxy auth.
 
