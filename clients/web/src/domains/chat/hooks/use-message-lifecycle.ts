@@ -35,7 +35,6 @@ export interface UseMessageLifecycleParams {
   conversationExistsOnServer: boolean;
   latestPageOldestTimestamp: number | null;
   setAssetsRefreshKey: Dispatch<SetStateAction<number>>;
-  observeLiveModeSession?: (sessionId: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -61,7 +60,6 @@ export function useMessageLifecycle({
   conversationExistsOnServer,
   latestPageOldestTimestamp,
   setAssetsRefreshKey,
-  observeLiveModeSession,
 }: UseMessageLifecycleParams): UseMessageLifecycleReturn {
   const navigate = useNavigate();
   const isNative = useIsNativePlatform();
@@ -92,7 +90,6 @@ export function useMessageLifecycle({
     cancelReconciliation,
     startReconciliationLoop,
     setAssetsRefreshKey,
-    observeLiveModeSession,
   });
 
   // 3. SSE subscription lifecycle — subscribes, filters, and tears down

@@ -107,10 +107,7 @@ import {
   handleLlmCallStarted,
   handleMessageComplete,
 } from "../daemon/conversation-agent-loop-handlers.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -126,7 +123,6 @@ function makeDeps(): EventHandlerDeps {
         sourceChannel: "cadet",
         trustClass: "guardian",
       },
-      modeSessions: mockUnownedModeSessions(),
     }),
     onEvent: () => {},
     reqId: "test-req",

@@ -339,13 +339,7 @@ export function useTranscriptScroll(
           scrollElement.scrollTop = action.savedScrollTop + heightDelta;
           savedAnchorRef.current = null;
         };
-        const savedKey = savedAnchorRef.current?.key;
-        if (
-          !savedKey ||
-          !transcript?.revealMessage?.(savedKey, correctAnchor)
-        ) {
-          correctAnchor();
-        }
+        correctAnchor();
         break;
       }
       case "none":

@@ -73,7 +73,6 @@ import {
   reconcileInterruptedConversations,
   resumeInterruptedConversations,
 } from "./interrupted-turn-reconciler.js";
-import { recoverModeSessionsBeforeDbReady } from "./mode-session-startup-recovery.js";
 import { startOrphanReaper } from "./orphan-reaper.js";
 import { runProfilerSweep } from "./profiler-run-store.js";
 import {
@@ -215,21 +214,6 @@ export async function runDaemon(): Promise<void> {
       deferredMigrations: initResult.deferredMigrations,
       validationError: initResult.validationError,
     };
-    const modeSessionRecovery = migrationsOk
-      ? recoverModeSessionsBeforeDbReady()
-      : null;
-    if (modeSessionRecovery?.ok && modeSessionRecovery.interruptedCount > 0) {
-      log.info(
-        { interruptedModeSessions: modeSessionRecovery.interruptedCount },
-        "Recovered active mode sessions as interrupted",
-      );
-    }
-    if (modeSessionRecovery && !modeSessionRecovery.ok) {
-      log.error(
-        { err: modeSessionRecovery.error },
-        "Mode session recovery failed; tracking is unavailable for this boot",
-      );
-    }
     if (migrationsOk) {
       log.info("Daemon startup: DB initialized");
     } else {

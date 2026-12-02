@@ -18,7 +18,6 @@ import type {
   ConversationContentBlock,
   GenerationHandoffEvent,
   MessageCompleteEvent,
-  ModeSession,
 } from "@mycadet/assistant-api";
 import {
   tailIsAssistant,
@@ -380,9 +379,7 @@ export function finalizeMessageComplete(
   // The profile Auto picked for the turn, stamped on the live row from the
   // same terminal event (completion or handoff) so it shows without waiting
   // for a history refetch.
-  const membership = event.modeSession
-    ? { modeSession: event.modeSession }
-    : {};
+  const membership = {};
 
   if (last?.role !== "assistant") {
     if (!attachments) {
@@ -501,7 +498,6 @@ export function applyUserMessageEcho(
     messageId?: string;
     clientMessageId?: string;
     cameraFrame?: true;
-    modeSession?: ModeSession;
   },
   at: number = Date.now(),
 ): DisplayMessage[] {
@@ -514,15 +510,7 @@ export function applyUserMessageEcho(
         (m.id === serverId || m.mergedMessageIds?.includes(serverId)),
     );
     if (alreadyPresentIndex !== -1) {
-      if (!event.modeSession) {
-        return prev;
-      }
-      const next = [...prev];
-      next[alreadyPresentIndex] = {
-        ...prev[alreadyPresentIndex]!,
-        modeSession: event.modeSession,
-      };
-      return next;
+      return prev;
     }
   }
 
@@ -541,7 +529,6 @@ export function applyUserMessageEcho(
       isOptimistic: false,
       queueStatus: undefined,
       queuePosition: undefined,
-      ...(event.modeSession ? { modeSession: event.modeSession } : {}),
     };
     return next;
   }
@@ -558,49 +545,10 @@ export function applyUserMessageEcho(
         : {}),
       role: "user",
       ...(event.cameraFrame ? { isCameraFrame: true } : {}),
-      ...(event.modeSession ? { modeSession: event.modeSession } : {}),
       textSegments: [event.text],
       contentOrder: [{ type: "text", id: "0" }],
       contentBlocks: [{ type: "text", text: event.text }],
       timestamp: at,
-    },
-  ];
-}
-
-/** Reserve or stamp the assistant row named by a session-owning boundary. */
-export function applyAssistantModeSessionBoundary(
-  prev: DisplayMessage[],
-  messageId: string,
-  modeSession: ModeSession | undefined,
-  at: number = Date.now(),
-): DisplayMessage[] {
-  if (!modeSession) {
-    return prev;
-  }
-  const idx = findAssistantRowIndexByMessageId(prev, messageId);
-  if (idx >= 0) {
-    if (prev[idx]?.modeSession?.id === modeSession.id) {
-      return prev;
-    }
-    const next = [...prev];
-    next[idx] = { ...prev[idx]!, modeSession };
-    return next;
-  }
-  if (tailIsAssistant(prev)) {
-    const next = [...prev];
-    next[next.length - 1] = {
-      ...withMergedAlias(next[next.length - 1]!, messageId),
-      modeSession,
-    };
-    return next;
-  }
-  return [
-    ...prev,
-    {
-      id: messageId,
-      role: "assistant",
-      timestamp: at,
-      modeSession,
     },
   ];
 }

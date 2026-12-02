@@ -188,31 +188,24 @@ function withReplays(
 
 describe("rolling-snapshot reducer", () => {
   test("stamps only canonical boundary events and preserves ownership through deltas", () => {
-    const modeSession = { mode: "browser" as const, id: "session-1" };
     const snapshot = applyEventsToHistory(SEED, [
       env(1, {
         type: "user_message_echo",
         messageId: "u1",
         text: "Open the page",
-        modeSession,
       }),
       env(2, {
         type: "assistant_turn_start",
         messageId: "a1",
-        modeSession,
       }),
       textDelta(3, "a1", "Done"),
       env(4, {
         type: "message_complete",
         messageId: "a1",
-        modeSession,
       }),
     ]);
 
-    expect(snapshot.messages.map((message) => message.modeSession)).toEqual([
-      modeSession,
-      modeSession,
-    ]);
+    expect(snapshot.messages).toHaveLength(2);
   });
 
   test("rebuild is deterministic — no clock/uuid leak in the fold", () => {

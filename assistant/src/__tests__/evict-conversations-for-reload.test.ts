@@ -37,10 +37,7 @@ import {
   evictConversationsForReload,
   getOrCreateConversation,
 } from "../daemon/conversation-store.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 
 interface FakeConversation {
   disposed: boolean;
@@ -52,7 +49,6 @@ function register(
   state: {
     processing: boolean;
     queued: boolean;
-    modeSessionWork?: boolean;
     scheduledDispatch?: boolean;
     stale?: boolean;
   },
@@ -72,9 +68,6 @@ function register(
       : new Map(),
     isProcessing: () => state.processing,
     hasQueuedMessages: () => state.queued,
-    modeSessions: mockUnownedModeSessions({
-      hasResidentWork: () => state.modeSessionWork === true,
-    }),
     isStale: () => state.stale === true || fake.markedStale,
     hasInFlightWork() {
       return Conversation.prototype.hasInFlightWork.call(fake);
@@ -158,42 +151,6 @@ describe("evictConversationsForReload", () => {
     expect(parent.markedStale).toBe(true);
     expect(findConversation("reload-with-children")).toBeDefined();
     expect(abortedParents).toEqual([]);
-  });
-
-  test("keeps resident mode-session ownership usable across reload eviction", () => {
-    const resident = register("reload-mode-active", {
-      processing: false,
-      queued: false,
-      modeSessionWork: true,
-    });
-
-    evictConversationsForReload();
-
-    expect(resident.disposed).toBe(false);
-    expect(resident.markedStale).toBe(true);
-    expect(findConversation("reload-mode-active")).toBeDefined();
-    expect(abortedParents).toEqual([]);
-  });
-
-  test("keeps a Live voice residency lease until the socket releases it", () => {
-    const resident = register("reload-live-voice", {
-      processing: false,
-      queued: false,
-    });
-    const release =
-      Conversation.prototype.acquireLiveVoiceResidency.call(resident);
-
-    evictConversationsForReload();
-
-    expect(resident.disposed).toBe(false);
-    expect(resident.markedStale).toBe(true);
-    expect(findConversation("reload-live-voice")).toBeDefined();
-
-    release();
-    evictConversationsForReload();
-
-    expect(resident.disposed).toBe(true);
-    expect(findConversation("reload-live-voice")).toBeUndefined();
   });
 
   test("still evicts other idle conversations when one parent is protected", () => {

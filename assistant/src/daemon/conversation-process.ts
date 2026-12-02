@@ -1171,7 +1171,6 @@ async function drainSingleMessage(
       messageId: userMessageId,
       requestId: next.requestId,
       clientMessageId: next.clientMessageId,
-      modeSession: conversation.modeSessions.getTurnOwner(next.requestId),
     });
     // The row this echo announces is already durably persisted, so advance
     // the snapshot↔stream anchor to the echo's seq (stamped inline by the
@@ -1624,7 +1623,6 @@ async function drainBatch(
         messageId: lastUserMessageId,
         requestId: qm.requestId,
         clientMessageId: qm.clientMessageId,
-        modeSession: conversation.modeSessions.getTurnOwner(qm.requestId),
       });
       // Advance the snapshot↔stream anchor to this echo's seq — the batched
       // row persisted just above and the agent loop for the batch has not

@@ -49,10 +49,7 @@ mock.module("../../plugins/defaults/memory/v2/activation-log-store.js", () => ({
 }));
 
 // ── Imports (after mocks) ────────────────────────────────────────────────────
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "../../__tests__/helpers/mock-conversation.js";
+import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import type { AgentEvent } from "../../agent/loop.js";
 import type { Message } from "../../providers/types.js";
 import type {
@@ -79,7 +76,6 @@ function makeDeps(): EventHandlerDeps {
       },
       currentTurnSurfaces: [],
       trustContext: undefined,
-      modeSessions: mockUnownedModeSessions(),
     }),
     onEvent: () => {},
     reqId: "req-profile-notify",

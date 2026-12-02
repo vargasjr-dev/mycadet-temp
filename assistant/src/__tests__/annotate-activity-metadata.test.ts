@@ -43,10 +43,7 @@ import {
 import { initializeDb } from "../persistence/db-init.js";
 import type { ContentBlock } from "../providers/types.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 import { createMockProvider } from "./helpers/mock-provider.js";
 beforeAll(async () => {
   await initializeDb();
@@ -79,7 +76,6 @@ function makeDeps(): EventHandlerDeps {
       emitActivityState: () => {},
       markWorkspaceTopLevelDirty: () => {},
       currentTurnSurfaces: [],
-      modeSessions: mockUnownedModeSessions(),
     }),
     onEvent: () => {},
     reqId: "test-req",

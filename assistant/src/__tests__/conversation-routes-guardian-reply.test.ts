@@ -124,10 +124,7 @@ import {
   sendMessageResponseSchema,
 } from "../runtime/routes/conversation-routes.js";
 import { callHandler } from "./helpers/call-route-handler.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 
 const _testAuthContext: AuthContext = {
   subject: "actor:self:test-guardian",
@@ -199,7 +196,6 @@ describe("handleSendMessage guardian reply interception", () => {
       setHostCuProxy: () => {},
       restoreBrowserProxyAvailability: () => {},
       addPreactivatedSkillId: () => {},
-      modeSessions: mockUnownedModeSessions(),
     });
 
     const req = new Request("http://localhost/v1/messages", {
@@ -287,7 +283,6 @@ describe("handleSendMessage guardian reply interception", () => {
       setHostCuProxy: () => {},
       restoreBrowserProxyAvailability: () => {},
       addPreactivatedSkillId: () => {},
-      modeSessions: mockUnownedModeSessions(),
     });
 
     const req = new Request("http://localhost/v1/messages", {
@@ -366,7 +361,6 @@ describe("handleSendMessage guardian reply interception", () => {
       setHostCuProxy: () => {},
       restoreBrowserProxyAvailability: () => {},
       addPreactivatedSkillId: () => {},
-      modeSessions: mockUnownedModeSessions(),
     });
 
     const req = new Request("http://localhost/v1/messages", {
@@ -455,7 +449,6 @@ describe("handleSendMessage guardian reply interception", () => {
       setHostCuProxy: () => {},
       restoreBrowserProxyAvailability: () => {},
       addPreactivatedSkillId: () => {},
-      modeSessions: mockUnownedModeSessions(),
     });
 
     const req = new Request("http://localhost/v1/messages", {
@@ -541,7 +534,6 @@ describe("handleSendMessage guardian reply interception", () => {
       setHostCuProxy: () => {},
       restoreBrowserProxyAvailability: () => {},
       addPreactivatedSkillId: () => {},
-      modeSessions: mockUnownedModeSessions(),
     });
 
     const req = new Request("http://localhost/v1/messages", {
@@ -625,7 +617,6 @@ describe("handleSendMessage guardian reply interception", () => {
       setHostCuProxy: () => {},
       restoreBrowserProxyAvailability: () => {},
       addPreactivatedSkillId: () => {},
-      modeSessions: mockUnownedModeSessions(),
     });
 
     const req = new Request("http://localhost/v1/messages", {
@@ -704,7 +695,6 @@ describe("handleSendMessage guardian reply interception", () => {
       setHostCuProxy: () => {},
       restoreBrowserProxyAvailability: () => {},
       addPreactivatedSkillId: () => {},
-      modeSessions: mockUnownedModeSessions(),
     });
 
     const req = new Request("http://localhost/v1/messages", {
@@ -788,7 +778,6 @@ describe("handleSendMessage guardian reply interception", () => {
       setHostCuProxy: () => {},
       restoreBrowserProxyAvailability: () => {},
       addPreactivatedSkillId: () => {},
-      modeSessions: mockUnownedModeSessions(),
     });
 
     const req = new Request("http://localhost/v1/messages", {
@@ -872,7 +861,6 @@ describe("handleSendMessage guardian reply interception", () => {
       setHostCuProxy: () => {},
       restoreBrowserProxyAvailability: () => {},
       addPreactivatedSkillId: () => {},
-      modeSessions: mockUnownedModeSessions(),
     });
 
     const req = new Request("http://localhost/v1/messages", {

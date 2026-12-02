@@ -122,7 +122,6 @@ import type { DisplayMessage } from "@/domains/chat/types/types";
 import { DisplayAttachment } from "@/types/attachment-types";
 import type { TranscriptItem } from "@/domains/chat/transcript/types";
 import type { HistoryPaginationResult } from "@/domains/chat/transcript/use-history-pagination";
-import type { SessionDisclosureState } from "@/domains/chat/transcript/use-session-disclosure-state";
 import type { UIContext } from "@/domains/chat/turn-selectors";
 import { getDiskPressureChatBlockReason } from "@/assistant/disk-pressure";
 import { useActiveProfileModel } from "@/domains/chat/hooks/use-active-profile-model";
@@ -185,7 +184,6 @@ export interface ChatMainPanelProps {
 
   // History pagination (from useConversationLoader in ActiveChatView)
   historyPagination: HistoryPaginationResult;
-  sessionDisclosureState?: SessionDisclosureState;
 
   // Disk pressure (single instance lives in ActiveChatView; passed down to
   // avoid duplicate polling intervals and bus subscriptions)
@@ -272,7 +270,6 @@ export function ChatMainPanel({
   handleForkConversation,
   handleInspectMessage,
   historyPagination,
-  sessionDisclosureState,
   diskPressure,
   resourcePressure,
   setRefreshEpoch,
@@ -1053,11 +1050,6 @@ export function ChatMainPanel({
   const chatTranscriptProps: TranscriptProps = {
     items: transcriptItems,
     conversationId: activeConversationId,
-    modeSessionDescriptors: historyPagination.modeSessions,
-    sessionDisclosureState,
-    sessionClockConnected: !(isMobile && documentRoute.showingDocument),
-    onBeforeSessionDisclosureToggle:
-      scrollCoordinator.prepareForDisclosureToggle,
     assistantDisplayName: assistantName?.trim() || undefined,
     onOpenRuleEditor: handleOpenRuleEditorForToolCall,
     onOpenApp: handleOpenApp,

@@ -16,38 +16,7 @@
 
 import { Conversation } from "../../daemon/conversation.js";
 import type { ChannelCapabilities } from "../../daemon/conversation-assembly-types.js";
-import { ConversationModeSessionCoordinator } from "../../daemon/conversation-mode-session.js";
 import { MessageQueue } from "../../daemon/conversation-queue-manager.js";
-
-/**
- * Build a coordinator double representing a turn with no mode owner, with
- * `overrides` (checked against the real coordinator) replacing the inert
- * defaults where a test drives a specific owner or disposition.
- */
-export function mockUnownedModeSessions(
-  overrides: Partial<Conversation["modeSessions"]> = {},
-): Conversation["modeSessions"] {
-  const sessions: Conversation["modeSessions"] = Object.assign(
-    Object.create(ConversationModeSessionCoordinator.prototype),
-    {
-      acceptTurn: () => undefined,
-      getTurnOwner: () => undefined,
-      getTerminalDisposition: () => undefined,
-      hasResidentWork: () => false,
-      keepsSessionOpenAfterTurn: () => false,
-      trackPersistedRow: () => false,
-      recordStructuralWait: () => false,
-      invalidateStructuralWait: () => false,
-      settleStructuralWait: () => false,
-      invalidateAllStructuralWaits: () => 0,
-      beginDraining: () => false,
-      finalizeTurn: () => false,
-      releaseTurn: () => {},
-      transferTurn: () => undefined,
-    },
-  );
-  return applyOverrides(sessions, overrides);
-}
 
 /**
  * `TExtra` carries test-only fields a double hangs off the same object
@@ -85,7 +54,6 @@ export function asConversation<TExtra extends object = object>(
       conversation.currentTurnTrustContext ?? conversation.trustContext,
     isStale: () => false,
     hasInFlightWork: () => false,
-    modeSessions: mockUnownedModeSessions(),
     // The prototype inheritance below carries the real class's
     // `hasNoClient` getter (`currentTurnIsNonInteractive ?? true`), which
     // on a bare double resolves TRUE and silently flips every

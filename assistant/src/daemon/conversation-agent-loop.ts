@@ -151,7 +151,6 @@ import {
   unregisterInflightTurn,
 } from "./inflight-turn-registry.js";
 import { UsageStats } from "./message-types/shared.js";
-import { bestEffortModeSessionTracking } from "./mode-session-tracking.js";
 import {
   persistReactionRecords,
   type QueuedReactionRecord,
@@ -298,89 +297,6 @@ function turnEndedAwaitingUser(ctx: Conversation): boolean {
   return getPendingInteractionsByConversation(ctx.conversationId).some(
     (interaction) => USER_PROMPT_INTERACTION_KINDS.has(interaction.kind),
   );
-}
-
-function recordModeSessionStructuralWaits(
-  ctx: Conversation,
-  turnId: string,
-): boolean {
-  let recorded = false;
-  for (const interaction of getPendingInteractionsByConversation(
-    ctx.conversationId,
-  )) {
-    const kind =
-      interaction.kind === "acp_confirmation"
-        ? "confirmation"
-        : interaction.kind;
-    if (kind !== "confirmation" && kind !== "question" && kind !== "secret") {
-      continue;
-    }
-    recorded =
-      ctx.modeSessions.recordStructuralWait(turnId, {
-        kind,
-        responseId: interaction.requestId,
-      }) || recorded;
-  }
-  for (const surfaceId of blockingPendingSurfaceIds(ctx)) {
-    recorded =
-      ctx.modeSessions.recordStructuralWait(turnId, {
-        kind: "surface",
-        responseId: surfaceId,
-      }) || recorded;
-  }
-  return recorded;
-}
-
-function settleModeSessionTurn(
-  ctx: Conversation,
-  turnId: string,
-  fallback: { status: "completed" | "interrupted"; endReason: string },
-): void {
-  try {
-    if (!ctx.modeSessions.getTurnOwner(turnId)) {
-      ctx.modeSessions.releaseTurn(turnId);
-      return;
-    }
-    if (
-      fallback.status === "completed" &&
-      recordModeSessionStructuralWaits(ctx, turnId)
-    ) {
-      ctx.modeSessions.releaseTurn(turnId);
-      return;
-    }
-    if (ctx.modeSessions.keepsSessionOpenAfterTurn(turnId)) {
-      ctx.modeSessions.releaseTurn(turnId);
-      return;
-    }
-    const disposition = ctx.modeSessions.getTerminalDisposition(turnId);
-    if (disposition) {
-      ctx.modeSessions.releaseTurn(turnId, fallback);
-      return;
-    }
-    const finalized = ctx.modeSessions.finalizeTurn({
-      turnId,
-      status: fallback.status,
-      endedAt: Date.now(),
-      endReason: fallback.endReason,
-      lastActivityAt: Date.now(),
-    });
-    if (!finalized) {
-      ctx.modeSessions.releaseTurn(turnId, fallback);
-    }
-  } catch (err) {
-    log.warn(
-      { err, conversationId: ctx.conversationId, turnId },
-      "Mode-session turn settlement failed",
-    );
-    try {
-      ctx.modeSessions.releaseTurn(turnId, fallback);
-    } catch (releaseErr) {
-      log.warn(
-        { err: releaseErr, conversationId: ctx.conversationId, turnId },
-        "Mode-session turn cleanup failed",
-      );
-    }
-  }
 }
 
 // ── abort watchdog ───────────────────────────────────────────────────
@@ -1181,12 +1097,6 @@ export async function runAgentLoopImpl(
           continue;
         }
         ctx.pendingSurfaceActions.delete(surfaceId);
-        bestEffortModeSessionTracking("stale surface wait invalidation", () =>
-          ctx.modeSessions.invalidateStructuralWait({
-            kind: "surface",
-            responseId: surfaceId,
-          }),
-        );
         onEvent({
           type: "ui_surface_complete",
           conversationId: ctx.conversationId,
@@ -1723,7 +1633,6 @@ export async function runAgentLoopImpl(
         userMessageInterface: capturedTurnInterfaceContext.userMessageInterface,
         assistantMessageInterface:
           capturedTurnInterfaceContext.assistantMessageInterface,
-        modeSession: ctx.modeSessions.getTurnOwner(reqId),
       };
       const toolResultRowId = await finalizePendingToolResultRow(
         state,
@@ -1731,25 +1640,6 @@ export async function runAgentLoopImpl(
         toolResultMetadata,
         rlog,
       );
-      if (toolResultRowId) {
-        bestEffortModeSessionTracking(
-          "remaining tool result finalization",
-          () => {
-            const toolResultRow = getMessageById(
-              toolResultRowId,
-              ctx.conversationId,
-            );
-            if (toolResultRow) {
-              ctx.modeSessions.trackPersistedRow(
-                reqId,
-                toolResultRowId,
-                toolResultRow.createdAt,
-                { startsDisplayBoundary: false },
-              );
-            }
-          },
-        );
-      }
     }
 
     // Persist the budget_yield_unrecovered notice now that any pending
@@ -1770,7 +1660,6 @@ export async function runAgentLoopImpl(
         userMessageInterface: capturedTurnInterfaceContext.userMessageInterface,
         assistantMessageInterface:
           capturedTurnInterfaceContext.assistantMessageInterface,
-        modeSession: ctx.modeSessions.getTurnOwner(reqId),
       };
       let yieldNoticePersistedId: string | null = null;
       try {
@@ -1781,13 +1670,6 @@ export async function runAgentLoopImpl(
           { metadata: yieldNoticeMetadata },
         );
         yieldNoticePersistedId = yieldRow.id;
-        bestEffortModeSessionTracking("budget yield notice persistence", () =>
-          ctx.modeSessions.trackPersistedRow(
-            reqId,
-            yieldRow.id,
-            yieldRow.createdAt,
-          ),
-        );
       } catch (err) {
         // Non-fatal — a DB hiccup must not escalate a budget-yield exit into
         // a turn-level throw. The live SSE event was already emitted, so the
@@ -1955,7 +1837,6 @@ export async function runAgentLoopImpl(
           messageKind: PROVIDER_ERROR_MESSAGE_KIND,
           providerErrorCode: state.providerErrorCode ?? undefined,
           providerErrorCategory: state.providerErrorCategory ?? undefined,
-          modeSession: ctx.modeSessions.getTurnOwner(reqId),
         };
         // The persisted row re-enters LLM history and is displayed as
         // assistant speech, so the cloud-billing categories swap the
@@ -1982,13 +1863,6 @@ export async function runAgentLoopImpl(
         // (or a downstream handler) doesn't try to clean up an id that
         // already corresponds to a finalized row.
         state.lastAssistantMessageId = errorRow.id;
-        bestEffortModeSessionTracking("provider error notice persistence", () =>
-          ctx.modeSessions.trackPersistedRow(
-            reqId,
-            errorRow.id,
-            errorRow.createdAt,
-          ),
-        );
         state.assistantRowAwaitingFinalization = false;
         newMessages.push(errorAssistantMessage);
         // Pipe the just-assigned message id into any orphaned LLM request log
@@ -2167,7 +2041,6 @@ export async function runAgentLoopImpl(
           ...(state.lastAssistantMessageId
             ? { messageId: state.lastAssistantMessageId }
             : {}),
-          modeSession: ctx.modeSessions.getTurnOwner(reqId),
         });
         publishLoopMessagesChanged();
       } else {
@@ -2180,7 +2053,6 @@ export async function runAgentLoopImpl(
         onEvent({
           type: "message_complete",
           conversationId: ctx.conversationId,
-          modeSession: ctx.modeSessions.getTurnOwner(reqId),
           ...(emittedAttachments.length > 0
             ? { attachments: emittedAttachments }
             : {}),
@@ -2210,28 +2082,6 @@ export async function runAgentLoopImpl(
     // has to complete under the processing lock.
     await settlePendingPartialFlush(state, deps);
     await settleTurnContent({ ctx, state, rlog });
-
-    if (yieldedForHandoff) {
-      const nextRequestId = ctx.queue.snapshot()[0]?.requestId;
-      if (nextRequestId) {
-        ctx.modeSessions.transferTurn(reqId, nextRequestId);
-      } else {
-        settleModeSessionTurn(ctx, reqId, {
-          status: "completed",
-          endReason: "handoff_settled",
-        });
-      }
-    } else if (abortController.signal.aborted) {
-      settleModeSessionTurn(ctx, reqId, {
-        status: "interrupted",
-        endReason: "cancelled",
-      });
-    } else {
-      settleModeSessionTurn(ctx, reqId, {
-        status: "completed",
-        endReason: "turn_settled",
-      });
-    }
 
     // Content is settled, so the conversation is free. Release before the
     // deferred tail rather than in the `finally`: the tail's memory indexing is
@@ -2307,13 +2157,9 @@ export async function runAgentLoopImpl(
     } catch (settleErr) {
       rlog.warn(
         { err: settleErr },
-        "Failed to settle interrupted turn content before mode-session finalization",
+        "Failed to settle interrupted turn content before turn teardown",
       );
     }
-    settleModeSessionTurn(ctx, reqId, {
-      status: "interrupted",
-      endReason: isUserCancellation(err, errorCtx) ? "cancelled" : "error",
-    });
   } finally {
     // Backstop release for the cancel/error paths, which throw out of the try
     // before the happy path's release runs. Idempotent, so the happy path

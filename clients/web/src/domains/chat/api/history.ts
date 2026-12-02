@@ -28,10 +28,6 @@ import {
   type RuntimeSubagentNotification,
 } from "@/domains/chat/api/messages";
 import type { BackgroundTaskEntry } from "@/domains/chat/background-task-store";
-import {
-  ModeSessionDescriptorSchema,
-  type ModeSessionDescriptor,
-} from "@mycadet/assistant-api";
 
 const DEFAULT_LATEST_LIMIT = 50;
 const DEFAULT_OLDER_LIMIT = 50;
@@ -81,13 +77,6 @@ export function parsePaginatedResponse(
   const oldestMessageId = body?.oldestMessageId || null;
   const seq = body?.seq ?? null;
   const processing = body?.processing;
-  const rawModeSessions = body?.modeSessions;
-  const modeSessions = Array.isArray(rawModeSessions)
-    ? rawModeSessions.flatMap((value): ModeSessionDescriptor[] => {
-        const parsed = ModeSessionDescriptorSchema.safeParse(value);
-        return parsed.success ? [parsed.data] : [];
-      })
-    : undefined;
 
   return {
     messages,
@@ -97,7 +86,6 @@ export function parsePaginatedResponse(
     seq,
     processing,
     backgroundToolCompletions,
-    ...(modeSessions?.length ? { modeSessions } : {}),
     ...(subagentNotifications.length > 0 ? { subagentNotifications } : {}),
   };
 }

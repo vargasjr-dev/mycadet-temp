@@ -55,7 +55,6 @@ import {
 } from "../runtime/routes/conversation-routes.js";
 import { assertNotLiveDb } from "./assert-not-live-db.js";
 import { callHandler } from "./helpers/call-route-handler.js";
-import { mockUnownedModeSessions } from "./helpers/mock-conversation.js";
 import { asConversation } from "./helpers/mock-conversation.js";
 import { setConfig } from "./helpers/set-config.js";
 
@@ -130,7 +129,6 @@ function createFakeConversation(conversationId: string): FakeConversation {
   const conversation: FakeConversation = asConversation({
     conversationId,
     currentRequestId: undefined,
-    modeSessions: mockUnownedModeSessions(),
     abortController: null,
     trustContext: undefined,
     messages: [],

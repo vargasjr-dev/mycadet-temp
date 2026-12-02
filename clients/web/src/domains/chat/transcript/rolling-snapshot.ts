@@ -19,7 +19,6 @@ import {
   appendTextDelta,
   appendThinkingDelta,
   applyUserMessageEcho,
-  applyAssistantModeSessionBoundary,
   finalizeMessageComplete,
   finalizeOnIdle,
   handleConversationError,
@@ -68,13 +67,28 @@ export function appendEventToMessages(
   at: number,
 ): DisplayMessage[] {
   switch (event.type) {
-    case "assistant_turn_start":
-      return applyAssistantModeSessionBoundary(
-        messages,
-        event.messageId,
-        event.modeSession,
-        at,
-      );
+    case "assistant_turn_start": {
+      // Reserve the assistant row the turn's deltas will fill: merge the id
+      // into an assistant tail or open a fresh row, so a rebuilt history
+      // matches the live fold's shape.
+      const idx = messages.findLastIndex((m) => m.role === "assistant");
+      if (idx >= 0) {
+        const tail = messages[idx]!;
+        const next = [...messages];
+        next[idx] = {
+          ...tail,
+          mergedMessageIds: tail.mergedMessageIds?.includes(event.messageId)
+            ? tail.mergedMessageIds
+            : [...(tail.mergedMessageIds ?? []), event.messageId],
+        };
+        return next;
+      }
+      return [
+        ...messages,
+        { id: event.messageId, role: "assistant", timestamp: at },
+      ];
+    }
+
     case "assistant_text_delta":
       return appendTextDelta(
         messages,
@@ -106,7 +120,6 @@ export function appendEventToMessages(
           messageId: event.messageId,
           clientMessageId: event.clientMessageId,
           cameraFrame: event.cameraFrame,
-          modeSession: event.modeSession,
         },
         at,
       );
@@ -156,13 +169,7 @@ export function appendEventToMessages(
           ? { previewStartedAt: event.previewStartedAt }
           : {}),
       };
-      return upsertToolCall(
-        messages,
-        toolCall,
-        event.messageId,
-        at,
-        event.modeSession,
-      );
+      return upsertToolCall(messages, toolCall, event.messageId, at);
     }
     case "tool_result":
       // A resolved ui_show retires its placeholder whether it produced a
@@ -191,7 +198,6 @@ export function appendEventToMessages(
             "completedAt" in event && typeof event.completedAt === "number"
               ? event.completedAt
               : at,
-          modeSession: event.modeSession,
         },
       );
     case "tool_output_chunk":

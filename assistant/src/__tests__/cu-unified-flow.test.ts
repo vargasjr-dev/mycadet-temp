@@ -8,8 +8,6 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import { z } from "zod";
 
-import { ComputerUseModeSessionProducer } from "../daemon/computer-use-mode-session.js";
-import { ConversationModeSessionCoordinator } from "../daemon/conversation-mode-session.js";
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
@@ -83,10 +81,6 @@ function buildMockContext(
   // attach one (the gate denies, or the context predates the hook).
   ensureHostProxiesForTurn?: () => void,
 ): Conversation {
-  const computerUseModeSessions = new ComputerUseModeSessionProducer(
-    new ConversationModeSessionCoordinator("test-session"),
-    () => false,
-  );
   const ctx: Conversation = asConversation({
     conversationId: "test-session",
     trustContext:
@@ -114,7 +108,6 @@ function buildMockContext(
     accumulatedSurfaceState: new Map(),
     surfaceActionRequestIds: new Set(),
     currentTurnSurfaces: [],
-    computerUseModeSessions,
     hostCuProxy,
     transportInterface: "web",
     ensureHostProxiesForTurn,
@@ -347,79 +340,6 @@ describe("surfaceProxyResolver — CU tool routing", () => {
   // -------------------------------------------------------------------------
 
   describe("action tools proxy to client", () => {
-    test("dispatches without mode-session side effects while tracking is disabled", async () => {
-      const ctx = setupProxy();
-      ctx.currentRequestId = "turn-123";
-      const activateSource = mock(() => {
-        throw new Error("disabled tracking must not activate a source");
-      });
-      Object.assign(ctx, {
-        computerUseModeSessions: new ComputerUseModeSessionProducer(
-          {
-            activateSource,
-            beginDraining: mock(() => false),
-            claimTurn: mock(() => undefined),
-            getTurnOwner: mock(() => undefined),
-            recordActivity: mock(() => false),
-            retireSource: mock(() => false),
-          },
-          () => false,
-        ),
-      });
-
-      const resultPromise = surfaceProxyResolver(ctx, "computer_use_click", {
-        element_id: 42,
-      });
-      const sent = z
-        .looseObject({ requestId: z.string(), type: z.string() })
-        .parse(sentMessages[0]);
-      expect(sent.type).toBe("host_cu_request");
-      expect(activateSource).not.toHaveBeenCalled();
-
-      proxy.processObservation(sent.requestId, { executionResult: "clicked" });
-      const result = await resultPromise;
-      expect(result.isError).toBe(false);
-    });
-
-    test("dispatches once after tracking admission throws and still cleans up the task", async () => {
-      const ctx = setupProxy();
-      ctx.currentRequestId = "turn-123";
-      const recordAction = spyOn(
-        ctx.computerUseModeSessions,
-        "recordAction",
-      ).mockImplementation(() => {
-        throw new Error("tracking unavailable");
-      });
-      const endTask = spyOn(
-        ctx.computerUseModeSessions,
-        "endTask",
-      ).mockImplementation(() => {
-        throw new Error("tracking unavailable");
-      });
-      try {
-        const resultPromise = surfaceProxyResolver(ctx, "computer_use_click", {
-          element_id: 42,
-        });
-        expect(sentMessages).toHaveLength(1);
-        const sent = z
-          .looseObject({ requestId: z.string() })
-          .parse(sentMessages[0]);
-        proxy.processObservation(sent.requestId, {
-          executionResult: "clicked",
-        });
-        expect((await resultPromise).isError).toBe(false);
-        expect(recordAction).toHaveBeenCalledTimes(1);
-        expect(
-          (await surfaceProxyResolver(ctx, "computer_use_done", {})).isError,
-        ).toBe(false);
-        expect(endTask).toHaveBeenCalledTimes(1);
-        expect(proxy.stepCount).toBe(0);
-      } finally {
-        recordAction.mockRestore();
-        endTask.mockRestore();
-      }
-    });
-
     test("computer_use_click routes through proxy and returns observation", async () => {
       const ctx = setupProxy();
 

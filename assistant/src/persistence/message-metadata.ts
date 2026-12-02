@@ -1,4 +1,3 @@
-import { type ModeSession, parseModeSession } from "../api/mode-session.js";
 import { safeParseRecord } from "../util/json.js";
 
 /**
@@ -18,15 +17,6 @@ export function mergeMessageMetadata(
     ...(existing ? safeParseRecord(existing) : {}),
     ...updates,
   });
-}
-
-export function readModeSessionMetadata(
-  metadata: string | null | undefined,
-): ModeSession | undefined {
-  if (!metadata) {
-    return undefined;
-  }
-  return parseModeSession(safeParseRecord(metadata).modeSession);
 }
 
 export function readMessageSentAt(

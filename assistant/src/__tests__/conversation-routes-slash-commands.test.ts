@@ -169,7 +169,6 @@ import { callHandler } from "./helpers/call-route-handler.js";
 import {
   asConversation,
   mockMessageQueue,
-  mockUnownedModeSessions,
 } from "./helpers/mock-conversation.js";
 
 const _testAuthContext: AuthContext = {
@@ -236,7 +235,6 @@ function makeConversation() {
     messages,
     abortController: null,
     currentRequestId: undefined,
-    modeSessions: mockUnownedModeSessions(),
     queue: mockMessageQueue({ length: 0 }),
     setTrustContext: () => {},
     replayActivityState: () => {},

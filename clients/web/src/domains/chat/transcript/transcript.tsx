@@ -1,14 +1,10 @@
 import {
-  Fragment,
   forwardRef,
   useCallback,
   useEffect,
   useImperativeHandle,
-  useId,
-  useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   type ClipboardEvent as ReactClipboardEvent,
   type ReactNode,
 } from "react";
@@ -33,26 +29,6 @@ import { useViewportMinHeight } from "@/domains/chat/transcript/use-viewport-min
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import type { ConfirmationDecision } from "@/types/event-types";
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
-import type { DisplayMessage } from "@/domains/chat/types/types";
-import type { ModeSessionDescriptor } from "@mycadet/assistant-api";
-import {
-  groupSessionItems,
-  sameSessionGroupIdentity,
-  type SessionGroupedTranscriptItem,
-  type SessionGroupSegment,
-  type SessionGroupIdentity,
-} from "@/domains/chat/transcript/group-session-items";
-import {
-  useSessionDisclosureState,
-  type SessionDisclosureState,
-} from "@/domains/chat/transcript/use-session-disclosure-state";
-import { useSessionDurationClock } from "@/domains/chat/transcript/use-session-duration-clock";
-import {
-  SessionGroupRow,
-  SessionGroupContinuation,
-  type SessionGroupMode,
-} from "@/domains/chat/transcript/session-group-row";
-import type { SessionGroupSummaryInput } from "@/domains/chat/transcript/session-group-summary";
 import { LatestTurnResponse } from "@/domains/chat/transcript/latest-turn-response";
 import { isActivityLive } from "@/domains/chat/turn-store";
 import { messageItemIdentityIds } from "@/domains/chat/transcript/transcript-message-identity";
@@ -74,13 +50,6 @@ export type RefreshOutcome =
 export interface TranscriptProps {
   items: TranscriptItem[];
   conversationId: string | null;
-  modeSessionDescriptors?: ModeSessionDescriptor[];
-  sessionDisclosureState?: SessionDisclosureState;
-  /** Deterministic story/test override. Production reads the assistant flag. */
-  sessionClockConnected?: boolean;
-  /** Deterministic story/test override for live summary time. */
-  sessionClockNow?: number;
-  onBeforeSessionDisclosureToggle?: () => void;
   assistantDisplayName?: string | null;
   onSurfaceAction: (surfaceId: string, action: string, input?: unknown) => void;
   /** Callback for "Fork from here" from a message's hover actions. */
@@ -163,148 +132,12 @@ export interface TranscriptProps {
   };
 }
 
-const MODE_PRESENTATION: Record<
-  SessionGroupSegment["modeSession"]["mode"],
-  SessionGroupMode
-> = {
-  computer_use: "computerUse",
-  browser: "browser",
-  live_vision: "liveVision",
-  ambient: "ambient",
-};
-
-interface SegmentHistory {
-  conversationId: string | null;
-  segments: SessionGroupIdentity[];
-}
-
-function sameSegmentHistory(
-  left: readonly SessionGroupIdentity[],
-  right: readonly SessionGroupIdentity[],
-): boolean {
-  return (
-    left.length === right.length &&
-    left.every((segment, index) =>
-      sameSessionGroupIdentity(segment, right[index]!),
-    )
-  );
-}
-
-function segmentSummaryInput(
-  segment: SessionGroupSegment,
-  descriptor: ModeSessionDescriptor,
-  now: number | null,
-  connected: boolean,
-): SessionGroupSummaryInput {
-  const { summary, runtimeState } = descriptor;
-  const isTail = segment.containsLastBoundary;
-  let state: SessionGroupSummaryInput["state"];
-  if (!isTail) {
-    state = "settledSegment";
-  } else if (summary.status !== "active") {
-    state = summary.status;
-  } else {
-    state = connected ? (runtimeState ?? "working") : "disconnected";
-  }
-  return {
-    state,
-    startedAt: segment.containsFirstBoundary
-      ? (summary.firstIncludedAt ?? segment.firstActivityAt)
-      : segment.firstActivityAt,
-    lastActivityAt: isTail ? summary.lastActivityAt : segment.lastActivityAt,
-    endedAt: isTail ? summary.endedAt : segment.lastActivityAt,
-    now,
-  };
-}
-
-function segmentLiveState(
-  segment: SessionGroupSegment | undefined,
-  descriptor: ModeSessionDescriptor | undefined,
-) {
-  return segment?.containsLastBoundary &&
-    descriptor?.summary.status === "active"
-    ? (descriptor.runtimeState ?? "working")
-    : null;
-}
-
-function isClockEligible(
-  segment: SessionGroupSegment | undefined,
-  descriptor: ModeSessionDescriptor | undefined,
-) {
-  const state = segmentLiveState(segment, descriptor);
-  return state === "working" || state === "waiting";
-}
-
-function SessionSegment({
-  segment,
-  descriptor,
-  disclosure,
-  children,
-  onBeforeToggle,
-  clockConnected = true,
-  clockNow,
-  continuationId,
-  spaceBefore,
-}: {
-  segment?: SessionGroupSegment;
-  descriptor?: ModeSessionDescriptor;
-  disclosure: SessionDisclosureState;
-  children: ReactNode;
-  onBeforeToggle?: () => void;
-  clockConnected?: boolean;
-  clockNow?: number;
-  continuationId?: string;
-  spaceBefore?: boolean;
-}) {
-  const open = segment
-    ? disclosure.isSessionOpen(segment.modeSession.id)
-    : true;
-  const clockEligible = isClockEligible(segment, descriptor);
-  const tickingNow = useSessionDurationClock(
-    clockNow === undefined && clockConnected && clockEligible,
-  );
-  const now = clockNow ?? tickingNow;
-  return (
-    <SessionGroupRow
-      mode={
-        segment ? MODE_PRESENTATION[segment.modeSession.mode] : "computerUse"
-      }
-      summary={
-        segment && descriptor
-          ? segmentSummaryInput(
-              segment,
-              descriptor,
-              clockConnected ? now : null,
-              clockConnected,
-            )
-          : { state: "unavailable" }
-      }
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!segment) {
-          return;
-        }
-        onBeforeToggle?.();
-        disclosure.setSessionOpen(segment.modeSession.id, nextOpen);
-      }}
-      headerVisible={Boolean(segment && descriptor)}
-      continuationId={continuationId}
-      spaceBefore={spaceBefore}
-    >
-      {children}
-    </SessionGroupRow>
-  );
-}
-
 export interface TranscriptHandle {
   scrollToLatest(opts?: { behavior?: "auto" | "smooth" }): void;
   /** Scroll a message into view by id and briefly highlight it. Returns
    *  `false` when no element with that message id is currently rendered (e.g.
    *  the message lives in an older history page not yet loaded). */
   scrollToMessage(messageId: string): boolean;
-  /** Reveal a loaded message hidden by a default-closed session, then invoke
-   * the callback after the open state commits. Explicit user closes win. */
-  revealMessage?(messageId: string, onRevealed: () => void): boolean;
   /** If a text field inside the transcript holds focus, scroll it just far
    *  enough to stay visible and report `true`, so a caller can skip a pin that
    *  would scroll past it. Reports `false` when focus is anywhere else. */
@@ -358,26 +191,17 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
     const {
       items,
       conversationId,
-      modeSessionDescriptors = [],
-      sessionDisclosureState,
       onPullRefresh,
       pullRefreshEnabled,
       ...rest
     } = props;
-    const fallbackDisclosure = useSessionDisclosureState(conversationId);
-    const disclosure = sessionDisclosureState ?? fallbackDisclosure;
     const scrollRef = useRef<HTMLDivElement | null>(null);
     const contentRef = useRef<HTMLDivElement | null>(null);
     const latestEdgeSpacerRef = useRef<HTMLDivElement | null>(null);
-    const sessionContinuationId = useId();
     // Pending removal of the transient deep-link highlight class.
     const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
       null,
     );
-    const pendingRevealRef = useRef<{
-      sessionId: string;
-      onRevealed: () => void;
-    } | null>(null);
     const viewportMinHeight = useViewportMinHeight(scrollRef, conversationId);
     const hideIdleScrollbar = useHideIdleScrollbar(
       scrollRef,
@@ -418,127 +242,13 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
     });
 
     const partition = useMemo(() => partitionLatestTurn(items), [items]);
-    const descriptorsById = useMemo(
-      () =>
-        new Map(
-          modeSessionDescriptors.map((descriptor) => [
-            descriptor.summary.id,
-            descriptor,
-          ]),
-        ),
-      [modeSessionDescriptors],
-    );
-    const summariesById = useMemo(
-      () =>
-        new Map(
-          modeSessionDescriptors.map((descriptor) => [
-            descriptor.summary.id,
-            descriptor.summary,
-          ]),
-        ),
-      [modeSessionDescriptors],
-    );
-    const [segmentHistory, setSegmentHistory] = useState<SegmentHistory>({
-      conversationId,
-      segments: [],
-    });
-    const previousSegments = useMemo(
-      () =>
-        segmentHistory.conversationId === conversationId
-          ? segmentHistory.segments
-          : [],
-      [conversationId, segmentHistory],
-    );
-    const grouped = useMemo(() => {
-      if (!conversationId) {
-        return {
-          history: partition.historyItems,
-          latest: [
-            ...(partition.anchorMessage ? [partition.anchorMessage] : []),
-            ...partition.responseItems,
-          ],
-        };
-      }
-      const getModeSession = (message: DisplayMessage) => message.modeSession;
-      const getActivityBounds = (message: DisplayMessage) => ({
-        firstActivityAt:
-          message.modeSessionActivity?.firstAt ?? message.timestamp ?? null,
-        lastActivityAt:
-          message.modeSessionActivity?.lastAt ?? message.timestamp ?? null,
-      });
-      const projected = groupSessionItems({
-        items,
-        conversationId,
-        summariesById,
-        getModeSession,
-        getActivityBounds,
-        previousSegments,
-      });
-      const anchor = partition.anchorMessage;
-      const latestIndex = anchor
-        ? projected.findIndex((item) =>
-            item.kind === "sessionGroup"
-              ? item.items.includes(anchor)
-              : item === anchor,
-          )
-        : -1;
-      return latestIndex === -1
-        ? { history: projected, latest: [] }
-        : {
-            history: projected.slice(0, latestIndex),
-            latest: projected.slice(latestIndex),
-          };
-    }, [conversationId, items, partition, previousSegments, summariesById]);
-    const firstLatest = grouped.latest[0];
-    const anchorGroup =
-      firstLatest?.kind === "sessionGroup" &&
-      firstLatest.items.includes(partition.anchorMessage!)
-        ? firstLatest
-        : null;
-    const anchorGroupIndex = anchorGroup
-      ? anchorGroup.items.indexOf(partition.anchorMessage!)
-      : -1;
-    const anchorVisible =
-      partition.anchorMessage &&
-      (!anchorGroup || disclosure.isSessionOpen(anchorGroup.modeSession.id));
-    const avatarFollowsSession =
-      (grouped.latest.length > 0 ? grouped.latest : grouped.history).findLast(
-        (item) => item.kind !== "thinking" || item.active,
-      )?.kind === "sessionGroup";
-    useEffect(() => {
-      const segments = [...grouped.history, ...grouped.latest]
-        .filter(
-          (item): item is SessionGroupSegment => item.kind === "sessionGroup",
-        )
-        .map(({ key, modeSession, rawMemberMessageIds, memberMessageIds }) => ({
-          key,
-          modeSession,
-          rawMemberMessageIds,
-          memberMessageIds,
-        }));
-      setSegmentHistory((current) => {
-        if (
-          current.conversationId === conversationId &&
-          sameSegmentHistory(current.segments, segments)
-        ) {
-          return current;
-        }
-        return { conversationId, segments };
-      });
-    }, [conversationId, grouped]);
-    const sessionByMemberId = useMemo(() => {
-      const result = new Map<string, string>();
-
-      for (const item of [...grouped.history, ...grouped.latest]) {
-        if (item.kind !== "sessionGroup") {
-          continue;
-        }
-        for (const memberId of item.memberMessageIds) {
-          result.set(memberId, item.modeSession.id);
-        }
-      }
-      return result;
-    }, [grouped]);
+    const grouped = {
+      history: partition.historyItems,
+      latest: [
+        ...(partition.anchorMessage ? [partition.anchorMessage] : []),
+        ...partition.responseItems,
+      ],
+    };
     const domMessageIdByIdentity = useMemo(() => {
       const result = new Map<string, string>();
 
@@ -552,14 +262,6 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
       }
       return result;
     }, [items]);
-    useLayoutEffect(() => {
-      const pending = pendingRevealRef.current;
-      if (!pending || !disclosure.isSessionOpen(pending.sessionId)) {
-        return;
-      }
-      pendingRevealRef.current = null;
-      pending.onRevealed();
-    }, [disclosure, grouped]);
     const latestHistoryMessage = partition.anchorMessage
       ? undefined
       : partition.historyItems.findLast((item) => item.kind === "message");
@@ -595,10 +297,6 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
             `msg-${domMessageIdByIdentity.get(messageId) ?? messageId}`,
           );
           if (!target) {
-            const sessionId = sessionByMemberId.get(messageId);
-            if (sessionId) {
-              disclosure.setSessionOpen(sessionId, true);
-            }
             return false;
           }
           target.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -610,19 +308,6 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
             target.classList.remove("message-highlighted");
             highlightTimerRef.current = null;
           }, 2000);
-          return true;
-        },
-        revealMessage(messageId, onRevealed) {
-          const sessionId = sessionByMemberId.get(messageId);
-          if (
-            !sessionId ||
-            disclosure.isSessionOpen(sessionId) ||
-            disclosure.isSessionExplicitlyClosed?.(sessionId)
-          ) {
-            return false;
-          }
-          pendingRevealRef.current = { sessionId, onRevealed };
-          disclosure.setSessionOpen(sessionId, true);
           return true;
         },
         keepFocusedFieldVisible() {
@@ -670,12 +355,7 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
           };
         },
       }),
-      [
-        disclosure,
-        domMessageIdByIdentity,
-        rest.scrollCoordinatorState,
-        sessionByMemberId,
-      ],
+      [domMessageIdByIdentity, rest.scrollCoordinatorState],
     );
 
     // One read for the whole transcript; rows take the answer as a prop.
@@ -702,54 +382,7 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
       onWorkflowClick: rest.onWorkflowClick,
       onStopWorkflow: rest.onStopWorkflow,
     };
-    const renderHistoryRows = (rows: SessionGroupSegment["items"]) =>
-      rows.map((item) => (
-        <TranscriptRow
-          key={item.key}
-          item={item}
-          {...rowProps}
-          responseArtifacts={responseArtifactsByKey.get(item.key)}
-          isLatestMessage={item === latestHistoryMessage}
-        />
-      ));
-    const renderGroupedHistoryItem = (
-      item: SessionGroupedTranscriptItem,
-      index: number,
-    ) => {
-      if (item.kind === "sessionGroup") {
-        const descriptor = descriptorsById.get(item.modeSession.id);
-        if (descriptor) {
-          return (
-            <TranscriptColumn key={item.key}>
-              <SessionSegment
-                segment={item}
-                spaceBefore={
-                  grouped.history[index - 1]?.kind !== "sessionGroup"
-                }
-                descriptor={descriptor}
-                disclosure={disclosure}
-                onBeforeToggle={rest.onBeforeSessionDisclosureToggle}
-                clockConnected={rest.sessionClockConnected}
-                clockNow={rest.sessionClockNow}
-                continuationId={
-                  item === anchorGroup ? sessionContinuationId : undefined
-                }
-              >
-                {renderHistoryRows(
-                  item === anchorGroup
-                    ? item.items.slice(0, anchorGroupIndex)
-                    : item.items,
-                )}
-              </SessionSegment>
-            </TranscriptColumn>
-          );
-        }
-        return (
-          <TranscriptColumn key={item.key}>
-            {renderHistoryRows(item.items)}
-          </TranscriptColumn>
-        );
-      }
+    const renderGroupedHistoryItem = (item: TranscriptItem, _index: number) => {
       return (
         <TranscriptColumn key={item.key}>
           <TranscriptRow
@@ -766,115 +399,25 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
       ...partition.responseItems,
     ].findLast((item) => item.kind === "message");
     const latestStreaming = isActivityLive(turnPhase);
-    const renderLatestRows = (rows: SessionGroupSegment["items"]) => {
-      const anchorIndex = rows.indexOf(partition.anchorMessage!);
-      return rows.map((item, index) => (
-        <TranscriptRow
-          key={item.key}
-          item={item}
-          {...rowProps}
-          responseArtifacts={responseArtifactsByKey.get(item.key)}
-          isStreaming={latestStreaming && index > anchorIndex}
-          isLatestMessage={item === latestMessageItem}
-        />
-      ));
-    };
     const renderGroupedLatest = () => {
-      const hasSegment = grouped.latest.some(
-        (item) => item.kind === "sessionGroup",
-      );
-      if (!hasSegment && partition.anchorMessage) {
-        return (
-          <>
+      return (
+        <>
+          {partition.anchorMessage && (
             <TranscriptRow
               item={partition.anchorMessage}
               {...rowProps}
               isLatestMessage={!latestMessageItem}
             />
-            <SessionSegment
-              key="latest-session-shell"
-              disclosure={disclosure}
-              clockConnected={rest.sessionClockConnected}
-              clockNow={rest.sessionClockNow}
-            >
-              <LatestTurnResponse
-                responseItems={partition.responseItems}
-                {...rowProps}
-                responseArtifactsByKey={responseArtifactsByKey}
-                isStreaming={latestStreaming}
-              />
-            </SessionSegment>
-          </>
-        );
-      }
-      return grouped.latest.map((item, index) => {
-        if (item.kind === "sessionGroup") {
-          if (item === anchorGroup) {
-            return (
-              <SessionGroupContinuation
-                key={item.key}
-                id={sessionContinuationId}
-                mode={MODE_PRESENTATION[item.modeSession.mode]}
-                open={disclosure.isSessionOpen(item.modeSession.id)}
-              >
-                {renderLatestRows(item.items.slice(anchorGroupIndex))}
-              </SessionGroupContinuation>
-            );
-          }
-          const descriptor = descriptorsById.get(item.modeSession.id);
-          if (descriptor) {
-            const preservesLatestResponse =
-              !item.items.includes(partition.anchorMessage!) &&
-              item.items.length === partition.responseItems.length &&
-              item.items.every(
-                (row, index) => row === partition.responseItems[index],
-              );
-            return (
-              <SessionSegment
-                key={
-                  preservesLatestResponse ? "latest-session-shell" : item.key
-                }
-                segment={item}
-                spaceBefore={
-                  (grouped.latest[index - 1] ?? grouped.history.at(-1))
-                    ?.kind !== "sessionGroup"
-                }
-                descriptor={descriptor}
-                disclosure={disclosure}
-                onBeforeToggle={rest.onBeforeSessionDisclosureToggle}
-                clockConnected={rest.sessionClockConnected}
-                clockNow={rest.sessionClockNow}
-              >
-                {preservesLatestResponse ? (
-                  <LatestTurnResponse
-                    responseItems={partition.responseItems}
-                    {...rowProps}
-                    responseArtifactsByKey={responseArtifactsByKey}
-                    isStreaming={latestStreaming}
-                  />
-                ) : (
-                  renderLatestRows(item.items)
-                )}
-              </SessionSegment>
-            );
-          }
-          return (
-            <Fragment key={item.key}>{renderLatestRows(item.items)}</Fragment>
-          );
-        }
-        return (
-          <TranscriptRow
-            key={item.key}
-            item={item}
+          )}
+          <LatestTurnResponse
+            responseItems={partition.responseItems}
             {...rowProps}
-            responseArtifacts={responseArtifactsByKey.get(item.key)}
+            responseArtifactsByKey={responseArtifactsByKey}
             isStreaming={latestStreaming}
-            isLatestMessage={item === latestMessageItem}
           />
-        );
-      });
+        </>
+      );
     };
-
     return (
       <div
         key={conversationId}
@@ -915,9 +458,6 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
            *  the flag skips past them. With an anchor present the latest
            *  turn owns the flag instead (see `LatestTurnRow`). */}
           {grouped.history.map(renderGroupedHistoryItem)}
-          {anchorGroup
-            ? renderGroupedHistoryItem(anchorGroup, grouped.history.length)
-            : null}
           {/* Latest-edge region: contains the latest-turn cluster and the
            *  assistant avatar. Two layout modes:
            *
@@ -951,14 +491,16 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
           {(partition.anchorMessage || rest.renderAvatar) && (
             <TranscriptColumn
               className="flex flex-col"
-              minHeight={anchorVisible ? viewportMinHeight : undefined}
+              minHeight={
+                partition.anchorMessage ? viewportMinHeight : undefined
+              }
             >
               {partition.anchorMessage && renderGroupedLatest()}
               {rest.renderAvatar && (
                 <div
                   data-latest-assistant-avatar="true"
                   data-copy-exclude
-                  className={`flex justify-start pl-1 pb-2 ${avatarFollowsSession ? "pt-0" : "pt-3"} transition-[padding-top] duration-300 ease-out motion-reduce:transition-none`}
+                  className="flex justify-start pl-1 pb-2 pt-3 transition-[padding-top] duration-300 ease-out motion-reduce:transition-none"
                 >
                   {rest.renderAvatar()}
                 </div>

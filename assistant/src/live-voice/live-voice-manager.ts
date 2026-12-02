@@ -11,7 +11,6 @@
 
 import { createRequire } from "node:module";
 
-import { isModeSessionRecoveryHealthy } from "../config/session-groups-gate.js";
 import type { SubagentParentNotification } from "../subagent/parent-notification.js";
 import { getLogger } from "../util/logger.js";
 import { getObjectProperty } from "../util/object.js";
@@ -78,31 +77,7 @@ export function getLiveVoiceSessionManager(): LiveVoiceSessionManager {
         if (!isLiveVoiceSessionFactory(createSession)) {
           throw new TypeError("Missing live voice session factory");
         }
-        const modeSessionOptions = isModeSessionRecoveryHealthy()
-          ? {
-              acquireModeSessionResidency: async (conversationId: string) => {
-                const { ensureConversationExists } =
-                  await import("../persistence/conversation-crud.js");
-                const { publishConversationListAndMetadataChanged } =
-                  await import("../runtime/sync/resource-sync-events.js");
-                if (ensureConversationExists(conversationId, "cadet")) {
-                  publishConversationListAndMetadataChanged(
-                    "created",
-                    conversationId,
-                  );
-                }
-                const { getOrCreateConversation } =
-                  await import("../daemon/conversation-store.js");
-                const conversation =
-                  await getOrCreateConversation(conversationId);
-                return {
-                  coordinator: conversation.modeSessions,
-                  release: conversation.acquireLiveVoiceResidency(),
-                };
-              },
-            }
-          : {};
-        return createSession(context, modeSessionOptions);
+        return createSession(context);
       },
       // The manager reclaims a slot on its own only when a session stopped
       // behaving: either its teardown overran the close budget, or its client

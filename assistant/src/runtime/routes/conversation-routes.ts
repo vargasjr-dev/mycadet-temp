@@ -20,7 +20,6 @@ import {
   createUserMessage,
 } from "../../agent/message-types.js";
 import type { AssistantEvent } from "../../api/index.js";
-import { ModeSessionDescriptorSchema } from "../../api/mode-session.js";
 import {
   BackgroundToolCompletionSchema,
   type ConversationContentBlock,
@@ -45,7 +44,6 @@ import {
 import { getConversationProfilesForProvider } from "../../config/default-profile-catalog.js";
 import { isHttpAuthDisabled } from "../../config/env.js";
 import { getConfig } from "../../config/loader.js";
-import { isModeSessionRecoveryHealthy } from "../../config/session-groups-gate.js";
 import { consolidateMessageRows } from "../../conversations/message-consolidation.js";
 import { resolveTurnCommitWaitMs } from "../../daemon/abort-watchdog.js";
 import { createApprovalConversationGenerator } from "../../daemon/approval-generators.js";
@@ -136,7 +134,6 @@ import {
   getOrCreateConversation,
   recordStandardConversationCreated,
 } from "../../persistence/conversation-key-store.js";
-import { listConversationModeSessionsByIds } from "../../persistence/conversation-mode-sessions.js";
 import { searchConversations } from "../../persistence/conversation-queries.js";
 import { isBackgroundEventMetadata } from "../../persistence/conversation-types.js";
 import { isHiddenMessageMetadata } from "../../persistence/conversation-types.js";
@@ -148,10 +145,7 @@ import {
   messageMetadataIsAmbientSightKeep,
 } from "../../persistence/conversation-types.js";
 import { linkRequestLogsToMessage } from "../../persistence/llm-request-log-store.js";
-import {
-  mergeMessageMetadata,
-  readModeSessionMetadata,
-} from "../../persistence/message-metadata.js";
+import { mergeMessageMetadata } from "../../persistence/message-metadata.js";
 import { MEMORY_RETROSPECTIVE_FORK_SOURCE } from "../../plugins/defaults/memory/memory-retrospective-constants.js";
 import { normalizeOnboardingContext } from "../../prompts/normalize-onboarding.js";
 import { writeOnboardingSection } from "../../prompts/persona-resolver.js";
@@ -862,28 +856,6 @@ function displayRowFilter(conversationId: string): (m: MessageRow) => boolean {
     (m.role === "user" || m.role === "assistant");
 }
 
-const MAX_REQUESTED_MODE_SESSION_IDS = 100;
-const MAX_MODE_SESSION_ID_LENGTH = 200;
-
-function parseRequestedModeSessionIds(raw: unknown): string[] {
-  if (raw === undefined) {
-    return [];
-  }
-  if (typeof raw !== "string") {
-    throw new BadRequestError(
-      "modeSessionIds must be a comma-separated string",
-    );
-  }
-  const ids = [...new Set(raw.split(",").map((id) => id.trim()))];
-  if (
-    ids.length > MAX_REQUESTED_MODE_SESSION_IDS ||
-    ids.some((id) => id.length === 0 || id.length > MAX_MODE_SESSION_ID_LENGTH)
-  ) {
-    throw new BadRequestError("modeSessionIds contains an invalid session ID");
-  }
-  return ids;
-}
-
 const listMessagesResponseSchema = z.object({
   messages: z
     .array(ConversationMessageSchema)
@@ -916,12 +888,6 @@ const listMessagesResponseSchema = z.object({
     .optional()
     .describe(
       "Whether the agent is currently mid-turn for this conversation, sourced authoritatively from the persisted `processing_started_at` column. `true` means a turn is in flight; `false` means the conversation is idle. Clients use this to recover from a dropped SSE stream: if a turn appears to be running locally but the server reports `processing: false`, the turn has ended (or died) and the UI should stop waiting rather than spin indefinitely. Absent on older daemons that predate this field.",
-    ),
-  modeSessions: z
-    .array(ModeSessionDescriptorSchema)
-    .optional()
-    .describe(
-      "Conversation-owned mode-session summaries referenced by this page or explicitly requested by ID.",
     ),
 });
 
@@ -960,9 +926,6 @@ export async function handleListMessages({
   const beforeTimestampRaw = queryParams?.beforeTimestamp;
   const limitRaw = queryParams?.limit;
   const pageRaw = queryParams?.page;
-  const requestedModeSessionIds = parseRequestedModeSessionIds(
-    queryParams?.modeSessionIds,
-  );
 
   // Validate: reject NaN values with 400
   if (beforeTimestampRaw != null && isNaN(Number(beforeTimestampRaw))) {
@@ -1066,47 +1029,8 @@ export async function handleListMessages({
   // consolidation is deferred to compaction for prefix-cache stability.
   // Merge here at query time so renderHistoryContent produces the same
   // contentOrder shape as streaming (consecutive tool refs grouped together).
-  const pageModeSessionIds = rawMessages.flatMap((message) => {
-    const owner = readModeSessionMetadata(message.metadata);
-    return owner ? [owner.id] : [];
-  });
-  const summaries = listConversationModeSessionsByIds(resolvedConversationId, [
-    ...new Set([...pageModeSessionIds, ...requestedModeSessionIds]),
-  ]);
-  const validOwners = new Map(
-    summaries.map((summary) => [summary.id, summary.mode]),
-  );
-  const projectionMessages = rawMessages.map((message) => {
-    const owner = readModeSessionMetadata(message.metadata);
-    if (!owner || validOwners.get(owner.id) === owner.mode) {
-      return message;
-    }
-    return {
-      ...message,
-      metadata: mergeMessageMetadata(message.metadata, {
-        modeSession: undefined,
-      }),
-    };
-  });
-  const {
-    messages: consolidatedMessages,
-    mergedIdMap,
-    modeSessionActivityMap,
-  } = consolidateMessageRows(projectionMessages);
-  const liveConversation = findConversation(resolvedConversationId);
-  const modeSessions = summaries
-    .filter(
-      (summary) =>
-        isModeSessionRecoveryHealthy() || summary.status !== "active",
-    )
-    .flatMap((summary) => {
-      const descriptor = liveConversation?.modeSessions
-        ? liveConversation.modeSessions.describeSummary(summary)
-        : summary.status !== "active"
-          ? { summary }
-          : undefined;
-      return descriptor ? [descriptor] : [];
-    });
+  const { messages: consolidatedMessages, mergedIdMap } =
+    consolidateMessageRows(rawMessages);
   const assistantSlackDisplayName = getAssistantName()?.trim() || undefined;
 
   // Parse each row's stored content and per-message metadata. Rendering is
@@ -1233,7 +1157,6 @@ export async function handleListMessages({
       slackMessage,
       deletedAt,
       clientMessageId: msg.clientMessageId ?? undefined,
-      modeSession: readModeSessionMetadata(msg.metadata),
     };
   });
 
@@ -1250,9 +1173,6 @@ export async function handleListMessages({
   const messages: RuntimeMessagePayload[] = await Promise.all(
     parsed.map(async (m) => {
       const mergedMessageIds = m.id ? (mergedIdMap.get(m.id) ?? []) : [];
-      const modeSessionActivity = m.id
-        ? modeSessionActivityMap.get(m.id)
-        : undefined;
 
       // Hydrate the row's attachments from the DB. A metadata-only query avoids
       // loading large base64 blobs for non-image attachments (documents, audio);
@@ -1431,8 +1351,6 @@ export async function handleListMessages({
       return {
         id: m.id ?? "",
         ...(mergedMessageIds.length > 0 ? { mergedMessageIds } : {}),
-        ...(m.modeSession ? { modeSession: m.modeSession } : {}),
-        ...(modeSessionActivity ? { modeSessionActivity } : {}),
         ...(m.clientMessageId ? { clientMessageId: m.clientMessageId } : {}),
         role: m.role,
         timestamp: new Date(displayTimestamp).toISOString(),
@@ -1517,7 +1435,6 @@ export async function handleListMessages({
         oldestMessageId: oldestMessageId ?? null,
         seq: persistedSeq,
         processing,
-        ...(modeSessions.length > 0 ? { modeSessions } : {}),
       };
     }
 
@@ -1528,7 +1445,6 @@ export async function handleListMessages({
       ...(oldestMessageId != null ? { oldestMessageId } : {}),
       seq: persistedSeq,
       processing,
-      ...(modeSessions.length > 0 ? { modeSessions } : {}),
     };
   }
 
@@ -1536,7 +1452,6 @@ export async function handleListMessages({
     messages,
     seq: persistedSeq,
     processing,
-    ...(modeSessions.length > 0 ? { modeSessions } : {}),
   };
 }
 
@@ -3111,7 +3026,6 @@ export async function handleSendMessage(
           messageId,
           requestId,
           clientMessageId,
-          modeSession: conversation.modeSessions.getTurnOwner(requestId),
         });
         // The row this echo announces was durably persisted above, so advance
         // the snapshot↔stream anchor to the echo's seq (stamped inline by
@@ -3462,13 +3376,6 @@ export const ROUTES: RouteDefinition[] = [
         type: "integer",
         required: false,
         description: "Maximum number of messages to return.",
-      },
-      {
-        name: "modeSessionIds",
-        type: "string",
-        required: false,
-        description:
-          "Comma-separated mode-session IDs to include with summaries for loaded active groups outside this page.",
       },
     ],
     responseBody: listMessagesResponseSchema,

@@ -38,7 +38,6 @@ import {
 import { resolveCallSiteConfig } from "../config/llm-resolver.js";
 import { getConfig } from "../config/loader.js";
 import type { LLMCallSite, Speed } from "../config/schemas/llm.js";
-import { isModeSessionRecoveryHealthy } from "../config/session-groups-gate.js";
 import {
   derefToolResultReReads,
   postTurnTruncateToolResults,
@@ -122,7 +121,6 @@ import type { WorkspaceGitService } from "../workspace/git-service.js";
 import type { commitTurnChanges } from "../workspace/turn-commit.js";
 import { trackDaemonActivity, turnActivityLabel } from "./activity-trail.js";
 import type { AssistantAttachmentDraft } from "./assistant-attachments.js";
-import { ComputerUseModeSessionProducer } from "./computer-use-mode-session.js";
 import type { AssistantSurface } from "./conversation-agent-loop.js";
 import {
   applyCompactionResult,
@@ -150,7 +148,6 @@ import {
   persistUserMessage as persistUserMessageImpl,
   redirectToSecurePrompt as redirectToSecurePromptImpl,
 } from "./conversation-messaging.js";
-import { ConversationModeSessionCoordinator } from "./conversation-mode-session.js";
 // Extracted modules
 import { registerConversationNotifiers } from "./conversation-notifiers.js";
 import type { ProcessMessageOptions } from "./conversation-process.js";
@@ -196,7 +193,6 @@ import type { ConversationTransportMetadata } from "./message-types/conversation
 import { isHostProxyTransport } from "./message-types/conversations.js";
 import { UsageStats } from "./message-types/shared.js";
 import { conversationMetadataSyncTag } from "./message-types/sync.js";
-import { bestEffortModeSessionTracking } from "./mode-session-tracking.js";
 import { renderReactionHistoryText } from "./reaction-history-render.js";
 import type { QueuedReactionRecord } from "./reaction-record.js";
 import { startsNewTurn } from "./summarize-boundary.js";
@@ -492,11 +488,6 @@ export class Conversation {
    */
   enabledPlugins: string[] | null = null;
   /** @internal */ currentRequestId?: string;
-  /** Canonical recorded-session ownership for this conversation. */
-  readonly modeSessions: ConversationModeSessionCoordinator;
-  /** Computer-use producer mapped onto the canonical session coordinator. */
-  readonly computerUseModeSessions: ComputerUseModeSessionProducer;
-  private liveVoiceResidencyLeases = 0;
   /**
    * The `clientMessageId` the running turn was started by, recorded in the same
    * synchronous step that takes the processing lock.
@@ -937,11 +928,6 @@ export class Conversation {
     const { maxTokens, speedOverride, cacheTtl, modelOverride } = options ?? {};
     const enableNativeWebSearch = options?.enableNativeWebSearch ?? false;
     this.conversationId = conversationId;
-    this.modeSessions = new ConversationModeSessionCoordinator(conversationId);
-    this.computerUseModeSessions = new ComputerUseModeSessionProducer(
-      this.modeSessions,
-      isModeSessionRecoveryHealthy,
-    );
     this.parentConversationId = options?.parentConversationId;
     this.systemPrompt = systemPrompt;
     this.provider = provider;
@@ -2567,32 +2553,15 @@ export class Conversation {
     return !this.queue.isEmpty;
   }
 
-  acquireLiveVoiceResidency(): () => void {
-    this.liveVoiceResidencyLeases += 1;
-    let released = false;
-    return () => {
-      if (released) {
-        return;
-      }
-      released = true;
-      this.liveVoiceResidencyLeases = Math.max(
-        0,
-        this.liveVoiceResidencyLeases - 1,
-      );
-    };
-  }
-
   /**
    * True when dropping this instance would lose work that is still in flight:
-   * a live turn, queued successor, child subagent, or mode-session lifecycle.
+   * a live turn, queued successor, or child subagent.
    */
   hasInFlightWork(): boolean {
     return (
       this.isProcessing() ||
       this.hasQueuedMessages() ||
       this.pendingQueuedDispatches.size > 0 ||
-      this.liveVoiceResidencyLeases > 0 ||
-      this.modeSessions.hasResidentWork() ||
       getSubagentManager().hasActiveChildren(this.conversationId)
     );
   }
@@ -2702,15 +2671,6 @@ export class Conversation {
   setHostCuProxy(proxy: HostCuProxy | undefined): void {
     if (this.hostCuProxy && this.hostCuProxy !== proxy) {
       const previousProxy = this.hostCuProxy;
-      bestEffortModeSessionTracking("computer use proxy replacement", () => {
-        this.computerUseModeSessions.endTask({
-          turnId: this.currentRequestId,
-          source: {
-            sourceId: previousProxy.sourceId,
-            generation: previousProxy.resetGeneration,
-          },
-        });
-      });
       this.hostCuProxy.dispose();
     }
     this.hostCuProxy = proxy;

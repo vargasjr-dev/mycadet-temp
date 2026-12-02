@@ -100,10 +100,7 @@ import {
   getCurrentSeq,
   stampAndBuffer,
 } from "../runtime/assistant-stream-state.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -165,7 +162,6 @@ function createMockDeps({
       },
       markWorkspaceTopLevelDirty: () => {},
       currentTurnSurfaces: [],
-      modeSessions: mockUnownedModeSessions(),
       ...ctx,
     }),
     onEvent: (msg: AssistantEvent) => {

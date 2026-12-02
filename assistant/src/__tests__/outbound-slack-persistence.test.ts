@@ -194,10 +194,7 @@ import {
 } from "../daemon/conversation-agent-loop-handlers.js";
 import { readSlackMetadataFromMessageMetadata } from "../messaging/providers/slack/message-metadata.js";
 import { deliverReplyViaCallback } from "../runtime/channel-reply-delivery.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 import { setConfig } from "./helpers/set-config.js";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -229,7 +226,6 @@ function makeDeps(
         sourceThreadId: overrides.sourceThreadId,
       },
       clientTimezone: overrides.clientTimezone,
-      modeSessions: mockUnownedModeSessions(),
     }),
     onEvent: (_msg: AssistantEvent) => {},
     reqId: "test-req-id",

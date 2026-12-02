@@ -23,7 +23,6 @@ import type { Conversation } from "../daemon/conversation.js";
 import { PermissionPrompter } from "../permissions/prompter.js";
 import { ContextWindowManager } from "../plugins/defaults/compaction/window-manager.js";
 import { ConversationGraphMemory } from "../plugins/defaults/memory/graph/conversation-graph-memory.js";
-import { mockUnownedModeSessions } from "./helpers/mock-conversation.js";
 import { createMockProvider } from "./helpers/mock-provider.js";
 import { setConfig } from "./helpers/set-config.js";
 
@@ -135,7 +134,6 @@ function makeCtx(overrides: Partial<Context> = {}): Conversation {
     pendingSurfaceActions: new Map(),
     surfaceActionRequestIds: new Set<string>(),
     currentTurnSurfaces: [],
-    modeSessions: mockUnownedModeSessions(),
     workingDir: "/tmp",
     channelCapabilities: undefined,
     commandIntent: undefined,

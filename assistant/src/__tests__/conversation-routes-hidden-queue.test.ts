@@ -138,7 +138,6 @@ import { callHandler } from "./helpers/call-route-handler.js";
 import {
   asConversation,
   mockMessageQueue,
-  mockUnownedModeSessions,
 } from "./helpers/mock-conversation.js";
 
 const CONV_ID = "conv-hidden-queue";
@@ -184,7 +183,6 @@ function makeConversationWithPendingConfirmation(
       },
     }),
     currentRequestId: undefined,
-    modeSessions: mockUnownedModeSessions(),
     queue: mockMessageQueue({
       length: 0,
       promoteToHead: queuedItem,

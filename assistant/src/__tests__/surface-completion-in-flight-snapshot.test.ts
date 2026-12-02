@@ -50,7 +50,6 @@ import {
 } from "../persistence/conversation-crud.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
-import { mockUnownedModeSessions } from "./helpers/mock-conversation.js";
 import { asConversation } from "./helpers/mock-conversation.js";
 beforeAll(async () => {
   await initializeDb();
@@ -94,7 +93,6 @@ function makeContext(): Conversation {
     accumulatedSurfaceState: new Map<string, Record<string, unknown>>(),
     surfaceActionRequestIds: new Set<string>(),
     currentTurnSurfaces: [],
-    modeSessions: mockUnownedModeSessions(),
     pendingStandaloneSurfaces: new Map(),
     recentlyCompletedStandaloneSurfaces: new Map(),
     isProcessing: () => false,
