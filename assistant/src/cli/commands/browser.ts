@@ -140,8 +140,10 @@ function attachOperationAction(
     // The CLI pins the assistant's own Playwright browser as the default
     // backend; an explicit --target-client-id routes to that client's
     // browser instead and the mode is left to the daemon's routing.
+    // "playwright" (not "local"): several future providers will also be
+    // local, so the mode names the software, not the location.
     if (!parentOpts.targetClientId) {
-      input.browser_mode = "local";
+      input.browser_mode = "playwright";
     }
     if (parentOpts.targetClientId) {
       input.target_client_id = parentOpts.targetClientId;
@@ -358,7 +360,7 @@ export function registerBrowserCommand(program: Command): void {
             body: {
               command: "list",
               sessionId,
-              ...(targetClientId ? {} : { browserMode: "local" }),
+              ...(targetClientId ? {} : { browserMode: "playwright" }),
               ...(conversationId ? { conversationId } : {}),
               ...(targetClientId ? { targetClientId } : {}),
             },
@@ -416,7 +418,7 @@ export function registerBrowserCommand(program: Command): void {
             body: {
               command: "select",
               sessionId,
-              ...(targetClientId ? {} : { browserMode: "local" }),
+              ...(targetClientId ? {} : { browserMode: "playwright" }),
               tabId,
               ...(conversationId ? { conversationId } : {}),
               ...(targetClientId ? { targetClientId } : {}),
@@ -463,7 +465,7 @@ export function registerBrowserCommand(program: Command): void {
             body: {
               command: "new",
               sessionId,
-              ...(targetClientId ? {} : { browserMode: "local" }),
+              ...(targetClientId ? {} : { browserMode: "playwright" }),
               ...(opts.url ? { url: opts.url } : {}),
               ...(conversationId ? { conversationId } : {}),
               ...(targetClientId ? { targetClientId } : {}),
@@ -517,7 +519,7 @@ export function registerBrowserCommand(program: Command): void {
             body: {
               command: "close",
               sessionId,
-              ...(targetClientId ? {} : { browserMode: "local" }),
+              ...(targetClientId ? {} : { browserMode: "playwright" }),
               tabId,
               ...(conversationId ? { conversationId } : {}),
               ...(targetClientId ? { targetClientId } : {}),

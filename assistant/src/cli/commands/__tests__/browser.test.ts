@@ -224,7 +224,7 @@ describe("IPC payload mapping", () => {
     expect(lastIpcCall!.method).toBe("browser_execute");
     expect(lastBody().operation).toBe("navigate");
     expect(lastBody().input).toEqual({
-      browser_mode: "local",
+      browser_mode: "playwright",
       url: "https://example.com",
     });
     expect(lastBody().sessionId).toBe("default");
@@ -239,7 +239,7 @@ describe("IPC payload mapping", () => {
       "--allow-private-network",
     ]);
     expect(lastBody().input).toEqual({
-      browser_mode: "local",
+      browser_mode: "playwright",
       url: "http://localhost:3000",
       allow_private_network: true,
     });
@@ -257,7 +257,7 @@ describe("IPC payload mapping", () => {
     ]);
     expect(lastBody().operation).toBe("type");
     expect(lastBody().input).toEqual({
-      browser_mode: "local",
+      browser_mode: "playwright",
       text: "hello world",
       element_id: "e14",
       clear_first: true,
@@ -283,7 +283,10 @@ describe("IPC payload mapping", () => {
   test("press-key maps --key", async () => {
     await runCommand(["browser", "press-key", "--key", "Enter"]);
     expect(lastBody().operation).toBe("press_key");
-    expect(lastBody().input).toEqual({ browser_mode: "local", key: "Enter" });
+    expect(lastBody().input).toEqual({
+      browser_mode: "playwright",
+      key: "Enter",
+    });
   });
 
   test("fill-credential maps --service, --field, --press-enter", async () => {
@@ -298,7 +301,7 @@ describe("IPC payload mapping", () => {
     ]);
     expect(lastBody().operation).toBe("fill_credential");
     expect(lastBody().input).toEqual({
-      browser_mode: "local",
+      browser_mode: "playwright",
       service: "github",
       field: "token",
       press_enter: true,
@@ -316,7 +319,7 @@ describe("IPC payload mapping", () => {
     ]);
     expect(lastBody().operation).toBe("select_option");
     expect(lastBody().input).toEqual({
-      browser_mode: "local",
+      browser_mode: "playwright",
       value: "us",
       selector: "#country",
     });
@@ -345,20 +348,20 @@ describe("IPC payload mapping", () => {
   test("snapshot sends empty input", async () => {
     await runCommand(["browser", "snapshot"]);
     expect(lastBody().operation).toBe("snapshot");
-    expect(lastBody().input).toEqual({ browser_mode: "local" });
+    expect(lastBody().input).toEqual({ browser_mode: "playwright" });
   });
 
   test("screenshot sends empty input by default", async () => {
     await runCommand(["browser", "screenshot"]);
     expect(lastBody().operation).toBe("screenshot");
-    expect(lastBody().input).toEqual({ browser_mode: "local" });
+    expect(lastBody().input).toEqual({ browser_mode: "playwright" });
   });
 
   test("status maps --check-local-launch", async () => {
     await runCommand(["browser", "status", "--check-local-launch"]);
     expect(lastBody().operation).toBe("status");
     expect(lastBody().input).toEqual({
-      browser_mode: "local",
+      browser_mode: "playwright",
       check_local_launch: true,
     });
   });
@@ -412,7 +415,7 @@ describe("IPC payload mapping", () => {
     await runCommand(["browser", "navigate", "--url", "http://localhost:3000"]);
     expect(lastBody().operation).toBe("navigate");
     const input = jsonObjectSchema.parse(lastBody().input);
-    expect(input.browser_mode).toBe("local");
+    expect(input.browser_mode).toBe("playwright");
     expect(input.url).toBe("http://localhost:3000");
   });
 
@@ -638,7 +641,7 @@ describe("tabs routing", () => {
     expect(result.exitCode).toBe(0);
     expect(lastIpcCall?.method).toBe("browser_tabs");
     expect(lastBody()).toMatchObject({
-      browserMode: "local",
+      browserMode: "playwright",
       command: args[0],
     });
   });

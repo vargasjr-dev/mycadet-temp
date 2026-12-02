@@ -17,7 +17,7 @@ import type {
   BrowserOperationMeta,
   OperationField,
 } from "../../browser/types.js";
-import { DESKTOP_HELP_GUIDANCE } from "../../util/browser-human-verification.js";
+import { HUMAN_VERIFICATION_GUIDANCE } from "../../util/browser-human-verification.js";
 import type {
   CliCommandHelp,
   CliOptionHelp,
@@ -99,50 +99,25 @@ export const browserHelp: CliCommandHelp = {
     },
   ],
   helpText: `
-Browser operations are executed through the running assistant.
-The CLI always drives the assistant's own Playwright-managed Chromium
-(local mode); pass --target-client-id to route to a specific client's
-browser instead. Run navigate --url <url> directly to open a page.
-The first browser command starts Chromium and completes the requested
-action without downloading or installing anything when the browser is
-already on the machine.
-Report availability errors without switching to a personal computer.
-The assistant manages Chromium startup. Do not launch a separate browser
-stack, install desktop packages, or drive webpages with shell-level xdotool.
-Screenshot captures the page directly over CDP as a color JPEG. Use --output
-to save it and file_read to view it. Do not use shell-level xwd or custom
-screenshot conversion scripts.
-Use snapshot for current element IDs and tabs list for current tab IDs.
-Refresh the snapshot after navigation, tab changes or stale-element errors.
-Inspect the result before retrying a failed action; it may have happened.
-Browser toolbar controls, native dialogs and other apps are outside this
-CLI's page controls.
-For logins, use saved credentials first. Securely collect missing credentials
-with assistant credentials prompt, then fill the login form yourself.
-${DESKTOP_HELP_GUIDANCE}
-Each subcommand maps to a browser operation and communicates
-with the assistant process.
-
-The --session flag groups sequential commands so they share browser
-state (same page, cookies, etc.). Different session IDs create
-independent browser contexts.
-
-The --browser-mode flag pins the browser backend for all operations
-in the invocation. Valid modes: auto (default), extension, cdp-inspect,
-local. Useful for debugging or when deterministic backend selection
-is required.
+Browser operations run through the assistant's own Playwright Chromium;
+pass --target-client-id to route to a specific client's browser instead.
+Run navigate --url <url> to open a page.
+Use snapshot for current element IDs and tabs list for tab IDs; refresh
+after navigation or stale-element errors.
+Screenshot captures over CDP as a JPEG — use --output to save it and
+file_read to view it.
+For logins, use saved credentials first; collect missing ones with
+assistant credentials prompt.
+${HUMAN_VERIFICATION_GUIDANCE}
+The --session flag groups sequential commands so they share browser state.
 
 Examples:
-  $ assistant browser --virtual-desktop status
-  $ assistant browser --virtual-desktop screenshot --output /tmp/desktop-page.jpg
   $ assistant browser navigate --url https://example.com
   $ assistant browser snapshot
   $ assistant browser click --selector "#login"
-  $ assistant browser type --text "hello" --element-id e14
   $ assistant browser screenshot --output page.jpg
   $ assistant browser --session myflow navigate --url https://example.com
-  $ assistant browser --browser-mode local navigate --url http://localhost:3000
-  $ assistant browser --json screenshot`,
+`,
   subcommands: [
     ...BROWSER_OPERATION_META.map(operationToSubcommand),
     {
