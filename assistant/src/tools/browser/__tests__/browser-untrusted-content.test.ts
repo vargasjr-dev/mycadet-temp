@@ -497,7 +497,13 @@ describe("browser_navigate fences page-derived content", () => {
       locationHref: "https://evil.example.com/sso/login?next=/post",
       authChallenge: {
         type: "login",
-        fields: [{ label: "Password", type: "password", selector: 'input[type="password"]' }],
+        fields: [
+          {
+            label: "Password",
+            type: "password",
+            selector: 'input[type="password"]',
+          },
+        ],
       },
     });
 
