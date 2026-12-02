@@ -12,7 +12,6 @@ export type GatewayConfig = {
   port: number;
   routingEntries: RoutingEntry[];
   runtimeProxyRequireAuth: boolean;
-  runtimeTimeoutMs: number;
 };
 
 type RoutingEntry = {
@@ -117,13 +116,6 @@ export function loadConfig(): GatewayConfig {
   const runtimeProxyRequireAuth =
     process.env.RUNTIME_PROXY_REQUIRE_AUTH !== "false";
 
-  const runtimeTimeoutMs =
-    parsePositiveInteger(
-      process.env.RUNTIME_TIMEOUT_MS,
-      "RUNTIME_TIMEOUT_MS",
-    ) ??
-    parsePositiveInteger(gw.runtimeTimeoutMs, "gateway.runtimeTimeoutMs") ??
-    30000;
   let routingEntries: RoutingEntry[] = [];
   if (process.env.ROUTING_ENTRIES) {
     try {
@@ -144,7 +136,6 @@ export function loadConfig(): GatewayConfig {
       hasTunnelBaseUrl: !!tunnelBaseUrl,
       port,
       runtimeProxyRequireAuth,
-      runtimeTimeoutMs,
     },
     "Configuration loaded",
   );
@@ -155,8 +146,21 @@ export function loadConfig(): GatewayConfig {
     port,
     routingEntries,
     runtimeProxyRequireAuth,
-    runtimeTimeoutMs,
   };
+}
+
+/**
+ * The per-request ceiling for calls into the assistant runtime. Env-only by
+ * design: the workspace config file is writable by the assistant container,
+ * and the assistant must not be able to edit gateway settings.
+ */
+export function getRuntimeTimeoutMs(): number {
+  return (
+    parsePositiveInteger(
+      process.env.RUNTIME_TIMEOUT_MS,
+      "RUNTIME_TIMEOUT_MS",
+    ) ?? 30000
+  );
 }
 
 /**

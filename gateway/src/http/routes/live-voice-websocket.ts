@@ -328,7 +328,7 @@ export const ROUTES: RouteDefinition[] = [
   {
     path: /^\/(?:assistants\/([^/]+)\/)?live-voice\/?$/,
     upgradesOnly: true,
-    handler: async (req, _params, _getClientIp, server) =>
+    handler: async (req, _params, server) =>
       await handleLiveVoiceWs(req, server),
   },
 ];

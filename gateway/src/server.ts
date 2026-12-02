@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Server, ServerWebSocket } from "bun";
+import type { ServerWebSocket } from "bun";
 import { forwardedIdentityHeaders } from "@mycadet/assistant-client";
 import { getAuthRateLimiter } from "./auth-rate-limiter.js";
 import { loadConfig } from "./config.js";
@@ -62,7 +62,8 @@ import {
 } from "./http/middleware/cors.js";
 import { validateEdgeToken } from "./auth/token-exchange.js";
 import { checkAuthRateLimit } from "./http/middleware/rate-limit.js";
-import { dispatchRoute, type GetClientIp } from "./http/router.js";
+import { dispatchRoute } from "./http/router.js";
+import { getClientIp } from "./util/get-client-ip.js";
 import { refreshRouteSchema } from "./ipc/route-schema-cache.js";
 import { runPostAssistantReady } from "./post-assistant-ready.js";
 import {
@@ -105,14 +106,6 @@ function closeUnknownSocket(
 ): void {
   log.warn({ phase }, "WebSocket closed with unknown socket type");
   ws.close(1008, "unknown socket type");
-}
-
-function getClientIp(
-  req: Request,
-  server: Server<unknown> | undefined,
-): string {
-  const addr = server?.requestIP(req);
-  return addr ? addr.address : "unknown";
 }
 
 export async function startServer(): Promise<() => void> {
@@ -391,12 +384,11 @@ export async function startServer(): Promise<() => void> {
 
     // Per-request IP resolver — scoped to this request so it remains
     // correct across async yields under concurrent load.
-    const resolveClientIp: GetClientIp = () => getClientIp(req, svr);
 
     const rateLimitResponse = checkAuthRateLimit(
       url,
       authRateLimiter,
-      resolveClientIp(),
+      getClientIp(req, svr),
     );
     if (rateLimitResponse) {
       if (extensionOrigin)
@@ -414,7 +406,7 @@ export async function startServer(): Promise<() => void> {
 
     // ── Route table dispatch ──
     try {
-      const response = await dispatchRoute(req, url, resolveClientIp, svr);
+      const response = await dispatchRoute(req, url, svr);
       if (response !== null) {
         if (extensionOrigin) {
           return withExtensionCorsHeaders(response, extensionOrigin);

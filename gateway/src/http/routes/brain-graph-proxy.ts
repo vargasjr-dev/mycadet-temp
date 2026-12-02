@@ -18,6 +18,7 @@ import { proxyForwardToResponse } from "@mycadet/assistant-client";
 
 import { mintUiPageToken } from "../../auth/token-exchange.js";
 import { getConfig } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import type { RouteDefinition } from "./types.js";
@@ -31,7 +32,7 @@ async function proxyTo(req: Request, path: string): Promise<Response> {
   const response = await proxyForwardToResponse(req, {
     baseUrl: config.assistantRuntimeBaseUrl,
     path,
-    timeoutMs: config.runtimeTimeoutMs,
+    timeoutMs: getRuntimeTimeoutMs(),
     fetchImpl,
   });
 

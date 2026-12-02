@@ -8,6 +8,7 @@
 import { proxyForwardToResponse } from "@mycadet/assistant-client";
 
 import { getConfig } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import type { RouteDefinition } from "./types.js";
@@ -25,7 +26,7 @@ async function proxyToRuntime(
     baseUrl: config.assistantRuntimeBaseUrl,
     path: upstreamPath,
     search: upstreamSearch || undefined,
-    timeoutMs: config.runtimeTimeoutMs,
+    timeoutMs: getRuntimeTimeoutMs(),
     fetchImpl,
   });
   const duration = Math.round(performance.now() - start);

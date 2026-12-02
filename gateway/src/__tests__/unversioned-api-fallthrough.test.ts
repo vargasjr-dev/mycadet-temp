@@ -45,7 +45,6 @@ function makeConfig(): import("../config.js").GatewayConfig {
     routingEntries: [],
     port: 7830,
     runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
   };
 }
 
@@ -78,7 +77,7 @@ async function dispatch(
     method,
     headers: { authorization: "Bearer tok-edge" },
   });
-  return dispatchRoute(req, url, () => "203.0.113.9", serverStub());
+  return dispatchRoute(req, url, serverStub());
 }
 
 describe("unversioned api routing (P7: the /v1 prefix is optional)", () => {

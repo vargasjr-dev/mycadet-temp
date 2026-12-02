@@ -28,7 +28,7 @@ import { PLUGIN_WEBHOOK_PATH_PATTERN } from "../../channels/plugin-ingress.js";
 import type { IngressSigner } from "../../channels/plugin-ingress.js";
 import type { RouteDefinition } from "./types.js";
 import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
-import { getConfig } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {
@@ -250,7 +250,6 @@ async function deliverFrame(
   frame: string | Uint8Array,
 ): Promise<void> {
   const { plugin, path } = data;
-  const config = getConfig();
   const call = data.ipcCall ?? ipcCallAssistant;
   const bytes =
     typeof frame === "string" ? new TextEncoder().encode(frame) : frame;
@@ -267,7 +266,7 @@ async function deliverFrame(
               : "application/octet-stream",
         },
       },
-      { timeoutMs: config.runtimeTimeoutMs, binary: bytes },
+      { timeoutMs: getRuntimeTimeoutMs(), binary: bytes },
     );
   } catch (err) {
     log.warn({ err, plugin, path }, "Plugin webhook frame delivery failed");
@@ -397,7 +396,7 @@ export const ROUTES: RouteDefinition[] = [
   {
     path: PLUGIN_WEBHOOK_PATH_PATTERN,
     upgradesOnly: true,
-    handler: async (req, params, _getClientIp, server) =>
+    handler: async (req, params, server) =>
       await handlePluginWebhookWs(req, server, params[0]!, params[1]!),
   },
 ];

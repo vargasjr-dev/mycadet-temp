@@ -20,7 +20,7 @@ import {
   RUNTIME_RETRY_INITIAL_BACKOFF_MS,
   RUNTIME_RETRY_MAX_RETRIES,
 } from "../constants.js";
-import type { GatewayConfig } from "../config.js";
+import { getRuntimeTimeoutMs, type GatewayConfig } from "../config.js";
 import { fetchImpl } from "../fetch.js";
 import { getLogger } from "../logger.js";
 
@@ -248,7 +248,7 @@ export async function forwardToRuntime(
           headers: forwardedHeaders(GATEWAY_INGRESS_IDENTITY, extraHeaders),
           body: JSON.stringify(payload),
         },
-        config.runtimeTimeoutMs,
+        getRuntimeTimeoutMs(),
       );
 
       if (response.status >= 400 && response.status < 500) {
@@ -323,7 +323,7 @@ export async function resetConversation(
           ...(sourceThreadId ? { sourceThreadId } : {}),
         }),
       },
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
   } catch (err) {
     cbOnFailure();
@@ -545,7 +545,7 @@ export async function forwardTwilioVoiceWebhook(
         }),
         body: JSON.stringify({ params, originalUrl }),
       },
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
   } catch (err) {
     cbOnFailure();
@@ -612,7 +612,7 @@ export async function forwardTwilioStatusWebhook(
         }),
         body: JSON.stringify({ params }),
       },
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
   } catch (err) {
     cbOnFailure();
@@ -659,7 +659,7 @@ export async function uploadAttachment(
         }),
         body: JSON.stringify(input),
       },
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
   } catch (err) {
     if (recordOutcome) cbOnFailure();
@@ -721,7 +721,7 @@ export async function forwardOAuthCallback(
         }),
         body: JSON.stringify({ state, code, error }),
       },
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
   } catch (err) {
     cbOnFailure();

@@ -14,7 +14,6 @@ export function makeGatewayConfig(
     port: 7830,
     routingEntries: [],
     runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
     ...overrides,
   };
 }

@@ -25,6 +25,7 @@ mock.module("../auth/guardian-bootstrap.js", () => ({
 
 let testConfig = makeConfig();
 mock.module("../config.js", () => ({
+  getRuntimeTimeoutMs: () => 30000,
   getConfig: () => testConfig,
 }));
 

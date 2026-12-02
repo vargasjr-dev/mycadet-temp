@@ -162,7 +162,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     port: 7830,
     routingEntries: [],
     runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 1,
     ...overrides,
   };
 }

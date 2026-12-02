@@ -18,10 +18,13 @@ import {
 function roadmapLastUpdated(): string {
   const committed = (() => {
     try {
-      return execSync("git log -1 --format=%as -- clients/docs/src/content/roadmap.md", {
-        cwd: path.join(process.cwd(), "..", ".."),
-        encoding: "utf8",
-      }).trim();
+      return execSync(
+        "git log -1 --format=%as -- clients/docs/src/content/roadmap.md",
+        {
+          cwd: path.join(process.cwd(), "..", ".."),
+          encoding: "utf8",
+        },
+      ).trim();
     } catch {
       return fs
         .statSync(path.join(process.cwd(), "src", "content", "roadmap.md"))
@@ -36,29 +39,25 @@ function roadmapLastUpdated(): string {
 
 export function RoadmapContent() {
   const flow = readRoadmapFlow();
-  const tocItems = [
-    { id: "the-plan", label: "The plan", level: 2 as const },
-    ...flow.steps.map((step) => ({
-      id: step.id,
-      label: step.title,
-      level: 2 as const,
-    })),
-  ];
+  const tocItems = flow.steps.map((step) => ({
+    id: step.id,
+    label: step.title,
+    level: 2 as const,
+  }));
 
   return (
     <>
-      <DocsContent title="Roadmap" breadcrumb="Roadmap">
-        <p className="mb-2 text-xs text-stone-400 dark:text-stone-500">
+      <div className="docs-main min-w-0 flex-1">
+        <h1 className="docs-title font-['DM_Sans',sans-serif] text-4xl font-bold tracking-tight md:text-5xl">
+          Roadmap
+        </h1>
+        <p className="mb-4 mt-3 text-xs text-stone-400 dark:text-stone-500">
           Last updated {roadmapLastUpdated()}
         </p>
-
-        <section id="the-plan">
-          <SectionHeading id="the-plan" level={2}>
-            The plan
-          </SectionHeading>
+        <div className="docs-prose prose prose-zinc max-w-none">
           <RoadmapFlowView />
-        </section>
-      </DocsContent>
+        </div>
+      </div>
       <TableOfContents items={tocItems} />
     </>
   );

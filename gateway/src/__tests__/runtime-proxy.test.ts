@@ -21,6 +21,7 @@ mock.module("../fetch.js", () => ({
 let proxyConfig: GatewayConfig;
 
 mock.module("../config.js", () => ({
+  getRuntimeTimeoutMs: () => 30000,
   getConfig: () => proxyConfig,
 }));
 
@@ -32,7 +33,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     routingEntries: [],
     port: 7830,
     runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
     ...overrides,
   };
   return merged;
@@ -193,7 +193,7 @@ describe("runtime proxy handler", () => {
       throw timeoutError;
     });
 
-    proxyConfig = makeConfig(makeConfig({ runtimeTimeoutMs: 100 }));
+    proxyConfig = makeConfig();
     const req = new Request("http://localhost:7830/v1/health");
     const res = await handleRuntimeProxy(req);
 
@@ -211,7 +211,7 @@ describe("runtime proxy handler", () => {
       },
     );
 
-    proxyConfig = makeConfig(makeConfig({ runtimeTimeoutMs: 5000 }));
+    proxyConfig = makeConfig();
     const req = new Request("http://localhost:7830/v1/health");
     await handleRuntimeProxy(req);
 

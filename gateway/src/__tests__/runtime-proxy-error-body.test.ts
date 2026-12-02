@@ -59,6 +59,7 @@ mock.module("../logger.js", () => ({
 let proxyConfig!: GatewayConfig;
 
 mock.module("../config.js", () => ({
+  getRuntimeTimeoutMs: () => 30000,
   getConfig: () => proxyConfig,
 }));
 
@@ -81,7 +82,6 @@ function makeConfig(): GatewayConfig {
     routingEntries: [],
     port: 7830,
     runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
   };
 }
 

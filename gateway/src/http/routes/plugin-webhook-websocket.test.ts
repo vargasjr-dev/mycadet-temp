@@ -17,7 +17,6 @@ initSigningKey();
 
 const CONFIG = {
   assistantRuntimeBaseUrl: "http://runtime.test:7821",
-  runtimeTimeoutMs: 1000,
 } as GatewayConfig;
 
 // The upgrade handler reads its seams at call time; the tests swap them

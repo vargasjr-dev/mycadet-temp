@@ -74,6 +74,7 @@ function makeCredentials(apiKey: string | undefined): CredentialCache {
 let testConfig = makeConfig();
 let testCredentials = makeCredentials("vk-1");
 mock.module("../config.js", () => ({
+  getRuntimeTimeoutMs: () => 30000,
   getConfig: () => testConfig,
 }));
 mock.module("../credential-cache.js", () => ({

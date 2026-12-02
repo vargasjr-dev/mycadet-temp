@@ -170,7 +170,6 @@ function makeConfig(): GatewayConfig {
     port: 7830,
     routingEntries: [],
     runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
   };
 }
 

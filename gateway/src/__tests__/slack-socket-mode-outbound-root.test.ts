@@ -121,7 +121,6 @@ function makeConfig(): GatewayConfig {
     // `isChannelSubscribed` cannot mask the arming behaviour under test.
     routingEntries: [],
     runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
   };
 }
 

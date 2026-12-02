@@ -297,7 +297,6 @@ export function closeTwilioMediaStream(
 export const ROUTES: RouteDefinition[] = [
   {
     path: new RegExp(`^${TWILIO_MEDIA_STREAM_WEBHOOK_PATH}(/.*)?$`),
-    handler: (req, _params, _getClientIp, server) =>
-      handleTwilioMediaWs(req, server),
+    handler: (req, _params, server) => handleTwilioMediaWs(req, server),
   },
 ];

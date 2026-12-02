@@ -61,8 +61,6 @@ describe("vercel control-plane route registrations", () => {
 const UI_PAGE_TOKEN = "tok-ui-page";
 const ACTOR_TOKEN = "tok-actor";
 
-let nextIp = 0;
-
 /**
  * Dispatch through the real route table. Each dial gets its own client IP so
  * the shared auth rate limiter never ties suites together.
@@ -76,8 +74,7 @@ async function dispatch(
     method,
     headers: { authorization: `Bearer ${token}` },
   });
-  const ip = `203.0.113.${++nextIp}`;
-  return dispatchRoute(req, url, () => ip, { requestIP: () => null } as never);
+  return dispatchRoute(req, url, { requestIP: () => null } as never);
 }
 
 describe("vercel control-plane scope enforcement", () => {

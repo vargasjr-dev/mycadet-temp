@@ -21,7 +21,7 @@ import {
 } from "@mycadet/gateway-client";
 import { eq } from "drizzle-orm";
 
-import type { GatewayConfig } from "../../config.js";
+import { getRuntimeTimeoutMs, type GatewayConfig } from "../../config.js";
 import { parseContactAutoApproveThreshold } from "../../db/contact-auto-approve-threshold.js";
 import { getGatewayDb } from "../../db/connection.js";
 import { fetchInfoForContacts } from "../../db/contacts-info-joiner.js";
@@ -1452,7 +1452,7 @@ export function createContactsControlPlaneProxyHandler(config: GatewayConfig) {
       baseUrl: config.assistantRuntimeBaseUrl,
       path: upstreamPath,
       search: upstreamSearch,
-      timeoutMs: config.runtimeTimeoutMs,
+      timeoutMs: getRuntimeTimeoutMs(),
       fetchImpl,
     });
 

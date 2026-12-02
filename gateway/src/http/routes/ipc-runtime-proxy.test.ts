@@ -232,6 +232,7 @@ const { tryIpcProxy } = await import("./ipc-runtime-proxy.js");
 let proxyConfig: import("../../config.js").GatewayConfig;
 
 mock.module("../../config.js", () => ({
+  getRuntimeTimeoutMs: () => 30000,
   getConfig: () => proxyConfig,
 }));
 
@@ -246,7 +247,6 @@ function makeConfig(overrides?: { runtimeProxyRequireAuth?: boolean }) {
     runtimeProxyRequireAuth: false,
     // Read only by the HTTP proxy, which a couple of tests drive end to end.
     assistantRuntimeBaseUrl: "http://localhost:7821",
-    runtimeTimeoutMs: 30_000,
     ...overrides,
   } as unknown as import("../../config.js").GatewayConfig;
 }

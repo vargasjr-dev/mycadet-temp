@@ -1,4 +1,5 @@
 import { hashDeviceId } from "../../auth/guardian-bootstrap.js";
+import { getClientIp } from "../../util/get-client-ip.js";
 import {
   rotateCredentials,
   rotateBrowserCredentialsByRefreshToken,
@@ -208,14 +209,14 @@ export const ROUTES: RouteDefinition[] = [
     path: "/guardian/refresh",
     method: "post",
     auth: "custom",
-    handler: (req, _params, getClientIp) => {
+    handler: (req, _params, server) => {
       if (hasRemoteWebRefreshCookie(req)) {
         return handleGuardianRefresh(req);
       }
 
       const authHeader = req.headers.get("authorization");
       if (!authHeader || !authHeader.toLowerCase().startsWith("bearer ")) {
-        getAuthRateLimiter().recordFailure(getClientIp());
+        getAuthRateLimiter().recordFailure(getClientIp(req, server));
         log.warn(
           { path: new URL(req.url).pathname },
           "Guardian refresh auth rejected: missing or malformed Authorization header",
@@ -225,7 +226,7 @@ export const ROUTES: RouteDefinition[] = [
       const token = authHeader.slice(7);
       const result = validateEdgeToken(token, { allowExpired: true });
       if (!result.ok) {
-        getAuthRateLimiter().recordFailure(getClientIp());
+        getAuthRateLimiter().recordFailure(getClientIp(req, server));
         log.warn(
           { path: new URL(req.url).pathname, reason: result.reason },
           "Guardian refresh auth rejected: token validation failed",

@@ -89,7 +89,7 @@ export const ROUTES: RouteDefinition[] = [
   {
     path: /^\/(?:assistants\/([^/]+)\/)?desktop\/stream\/?$/,
     upgradesOnly: true,
-    handler: async (req, _params, _getClientIp, server) =>
+    handler: async (req, _params, server) =>
       await handleDesktopStreamWs(req, server),
   },
 ];

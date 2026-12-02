@@ -62,7 +62,7 @@ import {
   resolveCredentialWithRefresh,
   verifySecretWithRefresh,
 } from "../../credential-refresh.js";
-import { getConfig } from "../../config.js";
+import { getConfig, getRuntimeTimeoutMs } from "../../config.js";
 import { getConfigFileCache } from "../../config-file-cache.js";
 import { getCredentials } from "../../credential-cache.js";
 import { resolveCachedPluginIngress } from "../../channels/plugin-ingress-approvals.js";
@@ -171,7 +171,7 @@ async function forwardToPlugin(forward: PluginForward): Promise<Response> {
     // ignores a trailing slash, and the plugin serves the path it declared.
     path: pluginRouteUpstreamPath(plugin, routePath),
     search: search || undefined,
-    timeoutMs: config.runtimeTimeoutMs,
+    timeoutMs: getRuntimeTimeoutMs(),
     fetchImpl,
   });
   const duration = Math.round(performance.now() - start);
@@ -247,7 +247,7 @@ async function notifyPluginAdmissionDenied(opts: {
         plugin,
         PLUGIN_ADMISSION_DENIED_NOTICE_PATH,
       ),
-      timeoutMs: forward.config.runtimeTimeoutMs,
+      timeoutMs: getRuntimeTimeoutMs(),
       fetchImpl: forward.fetchImpl,
     });
     if (response.status >= 400) {

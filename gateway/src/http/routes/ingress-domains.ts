@@ -20,6 +20,7 @@
  */
 
 import { z } from "zod";
+import { getClientIp } from "../../util/get-client-ip.js";
 
 import { normalizeHttpPublicBaseUrlWithoutTrailingSlash } from "@mycadet/service-contracts/ingress";
 
@@ -93,7 +94,11 @@ export const ROUTES: RouteDefinition[] = [
     path: "/ingress/domains",
     method: "post",
     auth: "edge-guardian",
-    handler: (req, _params, getClientIp) =>
-      handleSaveIngressDomain(req, getClientIp(), getConfigFileCache()),
+    handler: (req, _params, server) =>
+      handleSaveIngressDomain(
+        req,
+        getClientIp(req, server),
+        getConfigFileCache(),
+      ),
   },
 ];

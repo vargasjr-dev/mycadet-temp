@@ -19,8 +19,10 @@ mock.module("../fetch.js", () => ({
 }));
 
 let cvsConfig: GatewayConfig;
+let cvsTimeoutMs = 30_000;
 
 mock.module("../config.js", () => ({
+  getRuntimeTimeoutMs: () => cvsTimeoutMs,
   getConfig: () => cvsConfig,
 }));
 
@@ -37,7 +39,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     routingEntries: [],
     port: 7830,
     runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
     ...overrides,
   };
   return merged;
@@ -173,7 +174,7 @@ describe("channel verification session proxy", () => {
       );
     });
 
-    cvsConfig = makeConfig({ runtimeTimeoutMs: 100 });
+    cvsTimeoutMs = 100;
     const res = await handleGetVerificationStatus(
       new Request(
         "http://localhost:7830/v1/channel-verification-sessions/status?channel=phone",

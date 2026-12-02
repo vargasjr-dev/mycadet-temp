@@ -175,7 +175,7 @@ export const ROUTES: RouteDefinition[] = [
   {
     path: /^\/(?:assistants\/([^/]+)\/)?watch\/stream\/?$/,
     upgradesOnly: true,
-    handler: async (req, _params, _getClientIp, server) =>
+    handler: async (req, _params, server) =>
       await handleWatchStreamWs(req, server),
   },
 ];

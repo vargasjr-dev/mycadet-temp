@@ -144,7 +144,6 @@ const ADMIT_GUARDIAN = {
 
 const CONFIG = {
   assistantRuntimeBaseUrl: "http://runtime.test:7821",
-  runtimeTimeoutMs: 1000,
 } as GatewayConfig;
 
 const ROUTE: IngressRoute = {

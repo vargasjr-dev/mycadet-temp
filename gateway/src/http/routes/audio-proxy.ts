@@ -10,6 +10,7 @@
  */
 
 import { getConfig } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import type { RouteDefinition } from "./types.js";
@@ -27,7 +28,7 @@ export async function handleGetAudio(
   try {
     response = await fetchImpl(upstream, {
       method: "GET",
-      signal: AbortSignal.timeout(config.runtimeTimeoutMs),
+      signal: AbortSignal.timeout(getRuntimeTimeoutMs()),
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "TimeoutError") {

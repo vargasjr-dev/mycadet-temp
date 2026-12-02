@@ -3,7 +3,7 @@ import type { Server } from "bun";
 import type { z } from "zod";
 
 import type { Scope } from "../../auth/types.js";
-import type { GetClientIp, RouteParams } from "../router.js";
+import type { RouteParams } from "../router.js";
 
 /**
  * Auth strategy for a route:
@@ -33,7 +33,6 @@ export type AuthStrategy =
 export type RouteHandler = (
   req: Request,
   params: RouteParams,
-  getClientIp: GetClientIp,
   server: Server<unknown>,
 ) => Promise<Response | undefined> | Response | undefined;
 

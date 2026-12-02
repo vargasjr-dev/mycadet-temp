@@ -62,7 +62,6 @@ export async function markedHandlerName(
   const res = await route.handler(
     new Request("http://gateway.local/"),
     ["p0"],
-    () => "127.0.0.1",
     { requestIP: () => null } as never,
   );
   if (!res) throw new Error("handler returned undefined (treated as 101)");

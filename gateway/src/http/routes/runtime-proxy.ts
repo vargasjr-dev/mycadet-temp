@@ -13,8 +13,10 @@ import {
   forwardedIdentityFromClaims,
 } from "../../auth/token-exchange.js";
 import { admitActorToken } from "../../auth/actor-token-revocation.js";
+import { getClientIp } from "../../util/get-client-ip.js";
 import type { TokenClaims } from "../../auth/types.js";
 import { getConfig } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import { isLoopbackAddress } from "../../util/is-loopback-address.js";
@@ -222,7 +224,7 @@ export async function handleRuntimeProxy(
     // phase (waiting for response headers). Once headers arrive, the timeout is
     // cleared so streaming responses (SSE, chunked) can run indefinitely.
     const { controller, clear } = createTimeoutController(
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
 
     // Buffer the request body instead of streaming req.body to avoid
@@ -252,7 +254,7 @@ export async function handleRuntimeProxy(
             method: req.method,
             path: url.pathname,
             duration,
-            timeoutMs: config.runtimeTimeoutMs,
+            timeoutMs: getRuntimeTimeoutMs(),
           },
           "Upstream request timed out",
         );
@@ -326,7 +328,7 @@ export const ROUTES: RouteDefinition[] = [
     // POST — sends, steering, deletes — and this row is their only route).
     path: /^\//,
     auth: "track-failures",
-    handler: (req, _params, getClientIp) =>
-      handleRuntimeProxy(req, getClientIp()),
+    handler: (req, _params, server) =>
+      handleRuntimeProxy(req, getClientIp(req, server)),
   },
 ];

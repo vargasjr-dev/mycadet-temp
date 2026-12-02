@@ -5,6 +5,7 @@ import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 let testConfig = makeConfig();
 mock.module("../config.js", () => ({
+  getRuntimeTimeoutMs: () => 30000,
   getConfig: () => testConfig,
 }));
 
@@ -69,7 +70,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     routingEntries: [],
     port: 7830,
     runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
     ...overrides,
   };
   return merged;

@@ -43,7 +43,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     routingEntries: [],
     port: 7830,
     runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
     ...overrides,
   };
 }
@@ -76,7 +75,6 @@ describe("the runtime-proxy catch-all serves every verb", () => {
         headers: { "content-type": "application/json" },
       }),
       url,
-      () => "203.0.113.9",
       serverStub(),
     );
 
@@ -100,7 +98,6 @@ describe("the runtime-proxy catch-all serves every verb", () => {
     const response = await dispatchRoute(
       new Request(url, { method: "DELETE" }),
       url,
-      () => "203.0.113.9",
       serverStub(),
     );
 
@@ -122,7 +119,6 @@ describe("the runtime-proxy catch-all serves every verb", () => {
     const response = await dispatchRoute(
       new Request(url, { method: "GET" }),
       url,
-      () => "203.0.113.9",
       serverStub(),
     );
 

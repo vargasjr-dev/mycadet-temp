@@ -45,12 +45,10 @@ function makeConfig(): import("../config.js").GatewayConfig {
     routingEntries: [],
     port: 7830,
     runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
   };
 }
 
 let capturedUrl: string | null = null;
-let nextIp = 0;
 
 const { dispatchRoute, expandRoute } = await import("../http/router.js");
 const { ROUTES } = await import("../http/routes/index.js");
@@ -69,8 +67,7 @@ function captureDials() {
 async function dispatch(method: string, path: string) {
   const url = new URL(`http://gateway.local${path}`);
   const req = new Request(url, { method });
-  const ip = `203.0.113.${++nextIp}`;
-  return dispatchRoute(req, url, () => ip, { requestIP: () => null } as never);
+  return dispatchRoute(req, url, { requestIP: () => null } as never);
 }
 
 const SCOPED_CONTACT_WRITES: Array<[string, string]> = [

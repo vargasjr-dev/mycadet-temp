@@ -92,6 +92,7 @@ mock.module("@mycadet/ces-client/log-export", () => ({
 let logConfig: GatewayConfig;
 
 mock.module("../../config.js", () => ({
+  getRuntimeTimeoutMs: () => 30000,
   getConfig: () => logConfig,
 }));
 

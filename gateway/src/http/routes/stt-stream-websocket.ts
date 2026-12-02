@@ -162,7 +162,6 @@ export const ROUTES: RouteDefinition[] = [
   {
     path: /^\/(?:assistants\/([^/]+)\/)?stt\/stream\/?$/,
     upgradesOnly: true,
-    handler: (req, _params, _getClientIp, server) =>
-      handleSttStreamWs(req, server),
+    handler: (req, _params, server) => handleSttStreamWs(req, server),
   },
 ];

@@ -596,17 +596,17 @@ export function closeSpeechRelayWebsocket(
 export const ROUTES: RouteDefinition[] = [
   {
     path: "/speech/stt/stream",
-    handler: async (req, _params, _getClientIp, server) =>
+    handler: async (req, _params, server) =>
       await handleSpeechRelaySttWs(req, server),
   },
   {
     path: "/v2/speech/stt/stream",
-    handler: async (req, _params, _getClientIp, server) =>
+    handler: async (req, _params, server) =>
       await handleSpeechRelaySttV2Ws(req, server),
   },
   {
     path: "/speech/tts/stream",
-    handler: async (req, _params, _getClientIp, server) =>
+    handler: async (req, _params, server) =>
       await handleSpeechRelayTtsWs(req, server),
   },
 ];

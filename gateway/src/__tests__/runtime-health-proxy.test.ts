@@ -19,8 +19,10 @@ mock.module("../fetch.js", () => ({
 }));
 
 let healthConfig: GatewayConfig;
+let healthTimeoutMs = 30_000;
 
 mock.module("../config.js", () => ({
+  getRuntimeTimeoutMs: () => healthTimeoutMs,
   getConfig: () => healthConfig,
 }));
 
@@ -33,7 +35,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     routingEntries: [],
     port: 7830,
     runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
     ...overrides,
   };
   return merged;
@@ -97,7 +98,7 @@ describe("runtime health proxy", () => {
       );
     });
 
-    healthConfig = makeConfig({ runtimeTimeoutMs: 100 });
+    healthTimeoutMs = 100;
     const res = await handleRuntimeHealth(
       new Request("http://localhost:7830/v1/health"),
     );

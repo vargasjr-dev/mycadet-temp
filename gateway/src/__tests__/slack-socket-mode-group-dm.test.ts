@@ -108,7 +108,6 @@ function makeConfig(): GatewayConfig {
     // conversation_id, so `isChannelSubscribed` cannot mask the fix.
     routingEntries: [],
     runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
   };
 }
 
