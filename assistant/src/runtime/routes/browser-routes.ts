@@ -11,13 +11,9 @@
 
 import { z } from "zod";
 
-import {
-  browserOperationLifecycle,
-  executeBrowserOperation,
-} from "../../browser/operations.js";
+import { executeBrowserOperation } from "../../browser/operations.js";
 import { BROWSER_OPERATIONS } from "../../browser/types.js";
 import { shouldUseVirtualDesktopBrowser } from "../../browser/virtual-desktop-target.js";
-import { bestEffortModeSessionTracking } from "../../daemon/mode-session-tracking.js";
 import { executeDesktopBrowserOperation } from "../../desktop/desktop-browser-operations.js";
 import type { ContentBlock } from "../../providers/types.js";
 import { LOCAL_PRINCIPALS } from "../auth/route-policy.js";
@@ -74,44 +70,11 @@ async function handleBrowserExecute({
     headers,
     abortSignal,
   );
-  const { context, conversation } = resolved;
-  const operationToken = conversation?.currentRequestId
-    ? bestEffortModeSessionTracking("browser admission", () =>
-        conversation.browserModeSessions.beginOperation({
-          turnId: conversation.currentRequestId!,
-          lifecycle: browserOperationLifecycle(operation),
-          at: Date.now(),
-        }),
-      )
-    : undefined;
+  const { context } = resolved;
   const execute = shouldUseVirtualDesktopBrowser(desktop, input, context)
     ? executeDesktopBrowserOperation
     : executeBrowserOperation;
-  const finishOperationTracking = (isError: boolean) => {
-    if (!operationToken) {
-      return;
-    }
-    bestEffortModeSessionTracking("browser completion", () =>
-      conversation?.browserModeSessions.finishOperation(operationToken, {
-        at: Date.now(),
-        isError,
-        cancelled: context.signal?.aborted === true,
-        ...(operation === "close"
-          ? { terminalReason: "browser_closed" as const }
-          : operation === "detach"
-            ? { terminalReason: "browser_detached" as const }
-            : {}),
-      }),
-    );
-  };
-  let result;
-  try {
-    result = await execute(operation, input, context);
-  } catch (error) {
-    finishOperationTracking(true);
-    throw error;
-  }
-  finishOperationTracking(result.isError);
+  const result = await execute(operation, input, context);
 
   const screenshots = extractScreenshots(result.contentBlocks);
 

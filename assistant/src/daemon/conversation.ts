@@ -122,7 +122,6 @@ import type { WorkspaceGitService } from "../workspace/git-service.js";
 import type { commitTurnChanges } from "../workspace/turn-commit.js";
 import { trackDaemonActivity, turnActivityLabel } from "./activity-trail.js";
 import type { AssistantAttachmentDraft } from "./assistant-attachments.js";
-import { BrowserModeSessionProducer } from "./browser-mode-session.js";
 import { ComputerUseModeSessionProducer } from "./computer-use-mode-session.js";
 import type { AssistantSurface } from "./conversation-agent-loop.js";
 import {
@@ -497,8 +496,6 @@ export class Conversation {
   readonly modeSessions: ConversationModeSessionCoordinator;
   /** Computer-use producer mapped onto the canonical session coordinator. */
   readonly computerUseModeSessions: ComputerUseModeSessionProducer;
-  /** Browser producer mapped onto the canonical session coordinator. */
-  readonly browserModeSessions: BrowserModeSessionProducer;
   private liveVoiceResidencyLeases = 0;
   /**
    * The `clientMessageId` the running turn was started by, recorded in the same
@@ -943,11 +940,6 @@ export class Conversation {
     this.modeSessions = new ConversationModeSessionCoordinator(conversationId);
     this.computerUseModeSessions = new ComputerUseModeSessionProducer(
       this.modeSessions,
-      isModeSessionRecoveryHealthy,
-    );
-    this.browserModeSessions = new BrowserModeSessionProducer(
-      this.modeSessions,
-      1,
       isModeSessionRecoveryHealthy,
     );
     this.parentConversationId = options?.parentConversationId;
