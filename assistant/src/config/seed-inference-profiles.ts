@@ -1,3 +1,5 @@
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import type { DrizzleDb } from "../persistence/db-connection.js";
 import { CADET_CLOUD_PROVIDER } from "../providers/cadet-model-routing.js";
 import { PROVIDERS_REQUIRING_BASE_URL_AND_MODELS } from "../providers/inference/auth.js";
@@ -6,7 +8,6 @@ import {
   getConnection,
   MANAGED_CONNECTION_NAMES,
 } from "../providers/inference/connections.js";
-import { PROVIDER_CATALOG } from "../providers/model-catalog.js";
 import { credentialKey } from "../security/credential-key.js";
 import { getLogger } from "../util/logger.js";
 import {

@@ -12,6 +12,8 @@
     "./fetch": "./fetch.ts",
     "./github-repository": "./github-repository.ts",
     "./providers/baseten": "./providers/baseten.ts",
+    "./providers/cloud-proxy-meta": "./providers/cloud-proxy-meta.ts",
+    "./providers/llm-catalog": "./providers/llm-catalog.ts",
     "./scripts/run-isolated-tests": "./scripts/run-isolated-tests.ts",
     "./seeds": "./seeds.ts",
     "./test-path-guard": "./test-path-guard.ts",

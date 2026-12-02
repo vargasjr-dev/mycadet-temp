@@ -1,7 +1,8 @@
 import {
   modelEffortCeilings,
   modelSupportedEfforts,
-} from "../model-catalog.js";
+} from "@mycadet/shared/providers/llm-catalog";
+
 import { OpenAIChatCompletionsProvider } from "../openai/chat-completions-provider.js";
 
 export interface FireworksProviderOptions {

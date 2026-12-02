@@ -1,4 +1,4 @@
-import { PROVIDER_CATALOG } from "@mycadet/assistant-api";
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
 
 /**
  * LLM provider env var names, keyed by provider ID, derived at import time

@@ -1,3 +1,7 @@
+import {
+  catalogModelSupportsText,
+  PROVIDER_CATALOG,
+} from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
 
 import {
@@ -5,10 +9,6 @@ import {
   parseCadetModel,
 } from "../../providers/cadet-model-routing.js";
 import { PROVIDERS_REQUIRING_BASE_URL_AND_MODELS } from "../../providers/inference/auth.js";
-import {
-  catalogModelSupportsText,
-  PROVIDER_CATALOG,
-} from "../../providers/model-catalog.js";
 import { isCodexSubscriptionModel } from "../../providers/openai/codex-models.js";
 import { getObjectProperty, isPlainObject } from "../../util/object.js";
 import {

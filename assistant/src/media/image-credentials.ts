@@ -8,7 +8,8 @@
  * credentials are unavailable.
  */
 
-import { PLATFORM_PROVIDER_META } from "../providers/cloud-proxy/constants.js";
+import { PLATFORM_PROVIDER_META } from "@mycadet/shared/providers/cloud-proxy-meta";
+
 import { resolveCloudProxyContext } from "../providers/cloud-proxy/context.js";
 import { getProviderKeyAsync } from "../security/secure-keys.js";
 import type { ImageGenCredentials, ImageGenProvider } from "./types.js";

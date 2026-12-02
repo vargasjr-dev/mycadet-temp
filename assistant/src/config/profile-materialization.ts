@@ -1,3 +1,9 @@
+import {
+  catalogMaxOutputTokens,
+  getCatalogProviderForModel,
+  isModelInCatalog,
+} from "@mycadet/shared/providers/llm-catalog";
+
 import { getDb } from "../persistence/db-connection.js";
 import {
   CADET_CLOUD_CONNECTION_NAME,
@@ -7,11 +13,6 @@ import {
 import { catalogProviderForProfile } from "../providers/connection-resolution.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
 import { getConnection } from "../providers/inference/connections.js";
-import {
-  catalogMaxOutputTokens,
-  getCatalogProviderForModel,
-  isModelInCatalog,
-} from "../providers/model-catalog.js";
 import {
   LLMConfigBase,
   type ProfileEntry,

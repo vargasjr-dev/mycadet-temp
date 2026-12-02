@@ -1,9 +1,10 @@
-import { resolveEntryProviderKind } from "../providers/connection-resolution.js";
-import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
 import {
   getCatalogProviderForModel,
   PROVIDER_CATALOG,
-} from "../providers/model-catalog.js";
+} from "@mycadet/shared/providers/llm-catalog";
+
+import { resolveEntryProviderKind } from "../providers/connection-resolution.js";
+import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
 import { resolveCallSiteConfig } from "./llm-resolver.js";
 import { ContextWindowConfig } from "./schemas/inference.js";
 import {

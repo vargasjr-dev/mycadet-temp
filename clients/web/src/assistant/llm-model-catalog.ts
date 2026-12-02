@@ -9,11 +9,11 @@
 // vendor/family overlays below — plus the web-only pickers (the chatgpt
 // subscription identity and the Cadet union) that live beside it.
 
+import { CODEX_SUBSCRIPTION_MODEL_IDS } from "@mycadet/assistant-api";
 import {
-  CODEX_SUBSCRIPTION_MODEL_IDS,
   PROVIDER_CATALOG,
   type CatalogModel,
-} from "@mycadet/assistant-api";
+} from "@mycadet/shared/providers/llm-catalog";
 
 export interface LlmCatalogModel {
   id: string;
@@ -52,134 +52,6 @@ export interface LlmCatalogModel {
   /** When set, the model is hidden unless that assistant flag is on. */
 }
 
-/**
- * Presentation overlays the daemon catalog doesn't carry: which model line
- * an id belongs to and which organisation made it. Keyed by model id; ids
- * carry the same vendor and family under every provider that hosts them.
- */
-const FAMILY_BY_MODEL_ID: Record<string, string> = {
-  "claude-fable-5-1": "claude-fable",
-  "claude-fable-5": "claude-fable",
-  "claude-opus-5-5": "claude-opus",
-  "claude-opus-5": "claude-opus",
-  "claude-opus-4-8": "claude-opus",
-  "claude-opus-4-7": "claude-opus",
-  "claude-opus-4-6": "claude-opus",
-  "claude-sonnet-5-5": "claude-sonnet",
-  "claude-sonnet-5": "claude-sonnet",
-  "claude-sonnet-4-6": "claude-sonnet",
-  "claude-sonnet-4-5-20250929": "claude-sonnet",
-  "claude-opus-4-5-20251101": "claude-opus",
-  "gpt-5.5": "gpt-5",
-  "gpt-5.4": "gpt-5",
-  "gpt-5.2": "gpt-5",
-  "gemini-3.7-flash": "gemini-flash",
-  "gemini-3.6-flash": "gemini-flash",
-  "gemini-3.5-flash": "gemini-flash",
-  "gemini-3.5-flash-lite": "gemini-flash-lite",
-  "gemini-3.1-pro-preview": "gemini-pro",
-  "gemini-3.1-pro-preview-customtools": "gemini-pro",
-  "gemini-3-flash-preview": "gemini-flash",
-  "gemini-3.1-flash-lite-preview": "gemini-flash-lite",
-  "gemini-3.1-flash-lite": "gemini-flash-lite",
-  "gemini-2.5-flash": "gemini-flash",
-  "gemini-2.5-flash-lite": "gemini-flash-lite",
-  "gemini-2.5-pro": "gemini-pro",
-  "accounts/fireworks/models/kimi-k3": "kimi-k",
-  "accounts/fireworks/models/glm-5p3": "glm",
-  "accounts/fireworks/models/minimax-m3": "minimax-m",
-  "MiniMaxAI/MiniMax-M3": "minimax-m",
-  "anthropic/claude-fable-5.1": "claude-fable",
-  "anthropic/claude-fable-5": "claude-fable",
-  "anthropic/claude-opus-5.5": "claude-opus",
-  "anthropic/claude-opus-5": "claude-opus",
-  "anthropic/claude-opus-4.8": "claude-opus",
-  "anthropic/claude-opus-4.7": "claude-opus",
-  "anthropic/claude-opus-4.6": "claude-opus",
-  "anthropic/claude-sonnet-5.5": "claude-sonnet",
-  "anthropic/claude-sonnet-5": "claude-sonnet",
-  "anthropic/claude-sonnet-4.6": "claude-sonnet",
-  "anthropic/claude-sonnet-4.5": "claude-sonnet",
-  "anthropic/claude-opus-4.5": "claude-opus",
-  "x-ai/grok-4.6": "grok",
-  "x-ai/grok-4.5": "grok",
-  "x-ai/grok-4.3": "grok",
-  "x-ai/grok-4.20": "grok",
-  "moonshotai/kimi-k3": "kimi-k",
-  "moonshotai/kimi-k2.6": "kimi-k",
-  "moonshotai/kimi-k2.5": "kimi-k",
-  "minimax/minimax-m3": "minimax-m",
-  "minimax/minimax-m2.7": "minimax-m",
-  "minimax/minimax-m2.5": "minimax-m",
-  "minimax/minimax-m2.1": "minimax-m",
-  "minimax/minimax-m2": "minimax-m",
-  "minimax/minimax-m1": "minimax-m",
-  "minimax/minimax-01": "minimax-m",
-  "z-ai/glm-5.3": "glm",
-  "z-ai/glm-5.2": "glm",
-  "openai/gpt-5.5": "gpt-5",
-  "xai/grok-4.3": "grok",
-  "MiniMax-M3": "minimax-m",
-  "MiniMax-M2.7": "minimax-m",
-};
-
-const VENDOR_BY_MODEL_ID: Record<string, string> = {
-  "qwen3:4b": "alibaba",
-  "gemma4:e2b": "google",
-  "phi4-mini": "microsoft",
-  "accounts/fireworks/models/kimi-k3": "moonshot",
-  "accounts/fireworks/models/glm-5p3": "zhipu",
-  "accounts/fireworks/models/glm-5p3-flash": "zhipu",
-  "accounts/fireworks/models/minimax-m3": "minimax",
-  "accounts/fireworks/models/deepseek-v4p1-flash": "deepseek",
-  "MiniMaxAI/MiniMax-M3": "minimax",
-  "openai/gpt-6-astra-pro": "openai",
-  "openai/gpt-6-sol-pro": "openai",
-  "openai/gpt-6-luna-pro": "openai",
-  "openai/gpt-5.6-sol-pro": "openai",
-  "openai/gpt-5.6-terra-pro": "openai",
-  "openai/gpt-5.6-luna-pro": "openai",
-  "x-ai/grok-4.6": "xai",
-  "x-ai/grok-4.5": "xai",
-  "x-ai/grok-4.3": "xai",
-  "x-ai/grok-4.20": "xai",
-  "deepseek/deepseek-v4-pro": "deepseek",
-  "deepseek/deepseek-v4-flash": "deepseek",
-  "deepseek/deepseek-r1-0528": "deepseek",
-  "deepseek/deepseek-chat-v3-0324": "deepseek",
-  "qwen/qwen3.5-plus-02-15": "alibaba",
-  "qwen/qwen3.5-397b-a17b": "alibaba",
-  "qwen/qwen3.5-flash-02-23": "alibaba",
-  "qwen/qwen3-coder-next": "alibaba",
-  "moonshotai/kimi-k3": "moonshot",
-  "moonshotai/kimi-k2.6": "moonshot",
-  "moonshotai/kimi-k2.5": "moonshot",
-  "minimax/minimax-m3": "minimax",
-  "minimax/minimax-m2.7": "minimax",
-  "minimax/minimax-m2.5": "minimax",
-  "minimax/minimax-m2.1": "minimax",
-  "minimax/minimax-m2": "minimax",
-  "minimax/minimax-m2-her": "minimax",
-  "minimax/minimax-m1": "minimax",
-  "minimax/minimax-01": "minimax",
-  "z-ai/glm-5.3": "zhipu",
-  "z-ai/glm-5.3-flash": "zhipu",
-  "z-ai/glm-5.2": "zhipu",
-  "mistralai/mistral-medium-3": "mistral",
-  "mistralai/mistral-small-2603": "mistral",
-  "meta-llama/llama-4-maverick": "meta",
-  "meta-llama/llama-4-scout": "meta",
-  "amazon/nova-pro-v1": "amazon",
-  "xai/grok-4.3": "xai",
-  "MiniMax-M3": "minimax",
-  "MiniMax-M2.7": "minimax",
-  "deepseek-ai/deepseek-v4-pro": "deepseek",
-  "muse-spark-1.3-contributor-free": "opencode",
-  "thinkingmachines/inkling": "thinking-machines",
-  "meta-llama/Llama-3.3-70B-Instruct": "meta",
-  "openai/gpt-oss-20b": "openai",
-};
-
 function toCatalogModel(model: CatalogModel): LlmCatalogModel {
   if (
     model.contextWindowTokens === undefined ||
@@ -201,8 +73,8 @@ function toCatalogModel(model: CatalogModel): LlmCatalogModel {
     thinkingFloor: model.thinkingFloor,
     supportsText: model.supportsText,
     longContextPricingThresholdTokens: model.longContextPricingThresholdTokens,
-    family: FAMILY_BY_MODEL_ID[model.id],
-    vendor: VENDOR_BY_MODEL_ID[model.id],
+    family: model.family,
+    vendor: model.vendor,
   };
 }
 

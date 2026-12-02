@@ -5,28 +5,17 @@ import {
   LLM_PROVIDER_ENV_VAR_NAMES,
   promptSecret,
 } from "@mycadet/local-mode";
-import { getCatalogProviderForModel } from "@mycadet/assistant-api";
+import {
+  getCatalogProviderForModel,
+  PROVIDER_PICK_ORDER,
+} from "@mycadet/shared/providers/llm-catalog";
 
-// Ranked for the hatch prompt: Cadet Cloud first (the cloud connection —
-// no key to collect), then the hosted-inference gateways, then the BYO-key
-// incumbents, then the rest, with the endpoint-supplied catalogs last.
-export const HATCH_PROVIDER_CHOICES: readonly LlmProviderId[] = [
-  "cadet",
-  "fireworks",
-  "baseten",
-  "openrouter",
-  "vercel-ai-gateway",
-  "openai",
-  "anthropic",
-  "gemini",
-  "together",
-  "minimax",
-  "atlascloud",
-  "ionet",
-  "poolside",
-  "litellm",
-  "opencode",
-];
+// Ranked for the hatch prompt by the shared PROVIDER_PICK_ORDER: Cadet Cloud
+// first (the cloud connection — no key to collect), then the
+// hosted-inference gateways, then the BYO-key incumbents, then the rest,
+// with the endpoint-supplied catalogs last.
+export const HATCH_PROVIDER_CHOICES: readonly LlmProviderId[] =
+  PROVIDER_PICK_ORDER;
 
 export function resolveHatchProvider(
   configValues: Record<string, string | undefined>,

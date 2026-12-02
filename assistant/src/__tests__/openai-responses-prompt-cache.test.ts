@@ -52,7 +52,8 @@ mock.module("openai", () => ({
 }));
 
 // Import after mocking
-import { PROVIDER_CATALOG } from "../providers/model-catalog.js";
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import { OpenAIResponsesProvider } from "../providers/openai/responses-provider.js";
 
 // ---------------------------------------------------------------------------

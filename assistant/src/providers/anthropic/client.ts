@@ -8,6 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 type FinalMessage = Anthropic.Message | ParsedBetaMessage<null>;
 type FinalContentBlock = FinalMessage["content"][number];
 import type { ParsedBetaMessage } from "@anthropic-ai/sdk/lib/beta-parser.js";
+import { isEffortSupported } from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
 
 import { SYSTEM_PROMPT_CACHE_BOUNDARY } from "../../prompts/cache-boundary.js";
@@ -28,7 +29,6 @@ import {
 } from "../content-block-size.js";
 import { fileBlockToProviderText } from "../file-block-text.js";
 import { base64Source, resolveMediaReferences } from "../media-resolve.js";
-import { isEffortSupported } from "../model-catalog.js";
 import {
   couldBePlaceholderSentinelPrefix,
   isPlaceholderSentinelText,

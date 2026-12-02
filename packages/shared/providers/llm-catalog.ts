@@ -1,4 +1,4 @@
-import { PLATFORM_PROVIDER_META } from "./cloud-proxy/constants.js";
+import { PLATFORM_PROVIDER_META } from "./cloud-proxy-meta.js";
 
 export type LongContextMode =
   | "native-model"
@@ -39,6 +39,23 @@ export interface CatalogModel {
   maxOutputTokens?: number;
   defaultContextWindowTokens?: number;
   longContextPricingThresholdTokens?: number;
+  /**
+   * The model line this entry belongs to, when the catalog carries more than
+   * one version of it ("claude-opus", "gemini-flash"). Members of a line are
+   * authored newest first, so a picker can offer the newest and fold the rest
+   * away. The slug is the same under every provider that hosts the model,
+   * which is what lets a cross-provider list fold them together; a model with
+   * no older siblings carries none.
+   */
+  family?: string;
+  /**
+   * The organisation that made the model, never the one serving it. Set only
+   * where the two differ, which is every model listed first by a provider
+   * that hosts other people's work: Kimi is Moonshot's whoever runs it. A
+   * model listed first by the organisation that made it carries none, and
+   * falls back to that provider's own name.
+   */
+  vendor?: string;
   longContextMode?: LongContextMode;
   supportsThinking?: boolean;
   /**
@@ -122,6 +139,135 @@ export interface CatalogModel {
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 200000;
 const OPENAI_LONG_CONTEXT_PRICING_THRESHOLD_TOKENS = 272000;
 
+/**
+ * Presentation overlays: which model line an id belongs to and which
+ * organisation made it. Keyed by model id; ids carry the same vendor and
+ * family under every provider that hosts them. Applied at catalog build
+ * time so every consumer sees the same values.
+ */
+const FAMILY_BY_MODEL_ID: Record<string, string> = {
+  "MiniMax-M2.7": "minimax-m",
+  "MiniMax-M3": "minimax-m",
+  "MiniMaxAI/MiniMax-M3": "minimax-m",
+  "accounts/fireworks/models/glm-5p3": "glm",
+  "accounts/fireworks/models/kimi-k3": "kimi-k",
+  "accounts/fireworks/models/minimax-m3": "minimax-m",
+  "anthropic/claude-fable-5": "claude-fable",
+  "anthropic/claude-fable-5.1": "claude-fable",
+  "anthropic/claude-opus-4.5": "claude-opus",
+  "anthropic/claude-opus-4.6": "claude-opus",
+  "anthropic/claude-opus-4.7": "claude-opus",
+  "anthropic/claude-opus-4.8": "claude-opus",
+  "anthropic/claude-opus-5": "claude-opus",
+  "anthropic/claude-opus-5.5": "claude-opus",
+  "anthropic/claude-sonnet-4.5": "claude-sonnet",
+  "anthropic/claude-sonnet-4.6": "claude-sonnet",
+  "anthropic/claude-sonnet-5": "claude-sonnet",
+  "anthropic/claude-sonnet-5.5": "claude-sonnet",
+  "claude-fable-5": "claude-fable",
+  "claude-fable-5-1": "claude-fable",
+  "claude-opus-4-5-20251101": "claude-opus",
+  "claude-opus-4-6": "claude-opus",
+  "claude-opus-4-7": "claude-opus",
+  "claude-opus-4-8": "claude-opus",
+  "claude-opus-5": "claude-opus",
+  "claude-opus-5-5": "claude-opus",
+  "claude-sonnet-4-5-20250929": "claude-sonnet",
+  "claude-sonnet-4-6": "claude-sonnet",
+  "claude-sonnet-5": "claude-sonnet",
+  "claude-sonnet-5-5": "claude-sonnet",
+  "gemini-2.5-flash": "gemini-flash",
+  "gemini-2.5-flash-lite": "gemini-flash-lite",
+  "gemini-2.5-pro": "gemini-pro",
+  "gemini-3-flash-preview": "gemini-flash",
+  "gemini-3.1-flash-lite": "gemini-flash-lite",
+  "gemini-3.1-flash-lite-preview": "gemini-flash-lite",
+  "gemini-3.1-pro-preview": "gemini-pro",
+  "gemini-3.1-pro-preview-customtools": "gemini-pro",
+  "gemini-3.5-flash": "gemini-flash",
+  "gemini-3.5-flash-lite": "gemini-flash-lite",
+  "gemini-3.6-flash": "gemini-flash",
+  "gemini-3.7-flash": "gemini-flash",
+  "gpt-5.2": "gpt-5",
+  "openai/gpt-5.5": "gpt-5",
+  "gpt-5.4": "gpt-5",
+  "gpt-5.5": "gpt-5",
+  "minimax/minimax-01": "minimax-m",
+  "minimax/minimax-m1": "minimax-m",
+  "minimax/minimax-m2": "minimax-m",
+  "minimax/minimax-m2.1": "minimax-m",
+  "minimax/minimax-m2.5": "minimax-m",
+  "minimax/minimax-m2.7": "minimax-m",
+  "minimax/minimax-m3": "minimax-m",
+  "moonshotai/kimi-k2.5": "kimi-k",
+  "moonshotai/kimi-k2.6": "kimi-k",
+  "moonshotai/kimi-k3": "kimi-k",
+  "x-ai/grok-4.20": "grok",
+  "x-ai/grok-4.3": "grok",
+  "x-ai/grok-4.5": "grok",
+  "x-ai/grok-4.6": "grok",
+  "xai/grok-4.3": "grok",
+  "z-ai/glm-5.2": "glm",
+  "z-ai/glm-5.3": "glm",
+};
+
+const VENDOR_BY_MODEL_ID: Record<string, string> = {
+  "MiniMax-M2.7": "minimax",
+  "MiniMax-M3": "minimax",
+  "MiniMaxAI/MiniMax-M3": "minimax",
+  "accounts/fireworks/models/deepseek-v4p1-flash": "deepseek",
+  "accounts/fireworks/models/glm-5p3": "zhipu",
+  "accounts/fireworks/models/glm-5p3-flash": "zhipu",
+  "accounts/fireworks/models/kimi-k3": "moonshot",
+  "accounts/fireworks/models/minimax-m3": "minimax",
+  "amazon/nova-pro-v1": "amazon",
+  "deepseek-ai/deepseek-v4-pro": "deepseek",
+  "deepseek/deepseek-chat-v3-0324": "deepseek",
+  "deepseek/deepseek-r1-0528": "deepseek",
+  "deepseek/deepseek-v4-flash": "deepseek",
+  "deepseek/deepseek-v4-pro": "deepseek",
+  "gemma4:e2b": "google",
+  "meta-llama/Llama-3.3-70B-Instruct": "meta",
+  "meta-llama/llama-4-maverick": "meta",
+  "meta-llama/llama-4-scout": "meta",
+  "minimax/minimax-01": "minimax",
+  "minimax/minimax-m1": "minimax",
+  "minimax/minimax-m2": "minimax",
+  "minimax/minimax-m2-her": "minimax",
+  "minimax/minimax-m2.1": "minimax",
+  "minimax/minimax-m2.5": "minimax",
+  "minimax/minimax-m2.7": "minimax",
+  "minimax/minimax-m3": "minimax",
+  "mistralai/mistral-medium-3": "mistral",
+  "mistralai/mistral-small-2603": "mistral",
+  "moonshotai/kimi-k2.5": "moonshot",
+  "moonshotai/kimi-k2.6": "moonshot",
+  "moonshotai/kimi-k3": "moonshot",
+  "muse-spark-1.3-contributor-free": "opencode",
+  "openai/gpt-5.6-luna-pro": "openai",
+  "openai/gpt-5.6-sol-pro": "openai",
+  "openai/gpt-5.6-terra-pro": "openai",
+  "openai/gpt-6-astra-pro": "openai",
+  "openai/gpt-6-luna-pro": "openai",
+  "openai/gpt-6-sol-pro": "openai",
+  "openai/gpt-oss-20b": "openai",
+  "phi4-mini": "microsoft",
+  "qwen/qwen3-coder-next": "alibaba",
+  "qwen/qwen3.5-397b-a17b": "alibaba",
+  "qwen/qwen3.5-flash-02-23": "alibaba",
+  "qwen/qwen3.5-plus-02-15": "alibaba",
+  "qwen3:4b": "alibaba",
+  "thinkingmachines/inkling": "thinking-machines",
+  "x-ai/grok-4.20": "xai",
+  "x-ai/grok-4.3": "xai",
+  "x-ai/grok-4.5": "xai",
+  "x-ai/grok-4.6": "xai",
+  "xai/grok-4.3": "xai",
+  "z-ai/glm-5.2": "zhipu",
+  "z-ai/glm-5.3": "zhipu",
+  "z-ai/glm-5.3-flash": "zhipu",
+};
+
 function catalogModel(model: CatalogModel): CatalogModel {
   const configuredDefaultContextWindowTokens =
     model.defaultContextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
@@ -136,6 +282,8 @@ function catalogModel(model: CatalogModel): CatalogModel {
   return {
     ...model,
     defaultContextWindowTokens,
+    family: FAMILY_BY_MODEL_ID[model.id],
+    vendor: VENDOR_BY_MODEL_ID[model.id],
     longContextMode:
       model.longContextMode ??
       ((model.contextWindowTokens ?? 0) > DEFAULT_CONTEXT_WINDOW_TOKENS
@@ -172,11 +320,10 @@ export interface ProviderCatalogEntry {
 }
 
 /**
- * Canonical assistant catalog for inference provider metadata and models.
- * Clients derive it at import time via @mycadet/assistant-api (the web
- * catalog, the app onboarding catalog, and the CLI's provider resolution
- * all read this file through that package); the daemon's own invariants
- * live in llm-catalog-parity.test.ts.
+ * Canonical LLM catalog for inference provider metadata and models — the
+ * single source every package derives from: the daemon's providers, the web
+ * model catalog, the app onboarding catalog, and the CLI's provider
+ * resolution all read this module (via @mycadet/shared).
  *
  * Model limits verified 2026-04-30 against official provider docs:
  * - Anthropic model overview and context window docs:
@@ -2933,6 +3080,31 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
     ],
     defaultModel: "accounts/fireworks/models/glm-5p3-flash",
   },
+];
+
+/**
+ * The ranked provider order for connection pickers: Cadet Cloud first (the
+ * cloud connection — no key to collect), then the hosted-inference
+ * gateways, then the BYO-key incumbents, then the rest. The CLI's hatch
+ * prompt and the app's onboarding picker both derive their display order
+ * from this list.
+ */
+export const PROVIDER_PICK_ORDER: readonly string[] = [
+  "cadet",
+  "fireworks",
+  "baseten",
+  "openrouter",
+  "vercel-ai-gateway",
+  "openai",
+  "anthropic",
+  "gemini",
+  "together",
+  "minimax",
+  "atlascloud",
+  "ionet",
+  "poolside",
+  "litellm",
+  "opencode",
 ];
 
 export const PROVIDER_CATALOG: ProviderCatalogEntry[] =

@@ -19,6 +19,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { isModelInCatalog } from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
 
 import {
@@ -39,7 +40,6 @@ import {
 } from "../config/default-profile-names.js";
 import { LLMSchema, type ProfileEntry } from "../config/schemas/llm.js";
 import { getCloudUpstream } from "../providers/cadet-model-routing.js";
-import { isModelInCatalog } from "../providers/model-catalog.js";
 
 const capturedStringSchema = z.string();
 

@@ -29,7 +29,6 @@
     "@capacitor/core": "8.3.4",
     "@mycadet/avatar-catalog": "workspace:*",
     "@mycadet/avatar-manifest": "workspace:*",
-    "@mycadet/assistant-api": "workspace:*",
     "@mycadet/design-library": "workspace:*",
     "@mycadet/ipc-contract": "workspace:*",
     "@mycadet/service-contracts": "workspace:*",

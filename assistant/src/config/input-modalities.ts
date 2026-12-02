@@ -1,6 +1,5 @@
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
-
-import { PROVIDER_CATALOG } from "../providers/model-catalog.js";
 
 /**
  * Input modalities a profile can declare independently of the model catalog.

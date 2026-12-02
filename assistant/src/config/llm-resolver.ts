@@ -1,3 +1,7 @@
+import {
+  getCatalogProviderForModel,
+  isModelInCatalog,
+} from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
 
 import {
@@ -5,10 +9,6 @@ import {
   CLOUD_ROUTABLE_PROVIDERS,
 } from "../providers/cadet-model-routing.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
-import {
-  getCatalogProviderForModel,
-  isModelInCatalog,
-} from "../providers/model-catalog.js";
 import { CALL_SITE_DEFAULTS } from "./call-site-defaults.js";
 import { resolveDefaultProfileForProvider } from "./default-profile-catalog.js";
 import { isDefaultProfileKey } from "./default-profile-names.js";

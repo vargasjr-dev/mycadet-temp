@@ -8,6 +8,7 @@
  * DELETE /v1/inference/provider-connections/:name    — delete (rejects if profiles or call sites reference it; rejects outright for cloud connections)
  */
 
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
 
 import { getEffectiveProfilesForProvider } from "../../config/default-profile-catalog.js";
@@ -45,7 +46,6 @@ import {
   EndpointCheckSchema,
   testInferenceConnection,
 } from "../../providers/inference/endpoint-probe.js";
-import { PROVIDER_CATALOG } from "../../providers/model-catalog.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { deleteSecureKeyAsync } from "../../security/secure-keys.js";
 import {

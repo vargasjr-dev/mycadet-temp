@@ -18,6 +18,8 @@
  *   3. Register the client in `ADAPTER_FACTORIES` below.
  */
 
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import { resolveDefaultProfileForProvider } from "../../config/default-profile-catalog.js";
 import {
   FALLBACK_PROFILE_BY_KEY,
@@ -46,7 +48,6 @@ import { IonetProvider } from "../ionet/client.js";
 import { JevProvider } from "../jev/client.js";
 import { LiteLLMProvider } from "../litellm/client.js";
 import { MinimaxProvider } from "../minimax/client.js";
-import { PROVIDER_CATALOG } from "../model-catalog.js";
 import { OllamaProvider } from "../ollama/client.js";
 import { OpenAIChatCompletionsProvider } from "../openai/chat-completions-provider.js";
 import { OpenAIResponsesProvider } from "../openai/responses-provider.js";

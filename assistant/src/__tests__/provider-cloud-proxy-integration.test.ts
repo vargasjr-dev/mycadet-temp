@@ -4,10 +4,10 @@ import type {
   GenerateContentParameters,
   GoogleGenAIOptions,
 } from "@google/genai";
+import { PLATFORM_PROVIDER_META } from "@mycadet/shared/providers/cloud-proxy-meta";
 import { z } from "zod";
 
 import type { Services } from "../config/schemas/services.js";
-import { PLATFORM_PROVIDER_META } from "../providers/cloud-proxy/constants.js";
 import { credentialKey } from "../security/credential-key.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 import { useMemorySecureKeyMap } from "./helpers/secure-keys.js";

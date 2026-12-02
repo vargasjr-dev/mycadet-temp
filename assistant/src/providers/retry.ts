@@ -1,4 +1,9 @@
 import {
+  isAdaptiveThinkingOnlyModel,
+  isAdaptiveThinkingUnsupportedModel,
+} from "@mycadet/shared/providers/llm-catalog";
+
+import {
   resolveCallSiteConfig,
   selectWinningProfile,
 } from "../config/llm-resolver.js";
@@ -40,10 +45,6 @@ import {
 import { resolveFireworksRequestHeaders } from "./fireworks/client.js";
 import { resolveLogitBiasPreset } from "./inference/logit-bias.js";
 import { MALFORMED_TOOL_CALL_MESSAGE } from "./malformed-tool-call.js";
-import {
-  isAdaptiveThinkingOnlyModel,
-  isAdaptiveThinkingUnsupportedModel,
-} from "./model-catalog.js";
 import { resolveOpenCodeRequestHeaders } from "./opencode/client.js";
 import { sanitizeOutboundRequest } from "./outbound-request-sanitize.js";
 import { dispatchProviderResolvable } from "./provider-resolvability.js";

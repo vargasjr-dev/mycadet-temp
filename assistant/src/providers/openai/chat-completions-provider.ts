@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { supportsForcedToolChoiceWithThinking } from "@mycadet/shared/providers/llm-catalog";
 import OpenAI from "openai";
 import { z } from "zod";
 
@@ -22,7 +23,6 @@ import {
   mediaSourceByteLength,
   resolveMediaReferences,
 } from "../media-resolve.js";
-import { supportsForcedToolChoiceWithThinking } from "../model-catalog.js";
 import { PLACEHOLDER_EMPTY_TURN } from "../placeholder-sentinels.js";
 import { recordProviderRequestDiagnostics } from "../request-diagnostics.js";
 import { createStreamTimeout } from "../stream-timeout.js";

@@ -1,3 +1,8 @@
+import {
+  modelEffortCeilings,
+  modelSupportedEfforts,
+  PROMPT_CACHE_BREAKPOINT_MODEL_IDS,
+} from "@mycadet/shared/providers/llm-catalog";
 import OpenAI from "openai";
 import { z } from "zod";
 
@@ -10,11 +15,6 @@ import { extractRetryAfterMs } from "../../util/retry.js";
 import { clampProviderString } from "../content-block-size.js";
 import { fileBlockToProviderText } from "../file-block-text.js";
 import { base64Source, resolveMediaReferences } from "../media-resolve.js";
-import {
-  modelEffortCeilings,
-  modelSupportedEfforts,
-  PROMPT_CACHE_BREAKPOINT_MODEL_IDS,
-} from "../model-catalog.js";
 import { recordProviderRequestDiagnostics } from "../request-diagnostics.js";
 import { createStreamTimeout } from "../stream-timeout.js";
 import { createToolProgressEmitter } from "../tool-progress-events.js";

@@ -1,6 +1,6 @@
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
 import type { z } from "zod";
 
-import { PROVIDER_CATALOG } from "../providers/model-catalog.js";
 import { resolveDefaultProfileForProvider } from "./default-profile-catalog.js";
 import { selectWinningProfile } from "./llm-resolver.js";
 import type { AssistantConfig } from "./schema.js";

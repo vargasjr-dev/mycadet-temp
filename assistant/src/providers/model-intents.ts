@@ -1,4 +1,5 @@
-import { isModelInCatalog, PROVIDER_CATALOG } from "./model-catalog.js";
+import { isModelInCatalog, PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import { isCodexSubscriptionModel } from "./openai/codex-models.js";
 import type { ModelIntent } from "./types.js";
 

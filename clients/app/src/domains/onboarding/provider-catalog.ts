@@ -1,12 +1,16 @@
 // Onboarding "Connect a Model Provider" catalog, derived at import time from
-// the assistant's canonical catalog via @mycadet/assistant-api — one source,
-// no drift. What the app adds locally is only what the daemon shouldn't own:
-// the picker's display order (Fireworks leads, matching the `cadet hatch`
-// CLI's ranked prompt — cadet filtered out until Cadet Cloud stabilizes, so
-// the default selection is Fireworks; the app-only OpenAI-compatible escape
-// hatch trails) and the API-key input placeholders.
+// the canonical catalog in @mycadet/shared — one source, no drift. What the
+// app adds locally is only what the shared catalog shouldn't own: which
+// providers onboarding supports and the API-key input placeholders. The
+// display order comes from the shared PROVIDER_PICK_ORDER (the same ranking
+// the `cadet hatch` CLI prompt uses — cadet filtered out until Cadet Cloud
+// stabilizes, so the default selection is Fireworks; the keyless local
+// providers trail).
 
-import { PROVIDER_CATALOG } from "@mycadet/assistant-api";
+import {
+  PROVIDER_CATALOG,
+  PROVIDER_PICK_ORDER,
+} from "@mycadet/shared/providers/llm-catalog";
 
 export type OnboardingProviderId =
   | "anthropic"
@@ -44,16 +48,29 @@ export interface OnboardingModel {
   readonly maxOutputTokens?: number;
 }
 
-/** The onboarding picker's display order (a UI choice). */
-const ONBOARDING_ORDER: readonly string[] = [
+/** Providers the shared catalog ranks that onboarding also supports. */
+const CORE_ONBOARDING_PROVIDER_IDS: readonly OnboardingProviderId[] = [
   "fireworks",
   "openrouter",
   "vercel-ai-gateway",
   "openai",
   "anthropic",
   "gemini",
+];
+
+const coreIds = new Set<string>(CORE_ONBOARDING_PROVIDER_IDS);
+
+/** Keyless local providers the hatch ranking doesn't cover, in trail order. */
+const LOCAL_ONBOARDING_PROVIDER_IDS: readonly OnboardingProviderId[] = [
   "ollama",
   "openai-compatible",
+];
+
+const ONBOARDING_ORDER: readonly OnboardingProviderId[] = [
+  ...PROVIDER_PICK_ORDER.filter((id): id is OnboardingProviderId =>
+    coreIds.has(id),
+  ),
+  ...LOCAL_ONBOARDING_PROVIDER_IDS,
 ];
 
 const API_KEY_PLACEHOLDERS: Record<string, string> = {
@@ -73,12 +90,12 @@ export const ONBOARDING_PROVIDERS: readonly OnboardingProvider[] =
     const entry = providerById.get(id);
     if (!entry) {
       throw new Error(
-        `onboarding provider "${id}" is missing from the assistant catalog`,
+        `onboarding provider "${id}" is missing from the shared catalog`,
       );
     }
     const requiresKey = entry.setupMode === "api-key";
     return {
-      id: id as OnboardingProviderId,
+      id,
       displayName: entry.displayName,
       apiKeyPlaceholder: requiresKey
         ? (API_KEY_PLACEHOLDERS[id] ?? null)
@@ -86,8 +103,8 @@ export const ONBOARDING_PROVIDERS: readonly OnboardingProvider[] =
       docsUrl: entry.credentialsGuide?.url ?? null,
       requiresKey,
       defaultModel: entry.defaultModel || undefined,
-      // Keyless local providers (Ollama) surface the daemon's full model
-      // list; API-key providers resolve models through the daemon's
+      // Keyless local providers (Ollama) surface the shared catalog's full
+      // model list; API-key providers resolve models through the daemon's
       // intent × provider matrix instead.
       models:
         entry.setupMode === "keyless"
