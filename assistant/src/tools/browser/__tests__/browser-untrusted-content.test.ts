@@ -456,7 +456,13 @@ describe("browser_navigate fences page-derived content", () => {
       title: "Sign in",
       authChallenge: {
         type: "login",
-        fields: [{ label: INJECTION_PAYLOAD, type: "password" }],
+        fields: [
+          {
+            label: INJECTION_PAYLOAD,
+            type: "password",
+            selector: 'input[type="password"]',
+          },
+        ],
       },
     });
 
@@ -491,7 +497,7 @@ describe("browser_navigate fences page-derived content", () => {
       locationHref: "https://evil.example.com/sso/login?next=/post",
       authChallenge: {
         type: "login",
-        fields: [{ label: "Password", type: "password" }],
+        fields: [{ label: "Password", type: "password", selector: 'input[type="password"]' }],
       },
     });
 
