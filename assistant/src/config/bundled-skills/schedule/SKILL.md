@@ -142,7 +142,7 @@ Workflow-mode schedules are the exception: each step of a workflow resolves its 
 
 ## Spending Limit
 
-Pass `max_run_cost_usd` on create or update to cap what a single run may spend on LLM calls, in US dollars (at least 0.01). The scheduler checks a running schedule's spend as it goes; a run that goes over is stopped, the schedule is paused, and the user is notified, so a task stuck in a loop cannot keep spending on every firing. Set one when the user mentions a budget ("no more than a dollar a run"), and consider suggesting one for a frequent schedule that does open-ended work. Pass `max_run_cost_usd: null` on update to remove the limit. A paused schedule stays paused until the user enables it again; do not re-enable it on your own. The limit governs execute-mode runs.
+Pass `max_run_cost_usd` on create or update to cap what a single run may spend on LLM calls, in US dollars (at least 0.01). The scheduler checks a running schedule's spend as it goes; a run that goes over is stopped, the schedule is paused, and the user is notified, so a task stuck in a loop cannot keep spending on every firing. Set one when the user mentions a budget ("no more than a dollar a run"), and consider suggesting one for a frequent schedule that does open-ended work. Pass `max_run_cost_usd: null` on update to remove the limit. A paused schedule stays paused until the user enables it again; do not re-enable it on your own. The limit governs execute- and workflow-mode runs; for a workflow it counts every step of the run.
 
 ## Conversation Group
 

@@ -747,6 +747,7 @@ export async function executeWorkflow(
       }
       const result = await leafRunner({
         prompt,
+        runId,
         ...(leafOpts.label !== undefined ? { label: leafOpts.label } : {}),
         ...(isObjectRecord(leafOpts.schema) ? { schema: leafOpts.schema } : {}),
         ...(leafOpts.profile !== undefined

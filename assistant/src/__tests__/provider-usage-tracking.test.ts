@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { listUsageEvents } from "../persistence/llm-usage-store.js";
+import {
+  getUsageCostForWorkflowRun,
+  listUsageEvents,
+} from "../persistence/llm-usage-store.js";
 import { CallSiteConfiguredProvider } from "../providers/provider-send-message.js";
 import type { Provider, ProviderResponse } from "../providers/types.js";
 import { UsageTrackingProvider } from "../providers/usage-tracking.js";
@@ -274,6 +277,49 @@ describe("UsageTrackingProvider", () => {
       model: "gpt-5.4-mini",
       conversationId: "conv-456",
     });
+  });
+
+  test("a provider resolved for a workflow run bills each call to that run", async () => {
+    // GIVEN providers resolved for two different workflow runs
+    const forRun = (runId: string) =>
+      new CallSiteConfiguredProvider(
+        new UsageTrackingProvider(
+          makeProvider({
+            content: [{ type: "text", text: "ok" }],
+            model: "gpt-5.4-mini",
+            usage: { inputTokens: 1_000, outputTokens: 2_000 },
+            stopReason: "end_turn",
+          }),
+        ),
+        "conversationTitle",
+        undefined,
+        undefined,
+        runId,
+      );
+    const messages = [
+      {
+        role: "user" as const,
+        content: [{ type: "text" as const, text: "Hi" }],
+      },
+    ];
+
+    // WHEN run A makes two calls and run B one
+    await forRun("wf-run-a").sendMessage(messages, {});
+    await forRun("wf-run-a").sendMessage(messages, {});
+    await forRun("wf-run-b").sendMessage(messages, {});
+
+    // THEN every row carries its run, and each run's spend counts only its own
+    const events = listUsageEvents();
+    expect(events.map((e) => e.runId).sort()).toEqual([
+      "wf-run-a",
+      "wf-run-a",
+      "wf-run-b",
+    ]);
+    const perCall = events[0]!.estimatedCostUsd ?? 0;
+    expect(perCall).toBeGreaterThan(0);
+    expect(getUsageCostForWorkflowRun("wf-run-a")).toBeCloseTo(perCall * 2);
+    expect(getUsageCostForWorkflowRun("wf-run-b")).toBeCloseTo(perCall);
+    expect(getUsageCostForWorkflowRun("wf-run-unknown")).toBe(0);
   });
 });
 

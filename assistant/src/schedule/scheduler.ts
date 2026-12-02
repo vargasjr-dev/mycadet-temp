@@ -449,6 +449,40 @@ async function stopScheduleOverCostLimit(params: {
 }
 
 /**
+ * The spending limit a workflow-mode schedule hands its workflow run. The run
+ * outlives the tick that started it (its schedule run is recorded as soon as
+ * it launches), so the workflow run manager guards the spend, and an overspend
+ * reaches the schedule afterwards: it is paused and the user is told, the same
+ * as an execute-mode run that went over.
+ */
+function workflowSpendLimit(
+  job: ScheduleJob,
+  isOneShot: boolean,
+): {
+  maxCostUsd?: number;
+  onCostLimitExceeded?: (costUsd: number) => Promise<void>;
+} {
+  const limitUsd = job.maxRunCostUsd;
+  if (limitUsd === null) {
+    return {};
+  }
+  return {
+    maxCostUsd: limitUsd,
+    onCostLimitExceeded: async (costUsd) => {
+      log.warn(
+        { jobId: job.id, name: job.name, costUsd, limitUsd },
+        "Workflow schedule run went over its spending limit",
+      );
+      await stopScheduleOverCostLimit({
+        job,
+        isOneShot,
+        message: describeOverspend(costUsd, limitUsd, isOneShot),
+      });
+    },
+  };
+}
+
+/**
  * The provider scope a schedule's failing runs resolved through: its pinned
  * profile when that names a single provider route, else the route the
  * mainAgent winner actually served (a deleted pin falls through to it). A
@@ -1075,6 +1109,7 @@ export async function runDueSchedulesOnce(
           // baseline.
           manifest: normalizeCapabilityManifest(job.capabilities),
           trustContext: INTERNAL_GUARDIAN_TRUST_CONTEXT,
+          ...workflowSpendLimit(job, isOneShot),
         });
         // `start` launches the run fire-and-forget and returns synchronously;
         // a successful trigger is recorded as ok. Workflow completion/failure

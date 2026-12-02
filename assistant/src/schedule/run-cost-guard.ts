@@ -1,13 +1,14 @@
 /**
- * Spending guard for one schedule run.
+ * Spending guard for one run.
  *
- * Re-reads what the run has spent on LLM calls (usage rows stamped with its
- * `cron_run_id`, which includes subagents the run started) and calls
- * `onExceeded` once when the total passes the schedule's limit, so the
- * scheduler can stop the run the same way it stops one that hits its time
- * limit. The poll interval bounds how far a run can overshoot; `finish()`
- * reads the total once more after the run, so spend that landed between polls
- * is still caught.
+ * Re-reads what the run has spent on LLM calls and calls `onExceeded` once
+ * when the total passes its limit, so the caller can stop the run the same way
+ * it stops one that hits its time limit. By default the spend is a schedule
+ * run's (usage rows stamped with its `cron_run_id`, which includes subagents
+ * the run started); the workflow run manager passes its own `readCostUsd`.
+ * The poll interval bounds how far a run can overshoot; `finish()` reads the
+ * total once more after the run, so spend that landed between polls is still
+ * caught.
  *
  * A failed read is logged and treated as within the limit: a usage-ledger
  * hiccup must not fail a run that is otherwise healthy.
@@ -27,14 +28,15 @@ export const MIN_RUN_COST_LIMIT_USD = 0.01;
 export interface RunCostGuard {
   /**
    * Stop polling, check the total one last time, and return the run's spend
-   * when it went over the limit, else null.
+   * when it went over the limit, else null. Later calls return the same
+   * answer without reading again.
    */
   finish(): number | null;
 }
 
 export interface RunCostGuardParams {
   runId: string;
-  /** The schedule's `maxRunCostUsd`; null disables the guard. */
+  /** The run's limit in USD; null disables the guard. */
   limitUsd: number | null;
   /** Called once, with the run's spend, when it first goes over the limit. */
   onExceeded: (costUsd: number) => void;
@@ -62,7 +64,7 @@ export function startRunCostGuard(params: RunCostGuardParams): RunCostGuard {
     try {
       costUsd = readCostUsd(runId);
     } catch (err) {
-      log.warn({ err, runId }, "Could not read schedule run spend");
+      log.warn({ err, runId }, "Could not read run spend");
       return;
     }
     if (costUsd > limitUsd) {
@@ -72,11 +74,15 @@ export function startRunCostGuard(params: RunCostGuardParams): RunCostGuard {
   };
 
   const timer = setInterval(check, params.pollMs ?? RUN_COST_POLL_MS);
+  let finished = false;
 
   return {
     finish() {
-      clearInterval(timer);
-      check();
+      if (!finished) {
+        finished = true;
+        clearInterval(timer);
+        check();
+      }
       return exceededUsd;
     },
   };

@@ -9,7 +9,7 @@
  *  - a workflow-mode schedule presents no governing pin, since a workflow's
  *    own steps resolve their models independently of the schedule's.
  *
- * Spending-limit field (execute-mode schedules only):
+ * Spending-limit field (execute- and workflow-mode schedules only):
  *  - shows the limit, or that there is none;
  *  - entering an amount PATCHes it, emptying the field removes it, and an
  *    amount below the minimum is refused without a PATCH;
@@ -592,6 +592,14 @@ describe("ScheduleDetailPanel spending limit", () => {
       expect(renderedText()).toContain("Details");
     });
     expect(renderedText()).not.toContain("Limit per run");
+  });
+
+  test("a workflow schedule shows its limit", async () => {
+    renderPanel(limitSchedule({ mode: "workflow", maxRunCostUsd: 3 }));
+    await waitFor(() => {
+      expect(renderedText()).toContain("Limit per run");
+    });
+    expect(renderedText()).toContain("3.00");
   });
 
   test("a one-shot that already fired shows its limit read-only", async () => {

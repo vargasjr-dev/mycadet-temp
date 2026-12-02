@@ -6,6 +6,7 @@ import type { ExecuteWorkflowOptions } from "./engine.js";
 import { WorkflowNotFoundError } from "./engine.js";
 import type {
   CreateRunInput,
+  FinishRunInput,
   WorkflowRun,
   WorkflowRunStatus,
 } from "./journal-store.js";
@@ -54,8 +55,14 @@ function makeFakeJournal() {
         throw new Error("Unexpected journal append from fake workflow engine");
       },
       getJournalEntry: () => null,
-      finishRun() {
-        throw new Error("Unexpected finishRun from fake workflow engine");
+      finishRun: (id: string, input: FinishRunInput): WorkflowRun | null => {
+        setStats(id, {
+          status: input.status,
+          result: input.result ?? null,
+          error: input.error ?? null,
+          finishedAt: Date.now(),
+        });
+        return rows.get(id) ?? null;
       },
       createRun: (input: CreateRunInput): WorkflowRun => {
         const run: WorkflowRun = {
@@ -151,6 +158,9 @@ function makeHarness(opts?: {
   engine?: WorkflowRunManagerDeps["executeWorkflow"];
   /** Saved-workflow resolver for the `start({ name })` path. */
   getWorkflow?: WorkflowRunManagerDeps["getWorkflow"];
+  /** What a run has spent so far; defaults to nothing. */
+  readRunCostUsd?: WorkflowRunManagerDeps["readRunCostUsd"];
+  costPollMs?: number;
 }): ManagerHarness {
   const fake = makeFakeJournal();
   const executeCalls: ExecuteWorkflowOptions[] = [];
@@ -207,6 +217,8 @@ function makeHarness(opts?: {
       return () => `run-${++n}`;
     })(),
     ...(opts?.getWorkflow ? { getWorkflow: opts.getWorkflow } : {}),
+    readRunCostUsd: opts?.readRunCostUsd ?? (() => 0),
+    costPollMs: opts?.costPollMs ?? 3_600_000,
   };
 
   const manager = new WorkflowRunManager(deps);
@@ -314,6 +326,147 @@ describe("WorkflowRunManager.abort", () => {
     expect(h.manager.status(runId)?.status).toBe("aborted");
     const completed = h.broadcasts.find((b) => b.type === "workflow_completed");
     expect(completed?.status).toBe("aborted");
+  });
+});
+
+describe("WorkflowRunManager — spending limit", () => {
+  const SCRIPT = "export const meta = { name: 'x', description: 'y' }";
+  const MANIFEST = { tools: [], hostFunctions: [], persona: false };
+  const sleep = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+
+  test("a run that goes over its limit is aborted mid-run and the caller is told once", async () => {
+    // GIVEN a run with a $1.00 limit whose leaves have already spent $1.50
+    const reads: string[] = [];
+    const h = makeHarness({
+      readRunCostUsd: (runId) => {
+        reads.push(runId);
+        return 1.5;
+      },
+      costPollMs: 5,
+    });
+    const overspends: number[] = [];
+    const { runId } = h.manager.start({
+      scriptSource: SCRIPT,
+      args: {},
+      manifest: MANIFEST,
+      conversationId: "conv-1",
+      trustContext: TRUST,
+      maxCostUsd: 1,
+      onCostLimitExceeded: (costUsd) => {
+        overspends.push(costUsd);
+      },
+    });
+
+    // WHEN the guard's poll sees the spend while the run is still going
+    await sleep(40);
+
+    // THEN the run's own spend was read and the engine was told to stop
+    expect(reads.every((id) => id === runId)).toBe(true);
+    expect(h.executeCalls[0]!.signal!.aborted).toBe(true);
+
+    // AND once the engine winds down, the row says why it stopped
+    await h.resolveLatest({
+      status: "aborted",
+      result: null,
+      agentsSpawned: 3,
+      inputTokens: 0,
+      outputTokens: 0,
+    });
+    const run = h.manager.status(runId);
+    expect(run?.status).toBe("aborted");
+    expect(run?.error).toBe(
+      "Stopped after spending $1.50, over its $1.00 spending limit",
+    );
+    const completed = h.broadcasts.find((b) => b.type === "workflow_completed");
+    expect(String(completed?.summary)).toContain("$1.00 spending limit");
+    // AND the caller heard about it exactly once
+    expect(overspends).toEqual([1.5]);
+    expect(h.manager.inflightCount()).toBe(0);
+  });
+
+  test("without a limit the run's spend is never read", async () => {
+    let reads = 0;
+    const h = makeHarness({
+      readRunCostUsd: () => {
+        reads += 1;
+        return 1_000;
+      },
+      costPollMs: 5,
+    });
+    h.manager.start({
+      scriptSource: SCRIPT,
+      args: {},
+      manifest: MANIFEST,
+      trustContext: TRUST,
+      onCostLimitExceeded: () => {
+        throw new Error("must not be called");
+      },
+    });
+
+    await sleep(20);
+    expect(h.executeCalls[0]!.signal!.aborted).toBe(false);
+    await h.resolveLatest({
+      status: "completed",
+      result: "ok",
+      agentsSpawned: 1,
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    expect(reads).toBe(0);
+  });
+
+  test("spend that lands after the last poll is still reported, and a finished run keeps its result", async () => {
+    // GIVEN a run that never polls and finishes with $2 spent on a $1 limit
+    const h = makeHarness({ readRunCostUsd: () => 2 });
+    const overspends: number[] = [];
+    const { runId } = h.manager.start({
+      scriptSource: SCRIPT,
+      args: {},
+      manifest: MANIFEST,
+      trustContext: TRUST,
+      maxCostUsd: 1,
+      onCostLimitExceeded: (costUsd) => {
+        overspends.push(costUsd);
+      },
+    });
+
+    await h.resolveLatest({
+      status: "completed",
+      result: "done",
+      agentsSpawned: 1,
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+
+    // THEN the final check catches it, without rewriting the completed run
+    expect(overspends).toEqual([2]);
+    expect(h.manager.status(runId)?.status).toBe("completed");
+    expect(h.manager.status(runId)?.result).toBe("done");
+  });
+
+  test("a failing overspend handler does not leak the run slot", async () => {
+    const h = makeHarness({ readRunCostUsd: () => 2 });
+    h.manager.start({
+      scriptSource: SCRIPT,
+      args: {},
+      manifest: MANIFEST,
+      trustContext: TRUST,
+      maxCostUsd: 1,
+      onCostLimitExceeded: async () => {
+        throw new Error("schedule store unavailable");
+      },
+    });
+
+    await h.resolveLatest({
+      status: "completed",
+      result: "done",
+      agentsSpawned: 1,
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+
+    expect(h.manager.inflightCount()).toBe(0);
   });
 });
 

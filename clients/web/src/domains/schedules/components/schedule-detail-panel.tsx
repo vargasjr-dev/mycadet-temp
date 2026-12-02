@@ -271,7 +271,9 @@ function ScheduleSpendLimitField({
     failureMessage: t("scheduleDetail.spendLimitChangeFailed"),
   });
 
-  if (schedule.mode !== "execute") {
+  // The scheduler guards the spend of execute runs and of the workflow runs
+  // a workflow schedule starts.
+  if (schedule.mode !== "execute" && schedule.mode !== "workflow") {
     return null;
   }
 

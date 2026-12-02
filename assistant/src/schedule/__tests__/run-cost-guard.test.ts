@@ -85,6 +85,26 @@ describe("startRunCostGuard", () => {
     expect(exceeded).toEqual([3]);
   });
 
+  test("finishing twice reads once and gives the same answer", () => {
+    let reads = 0;
+    const exceeded: number[] = [];
+    const guard = startRunCostGuard({
+      runId: "run-1",
+      limitUsd: 1,
+      onExceeded: (cost) => exceeded.push(cost),
+      pollMs: 3_600_000,
+      readCostUsd: () => {
+        reads += 1;
+        return 3;
+      },
+    });
+
+    expect(guard.finish()).toBe(3);
+    expect(guard.finish()).toBe(3);
+    expect(reads).toBe(1);
+    expect(exceeded).toEqual([3]);
+  });
+
   test("a failed spend read is treated as within the limit", () => {
     const guard = startRunCostGuard({
       runId: "run-1",

@@ -105,7 +105,7 @@ export class UsageTrackingProvider implements Provider {
           cacheReadInputTokens: pricingUsage.cacheReadInputTokens,
           rawUsage: extractRawUsage(response.rawResponse),
           conversationId: config.conversationId ?? null,
-          runId: null,
+          runId: config.usageRunId ?? null,
           requestId: null,
           callSite: attribution.callSite,
           inferenceProfile: attribution.appliedProfile,
