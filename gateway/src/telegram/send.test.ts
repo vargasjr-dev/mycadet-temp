@@ -22,9 +22,7 @@ mock.module("../fetch.js", () => ({
 
 const { sendTelegramReply } = await import("./send.js");
 
-const baseConfig: GatewayConfig = makeGatewayConfig({
-  runtimeProxyRequireAuth: true,
-});
+const baseConfig: GatewayConfig = makeGatewayConfig({});
 
 /** Mock credential cache providing test bot token. */
 const testCreds: CredentialCache = {

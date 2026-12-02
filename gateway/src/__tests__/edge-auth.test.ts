@@ -66,7 +66,8 @@ mock.module("../auth/token-exchange.js", () => ({
   validateEdgeToken: (token: string) => mockValidateEdgeToken(token),
 }));
 
-const { AuthRateLimiter } = await import("../auth-rate-limiter.js");
+const { __resetAuthRateLimiterForTests } =
+  await import("../auth-rate-limiter.js");
 const { createAuthMiddleware } = await import("../http/middleware/auth.js");
 const { initGatewayDb, resetGatewayDb, getGatewayDb } =
   await import("../db/connection.js");
@@ -77,8 +78,8 @@ const { actorTokenRecordHash, __resetLastUsedDebounceForTests } =
 const PLATFORM_USER_ID = "user-abc-123";
 
 function makeMiddleware() {
-  const rl = new AuthRateLimiter();
-  return createAuthMiddleware(rl, () => "1.2.3.4");
+  __resetAuthRateLimiterForTests();
+  return createAuthMiddleware();
 }
 
 function makeReq(headers: Record<string, string> = {}): Request {
@@ -117,7 +118,7 @@ describe("requireEdgeAuth — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
 
   test("401 when X-Cadet-User-Id header is missing", async () => {
     const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq());
+    const res = await requireEdgeAuth(makeReq(), makeLoopbackServer());
     expect(res?.status).toBe(401);
   });
 
@@ -126,6 +127,7 @@ describe("requireEdgeAuth — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(403);
   });
@@ -135,6 +137,7 @@ describe("requireEdgeAuth — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ "x-cadet-user-id": "different-user" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(403);
   });
@@ -144,6 +147,7 @@ describe("requireEdgeAuth — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(503);
   });
@@ -155,6 +159,7 @@ describe("requireEdgeAuth — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(503);
   });
@@ -164,13 +169,14 @@ describe("requireEdgeAuth — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
   });
 
   test("uses platform header check before tokenless loopback fallback", async () => {
     const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq());
+    const res = await requireEdgeAuth(makeReq(), makeLoopbackServer());
     expect(res?.status).toBe(401);
     expect(mockReadCredential).not.toHaveBeenCalled();
     expect(mockValidateEdgeToken).not.toHaveBeenCalled();
@@ -184,6 +190,7 @@ describe("requireEdgeAuth — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
         "x-cadet-user-id": PLATFORM_USER_ID,
         authorization: "Bearer vak_platform_key",
       }),
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
     expect(mockValidateEdgeToken).not.toHaveBeenCalled();
@@ -199,7 +206,7 @@ describe("requireEdgeAuth — DISABLE_HTTP_AUTH alone is insufficient", () => {
     process.env.DISABLE_HTTP_AUTH = "true";
     // IS_CLOUD intentionally NOT set
     const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq());
+    const res = await requireEdgeAuth(makeReq(), makeLoopbackServer());
     // No bearer token + no bypass → 401, NOT a free pass
     expect(res?.status).toBe(401);
   });
@@ -208,13 +215,13 @@ describe("requireEdgeAuth — DISABLE_HTTP_AUTH alone is insufficient", () => {
     process.env.IS_CLOUD = "true";
     // DISABLE_HTTP_AUTH intentionally NOT set
     const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq());
+    const res = await requireEdgeAuth(makeReq(), makeLoopbackServer());
     expect(res?.status).toBe(401);
   });
 
   test("both flags unset → JWT validation runs", async () => {
     const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq());
+    const res = await requireEdgeAuth(makeReq(), makeLoopbackServer());
     expect(res?.status).toBe(401);
   });
 });
@@ -228,6 +235,7 @@ describe("requireEdgeAuth — JWT mode", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ "x-cadet-edge-forwarded": "1" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
     expect(mockValidateEdgeToken).not.toHaveBeenCalled();
@@ -241,6 +249,7 @@ describe("requireEdgeAuth — JWT mode", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ authorization: "Bearer good.jwt.here" }),
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
   });
@@ -253,6 +262,7 @@ describe("requireEdgeAuth — JWT mode", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ authorization: "Bearer good.jwt.here" }),
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
     expect(mockValidateEdgeToken).toHaveBeenCalledWith("good.jwt.here");
@@ -263,6 +273,7 @@ describe("requireEdgeAuth — JWT mode", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ authorization: "Bearer bad.jwt.here" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
   });
@@ -288,6 +299,7 @@ describe("requireEdgeAuthWithScope — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
       makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
       // any scope — bypass path does not look at it
       "ingress.write",
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
   });
@@ -301,6 +313,7 @@ describe("requireEdgeAuthWithScope — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
         authorization: "Bearer vak_platform_key",
       }),
       "ingress.write",
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
     expect(mockValidateEdgeToken).not.toHaveBeenCalled();
@@ -308,7 +321,11 @@ describe("requireEdgeAuthWithScope — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
 
   test("uses platform header check before tokenless loopback fallback", async () => {
     const { requireEdgeAuthWithScope } = makeMiddleware();
-    const res = await requireEdgeAuthWithScope(makeReq(), "ingress.write");
+    const res = await requireEdgeAuthWithScope(
+      makeReq(),
+      "ingress.write",
+      makeLoopbackServer(),
+    );
     expect(res?.status).toBe(401);
     expect(mockReadCredential).not.toHaveBeenCalled();
     expect(mockValidateEdgeToken).not.toHaveBeenCalled();
@@ -316,7 +333,11 @@ describe("requireEdgeAuthWithScope — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
 
   test("401 when X-Cadet-User-Id missing under bypass", async () => {
     const { requireEdgeAuthWithScope } = makeMiddleware();
-    const res = await requireEdgeAuthWithScope(makeReq(), "ingress.write");
+    const res = await requireEdgeAuthWithScope(
+      makeReq(),
+      "ingress.write",
+      makeLoopbackServer(),
+    );
     expect(res?.status).toBe(401);
   });
 });
@@ -327,6 +348,7 @@ describe("requireEdgeAuthWithScope — JWT mode", () => {
     const res = await requireEdgeAuthWithScope(
       makeReq({ "x-cadet-edge-forwarded": "1" }),
       "settings.write",
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
     expect(mockValidateEdgeToken).not.toHaveBeenCalled();
@@ -345,6 +367,7 @@ describe("requireEdgeAuthWithScope — JWT mode", () => {
     const res = await requireEdgeAuthWithScope(
       makeReq({ authorization: "Bearer good.jwt.here" }),
       "ingress.write",
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(403);
   });
@@ -361,13 +384,18 @@ describe("requireEdgeAuthWithScope — JWT mode", () => {
     const res = await requireEdgeAuthWithScope(
       makeReq({ authorization: "Bearer good.jwt.here" }),
       "chat.write",
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
   });
 
   test("401 when bearer token missing", async () => {
     const { requireEdgeAuthWithScope } = makeMiddleware();
-    const res = await requireEdgeAuthWithScope(makeReq(), "chat.write");
+    const res = await requireEdgeAuthWithScope(
+      makeReq(),
+      "chat.write",
+      makeLoopbackServer(),
+    );
     expect(res?.status).toBe(401);
   });
 });
@@ -396,6 +424,7 @@ describe("edge auth refuses a single-route grant", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ authorization: "Bearer proxy.grant" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
   });
@@ -410,6 +439,7 @@ describe("edge auth refuses a single-route grant", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ authorization: "Bearer proxy.grant" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
   });
@@ -423,6 +453,7 @@ describe("edge auth refuses a single-route grant", () => {
     const res = await requireEdgeAuthWithScope(
       makeReq({ authorization: "Bearer proxy.grant" }),
       "settings.write",
+      makeLoopbackServer(),
     );
     // 401 (not the under-scoped 403): the credential is refused outright.
     expect(res?.status).toBe(401);
@@ -436,6 +467,7 @@ describe("edge auth refuses a single-route grant", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ authorization: "Bearer proxy.grant" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
   });
@@ -451,6 +483,7 @@ describe("edge auth refuses a single-route grant", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ authorization: "Bearer proxy.grant" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
   });
@@ -466,6 +499,7 @@ describe("edge auth refuses a single-route grant", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ authorization: "Bearer future.jwt" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
   });
@@ -477,12 +511,16 @@ describe("edge auth refuses a single-route grant", () => {
     }));
     const { requireEdgeAuth, requireEdgeAuthWithScope } = makeMiddleware();
     expect(
-      await requireEdgeAuth(makeReq({ authorization: "Bearer good.jwt" })),
+      await requireEdgeAuth(
+        makeReq({ authorization: "Bearer good.jwt" }),
+        makeLoopbackServer(),
+      ),
     ).toBeNull();
     expect(
       await requireEdgeAuthWithScope(
         makeReq({ authorization: "Bearer good.jwt" }),
         "settings.write",
+        makeLoopbackServer(),
       ),
     ).toBeNull();
   });
@@ -494,12 +532,16 @@ describe("edge auth refuses a single-route grant", () => {
     }));
     const { requireEdgeAuth, requireEdgeAuthWithScope } = makeMiddleware();
     expect(
-      await requireEdgeAuth(makeReq({ authorization: "Bearer local.jwt" })),
+      await requireEdgeAuth(
+        makeReq({ authorization: "Bearer local.jwt" }),
+        makeLoopbackServer(),
+      ),
     ).toBeNull();
     expect(
       await requireEdgeAuthWithScope(
         makeReq({ authorization: "Bearer local.jwt" }),
         "local.all",
+        makeLoopbackServer(),
       ),
     ).toBeNull();
   });
@@ -580,6 +622,7 @@ describe("requireEdgeAuth: device last-used stamping", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ authorization: "Bearer live-token" }),
+      makeLoopbackServer(),
     );
 
     expect(res).toBeNull();
@@ -593,6 +636,7 @@ describe("requireEdgeAuth: device last-used stamping", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ authorization: "Bearer dead-token" }),
+      makeLoopbackServer(),
     );
 
     expect(res?.status).toBe(401);

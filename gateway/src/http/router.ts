@@ -1,6 +1,5 @@
 import type { Server } from "bun";
 
-import { getAuthRateLimiter } from "../auth-rate-limiter.js";
 import { isWebsocketUpgradeRequest } from "./utils.js";
 import { ROUTES } from "./routes/index.js";
 import type { RouteDefinition } from "./routes/types.js";
@@ -8,7 +7,6 @@ import {
   createAuthMiddleware,
   wrapWithAuthFailureTracking,
 } from "./middleware/auth.js";
-import { getClientIp } from "../util/get-client-ip.js";
 
 /** Params extracted from a regex path match (capture groups). */
 export type RouteParams = string[];
@@ -42,7 +40,6 @@ export async function dispatchRoute(
     }
 
     const auth = route.auth ?? "none";
-    const clientIp = () => getClientIp(req, server);
     let handlerResult: Response | undefined;
 
     switch (auth) {
@@ -52,33 +49,28 @@ export async function dispatchRoute(
         break;
 
       case "edge": {
-        const { requireEdgeAuth } = createAuthMiddleware(
-          getAuthRateLimiter(),
-          clientIp,
-        );
-        const authError = await requireEdgeAuth(req);
+        const { requireEdgeAuth } = createAuthMiddleware();
+        const authError = await requireEdgeAuth(req, server);
         if (authError) return authError;
         handlerResult = await route.handler(req, matchResult.params, server);
         break;
       }
 
       case "edge-scoped": {
-        const { requireEdgeAuthWithScope } = createAuthMiddleware(
-          getAuthRateLimiter(),
-          clientIp,
+        const { requireEdgeAuthWithScope } = createAuthMiddleware();
+        const authError = await requireEdgeAuthWithScope(
+          req,
+          route.scope!,
+          server,
         );
-        const authError = await requireEdgeAuthWithScope(req, route.scope!);
         if (authError) return authError;
         handlerResult = await route.handler(req, matchResult.params, server);
         break;
       }
 
       case "edge-guardian": {
-        const { requireEdgeGuardianAuth } = createAuthMiddleware(
-          getAuthRateLimiter(),
-          clientIp,
-        );
-        const authError = await requireEdgeGuardianAuth(req);
+        const { requireEdgeGuardianAuth } = createAuthMiddleware();
+        const authError = await requireEdgeGuardianAuth(req, server);
         if (authError) return authError;
         handlerResult = await route.handler(req, matchResult.params, server);
         break;
@@ -86,11 +78,9 @@ export async function dispatchRoute(
 
       case "track-failures": {
         handlerResult = await wrapWithAuthFailureTracking(
-          (r) => route.handler(r, matchResult.params, server),
-          getAuthRateLimiter(),
-          clientIp,
+          (r, srv) => route.handler(r, matchResult.params, srv),
           route.trackFailureStatuses,
-        )(req);
+        )(req, server);
         break;
       }
     }

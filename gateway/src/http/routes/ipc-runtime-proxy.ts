@@ -69,7 +69,7 @@ function notFound(): Response {
  */
 export async function tryIpcProxy(
   req: Request,
-  config: GatewayConfig,
+  _config: GatewayConfig,
 ): Promise<Response | null> {
   if (req.headers.get("x-cadet-proxy-server") !== "ipc") {
     return null;
@@ -78,7 +78,7 @@ export async function tryIpcProxy(
   // --- Auth: replicate the gateway's JWT validation -----------------------
   let claims: TokenClaims | undefined;
 
-  if (config.runtimeProxyRequireAuth && req.method !== "OPTIONS") {
+  if (req.method !== "OPTIONS") {
     // Cookie custody: same extraction the edge middleware and the HTTP
     // runtime proxy run — the served web's cadet_web_access cookie stands
     // in when no bearer header is present.

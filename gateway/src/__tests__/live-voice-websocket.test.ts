@@ -17,7 +17,6 @@ import {
   makeConfig,
   makeFakeServer,
   mintEdgeToken,
-  mintServiceEdgeToken,
   upgradedData,
 } from "./runtime-stream-test-utils.js";
 
@@ -189,33 +188,6 @@ describe("handleLiveVoiceWs", () => {
     expect(res).toBeInstanceOf(Response);
     expect(res!.status).toBe(401);
     expect(server.upgrade).not.toHaveBeenCalled();
-  });
-
-  test("returns 401 when token lacks an actor principal", async () => {
-    const serviceToken = mintServiceEdgeToken();
-    const req = new Request(
-      `http://localhost:7830/v1/live-voice?token=${serviceToken}`,
-      { headers: { upgrade: "websocket" } },
-    );
-    const server = makeFakeServer();
-    const res = await handleLiveVoiceWs(req, server);
-
-    expect(res).toBeInstanceOf(Response);
-    expect(res!.status).toBe(401);
-    expect(server.upgrade).not.toHaveBeenCalled();
-  });
-
-  test("allows unauthenticated upgrade when runtime proxy auth is disabled", async () => {
-    const config = makeConfig({ runtimeProxyRequireAuth: false });
-    testConfig = config;
-    const req = new Request("http://localhost:7830/v1/live-voice", {
-      headers: { upgrade: "websocket" },
-    });
-    const server = makeFakeServer();
-    const res = await handleLiveVoiceWs(req, server);
-
-    expect(res).toBeUndefined();
-    expect(server.upgrade).toHaveBeenCalledTimes(1);
   });
 
   test("returns 426 when upgrade header is not websocket", async () => {

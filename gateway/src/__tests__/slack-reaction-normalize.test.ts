@@ -8,7 +8,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     port: 7830,
     routingEntries: [],
-    runtimeProxyRequireAuth: false,
     ...overrides,
   } as GatewayConfig;
 }

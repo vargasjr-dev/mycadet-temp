@@ -97,12 +97,6 @@ async function checkLiveVoiceAuth(
   url: URL,
   config: GatewayConfig,
 ): Promise<LiveVoiceAdmission> {
-  if (!config.runtimeProxyRequireAuth) {
-    // Auth off: nothing was admitted, so nothing is claimed about who this
-    // is. The daemon reads a socket with no guardian as a turn with no actor.
-    return {};
-  }
-
   // Tunnel path: tunnel validates the browser wsToken and injects X-Tunnel-*
   // context into the tunnel frame. Trust it only when this request also has
   // the process-local proof injected by the gateway's own loopback bridge. A

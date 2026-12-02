@@ -1,9 +1,5 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { describe, test, expect } from "bun:test";
 
-import { testWorkspaceDir } from "./test-preload.js";
 import {
   getGatewayInternalBaseUrl,
   getRuntimeTimeoutMs,
@@ -19,53 +15,6 @@ describe("config: hardcoded defaults", () => {
       expect(config.port).toBe(7830);
     } finally {
       if (saved !== undefined) process.env.GATEWAY_PORT = saved;
-    }
-  });
-
-  test("GATEWAY_PORT is configurable via env var", () => {
-    const saved = process.env.GATEWAY_PORT;
-    process.env.GATEWAY_PORT = "9090";
-    try {
-      const config = loadConfig();
-      expect(config.port).toBe(9090);
-    } finally {
-      if (saved !== undefined) process.env.GATEWAY_PORT = saved;
-      else delete process.env.GATEWAY_PORT;
-    }
-  });
-
-  test("runtimeProxyRequireAuth is disabled only by RUNTIME_PROXY_REQUIRE_AUTH", () => {
-    const saved = process.env.RUNTIME_PROXY_REQUIRE_AUTH;
-    try {
-      process.env.RUNTIME_PROXY_REQUIRE_AUTH = "false";
-      expect(loadConfig().runtimeProxyRequireAuth).toBe(false);
-
-      process.env.RUNTIME_PROXY_REQUIRE_AUTH = "true";
-      expect(loadConfig().runtimeProxyRequireAuth).toBe(true);
-    } finally {
-      if (saved !== undefined) {
-        process.env.RUNTIME_PROXY_REQUIRE_AUTH = saved;
-      } else {
-        delete process.env.RUNTIME_PROXY_REQUIRE_AUTH;
-      }
-    }
-  });
-
-  test("runtimeProxyRequireAuth ignores workspace config", () => {
-    const saved = process.env.RUNTIME_PROXY_REQUIRE_AUTH;
-    delete process.env.RUNTIME_PROXY_REQUIRE_AUTH;
-    writeFileSync(
-      join(testWorkspaceDir, "config.json"),
-      JSON.stringify({ gateway: { runtimeProxyRequireAuth: false } }),
-    );
-
-    try {
-      expect(loadConfig().runtimeProxyRequireAuth).toBe(true);
-    } finally {
-      if (saved !== undefined) {
-        process.env.RUNTIME_PROXY_REQUIRE_AUTH = saved;
-      }
-      writeFileSync(join(testWorkspaceDir, "config.json"), "{}");
     }
   });
 

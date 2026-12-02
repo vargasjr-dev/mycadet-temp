@@ -118,17 +118,6 @@ describe("authorizeGuardianStream: the actor token path", () => {
 
     expect(res!.status).toBe(426);
   });
-
-  /** The dev bypass validates no token, so there is no principal to pin. */
-  test("admits an unauthenticated caller when auth is disabled", async () => {
-    const res = await authorize(
-      undefined,
-      makeConfig({ runtimeProxyRequireAuth: false }),
-    );
-
-    expect(res).toBeNull();
-    expect(mockFindCadetGuardian).not.toHaveBeenCalled();
-  });
 });
 
 /**

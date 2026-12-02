@@ -11,6 +11,19 @@
 import { describe, expect, mock, test } from "bun:test";
 
 import "./test-preload.js";
+import { setTestSigningKey } from "./helpers/signing-key.js";
+import { initSigningKey, mintToken } from "../auth/token-service.js";
+import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
+
+setTestSigningKey();
+initSigningKey();
+const TOKEN = mintToken({
+  aud: "cadet-gateway",
+  sub: "actor:test-assistant:test-user",
+  scope_profile: "actor_client_v1",
+  policy_epoch: CURRENT_POLICY_EPOCH,
+  ttlSeconds: 300,
+});
 
 // ---------------------------------------------------------------------------
 // Behavioral — scoped contact writes fall through to the catch-all
@@ -44,7 +57,6 @@ function makeConfig(): import("../config.js").GatewayConfig {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     routingEntries: [],
     port: 7830,
-    runtimeProxyRequireAuth: false,
   };
 }
 
@@ -66,7 +78,10 @@ function captureDials() {
  */
 async function dispatch(method: string, path: string) {
   const url = new URL(`http://gateway.local${path}`);
-  const req = new Request(url, { method });
+  const req = new Request(url, {
+    method,
+    headers: { authorization: `Bearer ${TOKEN}` },
+  });
   return dispatchRoute(req, url, { requestIP: () => null } as never);
 }
 

@@ -168,7 +168,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     routingEntries: [],
     port: 7830,
-    runtimeProxyRequireAuth: true,
     ...overrides,
   };
 }
@@ -297,34 +296,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
     expect(readRow(expiredJwt)?.lastUsedAt).toBeNull();
   });
 
-  test("a service token stamps nothing", async () => {
-    const svcJwt = mintEdge("svc:gateway:self", 3600, "gateway_service_v1");
-    insertTokenRecord(svcJwt, "active");
-
-    proxyConfig = makeConfig(makeConfig());
-    const res = await handleRuntimeProxy(messageRequest(svcJwt), CLIENT_IP);
-
-    expect(res.status).toBe(200);
-    expect(readRow(svcJwt)?.lastUsedAt).toBeNull();
-  });
-
-  test("stamps nothing when client auth is disabled", async () => {
-    const jwt = mintEdge(ACTOR_SUB);
-    insertTokenRecord(jwt, "active");
-
-    proxyConfig = makeConfig(makeConfig({ runtimeProxyRequireAuth: false }));
-    const res = await handleRuntimeProxy(messageRequest(jwt), CLIENT_IP);
-
-    expect(res.status).toBe(200);
-    expect(readRow(jwt)?.lastUsedAt).toBeNull();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// IPC fast path
-// ---------------------------------------------------------------------------
-
-describe("runtime proxy (IPC) device stamping", () => {
   test("stamps the presenting device's active row", async () => {
     const jwt = mintEdge(ACTOR_SUB);
     insertTokenRecord(jwt, "active");

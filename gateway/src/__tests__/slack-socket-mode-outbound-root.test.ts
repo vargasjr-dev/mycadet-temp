@@ -120,7 +120,6 @@ function makeConfig(): GatewayConfig {
     // Intentionally empty: no conversation_id entry for CHANNEL, so
     // `isChannelSubscribed` cannot mask the arming behaviour under test.
     routingEntries: [],
-    runtimeProxyRequireAuth: false,
   };
 }
 

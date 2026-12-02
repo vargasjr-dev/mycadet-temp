@@ -116,9 +116,7 @@ function makeLogDir(): string {
   return dir;
 }
 
-const baseConfig: GatewayConfig = makeGatewayConfig({
-  runtimeProxyRequireAuth: true,
-});
+const baseConfig: GatewayConfig = makeGatewayConfig({});
 
 /** Convert a Node Buffer to a plain ArrayBuffer (avoids SharedArrayBuffer TS errors). */
 function toArrayBuffer(buf: Buffer): ArrayBuffer {

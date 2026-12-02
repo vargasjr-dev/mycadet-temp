@@ -107,7 +107,6 @@ function makeConfig(): GatewayConfig {
         assistantId: "ast-slack",
       },
     ],
-    runtimeProxyRequireAuth: false,
   };
 }
 

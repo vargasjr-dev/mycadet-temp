@@ -107,7 +107,6 @@ function makeConfig(): GatewayConfig {
     // Intentionally empty: neither CHANNEL nor MPIM is a subscribed
     // conversation_id, so `isChannelSubscribed` cannot mask the fix.
     routingEntries: [],
-    runtimeProxyRequireAuth: false,
   };
 }
 

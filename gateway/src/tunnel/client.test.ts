@@ -161,7 +161,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     port: 7830,
     routingEntries: [],
-    runtimeProxyRequireAuth: true,
     ...overrides,
   };
 }
@@ -836,9 +835,7 @@ describe("TunnelClient", () => {
         publicBaseUrl: "https://ngrok.example.test",
         otherIngressSetting: "keep-me",
       },
-      gateway: {
-        runtimeProxyRequireAuth: false,
-      },
+      gateway: {},
     });
     const client = makeClient({ sockets });
 
@@ -858,9 +855,7 @@ describe("TunnelClient", () => {
         publicBaseUrl: "https://tunnel-public.example.test/",
         publicBaseUrlManagedBy: "tunnel",
       },
-      gateway: {
-        runtimeProxyRequireAuth: false,
-      },
+      gateway: {},
     });
   });
 

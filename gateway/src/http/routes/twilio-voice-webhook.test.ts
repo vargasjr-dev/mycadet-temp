@@ -91,7 +91,6 @@ mock.module("../../risk/admission-policy-cache.js", () => ({
 // ── Test config ────────────────────────────────────────────────────────
 
 const baseConfig: GatewayConfig = makeGatewayConfig({
-  runtimeProxyRequireAuth: true,
   assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
 });
 
@@ -162,7 +161,7 @@ describe("twilio voice webhook handler", () => {
   });
 
   test("inbound call resolves assistant by To number and forwards to daemon", async () => {
-        const req = makeVoiceRequest({
+    const req = makeVoiceRequest({
       CallSid: "CA_inbound_1",
       From: "+14155551234",
       To: "+15550001111",
@@ -177,7 +176,7 @@ describe("twilio voice webhook handler", () => {
   });
 
   test("inbound call with unknown To number falls through to the local assistant", async () => {
-        const req = makeVoiceRequest({
+    const req = makeVoiceRequest({
       CallSid: "CA_inbound_fallback",
       From: "+14155551234",
       To: "+19999999999",
@@ -194,7 +193,7 @@ describe("twilio voice webhook handler", () => {
     // Caller-ID-withheld call: no `From` to route on. resolveAssistant
     // fail-closes on the missing identity, but a voice line is intentionally
     // open, so the handler answers via the local assistant.
-        const req = makeVoiceRequest({
+    const req = makeVoiceRequest({
       CallSid: "CA_inbound_anon",
       To: "+12015550199",
     });
@@ -206,7 +205,7 @@ describe("twilio voice webhook handler", () => {
   });
 
   test("outbound call (callSessionId present) does not resolve assistant by phone", async () => {
-        const req = makeVoiceRequest(
+    const req = makeVoiceRequest(
       {
         CallSid: "CA_outbound_1",
         From: "+15550001111",
@@ -222,7 +221,7 @@ describe("twilio voice webhook handler", () => {
   });
 
   test("empty callSessionId is treated as inbound (resolves assistant by To number)", async () => {
-        const req = makeVoiceRequest(
+    const req = makeVoiceRequest(
       {
         CallSid: "CA_empty_session",
         From: "+14155551234",
@@ -239,7 +238,7 @@ describe("twilio voice webhook handler", () => {
   });
 
   test("inbound call resolves second assistant by To number", async () => {
-        const req = makeVoiceRequest({
+    const req = makeVoiceRequest({
       CallSid: "CA_inbound_3",
       From: "+14155551234",
       To: "+15550002222",
@@ -275,7 +274,7 @@ describe("twilio voice webhook handler", () => {
     phoneExempt = false; // phone is enforced
     phonePolicy = "no_one";
 
-        const req = makeVoiceRequest({
+    const req = makeVoiceRequest({
       CallSid: "CA_no_one",
       From: "+14155551234",
       To: "+15550001111",
@@ -293,7 +292,7 @@ describe("twilio voice webhook handler", () => {
     phoneExempt = false;
     phonePolicy = "everyone";
 
-        const req = makeVoiceRequest({
+    const req = makeVoiceRequest({
       CallSid: "CA_everyone",
       From: "+14155551234",
       To: "+15550001111",
@@ -309,7 +308,7 @@ describe("twilio voice webhook handler", () => {
     phoneExempt = true; // exercise the defensive exempt branch
     phonePolicy = "no_one";
 
-        const req = makeVoiceRequest({
+    const req = makeVoiceRequest({
       CallSid: "CA_exempt",
       From: "+14155551234",
       To: "+15550001111",
@@ -325,7 +324,7 @@ describe("twilio voice webhook handler", () => {
     phoneExempt = false;
     phonePolicy = "no_one";
 
-        const req = makeVoiceRequest(
+    const req = makeVoiceRequest(
       {
         CallSid: "CA_outbound_no_one",
         From: "+15550001111",

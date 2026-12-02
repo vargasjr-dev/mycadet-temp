@@ -171,7 +171,7 @@ export async function authorizeGuardianStream(
     return new Response("Upgrade Required", { status: 426 });
   }
 
-  if (acceptsTunnelAttestation(config) && config.runtimeProxyRequireAuth) {
+  if (acceptsTunnelAttestation(config)) {
     const tunnelContext = extractTunnelAttestedContext(req);
     if (tunnelContext) {
       if (requestHasTunnelBridgeAuth(req)) {

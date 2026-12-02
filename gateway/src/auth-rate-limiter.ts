@@ -84,3 +84,8 @@ let cachedLimiter: AuthRateLimiter | undefined;
 export function getAuthRateLimiter(): AuthRateLimiter {
   return (cachedLimiter ??= new AuthRateLimiter());
 }
+
+/** Test hook: drop the cached limiter so the next get starts from zero. */
+export function __resetAuthRateLimiterForTests(): void {
+  cachedLimiter = undefined;
+}

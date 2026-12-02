@@ -12,6 +12,19 @@ import { describe, expect, test, mock, afterEach } from "bun:test";
 import type { GatewayConfig } from "../config.js";
 
 import "./test-preload.js";
+import { setTestSigningKey } from "./helpers/signing-key.js";
+import { initSigningKey, mintToken } from "../auth/token-service.js";
+import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
+
+setTestSigningKey();
+initSigningKey();
+const TOKEN = mintToken({
+  aud: "cadet-gateway",
+  sub: "actor:test-assistant:test-user",
+  scope_profile: "actor_client_v1",
+  policy_epoch: CURRENT_POLICY_EPOCH,
+  ttlSeconds: 300,
+});
 
 type FetchFn = (
   input: string | URL | Request,
@@ -42,7 +55,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     routingEntries: [],
     port: 7830,
-    runtimeProxyRequireAuth: false,
     ...overrides,
   };
 }
@@ -71,8 +83,11 @@ describe("the runtime-proxy catch-all serves every verb", () => {
     const response = await dispatchRoute(
       new Request(url, {
         method: "POST",
+        headers: {
+          authorization: `Bearer ${TOKEN}`,
+          "content-type": "application/json",
+        },
         body: JSON.stringify({ conversationId: "conv-1" }),
-        headers: { "content-type": "application/json" },
       }),
       url,
       serverStub(),
@@ -96,7 +111,10 @@ describe("the runtime-proxy catch-all serves every verb", () => {
       "http://gateway.local/v1/assistants/clear-bat-gzpuwp/messages/queued/q-1",
     );
     const response = await dispatchRoute(
-      new Request(url, { method: "DELETE" }),
+      new Request(url, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${TOKEN}` },
+      }),
       url,
       serverStub(),
     );
@@ -117,7 +135,10 @@ describe("the runtime-proxy catch-all serves every verb", () => {
       "http://gateway.local/v1/assistants/clear-bat-gzpuwp/messages?conversationId=conv-1",
     );
     const response = await dispatchRoute(
-      new Request(url, { method: "GET" }),
+      new Request(url, {
+        method: "GET",
+        headers: { authorization: `Bearer ${TOKEN}` },
+      }),
       url,
       serverStub(),
     );

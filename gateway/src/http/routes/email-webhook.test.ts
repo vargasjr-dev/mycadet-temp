@@ -71,9 +71,7 @@ function computeSignature(body: string, secret: string): string {
   );
 }
 
-const baseConfig: GatewayConfig = makeGatewayConfig({
-  runtimeProxyRequireAuth: true,
-});
+const baseConfig: GatewayConfig = makeGatewayConfig({});
 
 function makeEmailPayload(overrides?: {
   from?: string;

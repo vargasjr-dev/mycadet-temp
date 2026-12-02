@@ -146,7 +146,7 @@ export async function handleRuntimeProxy(
     let forwardedIdentity: ForwardedIdentity;
     const authHeader = req.headers.get("authorization");
 
-    if (config.runtimeProxyRequireAuth && req.method !== "OPTIONS") {
+    if (req.method !== "OPTIONS") {
       // Cookie custody: a served-gateway browser holds no token in JS — its
       // credential is the cadet_web_access cookie, and the edge middleware
       // accepts it as the bearer's fallback (extractBearerToken). The proxy

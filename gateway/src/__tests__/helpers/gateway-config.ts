@@ -13,7 +13,6 @@ export function makeGatewayConfig(
     assistantRuntimeBaseUrl: "http://localhost:7821",
     port: 7830,
     routingEntries: [],
-    runtimeProxyRequireAuth: false,
     ...overrides,
   };
 }

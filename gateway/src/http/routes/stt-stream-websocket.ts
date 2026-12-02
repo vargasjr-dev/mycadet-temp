@@ -82,7 +82,7 @@ export function handleSttStreamWs(
   // know the bridge proof, and an attestation without the proof falls
   // through to the token gate rather than being trusted.
   let managedCaller = false;
-  if (acceptsTunnelAttestation(config) && config.runtimeProxyRequireAuth) {
+  if (acceptsTunnelAttestation(config)) {
     const tunnelContext = extractTunnelAttestedContext(req);
     if (tunnelContext) {
       if (requestHasTunnelBridgeAuth(req)) {

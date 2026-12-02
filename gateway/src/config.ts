@@ -11,7 +11,6 @@ export type GatewayConfig = {
   tunnelBaseUrl?: string;
   port: number;
   routingEntries: RoutingEntry[];
-  runtimeProxyRequireAuth: boolean;
 };
 
 type RoutingEntry = {
@@ -110,12 +109,6 @@ export function loadConfig(): GatewayConfig {
   const wsConfig = readWorkspaceConfig();
   const gw = (wsConfig.gateway ?? {}) as Record<string, unknown>;
 
-  // Client-facing auth on the runtime proxy is on unless this process was
-  // launched with RUNTIME_PROXY_REQUIRE_AUTH=false. Workspace config is not
-  // consulted, so the setting cannot persist across restarts.
-  const runtimeProxyRequireAuth =
-    process.env.RUNTIME_PROXY_REQUIRE_AUTH !== "false";
-
   let routingEntries: RoutingEntry[] = [];
   if (process.env.ROUTING_ENTRIES) {
     try {
@@ -135,7 +128,6 @@ export function loadConfig(): GatewayConfig {
       routingEntryCount: routingEntries.length,
       hasTunnelBaseUrl: !!tunnelBaseUrl,
       port,
-      runtimeProxyRequireAuth,
     },
     "Configuration loaded",
   );
@@ -145,7 +137,6 @@ export function loadConfig(): GatewayConfig {
     tunnelBaseUrl,
     port,
     routingEntries,
-    runtimeProxyRequireAuth,
   };
 }
 

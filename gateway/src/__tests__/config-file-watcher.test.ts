@@ -137,9 +137,7 @@ describe("ConfigFileWatcher", () => {
 
   test("reports Twilio-only fields when Tunnel creates ingress from scratch", () => {
     writeConfig({
-      gateway: {
-        runtimeProxyRequireAuth: false,
-      },
+      gateway: {},
     });
     const events: ConfigChangeEvent[] = [];
     const watcher = new ConfigFileWatcher((event) => {
@@ -148,9 +146,7 @@ describe("ConfigFileWatcher", () => {
 
     pollOnce(watcher);
     writeConfig({
-      gateway: {
-        runtimeProxyRequireAuth: false,
-      },
+      gateway: {},
       ingress: {
         publicBaseUrl: "https://tunnel.example.test",
         publicBaseUrlManagedBy: "tunnel",

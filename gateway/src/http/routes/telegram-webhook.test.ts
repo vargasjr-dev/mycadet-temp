@@ -73,9 +73,7 @@ const { resetForTests } = await import("../../telegram/dedup.js");
 
 // --- Helpers ---------------------------------------------------------------
 
-const baseConfig: GatewayConfig = makeGatewayConfig({
-  runtimeProxyRequireAuth: true,
-});
+const baseConfig: GatewayConfig = makeGatewayConfig({});
 
 function makeCallbackQueryBody(data: string, updateId = 200) {
   return JSON.stringify({

@@ -84,12 +84,6 @@ export function authorizeRuntimeAudioStream(
     };
   }
 
-  // The dev bypass, which turns off runtime proxy auth globally. The upgrade
-  // still has to be a well-formed one, so only token validation is skipped.
-  if (!config.runtimeProxyRequireAuth) {
-    return { ok: true, actorPrincipalId: null };
-  }
-
   const authHeader = req.headers.get("authorization");
   const queryToken = new URL(req.url).searchParams.get("token");
   const rawToken = authHeader

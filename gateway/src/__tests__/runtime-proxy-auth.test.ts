@@ -46,7 +46,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     routingEntries: [],
     port: 7830,
-    runtimeProxyRequireAuth: true,
     ...overrides,
   };
   return merged;
@@ -154,42 +153,6 @@ describe("runtime proxy auth enforcement", () => {
     expect(res.status).toBe(401);
   });
 
-  test("auth required: forwards the verified identity without the client's edge token", async () => {
-    let capturedHeaders: Headers | undefined;
-    fetchMock = mock(
-      async (_input: string | URL | Request, init?: RequestInit) => {
-        capturedHeaders = init?.headers as unknown as Headers;
-        return new Response(JSON.stringify({ ok: true }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      },
-    );
-
-    proxyConfig = makeConfig(makeConfig());
-    const req = new Request("http://localhost:7830/v1/health", {
-      headers: { authorization: `Bearer ${TOKEN}` },
-    });
-    await handleRuntimeProxy(req);
-
-    // The daemon verifies no tokens — the gateway forwards the verified
-    // identity in x-cadet-* headers, and the client's edge bearer never
-    // survives the hop.
-    const identity = forwardedIdentity(capturedHeaders!);
-    expect(identity.subject).toBe("actor:self:test-user");
-    expect(identity.principalType).toBe("actor");
-    expect(identity.scopeProfile).toBe("actor_client_v1");
-  });
-
-  test("auth not required: proxies without token", async () => {
-    mockUpstream();
-    proxyConfig = makeConfig(makeConfig({ runtimeProxyRequireAuth: false }));
-    const req = new Request("http://localhost:7830/v1/health");
-    const res = await handleRuntimeProxy(req);
-
-    expect(res.status).toBe(200);
-  });
-
   test("OPTIONS request bypasses auth", async () => {
     mockUpstream();
     proxyConfig = makeConfig(makeConfig());
@@ -223,8 +186,6 @@ function mintProxyGrant(): string {
     ttlSeconds: 300,
   });
 }
-
-const NO_AUTH_CONFIG = () => makeConfig({ runtimeProxyRequireAuth: false });
 
 /** Run one proxied request and return the headers it sent upstream. */
 async function forwardedHeaders(
@@ -263,9 +224,9 @@ function forwardedIdentity(headers: Headers): {
   };
 }
 
-describe("runtime proxy without client-facing auth", () => {
+describe("runtime proxy client auth", () => {
   test("exchanges a presented proxy grant with its subject and profile", async () => {
-    const headers = await forwardedHeaders(NO_AUTH_CONFIG(), {
+    const headers = await forwardedHeaders(makeConfig(), {
       headers: { authorization: `Bearer ${mintProxyGrant()}` },
     });
 
@@ -275,73 +236,18 @@ describe("runtime proxy without client-facing auth", () => {
     expect(identity.scopeProfile).toBe("oauth_proxy_v1");
   });
 
-  test("asserts the service identity when no bearer is presented", async () => {
-    const headers = await forwardedHeaders(NO_AUTH_CONFIG());
-
-    const identity = forwardedIdentity(headers);
-    expect(identity.subject).toBe("svc:gateway:self");
-    expect(identity.principalType).toBe("svc_gateway");
-    expect(identity.scopeProfile).toBe("gateway_service_v1");
-  });
-
-  test("asserts the service identity for a grant this install never signed", async () => {
-    // The bearer is the shape of a grant and carries no valid signature.
-    // Auth being off makes a bearer optional, not an unsigned one credible.
-    const forged = `${mintProxyGrant()}tampered`;
-    const headers = await forwardedHeaders(NO_AUTH_CONFIG(), {
-      headers: { authorization: `Bearer ${forged}` },
-    });
-
-    const identity = forwardedIdentity(headers);
-    expect(identity.subject).toBe("svc:gateway:self");
-    expect(identity.scopeProfile).toBe("gateway_service_v1");
-  });
-
-  test("asserts the service identity for an expired grant", async () => {
-    const expired = mintToken({
-      aud: "cadet-gateway",
-      sub: PROXY_GRANT_SUB,
-      scope_profile: "oauth_proxy_v1",
-      policy_epoch: CURRENT_POLICY_EPOCH,
-      ttlSeconds: -1,
-    });
-    const headers = await forwardedHeaders(NO_AUTH_CONFIG(), {
-      headers: { authorization: `Bearer ${expired}` },
-    });
-
-    const identity = forwardedIdentity(headers);
-    expect(identity.subject).toBe("svc:gateway:self");
-    expect(identity.scopeProfile).toBe("gateway_service_v1");
-  });
-
-  test("leaves a broad edge token on the service-token path", async () => {
-    // Only the single-route grant is carried through: a broad token reaching
-    // the daemon as its own actor principal would hold scopes (admin.write)
-    // the service token does not.
-    const headers = await forwardedHeaders(NO_AUTH_CONFIG(), {
+  test("forwards a broad edge token as its own actor identity", async () => {
+    // The caller's bearer never survives the hop — the daemon gets the
+    // verified identity asserted in x-cadet-* headers instead, so a broad
+    // token confers no upstream scopes beyond what the gateway asserts.
+    const headers = await forwardedHeaders(makeConfig(), {
       headers: { authorization: `Bearer ${TOKEN}` },
     });
 
+    expect(headers.get("authorization")).toBeNull();
     const identity = forwardedIdentity(headers);
-    expect(identity.subject).toBe("svc:gateway:self");
-    expect(identity.scopeProfile).toBe("gateway_service_v1");
-  });
-
-  test("exchanges the same grant identically when auth is required", async () => {
-    const grant = `Bearer ${mintProxyGrant()}`;
-    const withoutAuth = forwardedIdentity(
-      await forwardedHeaders(NO_AUTH_CONFIG(), {
-        headers: { authorization: grant },
-      }),
-    );
-    const withAuth = forwardedIdentity(
-      await forwardedHeaders(makeConfig(), {
-        headers: { authorization: grant },
-      }),
-    );
-
-    expect(withoutAuth.subject).toBe(withAuth.subject);
-    expect(withoutAuth.scopeProfile).toBe(withAuth.scopeProfile);
+    expect(identity.subject).toBe("actor:self:test-user");
+    expect(identity.scopeProfile).toBe("actor_client_v1");
   });
 });
 
@@ -379,7 +285,7 @@ async function forwardedUpstream(
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     },
   );
-  proxyConfig = NO_AUTH_CONFIG();
+  proxyConfig = makeConfig();
   const res = await handleRuntimeProxy(
     new Request(`http://localhost:7830${path}`, init),
   );
@@ -471,9 +377,11 @@ describe("runtime proxy OAuth grant path rewrite", () => {
   });
 
   test("does not rewrite a host-absolute path without a proxy grant", async () => {
+    // A plain edge token authenticates but is not a passthrough grant, so
+    // the host-absolute path forwards untouched.
     const { url } = await forwardedUpstream(
       "/upload/gmail/v1/users/me/drafts?uploadType=media",
-      {},
+      { headers: { authorization: `Bearer ${TOKEN}` } },
     );
 
     expect(url).toBe(

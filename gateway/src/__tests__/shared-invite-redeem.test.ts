@@ -193,9 +193,7 @@ function proxyRequest(path: string, accessToken: string): Request {
   });
 }
 
-const PROXY_CONFIG = {
-  runtimeProxyRequireAuth: true,
-} as unknown as Parameters<typeof tryIpcProxy>[1];
+const PROXY_CONFIG = {} as unknown as Parameters<typeof tryIpcProxy>[1];
 
 async function resolveInboundTrust(principalId: string) {
   const route = trustVerdictRoutes.find(
