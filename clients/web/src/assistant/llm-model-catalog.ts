@@ -153,33 +153,6 @@ export function vendorDisplayName(vendor: string): string {
 }
 
 /**
- * Whether each provider supports Cadet Cloud (`platform`) auth.
- * Covers every provider in the daemon catalog so the connection
- * editor can filter the auth-type dropdown for providers like
- * Fireworks and OpenRouter that have no cloud proxy route.
- * Missing entries are treated as `false`.
- */
-export const PROVIDER_SUPPORTS_PLATFORM_AUTH: Record<string, boolean> = {
-  anthropic: true,
-  openai: true,
-  gemini: true,
-  ollama: false,
-  fireworks: true,
-  together: true,
-  openrouter: false,
-  "vercel-ai-gateway": false,
-  "openai-compatible": false,
-  minimax: false,
-  atlascloud: false,
-  litellm: false,
-  opencode: false,
-  baseten: false,
-  ionet: false,
-  poolside: false,
-  typesafe: true,
-  cadet: true,
-};
-/**
  * Providers the Cadet Cloud entry can route to. Single source of truth for
  * the web (the settings-domain CLOUD_ROUTABLE_PROVIDERS set derives from
  * it); mirrors the daemon's managed-routable set in
@@ -289,18 +262,6 @@ export function getTextGenerationModelsForProvider(
   return getModelsForProvider(provider).filter(
     (model) => model.supportsText !== false,
   );
-}
-
-/**
- * Whether a provider has at least one chat-text model. Empty catalogs
- * (custom endpoints) default to true because their models are user-defined.
- */
-export function providerOffersTextGeneration(provider: string): boolean {
-  const models = getModelsForProvider(provider);
-  if (models.length === 0) {
-    return true;
-  }
-  return models.some((model) => model.supportsText !== false);
 }
 
 export function getModelsForProvider(

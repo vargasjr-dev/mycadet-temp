@@ -9,10 +9,11 @@
  * base URL instead of calling the upstream provider directly.
  */
 
+import { PLATFORM_PROVIDER_META } from "@mycadet/shared/providers/cloud-proxy-meta";
+
 import { resolveCloudBaseUrl } from "../../config/env.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { getSecureKeyAsync } from "../../security/secure-keys.js";
-import { PLATFORM_PROVIDER_META } from "@mycadet/shared/providers/cloud-proxy-meta";
 
 /** Storage key for the assistant API key credential. */
 const ASSISTANT_API_KEY_STORAGE_KEY = credentialKey(
