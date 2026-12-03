@@ -317,7 +317,9 @@ describe("the hatch row — POST /v1/assistants/hatch", () => {
     expect(hatchAssistantMock).toHaveBeenCalledWith({ remote: "docker" });
   });
 
-  test("forwards the provider, collected key, and model config to hatch", async () => {
+  test("forwards the provider and collected key, dropping the retired config passthrough", async () => {
+    // #1252 retired the hatch --config option end to end: a body that still
+    // carries configValues parses down to the schema's known keys only.
     const params = {
       remote: "local",
       provider: "fireworks",
@@ -332,7 +334,11 @@ describe("the hatch row — POST /v1/assistants/hatch", () => {
       params,
     );
     expect(response.status).toBe(200);
-    expect(hatchAssistantMock).toHaveBeenCalledWith(params);
+    expect(hatchAssistantMock).toHaveBeenCalledWith({
+      remote: "local",
+      provider: "fireworks",
+      precollectedApiKey: "fw_test",
+    });
   });
 
   test("a non-object body degrades to a plain hatch", async () => {

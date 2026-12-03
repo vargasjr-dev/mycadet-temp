@@ -764,7 +764,7 @@ describe("a route with no connection yet", () => {
     // The step stays in its lone-route branch, so the form is only remounted
     // by its key. Without one it would still be creating a Gemini connection
     // while the card names Ollama, since it seeds itself from props at mount.
-    selectModel("Llama 3.2");
+    selectModel("Qwen3 4B");
     expect(candidateValues()).toEqual(["ollama"]);
     openCreateFormAdvanced();
     expect(getInputByPlaceholder("e.g. My Anthropic Key").value).toBe("Ollama");
