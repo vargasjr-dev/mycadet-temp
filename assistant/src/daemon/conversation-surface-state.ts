@@ -69,20 +69,53 @@ export type CurrentTurnSurface = {
   };
 }[SurfaceType];
 
-/** Correlated-pair constructor for a known surface type. */
+function surfacePairDecoder<K extends SurfaceType>(surfaceType: K) {
+  return (data: unknown, preserveExtraFields: boolean) => {
+    const parsed = safeParseSurfaceData(surfaceType, data);
+    if (parsed === undefined) {
+      return undefined;
+    }
+    return {
+      surfaceType,
+      data:
+        preserveExtraFields && isPlainObject(data)
+          ? { ...data, ...parsed }
+          : parsed,
+    };
+  };
+}
+
+const surfacePairDecoders: {
+  [K in SurfaceType]: (
+    data: unknown,
+    preserveExtraFields: boolean,
+  ) => SurfaceShowPairMap[K] | undefined;
+} = {
+  card: surfacePairDecoder("card"),
+  channel_setup: surfacePairDecoder("channel_setup"),
+  choice: surfacePairDecoder("choice"),
+  copy_block: surfacePairDecoder("copy_block"),
+  form: surfacePairDecoder("form"),
+  list: surfacePairDecoder("list"),
+  table: surfacePairDecoder("table"),
+  confirmation: surfacePairDecoder("confirmation"),
+  dynamic_page: surfacePairDecoder("dynamic_page"),
+  file_upload: surfacePairDecoder("file_upload"),
+  document_preview: surfacePairDecoder("document_preview"),
+  task_preferences: surfacePairDecoder("task_preferences"),
+  work_result: surfacePairDecoder("work_result"),
+  skill_card: surfacePairDecoder("skill_card"),
+  call_summary: surfacePairDecoder("call_summary"),
+  visual: surfacePairDecoder("visual"),
+  voice_picker: surfacePairDecoder("voice_picker"),
+};
+
 export function buildSurfaceShowPair<K extends SurfaceType>(
   surfaceType: K,
   data: unknown,
+  preserveExtraFields = false,
 ): SurfaceShowPairMap[K] | undefined {
-  const parsed = safeParseSurfaceData(surfaceType, data);
-  if (parsed === undefined) {
-    return undefined;
-  }
-  // `parsed` came from `surfaceType`'s own schema, so the pair is correlated
-  // by construction; TypeScript cannot verify an object literal against a
-  // generic indexed type (microsoft/TypeScript#30581), so this single
-  // assertion is the one place untyped pairs become typed ones.
-  return { surfaceType, data: parsed } as SurfaceShowPairMap[K];
+  return surfacePairDecoders[surfaceType](data, preserveExtraFields);
 }
 
 /**

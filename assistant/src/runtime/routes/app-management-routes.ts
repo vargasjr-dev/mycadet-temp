@@ -1019,7 +1019,11 @@ function existingAppIds(): string[] {
   ];
 }
 
-function handlePinApp({ pathParams, body = {}, headers }: RouteHandlerArgs) {
+export function handlePinApp({
+  pathParams,
+  body = {},
+  headers,
+}: Pick<RouteHandlerArgs, "pathParams" | "headers"> & { body?: unknown }) {
   const appId = stringParam(pathParams?.id);
   if (!appId) {
     throw new NotFoundError("App not found: no id given");

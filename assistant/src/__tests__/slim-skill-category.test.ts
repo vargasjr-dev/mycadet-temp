@@ -11,7 +11,9 @@ import type { SkillInstallMeta } from "../skills/install-meta.js";
 
 let mockSummaries: SkillSummary[] = [];
 let mockCachedCatalog: CatalogSkill[] = [];
-let mockInstallMeta: SkillInstallMeta | null = null;
+let mockInstallMeta:
+  | (Omit<SkillInstallMeta, "origin"> & { origin: string })
+  | null = null;
 
 // ---------------------------------------------------------------------------
 // Module mocks — must be declared before importing the module under test
@@ -209,7 +211,7 @@ describe("listSkills — origin derivation", () => {
     mockSummaries = [makeSummary({ id: "weird-origin", source: "workspace" })];
     mockCachedCatalog = [];
     mockInstallMeta = {
-      origin: "some-unhandled-origin" as never,
+      origin: "some-unhandled-origin",
       installedAt: "2026-01-01T00:00:00.000Z",
     };
 

@@ -117,11 +117,11 @@ function attachOperationAction(
   const subcmd = subcommand(browser, toKebab(meta.operation));
 
   subcmd.action(async (opts: Record<string, unknown>) => {
-    const parentOpts = browser.opts() as {
+    const parentOpts = browser.opts<{
       session?: string;
       json?: boolean;
       targetClientId?: string;
-    };
+    }>();
     const sessionId = parentOpts.session ?? "default";
     const jsonMode = parentOpts.json ?? false;
     const conversationId = resolveContextConversationId();

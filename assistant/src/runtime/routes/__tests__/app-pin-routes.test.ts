@@ -31,7 +31,10 @@ import { getDb } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import { appPins } from "../../../persistence/schema/index.js";
 import { getWorkspacePluginsDir } from "../../../util/layout.js";
-import { ROUTES as APP_ROUTES } from "../app-management-routes.js";
+import {
+  handlePinApp,
+  ROUTES as APP_ROUTES,
+} from "../app-management-routes.js";
 import { BadRequestError } from "../errors.js";
 import type { RouteDefinition } from "../types.js";
 
@@ -261,9 +264,9 @@ describe("apps_pin", () => {
       test(`rejects ${label}`, async () => {
         const appId = makeApp(`App for ${label}`);
 
-        await expect(
-          pin(appId, body as { pinned?: boolean; color?: string | null }),
-        ).rejects.toBeInstanceOf(BadRequestError);
+        expect(() => handlePinApp({ pathParams: { id: appId }, body })).toThrow(
+          BadRequestError,
+        );
         expect(listAppPins()).toEqual([]);
       });
     }

@@ -3001,17 +3001,15 @@ function applySurfaceUpdate(
       // to `string[]`) can accept a malformed input and coerce it, and later
       // daemon code (active-workspace injection's `truncateHtml`, undo-stack
       // pushes) assumes the canonical shape, so storing the raw value would
-      // poison `surfaceState`. `mergedPair.data` holds only modeled keys, so
-      // spreading it over `rawMerged` normalizes those while preserving the
-      // client-owned ones. Only a failed parse reverts to the stored data.
-      mergedPair = buildSurfaceShowPair(stored.surfaceType, rawMerged);
+      // poison `surfaceState`. Keep client-owned keys in the same pair as the
+      // canonical fields. Only a failed parse reverts to the stored data.
+      mergedPair = buildSurfaceShowPair(stored.surfaceType, rawMerged, true);
       if (mergedPair !== undefined) {
-        const normalized = { ...rawMerged, ...mergedPair.data };
-        mergedData = normalized;
+        mergedData = mergedPair.data;
         ctx.surfaceState.set(surfaceId, {
           ...stored,
-          data: normalized,
-        } as SurfaceStateEntry);
+          ...mergedPair,
+        });
       } else {
         log.warn(
           { surfaceId, surfaceType: stored.surfaceType },

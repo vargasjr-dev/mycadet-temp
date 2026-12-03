@@ -15,6 +15,7 @@ import { Command } from "commander";
 
 import type { CliIpcCallResult } from "../../../ipc/cli-client.js";
 import { RouteError } from "../../../runtime/routes/errors.js";
+import { parseJsonRecord } from "../../../util/json.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -574,10 +575,7 @@ describe("email status", () => {
     }
 
     expect(mockEmailStatus).toHaveBeenCalledTimes(1);
-    const payload = JSON.parse(stdoutChunks.join("")) as Record<
-      string,
-      unknown
-    >;
+    const payload = parseJsonRecord(stdoutChunks.join(""));
     expect(payload.provider).toBe("cadet");
     expect(payload.address).toBe("bot@mycadet.bot");
     expect(payload.usage).toEqual({
@@ -619,10 +617,7 @@ describe("email status", () => {
       process.stdout.write = origWrite;
     }
 
-    const payload = JSON.parse(stdoutChunks.join("")) as Record<
-      string,
-      unknown
-    >;
+    const payload = parseJsonRecord(stdoutChunks.join(""));
     expect(payload.provider).toBe("resend");
     expect(payload.status).toBe("configured");
   });
@@ -658,10 +653,7 @@ describe("email status", () => {
       process.stdout.write = origWrite;
     }
 
-    const payload = JSON.parse(stdoutChunks.join("")) as Record<
-      string,
-      unknown
-    >;
+    const payload = parseJsonRecord(stdoutChunks.join(""));
     expect(payload.error).toBe("cloud unavailable");
     expect(process.exitCode).toBe(3);
     process.exitCode = prevExitCode;
