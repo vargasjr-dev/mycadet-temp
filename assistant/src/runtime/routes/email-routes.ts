@@ -68,7 +68,6 @@ const sendBodyProbe = z.object({
 
 import { getReadinessService } from "../../daemon/handlers/config-channels.js";
 import {
-  type EmailStatusResult,
   getEmailStatus,
   requireClient,
   requireEmailAddressList,
@@ -155,10 +154,6 @@ async function handleEmailUnregister(_args: RouteHandlerArgs) {
 }
 
 // ── Handlers ──────────────────────────────────────────────────────────
-
-export async function handleEmailStatus(): Promise<EmailStatusResult> {
-  return getEmailStatus();
-}
 
 async function handleEmailList({ queryParams = {} }: RouteHandlerArgs) {
   const client = await requireClient();
@@ -419,7 +414,7 @@ export const ROUTES: RouteDefinition[] = [
       requiredScopes: ["settings.read"],
       allowedPrincipalTypes: LOCAL_PRINCIPALS,
     },
-    handler: handleEmailStatus,
+    handler: getEmailStatus,
     summary: "Get email address status and usage",
     description:
       "Show the currently configured email service along with the " +

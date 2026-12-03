@@ -323,13 +323,13 @@ const emailProbe: ChannelProbe = {
     if (inbox.status !== "registered") {
       const { resolveConfiguredEmailService } =
         await import("../email/email-service.js");
-      const credentialService = await resolveConfiguredEmailService();
-      if (credentialService) {
+      const emailService = await resolveConfiguredEmailService();
+      if (emailService && emailService !== "cadet") {
         return [
           {
             name,
             passed: true,
-            message: `Email is configured through your own provider (${credentialService} API key is stored)`,
+            message: `Email is configured through your own provider (${emailService} API key is stored)`,
           },
         ];
       }

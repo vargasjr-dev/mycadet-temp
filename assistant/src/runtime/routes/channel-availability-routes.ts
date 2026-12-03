@@ -25,7 +25,6 @@ import {
   type ChannelInfo,
 } from "../../channels/types.js";
 import { resolveConfiguredEmailService } from "../../email/email-service.js";
-import { resolveRegisteredInbox } from "../../email/registered-inbox.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
@@ -40,22 +39,18 @@ const BASE_AVAILABLE_CHANNELS: readonly ChannelId[] = [
 
 /**
  * Best-effort check that email is configured for this assistant: a cloud
- * inbox registered on the cloud, or a "your own" provider credential
- * (whose gateway webhook routes carry inbound just as the cloud pipeline
- * does). An unavailable platform is treated as "no inbox": we prefer to
- * under-report than block the entire Contacts page when the cloud is
- * briefly unreachable.
+ * inbox registered on the cloud ("cadet"), or a "your own" provider
+ * credential (whose gateway webhook routes carry inbound just as the cloud
+ * pipeline does). An unavailable platform is treated as "no inbox": we
+ * prefer to under-report than block the entire Contacts page when the cloud
+ * is briefly unreachable.
  *
  * Fresh, preserving this route's long-standing live-read-per-request
  * behavior: availability is fetched on surface loads, not on a poll, so it
  * does not need the resolver's cache and should not inherit its staleness.
  */
 async function hasConfiguredEmail(): Promise<boolean> {
-  const inbox = await resolveRegisteredInbox({ fresh: true });
-  if (inbox.status === "registered") {
-    return true;
-  }
-  return (await resolveConfiguredEmailService()) !== undefined;
+  return (await resolveConfiguredEmailService({ fresh: true })) !== undefined;
 }
 
 async function handleGetChannelAvailability(

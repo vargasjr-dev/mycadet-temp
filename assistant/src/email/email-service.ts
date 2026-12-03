@@ -37,16 +37,27 @@ function isEmailCredentialService(
 }
 
 /**
- * The first credential-backed email provider whose API key is stored, or
- * `undefined` when none is configured. Credential presence is the
- * configuration claim, the same standard the other channels' readiness
- * checks apply to their tokens. A registered Cadet inbox takes precedence
- * over these — callers consult the registered-inbox state first and treat
- * "cadet" as the cloud path.
+ * The currently configured email service, or `undefined` when none is. The
+ * cloud-managed inbox wins: a registered Cadet inbox is "cadet" (the cloud
+ * path is the built-in), and a credential-backed provider (resend, mailgun)
+ * is reported only when the Cadet path has nothing. Credential presence is
+ * the configuration claim for those, the same standard the other channels'
+ * readiness checks apply to their tokens.
+ *
+ * Fresh forwards to the registered-inbox resolver for callers that must not
+ * inherit its cache's staleness (per-surface availability reads); the
+ * default cached read is right for callers that just resolved the inbox
+ * themselves (the fresh read populates the cache) or that re-verify later
+ * anyway.
  */
-export async function resolveConfiguredEmailService(): Promise<
-  EmailCredentialService | undefined
-> {
+export async function resolveConfiguredEmailService(
+  opts: { fresh?: boolean } = {},
+): Promise<EmailService | undefined> {
+  const { resolveRegisteredInbox } = await import("./registered-inbox.js");
+  const inbox = await resolveRegisteredInbox(opts);
+  if (inbox.status === "registered") {
+    return "cadet";
+  }
   for (const service of EMAIL_CREDENTIAL_SERVICES) {
     if (await getSecureKeyAsync(credentialKey(service, "api_key"))) {
       return service;
