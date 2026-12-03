@@ -9,7 +9,12 @@ import { ensureDataDir, getDbPath } from "../util/layout.js";
 import { getLogsDbPath } from "../util/logs-db-path.js";
 import { getMemoryDbPath } from "../util/memory-db-path.js";
 import { getTelemetryDbPath } from "../util/telemetry-db-path.js";
-import { clearStoredDb, getStoredDb, setStoredDb } from "./db-singleton.js";
+import {
+  clearStoredDb,
+  getStoredDb,
+  isDbUnavailableForTesting,
+  setStoredDb,
+} from "./db-singleton.js";
 import * as schema from "./schema/index.js";
 import { wrapSqliteForSlowQueryLogging } from "./slow-query-log.js";
 
@@ -95,7 +100,7 @@ function applyConnectionPragmas(sqlite: Database): void {
 }
 
 export function getDb(): DrizzleDb {
-  const existing = getStoredDb<DrizzleDb>("main");
+  const existing = getStoredDb("main");
   if (existing) {
     return existing;
   }
@@ -130,7 +135,7 @@ export function getDb(): DrizzleDb {
  * on a later cycle.
  */
 export function getMainDbReadOnly(): DrizzleDb | null {
-  const existing = getStoredDb<DrizzleDb>("main-readonly");
+  const existing = getStoredDb("main-readonly");
   if (existing) {
     return existing;
   }
@@ -159,7 +164,7 @@ export function getMainDbReadOnly(): DrizzleDb | null {
  * create the very state being checked for.
  */
 export function isDbOpen(): boolean {
-  return getStoredDb<DrizzleDb>("main") !== null;
+  return getStoredDb("main") !== null;
 }
 
 /**
@@ -244,7 +249,7 @@ export interface DedicatedDbAccessOptions {
 export function getLogsDb(
   options?: DedicatedDbAccessOptions,
 ): DrizzleDb | null {
-  const existing = getStoredDb<DrizzleDb>("logs");
+  const existing = getStoredDb("logs");
   if (existing) {
     return existing;
   }
@@ -266,7 +271,10 @@ export function getLogsSqlite(): Database | null {
  * cannot be opened (logged; the daemon stays up).
  */
 export function getMemoryDb(): DrizzleDb | null {
-  const existing = getStoredDb<DrizzleDb>("memory");
+  if (isDbUnavailableForTesting("memory")) {
+    return null;
+  }
+  const existing = getStoredDb("memory");
   if (existing) {
     return existing;
   }
@@ -290,7 +298,7 @@ export function getMemorySqlite(): Database | null {
 export function getTelemetryDb(
   options?: DedicatedDbAccessOptions,
 ): DrizzleDb | null {
-  const existing = getStoredDb<DrizzleDb>("telemetry");
+  const existing = getStoredDb("telemetry");
   if (existing) {
     return existing;
   }

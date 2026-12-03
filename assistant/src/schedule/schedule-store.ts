@@ -401,6 +401,17 @@ async function insertSchedule(
   return parseJobRow(row);
 }
 
+/** Check provenance received at the schedule write boundary. */
+export function rejectReservedScheduleCreator(
+  createdBy: string | undefined,
+): void {
+  if (createdBy && hasOwnerDeferProvenance(createdBy)) {
+    throw new Error(
+      "Owner-defer provenance is issued only by createOwnerDeferredWake()",
+    );
+  }
+}
+
 /**
  * Create an ordinary schedule.
  *
@@ -415,11 +426,7 @@ export async function createSchedule(
   params: CreateScheduleParams,
   opts?: ScheduleWriteOptions,
 ): Promise<ScheduleJob> {
-  if (params.createdBy && hasOwnerDeferProvenance(params.createdBy)) {
-    throw new Error(
-      "Owner-defer provenance is issued only by createOwnerDeferredWake()",
-    );
-  }
+  rejectReservedScheduleCreator(params.createdBy);
   return insertSchedule(params, opts);
 }
 

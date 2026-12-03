@@ -13,6 +13,7 @@ import {
   customEmbeddingSpaceIdentity,
   embedWithBackend,
   isEmbeddingDimensionAvailable,
+  LazyLocalEmbeddingBackend,
   resetLocalEmbeddingFailureState,
   resolveBackendDimension,
   selectEmbeddingBackend,
@@ -98,16 +99,14 @@ describe("embedding backend cache invalidation", () => {
     const poisonedInitPromise = Promise.reject(new Error("poisoned"));
     poisonedInitPromise.catch(() => {});
 
-    const backend = firstSelection.backend as unknown as {
-      delegate: unknown;
-      initPromise: Promise<unknown> | null;
-    };
-    backend.delegate = null;
-    backend.initPromise = poisonedInitPromise;
+    const backend = firstSelection.backend;
+    assert(backend instanceof LazyLocalEmbeddingBackend);
+    backend["delegate"] = null;
+    backend["initPromise"] = poisonedInitPromise;
 
     resetLocalEmbeddingFailureState();
 
-    expect(backend.initPromise).toBeNull();
+    expect(backend["initPromise"]).toBeNull();
 
     const secondSelection = await selectEmbeddingBackend(LOCAL_CONFIG);
     expect(secondSelection.backend).toBe(firstSelection.backend);

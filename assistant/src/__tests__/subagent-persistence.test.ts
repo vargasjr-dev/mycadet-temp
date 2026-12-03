@@ -629,9 +629,22 @@ const heldIds: string[] = [];
  */
 function holdInMemory(rec: SubagentRecord): void {
   const internals = getSubagentManager();
+  const recorded = subagentStateFromRecord(rec);
+  const status = recorded.status;
+  if (
+    status !== "pending" &&
+    status !== "running" &&
+    status !== "awaiting_input" &&
+    status !== "completed" &&
+    status !== "failed" &&
+    status !== "aborted" &&
+    status !== "interrupted"
+  ) {
+    throw new Error("Expected an in-memory subagent status");
+  }
   internals["subagents"].set(rec.id, {
     conversation: null,
-    state: subagentStateFromRecord(rec),
+    state: { ...recorded, status },
     parentSendToClient: () => {},
   });
   internals["labelIndex"].set(

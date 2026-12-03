@@ -31,23 +31,23 @@ export interface OutlookInternetMessageHeader {
 /** Full Outlook message from Microsoft Graph */
 export interface OutlookMessage {
   id: string;
-  conversationId: string;
-  subject: string;
-  bodyPreview: string;
-  body: OutlookItemBody;
-  from?: OutlookRecipient;
-  toRecipients: OutlookRecipient[];
-  ccRecipients: OutlookRecipient[];
-  receivedDateTime: string; // ISO 8601
-  isRead: boolean;
-  hasAttachments: boolean;
-  parentFolderId: string;
-  categories: string[];
-  flag: {
+  conversationId?: string | null;
+  subject?: string | null;
+  bodyPreview?: string | null;
+  body?: OutlookItemBody | null;
+  from?: OutlookRecipient | null;
+  toRecipients?: OutlookRecipient[] | null;
+  ccRecipients?: OutlookRecipient[] | null;
+  receivedDateTime?: string | null; // ISO 8601
+  isRead?: boolean | null;
+  hasAttachments?: boolean | null;
+  parentFolderId?: string | null;
+  categories?: string[] | null;
+  flag?: {
     flagStatus: "notFlagged" | "flagged" | "complete";
-  };
-  internetMessageHeaders?: OutlookInternetMessageHeader[];
-  webLink?: string;
+  } | null;
+  internetMessageHeaders?: OutlookInternetMessageHeader[] | null;
+  webLink?: string | null;
 }
 
 /** Outlook mail folder */
@@ -100,7 +100,7 @@ export interface OutlookDraftMessage {
 /** Microsoft Graph user profile */
 export interface OutlookUserProfile {
   displayName: string;
-  mail: string;
+  mail?: string | null;
   userPrincipalName: string;
 }
 

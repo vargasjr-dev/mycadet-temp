@@ -18,10 +18,10 @@
  *     `oauth/connection.js` retry logic and the adapter's user→bot fallback
  *     key on `status === 401`.
  */
-
 import type { OAuthConnection } from "../../../oauth/connection.js";
 import { getLogger } from "../../../util/logger.js";
 import { MAX_RETRY_AFTER_MS, parseRetryAfterMs } from "../../../util/retry.js";
+import { slackApiResponseSchema } from "./response-schemas.js";
 import type { SlackApiResponse } from "./types.js";
 
 const log = getLogger("slack-web-api");
@@ -187,11 +187,11 @@ function buildRequest(
  * `rate_limited`/`ratelimited`) retry via their classified category. All
  * failures throw the unified `SlackApiError`.
  */
-export async function rawSlackRequest<T extends SlackApiResponse>(
+export async function rawSlackRequest(
   token: string,
   method: string,
   opts: SlackRequestOptions = {},
-): Promise<T> {
+): Promise<SlackApiResponse> {
   const { url, init } = buildRequest(token, method, opts);
 
   for (let attempt = 0; attempt <= MAX_RATE_LIMIT_RETRIES; attempt++) {
@@ -232,7 +232,7 @@ export async function rawSlackRequest<T extends SlackApiResponse>(
       });
     }
 
-    const data = (await resp.json()) as T;
+    const data = slackApiResponseSchema.parse(await resp.json());
 
     if (
       !data.ok &&
@@ -270,11 +270,11 @@ export async function rawSlackRequest<T extends SlackApiResponse>(
  * `status === 401`) are caught here and retried once via
  * `connection.withToken()`, which forces a token refresh first.
  */
-async function connectionSlackRequest<T extends SlackApiResponse>(
+async function connectionSlackRequest(
   connection: OAuthConnection,
   method: string,
   opts: SlackRequestOptions,
-): Promise<T> {
+): Promise<SlackApiResponse> {
   // `connection.request()` carries only query/body; silently dropping a form
   // payload would send Slack a parameterless request that fails with a
   // misleading Slack-side error. Fail fast instead: form-encoded methods are
@@ -325,7 +325,7 @@ async function connectionSlackRequest<T extends SlackApiResponse>(
       });
     }
 
-    const data = resp.body as T;
+    const data = slackApiResponseSchema.parse(resp.body);
 
     if (
       !data.ok &&
@@ -341,7 +341,7 @@ async function connectionSlackRequest<T extends SlackApiResponse>(
     } catch (err) {
       if (err instanceof SlackApiError && err.status === 401) {
         return connection.withToken((freshToken) =>
-          rawSlackRequest<T>(freshToken, method, opts),
+          rawSlackRequest(freshToken, method, opts),
         );
       }
       throw err;
@@ -360,13 +360,13 @@ async function connectionSlackRequest<T extends SlackApiResponse>(
  * a raw token (Socket Mode installs) or a refreshing `OAuthConnection`
  * (legacy OAuth installs).
  */
-export async function slackRequest<T extends SlackApiResponse>(
+export async function slackRequest(
   auth: OAuthConnection | string,
   method: string,
   opts: SlackRequestOptions = {},
-): Promise<T> {
+): Promise<SlackApiResponse> {
   if (typeof auth === "string") {
-    return rawSlackRequest<T>(auth, method, opts);
+    return rawSlackRequest(auth, method, opts);
   }
-  return connectionSlackRequest<T>(auth, method, opts);
+  return connectionSlackRequest(auth, method, opts);
 }

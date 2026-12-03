@@ -48,10 +48,13 @@ export const TERMINAL_STATUSES: ReadonlySet<SubagentStatus> =
  * Only ever applied to record-derived statuses. Live state is authoritative and
  * never coerced.
  */
-export function settleUnsupervisedStatus(
-  status: SubagentStatus,
-): SubagentStatus {
-  return TERMINAL_STATUSES.has(status) ? status : "interrupted";
+export function settleUnsupervisedStatus(status: string): SubagentStatus {
+  for (const terminal of TERMINAL_STATUSES) {
+    if (terminal === status) {
+      return terminal;
+    }
+  }
+  return "interrupted";
 }
 
 // ── Label lookup ────────────────────────────────────────────────────────
@@ -217,7 +220,8 @@ export interface SubagentConfig {
 // ── State (runtime) ─────────────────────────────────────────────────────
 
 export interface SubagentState {
-  config: SubagentConfig;
+  /** Restored records can carry role names written by older versions. */
+  config: Omit<SubagentConfig, "role"> & { role?: string };
   status: SubagentStatus;
   /** The subagent's own conversationId (different from parentConversationId). */
   conversationId: string;

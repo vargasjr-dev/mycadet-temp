@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import { waitFor } from "../__tests__/helpers/wait-for.js";
 import { executeBrowserOperation } from "../browser/operations.js";
 import { browserManager } from "../tools/browser/browser-manager.js";
@@ -44,11 +46,11 @@ function fixture() {
       get closed() {
         return closed;
       },
-      async send<T>(
+      async send(
         method: string,
         params: Record<string, unknown> = {},
         options?: { sessionId?: string; signal?: AbortSignal },
-      ): Promise<T> {
+      ): Promise<unknown> {
         options?.signal?.throwIfAborted();
         if (closed) {
           throw new CdpWsTransportError("closed");
@@ -93,7 +95,7 @@ function fixture() {
             ],
           };
         }
-        return result as T;
+        return result;
       },
       addEventListener(listener) {
         listeners.push(listener);
@@ -254,7 +256,9 @@ test("tab changes clear element references and aliases are not reused across lea
     f.cdp.conversationId,
     new Map([["e1", 42]]),
   );
-  const created = await f.cdp.send<{ tabId: number }>("Cadet.createTab");
+  const created = z
+    .looseObject({ tabId: z.number() })
+    .parse(await f.cdp.send("Cadet.createTab"));
   expect(
     browserManager.resolveSnapshotBackendNodeId(f.cdp.conversationId, "e1"),
   ).toBeNull();

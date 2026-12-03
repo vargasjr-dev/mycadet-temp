@@ -9,10 +9,22 @@
  * that pass raw bot tokens via resolveSlackToken(). These bypass the
  * OAuthConnection model by design.
  */
-
 import type { OAuthConnection } from "../../../oauth/connection.js";
+import {
+  slackApiResponseSchema,
+  slackAuthTestResponseSchema,
+  slackBotsInfoResponseSchema,
+  slackConversationHistoryResponseSchema,
+  slackConversationInfoResponseSchema,
+  slackConversationRepliesResponseSchema,
+  slackConversationsListResponseSchema,
+  slackConversationsOpenResponseSchema,
+  slackPostMessageResponseSchema,
+  slackSearchMessagesResponseSchema,
+  slackUserInfoResponseSchema,
+  slackUsersListResponseSchema,
+} from "./response-schemas.js";
 import type {
-  SlackApiResponse,
   SlackAuthTestResponse,
   SlackBotsInfoResponse,
   SlackConversationHistoryResponse,
@@ -28,22 +40,29 @@ import type {
 } from "./types.js";
 import { slackRequest } from "./web-api-transport.js";
 
-async function request<T extends SlackApiResponse>(
+async function request<T>(
+  decode: (body: unknown) => T,
   connectionOrToken: OAuthConnection | string,
   method: string,
   params?: Record<string, string | undefined>,
   body?: Record<string, unknown>,
 ): Promise<T> {
-  return slackRequest<T>(connectionOrToken, method, {
-    ...(params ? { query: params } : {}),
-    ...(body ? { body } : {}),
-  });
+  return decode(
+    await slackRequest(connectionOrToken, method, {
+      ...(params ? { query: params } : {}),
+      ...(body ? { body } : {}),
+    }),
+  );
 }
 
 export async function authTest(
   connectionOrToken: OAuthConnection | string,
 ): Promise<SlackAuthTestResponse> {
-  return request<SlackAuthTestResponse>(connectionOrToken, "auth.test");
+  return request(
+    slackAuthTestResponseSchema.parse,
+    connectionOrToken,
+    "auth.test",
+  );
 }
 
 export async function botsInfo(
@@ -51,10 +70,15 @@ export async function botsInfo(
   botId: string,
   teamId?: string,
 ): Promise<SlackBotsInfoResponse> {
-  return request<SlackBotsInfoResponse>(connectionOrToken, "bots.info", {
-    bot: botId,
-    team_id: teamId,
-  });
+  return request(
+    slackBotsInfoResponseSchema.parse,
+    connectionOrToken,
+    "bots.info",
+    {
+      bot: botId,
+      team_id: teamId,
+    },
+  );
 }
 
 export async function listConversations(
@@ -64,7 +88,8 @@ export async function listConversations(
   limit = 200,
   cursor?: string,
 ): Promise<SlackConversationsListResponse> {
-  return request<SlackConversationsListResponse>(
+  return request(
+    slackConversationsListResponseSchema.parse,
     connectionOrToken,
     "conversations.list",
     {
@@ -85,7 +110,8 @@ export async function conversationHistory(
   cursor?: string,
   inclusive?: boolean,
 ): Promise<SlackConversationHistoryResponse> {
-  return request<SlackConversationHistoryResponse>(
+  return request(
+    slackConversationHistoryResponseSchema.parse,
     connectionOrToken,
     "conversations.history",
     {
@@ -109,7 +135,8 @@ export async function conversationReplies(
   inclusive?: boolean,
   cursor?: string,
 ): Promise<SlackConversationRepliesResponse> {
-  return request<SlackConversationRepliesResponse>(
+  return request(
+    slackConversationRepliesResponseSchema.parse,
     connectionOrToken,
     "conversations.replies",
     {
@@ -129,7 +156,8 @@ export async function conversationMark(
   channel: string,
   ts: string,
 ): Promise<SlackConversationMarkResponse> {
-  return request<SlackConversationMarkResponse>(
+  return request(
+    slackApiResponseSchema.parse,
     connectionOrToken,
     "conversations.mark",
     undefined,
@@ -144,7 +172,8 @@ export async function conversationsOpen(
   connectionOrToken: OAuthConnection | string,
   userId: string,
 ): Promise<SlackConversationsOpenResponse> {
-  return request<SlackConversationsOpenResponse>(
+  return request(
+    slackConversationsOpenResponseSchema.parse,
     connectionOrToken,
     "conversations.open",
     undefined,
@@ -158,7 +187,8 @@ export async function conversationInfo(
   connectionOrToken: OAuthConnection | string,
   channel: string,
 ): Promise<SlackConversationInfoResponse> {
-  return request<SlackConversationInfoResponse>(
+  return request(
+    slackConversationInfoResponseSchema.parse,
     connectionOrToken,
     "conversations.info",
     { channel },
@@ -169,9 +199,14 @@ export async function userInfo(
   connectionOrToken: OAuthConnection | string,
   userId: string,
 ): Promise<SlackUserInfoResponse> {
-  return request<SlackUserInfoResponse>(connectionOrToken, "users.info", {
-    user: userId,
-  });
+  return request(
+    slackUserInfoResponseSchema.parse,
+    connectionOrToken,
+    "users.info",
+    {
+      user: userId,
+    },
+  );
 }
 
 export interface PostMessageOptions {
@@ -196,7 +231,8 @@ export async function postMessage(
   if (opts.blocks) {
     body.blocks = opts.blocks;
   }
-  return request<SlackPostMessageResponse>(
+  return request(
+    slackPostMessageResponseSchema.parse,
     connectionOrToken,
     "chat.postMessage",
     undefined,
@@ -210,7 +246,8 @@ export async function searchMessages(
   count = 20,
   page = 1,
 ): Promise<SlackSearchMessagesResponse> {
-  return request<SlackSearchMessagesResponse>(
+  return request(
+    slackSearchMessagesResponseSchema.parse,
     connectionOrToken,
     "search.messages",
     {
@@ -226,8 +263,13 @@ export async function listUsers(
   limit = 200,
   cursor?: string,
 ): Promise<SlackUsersListResponse> {
-  return request<SlackUsersListResponse>(connectionOrToken, "users.list", {
-    limit: String(limit),
-    cursor,
-  });
+  return request(
+    slackUsersListResponseSchema.parse,
+    connectionOrToken,
+    "users.list",
+    {
+      limit: String(limit),
+      cursor,
+    },
+  );
 }

@@ -126,11 +126,11 @@ export interface CdpWsTransport {
    *     (e.g. the socket is already in a non-OPEN state and we race
    *     a close, or JSON serialization fails).
    */
-  send<T = unknown>(
+  send(
     method: string,
     params?: Record<string, unknown>,
     opts?: { sessionId?: string; signal?: AbortSignal },
-  ): Promise<T>;
+  ): Promise<unknown>;
 
   /**
    * Register a listener for every inbound JSON-RPC notification
@@ -464,11 +464,11 @@ function createTransport(ws: WsLike): CdpWsTransport {
     get closed() {
       return disposed || closed;
     },
-    send<T = unknown>(
+    send(
       method: string,
       params?: Record<string, unknown>,
       opts?: { sessionId?: string; signal?: AbortSignal },
-    ): Promise<T> {
+    ): Promise<unknown> {
       if (disposed || closed) {
         return Promise.reject(
           new CdpWsTransportError("closed", "transport already closed", {
@@ -521,14 +521,14 @@ function createTransport(ws: WsLike): CdpWsTransport {
         );
       }
 
-      return new Promise<T>((resolve, reject) => {
+      return new Promise<unknown>((resolve, reject) => {
         // Register the pending entry FIRST so that an abort or
         // inbound response racing the rest of this function body
         // always has a live entry to act on. Without this ordering
         // a synchronous abort registered below could fire before
         // the entry exists, silently dropping the cancellation.
         pending.set(id, {
-          resolve: (value: unknown) => resolve(value as T),
+          resolve,
           reject,
           method,
           cleanupAbort: null,

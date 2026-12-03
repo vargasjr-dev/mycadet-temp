@@ -379,7 +379,10 @@ function scrubBlock(
         ? {
             block: {
               ...block,
-              content: content as string,
+              content:
+                typeof content === "string"
+                  ? content
+                  : (JSON.stringify(content) ?? ""),
               ...(contentBlocks ? { contentBlocks } : {}),
             },
             changed: true,

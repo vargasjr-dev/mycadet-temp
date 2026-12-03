@@ -623,12 +623,12 @@ function wrapWithKindMemo(
       return inner.kind;
     },
     conversationId: inner.conversationId,
-    async send<T = unknown>(
+    async send(
       method: string,
       params?: Record<string, unknown>,
       signal?: AbortSignal,
-    ): Promise<T> {
-      const result = await inner.send<T>(method, params, signal);
+    ): Promise<unknown> {
+      const result = await inner.send(method, params, signal);
       if (!recorded) {
         browserManager.setPreferredBackendKind(conversationId, inner.kind);
         recorded = true;
@@ -908,10 +908,12 @@ export async function executeBrowserNavigate(
       getPinnedTab(context.conversationId, targetClientId) !== undefined;
     if (forceNewTab || !alreadyPinned) {
       try {
-        const result = await cdp.send<{
-          tabId?: number | string;
-          clientId?: string;
-        }>("Cadet.createTab", {}, context.signal);
+        const result = z
+          .looseObject({
+            tabId: z.union([z.number(), z.string()]).optional(),
+            clientId: z.string().optional(),
+          })
+          .parse(await cdp.send("Cadet.createTab", {}, context.signal));
         const tabId =
           typeof result?.tabId === "number"
             ? String(result.tabId)
@@ -1535,11 +1537,12 @@ export async function executeBrowserAttach(
       // Extension path: explicitly attach the debugger via a synthetic
       // Cadet.attach command so the debugging session is established
       // before any navigation or interaction.
-      const result = await cdp.send<{ attached?: boolean; target?: unknown }>(
-        "Cadet.attach",
-        {},
-        context.signal,
-      );
+      const result = z
+        .looseObject({
+          attached: z.boolean().optional(),
+          target: z.unknown().optional(),
+        })
+        .parse(await cdp.send("Cadet.attach", {}, context.signal));
       log.debug(
         { conversationId: context.conversationId, result },
         "Browser debugger attached (extension)",
@@ -1590,11 +1593,12 @@ export async function executeBrowserDetach(
     if (cdp.kind === "extension") {
       // Extension path: explicitly detach the debugger via a synthetic
       // Cadet.detach command so the Chrome debugging banner clears.
-      const result = await cdp.send<{ detached?: boolean; target?: unknown }>(
-        "Cadet.detach",
-        {},
-        context.signal,
-      );
+      const result = z
+        .looseObject({
+          detached: z.boolean().optional(),
+          target: z.unknown().optional(),
+        })
+        .parse(await cdp.send("Cadet.detach", {}, context.signal));
       log.debug(
         { conversationId: context.conversationId, result },
         "Browser debugger detached (extension)",
@@ -2059,18 +2063,21 @@ export async function executeBrowserSelectOption(
     // followed by `change` (HTML spec order — Angular's
     // DefaultValueAccessor listens for `input`, so missing it breaks
     // form bindings on Angular sites).
-    const { object } = await cdp.send<{ object: { objectId: string } }>(
-      "DOM.resolveNode",
-      { backendNodeId },
-      context.signal,
-    );
-    const callResult = await cdp.send<{
-      result?: { value?: boolean };
-    }>(
-      "Runtime.callFunctionOn",
-      {
-        objectId: object.objectId,
-        functionDeclaration: `function(value, label, index) {
+    const { object } = z
+      .looseObject({ object: z.looseObject({ objectId: z.string() }) })
+      .parse(
+        await cdp.send("DOM.resolveNode", { backendNodeId }, context.signal),
+      );
+    const callResult = z
+      .looseObject({
+        result: z.looseObject({ value: z.boolean().optional() }).optional(),
+      })
+      .parse(
+        await cdp.send(
+          "Runtime.callFunctionOn",
+          {
+            objectId: object.objectId,
+            functionDeclaration: `function(value, label, index) {
           let matched = false;
           if (value !== null && value !== undefined) {
             for (const opt of this.options) {
@@ -2100,15 +2107,16 @@ export async function executeBrowserSelectOption(
           }
           return matched;
         }`,
-        arguments: [
-          { value: value ?? null },
-          { value: label ?? null },
-          { value: index ?? null },
-        ],
-        returnByValue: true,
-      },
-      context.signal,
-    );
+            arguments: [
+              { value: value ?? null },
+              { value: label ?? null },
+              { value: index ?? null },
+            ],
+            returnByValue: true,
+          },
+          context.signal,
+        ),
+      );
 
     const matched = callResult?.result?.value === true;
     const desc =

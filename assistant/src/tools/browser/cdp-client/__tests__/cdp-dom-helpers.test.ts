@@ -50,13 +50,13 @@ function fakeCdp(
   const calls: CdpCall[] = [];
   return {
     calls,
-    async send<T>(
+    async send(
       method: string,
       params?: Record<string, unknown>,
-    ): Promise<T> {
+    ): Promise<unknown> {
       calls.push({ method, params });
       const value = handler(method, params);
-      return (await value) as T;
+      return await value;
     },
     dispose() {},
   };

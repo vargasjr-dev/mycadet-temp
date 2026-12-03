@@ -109,14 +109,16 @@ const QUEUED_TURN_POLL_MS = 25;
  * the manager's answer to give, not this shape's: see
  * {@link SubagentManager.currentToolStats}.
  */
-export function subagentStateFromRecord(rec: SubagentRecord): SubagentState {
+export function subagentStateFromRecord(
+  rec: SubagentRecord,
+): Omit<SubagentState, "status"> & { status: string } {
   return {
     config: {
       id: rec.id,
       parentConversationId: rec.parentConversationId,
       label: rec.label,
       objective: rec.objective,
-      role: rec.role as SubagentRole,
+      role: rec.role,
       fork: rec.isFork,
       ...(rec.sendResultToUser != null
         ? { sendResultToUser: rec.sendResultToUser }
@@ -125,7 +127,7 @@ export function subagentStateFromRecord(rec: SubagentRecord): SubagentState {
         ? { parentToolUseId: rec.parentToolUseId }
         : {}),
     },
-    status: rec.status as SubagentStatus,
+    status: rec.status,
     conversationId: rec.conversationId,
     isFork: rec.isFork,
     ...(rec.error != null ? { error: rec.error } : {}),

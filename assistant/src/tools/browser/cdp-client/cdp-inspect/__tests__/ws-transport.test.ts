@@ -185,9 +185,9 @@ describe("connectCdpWsTransport", () => {
     });
     try {
       await withTransport(server, async (transport) => {
-        const result = await transport.send<{ product: string }>(
-          "Browser.getVersion",
-        );
+        const result = z
+          .looseObject({ product: z.string() })
+          .parse(await transport.send("Browser.getVersion"));
         expect(result.product).toBe("Chrome/123.0.0.0");
       });
     } finally {
@@ -241,9 +241,15 @@ describe("connectCdpWsTransport", () => {
     });
     try {
       await withTransport(server, async (transport) => {
-        const p1 = transport.send<{ n: number }>("A.one");
-        const p2 = transport.send<{ n: number }>("B.two");
-        const p3 = transport.send<{ n: number }>("C.three");
+        const p1 = transport
+          .send("A.one")
+          .then(z.looseObject({ n: z.number() }).parse);
+        const p2 = transport
+          .send("B.two")
+          .then(z.looseObject({ n: z.number() }).parse);
+        const p3 = transport
+          .send("C.three")
+          .then(z.looseObject({ n: z.number() }).parse);
         const results = await Promise.all([p1, p2, p3]);
         expect(results).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }]);
       });
@@ -319,7 +325,9 @@ describe("connectCdpWsTransport", () => {
         await new Promise((r) => setTimeout(r, 20));
         // Pending-request map must still be empty here — otherwise
         // a subsequent send would deadlock on a stale entry.
-        const result = await transport.send<{ ok: boolean }>("Test.ping");
+        const result = z
+          .looseObject({ ok: z.boolean() })
+          .parse(await transport.send("Test.ping"));
         expect(result.ok).toBe(true);
         expect(gotRequest).toBe(true);
       });
@@ -594,7 +602,9 @@ describe("connectCdpWsTransport", () => {
         // Wait for the event to arrive and be swallowed.
         await new Promise((r) => setTimeout(r, 20));
         // Subsequent requests must still work.
-        const result = await transport.send<{ ok: boolean }>("Page.enable");
+        const result = z
+          .looseObject({ ok: z.boolean() })
+          .parse(await transport.send("Page.enable"));
         expect(result.ok).toBe(true);
       });
     } finally {

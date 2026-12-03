@@ -1,11 +1,5 @@
 /** Slack Web API response types. */
 
-import type {
-  AnyBlock,
-  GenericMessageEvent,
-  MessageAttachment,
-} from "@slack/types";
-
 export interface SlackApiResponse {
   ok: boolean;
   error?: string;
@@ -75,14 +69,14 @@ export interface SlackMessage {
   /** Profile of the posting app, attached to bot-authored rows. The type is
    *  indexed off the official message event because `@slack/types` does not
    *  export `BotProfile` from its root. */
-  bot_profile?: GenericMessageEvent["bot_profile"];
+  bot_profile?: { name?: string };
   text: string;
   /**
    * Bot/webhook posts routinely leave `text` empty and put the visible
    * content here or in `blocks`; see `slackMessageRawText`.
    */
-  attachments?: MessageAttachment[];
-  blocks?: AnyBlock[];
+  attachments?: unknown[];
+  blocks?: unknown[];
   thread_ts?: string;
   reply_count?: number;
   reactions?: Array<{ name: string; count: number; users: string[] }>;
@@ -137,7 +131,7 @@ export interface SlackUserInfoResponse extends SlackApiResponse {
 export interface SlackPostMessageResponse extends SlackApiResponse {
   channel: string;
   ts: string;
-  message: SlackMessage;
+  message?: SlackMessage;
 }
 
 export interface SlackSearchMessagesResponse extends SlackApiResponse {

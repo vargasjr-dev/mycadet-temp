@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, expect, mock, test } from "bun:test";
 
+import { z } from "zod";
+
 import { HostBrowserProxy } from "../../../../daemon/host-browser-proxy.js";
 import { CdpError } from "../errors.js";
 import {
@@ -51,9 +53,11 @@ describe("HostBridgeCdpClient", () => {
     }));
 
     const client = createHostBridgeCdpClient(proxy, "conv-1", "actor-1");
-    const result = await client.send<{ frameId: string }>("Page.navigate", {
-      url: "https://example.com/",
-    });
+    const result = z.looseObject({ frameId: z.string() }).parse(
+      await client.send("Page.navigate", {
+        url: "https://example.com/",
+      }),
+    );
 
     expect(result).toEqual({ frameId: "frame-1" });
     expect(request).toHaveBeenCalledTimes(1);

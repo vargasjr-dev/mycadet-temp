@@ -33,41 +33,28 @@ type SurfaceShowPairMap = {
 /** Union of all correlated `surfaceType`/`data` pairs. */
 export type SurfaceShowPair = SurfaceShowPairMap[SurfaceType];
 
-/**
- * One live surface's stored state; `surfaceType` narrows `data`, so readers
- * guard on the discriminant instead of casting.
- */
-export type SurfaceStateEntry = {
-  [K in SurfaceType]: {
-    surfaceType: K;
-    data: SurfaceDataByType[K];
-    title?: string;
-    actions?: StoredSurfaceAction[];
-  };
-}[SurfaceType];
+/** A live or restored surface. Restored data includes client-owned and legacy fields. */
+export interface SurfaceStateEntry {
+  surfaceType?: string;
+  data: Record<string, unknown>;
+  title?: string;
+  actions?: StoredSurfaceAction[];
+}
 
 /** A surface shown during the current turn, tracked for message persistence. */
-export type CurrentTurnSurface = {
-  [K in SurfaceType]: {
-    surfaceId: string;
-    surfaceType: K;
-    title?: string;
-    data: SurfaceDataByType[K];
-    actions?: StoredSurfaceAction[];
-    display?: string;
-    persistent?: boolean;
-    toolCallId?: string;
-    /**
-     * Completion stamped when the user answers the surface before this turn's
-     * message lands. The snapshot is the only record of the surface at that
-     * point, so both persisted-content appenders carry these onto the
-     * `ui_surface` block they build; without them a reseed reactivates an
-     * already-answered card.
-     */
-    completed?: boolean;
-    completionSummary?: string;
-  };
-}[SurfaceType];
+export interface CurrentTurnSurface {
+  surfaceId: string;
+  surfaceType: string;
+  title?: string;
+  data: Record<string, unknown>;
+  actions?: StoredSurfaceAction[];
+  display?: string;
+  persistent?: boolean;
+  toolCallId?: string;
+  /** Completion stamped before the turn's surface block is persisted. */
+  completed?: boolean;
+  completionSummary?: string;
+}
 
 function surfacePairDecoder<K extends SurfaceType>(surfaceType: K) {
   return (data: unknown, preserveExtraFields: boolean) => {
@@ -182,14 +169,10 @@ export function parseStoredActions(
  * schemas are not guaranteed supersets of what a client renderer reads
  * (e.g. `document_preview.content`/`mimeType`, or legacy/pre-schema rows) —
  * schema-parsing here would strip those keys on reload and regress display.
- * This single cast is the correct tool at the persistence-INGESTION
- * boundary (deserializing stored JSON as its recorded type); the
- * tool-input and component boundaries this module's callers target stay
- * parse-based.
  */
 export function restoreSurfaceStateEntry(
   b: Record<string, unknown>,
-): SurfaceStateEntry {
+): SurfaceStateEntry & { surfaceType: string } {
   const surfaceType =
     typeof b.surfaceType === "string" && b.surfaceType.trim().length > 0
       ? b.surfaceType
@@ -199,5 +182,5 @@ export function restoreSurfaceStateEntry(
     data: coerceSurfaceDataRecord(b.data),
     title: typeof b.title === "string" ? b.title : undefined,
     actions: parseStoredActions(b.actions),
-  } as SurfaceStateEntry;
+  };
 }

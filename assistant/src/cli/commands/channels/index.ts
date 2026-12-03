@@ -140,7 +140,10 @@ function renderSnapshot(s: ChannelSnapshot): void {
 // Command registration
 // ---------------------------------------------------------------------------
 
-export function registerChannelsCommand(program: Command): void {
+export function registerChannelsCommand(
+  program: Command,
+  exitProcess?: (code: number) => void,
+): void {
   registerCommand(program, {
     name: channelsHelp.name,
     transport: "ipc",
@@ -217,7 +220,7 @@ export function registerChannelsCommand(program: Command): void {
       // request: call the channel's platform API as its bot
       // -----------------------------------------------------------------------
 
-      registerChannelsRequestCommand(channels);
+      registerChannelsRequestCommand(channels, exitProcess);
 
       // -----------------------------------------------------------------------
       // send: post text to a chat, through the channel's transport

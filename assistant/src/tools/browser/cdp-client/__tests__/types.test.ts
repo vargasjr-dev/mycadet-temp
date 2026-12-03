@@ -65,11 +65,11 @@ describe("cdp-client re-exports", () => {
   test("CdpClient interface is structurally assignable", () => {
     // Compile-time: ensure CdpClient is importable and can be implemented.
     const stub: CdpClient = {
-      send: async <T = unknown>(
+      send: async (
         _method: string,
         _params?: Record<string, unknown>,
         _signal?: AbortSignal,
-      ): Promise<T> => {
+      ): Promise<unknown> => {
         throw new CdpError("disposed", "stub");
       },
       dispose: () => {},
@@ -89,7 +89,7 @@ describe("cdp-client re-exports", () => {
       const scoped: ScopedCdpClient = {
         kind,
         conversationId: "conv-123",
-        send: async <T = unknown>(): Promise<T> => {
+        send: async (): Promise<unknown> => {
           throw new CdpError("disposed", "stub");
         },
         dispose: () => {},

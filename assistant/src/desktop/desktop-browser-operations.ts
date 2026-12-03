@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { executeBrowserOperation } from "../browser/operations.js";
 import type { BrowserOperation } from "../browser/types.js";
 import type { ToolContext, ToolExecutionResult } from "../tools/types.js";
@@ -100,11 +102,9 @@ export function executeDesktopBrowserTabs(
         ].slice(0, 100),
       };
     } else if (params.command === "new") {
-      const created = await cdpClient.send<{ tabId: number }>(
-        "Cadet.createTab",
-        {},
-        signal,
-      );
+      const created = z
+        .looseObject({ tabId: z.number() })
+        .parse(await cdpClient.send("Cadet.createTab", {}, signal));
       if (params.url) {
         const navigated = await executeBrowserOperation(
           "navigate",

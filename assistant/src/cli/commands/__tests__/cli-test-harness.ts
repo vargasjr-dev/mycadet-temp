@@ -7,9 +7,7 @@
  * `console.error` are captured for the duration of the run, so command output
  * lands in the result regardless of which sink the command writes to;
  * `process.exitCode` is reset afterwards. A write callback is honoured the
- * way the real stream honours it, and `process.exit` records its code as the
- * run's exit code instead of ending the test process, so a command that exits
- * itself once its output has drained is observed rather than fatal.
+ * way the real stream honours it.
  * The caller passes its own (possibly mock-backed) registration function, so
  * this helper imports nothing from `src/` beyond what any test file may
  * import itself (the test-machinery isolation rule).
@@ -37,7 +35,6 @@ export async function runCliCommand(
   const stderrChunks: string[] = [];
   const events: string[] = [];
 
-  const originalExit = process.exit;
   const invokeCallback = (rest: unknown[]): void => {
     const callback = rest.find((arg) => typeof arg === "function");
     if (callback) {
@@ -58,11 +55,6 @@ export async function runCliCommand(
     invokeCallback(rest);
     return true;
   };
-  process.exit = ((code?: number) => {
-    if (code !== undefined) {
-      process.exitCode = code;
-    }
-  }) as typeof process.exit;
   console.log = (...logArgs: unknown[]) => {
     const text = logArgs.map(String).join(" ") + "\n";
     stdoutChunks.push(text);
@@ -92,7 +84,6 @@ export async function runCliCommand(
   } finally {
     process.stdout.write = originalStdoutWrite;
     process.stderr.write = originalStderrWrite;
-    process.exit = originalExit;
     console.log = originalConsoleLog;
     console.error = originalConsoleError;
   }

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   type BrowserBackend,
   BrowserSessionManager,
@@ -27,6 +29,7 @@ import type {
   ScopedCdpClient,
   TabInfo,
 } from "./types.js";
+import { tabInfoSchema } from "./types.js";
 
 const log = getLogger("cdp-factory");
 
@@ -746,11 +749,11 @@ export function buildChainedClient(
     },
     conversationId,
 
-    async send<T = unknown>(
+    async send(
       method: string,
       params?: Record<string, unknown>,
       signal?: AbortSignal,
-    ): Promise<T> {
+    ): Promise<unknown> {
       if (disposed) {
         throw new CdpError("disposed", "CdpClient already disposed", {
           cdpMethod: method,
@@ -766,11 +769,11 @@ export function buildChainedClient(
           command,
           signal,
         );
-        return unwrapResult<T>(envelope, method, params);
+        return unwrapResult(envelope, method, params);
       }
 
       // Slow path: walk the candidate list with failover.
-      return sendWithFailover<T>(
+      return sendWithFailover(
         candidates,
         materialisedManagers,
         method,
@@ -847,10 +850,9 @@ export function buildChainedClient(
       // Fresh client: route through the failover walk so the extension
       // backend is selected automatically. The Cadet.listTabs pseudo-method
       // is handled by the extension dispatcher before chrome.debugger.sendCommand.
-      const result = await scopedClient.send<{ tabs?: TabInfo[] }>(
-        "Cadet.listTabs",
-        {},
-      );
+      const result = z
+        .looseObject({ tabs: z.array(tabInfoSchema).optional() })
+        .parse(await scopedClient.send("Cadet.listTabs", {}));
       if (!active?.client.listTabs) {
         // Backend became sticky but isn't an extension client — not supported.
         throw new CdpError(
@@ -877,13 +879,15 @@ export function buildChainedClient(
           "selectTab is not supported by the current backend (extension backend required)",
         );
       }
-      const result = await scopedClient.send<{
-        tabId?: number;
-        windowId?: number;
-        url?: string;
-        title?: string;
-        clientId?: string;
-      }>("Cadet.selectTab", { tabId });
+      const result = z
+        .looseObject({
+          tabId: z.number().optional(),
+          windowId: z.number().optional(),
+          url: z.string().optional(),
+          title: z.string().optional(),
+          clientId: z.string().optional(),
+        })
+        .parse(await scopedClient.send("Cadet.selectTab", { tabId }));
       if (!active?.client.selectTab) {
         throw new CdpError(
           "transport_error",
@@ -907,11 +911,13 @@ export function buildChainedClient(
           "closeTab is not supported by the current backend (extension backend required)",
         );
       }
-      const result = await scopedClient.send<{
-        closed: boolean;
-        tabId: number;
-        clientId?: string;
-      }>("Cadet.closeTab", { tabId });
+      const result = z
+        .looseObject({
+          closed: z.boolean(),
+          tabId: z.number(),
+          clientId: z.string().optional(),
+        })
+        .parse(await scopedClient.send("Cadet.closeTab", { tabId }));
       if (!active?.client.closeTab) {
         throw new CdpError(
           "transport_error",
@@ -940,7 +946,7 @@ export function buildChainedClient(
  * failure reasons. If all candidates are exhausted, the diagnostics
  * are attached to the thrown {@link CdpError}.
  */
-async function sendWithFailover<T>(
+async function sendWithFailover(
   candidates: BackendCandidate[],
   materialisedManagers: BrowserSessionManager[],
   method: string,
@@ -955,7 +961,7 @@ async function sendWithFailover<T>(
   isDisposed: () => boolean,
   conversationId: string,
   mode: InternalBrowserMode,
-): Promise<T> {
+): Promise<unknown> {
   let lastError: CdpError | undefined;
   const diagnostics: AttemptDiagnostic[] = [];
 
@@ -1183,7 +1189,7 @@ async function sendWithFailover<T>(
       sessionId: session.id,
       client: underlyingClient,
     });
-    return envelope.result as T;
+    return envelope.result;
   }
 
   // All candidates exhausted -- throw the last transport error with
@@ -1309,15 +1315,15 @@ async function dispatchThroughClient(
  * error envelope directly), synthesize a transport_error CdpError so
  * call sites keep their uniform error handling.
  */
-function unwrapResult<T>(
+function unwrapResult(
   envelope: CdpResult,
   method: string,
   params?: Record<string, unknown>,
-): T {
+): unknown {
   if (envelope.error) {
     throw extractCdpError(envelope, method, params);
   }
-  return envelope.result as T;
+  return envelope.result;
 }
 
 /**

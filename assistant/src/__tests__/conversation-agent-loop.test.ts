@@ -2966,7 +2966,10 @@ describe("session-agent-loop", () => {
       if (entry?.surfaceType !== "card") {
         return undefined;
       }
-      return entry.data.templateData?.status;
+      return (
+        entry.data.templateData &&
+        Reflect.get(Object(entry.data.templateData), "status")
+      );
     }
 
     test("settles a running progress card when the user stops the turn", async () => {

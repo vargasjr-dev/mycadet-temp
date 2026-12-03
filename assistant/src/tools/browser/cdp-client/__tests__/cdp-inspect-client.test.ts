@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 // Import under test AFTER mock.module calls so that the module's
 // top-level logger import resolves to our fake.
 const { CdpInspectClient, createCdpInspectClient } =
@@ -39,11 +41,11 @@ interface FakeTransportOptions {
 
 function createFakeTransport(options: FakeTransportOptions) {
   const transport = {
-    send: async <T = unknown>(
+    send: async (
       method: string,
       params?: Record<string, unknown>,
       opts?: { sessionId?: string; signal?: AbortSignal },
-    ): Promise<T> => {
+    ): Promise<unknown> => {
       options.trackSends?.push({
         method,
         params,
@@ -51,9 +53,9 @@ function createFakeTransport(options: FakeTransportOptions) {
       });
       if (options.onSend) {
         const result = await options.onSend(method, params, opts ?? {});
-        return result as T;
+        return result;
       }
-      return undefined as T;
+      return undefined;
     },
     addEventListener: () => () => {},
     dispose: () => {
@@ -235,9 +237,9 @@ describe("CdpInspectClient", () => {
         return undefined;
       },
     });
-    const result = await harness.client.send<{ product: string }>(
-      "Browser.getVersion",
-    );
+    const result = z
+      .looseObject({ product: z.string() })
+      .parse(await harness.client.send("Browser.getVersion"));
     expect(result).toEqual({ product: "HeadlessChrome/125.0.0.0" });
     expect(harness.probeCalls).toBe(1);
     expect(harness.listCalls).toBe(1);
@@ -316,9 +318,9 @@ describe("CdpInspectClient", () => {
     // resolves normally. listCalls is only 1 because the first
     // attempt threw inside probeDevToolsJsonVersion before it ever
     // reached listDevToolsTargets.
-    const result = await harness.client.send<{ ok: boolean }>(
-      "Browser.getVersion",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean() })
+      .parse(await harness.client.send("Browser.getVersion"));
     expect(result).toEqual({ ok: true });
     expect(probeCount).toBe(2);
     expect(harness.listCalls).toBe(1);
@@ -919,7 +921,9 @@ describe("CdpInspectClient — WS-only fallback", () => {
       },
     });
 
-    const result = await client.send<{ ok: boolean }>("Browser.getVersion");
+    const result = z
+      .looseObject({ ok: z.boolean() })
+      .parse(await client.send("Browser.getVersion"));
     expect(result).toEqual({ ok: true });
     expect(connectCount).toBe(1);
     expect(discoverViaWsCalls).toBe(1);
@@ -982,7 +986,9 @@ describe("CdpInspectClient — WS-only fallback", () => {
       },
     });
 
-    const result = await client.send<{ ok: boolean }>("Runtime.enable");
+    const result = z
+      .looseObject({ ok: z.boolean() })
+      .parse(await client.send("Runtime.enable"));
     expect(result).toEqual({ ok: true });
     expect(discoverViaWsCalls).toBe(1);
   });

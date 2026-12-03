@@ -334,7 +334,7 @@ export async function run(
         return ok(
           formatOutlookDraftCreated({
             draftId: draft.id,
-            webLink: draft.webLink,
+            webLink: draft.webLink ?? undefined,
             recipientSummary,
             attachmentCount: attachments?.length,
             filenames: attachments?.map((a) => a.filename).join(", "),
@@ -358,7 +358,7 @@ export async function run(
       return ok(
         formatOutlookDraftCreated({
           draftId: draft.id,
-          webLink: draft.webLink,
+          webLink: draft.webLink ?? undefined,
           recipientSummary,
           attachmentCount: attachments?.length,
           filenames: attachments?.map((a) => a.filename).join(", "),

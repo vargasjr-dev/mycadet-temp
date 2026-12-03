@@ -137,10 +137,12 @@ async function handleBrowserTabs({
   if (command === "new") {
     const cdp = getCdpClient(context, cdpOptions);
     try {
-      const result = await cdp.send<{
-        tabId?: number | string;
-        clientId?: string;
-      }>("Cadet.createTab", {});
+      const result = z
+        .looseObject({
+          tabId: z.union([z.number(), z.string()]).optional(),
+          clientId: z.string().optional(),
+        })
+        .parse(await cdp.send("Cadet.createTab", {}));
       // Normalise to string for internal use (setCdpSessionId / setPinnedTab)
       // and keep the numeric form for the API response.
       const newTabIdStr: string | undefined =

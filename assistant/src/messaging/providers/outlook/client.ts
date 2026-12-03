@@ -3,6 +3,19 @@ import type {
   OAuthConnectionResponse,
 } from "../../../oauth/connection.js";
 import { MAX_RETRY_AFTER_MS, parseRetryAfterMs } from "../../../util/retry.js";
+import {
+  outlookAttachmentListResponseSchema,
+  outlookAutoReplySettingsSchema,
+  outlookDeltaResponseSchema,
+  outlookFileAttachmentSchema,
+  outlookMailFolderListResponseSchema,
+  outlookMasterCategoryListResponseSchema,
+  outlookMessageListResponseSchema,
+  outlookMessageRuleListResponseSchema,
+  outlookMessageRuleSchema,
+  outlookMessageSchema,
+  outlookUserProfileSchema,
+} from "./response-schemas.js";
 import type {
   OutlookAttachmentListResponse,
   OutlookAutoReplySettings,
@@ -10,7 +23,6 @@ import type {
   OutlookDraftMessage,
   OutlookFileAttachment,
   OutlookMailFolder,
-  OutlookMailFolderListResponse,
   OutlookMasterCategoryListResponse,
   OutlookMessage,
   OutlookMessageFlag,
@@ -60,7 +72,10 @@ function isIdempotent(method: string): boolean {
  * The OAuth provider's baseUrl is `https://graph.microsoft.com`, so all paths
  * must include the full API version and resource prefix (e.g. `/v1.0/me/messages`).
  */
+const discardBody = (): void => {};
+
 async function request<T>(
+  decode: (body: unknown) => T,
   connection: OAuthConnection,
   path: string,
   options?: {
@@ -107,11 +122,7 @@ async function request<T>(
       );
     }
 
-    // Success
-    if (resp.status === 204 || resp.body === undefined) {
-      return undefined as T;
-    }
-    return resp.body as T;
+    return decode(resp.status === 204 ? undefined : resp.body);
   }
 
   throw new Error(
@@ -123,7 +134,7 @@ async function request<T>(
 export async function getProfile(
   connection: OAuthConnection,
 ): Promise<OutlookUserProfile> {
-  return request<OutlookUserProfile>(connection, "/v1.0/me");
+  return request(outlookUserProfileSchema.parse, connection, "/v1.0/me");
 }
 
 /** List messages, optionally within a specific folder. */
@@ -159,7 +170,8 @@ export async function listMessages(
     query["$select"] = options.select;
   }
 
-  return request<OutlookMessageListResponse>(
+  return request(
+    outlookMessageListResponseSchema.parse,
     connection,
     path,
     undefined,
@@ -187,7 +199,8 @@ export async function searchMessages(
     query["$skip"] = String(options.skip);
   }
 
-  return request<OutlookMessageListResponse>(
+  return request(
+    outlookMessageListResponseSchema.parse,
     connection,
     "/v1.0/me/messages",
     {
@@ -204,7 +217,7 @@ export async function sendMessage(
   connection: OAuthConnection,
   message: OutlookSendMessagePayload,
 ): Promise<void> {
-  await request<void>(connection, "/v1.0/me/sendMail", {
+  await request(discardBody, connection, "/v1.0/me/sendMail", {
     method: "POST",
     body: JSON.stringify(message),
   });
@@ -224,7 +237,8 @@ export async function replyToMessage(
   if (attachments?.length) {
     body.message = { attachments };
   }
-  await request<void>(
+  await request(
+    discardBody,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}/reply`,
     {
@@ -242,7 +256,8 @@ export async function listMailFolders(
   let nextQuery: Record<string, string> | undefined = { $top: "100" };
 
   while (nextQuery) {
-    const resp = await request<OutlookMailFolderListResponse>(
+    const resp = await request(
+      outlookMailFolderListResponseSchema.parse,
       connection,
       "/v1.0/me/mailFolders",
       undefined,
@@ -270,7 +285,8 @@ export async function markMessageRead(
   connection: OAuthConnection,
   messageId: string,
 ): Promise<void> {
-  await request<void>(
+  await request(
+    discardBody,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}`,
     {
@@ -297,7 +313,7 @@ export async function createDraft(
   connection: OAuthConnection,
   draft: OutlookDraftMessage,
 ): Promise<OutlookMessage> {
-  return request<OutlookMessage>(connection, "/v1.0/me/messages", {
+  return request(outlookMessageSchema.parse, connection, "/v1.0/me/messages", {
     method: "POST",
     body: JSON.stringify({ ...draft, isDraft: true }),
   });
@@ -308,7 +324,8 @@ export async function sendDraft(
   connection: OAuthConnection,
   messageId: string,
 ): Promise<void> {
-  await request<void>(
+  await request(
+    discardBody,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}/send`,
     {
@@ -323,7 +340,8 @@ export async function createReplyDraft(
   messageId: string,
   comment?: string,
 ): Promise<OutlookMessage> {
-  return request<OutlookMessage>(
+  return request(
+    outlookMessageSchema.parse,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}/createReply`,
     {
@@ -339,7 +357,8 @@ export async function createReplyAllDraft(
   messageId: string,
   comment?: string,
 ): Promise<OutlookMessage> {
-  return request<OutlookMessage>(
+  return request(
+    outlookMessageSchema.parse,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}/createReplyAll`,
     {
@@ -364,7 +383,8 @@ export async function createForwardDraft(
     body.comment = comment;
   }
 
-  return request<OutlookMessage>(
+  return request(
+    outlookMessageSchema.parse,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}/createForward`,
     {
@@ -381,7 +401,8 @@ export async function listAttachments(
   connection: OAuthConnection,
   messageId: string,
 ): Promise<OutlookAttachmentListResponse> {
-  return request<OutlookAttachmentListResponse>(
+  return request(
+    outlookAttachmentListResponseSchema.parse,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}/attachments`,
     undefined,
@@ -395,7 +416,8 @@ export async function getAttachment(
   messageId: string,
   attachmentId: string,
 ): Promise<OutlookFileAttachment> {
-  return request<OutlookFileAttachment>(
+  return request(
+    outlookFileAttachmentSchema.parse,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`,
   );
@@ -406,7 +428,8 @@ export async function trashMessage(
   connection: OAuthConnection,
   messageId: string,
 ): Promise<OutlookMessage> {
-  return request<OutlookMessage>(
+  return request(
+    outlookMessageSchema.parse,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}/move`,
     {
@@ -420,7 +443,8 @@ export async function trashMessage(
 export async function listMailRules(
   connection: OAuthConnection,
 ): Promise<OutlookMessageRuleListResponse> {
-  return request<OutlookMessageRuleListResponse>(
+  return request(
+    outlookMessageRuleListResponseSchema.parse,
     connection,
     "/v1.0/me/mailFolders/inbox/messageRules",
   );
@@ -431,7 +455,8 @@ export async function createMailRule(
   connection: OAuthConnection,
   rule: Omit<OutlookMessageRule, "id">,
 ): Promise<OutlookMessageRule> {
-  return request<OutlookMessageRule>(
+  return request(
+    outlookMessageRuleSchema.parse,
     connection,
     "/v1.0/me/mailFolders/inbox/messageRules",
     {
@@ -447,7 +472,8 @@ export async function updateMessageCategories(
   messageId: string,
   categories: string[],
 ): Promise<void> {
-  await request<void>(
+  await request(
+    discardBody,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}`,
     {
@@ -463,7 +489,8 @@ export async function updateMessageFlag(
   messageId: string,
   flag: OutlookMessageFlag,
 ): Promise<void> {
-  await request<void>(
+  await request(
+    discardBody,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}`,
     {
@@ -477,7 +504,8 @@ export async function updateMessageFlag(
 export async function listMasterCategories(
   connection: OAuthConnection,
 ): Promise<OutlookMasterCategoryListResponse> {
-  return request<OutlookMasterCategoryListResponse>(
+  return request(
+    outlookMasterCategoryListResponseSchema.parse,
     connection,
     "/v1.0/me/outlook/masterCategories",
   );
@@ -488,7 +516,8 @@ export async function getMessageWithHeaders(
   connection: OAuthConnection,
   messageId: string,
 ): Promise<OutlookMessage> {
-  return request<OutlookMessage>(
+  return request(
+    outlookMessageSchema.parse,
     connection,
     `/v1.0/me/messages/${encodeURIComponent(messageId)}`,
     undefined,
@@ -504,7 +533,8 @@ export async function deleteMailRule(
   connection: OAuthConnection,
   ruleId: string,
 ): Promise<void> {
-  await request<void>(
+  await request(
+    discardBody,
     connection,
     `/v1.0/me/mailFolders/inbox/messageRules/${encodeURIComponent(ruleId)}`,
     { method: "DELETE" },
@@ -515,7 +545,8 @@ export async function deleteMailRule(
 export async function getAutoReplySettings(
   connection: OAuthConnection,
 ): Promise<OutlookAutoReplySettings> {
-  return request<OutlookAutoReplySettings>(
+  return request(
+    outlookAutoReplySettingsSchema.parse,
     connection,
     "/v1.0/me/mailboxSettings/automaticRepliesSetting",
   );
@@ -526,7 +557,7 @@ export async function updateAutoReplySettings(
   connection: OAuthConnection,
   settings: OutlookAutoReplySettings,
 ): Promise<void> {
-  await request<void>(connection, "/v1.0/me/mailboxSettings", {
+  await request(discardBody, connection, "/v1.0/me/mailboxSettings", {
     method: "PATCH",
     body: JSON.stringify({ automaticRepliesSetting: settings }),
   });
@@ -551,7 +582,8 @@ export async function listMessagesDelta(
     url.searchParams.forEach((v, k) => {
       query[k] = v;
     });
-    return request<OutlookDeltaResponse<OutlookMessage>>(
+    return request(
+      outlookDeltaResponseSchema.parse,
       connection,
       url.pathname,
       undefined,
@@ -559,7 +591,8 @@ export async function listMessagesDelta(
     );
   }
 
-  return request<OutlookDeltaResponse<OutlookMessage>>(
+  return request(
+    outlookDeltaResponseSchema.parse,
     connection,
     `/v1.0/me/mailFolders/${encodeURIComponent(folderId)}/messages/delta`,
     undefined,

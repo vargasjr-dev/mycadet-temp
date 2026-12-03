@@ -82,7 +82,7 @@ export const EMBEDDING_SHUTDOWN_BUDGET_MS = 8_000;
  */
 let localEmbeddingBackends: typeof LocalEmbeddingBackend | null = null;
 
-class LazyLocalEmbeddingBackend implements EmbeddingBackend {
+export class LazyLocalEmbeddingBackend implements EmbeddingBackend {
   readonly provider = "local" as const;
   readonly model: string;
   private delegate: EmbeddingBackend | null = null;

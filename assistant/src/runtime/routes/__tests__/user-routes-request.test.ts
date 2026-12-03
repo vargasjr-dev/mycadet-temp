@@ -21,7 +21,7 @@ import { z } from "zod";
 
 import { getWorkspaceRoutesDir } from "../../../util/layout.js";
 import { type RouteHandlerArgs, RouteResponse } from "../types.js";
-import { ROUTES } from "../user-routes.js";
+import { ROUTES, serveUserRoute } from "../user-routes.js";
 
 /** A path whose single segment is percent-encoded on the wire. */
 const ROUTE_PATH = "hello world";
@@ -70,7 +70,10 @@ const IDENTITY_HEADERS_IN: Record<string, string> = {
 };
 
 async function echo(args: RouteHandlerArgs): Promise<EchoBody> {
-  const response = await getHandler(args);
+  return readEchoBody(await getHandler(args));
+}
+
+async function readEchoBody(response: RouteResponse): Promise<EchoBody> {
   expect(response.status).toBe(200);
   return z
     .looseObject({
@@ -128,15 +131,19 @@ describe("user route request URL", () => {
     // `new URL("//host/x", "http://localhost")` resolves to `http://host/x`,
     // so a plain object claiming a two-slash pathname would defeat the origin
     // this code exists to pin. Only a real URL is trusted.
-    const body = await echo({
-      pathParams: { path: ROUTE_PATH },
-      queryParams: { tag: "b" },
-      rawUrl: {
-        pathname: "//evil.example.com/v1/x/hello%20world",
-        search: "?tag=a",
-      } as unknown as URL,
-      headers: IDENTITY_HEADERS_IN,
-    });
+    const response = await serveUserRoute(
+      "GET",
+      {
+        queryParams: { tag: "b" },
+        rawUrl: {
+          pathname: "//evil.example.com/v1/x/hello%20world",
+          search: "?tag=a",
+        },
+        headers: IDENTITY_HEADERS_IN,
+      },
+      ROUTE_PATH,
+    );
+    const body = await readEchoBody(response);
 
     expect(body.origin).toBe("http://localhost");
     expect(body.pathname).toBe("/x/hello%20world");

@@ -98,7 +98,6 @@ async function runRequestCommand(
   const heldStderrCallbacks: Array<() => void> = [];
   const originalWrite = process.stdout.write;
   const originalStderrWrite = process.stderr.write;
-  const originalExit = process.exit;
   const callbackOf = (rest: unknown[]): (() => void) | undefined =>
     rest.find((arg): arg is () => void => typeof arg === "function");
   process.stdout.write = (chunk: string | Uint8Array, ...rest: unknown[]) => {
@@ -113,39 +112,21 @@ async function runRequestCommand(
     const callback = callbackOf(rest);
     if (callback) {
       if (options.holdStderr) {
-        heldStderrCallbacks.push(holdCallback(callback));
+        heldStderrCallbacks.push(callback);
       } else {
         callback();
       }
     }
     return true;
   };
-  const recordExit = ((code?: number) => {
-    exitCalls.push(code ?? Number(process.exitCode ?? 0));
-  }) as typeof process.exit;
-  process.exit = recordExit;
-  // A held callback runs after this function has restored the real
-  // `process.exit`, so it reinstalls the recorder for the duration of the
-  // call; the exit it triggers must land in `exitCalls`, never end the test
-  // process.
-  const holdCallback = (callback: () => void): (() => void) => {
-    return () => {
-      const current = process.exit;
-      process.exit = recordExit;
-      try {
-        callback();
-      } finally {
-        process.exit = current;
-      }
-    };
-  };
-
   try {
     const program = new Command();
     program.exitOverride();
     const oauth = program.command("oauth").description(oauthHelp.description);
     applyCommandHelp(oauth, oauthHelp);
-    registerRequestCommand(oauth);
+    registerRequestCommand(oauth, (code) => {
+      exitCalls.push(code);
+    });
     const request = oauth.commands.find(
       (command) => command.name() === "request",
     );
@@ -158,7 +139,6 @@ async function runRequestCommand(
   } finally {
     process.stdout.write = originalWrite;
     process.stderr.write = originalStderrWrite;
-    process.exit = originalExit;
   }
 
   return {

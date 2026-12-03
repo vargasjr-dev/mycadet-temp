@@ -50,7 +50,7 @@ const log = getLogger("oauth-proxy-routes");
 
 export async function handleOAuthProxy(
   method: string,
-  args: RouteHandlerArgs,
+  args: Omit<RouteHandlerArgs, "rawUrl"> & { rawUrl?: unknown },
 ): Promise<RouteResponse> {
   // Only the HTTP adapter supplies the wire-exact URL this route forwards. The
   // refusal carries the gateway's retry-over-HTTP signal and precedes every

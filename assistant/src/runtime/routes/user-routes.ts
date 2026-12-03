@@ -55,7 +55,9 @@ const USER_HANDLER_ORIGIN = "http://localhost";
  * path and the flattened query. Repeated query keys collapsed on the way in,
  * so only `rawUrl` carries them.
  */
-function reconstructUrl(args: RouteHandlerArgs): URL {
+type UserRouteArgs = Omit<RouteHandlerArgs, "rawUrl"> & { rawUrl?: unknown };
+
+function reconstructUrl(args: UserRouteArgs): URL {
   const path = args.pathParams?.path ?? "";
   const url = new URL(`${USER_HANDLER_ORIGIN}/x/${path}`);
   for (const [k, v] of Object.entries(args.queryParams ?? {})) {
@@ -75,7 +77,7 @@ function reconstructUrl(args: RouteHandlerArgs): URL {
  * base to `http://host/x`, which is the one thing this origin exists to
  * prevent.
  */
-function handlerUrl(args: RouteHandlerArgs): URL {
+function handlerUrl(args: UserRouteArgs): URL {
   const rawUrl = args.rawUrl;
   if (!(rawUrl instanceof URL)) {
     return reconstructUrl(args);
@@ -90,7 +92,7 @@ function handlerUrl(args: RouteHandlerArgs): URL {
  * path, method, headers, and body. Its origin is synthetic on every transport,
  * so user handlers should not depend on host, port, or scheme.
  */
-function synthesizeRequest(method: string, args: RouteHandlerArgs): Request {
+function synthesizeRequest(method: string, args: UserRouteArgs): Request {
   const url = handlerUrl(args);
 
   const headers = new Headers(args.headers ?? {});
@@ -175,9 +177,9 @@ const METHODS = [
  * definition matched and whichever transport carried the request (the IPC
  * path rebuilds the URL from that param; see {@link reconstructUrl}).
  */
-async function serveUserRoute(
+export async function serveUserRoute(
   method: string,
-  args: RouteHandlerArgs,
+  args: UserRouteArgs,
   routePath: string,
 ): Promise<RouteResponse> {
   const request = synthesizeRequest(method, {

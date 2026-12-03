@@ -28,27 +28,27 @@ export async function querySelectorBackendNodeId(
   selector: string,
   signal?: AbortSignal,
 ): Promise<number> {
-  const { root } = await cdp.send<{ root: { nodeId: number } }>(
-    "DOM.getDocument",
-    {},
-    signal,
-  );
-  const { nodeId } = await cdp.send<{ nodeId: number }>(
-    "DOM.querySelector",
-    { nodeId: root.nodeId, selector },
-    signal,
-  );
+  const { root } = z
+    .looseObject({ root: z.looseObject({ nodeId: z.number() }) })
+    .parse(await cdp.send("DOM.getDocument", {}, signal));
+  const { nodeId } = z
+    .looseObject({ nodeId: z.number() })
+    .parse(
+      await cdp.send(
+        "DOM.querySelector",
+        { nodeId: root.nodeId, selector },
+        signal,
+      ),
+    );
   if (!nodeId) {
     throw new CdpError("cdp_error", `Element not found: ${selector}`, {
       cdpMethod: "DOM.querySelector",
       cdpParams: { selector },
     });
   }
-  const { node } = await cdp.send<{ node: { backendNodeId: number } }>(
-    "DOM.describeNode",
-    { nodeId, depth: 0 },
-    signal,
-  );
+  const { node } = z
+    .looseObject({ node: z.looseObject({ backendNodeId: z.number() }) })
+    .parse(await cdp.send("DOM.describeNode", { nodeId, depth: 0 }, signal));
   return node.backendNodeId;
 }
 
@@ -71,9 +71,9 @@ export async function getCenterPoint(
   backendNodeId: number,
   signal?: AbortSignal,
 ): Promise<{ x: number; y: number }> {
-  const { model } = await cdp.send<{
-    model: { content: number[] };
-  }>("DOM.getBoxModel", { backendNodeId }, signal);
+  const { model } = z
+    .looseObject({ model: z.looseObject({ content: z.array(z.number()) }) })
+    .parse(await cdp.send("DOM.getBoxModel", { backendNodeId }, signal));
   const xs = [
     model.content[0]!,
     model.content[2]!,
@@ -175,21 +175,36 @@ export async function insertTextIntoElement(
 ): Promise<void> {
   await focusElement(cdp, backendNodeId, signal);
 
-  const { object } = await cdp.send<{ object: { objectId: string } }>(
-    "DOM.resolveNode",
-    { backendNodeId },
-    signal,
-  );
-  const selection = await cdp.send<{
-    result?: {
-      value?: { initialLength?: number; needsRefocus?: boolean };
-    };
-    exceptionDetails?: { text?: string; exception?: { description?: string } };
-  }>(
-    "Runtime.callFunctionOn",
-    {
-      objectId: object.objectId,
-      functionDeclaration: `function(clearFirst) {
+  const { object } = z
+    .looseObject({ object: z.looseObject({ objectId: z.string() }) })
+    .parse(await cdp.send("DOM.resolveNode", { backendNodeId }, signal));
+  const selection = z
+    .looseObject({
+      result: z
+        .looseObject({
+          value: z
+            .looseObject({
+              initialLength: z.number().optional(),
+              needsRefocus: z.boolean().optional(),
+            })
+            .optional(),
+        })
+        .optional(),
+      exceptionDetails: z
+        .looseObject({
+          text: z.string().optional(),
+          exception: z
+            .looseObject({ description: z.string().optional() })
+            .optional(),
+        })
+        .optional(),
+    })
+    .parse(
+      await cdp.send(
+        "Runtime.callFunctionOn",
+        {
+          objectId: object.objectId,
+          functionDeclaration: `function(clearFirst) {
         if (typeof this.value === "string") {
           const value = this.value;
           if (clearFirst && typeof this.select === "function") {
@@ -250,11 +265,12 @@ export async function insertTextIntoElement(
         }
         throw new Error("Element is not an editable text target");
       }`,
-      arguments: [{ value: options.clearFirst }],
-      returnByValue: true,
-    },
-    signal,
-  );
+          arguments: [{ value: options.clearFirst }],
+          returnByValue: true,
+        },
+        signal,
+      ),
+    );
   if (selection.exceptionDetails) {
     const message =
       selection.exceptionDetails.exception?.description ??
@@ -275,13 +291,25 @@ export async function insertTextIntoElement(
   }
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const verification = await cdp.send<{
-      result?: { value?: { connected?: boolean; matches?: boolean } };
-    }>(
-      "Runtime.callFunctionOn",
-      {
-        objectId: object.objectId,
-        functionDeclaration: `function(insertedText, clearFirst, initialLength) {
+    const verification = z
+      .looseObject({
+        result: z
+          .looseObject({
+            value: z
+              .looseObject({
+                connected: z.boolean().optional(),
+                matches: z.boolean().optional(),
+              })
+              .optional(),
+          })
+          .optional(),
+      })
+      .parse(
+        await cdp.send(
+          "Runtime.callFunctionOn",
+          {
+            objectId: object.objectId,
+            functionDeclaration: `function(insertedText, clearFirst, initialLength) {
           const text = typeof this.value === "string"
             ? this.value
             : (this.textContent ?? "");
@@ -295,15 +323,16 @@ export async function insertTextIntoElement(
               && text.endsWith(normalizedInsertedText);
           return { connected: this.isConnected, matches };
         }`,
-        arguments: [
-          { value: text },
-          { value: options.clearFirst },
-          { value: selection.result?.value?.initialLength ?? null },
-        ],
-        returnByValue: true,
-      },
-      signal,
-    );
+            arguments: [
+              { value: text },
+              { value: options.clearFirst },
+              { value: selection.result?.value?.initialLength ?? null },
+            ],
+            returnByValue: true,
+          },
+          signal,
+        ),
+      );
     const result = verification.result?.value;
     if (result?.connected === true && result.matches === true) {
       return;
@@ -786,11 +815,15 @@ export async function getPageTitle(
   cdp: CdpClient,
   signal?: AbortSignal,
 ): Promise<string> {
-  const { result } = await cdp.send<{ result: { value: string } }>(
-    "Runtime.evaluate",
-    { expression: "document.title", returnByValue: true },
-    signal,
-  );
+  const { result } = z
+    .looseObject({ result: z.looseObject({ value: z.string().optional() }) })
+    .parse(
+      await cdp.send(
+        "Runtime.evaluate",
+        { expression: "document.title", returnByValue: true },
+        signal,
+      ),
+    );
   return result.value ?? "";
 }
 
@@ -854,14 +887,16 @@ export async function captureScreenshotJpeg(
   opts: { quality?: number; fullPage?: boolean } = {},
   signal?: AbortSignal,
 ): Promise<Buffer> {
-  const { data } = await cdp.send<{ data: string }>(
-    "Page.captureScreenshot",
-    {
-      format: "jpeg",
-      quality: opts.quality ?? 80,
-      captureBeyondViewport: opts.fullPage === true,
-    },
-    signal,
+  const { data } = z.looseObject({ data: z.string() }).parse(
+    await cdp.send(
+      "Page.captureScreenshot",
+      {
+        format: "jpeg",
+        quality: opts.quality ?? 80,
+        captureBeyondViewport: opts.fullPage === true,
+      },
+      signal,
+    ),
   );
   return Buffer.from(data, "base64");
 }
@@ -923,11 +958,12 @@ export async function navigateAndWait(
   // ourselves. Otherwise we silently start polling readyState on the
   // OLD page (which is "complete") and report success with the stale
   // URL.
-  const navResp = await cdp.send<{ frameId?: string; errorText?: string }>(
-    "Page.navigate",
-    { url },
-    signal,
-  );
+  const navResp = z
+    .looseObject({
+      frameId: z.string().optional(),
+      errorText: z.string().optional(),
+    })
+    .parse(await cdp.send("Page.navigate", { url }, signal));
   if (navResp?.errorText) {
     throw new CdpError("cdp_error", navResp.errorText, {
       cdpMethod: "Page.navigate",

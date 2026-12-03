@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Minimal typed surface over Chrome DevTools Protocol. Implemented by
  * LocalCdpClient (Playwright-backed, same-process Chromium),
@@ -7,18 +9,18 @@
  * `send(method, params)` with a CDP method name and return the raw
  * CDP result object; errors are thrown as {@link CdpError}.
  */
-
 import type { BrowserBackend } from "../../../browser-session/types.js";
 
 /** Shape of a single Chrome tab as returned by Cadet.listTabs. */
-export interface TabInfo {
-  tabId?: number;
-  windowId?: number;
-  url?: string;
-  title?: string;
-  active: boolean;
-  pinned: boolean;
-}
+export const tabInfoSchema = z.looseObject({
+  tabId: z.number().optional(),
+  windowId: z.number().optional(),
+  url: z.string().optional(),
+  title: z.string().optional(),
+  active: z.boolean(),
+  pinned: z.boolean(),
+});
+export type TabInfo = z.infer<typeof tabInfoSchema>;
 
 /** A CDP peer whose results are decoded by the caller. */
 export interface CdpCommandSender {
@@ -37,15 +39,15 @@ export interface CdpClient {
    * forwarded verbatim.
    *
    * On success, returns the raw `result` object from the CDP response
-   * as `T`. On JSON-RPC error or transport failure, throws a
+   * as an unknown value. On JSON-RPC error or transport failure, throws a
    * {@link CdpError}. Abort propagates via `signal`; aborted calls
    * throw an {@link CdpError} with `code === "aborted"`.
    */
-  send<T = unknown>(
+  send(
     method: string,
     params?: Record<string, unknown>,
     signal?: AbortSignal,
-  ): Promise<T>;
+  ): Promise<unknown>;
 
   /**
    * Release any backend-side resources (CDP sessions, in-flight

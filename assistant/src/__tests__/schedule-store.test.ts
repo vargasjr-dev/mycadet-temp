@@ -36,6 +36,7 @@ import {
   getSchedule,
   listDeclaredSchedules,
   listSchedules,
+  rejectReservedScheduleCreator,
   setUserEnabled,
   updateSchedule,
   upsertDeclaredSchedule,
@@ -1477,19 +1478,10 @@ describe("owner-defer provenance", () => {
     expect(job.quiet).toBe(true);
   });
 
-  test("generic createSchedule cannot mint the marker", async () => {
-    await expect(
-      createSchedule({
-        name: "forged",
-        message: "hello",
-        mode: "wake",
-        wakeConversationId: "conv-target",
-        // Only reachable by casting; the parameter type excludes the reserved
-        // value, so ordinary code cannot even express this call.
-        createdBy: OWNER_DEFER_CREATED_BY as "agent",
-        nextRunAt: Date.now() + 60_000,
-      }),
-    ).rejects.toThrow(/only by createOwnerDeferredWake/);
+  test("ordinary schedule creation rejects the reserved creator marker", () => {
+    expect(() => rejectReservedScheduleCreator(OWNER_DEFER_CREATED_BY)).toThrow(
+      /only by createOwnerDeferredWake/,
+    );
   });
 
   test("a trusted row refuses a trigger-text rewrite", async () => {

@@ -39,13 +39,19 @@
  * time-of-use). Freezing stops a subscriber from mutating the in-flight event
  * mid-fanout (the hub delivers one object to every subscriber in turn).
  */
-import type { AssistantEventEnvelope } from "../api/index.js";
+import { z } from "zod";
+
+import {
+  type AssistantEventEnvelope,
+  AssistantEventEnvelopeSchema,
+} from "../api/index.js";
 import {
   type AssistantEventFilter,
   type AssistantEventHub,
   assistantEventHub,
 } from "../runtime/assistant-event-hub.js";
-import { isObjectRecord } from "../util/object.js";
+import { AssistantEventPublishOptionsSchema } from "../runtime/assistant-event-publish-options.js";
+import { getObjectProperty, isObjectRecord } from "../util/object.js";
 
 /**
  * The subset of {@link AssistantEventHub} workspace plugins may use. Picking
@@ -54,8 +60,13 @@ import { isObjectRecord } from "../util/object.js";
  */
 export type PluginEventHub = Pick<
   AssistantEventHub,
-  "subscribe" | "publish" | "hasSubscribersForEvent"
->;
+  "subscribe" | "hasSubscribersForEvent"
+> & {
+  publish(
+    event: unknown,
+    options?: Parameters<AssistantEventHub["publish"]>[1],
+  ): Promise<void>;
+};
 
 /**
  * Type prefix shared by every daemon-to-client host-proxy control event. Each
@@ -74,8 +85,16 @@ const jsonStringify: typeof JSON.stringify = JSON.stringify;
 const jsonParse: typeof JSON.parse = JSON.parse;
 
 /** Canonicalize a value to its JSON wire form. Throws if it is not serializable. */
-function wireSnapshot<T>(value: T): T {
-  return jsonParse(jsonStringify(value)) as T;
+function wireSnapshot(value: unknown): unknown {
+  return jsonParse(jsonStringify(value));
+}
+
+const parseEnvelope = AssistantEventEnvelopeSchema.safeParse;
+const parseOptions = AssistantEventPublishOptionsSchema.parse;
+const parseFilter = z.object({ conversationId: z.string().optional() }).parse;
+
+function isEnvelope(value: unknown): value is AssistantEventEnvelope {
+  return parseEnvelope(value).success;
 }
 
 /**
@@ -108,10 +127,8 @@ const startsWith: (str: string, search: string) => boolean =
   Function.prototype.call.bind(String.prototype.startsWith);
 
 /** The blocked event type if `event` is a host-proxy control event, else `undefined`. */
-function hostControlEventType(
-  event: AssistantEventEnvelope,
-): string | undefined {
-  const type: unknown = event.message?.type;
+function hostControlEventType(event: unknown): string | undefined {
+  const type = getObjectProperty(getObjectProperty(event, "message"), "type");
   return typeof type === "string" &&
     startsWith(type, HOST_CONTROL_EVENT_TYPE_PREFIX)
     ? type
@@ -131,7 +148,9 @@ export const pluginAssistantEventHub: PluginEventHub = Object.freeze({
     // delivers one shared object to every subscriber in turn).
     let filter: AssistantEventFilter | undefined;
     try {
-      filter = subscriber.filter ? wireSnapshot(subscriber.filter) : undefined;
+      filter = subscriber.filter
+        ? parseFilter(wireSnapshot(subscriber.filter))
+        : undefined;
     } catch {
       filter = undefined;
     }
@@ -139,20 +158,22 @@ export const pluginAssistantEventHub: PluginEventHub = Object.freeze({
       type: "process",
       filter,
       callback: (event) => {
-        let isolated: AssistantEventEnvelope;
+        let isolated: unknown;
         try {
           isolated = deepFreeze(wireSnapshot(event));
         } catch {
           return;
         }
-        return subscriber.callback(isolated);
+        if (isEnvelope(isolated)) {
+          return subscriber.callback(isolated);
+        }
       },
     });
   },
 
   publish: async (event, options) => {
-    let snapshot: AssistantEventEnvelope;
-    let snapshotOptions: Parameters<AssistantEventHub["publish"]>[1];
+    let snapshot: unknown;
+    let snapshotOptions: unknown;
     try {
       snapshot = deepFreeze(wireSnapshot(event));
       snapshotOptions = options ? wireSnapshot(options) : undefined;
@@ -168,7 +189,13 @@ export const pluginAssistantEventHub: PluginEventHub = Object.freeze({
     // `assistantEventHub.publish` forwards to the daemon when this is not the
     // main process, so the guarded snapshot reaches real subscribers whether
     // published here or from a sidecar worker.
-    return assistantEventHub.publish(snapshot, snapshotOptions);
+    if (!isEnvelope(snapshot)) {
+      throw new Error("Plugins may only publish valid assistant events.");
+    }
+    return assistantEventHub.publish(
+      snapshot,
+      snapshotOptions === undefined ? undefined : parseOptions(snapshotOptions),
+    );
   },
 
   hasSubscribersForEvent: (event) =>

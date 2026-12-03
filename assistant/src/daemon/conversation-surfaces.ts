@@ -1001,7 +1001,7 @@ function normalizeCardShowData(
 }
 
 function normalizeTaskProgressCardPatch(
-  existingCard: CardSurfaceData,
+  existingCard: Record<string, unknown>,
   patch: Record<string, unknown>,
 ): Record<string, unknown> {
   if (existingCard.template !== "task_progress") {
@@ -1560,7 +1560,7 @@ function handleDocumentContentChanged(
 
   const appId = surfaceState.data.appId;
 
-  if (!appId || !appId.startsWith("doc-")) {
+  if (typeof appId !== "string" || !appId.startsWith("doc-")) {
     // Not a document app, ignore
     log.debug({ surfaceId, appId }, "Not a document app, skipping auto-save");
     return;
@@ -1683,7 +1683,7 @@ export function handleSurfaceUndo(ctx: Conversation, surfaceId: string): void {
   const data = stored.data;
 
   // If app-backed, also revert the persisted app and refresh all surfaces for this app
-  if (data.appId) {
+  if (typeof data.appId === "string" && data.appId) {
     try {
       updateApp(data.appId, { htmlDefinition: previousHtml });
     } catch (err) {
@@ -1803,7 +1803,7 @@ export function formatDeselectionList(labels: string[]): string {
  */
 export function buildDeselectionDescription(
   surfaceType: SurfaceType,
-  surfaceState: SurfaceShowPair | undefined,
+  surfaceState: SurfaceStateEntry | undefined,
   selectedIds: string[],
 ): string {
   if (!surfaceState) {
@@ -1812,7 +1812,10 @@ export function buildDeselectionDescription(
   const selectedSet = new Set(selectedIds);
 
   if (surfaceType === "table" && surfaceState.surfaceType === "table") {
-    const tableData = surfaceState.data;
+    const tableData = safeParseSurfaceData("table", surfaceState.data);
+    if (!tableData) {
+      return "";
+    }
     const deselectedLabels: string[] = [];
     for (const row of tableData.rows) {
       if (row.selectable === false) {
@@ -1831,7 +1834,10 @@ export function buildDeselectionDescription(
   }
 
   if (surfaceType === "list" && surfaceState.surfaceType === "list") {
-    const listData = surfaceState.data;
+    const listData = safeParseSurfaceData("list", surfaceState.data);
+    if (!listData) {
+      return "";
+    }
     const deselectedLabels: string[] = [];
     for (const item of listData.items) {
       if (!selectedSet.has(item.id)) {
@@ -2686,7 +2692,11 @@ export function refreshSurfacesForApp(
     }
 
     // Push current HTML onto the undo stack before overwriting
-    pushUndoState(ctx.surfaceUndoStacks, surfaceId, data.html);
+    pushUndoState(
+      ctx.surfaceUndoStacks,
+      surfaceId,
+      typeof data.html === "string" ? data.html : "",
+    );
 
     // Update in-memory surface state so the next refinement gets fresh HTML.
     // For multifile apps, resolve the compiled dist/index.html with inlined
@@ -2695,7 +2705,12 @@ export function refreshSurfacesForApp(
       ...data,
       html: resolveEffectiveAppHtml(app),
       ...(opts?.fileChange
-        ? { reloadGeneration: (data.reloadGeneration ?? 0) + 1 }
+        ? {
+            reloadGeneration:
+              (typeof data.reloadGeneration === "number"
+                ? data.reloadGeneration
+                : 0) + 1,
+          }
         : {}),
       ...(opts?.status !== undefined ? { status: opts.status } : {}),
     };
@@ -2975,11 +2990,17 @@ function applySurfaceUpdate(
       patch = normalizeTaskProgressCardPatch(stored.data, patch);
     }
     // Push current HTML to undo stack for dynamic pages
-    if (stored.surfaceType === "dynamic_page") {
+    if (
+      stored.surfaceType === "dynamic_page" &&
+      typeof stored.data.html === "string"
+    ) {
       pushUndoState(ctx.surfaceUndoStacks, surfaceId, stored.data.html);
     }
     const rawMerged = { ...stored.data, ...patch };
-    if (!isKnownSurfaceType(stored.surfaceType)) {
+    if (
+      stored.surfaceType === undefined ||
+      !isKnownSurfaceType(stored.surfaceType)
+    ) {
       // Restore preserves an unknown-but-non-empty persisted `surfaceType`
       // verbatim (a newer/custom client-rendered surface). There is no
       // canonical schema to validate or normalize against (and indexing
@@ -2990,7 +3011,7 @@ function applySurfaceUpdate(
       ctx.surfaceState.set(surfaceId, {
         ...stored,
         data: rawMerged,
-      } as SurfaceStateEntry);
+      });
     } else {
       // Validate the merged data through the surface type's canonical schema
       // so malformed patches (e.g. metadata as a string) are caught here
@@ -3048,7 +3069,7 @@ function applySurfaceUpdate(
     ctx.currentTurnSurfaces[idx] = {
       ...ctx.currentTurnSurfaces[idx],
       data: mergedData,
-    } as CurrentTurnSurface;
+    };
   }
 
   // Persist the merged data back to the assistant message's
@@ -3100,7 +3121,9 @@ export function settleRunningTaskProgressSurfaces(
     if (entry.surfaceType !== "card" || !taskProgressStillRunning(entry.data)) {
       continue;
     }
-    const templateData = entry.data.templateData;
+    const templateData = isPlainObject(entry.data.templateData)
+      ? entry.data.templateData
+      : undefined;
     const steps = Array.isArray(templateData?.steps) ? templateData.steps : [];
     const patch = {
       templateData: {

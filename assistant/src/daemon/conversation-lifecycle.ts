@@ -10,7 +10,6 @@ import {
   formatImageSourceAnnotation,
   formatStoredPathAnnotation,
 } from "../agent/attachments.js";
-import { SurfaceData } from "../api/surfaces.js";
 import { SurfaceType } from "../api/surfaces.js";
 import { getConfig } from "../config/loader.js";
 import { usesConceptPageMemory } from "../config/memory-v3-gate.js";
@@ -42,6 +41,7 @@ import type {
   QueueDrainReason,
 } from "./conversation-queue-manager.js";
 import { resetSkillToolProjection } from "./conversation-skill-tools.js";
+import type { SurfaceStateEntry } from "./conversation-surface-state.js";
 
 const log = getLogger("conversation-lifecycle");
 
@@ -145,20 +145,7 @@ export interface AbortContext {
   secretPrompter: SecretPrompter;
   pendingSurfaceActions: Map<string, { surfaceType: SurfaceType }>;
   surfaceActionRequestIds: Set<string>;
-  surfaceState: Map<
-    string,
-    {
-      surfaceType: SurfaceType;
-      data: SurfaceData;
-      title?: string;
-      actions?: Array<{
-        id: string;
-        label: string;
-        style?: string;
-        data?: Record<string, unknown>;
-      }>;
-    }
-  >;
+  surfaceState: Map<string, SurfaceStateEntry>;
   accumulatedSurfaceState: Map<string, Record<string, unknown>>;
   readonly queue: MessageQueue;
   /** Armed when an interrupt leaves queued messages behind, so the drain

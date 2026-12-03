@@ -106,7 +106,7 @@ export function listConversationSurfaceSnapshots(
     rememberOrder(order, surfaceId);
     records.set(surfaceId, {
       surfaceId,
-      surfaceType: entry.surfaceType,
+      surfaceType: entry.surfaceType ?? existing?.surfaceType ?? "dynamic_page",
       data: cloneSurfaceData(entry.data),
       completed: existing?.completed === true,
       ...(existing?.completionSummary !== undefined
