@@ -37,7 +37,8 @@ Examples:
     },
     {
       name: "status",
-      description: "Show email address info and usage for this assistant",
+      description:
+        "Show email address info and usage, or the configured email providers",
     },
     {
       name: "list",

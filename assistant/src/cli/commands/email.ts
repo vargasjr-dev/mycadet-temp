@@ -178,7 +178,9 @@ Examples:
           "after",
           () => `
 Shows the email address registered for this assistant along with
-current usage and quota information from the cloud.
+current usage and quota information from the cloud. When no inbox is
+registered, shows the BYO email providers (resend, mailgun) configured
+through their stored credentials.
 
 Examples:
   $ assistant email status
@@ -188,22 +190,24 @@ Examples:
   Sent:     12 / 100 (daily)
   Received: 5 (today)
   Monthly:  42 sent, 18 received
+  Providers: cadet, resend
 
   $ assistant email status --json
-  {"address":"hi@mybot.${assistantDomain()}","status":"active","created_at":"2026-04-15T...","usage":{...}}`,
+  {"address":"hi@mybot.${assistantDomain()}","status":"active","created_at":"2026-04-15T...","usage":{...},"providers":[{"id":"cadet","configured":true}]}`,
         )
         .action(async (_opts: unknown, cmd: Command) => {
           const r = await cliIpcCall<{
-            address: string;
+            address?: string;
             status: string;
-            created_at: string;
-            usage: {
+            created_at?: string;
+            usage?: {
               sent_today: number;
               daily_limit: number;
               received_today: number;
               sent_this_month: number;
               received_this_month: number;
             };
+            providers?: Array<{ id: string; configured: boolean }>;
           }>("email_status", {});
           if (!r.ok) {
             return handleEmailIpcError(
@@ -214,10 +218,12 @@ Examples:
           const statusData = r.result!;
           if (shouldOutputJson(cmd)) {
             writeOutput(cmd, statusData);
-          } else {
+          } else if (statusData.address) {
             log.info(`Address:  ${statusData.address}`);
             log.info(`Status:   ${statusData.status}`);
-            log.info(`Since:    ${statusData.created_at.split("T")[0]}`);
+            if (statusData.created_at) {
+              log.info(`Since:    ${statusData.created_at.split("T")[0]}`);
+            }
             if (statusData.usage) {
               log.info(
                 `Sent:     ${statusData.usage.sent_today} / ${statusData.usage.daily_limit} (daily)`,
@@ -227,6 +233,13 @@ Examples:
                 `Monthly:  ${statusData.usage.sent_this_month} sent, ${statusData.usage.received_this_month} received`,
               );
             }
+          } else {
+            // No Cadet inbox: the status came from BYO provider credentials.
+            const ids = (statusData.providers ?? [])
+              .map((p) => p.id)
+              .join(", ");
+            log.info(`Providers: ${ids}`);
+            log.info(`Status:    ${statusData.status}`);
           }
         });
 

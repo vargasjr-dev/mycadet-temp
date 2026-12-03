@@ -80,6 +80,7 @@ const sendBodyProbe = z.object({
 
 import { CadetCloudClient } from "../../cloud/client.js";
 import { getReadinessService } from "../../daemon/handlers/config-channels.js";
+import { resolveConfiguredByoEmailService } from "../../email/byo-email-credential.js";
 import { markdownToEmailHtml } from "../../email/html-renderer.js";
 import {
   invalidateRegisteredInboxCache,
@@ -205,35 +206,103 @@ async function handleEmailUnregister(_args: RouteHandlerArgs) {
   return { unregistered: target.address };
 }
 
-async function handleEmailStatus(_args: RouteHandlerArgs) {
-  const client = await requireClient();
+// ── Handlers ──────────────────────────────────────────────────────────
 
-  const addresses = await requireEmailAddressList(client);
-  if (addresses.length === 0) {
-    throw new NotFoundError(
-      "No email address registered for this assistant. Run: assistant email register <username>",
-    );
-  }
+/** One row of the email status response's `providers` list. */
+export interface EmailProviderReport {
+  id: string;
+  configured: boolean;
+}
 
-  const target = addresses[0];
+/**
+ * The email status response: the registered Cadet inbox's address/usage
+ * when one is registered, otherwise the BYO provider fallback. `providers`
+ * always lists what the assistant has — `cadet` for a registered inbox,
+ * BYO ids (resend, mailgun) for detected provider credentials.
+ */
+export interface EmailStatusResult {
+  address?: string;
+  status: string;
+  created_at?: string;
+  usage?: {
+    sent_today: number;
+    daily_limit: number;
+    received_today: number;
+    sent_this_month: number;
+    received_this_month: number;
+  };
+  providers: EmailProviderReport[];
+}
 
-  const statusResponse = await client.fetch(
-    `/v1/assistants/${client.cloudAssistantId}/email-addresses/${target.id}/status/`,
+export async function handleEmailStatus(
+  _args: RouteHandlerArgs,
+): Promise<EmailStatusResult> {
+  // BYO email providers (resend, mailgun) are configured through their
+  // stored api_key credential — the same credential-presence detection the
+  // email channel's readiness check applies. Detected up front so the
+  // status can report them both alongside a registered Cadet inbox and in
+  // place of one.
+  const byoService = await resolveConfiguredByoEmailService().catch(
+    () => undefined,
   );
 
-  if (!statusResponse.ok) {
-    const respBody = errorBodyProbe.parse(
-      await statusResponse.json().catch(() => ({})),
-    );
-    const detail = respBody.detail ?? `HTTP ${statusResponse.status}`;
-    throw new RouteError(
-      String(detail),
-      "STATUS_FAILED",
-      statusResponse.status,
-    );
-  }
+  try {
+    const client = await requireClient();
 
-  return statusResponseProbe.parse(await statusResponse.json());
+    const addresses = await requireEmailAddressList(client);
+    if (addresses.length === 0) {
+      throw new NotFoundError(
+        "No email address registered for this assistant. Run: assistant email register <username>",
+      );
+    }
+
+    const target = addresses[0];
+
+    const statusResponse = await client.fetch(
+      `/v1/assistants/${client.cloudAssistantId}/email-addresses/${target.id}/status/`,
+    );
+
+    if (!statusResponse.ok) {
+      const respBody = errorBodyProbe.parse(
+        await statusResponse.json().catch(() => ({})),
+      );
+      const detail = respBody.detail ?? `HTTP ${statusResponse.status}`;
+      throw new RouteError(
+        String(detail),
+        "STATUS_FAILED",
+        statusResponse.status,
+      );
+    }
+
+    const cloud = statusResponseProbe.parse(await statusResponse.json());
+    return {
+      ...cloud,
+      // A registered inbox is the built-in "cadet" email provider; a BYO
+      // provider credential can sit alongside it.
+      providers: [
+        { id: "cadet", configured: true },
+        ...(byoService ? [{ id: byoService, configured: true }] : []),
+      ],
+    };
+  } catch (err) {
+    // The Cadet inbox path has nothing to show — no platform credentials
+    // (UnauthorizedError) or no registered inbox (NotFoundError). Fall back
+    // to the BYO provider when one is configured, mirroring the email
+    // channel's readiness logic: registered inbox first, BYO otherwise.
+    // Cloud transport failures after identity (LIST_FAILED, STATUS_FAILED)
+    // are not fallback-worthy: a registered inbox may exist, we just could
+    // not ask about it, and reporting BYO-only would mask the blip.
+    if (
+      byoService &&
+      (err instanceof UnauthorizedError || err instanceof NotFoundError)
+    ) {
+      return {
+        status: "configured",
+        providers: [{ id: byoService, configured: true }],
+      };
+    }
+    throw err;
+  }
 }
 
 async function handleEmailList({ queryParams = {} }: RouteHandlerArgs) {
@@ -498,19 +567,37 @@ export const ROUTES: RouteDefinition[] = [
     handler: handleEmailStatus,
     summary: "Get email address status and usage",
     description:
-      "Show the email address registered for this assistant along with current usage and quota information.",
+      "Show the email address registered for this assistant along with " +
+      "current usage and quota information. When no Cadet inbox is " +
+      "registered, reports the BYO email providers (resend, mailgun) " +
+      "configured through their stored credentials instead.",
     tags: ["email"],
     responseBody: z.object({
-      address: z.string(),
+      address: z.string().optional(),
       status: z.string(),
-      created_at: z.string(),
-      usage: z.object({
-        sent_today: z.number(),
-        daily_limit: z.number(),
-        received_today: z.number(),
-        sent_this_month: z.number(),
-        received_this_month: z.number(),
-      }),
+      created_at: z.string().optional(),
+      usage: z
+        .object({
+          sent_today: z.number(),
+          daily_limit: z.number(),
+          received_today: z.number(),
+          sent_this_month: z.number(),
+          received_this_month: z.number(),
+        })
+        .optional(),
+      providers: z
+        .array(
+          z.object({
+            id: z.string(),
+            configured: z.boolean(),
+          }),
+        )
+        .describe(
+          "Email providers configured for this assistant. `cadet` is the " +
+            "built-in inbox; other ids (resend, mailgun) come from BYO " +
+            "provider credentials, detected the same way the email " +
+            "channel's readiness check detects them.",
+        ),
     }),
   },
   {

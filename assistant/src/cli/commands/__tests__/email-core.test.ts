@@ -87,6 +87,16 @@ describe("email register", () => {
       }),
     }));
 
+    mock.module("../../../ipc/cli-client.js", () => ({
+      cliIpcCall: mockIpcCallFn,
+      cliIpcCallStream: mock(() =>
+        Promise.resolve({ ok: false, error: "not used" }),
+      ),
+      exitFromIpcResult: mock((_r: { error?: string }) => {
+        process.exitCode = 10;
+      }),
+    }));
+
     const { registerEmailCommand: registerEmailCmd } =
       await import("../email.js");
 
@@ -126,6 +136,16 @@ describe("email register", () => {
       ),
       exitFromIpcResult: mock((r: { error?: string }) => {
         process.stderr.write((r.error ?? "Unknown error") + "\n");
+        process.exitCode = 10;
+      }),
+    }));
+
+    mock.module("../../../ipc/cli-client.js", () => ({
+      cliIpcCall: mockIpcCallFn,
+      cliIpcCallStream: mock(() =>
+        Promise.resolve({ ok: false, error: "not used" }),
+      ),
+      exitFromIpcResult: mock((_r: { error?: string }) => {
         process.exitCode = 10;
       }),
     }));
@@ -513,6 +533,7 @@ describe("email status", () => {
             sent_this_month: 5,
             received_this_month: 2,
           },
+          providers: [{ id: "cadet", configured: true }],
         },
       }),
     );
@@ -537,6 +558,60 @@ describe("email status", () => {
     await program.parseAsync(["node", "assistant", "email", "status"]);
 
     expect(mockIpcCallFn).toHaveBeenCalledWith("email_status", {});
+  });
+
+  test("renders BYO providers when no inbox is registered", async () => {
+    mockIpcCallFn = mock<() => Promise<CliIpcCallResult>>(() =>
+      Promise.resolve({
+        ok: true,
+        result: {
+          status: "configured",
+          providers: [{ id: "resend", configured: true }],
+        },
+      }),
+    );
+
+    mock.module("../../../ipc/cli-client.js", () => ({
+      cliIpcCall: mockIpcCallFn,
+      cliIpcCallStream: mock(() =>
+        Promise.resolve({ ok: false, error: "not used" }),
+      ),
+      exitFromIpcResult: mock((_r: { error?: string }) => {
+        process.exitCode = 10;
+      }),
+    }));
+
+    const { registerEmailCommand: registerEmailCmd } =
+      await import("../email.js");
+
+    const stdoutChunks: string[] = [];
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (chunk: unknown) => {
+      stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
+      return true;
+    };
+
+    try {
+      const program = new Command();
+      program.exitOverride();
+      program.configureOutput({ writeErr: () => {}, writeOut: () => {} });
+      registerEmailCmd(program);
+      await program.parseAsync([
+        "node",
+        "assistant",
+        "email",
+        "--json",
+        "status",
+      ]);
+    } catch {
+      // commander may throw on exitOverride
+    } finally {
+      process.stdout.write = origWrite;
+    }
+
+    const stdout = stdoutChunks.join("");
+    expect(stdout).toContain("resend");
+    expect(stdout).toContain("configured");
   });
 });
 
