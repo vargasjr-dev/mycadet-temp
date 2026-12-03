@@ -663,15 +663,17 @@ describe("ProfileEditorModal create mode — model-first", () => {
     setResolvedAssistant();
     renderCreate([makeConnection("ollama", "ollama")]);
 
-    selectModel("Llama 3.2");
+    selectModel("Qwen3 4B");
     fireEvent.click(getButton("Advanced"));
     expect(getInputByPlaceholder("e.g. Claude Opus 4.8").value).toBe(
-      "Llama 3.2",
+      "Qwen3 4B",
     );
 
     // A Name the editor filled in itself follows the next model pick.
-    selectModel("Mistral");
-    expect(getInputByPlaceholder("e.g. Claude Opus 4.8").value).toBe("Mistral");
+    selectModel("Phi-4 Mini");
+    expect(getInputByPlaceholder("e.g. Claude Opus 4.8").value).toBe(
+      "Phi-4 Mini",
+    );
   });
 
   test("connecting the model's route then saving immediately persists the new provider_connection (no race)", async () => {

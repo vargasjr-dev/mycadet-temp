@@ -18,6 +18,12 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 // fine under `renderToStaticMarkup`, but to keep these tests hermetic we
 // replace it with a plain passthrough.
 let markdownRenderCount = 0;
+// The Inspect-availability gate reads live daemon config over react-query;
+// this suite pins the transcript grouping, not the gate, so hold the door open.
+mock.module("@/domains/chat/inspector/use-inspect-available", () => ({
+  useInspectAvailable: () => true,
+}));
+
 mock.module("@/domains/chat/components/chat-markdown-message", () => ({
   ChatMarkdownMessage: ({ content }: { content: string }) => {
     markdownRenderCount += 1;

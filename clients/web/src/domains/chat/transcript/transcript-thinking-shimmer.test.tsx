@@ -19,6 +19,12 @@ import { cleanup, render } from "@testing-library/react";
 
 import type { ReactNode } from "react";
 
+// The Inspect-availability gate reads live daemon config over react-query;
+// this suite pins the shimmer wiring, not the gate, so hold the door open.
+mock.module("@/domains/chat/inspector/use-inspect-available", () => ({
+  useInspectAvailable: () => true,
+}));
+
 mock.module("@/domains/chat/components/chat-markdown-message", () => ({
   ChatMarkdownMessage: ({ content }: { content: string }) => (
     <div data-testid="markdown">{content}</div>
