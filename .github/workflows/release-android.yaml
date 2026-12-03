@@ -154,28 +154,6 @@ jobs:
           path: clients/android/app/build/outputs/bundle/${{ inputs.environment }}Release/*.aab
           if-no-files-found: error
 
-      - name: Authenticate to GCP
-        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-
-      - name: Publish to Google Play
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          bundles=(clients/android/app/build/outputs/bundle/${{ inputs.environment }}Release/*.aab)
-          if [ "${#bundles[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one signed Android App Bundle, found ${#bundles[@]}"
-            exit 1
-          fi
-
-          bun clients/web/scripts/publish-android-play.ts \
-            --bundle "${bundles[0]}" \
-            --package-id "${{ steps.config.outputs.package_id }}" \
-            --release-name "${{ steps.config.outputs.version_name }}" \
-            --track "${{ steps.config.outputs.track }}"
-
       - name: Remove sensitive build material
         if: ${{ always() }}
         run: |
