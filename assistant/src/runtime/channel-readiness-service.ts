@@ -296,12 +296,12 @@ const emailProbe: ChannelProbe = {
    * Ask the cloud whether an inbox address is registered, falling back to
    * a "your own" provider credential. The cloud's email-addresses API is
    * the only writer of managed inbox registrations (nothing about one lands
-   * in workspace config), and a BYO deployment's configuration claim is its
+   * in workspace config), and a credential-backed deployment's configuration claim is its
    * stored provider API key, so those are the only sources this check may
    * read.
    *
    * Three outcomes, matching the Telegram probe: an answer passes or fails
-   * the check outright, and an unreachable platform (with no BYO credential
+   * the check outright, and an unreachable platform (with no provider credential
    * to fall back to) is indeterminate, which is not evidence of a fault and
    * must not report the channel broken.
    */
@@ -321,15 +321,15 @@ const emailProbe: ChannelProbe = {
     const name = "inbox_configured";
 
     if (inbox.status !== "registered") {
-      const { resolveConfiguredByoEmailService } =
-        await import("../email/byo-email-credential.js");
-      const byoService = await resolveConfiguredByoEmailService();
-      if (byoService) {
+      const { resolveConfiguredEmailService } =
+        await import("../email/email-service.js");
+      const credentialService = await resolveConfiguredEmailService();
+      if (credentialService) {
         return [
           {
             name,
             passed: true,
-            message: `Email is configured through your own provider (${byoService} API key is stored)`,
+            message: `Email is configured through your own provider (${credentialService} API key is stored)`,
           },
         ];
       }

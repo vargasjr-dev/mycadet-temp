@@ -24,7 +24,7 @@ import {
   CHANNEL_METADATA,
   type ChannelInfo,
 } from "../../channels/types.js";
-import { resolveConfiguredByoEmailService } from "../../email/byo-email-credential.js";
+import { resolveConfiguredEmailService } from "../../email/email-service.js";
 import { resolveRegisteredInbox } from "../../email/registered-inbox.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -55,7 +55,7 @@ async function hasConfiguredEmail(): Promise<boolean> {
   if (inbox.status === "registered") {
     return true;
   }
-  return (await resolveConfiguredByoEmailService()) !== undefined;
+  return (await resolveConfiguredEmailService()) !== undefined;
 }
 
 async function handleGetChannelAvailability(

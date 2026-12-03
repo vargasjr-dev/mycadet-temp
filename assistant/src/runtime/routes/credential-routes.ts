@@ -17,7 +17,7 @@
 import { z } from "zod";
 
 import { AcpCredentialFormatError } from "../../acp/acp-credentials.js";
-import { invalidateEmailReadinessForByoCredential } from "../../email/byo-email-credential.js";
+import { invalidateEmailReadinessForCredentialChange } from "../../email/email-service.js";
 import {
   disconnectOAuthProvider,
   getConnectionByProvider,
@@ -443,7 +443,7 @@ async function handleCredentialsDelete({ body }: RouteHandlerArgs) {
 
   invalidateConnectionsAfterCredentialDelete(affectedConnections);
 
-  await invalidateEmailReadinessForByoCredential(service);
+  await invalidateEmailReadinessForCredentialChange(service);
 
   return { service, field, affectedConnections };
 }

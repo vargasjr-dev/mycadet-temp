@@ -56,6 +56,19 @@ function handleEmailIpcError(
 }
 
 /**
+ * Handle a thrown error from directly-invoked email logic (no IPC hop).
+ * Same exit-code mapping as {@link handleEmailIpcError}: a null status
+ * (non-route error) → 10, >=500 → 3, >=400 → 2, else 1. In --json mode,
+ * writes a `{"error": "..."}` envelope to stdout so callers can parse it.
+ */
+async function handleEmailError(err: unknown, cmd: Command): Promise<void> {
+  const { RouteError } = await import("../../runtime/routes/errors.js");
+  const statusCode = err instanceof RouteError ? err.statusCode : undefined;
+  const message = err instanceof Error ? err.message : "Unknown error";
+  handleEmailIpcError({ ok: false, error: message, statusCode }, cmd);
+}
+
+/**
  * Loaded lazily because config/env pulls the full config-loader graph. Sync
  * require rather than import(): commander invokes help-text callbacks
  * synchronously, so there is no place to await a module load.
@@ -178,9 +191,7 @@ Examples:
           "after",
           () => `
 Shows the email address registered for this assistant along with
-current usage and quota information from the cloud. When no inbox is
-registered, shows the BYO email providers (resend, mailgun) configured
-through their stored credentials.
+current usage.
 
 Examples:
   $ assistant email status
@@ -190,56 +201,43 @@ Examples:
   Sent:     12 / 100 (daily)
   Received: 5 (today)
   Monthly:  42 sent, 18 received
-  Providers: cadet, resend
+  Provider: cadet
 
   $ assistant email status --json
-  {"address":"hi@mybot.${assistantDomain()}","status":"active","created_at":"2026-04-15T...","usage":{...},"providers":[{"id":"cadet","configured":true}]}`,
+  {"provider":"cadet","address":"hi@mybot.${assistantDomain()}","status":"active","created_at":"2026-04-15T...","usage":{...}}`,
         )
         .action(async (_opts: unknown, cmd: Command) => {
-          const r = await cliIpcCall<{
-            address?: string;
-            status: string;
-            created_at?: string;
-            usage?: {
-              sent_today: number;
-              daily_limit: number;
-              received_today: number;
-              sent_this_month: number;
-              received_this_month: number;
-            };
-            providers?: Array<{ id: string; configured: boolean }>;
-          }>("email_status", {});
-          if (!r.ok) {
-            return handleEmailIpcError(
-              { ok: false, error: r.error, statusCode: r.statusCode },
-              cmd,
-            );
-          }
-          const statusData = r.result!;
-          if (shouldOutputJson(cmd)) {
-            writeOutput(cmd, statusData);
-          } else if (statusData.address) {
-            log.info(`Address:  ${statusData.address}`);
-            log.info(`Status:   ${statusData.status}`);
-            if (statusData.created_at) {
-              log.info(`Since:    ${statusData.created_at.split("T")[0]}`);
+          // Invoked directly — no IPC hop. The status logic lives in
+          // email/cloud.ts beside the cloud client it drives.
+          const { getEmailStatus } = await import("../../email/cloud.js");
+          try {
+            const statusData = await getEmailStatus();
+            if (shouldOutputJson(cmd)) {
+              writeOutput(cmd, statusData);
+            } else if (statusData.provider === "cadet") {
+              log.info(`Address:  ${statusData.address}`);
+              log.info(`Status:   ${statusData.status}`);
+              if (statusData.created_at) {
+                log.info(`Since:    ${statusData.created_at.split("T")[0]}`);
+              }
+              if (statusData.usage) {
+                log.info(
+                  `Sent:     ${statusData.usage.sent_today} / ${statusData.usage.daily_limit} (daily)`,
+                );
+                log.info(
+                  `Received: ${statusData.usage.received_today} (today)`,
+                );
+                log.info(
+                  `Monthly:  ${statusData.usage.sent_this_month} sent, ${statusData.usage.received_this_month} received`,
+                );
+              }
+              log.info(`Provider: cadet`);
+            } else {
+              log.info(`Provider: ${statusData.provider}`);
+              log.info(`Status:    ${statusData.status}`);
             }
-            if (statusData.usage) {
-              log.info(
-                `Sent:     ${statusData.usage.sent_today} / ${statusData.usage.daily_limit} (daily)`,
-              );
-              log.info(`Received: ${statusData.usage.received_today} (today)`);
-              log.info(
-                `Monthly:  ${statusData.usage.sent_this_month} sent, ${statusData.usage.received_this_month} received`,
-              );
-            }
-          } else {
-            // No Cadet inbox: the status came from BYO provider credentials.
-            const ids = (statusData.providers ?? [])
-              .map((p) => p.id)
-              .join(", ");
-            log.info(`Providers: ${ids}`);
-            log.info(`Status:    ${statusData.status}`);
+          } catch (err) {
+            await handleEmailError(err, cmd);
           }
         });
 
