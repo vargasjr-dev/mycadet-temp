@@ -56,10 +56,25 @@ function isPlainObject(value: object): boolean {
   return prototype === Object.prototype || prototype === null;
 }
 
-function cloneHookValue<T>(value: T): T {
-  // The clone preserves the input shape while copying containers. TypeScript
-  // cannot relate a recursively visited member back to the generic type.
-  return cloneHookData(value, new WeakMap()) as T;
+function cloneHookValue<T extends object>(value: T): T {
+  if (!isPlainObject(value) || isPluginLogger(value)) {
+    return value;
+  }
+
+  // The top-level spread keeps the hook context's shape. Clone the values
+  // through the same cycle-aware walk used for its nested containers.
+  const copy = { ...value };
+  const seen = new WeakMap<object, unknown>([[value, copy]]);
+  for (const key of Reflect.ownKeys(value)) {
+    const source = Object.hasOwn(copy, key) ? copy : value;
+    Object.defineProperty(copy, key, {
+      value: cloneHookData(Reflect.get(source, key), seen),
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+  }
+  return copy;
 }
 
 function cloneHookData(

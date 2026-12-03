@@ -34,7 +34,7 @@ type CadetDbSlotKey =
  * Slot value: one lazily-opened DB connection and the closer that drops it.
  */
 interface CadetDbSlot {
-  db: import("./persistence/db-connection.js").DrizzleDb | null;
+  db: import("./persistence/db-types.js").DrizzleDb | null;
   unavailableForTest?: true;
   closer: (() => void) | null;
 }

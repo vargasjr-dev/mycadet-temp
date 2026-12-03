@@ -34,7 +34,7 @@
  * `CadetDbSlotKey` (see `src/mycadet-namespace.d.ts`); this
  * re-export is the DB layer's public name for it.
  */
-import type { DrizzleDb } from "./db-connection.js";
+import type { DrizzleDb } from "./db-types.js";
 
 export type DbSlotKey = CadetDbSlotKey;
 

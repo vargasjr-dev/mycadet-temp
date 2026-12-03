@@ -15,10 +15,11 @@ import {
   isDbUnavailableForTesting,
   setStoredDb,
 } from "./db-singleton.js";
+import type { DrizzleDb as SchemaDrizzleDb } from "./db-types.js";
 import * as schema from "./schema/index.js";
 import { wrapSqliteForSlowQueryLogging } from "./slow-query-log.js";
 
-export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>;
+export type DrizzleDb = SchemaDrizzleDb;
 
 /**
  * Guard against opening a real workspace database during tests. Shared by
