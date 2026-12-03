@@ -91,6 +91,20 @@ bunx electron-vite build
 echo "Creating Linux package with electron-builder..."
 bunx electron-builder --config electron-builder.config.cjs --linux --publish never
 
+# Repair the AppImage's AppRun unconditionally: the packaging environment may
+# emit the broken APPDIR walk (it tests -e "$path/$1", so any launch WITH
+# arguments exhausts the walk and the app never boots). See
+# fix-appimage-apprun.sh for the failure signature and the repair.
+echo "Repairing AppImage AppRun..."
+NEWEST_APPIMAGE="$(ls -dt "$APP_DIR"/dist/*.AppImage 2>/dev/null | head -n 1 || true)"
+if [ -n "$NEWEST_APPIMAGE" ]; then
+  ENTRY_NAME="$(node -p "require('$APP_DIR/electron-builder.config.cjs').linux.executableName || 'cadet-linux'" 2>/dev/null || echo cadet-linux)"
+  bash "$SCRIPT_DIR/fix-appimage-apprun.sh" "$NEWEST_APPIMAGE" "$ENTRY_NAME"
+else
+  echo "ERROR: no .AppImage under $APP_DIR/dist after electron-builder" >&2
+  exit 1
+fi
+
 if [ "$OPEN_AFTER_BUILD" = true ]; then
   # Newest .AppImage wins. dist/ may hold stale packages from prior envs.
   PACKAGE_PATH="$(ls -dt "$APP_DIR"/dist/*.AppImage 2>/dev/null | head -n 1 || true)"
