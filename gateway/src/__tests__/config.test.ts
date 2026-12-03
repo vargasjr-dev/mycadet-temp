@@ -1,9 +1,11 @@
 import { describe, test, expect } from "bun:test";
 
 import {
+  getAssistantRuntimeBaseUrl,
   getGatewayInternalBaseUrl,
+  getGatewayPort,
   getRuntimeTimeoutMs,
-  loadConfig,
+  getTunnelBaseUrl,
 } from "../config.js";
 
 describe("config: hardcoded defaults", () => {
@@ -11,10 +13,22 @@ describe("config: hardcoded defaults", () => {
     const saved = process.env.GATEWAY_PORT;
     delete process.env.GATEWAY_PORT;
     try {
-      const config = loadConfig();
-      expect(config.port).toBe(7830);
+      expect(getGatewayPort()).toBe(7830);
     } finally {
       if (saved !== undefined) process.env.GATEWAY_PORT = saved;
+    }
+  });
+
+  test("getGatewayPort rejects a malformed GATEWAY_PORT", () => {
+    const saved = process.env.GATEWAY_PORT;
+    process.env.GATEWAY_PORT = "not-a-port";
+    try {
+      expect(() => getGatewayPort()).toThrow(
+        "GATEWAY_PORT must be a valid port number",
+      );
+    } finally {
+      if (saved !== undefined) process.env.GATEWAY_PORT = saved;
+      else delete process.env.GATEWAY_PORT;
     }
   });
 
@@ -22,11 +36,23 @@ describe("config: hardcoded defaults", () => {
     const saved = process.env.RUNTIME_HTTP_PORT;
     process.env.RUNTIME_HTTP_PORT = "9999";
     try {
-      const config = loadConfig();
-      expect(config.assistantRuntimeBaseUrl).toBe("http://127.0.0.1:9999");
+      expect(getAssistantRuntimeBaseUrl()).toBe("http://127.0.0.1:9999");
     } finally {
       if (saved !== undefined) process.env.RUNTIME_HTTP_PORT = saved;
       else delete process.env.RUNTIME_HTTP_PORT;
+    }
+  });
+
+  test("tunnelBaseUrl is undefined without TUNNEL_BASE_URL and trimmed with it", () => {
+    const saved = process.env.TUNNEL_BASE_URL;
+    delete process.env.TUNNEL_BASE_URL;
+    try {
+      expect(getTunnelBaseUrl()).toBeUndefined();
+      process.env.TUNNEL_BASE_URL = "  https://tunnel.example.test/  ";
+      expect(getTunnelBaseUrl()).toBe("https://tunnel.example.test/");
+    } finally {
+      if (saved !== undefined) process.env.TUNNEL_BASE_URL = saved;
+      else delete process.env.TUNNEL_BASE_URL;
     }
   });
 

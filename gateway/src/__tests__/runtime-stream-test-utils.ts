@@ -6,10 +6,14 @@
  */
 
 import { mock } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 /** The bound guardian's actor principal, which `mintEdgeToken` defaults to. */
 export const GUARDIAN_PRINCIPAL = "test-user";

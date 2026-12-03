@@ -14,6 +14,11 @@ import "./test-preload.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 setTestSigningKey();
 initSigningKey();
@@ -44,15 +49,17 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-let proxyConfig: import("../config.js").GatewayConfig;
+let proxyConfig: GatewayConfig;
 
 const actualConfig = await import("../config.js");
 mock.module("../config.js", () => ({
   ...actualConfig,
-  getConfig: () => proxyConfig,
+  getAssistantRuntimeBaseUrl: () => proxyConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => proxyConfig?.tunnelBaseUrl,
+      getGatewayPort: () => proxyConfig?.port ?? 7830,
 }));
 
-function makeConfig(): import("../config.js").GatewayConfig {
+function makeConfig(): GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     port: 7830,

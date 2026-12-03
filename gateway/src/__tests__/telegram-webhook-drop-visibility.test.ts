@@ -12,11 +12,15 @@ import {
 } from "bun:test";
 import * as realConfig from "../config.js";
 
-import type { GatewayConfig } from "../config.js";
 import type { CredentialCache } from "../credential-cache.js";
 import { credentialKey } from "../credential-key.js";
 import { LOG_FILE_JSON_PATTERN, initLogger } from "../logger.js";
 import "./test-preload.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 /**
  * Asserts normalizer drops against a real gateway logger rather than a spy,
@@ -57,7 +61,9 @@ const activeCredentials = makeCaches().credentials;
 
 mock.module("../config.js", () => ({
   ...realConfig,
-  getConfig: () => activeConfig,
+  getAssistantRuntimeBaseUrl: () => activeConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => activeConfig?.tunnelBaseUrl,
+      getGatewayPort: () => activeConfig?.port ?? 7830,
 }));
 
 mock.module("../credential-cache.js", () => ({

@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import "./test-preload.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 /**
  * Pins P7 of the one-url plan against the real route table: the /v1 prefix
@@ -22,7 +27,7 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-let proxyConfig: import("../config.js").GatewayConfig;
+let proxyConfig: GatewayConfig | undefined;
 
 const actualTokenExchange = await import("../auth/token-exchange.js");
 mock.module("../auth/token-exchange.js", () => ({
@@ -36,10 +41,12 @@ mock.module("../auth/token-exchange.js", () => ({
 const actualConfig = await import("../config.js");
 mock.module("../config.js", () => ({
   ...actualConfig,
-  getConfig: () => proxyConfig,
+  getAssistantRuntimeBaseUrl: () => proxyConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => proxyConfig?.tunnelBaseUrl,
+      getGatewayPort: () => proxyConfig?.port ?? 7830,
 }));
 
-function makeConfig(): import("../config.js").GatewayConfig {
+function makeConfig() {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     port: 7830,

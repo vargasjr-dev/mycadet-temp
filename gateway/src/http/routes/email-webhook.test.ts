@@ -1,13 +1,16 @@
 import { createHmac } from "node:crypto";
 import { describe, it, expect, mock, beforeEach } from "bun:test";
-import type { GatewayConfig } from "../../config.js";
-import { makeGatewayConfig } from "../../__tests__/helpers/gateway-config.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 
 // --- Mocks ----------------------------------------------------------------
 
 import * as realConfig from "../../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 type MockInboundResult = {
   forwarded: boolean;
   rejected: boolean;
@@ -18,7 +21,7 @@ type MockInboundResult = {
 };
 
 const handleInboundMock = mock(
-  (_config: GatewayConfig, _normalized: unknown, _options?: unknown) =>
+  (_normalized: unknown, _options?: unknown) =>
     Promise.resolve<MockInboundResult>({ forwarded: true, rejected: false }),
 );
 
@@ -49,7 +52,9 @@ let activeCredentials: CredentialCache;
 
 mock.module("../../config.js", () => ({
   ...realConfig,
-  getConfig: () => activeConfig,
+  getAssistantRuntimeBaseUrl: () => activeConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => activeConfig?.tunnelBaseUrl,
+      getGatewayPort: () => activeConfig?.port ?? 7830,
 }));
 
 mock.module("../../credential-cache.js", () => ({
@@ -71,7 +76,7 @@ function computeSignature(body: string, secret: string): string {
   );
 }
 
-const baseConfig: GatewayConfig = makeGatewayConfig({});
+const baseConfig: GatewayConfig = { assistantRuntimeBaseUrl: "http://localhost:7821", port: 7830,  };
 
 function makeEmailPayload(overrides?: {
   from?: string;
@@ -169,7 +174,7 @@ describe("email-webhook", () => {
 
     // Verify the normalized event structure
     const callArgs = handleInboundMock.mock.calls[0];
-    const event = callArgs[1] as {
+    const event = callArgs[0] as {
       sourceChannel: string;
       message: {
         content: string;
@@ -229,7 +234,7 @@ describe("email-webhook", () => {
     expect(res.status).toBe(200);
 
     const callArgs = handleInboundMock.mock.calls[0];
-    const event = callArgs[1] as {
+    const event = callArgs[0] as {
       actor: { actorExternalId: string; displayName: string };
     };
     expect(event.actor.actorExternalId).toBe("alice@example.com");
@@ -245,7 +250,7 @@ describe("email-webhook", () => {
     expect(res.status).toBe(200);
 
     const callArgs = handleInboundMock.mock.calls[0];
-    const event = callArgs[1] as {
+    const event = callArgs[0] as {
       actor: { displayName: string };
     };
     expect(event.actor.displayName).toBe("bob@example.com");
@@ -261,7 +266,7 @@ describe("email-webhook", () => {
     expect(res.status).toBe(200);
 
     const callArgs = handleInboundMock.mock.calls[0];
-    const event = callArgs[1] as { message: { content: string } };
+    const event = callArgs[0] as { message: { content: string } };
     expect(event.message.content).toBe("New reply here");
   });
 
@@ -277,7 +282,7 @@ describe("email-webhook", () => {
     expect(res.status).toBe(200);
 
     const callArgs = handleInboundMock.mock.calls[0];
-    const event = callArgs[1] as { message: { content: string } };
+    const event = callArgs[0] as { message: { content: string } };
     expect(event.message.content).toBe("Full body content here");
   });
 
@@ -330,7 +335,7 @@ describe("email-webhook", () => {
     expect(res.status).toBe(200);
 
     const callArgs = handleInboundMock.mock.calls[0];
-    const options = callArgs[2] as {
+    const options = callArgs[1] as {
       sourceMetadata: {
         emailSubject: string;
         emailRecipient: string;
@@ -467,7 +472,7 @@ describe("email-webhook", () => {
     expect(res.status).toBe(200);
 
     expect(uploadAttachmentMock).toHaveBeenCalledTimes(1);
-    const uploadArg = (uploadAttachmentMock.mock.calls[0] as unknown[])[1] as {
+    const uploadArg = (uploadAttachmentMock.mock.calls[0] as unknown[])[0] as {
       filename: string;
       mimeType: string;
       data: string;
@@ -475,7 +480,7 @@ describe("email-webhook", () => {
     expect(uploadArg.filename).toBe("receipt.pdf");
     expect(uploadArg.mimeType).toBe("application/pdf");
 
-    const options = handleInboundMock.mock.calls[0][2] as {
+    const options = handleInboundMock.mock.calls[0][1] as {
       attachmentIds?: string[];
     };
     expect(options.attachmentIds).toEqual(["att-1"]);
@@ -486,7 +491,7 @@ describe("email-webhook", () => {
     const res = await handleEmailWebhook(postRequest(body));
     expect(res.status).toBe(200);
     expect(uploadAttachmentMock).not.toHaveBeenCalled();
-    const options = handleInboundMock.mock.calls[0][2] as {
+    const options = handleInboundMock.mock.calls[0][1] as {
       attachmentIds?: string[];
     };
     expect(options.attachmentIds).toBeUndefined();
@@ -510,11 +515,11 @@ describe("email-webhook", () => {
     const res = await handleEmailWebhook(postRequest(body));
     expect(res.status).toBe(200);
 
-    const event = handleInboundMock.mock.calls[0][1] as {
+    const event = handleInboundMock.mock.calls[0][0] as {
       message: { content: string };
     };
     expect(event.message.content).toContain('"malware.exe"');
-    const options = handleInboundMock.mock.calls[0][2] as {
+    const options = handleInboundMock.mock.calls[0][1] as {
       attachmentIds?: string[];
     };
     expect(options.attachmentIds).toBeUndefined();

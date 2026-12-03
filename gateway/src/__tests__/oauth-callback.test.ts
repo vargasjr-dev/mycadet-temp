@@ -1,9 +1,13 @@
 import { describe, test, expect, mock, afterEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
 import * as realConfig from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 setTestSigningKey();
 initSigningKey();
 
@@ -23,7 +27,9 @@ let activeConfig: GatewayConfig;
 
 mock.module("../config.js", () => ({
   ...realConfig,
-  getConfig: () => activeConfig,
+  getAssistantRuntimeBaseUrl: () => activeConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => activeConfig?.tunnelBaseUrl,
+      getGatewayPort: () => activeConfig?.port ?? 7830,
 }));
 
 const { handleOAuthCallback, _resetConsumedStates, MAX_CONSUMED_STATES } =

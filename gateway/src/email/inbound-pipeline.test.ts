@@ -10,12 +10,16 @@
  */
 import { describe, it, expect, mock, beforeEach } from "bun:test";
 import type { Logger } from "pino";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import type { HandleInboundOptions } from "../handlers/handle-inbound.js";
 import type { CadetEmailPayload } from "./normalize.js";
 
 let capturedOptions: HandleInboundOptions | undefined;
-const handleInboundMock = mock(async (_config, _event, options) => {
+const handleInboundMock = mock(async (_event, options) => {
   capturedOptions = options as HandleInboundOptions;
   return {
     forwarded: true,
@@ -79,7 +83,6 @@ function makePayload(
 
 async function run(payload: CadetEmailPayload): Promise<void> {
   await runEmailInboundPipeline({
-    config: {} as GatewayConfig,
     log: noopLog,
     label: "Mailgun",
     source: "mailgun",

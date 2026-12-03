@@ -4,7 +4,6 @@
 import type { Logger } from "pino";
 
 import { readSavedIngressPublicBaseUrl } from "../remote-web/public-base-url.js";
-import type { GatewayConfig } from "../config.js";
 import {
   appendFailedAttachmentNotice,
   ingestAttachments,
@@ -17,11 +16,10 @@ import { handleInbound } from "../handlers/handle-inbound.js";
 import { upsertContactChannel } from "../verification/contact-helpers.js";
 
 export function createDiscordInboundEventHandler(options: {
-  config: GatewayConfig;
   log: Logger;
   forwardQueue: ConversationTaskQueue;
 }): DiscordGatewayEventHandler {
-  const { config, log, forwardQueue } = options;
+  const { log, forwardQueue } = options;
 
   return (event, attachmentRefs) => {
     // A guild channel is a room the actor is standing in, not their private
@@ -76,7 +74,7 @@ export function createDiscordInboundEventHandler(options: {
                 return downloadDiscordFile(reference, maxBytes, log);
               },
               upload: (downloaded) =>
-                uploadAttachment(config, downloaded, {
+                uploadAttachment(downloaded, {
                   skipCircuitBreaker: true,
                 }),
               failurePolicy: { mode: "skip" },
@@ -89,7 +87,7 @@ export function createDiscordInboundEventHandler(options: {
           );
         }
 
-        await handleInbound(config, event, {
+        await handleInbound(event, {
           replyCallbackUrl,
           ...(attachmentIds && attachmentIds.length > 0
             ? { attachmentIds }
@@ -111,7 +109,7 @@ export function createDiscordInboundEventHandler(options: {
           },
           "Failed to process Discord event, delivering without attachments",
         );
-        await handleInbound(config, event, { replyCallbackUrl }).catch(
+        await handleInbound(event, { replyCallbackUrl }).catch(
           (fwdErr) => {
             log.error(
               {

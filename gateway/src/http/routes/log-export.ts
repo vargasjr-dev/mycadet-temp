@@ -26,9 +26,8 @@ import { randomBytes } from "node:crypto";
 
 import { forwardedIdentityHeaders } from "@mycadet/assistant-client";
 import { exportCesLogs } from "@mycadet/ces-client/log-export";
-import type { GatewayConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
 import { getGatewayLogDir } from "../../paths.js";
-import { getConfig } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import {
   getLogger,
@@ -68,7 +67,6 @@ interface ExportRequestBody {
 }
 
 export async function handleLogExport(req: Request): Promise<Response> {
-  const config = getConfig();
   const start = performance.now();
 
   // Parse optional JSON body
@@ -106,8 +104,8 @@ export async function handleLogExport(req: Request): Promise<Response> {
     // Run all collections in parallel. CES logs come over the shared Unix
     // socket (`export_logs`), the same path as every other CES operation.
     const [gatewayResult, daemonResult, cesResult] = await Promise.allSettled([
-      collectGatewayLogs(config, stagingDir, startTime, endTime),
-      collectDaemonExport(config, stagingDir, body),
+      collectGatewayLogs(stagingDir, startTime, endTime),
+      collectDaemonExport(stagingDir, body),
       collectCesExport(stagingDir, startTime, endTime),
     ]);
 
@@ -233,7 +231,6 @@ function processResult(
 // ---------------------------------------------------------------------------
 
 export async function collectGatewayLogs(
-  config: GatewayConfig,
   stagingDir: string,
   startTime?: number,
   endTime?: number,
@@ -318,7 +315,6 @@ export async function collectGatewayLogs(
 // ---------------------------------------------------------------------------
 
 async function collectDaemonExport(
-  config: GatewayConfig,
   stagingDir: string,
   requestBody: ExportRequestBody,
 ): Promise<ServiceStatus> {
@@ -326,7 +322,7 @@ async function collectDaemonExport(
   mkdirSync(destDir, { recursive: true });
 
   const upstreamIdentity = forwardedIdentityHeaders();
-  const upstream = `${config.assistantRuntimeBaseUrl}/v1/export`;
+  const upstream = `${getAssistantRuntimeBaseUrl()}/v1/export`;
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => {

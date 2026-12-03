@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import type { Logger } from "pino";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import type { EmailAttachment } from "./normalize.js";
 
 // --- Mocks ----------------------------------------------------------------
@@ -54,12 +58,12 @@ beforeEach(() => {
 
 describe("ingestEmailAttachments", () => {
   it("returns empty result for undefined or empty attachments", async () => {
-    expect(await ingestEmailAttachments(config, undefined, silentLog)).toEqual({
+    expect(await ingestEmailAttachments(undefined, silentLog)).toEqual({
       attachmentIds: [],
       failedAttachmentNames: [],
       oversizedAttachments: [],
     });
-    expect(await ingestEmailAttachments(config, [], silentLog)).toEqual({
+    expect(await ingestEmailAttachments([], silentLog)).toEqual({
       attachmentIds: [],
       failedAttachmentNames: [],
       oversizedAttachments: [],
@@ -69,7 +73,6 @@ describe("ingestEmailAttachments", () => {
 
   it("uploads attachments and returns their ids", async () => {
     const result = await ingestEmailAttachments(
-      config,
       [
         att({ filename: "a.pdf" }),
         att({ filename: "b.png", contentType: "image/png" }),
@@ -82,7 +85,7 @@ describe("ingestEmailAttachments", () => {
 
     // Maps email fields to the attachment-store upload shape.
     const firstCall = uploadAttachmentMock.mock.calls[0] as unknown[];
-    expect(firstCall[1]).toEqual({
+    expect(firstCall[0]).toEqual({
       filename: "a.pdf",
       mimeType: "application/pdf",
       data: att().content,
@@ -91,7 +94,6 @@ describe("ingestEmailAttachments", () => {
 
   it("skips oversized attachments by reported size", async () => {
     const result = await ingestEmailAttachments(
-      config,
       [
         att({ filename: "small.pdf", size: 1000 }),
         att({ filename: "huge.pdf", size: 30 * 1024 * 1024 }),
@@ -113,7 +115,6 @@ describe("ingestEmailAttachments", () => {
       Promise.reject(new MockAttachmentValidationError("bad type")),
     );
     const result = await ingestEmailAttachments(
-      config,
       [att({ filename: "bad.exe" }), att({ filename: "good.pdf" })],
       silentLog,
     );
@@ -126,7 +127,7 @@ describe("ingestEmailAttachments", () => {
       Promise.reject(new Error("upstream 503")),
     );
     await expect(
-      ingestEmailAttachments(config, [att()], silentLog),
+      ingestEmailAttachments([att()], silentLog),
     ).rejects.toThrow("upstream 503");
   });
 });

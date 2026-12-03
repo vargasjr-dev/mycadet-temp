@@ -9,8 +9,10 @@
  */
 
 import { forwardedIdentityHeaders } from "@mycadet/assistant-client";
-import type { GatewayConfig } from "../../config.js";
-import { getConfig } from "../../config.js";
+import {
+  getAssistantRuntimeBaseUrl,
+  getGatewayPort,
+} from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import type { RouteDefinition } from "./types.js";
@@ -29,15 +31,14 @@ interface PsResponse {
 }
 
 export async function handlePs(): Promise<Response> {
-  const config = getConfig();
-  const assistantProcesses = await fetchAssistantPs(config);
+  const assistantProcesses = await fetchAssistantPs();
 
   const processes: ProcessEntry[] = [
     ...assistantProcesses,
     {
       name: "gateway",
       status: "running",
-      info: `port ${config.port}`,
+      info: `port ${getGatewayPort()}`,
     },
   ];
 
@@ -46,10 +47,9 @@ export async function handlePs(): Promise<Response> {
 }
 
 async function fetchAssistantPs(
-  config: GatewayConfig,
 ): Promise<ProcessEntry[]> {
   try {
-    const url = `${config.assistantRuntimeBaseUrl}/v1/ps`;
+    const url = `${getAssistantRuntimeBaseUrl()}/v1/ps`;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3000);
 

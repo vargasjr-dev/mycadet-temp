@@ -4,7 +4,6 @@ import {
 } from "@mycadet/slack-text";
 import { getLogger } from "../logger.js";
 import { fetchImpl } from "../fetch.js";
-import type { GatewayConfig } from "../config.js";
 import { SlackStore } from "../db/slack-store.js";
 import {
   SLACK_THREAD_ALREADY_MUTED,
@@ -240,7 +239,6 @@ export type SlackSocketModeDeps = {
 export type SlackSocketModeConfig = {
   appToken: string;
   botToken: string;
-  gatewayConfig: GatewayConfig;
   /**
    * Bot's own Slack user ID. Required for self-filtering — when undefined,
    * the gateway cannot distinguish its own outbound echoes from inbound
@@ -1699,19 +1697,16 @@ export class SlackSocketModeClient {
       normalized = normalizeSlackReactionAdded(
         event,
         eventId,
-        this.config.gatewayConfig,
       );
     } else if (isReactionRemoved) {
       normalized = normalizeSlackReactionRemoved(
         event,
         eventId,
-        this.config.gatewayConfig,
       );
     } else if (isAppMention) {
       normalized = normalizeSlackAppMention(
         event,
         eventId,
-        this.config.gatewayConfig,
         this.config.botToken,
         renderContext,
       );
@@ -1719,21 +1714,18 @@ export class SlackSocketModeClient {
       normalized = normalizeSlackMessageEdit(
         event,
         eventId,
-        this.config.gatewayConfig,
         renderContext,
       );
     } else if (isMessageDeleted) {
       normalized = normalizeSlackMessageDelete(
         event,
         eventId,
-        this.config.gatewayConfig,
         { selfAuthored: deletesOwnPost },
       );
     } else if (isActiveThreadReply) {
       normalized = normalizeSlackChannelMessage(
         event,
         eventId,
-        this.config.gatewayConfig,
         this.config.botToken,
         renderContext,
       );
@@ -1750,14 +1742,12 @@ export class SlackSocketModeClient {
         ? normalizeSlackGroupDirectMessage(
             event,
             eventId,
-            this.config.gatewayConfig,
             this.config.botToken,
             renderContext,
           )
         : normalizeSlackDirectMessage(
             event,
             eventId,
-            this.config.gatewayConfig,
             this.config.botToken,
             renderContext,
           );

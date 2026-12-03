@@ -4,7 +4,6 @@ import {
   type NormalizedSlackEvent,
 } from "./message-schemas.js";
 import { slackEmojiCharacter } from "@mycadet/slack-text";
-import type { GatewayConfig } from "../config.js";
 import { resolveAssistant, isRejection } from "../routing/resolve-assistant.js";
 
 /**
@@ -16,7 +15,6 @@ function normalizeSlackReaction(
   event: SlackReactionEvent,
   rawEvent: Record<string, unknown>,
   eventId: string,
-  config: GatewayConfig,
   op: "added" | "removed",
 ): NormalizedSlackEvent | null {
   // `reaction` is load-bearing: it forms the `callbackData` and part of the
@@ -108,7 +106,6 @@ function normalizeSlackReaction(
 export function normalizeSlackReactionAdded(
   event: unknown,
   eventId: string,
-  config: GatewayConfig,
 ): NormalizedSlackEvent | null {
   const parsed = slackReactionEventSchema.safeParse(event);
   if (!parsed.success) return null;
@@ -116,7 +113,6 @@ export function normalizeSlackReactionAdded(
     parsed.data,
     event as Record<string, unknown>,
     eventId,
-    config,
     "added",
   );
 }
@@ -132,7 +128,6 @@ export function normalizeSlackReactionAdded(
 export function normalizeSlackReactionRemoved(
   event: unknown,
   eventId: string,
-  config: GatewayConfig,
 ): NormalizedSlackEvent | null {
   const parsed = slackReactionEventSchema.safeParse(event);
   if (!parsed.success) return null;
@@ -140,7 +135,6 @@ export function normalizeSlackReactionRemoved(
     parsed.data,
     event as Record<string, unknown>,
     eventId,
-    config,
     "removed",
   );
 }

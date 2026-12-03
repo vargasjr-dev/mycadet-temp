@@ -11,7 +11,6 @@ import { join } from "node:path";
 
 import { eq } from "drizzle-orm";
 
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import type { TokenClaims } from "../auth/types.js";
@@ -29,11 +28,10 @@ const {
   actorTokenRecordHash,
   __resetLastUsedDebounceForTests,
 } = await import("../auth/actor-token-revocation.js");
-let proxyConfig: GatewayConfig;
 
 mock.module("../config.js", () => ({
   getRuntimeTimeoutMs: () => 30000,
-  getConfig: () => proxyConfig,
+  getAssistantRuntimeBaseUrl: () => "http://localhost:7821",
 }));
 
 const { handleRuntimeProxy } = await import("../http/routes/runtime-proxy.js");
@@ -257,13 +255,6 @@ describe("signature-encoding canonicalization (revocation bypass)", () => {
 });
 
 describe("runtime proxy enforcement", () => {
-  function makeConfig() {
-    return {
-      assistantRuntimeBaseUrl: "http://localhost:7821",
-      port: 7830,
-    };
-  }
-
   function mintActorJwt(): string {
     return mintToken({
       aud: "cadet-gateway",
@@ -278,8 +269,7 @@ describe("runtime proxy enforcement", () => {
     const jwt = mintActorJwt();
     insertTokenRecord(jwt, "revoked");
 
-    proxyConfig = makeConfig();
-    const res = await handleRuntimeProxy(
+        const res = await handleRuntimeProxy(
       new Request("http://127.0.0.1:7830/v1/assistants/self/messages", {
         method: "POST",
         headers: {

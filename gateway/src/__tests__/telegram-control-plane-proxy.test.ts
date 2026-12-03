@@ -1,7 +1,11 @@
 import { describe, test, expect, mock, afterEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 setTestSigningKey();
 initSigningKey();
@@ -22,7 +26,9 @@ let telegramConfig: GatewayConfig;
 
 mock.module("../config.js", () => ({
   getRuntimeTimeoutMs: () => 30000,
-  getConfig: () => telegramConfig,
+  getAssistantRuntimeBaseUrl: () => telegramConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => telegramConfig?.tunnelBaseUrl,
+      getGatewayPort: () => telegramConfig?.port ?? 7830,
 }));
 
 const {

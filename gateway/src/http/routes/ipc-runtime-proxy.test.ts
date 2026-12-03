@@ -14,6 +14,11 @@ import { isTrustCheckedScopeProfile } from "@mycadet/gateway-client";
 import { isNarrowScopeProfile } from "../../auth/scopes.js";
 import type { ScopeProfile } from "../../auth/types.js";
 import { setTestSigningKey } from "../../__tests__/helpers/signing-key.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 // ---------------------------------------------------------------------------
 // Mock implementations
@@ -238,11 +243,13 @@ const { matchRoute, refreshRouteSchema } =
 await refreshRouteSchema();
 
 const { tryIpcProxy } = await import("./ipc-runtime-proxy.js");
-let proxyConfig: import("../../config.js").GatewayConfig;
+let proxyConfig: GatewayConfig | undefined;
 
 mock.module("../../config.js", () => ({
   getRuntimeTimeoutMs: () => 30000,
-  getConfig: () => proxyConfig,
+  getAssistantRuntimeBaseUrl: () => proxyConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => proxyConfig?.tunnelBaseUrl,
+      getGatewayPort: () => proxyConfig?.port ?? 7830,
 }));
 
 const { handleRuntimeProxy } = await import("./runtime-proxy.js");
@@ -255,7 +262,7 @@ function makeConfig() {
   return {
     // Read only by the HTTP proxy, which a couple of tests drive end to end.
     assistantRuntimeBaseUrl: "http://localhost:7821",
-  } as unknown as import("../../config.js").GatewayConfig;
+  } as unknown as GatewayConfig;
 }
 
 function makeRequest(

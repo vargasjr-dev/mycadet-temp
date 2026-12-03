@@ -2,7 +2,6 @@ import { timingSafeEqual } from "crypto";
 import { buildWhatsAppTransportMetadata } from "../../channels/transport-hints.js";
 import { readSavedIngressPublicBaseUrl } from "../../remote-web/public-base-url.js";
 import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
-import { getConfig } from "../../config.js";
 import { getConfigFileCache } from "../../config-file-cache.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
@@ -52,7 +51,6 @@ const rejectionLimiter = new RejectionRateLimiter();
 /** The `/webhooks/whatsapp` provider callback. Reads the config, credential,
  * and dedup-cache singletons at request time — no factory, no injection. */
 export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
-  const config = getConfig();
   const credentials = getCredentials();
   const dedupCache = getWhatsappDedupCache();
 
@@ -197,7 +195,6 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
           "Routing rejected /new command",
         );
         sendWhatsAppReply(
-          config,
           from,
           ROUTING_REJECTION_NOTICE,
           apiCaches,
@@ -209,11 +206,10 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
         });
       } else {
         await handleNewCommand(
-          config,
           event.sourceChannel,
           event.message.conversationExternalId,
           async (text) => {
-            await sendWhatsAppReply(config, from, text, apiCaches);
+            await sendWhatsAppReply(from, text, apiCaches);
           },
           tlog,
         );
@@ -230,7 +226,6 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
       );
       if (rejectionLimiter.shouldSend(from)) {
         sendWhatsAppReply(
-          config,
           from,
           ROUTING_REJECTION_NOTICE,
           apiCaches,
@@ -257,7 +252,6 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
           {
             download: (att, maxBytes) =>
               downloadWhatsAppFile(
-                config,
                 att.fileId,
                 maxBytes,
                 {
@@ -266,7 +260,7 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
                 },
                 apiCaches,
               ),
-            upload: (downloaded) => uploadAttachment(config, downloaded),
+            upload: (downloaded) => uploadAttachment(downloaded),
             failurePolicy: {
               mode: "rethrow-unless-skippable",
               isSkippableError: (error) =>
@@ -304,7 +298,7 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
     }
 
     try {
-      const result = await handleInbound(config, event, {
+      const result = await handleInbound(event, {
         attachmentIds,
         transportMetadata: buildWhatsAppTransportMetadata(),
         replyCallbackUrl: `${readSavedIngressPublicBaseUrl()}/deliver/whatsapp`,
@@ -319,7 +313,6 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
         () => {
           if (rejectionLimiter.shouldSend(from)) {
             sendWhatsAppReply(
-              config,
               from,
               ROUTING_REJECTION_NOTICE,
               apiCaches,

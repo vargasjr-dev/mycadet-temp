@@ -6,11 +6,15 @@ import "../../__tests__/test-preload.js";
 import { initSigningKey } from "../../auth/token-service.js";
 import type { PluginIngressResolution } from "../../channels/plugin-ingress-approvals.js";
 import type { CredentialCache } from "../../credential-cache.js";
-import type { GatewayConfig } from "../../config.js";
 import { signHandshakeUrl } from "../plugin-ingress-handshake.js";
 import { setTestSigningKey } from "../../__tests__/helpers/signing-key.js";
 import { IngressRoute } from "../../channels/plugin-ingress.js";
 import type { PluginWebhookSocketData } from "./plugin-webhook-websocket.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 setTestSigningKey();
 initSigningKey();
@@ -34,7 +38,9 @@ mock.module("../../channels/plugin-ingress-approvals.js", () => ({
 const realConfig = await import("../../config.js");
 mock.module("../../config.js", () => ({
   ...realConfig,
-  getConfig: () => CONFIG,
+  getAssistantRuntimeBaseUrl: () => CONFIG?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => CONFIG?.tunnelBaseUrl,
+      getGatewayPort: () => CONFIG?.port ?? 7830,
 }));
 const realCredentialCache = await import("../../credential-cache.js");
 mock.module("../../credential-cache.js", () => ({

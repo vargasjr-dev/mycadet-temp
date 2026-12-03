@@ -1,5 +1,4 @@
 import { LOCAL_ASSISTANT_ID } from "../../assistant-id.js";
-import { getConfig } from "../../config.js";
 import { getConfigFileCache } from "../../config-file-cache.js";
 import { getCredentials } from "../../credential-cache.js";
 import { getLogger } from "../../logger.js";
@@ -43,12 +42,11 @@ function escapeXml(str: string): string {
 export async function handleTwilioVoiceWebhook(
   req: Request,
 ): Promise<Response> {
-  const config = getConfig();
   const caches = {
     credentials: getCredentials(),
     configFile: getConfigFileCache(),
   };
-  const validation = await validateTwilioWebhookRequest(req, config, caches);
+  const validation = await validateTwilioWebhookRequest(req, caches);
   if (validation instanceof Response) return validation;
 
   const { params } = validation;
@@ -203,11 +201,9 @@ export async function handleTwilioVoiceWebhook(
   try {
     const platformCloudId = await resolveCloudAssistantId();
     const runtimeResponse = await forwardTwilioVoiceWebhook(
-      config,
       params,
       req.url,
       resolvePublicBaseWssUrl(
-        config,
         caches.configFile,
         platformCloudId,
         validation.validatedCandidateUrl,

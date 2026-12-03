@@ -1,7 +1,6 @@
 import { eventRefersToAnotherMessage } from "../../channels/inbound-event.js";
 import { buildTelegramTransportMetadata } from "../../channels/transport-hints.js";
 import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
-import { getConfig } from "../../config.js";
 import { getConfigFileCache } from "../../config-file-cache.js";
 import { readSavedIngressPublicBaseUrl } from "../../remote-web/public-base-url.js";
 import { getCredentials } from "../../credential-cache.js";
@@ -104,7 +103,6 @@ export function resetDropLogForTests(): void {
 /** The `/webhooks/telegram` provider callback. Reads the config, credential,
  * and dedup-cache singletons at request time — no factory, no injection. */
 export async function handleTelegramWebhook(req: Request): Promise<Response> {
-  const config = getConfig();
   const caches = {
     credentials: getCredentials(),
     configFile: getConfigFileCache(),
@@ -420,7 +418,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
         rejectionLimiter.shouldSend(normalized.message.conversationExternalId)
       ) {
         sendTelegramReply(
-          config,
           normalized.message.conversationExternalId,
           "\u26a0\ufe0f This bot is not fully set up yet. Please check the gateway configuration.",
           replyOpts,
@@ -444,7 +441,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
     // the runtime will send its own contextual reply during ACL enforcement.
     if (!normalized.message.callbackQueryId && !startCmd.payload) {
       sendTelegramReply(
-        config,
         normalized.message.conversationExternalId,
         START_COMMAND_ACK_TEXT,
         replyOpts,
@@ -457,7 +453,7 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
     }
 
     try {
-      const result = await handleInbound(config, normalized, {
+      const result = await handleInbound(normalized, {
         transportMetadata: buildTelegramTransportMetadata(),
         replyCallbackUrl,
         traceId,
@@ -482,7 +478,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
           rejectionLimiter.shouldSend(normalized.message.conversationExternalId)
         ) {
           sendTelegramReply(
-            config,
             normalized.message.conversationExternalId,
             "\u26a0\ufe0f This bot is not fully set up yet. Please check the gateway configuration.",
             replyOpts,
@@ -501,7 +496,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
           "Failed to forward /start to runtime",
         );
         sendTelegramReply(
-          config,
           normalized.message.conversationExternalId,
           "Welcome! I'm having a brief setup hiccup. Please try again in a moment.",
           replyOpts,
@@ -520,7 +514,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
             normalized.message.conversationExternalId;
           if (recordDenialReplyIfAllowed("telegram", startSender)) {
             sendTelegramReply(
-              config,
               normalized.message.conversationExternalId,
               startRuntimeResp.replyText,
               replyOpts,
@@ -559,7 +552,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
         "Failed to process /start command",
       );
       sendTelegramReply(
-        config,
         normalized.message.conversationExternalId,
         "Welcome! I'm having a brief setup hiccup. Please try again in a moment.",
         replyOpts,
@@ -594,7 +586,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
         rejectionLimiter.shouldSend(normalized.message.conversationExternalId)
       ) {
         sendTelegramReply(
-          config,
           normalized.message.conversationExternalId,
           `\u26a0\ufe0f ${ROUTING_REJECTION_NOTICE}`,
           replyOpts,
@@ -607,12 +598,10 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
       }
     } else {
       await handleNewCommand(
-        config,
         normalized.sourceChannel,
         normalized.message.conversationExternalId,
         async (text) => {
           await sendTelegramReply(
-            config,
             normalized.message.conversationExternalId,
             text,
             replyOpts,
@@ -665,7 +654,7 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
                 configFile: caches?.configFile,
               },
             ),
-          upload: (downloaded) => uploadAttachment(config, downloaded),
+          upload: (downloaded) => uploadAttachment(downloaded),
           failurePolicy: {
             mode: "rethrow-unless-skippable",
             isSkippableError: (error) =>
@@ -696,7 +685,7 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
   // Forward message to the runtime. The runtime processes the message
   // in its own loop and delivers the reply to Telegram asynchronously.
   try {
-    const result = await handleInbound(config, normalized, {
+    const result = await handleInbound(normalized, {
       attachmentIds,
       transportMetadata: buildTelegramTransportMetadata(),
       replyCallbackUrl,
@@ -710,7 +699,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
       );
       if (rejectionLimiter.shouldSend(chatId)) {
         sendTelegramReply(
-          config,
           chatId,
           `\u26a0\ufe0f ${ROUTING_REJECTION_NOTICE}`,
           replyOpts,
@@ -758,7 +746,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
       const msgSender = normalized.actor.actorExternalId ?? chatId;
       if (recordDenialReplyIfAllowed("telegram", msgSender)) {
         sendTelegramReply(
-          config,
           chatId,
           runtimeResp.replyText,
           replyOpts,

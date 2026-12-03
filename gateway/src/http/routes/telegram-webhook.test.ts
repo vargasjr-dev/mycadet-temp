@@ -1,9 +1,12 @@
 import { describe, it, expect, mock, beforeEach } from "bun:test";
 import * as realConfig from "../../config.js";
-import type { GatewayConfig } from "../../config.js";
-import { makeGatewayConfig } from "../../__tests__/helpers/gateway-config.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 // --- Mocks ----------------------------------------------------------------
 
@@ -13,7 +16,7 @@ const callTelegramApiMock = mock(
 );
 const sendTelegramReplyMock = mock(() => Promise.resolve());
 const handleInboundMock = mock(
-  (_config: GatewayConfig, _normalized: unknown, _options?: unknown) =>
+  (_normalized: unknown, _options?: unknown) =>
     Promise.resolve({ forwarded: true, rejected: false }),
 );
 const resetConversationMock = mock(() => Promise.resolve());
@@ -57,7 +60,9 @@ let activeCredentials: CredentialCache;
 
 mock.module("../../config.js", () => ({
   ...realConfig,
-  getConfig: () => baseConfig,
+  getAssistantRuntimeBaseUrl: () => baseConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => baseConfig?.tunnelBaseUrl,
+      getGatewayPort: () => baseConfig?.port ?? 7830,
 }));
 
 mock.module("../../credential-cache.js", () => ({
@@ -73,7 +78,7 @@ const { resetForTests } = await import("../../telegram/dedup.js");
 
 // --- Helpers ---------------------------------------------------------------
 
-const baseConfig: GatewayConfig = makeGatewayConfig({});
+const baseConfig: GatewayConfig = { assistantRuntimeBaseUrl: "http://localhost:7821", port: 7830,  };
 
 function makeCallbackQueryBody(data: string, updateId = 200) {
   return JSON.stringify({
@@ -249,7 +254,7 @@ describe("telegram-webhook callback query acknowledgment", () => {
 
     expect(res.status).toBe(200);
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const options = handleInboundMock.mock.calls[0][2] as {
+    const options = handleInboundMock.mock.calls[0][1] as {
       sourceMetadata?: {
         commandIntent?: { type: string; payload?: string };
       };

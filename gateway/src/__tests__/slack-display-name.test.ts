@@ -1,5 +1,9 @@
 import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "../runtime/client.js";
 
@@ -14,7 +18,6 @@ let fetchMock: ReturnType<typeof mock<FetchFn>> = mock(
 let runtimePayloads: RuntimeInboundPayload[] = [];
 const forwardToRuntimeMock = mock(
   async (
-    _config: GatewayConfig,
     payload: RuntimeInboundPayload,
   ): Promise<RuntimeInboundResponse> => {
     runtimePayloads.push(payload);
@@ -424,7 +427,6 @@ describe("normalizeSlackAppMention with display name", () => {
     const result1 = normalizeSlackAppMention(
       event,
       "evt-dn-1a",
-      config,
       "xoxb-test",
     );
     expect(result1).not.toBeNull();
@@ -437,7 +439,6 @@ describe("normalizeSlackAppMention with display name", () => {
     const result2 = normalizeSlackAppMention(
       event,
       "evt-dn-1b",
-      config,
       "xoxb-test",
     );
     expect(result2).not.toBeNull();
@@ -472,7 +473,6 @@ describe("normalizeSlackAppMention with display name", () => {
     const result = normalizeSlackAppMention(
       event,
       "evt-dn-pw",
-      config,
       "xoxb-test",
     );
     expect(result).not.toBeNull();
@@ -508,12 +508,11 @@ describe("normalizeSlackAppMention with display name", () => {
     const result = normalizeSlackAppMention(
       event,
       "evt-tz-forward",
-      config,
       "xoxb-test",
     );
     expect(result).not.toBeNull();
 
-    await handleInbound(config, result!.event, {
+    await handleInbound(result!.event, {
       routingOverride: result!.routing,
     });
 
@@ -555,7 +554,6 @@ describe("normalizeSlackAppMention with display name", () => {
     const result = normalizeSlackAppMention(
       event,
       "evt-mention-cache",
-      config,
       undefined,
       { userLabels: userInfo ? { ULEO: userInfo.displayName } : {} },
     );
@@ -582,7 +580,6 @@ describe("normalizeSlackAppMention with display name", () => {
     const result = normalizeSlackAppMention(
       event,
       "evt-mention-fallback",
-      config,
       undefined,
       { userLabels: userInfo ? { UFAIL: userInfo.displayName } : {} },
     );
@@ -598,7 +595,7 @@ describe("normalizeSlackAppMention with display name", () => {
   test("omits displayName when bot token is not configured", () => {
     const config = makeConfig();
     const event = makeEvent();
-    const result = normalizeSlackAppMention(event, "evt-dn-2", config);
+    const result = normalizeSlackAppMention(event, "evt-dn-2");
 
     expect(result).not.toBeNull();
     expect(result!.event.actor.displayName).toBeUndefined();
@@ -615,7 +612,6 @@ describe("normalizeSlackAppMention with display name", () => {
     const result = normalizeSlackAppMention(
       event,
       "evt-dn-3",
-      config,
       "xoxb-test",
     );
 

@@ -24,7 +24,11 @@ import type {
   SlackMessageDeletedEvent,
   SlackFile,
 } from "./message-schemas.js";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 function makeConfig(overrides?: Partial<GatewayConfig>): GatewayConfig {
   return {
@@ -331,7 +335,7 @@ describe("normalizeSlackReactionAdded", () => {
   it("normalizes a reaction_added event with callbackData", () => {
     const config = makeConfig();
     const event = makeReactionAddedEvent();
-    const result = normalizeSlackReactionAdded(event, "evt-1", config);
+    const result = normalizeSlackReactionAdded(event, "evt-1");
 
     expect(result).not.toBeNull();
     expect(result!.event.message.eventKind).toBe("reaction");
@@ -352,7 +356,7 @@ describe("normalizeSlackReactionAdded", () => {
   it("returns null when user is missing", () => {
     const config = makeConfig();
     const event = makeReactionAddedEvent({ user: "" });
-    const result = normalizeSlackReactionAdded(event, "evt-2", config);
+    const result = normalizeSlackReactionAdded(event, "evt-2");
 
     expect(result).toBeNull();
   });
@@ -361,7 +365,7 @@ describe("normalizeSlackReactionAdded", () => {
     const config = makeConfig();
     const event = makeReactionAddedEvent();
     event.item.channel = "";
-    const result = normalizeSlackReactionAdded(event, "evt-3", config);
+    const result = normalizeSlackReactionAdded(event, "evt-3");
 
     expect(result).toBeNull();
   });
@@ -370,7 +374,7 @@ describe("normalizeSlackReactionAdded", () => {
     const config = makeConfig();
     const event = makeReactionAddedEvent();
     event.item.ts = "";
-    const result = normalizeSlackReactionAdded(event, "evt-4", config);
+    const result = normalizeSlackReactionAdded(event, "evt-4");
 
     expect(result).toBeNull();
   });
@@ -378,7 +382,7 @@ describe("normalizeSlackReactionAdded", () => {
   it("resolves an unrouted reaction to the local assistant", () => {
     const config = makeConfig();
     const event = makeReactionAddedEvent();
-    const result = normalizeSlackReactionAdded(event, "evt-5", config);
+    const result = normalizeSlackReactionAdded(event, "evt-5");
 
     expect(result).not.toBeNull();
     expect(result!.routing.assistantId).toBe(LOCAL_ASSISTANT_ID);
@@ -387,7 +391,7 @@ describe("normalizeSlackReactionAdded", () => {
   it("uses the reaction name in callbackData", () => {
     const config = makeConfig();
     const event = makeReactionAddedEvent({ reaction: "white_check_mark" });
-    const result = normalizeSlackReactionAdded(event, "evt-6", config);
+    const result = normalizeSlackReactionAdded(event, "evt-6");
 
     expect(result).not.toBeNull();
     expect(result!.event.message.reaction?.emoji).toBe("white_check_mark");
@@ -404,7 +408,7 @@ describe("normalizeSlackReactionAdded", () => {
       channelId: "C500",
       messageTs: "1700000000.999999",
     });
-    const result = normalizeSlackReactionAdded(event, "evt-expand", config);
+    const result = normalizeSlackReactionAdded(event, "evt-expand");
 
     expect(result).not.toBeNull();
     expect(result!.event.message.reaction?.emoji).toBe("thumbsup");
@@ -422,7 +426,7 @@ describe("normalizeSlackReactionRemoved", () => {
   it("normalizes a reaction_removed event with reaction_removed: prefix", () => {
     const config = makeConfig();
     const event = makeReactionRemovedEvent();
-    const result = normalizeSlackReactionRemoved(event, "evt-r-1", config);
+    const result = normalizeSlackReactionRemoved(event, "evt-r-1");
 
     expect(result).not.toBeNull();
     expect(result!.event.sourceChannel).toBe("slack");
@@ -443,7 +447,7 @@ describe("normalizeSlackReactionRemoved", () => {
   it("uses the reaction name in callbackData", () => {
     const config = makeConfig();
     const event = makeReactionRemovedEvent({ reaction: "white_check_mark" });
-    const result = normalizeSlackReactionRemoved(event, "evt-r-2", config);
+    const result = normalizeSlackReactionRemoved(event, "evt-r-2");
 
     expect(result).not.toBeNull();
     expect(result!.event.message.reaction?.emoji).toBe("white_check_mark");
@@ -453,7 +457,7 @@ describe("normalizeSlackReactionRemoved", () => {
   it("returns null when user is missing", () => {
     const config = makeConfig();
     const event = makeReactionRemovedEvent({ user: "" });
-    const result = normalizeSlackReactionRemoved(event, "evt-r-3", config);
+    const result = normalizeSlackReactionRemoved(event, "evt-r-3");
 
     expect(result).toBeNull();
   });
@@ -462,7 +466,7 @@ describe("normalizeSlackReactionRemoved", () => {
     const config = makeConfig();
     const event = makeReactionRemovedEvent();
     event.item.channel = "";
-    const result = normalizeSlackReactionRemoved(event, "evt-r-4", config);
+    const result = normalizeSlackReactionRemoved(event, "evt-r-4");
 
     expect(result).toBeNull();
   });
@@ -471,7 +475,7 @@ describe("normalizeSlackReactionRemoved", () => {
     const config = makeConfig();
     const event = makeReactionRemovedEvent();
     event.item.ts = "";
-    const result = normalizeSlackReactionRemoved(event, "evt-r-5", config);
+    const result = normalizeSlackReactionRemoved(event, "evt-r-5");
 
     expect(result).toBeNull();
   });
@@ -481,7 +485,7 @@ describe("normalizeSlackReactionRemoved", () => {
   it("does not filter reactions by bot user (handled upstream)", () => {
     const config = makeConfig();
     const event = makeReactionRemovedEvent({ user: "UBOT" });
-    const result = normalizeSlackReactionRemoved(event, "evt-r-6", config);
+    const result = normalizeSlackReactionRemoved(event, "evt-r-6");
 
     expect(result).not.toBeNull();
     expect(result!.event.actor.actorExternalId).toBe("UBOT");
@@ -490,7 +494,7 @@ describe("normalizeSlackReactionRemoved", () => {
   it("resolves an unrouted public-channel reaction removal to the local assistant", () => {
     const config = makeConfig();
     const event = makeReactionRemovedEvent();
-    const result = normalizeSlackReactionRemoved(event, "evt-r-7", config);
+    const result = normalizeSlackReactionRemoved(event, "evt-r-7");
 
     expect(result).not.toBeNull();
     expect(result!.routing.assistantId).toBe(LOCAL_ASSISTANT_ID);
@@ -502,7 +506,7 @@ describe("normalizeSlackReactionRemoved", () => {
       channelId: "D999",
       messageTs: "111.222",
     });
-    const result = normalizeSlackReactionRemoved(event, "evt-r-8", config);
+    const result = normalizeSlackReactionRemoved(event, "evt-r-8");
 
     expect(result).not.toBeNull();
     expect(result!.channel).toBe("D999");
@@ -517,7 +521,7 @@ describe("normalizeSlackReactionRemoved", () => {
       channelId: "D789",
       messageTs: "1700000000.000001",
     });
-    const result = normalizeSlackReactionRemoved(event, "evt-r-9", config);
+    const result = normalizeSlackReactionRemoved(event, "evt-r-9");
 
     expect(result).not.toBeNull();
     expect(result!.channel).toBe("D789");
@@ -537,7 +541,7 @@ describe("normalizeSlackReactionRemoved", () => {
       channelId: "C500",
       messageTs: "1700000000.999999",
     });
-    const result = normalizeSlackReactionRemoved(event, "evt-r-10", config);
+    const result = normalizeSlackReactionRemoved(event, "evt-r-10");
 
     expect(result).not.toBeNull();
     expect(result!.routing.assistantId).toBe(LOCAL_ASSISTANT_ID);
@@ -561,11 +565,10 @@ describe("normalizeSlackReactionRemoved", () => {
     // One event id across both, so the op suffix is the only thing that can
     // separate the two ids. Distinct event ids would separate them on their
     // own and the assertion would hold even if the suffix were dropped.
-    const addResult = normalizeSlackReactionAdded(addEvent, "evt-op", config);
+    const addResult = normalizeSlackReactionAdded(addEvent, "evt-op");
     const removeResult = normalizeSlackReactionRemoved(
       removeEvent,
       "evt-op",
-      config,
     );
 
     expect(addResult).not.toBeNull();
@@ -580,13 +583,12 @@ describe("normalizeSlackReactionRemoved", () => {
     // three, so `event_id` is the only thing separating them.
     const config = makeConfig();
     const ids = [
-      normalizeSlackReactionAdded(makeReactionAddedEvent(), "Ev001", config),
+      normalizeSlackReactionAdded(makeReactionAddedEvent(), "Ev001"),
       normalizeSlackReactionRemoved(
         makeReactionRemovedEvent(),
         "Ev002",
-        config,
       ),
-      normalizeSlackReactionAdded(makeReactionAddedEvent(), "Ev003", config),
+      normalizeSlackReactionAdded(makeReactionAddedEvent(), "Ev003"),
     ].map((result) => result!.event.message.externalMessageId);
 
     expect(new Set(ids).size).toBe(3);
@@ -599,12 +601,10 @@ describe("normalizeSlackReactionRemoved", () => {
     const first = normalizeSlackReactionAdded(
       makeReactionAddedEvent(),
       "Ev001",
-      config,
     );
     const redelivered = normalizeSlackReactionAdded(
       makeReactionAddedEvent(),
       "Ev001",
-      config,
     );
 
     expect(redelivered!.event.message.externalMessageId).toBe(
@@ -620,10 +620,10 @@ describe("reaction event tolerant validation", () => {
     // The socket frame is unvalidated JSON.parse output; a scalar where an
     // object is expected must be dropped at the boundary, not crash the batch.
     expect(
-      normalizeSlackReactionAdded("not-an-object", "evt-x1", config),
+      normalizeSlackReactionAdded("not-an-object", "evt-x1"),
     ).toBeNull();
-    expect(normalizeSlackReactionAdded(null, "evt-x2", config)).toBeNull();
-    expect(normalizeSlackReactionAdded(42, "evt-x3", config)).toBeNull();
+    expect(normalizeSlackReactionAdded(null, "evt-x2")).toBeNull();
+    expect(normalizeSlackReactionAdded(42, "evt-x3")).toBeNull();
   });
 
   it("collapses a non-object item to undefined and drops the event", () => {
@@ -638,7 +638,6 @@ describe("reaction event tolerant validation", () => {
         item: "bogus",
       },
       "evt-x4",
-      config,
     );
 
     expect(result).toBeNull();
@@ -653,7 +652,6 @@ describe("reaction event tolerant validation", () => {
         item: { type: "message", channel: "C456", ts: "1700000000.000100" },
       },
       "evt-x5",
-      config,
     );
 
     expect(result).toBeNull();
@@ -670,7 +668,6 @@ describe("reaction event tolerant validation", () => {
         item: { type: "message", channel: "C456", ts: "1700000000.000100" },
       },
       "evt-x5a",
-      config,
     );
 
     expect(result).toBeNull();
@@ -685,7 +682,6 @@ describe("reaction event tolerant validation", () => {
         item: { type: "message", channel: "C456", ts: "1700000000.000100" },
       },
       "evt-x5b",
-      config,
     );
 
     expect(result).toBeNull();
@@ -703,7 +699,6 @@ describe("reaction event tolerant validation", () => {
         item: { type: "message", channel: "C456", ts: { nested: true } },
       },
       "evt-x6",
-      config,
     );
 
     expect(result).toBeNull();
@@ -720,7 +715,7 @@ describe("reaction event tolerant validation", () => {
       unexpected_field: "surprise",
       nested_extra: { a: 1 },
     };
-    const result = normalizeSlackReactionAdded(payload, "evt-x7", config);
+    const result = normalizeSlackReactionAdded(payload, "evt-x7");
 
     expect(result).not.toBeNull();
     expect(result!.event.raw).toEqual(payload);
@@ -734,7 +729,7 @@ describe("DM threading", () => {
   it("non-threaded DM has no threadTs", () => {
     const config = makeConfig();
     const event = makeDmEvent();
-    const result = normalizeSlackDirectMessage(event, "evt-dm-1", config);
+    const result = normalizeSlackDirectMessage(event, "evt-dm-1");
 
     expect(result).not.toBeNull();
     expect(result!.event.source.chatType).toBe("im");
@@ -745,7 +740,7 @@ describe("DM threading", () => {
   it("threaded DM preserves threadTs", () => {
     const config = makeConfig();
     const event = makeDmEvent({ thread_ts: "1700000000.000050" });
-    const result = normalizeSlackDirectMessage(event, "evt-dm-2", config);
+    const result = normalizeSlackDirectMessage(event, "evt-dm-2");
 
     expect(result).not.toBeNull();
     expect(result!.event.source.chatType).toBe("im");
@@ -764,7 +759,6 @@ describe("Slack text rendering in normalized message content", () => {
     const result = normalizeSlackAppMention(
       event,
       "evt-channel-label",
-      config,
       undefined,
       {
         userLabels: { UBOT: "assistant" },
@@ -789,7 +783,6 @@ describe("Slack text rendering in normalized message content", () => {
     const result = normalizeSlackChannelMessage(
       event,
       "evt-channel-fallback",
-      config,
     );
 
     expect(result).not.toBeNull();
@@ -873,7 +866,7 @@ describe("attachment extraction in normalize functions", () => {
           }),
         ],
       });
-      const result = normalizeSlackDirectMessage(event, "evt-1", config);
+      const result = normalizeSlackDirectMessage(event, "evt-1");
 
       expect(result).not.toBeNull();
       expect(result!.event.message.attachments).toHaveLength(2);
@@ -911,7 +904,7 @@ describe("attachment extraction in normalize functions", () => {
           }),
         ],
       });
-      const result = normalizeSlackDirectMessage(event, "evt-2", config);
+      const result = normalizeSlackDirectMessage(event, "evt-2");
 
       expect(result).not.toBeNull();
       expect(result!.event.message.attachments).toHaveLength(1);
@@ -936,7 +929,7 @@ describe("attachment extraction in normalize functions", () => {
           }),
         ],
       });
-      const result = normalizeSlackDirectMessage(event, "evt-3", config);
+      const result = normalizeSlackDirectMessage(event, "evt-3");
 
       expect(result).not.toBeNull();
       // Only F004 has download URLs
@@ -949,7 +942,7 @@ describe("attachment extraction in normalize functions", () => {
     it("omits attachments field when files is empty", () => {
       const config = makeConfig();
       const event = makeDmEvent({ files: [] });
-      const result = normalizeSlackDirectMessage(event, "evt-4", config);
+      const result = normalizeSlackDirectMessage(event, "evt-4");
 
       expect(result).not.toBeNull();
       expect(result!.event.message.attachments).toBeUndefined();
@@ -959,7 +952,7 @@ describe("attachment extraction in normalize functions", () => {
     it("omits attachments field when files is undefined", () => {
       const config = makeConfig();
       const event = makeDmEvent();
-      const result = normalizeSlackDirectMessage(event, "evt-5", config);
+      const result = normalizeSlackDirectMessage(event, "evt-5");
 
       expect(result).not.toBeNull();
       expect(result!.event.message.attachments).toBeUndefined();
@@ -979,7 +972,7 @@ describe("attachment extraction in normalize functions", () => {
           }),
         ],
       });
-      const result = normalizeSlackChannelMessage(event, "evt-ch-1", config);
+      const result = normalizeSlackChannelMessage(event, "evt-ch-1");
 
       expect(result).not.toBeNull();
       expect(result!.event.message.attachments).toHaveLength(1);
@@ -1009,7 +1002,7 @@ describe("attachment extraction in normalize functions", () => {
             }),
           ],
         });
-        const result = normalizeSlackDirectMessage(event, "evt-fs-1", config);
+        const result = normalizeSlackDirectMessage(event, "evt-fs-1");
 
         expect(result).not.toBeNull();
         expect(result!.event.message.attachments).toHaveLength(1);
@@ -1035,7 +1028,6 @@ describe("attachment extraction in normalize functions", () => {
         const result = normalizeSlackDirectMessage(
           event,
           "evt-fs-mentions-dm",
-          config,
           undefined,
           { userLabels: { UBOT: "assistant", ULEO: "leo" } },
         );
@@ -1054,7 +1046,7 @@ describe("attachment extraction in normalize functions", () => {
       it("normalizes DM with file_share subtype without files", () => {
         const config = makeConfig();
         const event = makeDmEvent({ subtype: "file_share" });
-        const result = normalizeSlackDirectMessage(event, "evt-fs-2", config);
+        const result = normalizeSlackDirectMessage(event, "evt-fs-2");
 
         expect(result).not.toBeNull();
         expect(result!.event.message.content).toBe("hello");
@@ -1064,7 +1056,7 @@ describe("attachment extraction in normalize functions", () => {
       it("drops DM with bot_message subtype", () => {
         const config = makeConfig();
         const event = makeDmEvent({ subtype: "bot_message" });
-        const result = normalizeSlackDirectMessage(event, "evt-fs-3", config);
+        const result = normalizeSlackDirectMessage(event, "evt-fs-3");
 
         expect(result).toBeNull();
       });
@@ -1083,7 +1075,7 @@ describe("attachment extraction in normalize functions", () => {
             }),
           ],
         });
-        const result = normalizeSlackChannelMessage(event, "evt-fs-4", config);
+        const result = normalizeSlackChannelMessage(event, "evt-fs-4");
 
         expect(result).not.toBeNull();
         expect(result!.event.message.attachments).toHaveLength(1);
@@ -1108,7 +1100,6 @@ describe("attachment extraction in normalize functions", () => {
         const result = normalizeSlackChannelMessage(
           event,
           "evt-fs-mentions-channel",
-          config,
           undefined,
           { userLabels: { UBOT: "vex", ULEO: "leo" } },
         );
@@ -1131,7 +1122,7 @@ describe("attachment extraction in normalize functions", () => {
       it("normalizes channel message with file_share subtype without files", () => {
         const config = makeConfig();
         const event = makeChannelEvent({ subtype: "file_share" });
-        const result = normalizeSlackChannelMessage(event, "evt-fs-5", config);
+        const result = normalizeSlackChannelMessage(event, "evt-fs-5");
 
         expect(result).not.toBeNull();
         expect(result!.event.message.content).toBe("hello");
@@ -1141,7 +1132,7 @@ describe("attachment extraction in normalize functions", () => {
       it("drops channel message with bot_message subtype", () => {
         const config = makeConfig();
         const event = makeChannelEvent({ subtype: "bot_message" });
-        const result = normalizeSlackChannelMessage(event, "evt-fs-6", config);
+        const result = normalizeSlackChannelMessage(event, "evt-fs-6");
 
         expect(result).toBeNull();
       });
@@ -1154,7 +1145,7 @@ describe("attachment extraction in normalize functions", () => {
           thread_ts: "1234567890.000001",
           ts: "1234567890.123456",
         });
-        const result = normalizeSlackChannelMessage(event, "evt-tb-1", config);
+        const result = normalizeSlackChannelMessage(event, "evt-tb-1");
 
         expect(result).not.toBeNull();
         expect(result!.event.message.content).toBe(
@@ -1179,7 +1170,7 @@ describe("attachment extraction in normalize functions", () => {
           }),
         ],
       });
-      const result = normalizeSlackAppMention(event, "evt-am-1", config);
+      const result = normalizeSlackAppMention(event, "evt-am-1");
 
       expect(result).not.toBeNull();
       expect(result!.event.message.attachments).toHaveLength(1);
@@ -1238,10 +1229,10 @@ describe("message event tolerant validation", () => {
   const config = makeConfig();
 
   it("drops non-object message payloads instead of throwing", () => {
-    expect(normalizeSlackDirectMessage("nope", "evt-t1", config)).toBeNull();
-    expect(normalizeSlackDirectMessage(null, "evt-t2", config)).toBeNull();
-    expect(normalizeSlackChannelMessage(42, "evt-t3", config)).toBeNull();
-    expect(normalizeSlackAppMention(null, "evt-t4", config)).toBeNull();
+    expect(normalizeSlackDirectMessage("nope", "evt-t1")).toBeNull();
+    expect(normalizeSlackDirectMessage(null, "evt-t2")).toBeNull();
+    expect(normalizeSlackChannelMessage(42, "evt-t3")).toBeNull();
+    expect(normalizeSlackAppMention(null, "evt-t4")).toBeNull();
   });
 
   it("renders empty content for a non-string DM text instead of crashing", () => {
@@ -1258,7 +1249,6 @@ describe("message event tolerant validation", () => {
         text: 12345,
       },
       "evt-t5",
-      config,
     );
 
     expect(result).not.toBeNull();
@@ -1275,7 +1265,6 @@ describe("message event tolerant validation", () => {
         text: { rich: "obj" },
       },
       "evt-t6",
-      config,
     );
 
     expect(result).not.toBeNull();
@@ -1292,7 +1281,6 @@ describe("message event tolerant validation", () => {
         text: "hi",
       },
       "evt-t7",
-      config,
     );
 
     expect(result).toBeNull();
@@ -1308,7 +1296,6 @@ describe("message event tolerant validation", () => {
         text: "hi",
       },
       "evt-t8",
-      config,
     );
 
     expect(result).toBeNull();
@@ -1326,7 +1313,6 @@ describe("message event tolerant validation", () => {
         files: "not-an-array",
       },
       "evt-t9",
-      config,
     );
 
     expect(result).not.toBeNull();
@@ -1343,7 +1329,7 @@ describe("message event tolerant validation", () => {
       text: "hi",
       unexpected_field: "surprise",
     };
-    const result = normalizeSlackChannelMessage(payload, "evt-t10", config);
+    const result = normalizeSlackChannelMessage(payload, "evt-t10");
 
     expect(result).not.toBeNull();
     expect(result!.event.raw).toEqual(payload);
@@ -1362,7 +1348,6 @@ describe("message event tolerant validation", () => {
         text: "hi",
       },
       "evt-t11",
-      config,
     );
 
     expect(result).toBeNull();
@@ -1383,7 +1368,7 @@ describe("normalizeSlackMessageEdit", () => {
     });
     const eventId = "Ev0XYZ";
 
-    const result = normalizeSlackMessageEdit(event, eventId, config);
+    const result = normalizeSlackMessageEdit(event, eventId);
 
     expect(result).not.toBeNull();
     expect(result!.event.message.eventKind).toBe("edit");
@@ -1410,7 +1395,7 @@ describe("normalizeSlackMessageEdit", () => {
       channelType: "channel",
       messageTs: "1700000000.000100",
     });
-    const result = normalizeSlackMessageEdit(event, "Ev1", config);
+    const result = normalizeSlackMessageEdit(event, "Ev1");
 
     expect(result).not.toBeNull();
     // For channel edits without a thread_ts, fall back to the message ts so
@@ -1427,7 +1412,7 @@ describe("normalizeSlackMessageEdit", () => {
       messageTs: "1700000000.000150",
       threadTs: "1700000000.000050",
     });
-    const result = normalizeSlackMessageEdit(event, "Ev2", config);
+    const result = normalizeSlackMessageEdit(event, "Ev2");
 
     expect(result).not.toBeNull();
     expect(result!.threadTs).toBe("1700000000.000050");
@@ -1442,7 +1427,7 @@ describe("normalizeSlackMessageEdit", () => {
       channel: "C999",
       channelType: "channel",
     });
-    const result = normalizeSlackMessageEdit(event, "Ev3", config);
+    const result = normalizeSlackMessageEdit(event, "Ev3");
 
     expect(result).not.toBeNull();
     expect(result!.routing.assistantId).toBe(LOCAL_ASSISTANT_ID);
@@ -1452,7 +1437,7 @@ describe("normalizeSlackMessageEdit", () => {
   it("does not filter edits by bot user (handled upstream)", () => {
     const config = makeConfig();
     const event = makeMessageChangedEvent({ user: "UBOT" });
-    const result = normalizeSlackMessageEdit(event, "Ev4", config);
+    const result = normalizeSlackMessageEdit(event, "Ev4");
 
     expect(result).not.toBeNull();
     expect(result!.event.actor.actorExternalId).toBe("UBOT");
@@ -1480,7 +1465,7 @@ describe("normalizeSlackMessageEdit", () => {
         ts: "1700000000.000100",
       },
     };
-    const result = normalizeSlackMessageEdit(event, "Ev5", config);
+    const result = normalizeSlackMessageEdit(event, "Ev5");
 
     // Previously this needed the DM-prefix fallback to survive the unmapped
     // reject policy; it now resolves locally like any other identified event.
@@ -1527,7 +1512,7 @@ describe("normalizeSlackMessageDelete", () => {
         ts: "1700000000.000100",
       },
     });
-    const result = normalizeSlackMessageDelete(event, "evt-del-dm", config);
+    const result = normalizeSlackMessageDelete(event, "evt-del-dm");
 
     expect(result).not.toBeNull();
     expect(result!.event.message.eventKind).toBe("delete");
@@ -1549,7 +1534,7 @@ describe("normalizeSlackMessageDelete", () => {
   it("normalizes a channel delete with the message_deleted sentinel", () => {
     const config = makeConfig();
     const event = makeMessageDeletedEvent();
-    const result = normalizeSlackMessageDelete(event, "evt-del-ch", config);
+    const result = normalizeSlackMessageDelete(event, "evt-del-ch");
 
     expect(result).not.toBeNull();
     expect(result!.event.message.eventKind).toBe("delete");
@@ -1573,7 +1558,7 @@ describe("normalizeSlackMessageDelete", () => {
         thread_ts: "1700000000.000050",
       },
     });
-    const result = normalizeSlackMessageDelete(event, "evt-del-thr", config);
+    const result = normalizeSlackMessageDelete(event, "evt-del-thr");
 
     expect(result).not.toBeNull();
     expect(result!.threadTs).toBe("1700000000.000050");
@@ -1584,7 +1569,7 @@ describe("normalizeSlackMessageDelete", () => {
     const event = makeMessageDeletedEvent({
       deleted_ts: undefined as unknown as string,
     });
-    const result = normalizeSlackMessageDelete(event, "evt-del-bad", config);
+    const result = normalizeSlackMessageDelete(event, "evt-del-bad");
 
     expect(result).toBeNull();
   });
@@ -1600,7 +1585,6 @@ describe("normalizeSlackMessageDelete", () => {
     const result = normalizeSlackMessageDelete(
       event,
       "evt-del-no-user",
-      config,
     );
 
     expect(result).not.toBeNull();
@@ -1618,7 +1602,6 @@ describe("normalizeSlackMessageDelete", () => {
     const result = normalizeSlackMessageDelete(
       event,
       "evt-del-noroute",
-      config,
     );
 
     expect(result).not.toBeNull();
@@ -1634,7 +1617,6 @@ describe("normalizeSlackMessageDelete", () => {
     const result = normalizeSlackMessageDelete(
       event,
       "evt-del-dm-default",
-      config,
     );
 
     expect(result).not.toBeNull();
@@ -1650,7 +1632,6 @@ describe("normalizeSlackMessageDelete", () => {
     const result = normalizeSlackMessageDelete(
       event,
       "evt-del-dm-infer",
-      config,
     );
 
     // Previously this needed the DM-prefix fallback to survive the unmapped
@@ -1676,7 +1657,10 @@ describe("normalizeSlackMessageDelete", () => {
         ts: "1700000000.000100",
       },
     });
-    const result = normalizeSlackMessageDelete(event, "evt-del-self", config, {
+    const result = normalizeSlackMessageDelete(
+      event,
+      "evt-del-self",
+      {
       selfAuthored: true,
     });
 
@@ -1690,7 +1674,6 @@ describe("normalizeSlackMessageDelete", () => {
     const attributed = normalizeSlackMessageDelete(
       event,
       "evt-del-self-2",
-      config,
     );
     expect(attributed!.event.actor.actorExternalId).toBe("UBOT");
     expect(attributed!.event.source.actorUnattributed).toBeUndefined();
@@ -1703,10 +1686,10 @@ describe("message edit/delete tolerant validation", () => {
   it("drops non-object edit/delete payloads instead of throwing", () => {
     // Socket frames are unvalidated JSON.parse output; a scalar where an object
     // is expected must be dropped at the boundary, not crash the batch.
-    expect(normalizeSlackMessageEdit("nope", "evt-me1", config)).toBeNull();
-    expect(normalizeSlackMessageEdit(null, "evt-me2", config)).toBeNull();
-    expect(normalizeSlackMessageDelete(42, "evt-md1", config)).toBeNull();
-    expect(normalizeSlackMessageDelete(null, "evt-md2", config)).toBeNull();
+    expect(normalizeSlackMessageEdit("nope", "evt-me1")).toBeNull();
+    expect(normalizeSlackMessageEdit(null, "evt-me2")).toBeNull();
+    expect(normalizeSlackMessageDelete(42, "evt-md1")).toBeNull();
+    expect(normalizeSlackMessageDelete(null, "evt-md2")).toBeNull();
   });
 
   it("collapses a non-object edit message to undefined and drops the event", () => {
@@ -1718,7 +1701,6 @@ describe("message edit/delete tolerant validation", () => {
         message: "not-an-object",
       },
       "evt-me3",
-      config,
     );
 
     expect(result).toBeNull();
@@ -1732,7 +1714,6 @@ describe("message edit/delete tolerant validation", () => {
         message: { user: "U123", text: "hi", ts: "1700000000.000100" },
       },
       "evt-me4",
-      config,
     );
 
     expect(result).toBeNull();
@@ -1747,7 +1728,6 @@ describe("message edit/delete tolerant validation", () => {
         message: { user: "U123", text: "hi", ts: { bogus: true } },
       },
       "evt-me5",
-      config,
     );
 
     expect(result).toBeNull();
@@ -1764,7 +1744,6 @@ describe("message edit/delete tolerant validation", () => {
         message: { user: "U123", ts: "1700000000.000100" },
       },
       "evt-me6",
-      config,
     );
 
     expect(result).not.toBeNull();
@@ -1780,7 +1759,7 @@ describe("message edit/delete tolerant validation", () => {
       message: { user: "U123", text: "hi", ts: "1700000000.000100" },
       unexpected_field: "surprise",
     };
-    const result = normalizeSlackMessageEdit(payload, "evt-me7", config);
+    const result = normalizeSlackMessageEdit(payload, "evt-me7");
 
     expect(result).not.toBeNull();
     expect(result!.event.raw).toEqual(payload);
@@ -1795,7 +1774,6 @@ describe("message edit/delete tolerant validation", () => {
         deleted_ts: "1700000000.000100",
       },
       "evt-md3",
-      config,
     );
 
     expect(result).toBeNull();
@@ -1810,7 +1788,7 @@ describe("message edit/delete tolerant validation", () => {
       previous_message: { user: "U123", text: "gone", ts: "1700000000.000100" },
       unexpected_field: "surprise",
     };
-    const result = normalizeSlackMessageDelete(payload, "evt-md4", config);
+    const result = normalizeSlackMessageDelete(payload, "evt-md4");
 
     expect(result).not.toBeNull();
     expect(result!.event.raw).toEqual(payload);
@@ -1828,7 +1806,7 @@ describe("source.threadId propagation", () => {
     it("populates source.threadId when thread_ts is present", () => {
       const config = makeConfig();
       const event = makeDmEvent({ thread_ts: "1700000000.111111" });
-      const result = normalizeSlackDirectMessage(event, "evt-tid-1", config);
+      const result = normalizeSlackDirectMessage(event, "evt-tid-1");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBe("1700000000.111111");
@@ -1837,7 +1815,7 @@ describe("source.threadId propagation", () => {
     it("omits source.threadId when thread_ts is absent", () => {
       const config = makeConfig();
       const event = makeDmEvent();
-      const result = normalizeSlackDirectMessage(event, "evt-tid-2", config);
+      const result = normalizeSlackDirectMessage(event, "evt-tid-2");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBeUndefined();
@@ -1848,7 +1826,7 @@ describe("source.threadId propagation", () => {
     it("populates source.threadId when thread_ts is present", () => {
       const config = makeConfig();
       const event = makeChannelEvent({ thread_ts: "1700000000.222222" });
-      const result = normalizeSlackChannelMessage(event, "evt-tid-3", config);
+      const result = normalizeSlackChannelMessage(event, "evt-tid-3");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBe("1700000000.222222");
@@ -1857,7 +1835,7 @@ describe("source.threadId propagation", () => {
     it("omits source.threadId when thread_ts is absent (top-level channel message)", () => {
       const config = makeConfig();
       const event = makeChannelEvent();
-      const result = normalizeSlackChannelMessage(event, "evt-tid-4", config);
+      const result = normalizeSlackChannelMessage(event, "evt-tid-4");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBeUndefined();
@@ -1868,7 +1846,7 @@ describe("source.threadId propagation", () => {
     it("populates source.threadId when thread_ts is present", () => {
       const config = makeConfig();
       const event = makeAppMentionEvent({ thread_ts: "1700000000.333333" });
-      const result = normalizeSlackAppMention(event, "evt-tid-5", config);
+      const result = normalizeSlackAppMention(event, "evt-tid-5");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBe("1700000000.333333");
@@ -1877,7 +1855,7 @@ describe("source.threadId propagation", () => {
     it("omits source.threadId when thread_ts is absent", () => {
       const config = makeConfig();
       const event = makeAppMentionEvent();
-      const result = normalizeSlackAppMention(event, "evt-tid-6", config);
+      const result = normalizeSlackAppMention(event, "evt-tid-6");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBeUndefined();
@@ -1888,7 +1866,7 @@ describe("source.threadId propagation", () => {
     it("captures event.team as actor.teamId for channel messages", () => {
       const config = makeConfig();
       const event = makeChannelEvent({ team: "T999" });
-      const result = normalizeSlackChannelMessage(event, "evt-team-1", config);
+      const result = normalizeSlackChannelMessage(event, "evt-team-1");
 
       expect(result).not.toBeNull();
       expect(result!.event.actor.teamId).toBe("T999");
@@ -1897,7 +1875,7 @@ describe("source.threadId propagation", () => {
     it("captures event.team as actor.teamId for app mentions", () => {
       const config = makeConfig();
       const event = makeAppMentionEvent({ team: "T999" });
-      const result = normalizeSlackAppMention(event, "evt-team-2", config);
+      const result = normalizeSlackAppMention(event, "evt-team-2");
 
       expect(result).not.toBeNull();
       expect(result!.event.actor.teamId).toBe("T999");
@@ -1906,7 +1884,7 @@ describe("source.threadId propagation", () => {
     it("omits actor.teamId when the event carries no team", () => {
       const config = makeConfig();
       const event = makeChannelEvent();
-      const result = normalizeSlackChannelMessage(event, "evt-team-3", config);
+      const result = normalizeSlackChannelMessage(event, "evt-team-3");
 
       expect(result).not.toBeNull();
       expect(result!.event.actor.teamId).toBeUndefined();
@@ -1919,7 +1897,7 @@ describe("source.threadId propagation", () => {
       const event = makeReactionAddedEvent({
         messageTs: "1700000000.444444",
       });
-      const result = normalizeSlackReactionAdded(event, "evt-tid-7", config);
+      const result = normalizeSlackReactionAdded(event, "evt-tid-7");
 
       expect(result).not.toBeNull();
       // Reactions route replies against the reacted message, so threadId
@@ -1935,7 +1913,7 @@ describe("source.threadId propagation", () => {
       const event = makeMessageChangedEvent({
         threadTs: "1700000000.555555",
       });
-      const result = normalizeSlackMessageEdit(event, "evt-tid-8", config);
+      const result = normalizeSlackMessageEdit(event, "evt-tid-8");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBe("1700000000.555555");
@@ -1944,7 +1922,7 @@ describe("source.threadId propagation", () => {
     it("omits source.threadId for channel edits with no thread", () => {
       const config = makeConfig();
       const event = makeMessageChangedEvent();
-      const result = normalizeSlackMessageEdit(event, "evt-tid-9", config);
+      const result = normalizeSlackMessageEdit(event, "evt-tid-9");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBeUndefined();
@@ -1956,7 +1934,7 @@ describe("source.threadId propagation", () => {
         channel: "D789",
         channelType: "im",
       });
-      const result = normalizeSlackMessageEdit(event, "evt-tid-10", config);
+      const result = normalizeSlackMessageEdit(event, "evt-tid-10");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBeUndefined();
@@ -1997,7 +1975,7 @@ describe("source.threadId propagation", () => {
           thread_ts: "parent_ts",
         },
       });
-      const result = normalizeSlackMessageDelete(event, "evt-tid-11", config);
+      const result = normalizeSlackMessageDelete(event, "evt-tid-11");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBe("parent_ts");
@@ -2006,7 +1984,7 @@ describe("source.threadId propagation", () => {
     it("omits source.threadId for deletes of top-level messages", () => {
       const config = makeConfig();
       const event = makeMessageDeletedEvent();
-      const result = normalizeSlackMessageDelete(event, "evt-tid-12", config);
+      const result = normalizeSlackMessageDelete(event, "evt-tid-12");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBeUndefined();
@@ -2027,7 +2005,7 @@ describe("bot sender classification", () => {
         team_id: "T0EXAMPLE",
       },
     });
-    const result = normalizeSlackDirectMessage(event, "evt-bot-1", config);
+    const result = normalizeSlackDirectMessage(event, "evt-bot-1");
 
     expect(result).not.toBeNull();
     expect(result!.event.actor.isBot).toBe(true);
@@ -2045,7 +2023,7 @@ describe("bot sender classification", () => {
       user: "UBOT99",
       bot_id: "B0AGENT",
     });
-    const result = normalizeSlackChannelMessage(event, "evt-bot-2", config);
+    const result = normalizeSlackChannelMessage(event, "evt-bot-2");
 
     expect(result).not.toBeNull();
     expect(result!.event.actor.isBot).toBe(true);
@@ -2059,7 +2037,7 @@ describe("bot sender classification", () => {
       bot_id: "B0AGENT",
       bot_profile: { name: "Peer Assistant" },
     });
-    const result = normalizeSlackAppMention(event, "evt-bot-3", config);
+    const result = normalizeSlackAppMention(event, "evt-bot-3");
 
     expect(result).not.toBeNull();
     expect(result!.event.actor.isBot).toBe(true);
@@ -2074,7 +2052,6 @@ describe("bot sender classification", () => {
     const result = normalizeSlackDirectMessage(
       makeDmEvent(),
       "evt-bot-4",
-      config,
     );
 
     expect(result).not.toBeNull();
@@ -2112,7 +2089,6 @@ describe("enrichNormalizedActor", () => {
     const normalized = normalizeSlackDirectMessage(
       makeDmEvent({ user: "UBOT99" }),
       "evt-enrich-1",
-      config,
     );
     expect(normalized).not.toBeNull();
     expect(normalized!.botSender).toBeUndefined();
@@ -2133,7 +2109,6 @@ describe("enrichNormalizedActor", () => {
     const normalized = normalizeSlackDirectMessage(
       makeDmEvent(),
       "evt-enrich-2",
-      config,
     );
     expect(normalized).not.toBeNull();
 
@@ -2156,7 +2131,6 @@ describe("enrichNormalizedActor", () => {
         bot_profile: { name: "Peer Assistant", app_id: "A0EXAMPLE" },
       }),
       "evt-enrich-3",
-      config,
     );
     expect(normalized).not.toBeNull();
 
@@ -2191,7 +2165,7 @@ describe("DM app_context", () => {
   it("carries the entities the sender had open", () => {
     const config = makeConfig();
     const event = makeDmEvent({ app_context: { entities: [CHANNEL_ENTITY] } });
-    const result = normalizeSlackDirectMessage(event, "evt-ctx-1", config);
+    const result = normalizeSlackDirectMessage(event, "evt-ctx-1");
 
     expect(result).not.toBeNull();
     expect(result!.event.source.appContext).toEqual({
@@ -2211,7 +2185,7 @@ describe("DM app_context", () => {
     const event = makeDmEvent({
       app_context: { entities: [CHANNEL_ENTITY, second] },
     });
-    const result = normalizeSlackDirectMessage(event, "evt-ctx-2", config);
+    const result = normalizeSlackDirectMessage(event, "evt-ctx-2");
 
     expect(
       result!.event.source.appContext?.entities.map((e) => e.value),
@@ -2222,7 +2196,7 @@ describe("DM app_context", () => {
     const config = makeConfig();
     // Slack sends an empty context object rather than dropping the field.
     const event = makeDmEvent({ app_context: {} });
-    const result = normalizeSlackDirectMessage(event, "evt-ctx-3", config);
+    const result = normalizeSlackDirectMessage(event, "evt-ctx-3");
 
     expect(result!.event.source.appContext).toBeUndefined();
   });
@@ -2232,7 +2206,6 @@ describe("DM app_context", () => {
     const result = normalizeSlackDirectMessage(
       makeDmEvent(),
       "evt-ctx-4",
-      config,
     );
 
     expect(result!.event.source.appContext).toBeUndefined();
@@ -2245,7 +2218,7 @@ describe("DM app_context", () => {
     const event = makeDmEvent({
       app_context: { entities: "not-an-array" },
     } as unknown as Partial<SlackDirectMessageEvent>);
-    const result = normalizeSlackDirectMessage(event, "evt-ctx-5", config);
+    const result = normalizeSlackDirectMessage(event, "evt-ctx-5");
 
     expect(result).not.toBeNull();
     expect(result!.event.message.content).toBeTruthy();
@@ -2266,7 +2239,7 @@ describe("DM app_context", () => {
         ],
       },
     } as unknown as Partial<SlackDirectMessageEvent>);
-    const result = normalizeSlackDirectMessage(event, "evt-ctx-9", config);
+    const result = normalizeSlackDirectMessage(event, "evt-ctx-9");
 
     expect(result!.event.source.appContext?.entities).toEqual([
       {
@@ -2282,7 +2255,7 @@ describe("DM app_context", () => {
     const event = makeDmEvent({
       app_context: { entities: [{ type: "slack#/types/channel_id" }] },
     } as unknown as Partial<SlackDirectMessageEvent>);
-    const result = normalizeSlackDirectMessage(event, "evt-ctx-10", config);
+    const result = normalizeSlackDirectMessage(event, "evt-ctx-10");
 
     expect(result).not.toBeNull();
     expect(result!.event.source.appContext).toBeUndefined();
@@ -2306,7 +2279,7 @@ describe("DM app_context", () => {
         ],
       },
     });
-    const result = normalizeSlackDirectMessage(event, "evt-ctx-7", config);
+    const result = normalizeSlackDirectMessage(event, "evt-ctx-7");
 
     expect(result!.event.source.appContext?.entities[0]).toEqual({
       type: "slack#/types/message_context",
@@ -2322,7 +2295,7 @@ describe("DM app_context", () => {
         entities: [{ ...CHANNEL_ENTITY, enterprise_id: "E0GRID" }],
       },
     });
-    const result = normalizeSlackDirectMessage(event, "evt-ctx-8", config);
+    const result = normalizeSlackDirectMessage(event, "evt-ctx-8");
 
     expect(result!.event.source.appContext?.entities[0]).toMatchObject({
       enterpriseId: "E0GRID",
@@ -2332,7 +2305,7 @@ describe("DM app_context", () => {
   it("keeps the raw context verbatim on the event", () => {
     const config = makeConfig();
     const event = makeDmEvent({ app_context: { entities: [CHANNEL_ENTITY] } });
-    const result = normalizeSlackDirectMessage(event, "evt-ctx-6", config);
+    const result = normalizeSlackDirectMessage(event, "evt-ctx-6");
 
     expect((result!.event.raw as Record<string, unknown>).app_context).toEqual({
       entities: [CHANNEL_ENTITY],

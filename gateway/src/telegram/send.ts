@@ -1,5 +1,4 @@
 import type { ConfigFileCache } from "../config-file-cache.js";
-import type { GatewayConfig } from "../config.js";
 import type { CredentialCache } from "../credential-cache.js";
 import { getLogger } from "../logger.js";
 import { splitText } from "../util/split-text.js";
@@ -10,7 +9,6 @@ const log = getLogger("telegram-send");
 const TELEGRAM_MAX_MESSAGE_LEN = 4000;
 
 export async function sendTelegramReply(
-  config: GatewayConfig,
   chatId: string,
   text: string,
   opts?: {

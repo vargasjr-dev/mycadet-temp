@@ -12,7 +12,11 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/bun-sqlite";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import { SlackStore } from "../db/slack-store.js";
 import * as schema from "../db/schema.js";
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
@@ -57,7 +61,7 @@ mock.module("../runtime/client.js", () => ({
     }
   },
   forwardToRuntime: mock(
-    async (_config: GatewayConfig, payload: RuntimeInboundPayload) => {
+    async (payload: RuntimeInboundPayload) => {
       runtimePayloads.push(payload);
       return { accepted: true, duplicate: false, eventId: "runtime-event-1" };
     },
@@ -172,7 +176,6 @@ function createHarness(
     botUserId: "UBOT",
     botUsername: "assistant",
     teamName: "Example Team",
-    gatewayConfig: makeConfig(),
     threadMode: "mention_then_thread",
   };
   harness.onEvent = onEvent;

@@ -1,5 +1,9 @@
 import { describe, it, expect, mock, beforeEach } from "bun:test";
-import type { GatewayConfig } from "../../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 // --- Mocks -------------------------------------------------------------------
 
@@ -50,7 +54,9 @@ mock.module("../../auth/guardian-bootstrap.js", () => ({
 let cvsConfig: GatewayConfig;
 
 mock.module("./config.js", () => ({
-  getConfig: () => cvsConfig,
+  getAssistantRuntimeBaseUrl: () => cvsConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => cvsConfig?.tunnelBaseUrl,
+      getGatewayPort: () => cvsConfig?.port ?? 7830,
 }));
 
 // Import after mocks are registered

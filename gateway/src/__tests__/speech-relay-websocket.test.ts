@@ -7,7 +7,6 @@ import {
   expect,
   mock,
 } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import type { CredentialCache } from "../credential-cache.js";
@@ -23,11 +22,15 @@ import {
 } from "../http/routes/speech-relay-websocket.js";
 import { TUNNEL_FORWARDED_HEADER } from "../tunnel/bridge-utils.js";
 import {
-  makeConfig as makeGatewayConfig,
   makeFakeServer,
   mintEdgeToken,
   upgradedData,
 } from "./runtime-stream-test-utils.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 /** The daemon's self-minted service token — the only accepted principal. */
 function mintDaemonServiceToken(): string {
@@ -57,10 +60,12 @@ function mintOverScopedDaemonToken(): string {
 
 /** The relay dials an explicit tunnel origin; the derivation tests unset it. */
 function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return makeGatewayConfig({
+  return {
+    assistantRuntimeBaseUrl: "http://localhost:7821",
+    port: 7830,
     tunnelBaseUrl: "https://tunnel.test",
     ...overrides,
-  });
+  };
 }
 
 function makeCredentials(apiKey: string | undefined): CredentialCache {
@@ -75,7 +80,9 @@ let testConfig = makeConfig();
 let testCredentials = makeCredentials("vk-1");
 mock.module("../config.js", () => ({
   getRuntimeTimeoutMs: () => 30000,
-  getConfig: () => testConfig,
+  getAssistantRuntimeBaseUrl: () => testConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => testConfig?.tunnelBaseUrl,
+      getGatewayPort: () => testConfig?.port ?? 7830,
 }));
 mock.module("../credential-cache.js", () => ({
   getCredentials: () => testCredentials,

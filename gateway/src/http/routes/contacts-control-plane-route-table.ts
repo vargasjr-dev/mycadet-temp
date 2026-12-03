@@ -25,7 +25,6 @@ import {
   handleContactPromptSubmit,
   handleContactRecordSubmit,
 } from "./contact-prompt.js";
-import { getConfig } from "../../config.js";
 
 type ContactsControlPlaneProxy = ReturnType<
   typeof createContactsControlPlaneProxyHandler
@@ -35,7 +34,7 @@ type ContactsControlPlaneProxy = ReturnType<
 let contactsProxy: ContactsControlPlaneProxy | undefined;
 function contactsControlPlaneProxy(): ContactsControlPlaneProxy {
   return (contactsProxy ??=
-    createContactsControlPlaneProxyHandler(getConfig()));
+    createContactsControlPlaneProxyHandler());
 }
 
 // ---------------------------------------------------------------------------

@@ -1,12 +1,16 @@
 import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import type { GatewayConfig } from "../../config.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 
 // --- Mocks ----------------------------------------------------------------
 
 import * as realConfig from "../../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 const handleInboundMock = mock(() =>
   Promise.resolve({ forwarded: true, rejected: false } as Record<
     string,
@@ -36,7 +40,9 @@ let activeCredentials: CredentialCache;
 
 mock.module("../../config.js", () => ({
   ...realConfig,
-  getConfig: () => config,
+  getAssistantRuntimeBaseUrl: () => config?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => config?.tunnelBaseUrl,
+      getGatewayPort: () => config?.port ?? 7830,
 }));
 
 mock.module("../../credential-cache.js", () => ({

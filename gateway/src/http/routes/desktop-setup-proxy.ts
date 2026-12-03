@@ -1,14 +1,13 @@
 import { proxyForwardToResponse } from "@mycadet/assistant-client";
 
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
 import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import type { RouteDefinition } from "./types.js";
 
 export async function handleDesktopSetup(req: Request): Promise<Response> {
-  const config = getConfig();
   return proxyForwardToResponse(req, {
-    baseUrl: config.assistantRuntimeBaseUrl,
+    baseUrl: getAssistantRuntimeBaseUrl(),
     path: "/v1/desktop/setup",
     timeoutMs: getRuntimeTimeoutMs(),
     fetchImpl,

@@ -12,8 +12,6 @@
  * calls from callers whose identity the gateway has already confirmed.
  */
 
-import { getConfig } from "../../config.js";
-import type { GatewayConfig } from "../../config.js";
 import { getConfigFileCache } from "../../config-file-cache.js";
 import { getCredentials } from "../../credential-cache.js";
 import { getLogger } from "../../logger.js";
@@ -52,12 +50,11 @@ function twimlResponse(body: string, status = 200): Response {
 export async function handleTwilioVoiceVerifyCallback(
   req: Request,
 ): Promise<Response> {
-  const config = getConfig();
   const caches = {
     credentials: getCredentials(),
     configFile: getConfigFileCache(),
   };
-  const validation = await validateTwilioWebhookRequest(req, config, caches);
+  const validation = await validateTwilioWebhookRequest(req, caches);
   if (validation instanceof Response) return validation;
 
   const { params } = validation;
@@ -82,7 +79,6 @@ export async function handleTwilioVoiceVerifyCallback(
       "No pending verification session found on callback — forwarding to assistant",
     );
     return forwardToAssistant(
-      config,
       params,
       req.url,
       validation.validatedCandidateUrl,
@@ -206,7 +202,6 @@ export async function handleTwilioVoiceVerifyCallback(
     "Voice verification complete — forwarding to assistant for call setup",
   );
   return forwardToAssistant(
-    config,
     params,
     req.url,
     validation.validatedCandidateUrl,
@@ -233,7 +228,6 @@ function buildActionUrl(currentUrl: URL, attempt: number): string {
  * the TwiML response (with relay token injection handled by the client).
  */
 async function forwardToAssistant(
-  config: GatewayConfig,
   params: Record<string, string>,
   originalUrl: string,
   validatedPublicUrl?: string,
@@ -242,11 +236,9 @@ async function forwardToAssistant(
   try {
     const cloudAssistantId = await resolveCloudAssistantId();
     const runtimeResponse = await forwardTwilioVoiceWebhook(
-      config,
       params,
       originalUrl,
       resolvePublicBaseWssUrl(
-        config,
         caches?.configFile,
         cloudAssistantId,
         validatedPublicUrl,

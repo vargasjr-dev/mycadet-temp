@@ -1,7 +1,11 @@
 import { describe, test, expect, mock, afterEach } from "bun:test";
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeAttachmentMeta } from "../runtime/client.js";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
@@ -87,7 +91,7 @@ describe("forwardToRuntime", () => {
     );
 
     const config = makeConfig();
-    const result = await forwardToRuntime(config, payload);
+    const result = await forwardToRuntime(payload);
     expect(result.accepted).toBe(true);
     expect(result.eventId).toBe("evt-1");
     expect(result.assistantMessage?.content).toBe("Hi there!");
@@ -98,20 +102,24 @@ describe("forwardToRuntime", () => {
       async () => new Response(JSON.stringify(successBody), { status: 200 }),
     );
 
-    const config = makeConfig({
-      assistantRuntimeBaseUrl: "http://localhost:9999",
-    });
-    await forwardToRuntime(config, payload);
+    const savedPort = process.env.RUNTIME_HTTP_PORT;
+    process.env.RUNTIME_HTTP_PORT = "9999";
+    try {
+      await forwardToRuntime(payload);
+    } finally {
+      if (savedPort !== undefined) process.env.RUNTIME_HTTP_PORT = savedPort;
+      else delete process.env.RUNTIME_HTTP_PORT;
+    }
 
     const calledUrl = fetchMock.mock.calls[0][0] as string;
-    expect(calledUrl).toBe("http://localhost:9999/v1/channels/inbound");
+    expect(calledUrl).toBe("http://127.0.0.1:9999/v1/channels/inbound");
   });
 
   test("4xx error throws immediately without retry", async () => {
     fetchMock = mock(async () => new Response("Bad request", { status: 400 }));
 
     const config = makeConfig();
-    await expect(forwardToRuntime(config, payload)).rejects.toThrow(
+    await expect(forwardToRuntime(payload)).rejects.toThrow(
       "Runtime returned 400",
     );
 
@@ -119,8 +127,7 @@ describe("forwardToRuntime", () => {
   });
 
   test("5xx error retries and eventually succeeds", async () => {
-    const config = makeConfig();
-    const expectedUrl = `${config.assistantRuntimeBaseUrl}/v1/channels/inbound`;
+    const expectedUrl = `http://127.0.0.1:7821/v1/channels/inbound`;
     let inboundCallCount = 0;
     fetchMock = mock(async (input) => {
       const calledUrl =
@@ -139,7 +146,7 @@ describe("forwardToRuntime", () => {
       return new Response(JSON.stringify(successBody), { status: 200 });
     });
 
-    const result = await forwardToRuntime(config, payload);
+    const result = await forwardToRuntime(payload);
     expect(result.accepted).toBe(true);
     const callsToInboundRoute = fetchMock.mock.calls.filter((call) => {
       const calledUrl = call[0];
@@ -152,7 +159,7 @@ describe("forwardToRuntime", () => {
     fetchMock = mock(async () => new Response("Server error", { status: 500 }));
 
     const config = makeConfig();
-    await expect(forwardToRuntime(config, payload)).rejects.toThrow(
+    await expect(forwardToRuntime(payload)).rejects.toThrow(
       "Runtime returned 500",
     );
   });
@@ -163,7 +170,7 @@ describe("forwardToRuntime", () => {
     );
 
     const config = makeConfig();
-    const result = await forwardToRuntime(config, payload);
+    const result = await forwardToRuntime(payload);
     const attachments = result.assistantMessage?.attachments ?? [];
     expect(attachments).toHaveLength(1);
     expect(attachments[0].id).toBe("att-1");
@@ -179,7 +186,7 @@ describe("forwardToRuntime", () => {
     );
 
     const config = makeConfig({});
-    await forwardToRuntime(config, payload);
+    await forwardToRuntime(payload);
 
     const calledInit = fetchMock.mock.calls[0][1] as RequestInit;
     const headers = calledInit.headers as Record<string, string>;
@@ -193,7 +200,7 @@ describe("forwardToRuntime", () => {
     );
 
     const config = makeConfig({});
-    await forwardToRuntime(config, payload);
+    await forwardToRuntime(payload);
 
     const calledInit = fetchMock.mock.calls[0][1] as RequestInit;
     expect(calledInit.signal).toBeInstanceOf(AbortSignal);
@@ -212,14 +219,14 @@ describe("circuit breaker state transitions", () => {
 
     // Fire multiple 4xx errors — should never trip the breaker
     for (let i = 0; i < 10; i++) {
-      await forwardToRuntime(config, payload).catch(() => {});
+      await forwardToRuntime(payload).catch(() => {});
     }
 
     // Next call should still go through (not throw CircuitBreakerOpenError)
     fetchMock = mock(
       async () => new Response(JSON.stringify(successBody), { status: 200 }),
     );
-    const result = await forwardToRuntime(config, payload);
+    const result = await forwardToRuntime(payload);
     expect(result.accepted).toBe(true);
   });
 
@@ -231,11 +238,11 @@ describe("circuit breaker state transitions", () => {
     // the failure counter once. Threshold is 5, so after 5 failed forwards
     // the breaker opens.
     for (let i = 0; i < 5; i++) {
-      await forwardToRuntime(config, payload).catch(() => {});
+      await forwardToRuntime(payload).catch(() => {});
     }
 
     // The 6th call should throw CircuitBreakerOpenError
-    await expect(forwardToRuntime(config, payload)).rejects.toBeInstanceOf(
+    await expect(forwardToRuntime(payload)).rejects.toBeInstanceOf(
       CircuitBreakerOpenError,
     );
   }, 30000);
@@ -246,26 +253,26 @@ describe("circuit breaker state transitions", () => {
     // Accumulate some failures (but below threshold)
     fetchMock = mock(async () => new Response("Server error", { status: 500 }));
     for (let i = 0; i < 3; i++) {
-      await forwardToRuntime(config, payload).catch(() => {});
+      await forwardToRuntime(payload).catch(() => {});
     }
 
     // Successful call resets the counter
     fetchMock = mock(
       async () => new Response(JSON.stringify(successBody), { status: 200 }),
     );
-    await forwardToRuntime(config, payload);
+    await forwardToRuntime(payload);
 
     // Now we should be able to tolerate another round of failures without tripping
     fetchMock = mock(async () => new Response("Server error", { status: 500 }));
     for (let i = 0; i < 4; i++) {
-      await forwardToRuntime(config, payload).catch(() => {});
+      await forwardToRuntime(payload).catch(() => {});
     }
 
     // Still below threshold (4 < 5), so the next call should proceed
     fetchMock = mock(
       async () => new Response(JSON.stringify(successBody), { status: 200 }),
     );
-    const result = await forwardToRuntime(config, payload);
+    const result = await forwardToRuntime(payload);
     expect(result.accepted).toBe(true);
   }, 30000);
 });
@@ -286,19 +293,18 @@ describe("forwardTwilioVoiceWebhook", () => {
         }),
     );
 
-    const config = makeConfig({});
     const params = { CallSid: "CA123", AccountSid: "AC456" };
     const originalUrl =
       "https://example.com/webhooks/twilio/voice?callSessionId=sess-1";
 
-    const result = await forwardTwilioVoiceWebhook(config, params, originalUrl);
+    const result = await forwardTwilioVoiceWebhook(params, originalUrl);
     expect(result.status).toBe(200);
     expect(result.body).toBe(twiml);
     expect(result.headers["Content-Type"]).toBe("text/xml");
 
     const calledUrl = fetchMock.mock.calls[0][0] as string;
     expect(calledUrl).toBe(
-      "http://localhost:7821/v1/internal/twilio/voice-webhook",
+      "http://127.0.0.1:7821/v1/internal/twilio/voice-webhook",
     );
 
     const calledInit = fetchMock.mock.calls[0][1] as RequestInit;
@@ -315,9 +321,13 @@ describe("forwardTwilioVoiceWebhook", () => {
 describe("resolvePublicHttpBaseUrl", () => {
   const getId = (id?: string) => mock(async () => id);
 
+  afterEach(() => {
+    delete process.env.TUNNEL_BASE_URL;
+  });
+
   test("prefers the config publicBaseUrl and strips its trailing slash", async () => {
+    process.env.TUNNEL_BASE_URL = "https://dev-tunnel.mycadet.ai";
     const result = await resolvePublicHttpBaseUrl(
-      makeConfig({ tunnelBaseUrl: "https://dev-tunnel.mycadet.ai" }),
       fakeConfigFile("https://assistant.example.com/"),
       getId("assistant-123"),
     );
@@ -326,8 +336,8 @@ describe("resolvePublicHttpBaseUrl", () => {
 
   test("does not read the cloud assistant id when the config URL resolves", async () => {
     const platformIdGetter = getId("assistant-123");
+    process.env.TUNNEL_BASE_URL = "https://dev-tunnel.mycadet.ai";
     await resolvePublicHttpBaseUrl(
-      makeConfig({ tunnelBaseUrl: "https://dev-tunnel.mycadet.ai" }),
       fakeConfigFile("https://assistant.example.com"),
       platformIdGetter,
     );
@@ -336,8 +346,8 @@ describe("resolvePublicHttpBaseUrl", () => {
   });
 
   test("falls back to tunnelBaseUrl + platform assistant id when config is empty", async () => {
+    process.env.TUNNEL_BASE_URL = "https://dev-tunnel.mycadet.ai";
     const result = await resolvePublicHttpBaseUrl(
-      makeConfig({ tunnelBaseUrl: "https://dev-tunnel.mycadet.ai" }),
       fakeConfigFile(undefined),
       getId("assistant-123"),
     );
@@ -345,8 +355,8 @@ describe("resolvePublicHttpBaseUrl", () => {
   });
 
   test("strips a trailing slash on tunnelBaseUrl before joining the assistant id", async () => {
+    process.env.TUNNEL_BASE_URL = "https://dev-tunnel.mycadet.ai/";
     const result = await resolvePublicHttpBaseUrl(
-      makeConfig({ tunnelBaseUrl: "https://dev-tunnel.mycadet.ai/" }),
       fakeConfigFile(undefined),
       getId("assistant-123"),
     );
@@ -355,12 +365,12 @@ describe("resolvePublicHttpBaseUrl", () => {
 
   test("returns undefined when neither the config URL nor the tunnel fallback resolve", async () => {
     expect(
-      await resolvePublicHttpBaseUrl(makeConfig(), fakeConfigFile(undefined)),
+      await resolvePublicHttpBaseUrl(fakeConfigFile(undefined)),
     ).toBeUndefined();
     // tunnelBaseUrl present but no platform assistant id → no fallback.
+    process.env.TUNNEL_BASE_URL = "https://dev-tunnel.mycadet.ai";
     expect(
       await resolvePublicHttpBaseUrl(
-        makeConfig({ tunnelBaseUrl: "https://dev-tunnel.mycadet.ai" }),
         fakeConfigFile(undefined),
         getId(undefined),
       ),
@@ -380,11 +390,11 @@ describe("forwardTwilioStatusWebhook", () => {
     const config = makeConfig({});
     const params = { CallSid: "CA123", CallStatus: "completed" };
 
-    const result = await forwardTwilioStatusWebhook(config, params);
+    const result = await forwardTwilioStatusWebhook(params);
     expect(result.status).toBe(200);
 
     const calledUrl = fetchMock.mock.calls[0][0] as string;
-    expect(calledUrl).toBe("http://localhost:7821/v1/internal/twilio/status");
+    expect(calledUrl).toBe("http://127.0.0.1:7821/v1/internal/twilio/status");
 
     const calledInit = fetchMock.mock.calls[0][1] as RequestInit;
     const sentBody = JSON.parse(calledInit.body as string);

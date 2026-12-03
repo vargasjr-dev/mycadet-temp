@@ -2,12 +2,6 @@ import { getLogger } from "./logger.js";
 
 const log = getLogger("config");
 
-export type GatewayConfig = {
-  assistantRuntimeBaseUrl: string;
-  tunnelBaseUrl?: string;
-  port: number;
-};
-
 function parsePositiveInteger(
   value: unknown,
   name: string,
@@ -34,41 +28,44 @@ function parsePositiveInteger(
   return parsed;
 }
 
-export function loadConfig(): GatewayConfig {
+/**
+ * The port this gateway's HTTP server binds. Validated per read so the
+ * process refuses to serve on a malformed GATEWAY_PORT.
+ */
+export function getGatewayPort(): number {
   const portRaw = process.env.GATEWAY_PORT || "7830";
   const port = Number(portRaw);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("GATEWAY_PORT must be a valid port number");
   }
+  return port;
+}
 
-  // Port-based routing: each gateway instance reads RUNTIME_HTTP_PORT to
-  // discover its co-located daemon's HTTP port. In multi-instance setups,
-  // the CLI passes a per-instance daemon port so each gateway proxies to
-  // the correct daemon process (see cli/src/lib/local.ts startGateway).
-  //
-  // 127.0.0.1, never `localhost`: the daemon binds IPv4 loopback only
-  // (RUNTIME_HTTP_HOST defaults to 127.0.0.1), and Bun's fetch resolves
-  // `localhost` to ::1 first without falling back — the ConnectionRefused
-  // every topology with a shared netns would otherwise trip over.
+/**
+ * The co-located assistant daemon's HTTP base URL. Port-based routing: each
+ * gateway instance reads RUNTIME_HTTP_PORT to discover its co-located
+ * daemon's HTTP port. In multi-instance setups, the CLI passes a
+ * per-instance daemon port so each gateway proxies to the correct daemon
+ * process (see cli/src/lib/local.ts startGateway).
+ *
+ * 127.0.0.1, never `localhost`: the daemon binds IPv4 loopback only
+ * (RUNTIME_HTTP_HOST defaults to 127.0.0.1), and Bun's fetch resolves
+ * `localhost` to ::1 first without falling back — the ConnectionRefused
+ * every topology with a shared netns would otherwise trip over.
+ */
+export function getAssistantRuntimeBaseUrl(): string {
   const runtimePort = process.env.RUNTIME_HTTP_PORT || "7821";
-  const assistantRuntimeBaseUrl = `http://127.0.0.1:${runtimePort}`;
+  return `http://127.0.0.1:${runtimePort}`;
+}
 
-  const tunnelBaseUrl = process.env.TUNNEL_BASE_URL?.trim() || undefined;
-
-  log.info(
-    {
-      assistantRuntimeBaseUrl,
-      hasTunnelBaseUrl: !!tunnelBaseUrl,
-      port,
-    },
-    "Configuration loaded",
-  );
-
-  return {
-    assistantRuntimeBaseUrl,
-    tunnelBaseUrl,
-    port,
-  };
+/**
+ * The tunnel's public base URL, when public ingress is configured.
+ * Env-only by design: the workspace config file is writable by the
+ * assistant container, and the assistant must not be able to edit gateway
+ * settings.
+ */
+export function getTunnelBaseUrl(): string | undefined {
+  return process.env.TUNNEL_BASE_URL?.trim() || undefined;
 }
 
 /**
@@ -94,11 +91,17 @@ export function getGatewayInternalBaseUrl(): string {
 }
 
 /**
- * The process-wide gateway config, loaded once on first call. Route modules
- * and other late consumers read config at request time through this instead
- * of receiving it piped in through init functions.
+ * Boot-time environment validation: the process must refuse to start on a
+ * malformed environment rather than fail per-request later. Logs what the
+ * loader used to log so the startup line stays greppable.
  */
-let cachedConfig: GatewayConfig | undefined;
-export function getConfig(): GatewayConfig {
-  return (cachedConfig ??= loadConfig());
+export function validateAndLogConfig(): void {
+  log.info(
+    {
+      assistantRuntimeBaseUrl: getAssistantRuntimeBaseUrl(),
+      hasTunnelBaseUrl: !!getTunnelBaseUrl(),
+      port: getGatewayPort(),
+    },
+    "Configuration loaded",
+  );
 }

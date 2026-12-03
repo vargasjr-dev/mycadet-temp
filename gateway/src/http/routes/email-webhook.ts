@@ -1,6 +1,5 @@
 import { buildEmailTransportMetadata } from "../../channels/transport-hints.js";
 import { MAX_EMAIL_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
-import { getConfig } from "../../config.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {
@@ -32,7 +31,6 @@ const log = getLogger("email-webhook");
 /** The `/webhooks/email` provider callback. Reads the config, credential, and
  * dedup-cache singletons at request time — no factory, no injection. */
 export async function handleEmailWebhook(req: Request): Promise<Response> {
-  const config = getConfig();
   const credentials = getCredentials();
   const dedupCache = getEmailDedupCache();
 
@@ -149,7 +147,7 @@ export async function handleEmailWebhook(req: Request): Promise<Response> {
   // A transient upload failure surfaces as 500 so the cloud retries.
   let attachmentIds: string[] | undefined;
   try {
-    const ingested = await ingestEmailAttachments(config, attachments, tlog);
+    const ingested = await ingestEmailAttachments(attachments, tlog);
     if (ingested.attachmentIds.length > 0) {
       attachmentIds = ingested.attachmentIds;
     }
@@ -177,7 +175,7 @@ export async function handleEmailWebhook(req: Request): Promise<Response> {
     const subject =
       typeof payload.subject === "string" ? payload.subject : undefined;
 
-    const result = await handleInbound(config, event, {
+    const result = await handleInbound(event, {
       ...(attachmentIds ? { attachmentIds } : {}),
       transportMetadata: buildEmailTransportMetadata({
         senderAddress: event.actor.actorExternalId,

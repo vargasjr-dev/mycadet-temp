@@ -4,7 +4,11 @@ import type { Logger } from "pino";
 import "../__tests__/test-preload.js";
 
 import type { DiscordInboundEvent } from "../channels/inbound-event.js";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 const seededContacts: Array<{
   externalUserId: string;
   externalChatId?: string;
@@ -25,7 +29,7 @@ mock.module("../verification/contact-helpers.js", () => ({
 const actualHandleInbound = await import("../handlers/handle-inbound.js");
 mock.module("../handlers/handle-inbound.js", () => ({
   ...actualHandleInbound,
-  handleInbound: async (_config: unknown, event: Record<string, unknown>) => {
+  handleInbound: async (event: Record<string, unknown>) => {
     forwarded.push(event);
     return { forwarded: true, rejected: false };
   },
@@ -44,7 +48,6 @@ const noopLog = {
 
 function makeHandler() {
   return createDiscordInboundEventHandler({
-    config: {} as GatewayConfig,
     log: noopLog,
     forwardQueue: createConversationTaskQueue(),
   });

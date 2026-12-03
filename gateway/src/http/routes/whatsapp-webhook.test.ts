@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import * as realConfig from "../../config.js";
 import * as realCredentialCache from "../../credential-cache.js";
-import type { GatewayConfig } from "../../config.js";
-import { makeGatewayConfig } from "../../__tests__/helpers/gateway-config.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 const handleInboundMock = mock(() =>
   Promise.resolve({ forwarded: true, rejected: false }),
@@ -82,7 +85,9 @@ let activeCredentials: CredentialCache;
 
 mock.module("../../config.js", () => ({
   ...realConfig,
-  getConfig: () => baseConfig,
+  getAssistantRuntimeBaseUrl: () => baseConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => baseConfig?.tunnelBaseUrl,
+      getGatewayPort: () => baseConfig?.port ?? 7830,
 }));
 
 mock.module("../../credential-cache.js", () => ({
@@ -100,7 +105,7 @@ const { getWhatsappDedupCache, resetForTests } =
 
 activeCredentials = makeCaches().credentials;
 
-const baseConfig: GatewayConfig = makeGatewayConfig({});
+const baseConfig: GatewayConfig = { assistantRuntimeBaseUrl: "http://localhost:7821", port: 7830,  };
 
 /** Create mock caches for the WhatsApp webhook handler. */
 function makeCaches() {
@@ -321,9 +326,8 @@ describe("whatsapp-webhook", () => {
     expect(body.ok).toBe(true);
 
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [_cfg, event, options] = handleInboundMock.mock
+    const [event, options] = handleInboundMock.mock
       .calls[0] as unknown as [
-      GatewayConfig,
       Record<string, unknown>,
       Record<string, unknown>,
     ];
@@ -426,7 +430,6 @@ describe("whatsapp-webhook", () => {
     expect(res.status).toBe(200);
     expect(downloadWhatsAppFileMock).toHaveBeenCalledTimes(1);
     expect(downloadWhatsAppFileMock).toHaveBeenCalledWith(
-      baseConfig,
       "media-id-123",
       16 * 1024 * 1024,
       expect.objectContaining({ mimeType: "image/jpeg" }),
@@ -435,8 +438,7 @@ describe("whatsapp-webhook", () => {
     expect(uploadAttachmentMock).toHaveBeenCalledTimes(1);
 
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];
@@ -489,8 +491,7 @@ describe("whatsapp-webhook", () => {
 
     expect(res.status).toBe(200);
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];
@@ -554,8 +555,7 @@ describe("whatsapp-webhook", () => {
 
     expect(res.status).toBe(200);
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];
@@ -658,8 +658,7 @@ describe("whatsapp-webhook", () => {
 
     expect(res.status).toBe(200);
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];
@@ -818,8 +817,7 @@ describe("whatsapp-webhook", () => {
     expect(downloadWhatsAppFileMock).toHaveBeenCalledTimes(2);
     expect(uploadAttachmentMock).toHaveBeenCalledTimes(2);
 
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];
@@ -919,8 +917,7 @@ describe("whatsapp-webhook", () => {
     expect(res.status).toBe(200);
     expect(downloadWhatsAppFileMock).not.toHaveBeenCalled();
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];

@@ -2,16 +2,22 @@ import { describe, test, expect } from "bun:test";
 import { beforeEach, mock } from "bun:test";
 
 import * as realConfig from "../config.js";
-import type { GatewayConfig } from "../config.js";
 import type { CredentialCache } from "../credential-cache.js";
 import { credentialKey } from "../credential-key.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 let activeCredentials: CredentialCache;
 let activeConfig: GatewayConfig;
 
 mock.module("../config.js", () => ({
   ...realConfig,
-  getConfig: () => activeConfig,
+  getAssistantRuntimeBaseUrl: () => activeConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => activeConfig?.tunnelBaseUrl,
+      getGatewayPort: () => activeConfig?.port ?? 7830,
 }));
 
 mock.module("../credential-cache.js", () => ({

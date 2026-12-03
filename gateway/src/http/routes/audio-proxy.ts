@@ -9,7 +9,7 @@
  * endpoint is served before the auth middleware.
  */
 
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
 import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
@@ -21,8 +21,7 @@ export async function handleGetAudio(
   _req: Request,
   audioId: string,
 ): Promise<Response> {
-  const config = getConfig();
-  const upstream = `${config.assistantRuntimeBaseUrl}/v1/audio/${encodeURIComponent(audioId)}`;
+  const upstream = `${getAssistantRuntimeBaseUrl()}/v1/audio/${encodeURIComponent(audioId)}`;
 
   let response: Response;
   try {

@@ -1,7 +1,6 @@
 import { describe, test, expect, mock, afterEach, beforeEach } from "bun:test";
 import * as realConfig from "../config.js";
 import { createHmac } from "node:crypto";
-import type { GatewayConfig } from "../config.js";
 import type { CredentialCache } from "../credential-cache.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
 import { AdmissionPolicyStore } from "../db/admission-policy-store.js";
@@ -10,6 +9,11 @@ import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 import { resetAdmissionPolicyCache } from "../risk/admission-policy-cache.js";
 import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 setTestSigningKey();
 initSigningKey();
@@ -58,7 +62,9 @@ let activeConfigFile: ConfigFileCache;
 
 mock.module("../config.js", () => ({
   ...realConfig,
-  getConfig: () => activeConfig,
+  getAssistantRuntimeBaseUrl: () => activeConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => activeConfig?.tunnelBaseUrl,
+      getGatewayPort: () => activeConfig?.port ?? 7830,
 }));
 
 mock.module("../credential-cache.js", () => ({

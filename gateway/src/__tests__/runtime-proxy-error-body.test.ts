@@ -8,10 +8,14 @@
  */
 
 import { describe, test, expect, mock, beforeEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 type FetchFn = (
   input: string | URL | Request,
@@ -60,7 +64,9 @@ let proxyConfig!: GatewayConfig;
 
 mock.module("../config.js", () => ({
   getRuntimeTimeoutMs: () => 30000,
-  getConfig: () => proxyConfig,
+  getAssistantRuntimeBaseUrl: () => proxyConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => proxyConfig?.tunnelBaseUrl,
+      getGatewayPort: () => proxyConfig?.port ?? 7830,
 }));
 
 const { handleRuntimeProxy } = await import("../http/routes/runtime-proxy.js");

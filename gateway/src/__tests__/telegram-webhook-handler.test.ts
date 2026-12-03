@@ -1,6 +1,5 @@
 import { describe, test, expect, mock, afterEach, beforeEach } from "bun:test";
 import * as realConfig from "../config.js";
-import type { GatewayConfig } from "../config.js";
 import type { CredentialCache } from "../credential-cache.js";
 import { credentialKey } from "../credential-key.js";
 import { initSigningKey } from "../auth/token-service.js";
@@ -10,6 +9,11 @@ import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { testWorkspaceDir } from "./test-preload.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 setTestSigningKey();
 initSigningKey();
@@ -33,7 +37,9 @@ let activeCredentials: CredentialCache;
 
 mock.module("../config.js", () => ({
   ...realConfig,
-  getConfig: () => activeConfig,
+  getAssistantRuntimeBaseUrl: () => activeConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => activeConfig?.tunnelBaseUrl,
+      getGatewayPort: () => activeConfig?.port ?? 7830,
 }));
 
 mock.module("../credential-cache.js", () => ({

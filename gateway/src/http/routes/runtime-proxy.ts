@@ -15,7 +15,7 @@ import {
 import { admitActorToken } from "../../auth/actor-token-revocation.js";
 import { getClientIp } from "../../util/get-client-ip.js";
 import type { TokenClaims } from "../../auth/types.js";
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
 import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
@@ -110,7 +110,6 @@ export async function handleRuntimeProxy(
   req: Request,
   clientIp?: string,
 ): Promise<Response> {
-  const config = getConfig();
   {
     const start = performance.now();
     const url = new URL(req.url);
@@ -199,7 +198,7 @@ export async function handleRuntimeProxy(
     }
 
     const upstream = buildUpstreamUrl(
-      config.assistantRuntimeBaseUrl,
+      getAssistantRuntimeBaseUrl(),
       upstreamPath,
       url.search,
     );

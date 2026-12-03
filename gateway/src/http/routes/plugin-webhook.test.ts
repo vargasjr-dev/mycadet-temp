@@ -21,7 +21,6 @@ import type { GatewayInboundEvent } from "../../channels/inbound-event.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import type { PluginIngressResolution } from "../../channels/plugin-ingress-approvals.js";
 import type { IngressRoute } from "../../channels/plugin-ingress.js";
-import type { GatewayConfig } from "../../config.js";
 import {
   getGatewayDb,
   initGatewayDb,
@@ -41,6 +40,11 @@ import type {
   HandleInboundOptions,
   InboundAdmission,
 } from "../../handlers/handle-inbound.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 /**
  * The gate reaches the ACL database and the trust resolver, neither of which a
@@ -48,7 +52,6 @@ import type {
  * rather than injected, so the route calls it the way production does.
  */
 let admitImpl: (
-  config: GatewayConfig,
   event: GatewayInboundEvent,
   options?: HandleInboundOptions,
 ) => Promise<InboundAdmission> = async () => ADMIT_GUARDIAN;
@@ -59,13 +62,12 @@ const gateCalls: {
 
 mock.module("../../handlers/handle-inbound.js", () => ({
   admitInbound: (
-    config: GatewayConfig,
     event: GatewayInboundEvent,
     options?: HandleInboundOptions,
   ) => {
     gateCalls.events.push(event);
     gateCalls.options.push(options);
-    return admitImpl(config, event, options);
+    return admitImpl(event, options);
   },
 }));
 
@@ -76,7 +78,9 @@ let activeCredentials: CredentialCache;
 
 mock.module("../../config.js", () => ({
   ...realConfig,
-  getConfig: () => CONFIG,
+  getAssistantRuntimeBaseUrl: () => CONFIG?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => CONFIG?.tunnelBaseUrl,
+      getGatewayPort: () => CONFIG?.port ?? 7830,
 }));
 
 mock.module("../../credential-cache.js", () => ({

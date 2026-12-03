@@ -2,7 +2,11 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { LOCAL_ASSISTANT_ID } from "../assistant-id.js";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import { SlackStore } from "../db/slack-store.js";
 import * as schema from "../db/schema.js";
 import type { NormalizedSlackEvent } from "../slack/message-schemas.js";
@@ -107,7 +111,6 @@ function createHarness(
     botUserId: "UBOT",
     botUsername: "assistant",
     teamName: "Example Team",
-    gatewayConfig: makeConfig(),
     threadMode: "mention_then_thread",
   };
   harness.onEvent = onEvent;

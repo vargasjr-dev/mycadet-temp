@@ -4,7 +4,6 @@
  */
 
 import { getCredentials } from "../credential-cache.js";
-import { getConfig } from "../config.js";
 import { getConfigFileCache } from "../config-file-cache.js";
 import { credentialKey } from "../credential-key.js";
 import { CredentialWatcher } from "../credential-watcher.js";
@@ -88,7 +87,6 @@ async function reconcile(
       readLegacyAllowedChannelIds,
     },
     createDiscordInboundEventHandler({
-      config: getConfig(),
       log,
       forwardQueue,
     }),

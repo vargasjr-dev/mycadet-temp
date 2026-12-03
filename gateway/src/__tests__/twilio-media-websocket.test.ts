@@ -1,12 +1,18 @@
 import { describe, test, expect, mock, beforeEach, afterAll } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 let testConfig = makeConfig();
 mock.module("../config.js", () => ({
   getRuntimeTimeoutMs: () => 30000,
-  getConfig: () => testConfig,
+  getAssistantRuntimeBaseUrl: () => testConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => testConfig?.tunnelBaseUrl,
+      getGatewayPort: () => testConfig?.port ?? 7830,
 }));
 
 const {
@@ -243,7 +249,7 @@ describe("handleTwilioMediaWs", () => {
     expect(upgradeData.wsType).toBe("twilio-media-stream");
     expect(upgradeData.callSessionId).toBe("sess-42");
     expect(upgradeData.assistantRuntimeBaseUrl).toBe(
-      config.assistantRuntimeBaseUrl,
+      "http://localhost:7821",
     );
   });
 

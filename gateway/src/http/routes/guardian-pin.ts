@@ -33,11 +33,11 @@
  * calling {@link authorizeGuardianStream}, which runs both shapes in order.
  */
 
+import { getTunnelBaseUrl } from "../../config.js";
 import type { Logger } from "pino";
 
 import { authorizeRuntimeAudioStream } from "./runtime-audio-stream.js";
 import { findCadetGuardian } from "../../auth/guardian-bootstrap.js";
-import type { GatewayConfig } from "../../config.js";
 import { getIsCloud } from "../../cloud-url.js";
 import { requestHasTunnelBridgeAuth } from "../../tunnel/bridge-auth.js";
 import { readStoredCloudUserId } from "../../cloud-identity.js";
@@ -56,10 +56,8 @@ const TUNNEL_ACTOR_HEADER = "x-tunnel-actor";
  * whether there is a bridge to have come through. A gateway with no tunnel
  * never sees tunnel traffic, so its routes go straight to the token path.
  */
-export function acceptsTunnelAttestation(
-  config: Pick<GatewayConfig, "tunnelBaseUrl">,
-): boolean {
-  return getIsCloud() || config.tunnelBaseUrl !== undefined;
+export function acceptsTunnelAttestation(): boolean {
+  return getIsCloud() || getTunnelBaseUrl() !== undefined;
 }
 
 /** Tunnel-attested managed caller context, extracted from injected headers. */
@@ -161,7 +159,6 @@ export async function requireBoundGuardian(
  */
 export async function authorizeGuardianStream(
   req: Request,
-  config: GatewayConfig,
   log: Logger,
 ): Promise<Response | null> {
   // Checked here as well as in the shared gate, because the cloud path
@@ -171,7 +168,7 @@ export async function authorizeGuardianStream(
     return new Response("Upgrade Required", { status: 426 });
   }
 
-  if (acceptsTunnelAttestation(config)) {
+  if (acceptsTunnelAttestation()) {
     const tunnelContext = extractTunnelAttestedContext(req);
     if (tunnelContext) {
       if (requestHasTunnelBridgeAuth(req)) {
@@ -192,7 +189,7 @@ export async function authorizeGuardianStream(
     }
   }
 
-  const auth = authorizeRuntimeAudioStream(req, config, log);
+  const auth = authorizeRuntimeAudioStream(req, log);
   if (!auth.ok) {
     return auth.response;
   }

@@ -60,7 +60,6 @@ describe("authorizeGuardianStream: the actor token path", () => {
       new Request(token ? `${STREAM_URL}?token=${token}` : STREAM_URL, {
         headers: { upgrade: "websocket" },
       }),
-      config,
       log,
     );
 
@@ -112,7 +111,6 @@ describe("authorizeGuardianStream: the actor token path", () => {
   test("returns 426 when the request is not a WebSocket upgrade", async () => {
     const res = await authorizeGuardianStream(
       new Request(`${STREAM_URL}?token=${mintEdgeToken()}`),
-      makeConfig(),
       log,
     );
 
@@ -166,10 +164,14 @@ describe("authorizeGuardianStream: the tunnel-attested managed path", () => {
     if (bridgeProof) {
       setTunnelBridgeAuthHeader(headers);
     }
+    if (tunnelBaseUrl) {
+      process.env.TUNNEL_BASE_URL = tunnelBaseUrl;
+    } else {
+      delete process.env.TUNNEL_BASE_URL;
+    }
     const query = token ? `?token=${token}` : "";
     return authorizeGuardianStream(
       new Request(`${STREAM_URL}${query}`, { headers }),
-      makeConfig({ tunnelBaseUrl }),
       log,
     );
   };

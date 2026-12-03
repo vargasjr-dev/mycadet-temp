@@ -11,7 +11,11 @@
  * verification intercept so only the forwarding path is exercised.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "../runtime/client.js";
 import type { GatewayInboundEvent } from "../channels/inbound-event.js";
@@ -26,7 +30,6 @@ const fetchMock: ReturnType<typeof mock<FetchFn>> = mock(
 let runtimePayloads: RuntimeInboundPayload[] = [];
 const forwardToRuntimeMock = mock(
   async (
-    _config: GatewayConfig,
     payload: RuntimeInboundPayload,
   ): Promise<RuntimeInboundResponse> => {
     runtimePayloads.push(payload);
@@ -121,7 +124,6 @@ afterEach(() => {
 describe("handle-inbound app context", () => {
   test("forwards source.appContext onto sourceMetadata verbatim", async () => {
     await handleInbound(
-      makeConfig(),
       makeSlackEvent({ appContext: APP_CONTEXT }),
       ROUTING,
     );
@@ -133,7 +135,7 @@ describe("handle-inbound app context", () => {
   });
 
   test("omits appContext entirely when the event carries none", async () => {
-    await handleInbound(makeConfig(), makeSlackEvent(), ROUTING);
+    await handleInbound(makeSlackEvent(), ROUTING);
 
     expect(forwardToRuntimeMock).toHaveBeenCalledTimes(1);
     expect(runtimePayloads[0]!.sourceMetadata).not.toHaveProperty("appContext");

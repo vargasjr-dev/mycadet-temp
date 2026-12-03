@@ -9,7 +9,6 @@ import {
   renderSlackInboundText,
   type SlackTextRenderContext,
 } from "./render-text.js";
-import type { GatewayConfig } from "../config.js";
 import { resolveAssistant, isRejection } from "../routing/resolve-assistant.js";
 
 /**
@@ -30,7 +29,6 @@ import { resolveAssistant, isRejection } from "../routing/resolve-assistant.js";
 export function normalizeSlackMessageEdit(
   event: unknown,
   eventId: string,
-  config: GatewayConfig,
   renderContext?: SlackTextRenderContext,
 ): NormalizedSlackEvent | null {
   const parsed = slackMessageChangedEventSchema.safeParse(event);
@@ -138,7 +136,6 @@ export function normalizeSlackMessageEdit(
 export function normalizeSlackMessageDelete(
   event: unknown,
   eventId: string,
-  config: GatewayConfig,
   options?: { selfAuthored?: boolean },
 ): NormalizedSlackEvent | null {
   const parsed = slackMessageDeletedEventSchema.safeParse(event);

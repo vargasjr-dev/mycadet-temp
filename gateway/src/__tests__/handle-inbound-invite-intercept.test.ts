@@ -18,7 +18,11 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { DELIVER_GATEWAY_REPLY_IPC_METHOD } from "@mycadet/gateway-client";
 
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "../runtime/client.js";
 import type { GatewayInboundEvent } from "../channels/inbound-event.js";
@@ -26,7 +30,6 @@ import type { GatewayInboundEvent } from "../channels/inbound-event.js";
 let runtimePayloads: RuntimeInboundPayload[] = [];
 const forwardToRuntimeMock = mock(
   async (
-    _config: GatewayConfig,
     payload: RuntimeInboundPayload,
   ): Promise<RuntimeInboundResponse> => {
     runtimePayloads.push(payload);
@@ -228,7 +231,7 @@ describe("handle-inbound invite redemption intercept", () => {
     seedContact("c1");
     const inviteId = seedInvite();
 
-    const result = await handleInbound(makeConfig(), makeEvent(), {
+    const result = await handleInbound(makeEvent(), {
       ...ROUTING,
       replyCallbackUrl: REPLY_URL,
     });
@@ -273,7 +276,7 @@ describe("handle-inbound invite redemption intercept", () => {
     const inviteId = seedInvite();
     replyDeliveryFails = true;
 
-    const result = await handleInbound(makeConfig(), makeEvent(), {
+    const result = await handleInbound(makeEvent(), {
       ...ROUTING,
       replyCallbackUrl: REPLY_URL,
     });
@@ -292,7 +295,7 @@ describe("handle-inbound invite redemption intercept", () => {
     seedContact("c1");
     seedInvite();
 
-    const result = await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    const result = await handleInbound(makeEvent(), ROUTING);
 
     expect(result.inviteIntercepted).toBe(true);
     expect(result.inviteReplyText).toBe("Welcome! You've been granted access.");
@@ -304,7 +307,6 @@ describe("handle-inbound invite redemption intercept", () => {
     const inviteId = seedInvite();
 
     const result = await handleInbound(
-      makeConfig(),
       makeEvent({
         message: {
           conversationExternalId: "chat-sender",
@@ -329,7 +331,7 @@ describe("handle-inbound invite redemption intercept", () => {
   test("bare 6-digit matching no invite falls through to normal forwarding", async () => {
     seedContact("c1");
 
-    const result = await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    const result = await handleInbound(makeEvent(), ROUTING);
 
     expect(result.inviteIntercepted).toBeUndefined();
     expect(result.forwarded).toBe(true);
@@ -341,7 +343,7 @@ describe("handle-inbound invite redemption intercept", () => {
     seedChannel({ contactId: "c1", address: "U_SENDER", status: "active" });
     const inviteId = seedInvite();
 
-    const result = await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    const result = await handleInbound(makeEvent(), ROUTING);
 
     expect(result.inviteIntercepted).toBeUndefined();
     expect(result.forwarded).toBe(true);
@@ -353,7 +355,6 @@ describe("handle-inbound invite redemption intercept", () => {
     const inviteId = seedInvite({ sourceChannel: "phone" });
 
     const result = await handleInbound(
-      makeConfig(),
       makeEvent({ sourceChannel: "phone" }),
       ROUTING,
     );
@@ -367,7 +368,7 @@ describe("handle-inbound invite redemption intercept", () => {
     seedContact("c1");
     const inviteId = seedInvite({ sourceChannel: "whatsapp" });
 
-    const result = await handleInbound(makeConfig(), makeEvent(), {
+    const result = await handleInbound(makeEvent(), {
       ...ROUTING,
       replyCallbackUrl: REPLY_URL,
     });
@@ -388,7 +389,7 @@ describe("handle-inbound invite redemption intercept", () => {
     seedChannel({ contactId: "c1", address: "U_SENDER", status: "blocked" });
     const inviteId = seedInvite();
 
-    const result = await handleInbound(makeConfig(), makeEvent(), {
+    const result = await handleInbound(makeEvent(), {
       ...ROUTING,
       replyCallbackUrl: REPLY_URL,
     });
@@ -408,7 +409,7 @@ describe("handle-inbound invite redemption intercept", () => {
     const inviteId = seedInvite();
     assistantMirrorDown = true;
 
-    const result = await handleInbound(makeConfig(), makeEvent(), {
+    const result = await handleInbound(makeEvent(), {
       ...ROUTING,
       replyCallbackUrl: REPLY_URL,
     });
@@ -437,7 +438,7 @@ describe("handle-inbound invite redemption intercept", () => {
       pendingReplyText: "Verified!",
     };
 
-    const result = await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    const result = await handleInbound(makeEvent(), ROUTING);
 
     expect(result.verificationIntercepted).toBe(true);
     expect(result.inviteIntercepted).toBeUndefined();

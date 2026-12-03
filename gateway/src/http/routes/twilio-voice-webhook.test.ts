@@ -16,11 +16,14 @@
  * directly (rather than standing up a real store) so each test can flip the
  * resolved floor / flag in isolation.
  */
-import { describe, test, expect, mock, beforeEach } from "bun:test";
+import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { resolvePublicBaseWssUrl } from "../../runtime/client.js";
 
-import type { GatewayConfig } from "../../config.js";
-import { makeGatewayConfig } from "../../__tests__/helpers/gateway-config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import type { ConfigFileCache } from "../../config-file-cache.js";
 import * as realGatewayClient from "@mycadet/gateway-client";
 import * as realConfig from "../../config.js";
@@ -31,7 +34,6 @@ let forwardCalled = false;
 
 mock.module("../../runtime/client.js", () => ({
   forwardTwilioVoiceWebhook: async (
-    _config: unknown,
     params: Record<string, string>,
     originalUrl: string,
   ) => {
@@ -90,9 +92,7 @@ mock.module("../../risk/admission-policy-cache.js", () => ({
 
 // ── Test config ────────────────────────────────────────────────────────
 
-const baseConfig: GatewayConfig = makeGatewayConfig({
-  assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
-});
+const baseConfig: GatewayConfig = { assistantRuntimeBaseUrl: "http://localhost:7821", port: 7830,  };
 
 function makeVoiceRequest(
   params: Record<string, string>,
@@ -132,7 +132,9 @@ let activeConfigFile: ConfigFileCache;
 
 mock.module("../../config.js", () => ({
   ...realConfig,
-  getConfig: () => baseConfig,
+  getAssistantRuntimeBaseUrl: () => baseConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => baseConfig?.tunnelBaseUrl,
+      getGatewayPort: () => baseConfig?.port ?? 7830,
 }));
 
 mock.module("../../credential-cache.js", () => ({
@@ -343,21 +345,17 @@ describe("twilio voice webhook handler", () => {
 // ── resolvePublicBaseWssUrl unit tests ─────────────────────────────────
 
 describe("resolvePublicBaseWssUrl", () => {
-  const baseConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:3000",
-  } as Parameters<typeof resolvePublicBaseWssUrl>[0];
+  afterEach(() => {
+    delete baseConfig.tunnelBaseUrl;
+  });
 
   test("returns undefined when neither tunnelBaseUrl nor configFile publicBaseUrl is set", () => {
-    expect(resolvePublicBaseWssUrl(baseConfig)).toBeUndefined();
+    expect(resolvePublicBaseWssUrl(undefined)).toBeUndefined();
   });
 
   test("uses tunnelBaseUrl + cloudAssistantId when both are present", () => {
-    const config = {
-      ...baseConfig,
-      tunnelBaseUrl: "https://dev-tunnel.mycadet.ai",
-    };
+    baseConfig.tunnelBaseUrl = "https://dev-tunnel.mycadet.ai";
     const result = resolvePublicBaseWssUrl(
-      config,
       undefined,
       "abc12345-0000-0000-0000-000000000000",
     );
@@ -367,18 +365,14 @@ describe("resolvePublicBaseWssUrl", () => {
   });
 
   test("uses configFile publicBaseUrl before tunnelBaseUrl fallback", () => {
-    const config = {
-      ...baseConfig,
-      tunnelBaseUrl: "http://host.docker.internal:8501",
-    };
+    process.env.TUNNEL_BASE_URL = "http://host.docker.internal:8501";
     const mockConfigFile = {
       getString: (section: string, key: string) =>
         section === "ingress" && key === "publicBaseUrl"
           ? "https://tunnel-public.example.test/abc12345-0000-0000-0000-000000000000"
           : undefined,
-    } as Parameters<typeof resolvePublicBaseWssUrl>[1];
+    } as unknown as Parameters<typeof resolvePublicBaseWssUrl>[0];
     const result = resolvePublicBaseWssUrl(
-      config,
       mockConfigFile,
       "abc12345-0000-0000-0000-000000000000",
     );
@@ -388,29 +382,22 @@ describe("resolvePublicBaseWssUrl", () => {
   });
 
   test("falls back to configFile publicBaseUrl when cloudAssistantId is missing", () => {
-    const config = {
-      ...baseConfig,
-      tunnelBaseUrl: "https://dev-tunnel.mycadet.ai",
-    };
+    baseConfig.tunnelBaseUrl = "https://dev-tunnel.mycadet.ai";
     const mockConfigFile = {
       getString: (section: string, key: string) =>
         section === "ingress" && key === "publicBaseUrl"
           ? "https://dev-tunnel.mycadet.ai/abc12345-0000-0000-0000-000000000000"
           : undefined,
-    } as Parameters<typeof resolvePublicBaseWssUrl>[1];
-    const result = resolvePublicBaseWssUrl(config, mockConfigFile, undefined);
+    } as unknown as Parameters<typeof resolvePublicBaseWssUrl>[0];
+    const result = resolvePublicBaseWssUrl(mockConfigFile, undefined);
     expect(result).toBe(
       "wss://dev-tunnel.mycadet.ai/abc12345-0000-0000-0000-000000000000",
     );
   });
 
   test("uses assistant ID from validated platform callback URL with Tunnel", () => {
-    const config = {
-      ...baseConfig,
-      tunnelBaseUrl: "https://staging-tunnel.mycadet.ai",
-    };
+    baseConfig.tunnelBaseUrl = "https://staging-tunnel.mycadet.ai";
     const result = resolvePublicBaseWssUrl(
-      config,
       undefined,
       undefined,
       "https://staging-cloud.mycadet.ai/v1/gateway/callbacks/019e2d0d-f355-744c-a12c-d7e7dcefcf1e/webhooks/twilio/voice/?callSessionId=37b47ade-2eaf-469a-bede-6f2454875e6e",
@@ -421,18 +408,14 @@ describe("resolvePublicBaseWssUrl", () => {
   });
 
   test("prefers validated platform callback URL over stale configFile publicBaseUrl", () => {
-    const config = {
-      ...baseConfig,
-      tunnelBaseUrl: "https://staging-tunnel.mycadet.ai",
-    };
+    baseConfig.tunnelBaseUrl = "https://staging-tunnel.mycadet.ai";
     const mockConfigFile = {
       getString: (section: string, key: string) =>
         section === "ingress" && key === "publicBaseUrl"
           ? "https://stale-tunnel.example.test"
           : undefined,
-    } as Parameters<typeof resolvePublicBaseWssUrl>[1];
+    } as unknown as Parameters<typeof resolvePublicBaseWssUrl>[0];
     const result = resolvePublicBaseWssUrl(
-      config,
       mockConfigFile,
       undefined,
       "https://staging-cloud.mycadet.ai/v1/gateway/callbacks/019e2d0d-f355-744c-a12c-d7e7dcefcf1e/webhooks/twilio/voice?callSessionId=sess-1",
@@ -443,29 +426,22 @@ describe("resolvePublicBaseWssUrl", () => {
   });
 
   test("does not use a cloud callback URL as the websocket base", () => {
-    const config = {
-      ...baseConfig,
-      tunnelBaseUrl: "https://staging-tunnel.mycadet.ai",
-    };
+    baseConfig.tunnelBaseUrl = "https://staging-tunnel.mycadet.ai";
     const mockConfigFile = {
       getString: (section: string, key: string) =>
         section === "ingress" && key === "publicBaseUrl"
           ? "https://staging-cloud.mycadet.ai/v1/gateway/callbacks/019e2d0d-f355-744c-a12c-d7e7dcefcf1e"
           : undefined,
-    } as Parameters<typeof resolvePublicBaseWssUrl>[1];
-    const result = resolvePublicBaseWssUrl(config, mockConfigFile, undefined);
+    } as unknown as Parameters<typeof resolvePublicBaseWssUrl>[0];
+    const result = resolvePublicBaseWssUrl(mockConfigFile, undefined);
     expect(result).toBe(
       "wss://staging-tunnel.mycadet.ai/019e2d0d-f355-744c-a12c-d7e7dcefcf1e",
     );
   });
 
   test("strips trailing slash from tunnelBaseUrl before joining assistant ID", () => {
-    const config = {
-      ...baseConfig,
-      tunnelBaseUrl: "https://dev-tunnel.mycadet.ai/",
-    };
+    baseConfig.tunnelBaseUrl = "https://dev-tunnel.mycadet.ai/";
     const result = resolvePublicBaseWssUrl(
-      config,
       undefined,
       "abc12345-0000-0000-0000-000000000000",
     );

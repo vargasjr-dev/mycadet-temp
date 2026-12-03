@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { ServerWebSocket } from "bun";
 import { forwardedIdentityHeaders } from "@mycadet/assistant-client";
 import { getAuthRateLimiter } from "./auth-rate-limiter.js";
-import { loadConfig } from "./config.js";
+import { getAssistantRuntimeBaseUrl, getGatewayPort } from "./config.js";
 import { CircuitBreakerOpenError } from "./runtime/client.js";
 import {
   closeTwilioMediaStream,
@@ -109,8 +109,6 @@ function closeUnknownSocket(
 }
 
 export async function startServer(): Promise<() => void> {
-  const config = loadConfig();
-
   /** Stamp the assistant version header on a response. */
   function stampVersion<T extends Response>(res: T): T {
     res.headers.set(VERSION_HEADER_NAME, VERSION_HEADER_VALUE);
@@ -118,7 +116,7 @@ export async function startServer(): Promise<() => void> {
   }
 
   const server = Bun.serve({
-    port: config.port,
+    port: getGatewayPort(),
     idleTimeout: 0,
     // Match the daemon's 512 MB limit (assistant/src/runtime/http-server.ts)
     // to accommodate large app package uploads.
@@ -289,7 +287,7 @@ export async function startServer(): Promise<() => void> {
       // pre-upgrade migration state through the gateway.
       try {
         const upstream = await fetch(
-          `${config.assistantRuntimeBaseUrl}/v1/health`,
+          `${getAssistantRuntimeBaseUrl()}/v1/health`,
           {
             signal: AbortSignal.timeout(3000),
             headers: forwardedIdentityHeaders(),
@@ -325,7 +323,7 @@ export async function startServer(): Promise<() => void> {
       // detect terminally failed migrations.
       try {
         const upstream = await fetch(
-          `${config.assistantRuntimeBaseUrl}/readyz`,
+          `${getAssistantRuntimeBaseUrl()}/readyz`,
           { signal: AbortSignal.timeout(3000) },
         );
         const upstreamBody = (await upstream

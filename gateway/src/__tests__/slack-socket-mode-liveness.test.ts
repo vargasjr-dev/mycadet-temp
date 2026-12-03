@@ -1,3 +1,8 @@
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 /**
  * Connection-lifecycle tests for the Slack Socket Mode client.
  *
@@ -12,7 +17,6 @@
  * these tests observe has to come from the client deciding for itself.
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { makeGatewayConfig } from "./helpers/gateway-config.js";
 import type { NormalizedSlackEvent } from "../slack/message-schemas.js";
 import {
   DEFAULT_PONG_DEADLINE_MS,
@@ -169,7 +173,6 @@ function makeConfig(): SlackSocketModeConfig {
     botUsername: "assistant",
     botId: "BBOT",
     teamName: "Example Team",
-    gatewayConfig: makeGatewayConfig(),
     threadMode: "mention_then_thread",
   };
 }

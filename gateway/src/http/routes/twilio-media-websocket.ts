@@ -7,7 +7,7 @@ import type { RouteDefinition } from "./types.js";
 
 import { validateEdgeToken } from "../../auth/token-exchange.js";
 import type { ScopeProfile } from "../../auth/types.js";
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
 import { getLogger } from "../../logger.js";
 import { Server, ServerWebSocket } from "bun";
 import { z } from "zod";
@@ -98,7 +98,6 @@ export function handleTwilioMediaWs(
   req: Request,
   server: Server<unknown>,
 ): Response | undefined {
-  const config = getConfig();
   const url = new URL(req.url);
   const { callSessionId, token: pathToken } = extractMediaStreamMetadata(url);
 
@@ -117,7 +116,7 @@ export function handleTwilioMediaWs(
     data: {
       wsType: "twilio-media-stream",
       callSessionId,
-      assistantRuntimeBaseUrl: config.assistantRuntimeBaseUrl,
+      assistantRuntimeBaseUrl: getAssistantRuntimeBaseUrl(),
     } satisfies MediaStreamSocketData,
   });
 

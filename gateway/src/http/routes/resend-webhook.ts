@@ -2,7 +2,6 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
-import { getConfig } from "../../config.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {
@@ -297,7 +296,6 @@ export function resetForTests(): void {
 /** The `/webhooks/resend` provider callback. Reads the config and credential
  * singletons at request time — no factory, no injection. */
 export async function handleResendWebhook(req: Request): Promise<Response> {
-  const config = getConfig();
   const credentials = getCredentials();
   const dedupCache = getResendDedupCache();
 
@@ -425,7 +423,6 @@ export async function handleResendWebhook(req: Request): Promise<Response> {
   // ── Forward through the shared email pipeline ───────────────────
 
   return runEmailInboundPipeline({
-    config,
     log: tlog,
     label: "Resend",
     source: "resend",

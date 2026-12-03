@@ -7,7 +7,6 @@ import {
 import type { CredentialCache } from "../credential-cache.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
 import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../constants.js";
-import type { GatewayConfig } from "../config.js";
 import { credentialKey } from "../credential-key.js";
 import { getLogger } from "../logger.js";
 import { verifyTwilioSignature } from "./verify.js";
@@ -218,7 +217,6 @@ function isPublicIngressDisabled(
  */
 export async function validateTwilioWebhookRequest(
   req: Request,
-  config: GatewayConfig,
   caches?: TwilioValidationCaches,
 ): Promise<TwilioValidationSuccess | Response> {
   if (req.method !== "POST") {

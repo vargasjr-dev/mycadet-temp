@@ -1,4 +1,3 @@
-import { getConfig } from "../../config.js";
 import { getConfigFileCache } from "../../config-file-cache.js";
 import { getCredentials } from "../../credential-cache.js";
 import { getLogger } from "../../logger.js";
@@ -15,12 +14,11 @@ const log = getLogger("twilio-status-webhook");
 export async function handleTwilioStatusWebhook(
   req: Request,
 ): Promise<Response> {
-  const config = getConfig();
   const caches = {
     credentials: getCredentials(),
     configFile: getConfigFileCache(),
   };
-  const validation = await validateTwilioWebhookRequest(req, config, caches);
+  const validation = await validateTwilioWebhookRequest(req, caches);
   if (validation instanceof Response) return validation;
 
   const { params } = validation;
@@ -30,7 +28,7 @@ export async function handleTwilioStatusWebhook(
   );
 
   try {
-    const runtimeResponse = await forwardTwilioStatusWebhook(config, params);
+    const runtimeResponse = await forwardTwilioStatusWebhook(params);
     return new Response(runtimeResponse.body, {
       status: runtimeResponse.status,
       headers: runtimeResponse.headers,

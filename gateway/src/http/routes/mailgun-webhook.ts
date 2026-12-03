@@ -1,7 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Logger } from "pino";
 import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
-import { getConfig } from "../../config.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {
@@ -281,7 +280,6 @@ export function resetForTests(): void {
 /** The `/webhooks/mailgun` provider callback. Reads the config and credential
  * singletons at request time — no factory, no injection. */
 export async function handleMailgunWebhook(req: Request): Promise<Response> {
-  const config = getConfig();
   const credentials = getCredentials();
   const dedupCache = getMailgunDedupCache();
 
@@ -385,7 +383,6 @@ export async function handleMailgunWebhook(req: Request): Promise<Response> {
   }
 
   return runEmailInboundPipeline({
-    config,
     log: tlog,
     label: "Mailgun",
     source: "mailgun",

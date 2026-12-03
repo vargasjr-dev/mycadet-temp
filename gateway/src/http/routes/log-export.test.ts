@@ -25,8 +25,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 
-import type { GatewayConfig } from "../../config.js";
-import { makeGatewayConfig } from "../../__tests__/helpers/gateway-config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 
 // ---------------------------------------------------------------------------
 // Mocks — must be registered before importing the handler
@@ -93,7 +96,9 @@ let logConfig: GatewayConfig;
 
 mock.module("../../config.js", () => ({
   getRuntimeTimeoutMs: () => 30000,
-  getConfig: () => logConfig,
+  getAssistantRuntimeBaseUrl: () => logConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+      getTunnelBaseUrl: () => logConfig?.tunnelBaseUrl,
+      getGatewayPort: () => logConfig?.port ?? 7830,
 }));
 
 // Import after mocks
@@ -116,7 +121,7 @@ function makeLogDir(): string {
   return dir;
 }
 
-const baseConfig: GatewayConfig = makeGatewayConfig({});
+const baseConfig: GatewayConfig = { assistantRuntimeBaseUrl: "http://localhost:7821", port: 7830,  };
 
 /** Convert a Node Buffer to a plain ArrayBuffer (avoids SharedArrayBuffer TS errors). */
 function toArrayBuffer(buf: Buffer): ArrayBuffer {

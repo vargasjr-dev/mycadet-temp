@@ -1,5 +1,9 @@
 import { describe, test, expect, mock, afterEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import type { CredentialCache } from "../credential-cache.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
 import { credentialKey } from "../credential-key.js";
@@ -174,7 +178,6 @@ describe("downloadWhatsAppFile", () => {
 
     const config = makeConfig();
     const result = await downloadWhatsAppFile(
-      config,
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       undefined,
@@ -214,7 +217,6 @@ describe("downloadWhatsAppFile", () => {
     });
 
     const result = await downloadWhatsAppFile(
-      makeConfig(),
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       undefined,
@@ -252,7 +254,6 @@ describe("downloadWhatsAppFile", () => {
     });
 
     const result = await downloadWhatsAppFile(
-      makeConfig(),
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       undefined,
@@ -291,7 +292,6 @@ describe("downloadWhatsAppFile", () => {
     });
 
     const result = await downloadWhatsAppFile(
-      makeConfig(),
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       { mimeType: "application/pdf" },
@@ -328,7 +328,6 @@ describe("downloadWhatsAppFile", () => {
     });
 
     const result = await downloadWhatsAppFile(
-      makeConfig(),
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       undefined,
@@ -365,7 +364,6 @@ describe("downloadWhatsAppFile", () => {
     });
 
     const promise = downloadWhatsAppFile(
-      makeConfig(),
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       undefined,
@@ -401,7 +399,6 @@ describe("downloadWhatsAppFile", () => {
     });
 
     const promise = downloadWhatsAppFile(
-      makeConfig(),
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       undefined,
@@ -451,7 +448,6 @@ describe("downloadWhatsAppFile", () => {
     // Allow 1 retry
     const config = makeConfig({});
     const result = await downloadWhatsAppFile(
-      config,
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       undefined,
@@ -474,7 +470,6 @@ describe("downloadWhatsAppFile", () => {
 
     await expect(
       downloadWhatsAppFile(
-        config,
         MEDIA_ID,
         MAX_ATTACHMENT_BYTES,
         undefined,
@@ -510,7 +505,6 @@ describe("downloadWhatsAppFile", () => {
     });
 
     const result = await downloadWhatsAppFile(
-      makeConfig(),
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       { fileName: "invoice.pdf" },
@@ -547,7 +541,6 @@ describe("downloadWhatsAppFile", () => {
     });
 
     const result = await downloadWhatsAppFile(
-      makeConfig(),
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       { mimeType: "application/pdf" },
@@ -585,7 +578,6 @@ describe("downloadWhatsAppFile", () => {
     });
 
     const result = await downloadWhatsAppFile(
-      makeConfig(),
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       undefined,
@@ -600,7 +592,7 @@ describe("downloadWhatsAppFile", () => {
     const config = makeConfig({});
 
     await expect(
-      downloadWhatsAppFile(config, MEDIA_ID, MAX_ATTACHMENT_BYTES),
+      downloadWhatsAppFile(MEDIA_ID, MAX_ATTACHMENT_BYTES),
     ).rejects.toThrow("WhatsApp credentials not configured");
   });
 
@@ -643,7 +635,6 @@ describe("downloadWhatsAppFile", () => {
     );
 
     await downloadWhatsAppFile(
-      makeConfig(),
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
       undefined,

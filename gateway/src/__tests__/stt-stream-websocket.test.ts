@@ -26,7 +26,10 @@ mock.module("../auth/guardian-bootstrap.js", () => ({
 let testConfig = makeConfig();
 mock.module("../config.js", () => ({
   getRuntimeTimeoutMs: () => 30000,
-  getConfig: () => testConfig,
+  getAssistantRuntimeBaseUrl: () =>
+    testConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
+  getTunnelBaseUrl: () => testConfig?.tunnelBaseUrl,
+  getGatewayPort: () => testConfig?.port ?? 7830,
 }));
 
 const {

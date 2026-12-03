@@ -15,7 +15,6 @@ import {
   runtimeAudioStreamSocketState,
 } from "./runtime-audio-stream.js";
 import { authorizeGuardianStream } from "./guardian-pin.js";
-import { getConfig } from "../../config.js";
 import { z } from "zod";
 
 import { getLogger } from "../../logger.js";
@@ -43,8 +42,7 @@ export async function handleDesktopStreamWs(
   req: Request,
   server: Server<unknown>,
 ): Promise<Response | undefined> {
-  const config = getConfig();
-  const denied = await authorizeGuardianStream(req, config, log);
+  const denied = await authorizeGuardianStream(req, log);
   if (denied) {
     return denied;
   }

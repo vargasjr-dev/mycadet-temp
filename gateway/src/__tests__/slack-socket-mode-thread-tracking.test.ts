@@ -2,7 +2,11 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { LOCAL_ASSISTANT_ID } from "../assistant-id.js";
-import type { GatewayConfig } from "../config.js";
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 import { SlackStore } from "../db/slack-store.js";
 import * as schema from "../db/schema.js";
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
@@ -55,7 +59,7 @@ mock.module("../runtime/client.js", () => ({
     }
   },
   forwardToRuntime: mock(
-    async (_config: GatewayConfig, payload: RuntimeInboundPayload) => {
+    async (payload: RuntimeInboundPayload) => {
       runtimePayloads.push(payload);
       return {
         accepted: true,
@@ -156,7 +160,6 @@ function createSlackStore(): { rawDb: Database; store: SlackStore } {
 function createHarness(
   store: SlackStore,
   onEvent: (event: NormalizedSlackEvent) => void,
-  gatewayConfig: GatewayConfig = makeConfig(),
 ): SocketModeHarness {
   const harness = Object.create(
     SlackSocketModeClient.prototype,
@@ -167,7 +170,6 @@ function createHarness(
     botUserId: "UBOT",
     botUsername: "assistant",
     teamName: "Example Team",
-    gatewayConfig,
     threadMode: "mention_then_thread",
   };
   harness.onEvent = onEvent;
@@ -1740,7 +1742,6 @@ describe("SlackSocketModeClient thread tracking", () => {
 
   test("emits a plain app mention without resolving the event channel name", async () => {
     const { rawDb, store } = createSlackStore();
-    const config = makeConfig();
     const emitted: NormalizedSlackEvent[] = [];
     const client = createHarness(store, (event) => emitted.push(event));
     const ws = makeOpenSocket();
@@ -1795,7 +1796,7 @@ describe("SlackSocketModeClient thread tracking", () => {
       // call this endpoint has to be justified here.
       expect(conversationInfoChannels).toEqual(["C-thread"]);
 
-      await handleInbound(config, emitted[0].event, {
+      await handleInbound(emitted[0].event, {
         routingOverride: emitted[0].routing,
       });
 
@@ -1874,14 +1875,9 @@ describe("SlackSocketModeClient event classification admit conditions", () => {
     store: SlackStore,
     innerEvent: Record<string, unknown>,
     eventId: string,
-    gatewayConfig?: GatewayConfig,
   ): { emitted: NormalizedSlackEvent[]; run: () => Promise<void> } {
     const emitted: NormalizedSlackEvent[] = [];
-    const client = createHarness(
-      store,
-      (event) => emitted.push(event),
-      gatewayConfig,
-    );
+    const client = createHarness(store, (event) => emitted.push(event));
     const ws = makeOpenSocket();
     return {
       emitted,

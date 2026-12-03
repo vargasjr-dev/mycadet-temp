@@ -51,7 +51,6 @@ import {
   type InboundAdmission,
 } from "../../handlers/handle-inbound.js";
 import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
-import type { GatewayConfig } from "../../config.js";
 import { credentialKey } from "../../credential-key.js";
 import {
   commitInboundEvent,
@@ -62,7 +61,10 @@ import {
   resolveCredentialWithRefresh,
   verifySecretWithRefresh,
 } from "../../credential-refresh.js";
-import { getConfig, getRuntimeTimeoutMs } from "../../config.js";
+import {
+  getAssistantRuntimeBaseUrl,
+  getRuntimeTimeoutMs,
+} from "../../config.js";
 import { getConfigFileCache } from "../../config-file-cache.js";
 import { getCredentials } from "../../credential-cache.js";
 import { resolveCachedPluginIngress } from "../../channels/plugin-ingress-approvals.js";
@@ -133,7 +135,6 @@ function pluginRouteUpstreamPath(plugin: string, path: string): string {
  * What a forward to the plugin needs, gathered once at the route.
  */
 interface PluginForward {
-  config: GatewayConfig;
   plugin: string;
   /** The declared path, not the requested spelling. */
   routePath: string;
@@ -156,7 +157,7 @@ interface PluginForward {
  * side is the plugin doing the job it exists for.
  */
 async function forwardToPlugin(forward: PluginForward): Promise<Response> {
-  const { config, plugin, routePath, req, body, search, fetchImpl } = forward;
+  const { plugin, routePath, req, body, search, fetchImpl } = forward;
   const start = performance.now();
   // The body is already drained, so hand the proxy a request carrying the
   // bytes we accepted rather than the consumed original.
@@ -166,7 +167,7 @@ async function forwardToPlugin(forward: PluginForward): Promise<Response> {
     body: METHODS_WITHOUT_BODY.has(req.method) ? undefined : body,
   });
   const forwarded = await proxyForwardToResponse(forwardable, {
-    baseUrl: config.assistantRuntimeBaseUrl,
+    baseUrl: getAssistantRuntimeBaseUrl(),
     // Forward under the declared path, not the requested spelling: matching
     // ignores a trailing slash, and the plugin serves the path it declared.
     path: pluginRouteUpstreamPath(plugin, routePath),
@@ -242,7 +243,7 @@ async function notifyPluginAdmissionDenied(opts: {
       },
     );
     const response = await proxyForwardToResponse(noticeReq, {
-      baseUrl: forward.config.assistantRuntimeBaseUrl,
+      baseUrl: getAssistantRuntimeBaseUrl(),
       path: pluginRouteUpstreamPath(
         plugin,
         PLUGIN_ADMISSION_DENIED_NOTICE_PATH,
@@ -292,7 +293,6 @@ export async function handlePluginWebhook(
   plugin: string,
   path: string,
 ): Promise<Response> {
-  const config = getConfig();
   const credentials = getCredentials();
   // HMAC payloads can sign the public request URL. Read through the cache so
   // a tunnel registering a public base is picked up without a restart.
@@ -424,7 +424,6 @@ export async function handlePluginWebhook(
   const search = new URL(req.url).search;
 
   const forward = {
-    config,
     plugin,
     routePath: route.path,
     req,
@@ -468,7 +467,7 @@ async function deliverGatedInbound(opts: {
   forward: PluginForward;
 }): Promise<Response> {
   const { inbound, forward } = opts;
-  const { config, plugin, routePath, req, body } = forward;
+  const { plugin, routePath, req, body } = forward;
 
   let parsed: unknown;
   const contentType = (req.headers.get("content-type") ?? "").toLowerCase();
@@ -546,7 +545,7 @@ async function deliverGatedInbound(opts: {
 
   let admission: InboundAdmission;
   try {
-    admission = await admitInbound(config, reading.event, {
+    admission = await admitInbound(reading.event, {
       // Which plugin, for the runtime and for anyone reading a transcript. The
       // route too: a plugin can declare several, and knowing which one a turn
       // arrived on is the difference between a provider misconfiguration and a

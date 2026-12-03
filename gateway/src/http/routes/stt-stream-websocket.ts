@@ -35,7 +35,6 @@ import {
   acceptsTunnelAttestation,
   extractTunnelAttestedContext,
 } from "./guardian-pin.js";
-import { getConfig } from "../../config.js";
 import { getLogger } from "../../logger.js";
 import { requestHasTunnelBridgeAuth } from "../../tunnel/bridge-auth.js";
 
@@ -71,7 +70,6 @@ export function handleSttStreamWs(
   req: Request,
   server: Server<unknown>,
 ): Response | undefined {
-  const config = getConfig();
   // Any valid actor, deliberately. Dictation is the user's own words going
   // to a transcriber and back; it is not a guardian-only surface, and the
   // watch stream's `guardian-pin` check is exactly what this route does not
@@ -82,7 +80,7 @@ export function handleSttStreamWs(
   // know the bridge proof, and an attestation without the proof falls
   // through to the token gate rather than being trusted.
   let managedCaller = false;
-  if (acceptsTunnelAttestation(config)) {
+  if (acceptsTunnelAttestation()) {
     const tunnelContext = extractTunnelAttestedContext(req);
     if (tunnelContext) {
       if (requestHasTunnelBridgeAuth(req)) {
@@ -97,7 +95,7 @@ export function handleSttStreamWs(
     }
   }
   if (!managedCaller) {
-    const auth = authorizeRuntimeAudioStream(req, config, log);
+    const auth = authorizeRuntimeAudioStream(req, log);
     if (!auth.ok) {
       return auth.response;
     }

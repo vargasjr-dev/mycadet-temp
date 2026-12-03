@@ -1,3 +1,8 @@
+type GatewayConfig = {
+  assistantRuntimeBaseUrl?: string;
+  tunnelBaseUrl?: string;
+  port?: number;
+};
 /**
  * Tests for one-time credential-collection links: the credential_requests
  * store lifecycle (atomic claim / redeem / rollback), the public peek/submit
@@ -9,6 +14,7 @@
  */
 
 import {
+  afterEach,
   afterAll,
   beforeAll,
   beforeEach,
@@ -61,14 +67,15 @@ afterAll(() => {
   resetGatewayDb();
 });
 
+afterEach(() => {
+  delete process.env.TUNNEL_BASE_URL;
+});
+
 const fakeConfigFile = (publicBaseUrl?: string) =>
   ({
     getString: (_section: string, field: string) =>
       field === "publicBaseUrl" ? publicBaseUrl : undefined,
   }) as unknown as ConfigFileCache;
-
-const fakeGatewayConfig = (tunnelBaseUrl?: string) =>
-  ({ tunnelBaseUrl }) as unknown as import("../config.js").GatewayConfig;
 
 function mintRow(params?: { expiresAt?: number; purpose?: string }) {
   const token = generateInviteToken();
@@ -95,7 +102,6 @@ function postJson(body: unknown): Request {
 describe("credential-request mint (IPC)", () => {
   test("mints a link whose URL carries the token and whose row stores only the hash", async () => {
     const result = await createCredentialRequest(
-      fakeGatewayConfig(),
       fakeConfigFile("https://assistant.example.com/"),
       { service: "github", field: "api_token", label: "GitHub token" },
     );
@@ -117,9 +123,9 @@ describe("credential-request mint (IPC)", () => {
   });
 
   test("makes public ingress live on the successful mint path", async () => {
+    process.env.TUNNEL_BASE_URL = "https://dev-tunnel.mycadet.ai";
     const ensurePublicIngressLive = mock(async () => {});
     const result = await createCredentialRequest(
-      fakeGatewayConfig("https://dev-tunnel.mycadet.ai"),
       fakeConfigFile(undefined),
       { service: "github", field: "api_token" },
       {
@@ -137,7 +143,6 @@ describe("credential-request mint (IPC)", () => {
     // must NOT be flipped on as a side effect of a failed mint.
     const ensurePublicIngressLive = mock(async () => {});
     const result = await createCredentialRequest(
-      fakeGatewayConfig(),
       fakeConfigFile(undefined),
       { service: "github", field: "api_token" },
       { ensurePublicIngressLive },
@@ -150,7 +155,6 @@ describe("credential-request mint (IPC)", () => {
   test("does not read the cloud assistant id when the config URL resolves", async () => {
     const getCloudAssistantId = mock(async () => "assistant-123");
     const result = await createCredentialRequest(
-      fakeGatewayConfig("https://dev-tunnel.mycadet.ai"),
       fakeConfigFile("https://assistant.example.com"),
       { service: "github", field: "api_token" },
       { getCloudAssistantId },
@@ -162,8 +166,8 @@ describe("credential-request mint (IPC)", () => {
   test("falls back to TUNNEL_BASE_URL + platform assistant id when the config URL is empty", async () => {
     // ingress.publicBaseUrl is Tunnel-managed and cleared on tunnel flaps, so
     // the mint must still resolve a URL from tunnelBaseUrl + the assistant id.
+    process.env.TUNNEL_BASE_URL = "https://dev-tunnel.mycadet.ai";
     const result = await createCredentialRequest(
-      fakeGatewayConfig("https://dev-tunnel.mycadet.ai"),
       fakeConfigFile(undefined),
       { service: "github", field: "api_token" },
       { getCloudAssistantId: async () => "assistant-123" },
@@ -177,7 +181,6 @@ describe("credential-request mint (IPC)", () => {
 
   test("refuses to mint when neither the config URL nor the tunnel fallback resolve", async () => {
     const result = await createCredentialRequest(
-      fakeGatewayConfig(),
       fakeConfigFile(undefined),
       { service: "github", field: "api_token" },
     );
