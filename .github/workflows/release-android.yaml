@@ -154,8 +154,39 @@ jobs:
           path: clients/android/app/build/outputs/bundle/${{ inputs.environment }}Release/*.aab
           if-no-files-found: error
 
+      - name: Publish to Google Play
+        env:
+          # The Google Play publisher service account's key (see
+          # mycadet-cloud terraform modules/prod/github-secrets-android.tf):
+          # the only machine credential Google offers for the Play
+          # Developer API, scoped by its Play Console invite to
+          # publishing alone. Deliberately NOT workload-identity — the
+          # OSS repo holds no GCP project access, just this one key.
+          ANDROID_PLAY_PUBLISHER_JSON: ${{ secrets.ANDROID_PLAY_PUBLISHER_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: /tmp/play-publisher.json
+        run: |
+          if [ -z "$ANDROID_PLAY_PUBLISHER_JSON" ]; then
+            echo "::warning::ANDROID_PLAY_PUBLISHER_JSON is not configured; the signed AAB rides as this run's artifact, unpublished to Google Play"
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$ANDROID_PLAY_PUBLISHER_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          shopt -s nullglob
+          bundles=(clients/android/app/build/outputs/bundle/${{ inputs.environment }}Release/*.aab)
+          if [ "${#bundles[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one signed Android App Bundle, found ${#bundles[@]}"
+            exit 1
+          fi
+
+          bun clients/web/scripts/publish-android-play.ts \
+            --bundle "${bundles[0]}" \
+            --package-id "${{ steps.config.outputs.package_id }}" \
+            --release-name "${{ steps.config.outputs.version_name }}" \
+            --track "${{ steps.config.outputs.track }}"
+
       - name: Remove sensitive build material
         if: ${{ always() }}
         run: |
           rm -f /tmp/cadet-android-upload.jks
+          rm -f /tmp/play-publisher.json
           rm -f clients/android/app/google-services.json
