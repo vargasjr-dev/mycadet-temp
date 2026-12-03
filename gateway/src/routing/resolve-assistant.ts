@@ -1,13 +1,11 @@
 import { LOCAL_ASSISTANT_ID } from "../assistant-id.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
-import type { GatewayConfig } from "../config.js";
 import { getLogger } from "../logger.js";
 import type { RoutingOutcome } from "./types.js";
 
 const log = getLogger("routing");
 
 export function resolveAssistant(
-  config: GatewayConfig,
   conversationId: string | undefined,
   actorId: string | undefined,
 ): RoutingOutcome {
@@ -24,33 +22,11 @@ export function resolveAssistant(
     return { rejected: true, reason: "No routable identity on this event" };
   }
 
-  // Priority 1: explicit conversation_id route
-  for (const entry of config.routingEntries) {
-    if (entry.type === "conversation_id" && entry.key === conversationId) {
-      log.debug(
-        { conversationId, assistantId: entry.assistantId },
-        "Resolved by conversation_id",
-      );
-      return { assistantId: entry.assistantId, routeSource: "conversation_id" };
-    }
-  }
-
-  // Priority 2: explicit actor_id route
-  for (const entry of config.routingEntries) {
-    if (entry.type === "actor_id" && entry.key === actorId) {
-      log.debug(
-        { actorId, assistantId: entry.assistantId },
-        "Resolved by actor_id",
-      );
-      return { assistantId: entry.assistantId, routeSource: "actor_id" };
-    }
-  }
-
-  // Priority 3: the local assistant. A gateway process fronts exactly one
-  // daemon, so any event carrying a routable identity belongs to it — there is
-  // no second backend an unmatched event could have been meant for. Admission
-  // is decided downstream on trust class (see the admission-policy floor in
-  // gateway/CLAUDE.md), not here on whether a routing entry happened to exist.
+  // The local assistant. A gateway process fronts exactly one daemon, so any
+  // event carrying a routable identity belongs to it — there is no second
+  // backend an unmatched event could have been meant for. Admission is decided
+  // downstream on trust class (see the admission-policy floor in
+  // gateway/CLAUDE.md), not here on a routing table.
   log.debug(
     { conversationId, actorId, assistantId: LOCAL_ASSISTANT_ID },
     "Resolved to the local assistant",
@@ -66,7 +42,6 @@ export function resolveAssistant(
  * Reads the mapping from ConfigFileCache when available.
  */
 export function resolveAssistantByPhoneNumber(
-  _config: GatewayConfig,
   toNumber: string,
   configFileCache?: ConfigFileCache,
 ): RoutingOutcome | undefined {

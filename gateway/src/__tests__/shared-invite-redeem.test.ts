@@ -193,8 +193,6 @@ function proxyRequest(path: string, accessToken: string): Request {
   });
 }
 
-const PROXY_CONFIG = {} as unknown as Parameters<typeof tryIpcProxy>[1];
-
 async function resolveInboundTrust(principalId: string) {
   const route = trustVerdictRoutes.find(
     (r) => r.method === "resolve_inbound_trust",
@@ -553,7 +551,6 @@ describe("the redeemed principal", () => {
 
     const res = await tryIpcProxy(
       proxyRequest("/v1/contact-probe", grant.accessToken),
-      PROXY_CONFIG,
     );
 
     expect(res!.status).toBe(200);
@@ -583,7 +580,6 @@ describe("the redeemed principal", () => {
 
     const res = await tryIpcProxy(
       proxyRequest("/v1/messages", grant.accessToken),
-      PROXY_CONFIG,
     );
 
     expect(res!.status).toBe(404);
@@ -633,7 +629,6 @@ describe("the redeemed principal", () => {
 
     const probe = await tryIpcProxy(
       proxyRequest("/v1/contact-probe", rotated.accessToken),
-      PROXY_CONFIG,
     );
     expect(probe!.status).toBe(200);
   });
@@ -642,7 +637,6 @@ describe("the redeemed principal", () => {
     const grant = await redeemOk(await createInvite());
     const before = await tryIpcProxy(
       proxyRequest("/v1/contact-probe", grant.accessToken),
-      PROXY_CONFIG,
     );
     expect(before!.status).toBe(200);
 
@@ -656,7 +650,6 @@ describe("the redeemed principal", () => {
 
     const after = await tryIpcProxy(
       proxyRequest("/v1/contact-probe", grant.accessToken),
-      PROXY_CONFIG,
     );
 
     expect(after!.status).toBe(404);

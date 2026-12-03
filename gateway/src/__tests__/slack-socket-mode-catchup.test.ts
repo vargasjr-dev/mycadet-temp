@@ -41,13 +41,6 @@ function makeConfig(): GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     port: 7830,
-    routingEntries: [
-      {
-        type: "conversation_id",
-        key: "CROUTED01",
-        assistantId: "ast-slack",
-      },
-    ],
   };
 }
 
@@ -435,13 +428,20 @@ describe("replayMissedEvents", () => {
     }
   });
 
-  test("recovers a missed app_mention from a routed channel", async () => {
+  test("recovers a missed app_mention from a known DM channel", async () => {
     const { rawDb, store } = createSlackStore();
     const emitted: NormalizedSlackEvent[] = [];
     const client = createHarness(store, (event) => emitted.push(event));
     const ws = makeOpenSocket();
     client.ws = ws;
 
+    // Known DM channels ride the channel-history fan-out.
+    const now = Date.now();
+    rawDb
+      .prepare(
+        `INSERT INTO contact_channels (id, contact_id, type, address, is_primary, external_chat_id, status, created_at, updated_at) VALUES (?, ?, 'slack', ?, 0, ?, 'verified', ?, ?)`,
+      )
+      .run("cc-dm", "contact-1", "DDMMCHANNEL", "DDMMCHANNEL", now, now);
     store.setLastSeenTsIfGreater("1700000000.000000");
 
     fetchMock = mock(async (input) => {
@@ -465,7 +465,7 @@ describe("replayMissedEvents", () => {
 
       expect(emitted).toHaveLength(1);
       expect(emitted[0].event.source.updateId).toBe(
-        "replay:CROUTED01:1700000050.000000",
+        "replay:DDMMCHANNEL:1700000050.000000",
       );
       expect(emitted[0].event.message.content).toContain("recovered");
       expect(store.getLastSeenTs()).toBe("1700000050.000000");
@@ -532,44 +532,6 @@ describe("replayMissedEvents", () => {
       // pre-flight calls is bounded by the concurrency limit.
       expect(calls).toBeLessThanOrEqual(4);
       expect(emitted).toHaveLength(0);
-    } finally {
-      rawDb.close();
-    }
-  });
-
-  test("ignores routing entries whose key is not a Slack conversation ID", async () => {
-    const { rawDb, store } = createSlackStore();
-    const emitted: NormalizedSlackEvent[] = [];
-    const client = createHarness(store, (event) => emitted.push(event));
-    // Replace the default Slack-shaped routing key with a non-Slack one
-    // (Telegram chat IDs are numeric strings, e.g. "123456789").
-    client.config = {
-      ...client.config,
-      gatewayConfig: {
-        ...client.config.gatewayConfig,
-        routingEntries: [
-          {
-            type: "conversation_id",
-            key: "123456789",
-            assistantId: "ast-telegram",
-          },
-        ],
-      },
-    };
-    const ws = makeOpenSocket();
-    client.ws = ws;
-
-    store.setLastSeenTsIfGreater("1700000000.000000");
-
-    const calls: string[] = [];
-    fetchMock = mock(async (input) => {
-      calls.push(String(input));
-      return makeHistoryResponse([]);
-    });
-
-    try {
-      await client.replayMissedEvents(ws);
-      expect(calls.some((u) => u.includes("channel=123456789"))).toBe(false);
     } finally {
       rawDb.close();
     }
@@ -933,6 +895,13 @@ describe("replayMissedEvents", () => {
     const ws = makeOpenSocket();
     client.ws = ws;
 
+    // Known DM channels ride the channel-history fan-out.
+    const now = Date.now();
+    rawDb
+      .prepare(
+        `INSERT INTO contact_channels (id, contact_id, type, address, is_primary, external_chat_id, status, created_at, updated_at) VALUES (?, ?, 'slack', ?, 0, ?, 'verified', ?, ?)`,
+      )
+      .run("cc-chrono", "contact-1", "DCHRONO01", "DCHRONO01", now, now);
     store.setLastSeenTsIfGreater("1700000000.000000");
 
     fetchMock = mock(async (input) => {
@@ -986,6 +955,12 @@ describe("replayMissedEvents", () => {
     const ws = makeOpenSocket();
     client.ws = ws;
 
+    const now = Date.now();
+    rawDb
+      .prepare(
+        `INSERT INTO contact_channels (id, contact_id, type, address, is_primary, external_chat_id, status, created_at, updated_at) VALUES (?, ?, 'slack', ?, 0, ?, 'verified', ?, ?)`,
+      )
+      .run("cc-files", "contact-1", "DFILESHARE", "DFILESHARE", now, now);
     store.setLastSeenTsIfGreater("1700000000.000000");
 
     const files = [
@@ -1084,29 +1059,24 @@ describe("catch-up preserves room visibility", () => {
     const client = createHarness(store, (event) => emitted.push(event));
     const ws = makeOpenSocket();
     client.ws = ws;
-    // Scoped to this test: a routed private room. Adding it to the shared
-    // config would make every replay test fetch a second channel.
-    client.config.gatewayConfig.routingEntries = [
-      { type: "conversation_id", key: "GPRIVATE01", assistantId: "ast-slack" },
-    ];
+    // A tracked thread is what puts a private room on the catch-up fan-out
+    // (the thread-replies arm, keyed by the room's channel id).
+    store.trackThread("1700000000.000000", "GPRIVATE01", 24 * 60 * 60 * 1_000);
 
     store.setLastSeenTsIfGreater("1700000000.000000");
 
     fetchMock = mock(async (input) => {
       const url = String(input);
-      if (url.includes("conversations.history")) {
-        return makeHistoryResponse(
-          url.includes("GPRIVATE01")
-            ? [
-                {
-                  type: "message",
-                  user: "U-author",
-                  text: "<@UBOT> recovered from a private room",
-                  ts: "1700000060.000000",
-                },
-              ]
-            : [],
-        );
+      if (url.includes("conversations.replies")) {
+        return makeHistoryResponse([
+          {
+            type: "message",
+            user: "U-author",
+            text: "<@UBOT> recovered from a private room",
+            ts: "1700000060.000000",
+            thread_ts: "1700000000.000000",
+          },
+        ]);
       }
       return makeHistoryResponse([]);
     });
@@ -1136,23 +1106,22 @@ describe("catch-up preserves room visibility", () => {
     const ws = makeOpenSocket();
     client.ws = ws;
 
+    // A tracked thread is what puts the room on the catch-up fan-out.
+    store.trackThread("1700000000.000000", "CROUTED01", 24 * 60 * 60 * 1_000);
     store.setLastSeenTsIfGreater("1700000000.000000");
 
     fetchMock = mock(async (input) => {
       const url = String(input);
-      if (url.includes("conversations.history")) {
-        return makeHistoryResponse(
-          url.includes("CROUTED01")
-            ? [
-                {
-                  type: "message",
-                  user: "U-author",
-                  text: "<@UBOT> recovered",
-                  ts: "1700000070.000000",
-                },
-              ]
-            : [],
-        );
+      if (url.includes("conversations.replies")) {
+        return makeHistoryResponse([
+          {
+            type: "message",
+            user: "U-author",
+            text: "<@UBOT> recovered",
+            ts: "1700000070.000000",
+            thread_ts: "1700000000.000000",
+          },
+        ]);
       }
       if (url.includes("conversations.info")) {
         return new Response(

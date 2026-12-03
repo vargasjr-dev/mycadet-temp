@@ -61,7 +61,6 @@ const { resetForTests } = await import("../telegram/dedup.js");
 function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
   const merged: GatewayConfig = {
     assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
     port: 7830,
     ...overrides,
   };
@@ -247,11 +246,7 @@ describe("telegram webhook handler: replyCallbackUrl", () => {
     const saved = process.env.GATEWAY_PORT;
     process.env.GATEWAY_PORT = "9000";
     try {
-      activeConfig = makeConfig({
-        routingEntries: [
-          { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-        ],
-      });
+      activeConfig = makeConfig({});
       installFetchMock();
 
       const payload = makeTelegramPayload("hello");
@@ -276,11 +271,7 @@ describe("telegram webhook handler: replyCallbackUrl", () => {
     const saved = process.env.GATEWAY_PORT;
     delete process.env.GATEWAY_PORT;
     try {
-      activeConfig = makeConfig({
-        routingEntries: [
-          { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-        ],
-      });
+      activeConfig = makeConfig({});
       installFetchMock();
 
       const payload = makeTelegramPayload("hello", 2001);
@@ -308,11 +299,7 @@ describe("telegram webhook handler: replyCallbackUrl", () => {
       }),
     );
     try {
-      activeConfig = makeConfig({
-        routingEntries: [
-          { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-        ],
-      });
+      activeConfig = makeConfig({});
       installFetchMock();
 
       const payload = makeTelegramPayload("hello ingress");
@@ -335,11 +322,7 @@ describe("telegram webhook handler: replyCallbackUrl", () => {
     const saved = process.env.GATEWAY_PORT;
     process.env.GATEWAY_PORT = "9000";
     try {
-      activeConfig = makeConfig({
-        routingEntries: [
-          { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-        ],
-      });
+      activeConfig = makeConfig({});
       installFetchMock();
 
       const base = makeTelegramPayload("hello topic", 2002);
@@ -365,11 +348,7 @@ describe("telegram webhook handler: replyCallbackUrl", () => {
 
 describe("telegram webhook handler: /new rejection", () => {
   test("/start with payload forwards command intent metadata, does not reset conversation, and suppresses ACK", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeTelegramPayload("/start deep-link-token", 2501);
@@ -400,11 +379,7 @@ describe("telegram webhook handler: /new rejection", () => {
   });
 
   test("bare /start (no payload) sends ACK and forwards to runtime", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeTelegramPayload("/start", 2503);
@@ -480,11 +455,7 @@ describe("telegram webhook handler: /new rejection", () => {
   });
 
   test("/new succeeds and sends confirmation when routing matches", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeTelegramPayload("/new", 4001);
@@ -525,11 +496,7 @@ describe("telegram webhook handler: in-flight dedup", () => {
       resolveFirst = r;
     });
 
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
 
     // Install a fetch mock where the runtime inbound call blocks on the first
     // invocation and responds immediately on subsequent ones.
@@ -603,11 +570,7 @@ describe("telegram webhook handler: in-flight dedup", () => {
   });
 
   test("failed processing unreserves, allowing retry to be processed normally", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
 
     let callCount = 0;
     fetchMock = mock(
@@ -673,11 +636,7 @@ describe("telegram webhook handler: in-flight dedup", () => {
   });
 
   test("after successful processing, duplicates return cached success", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
     const payload = makeTelegramPayload("hello", 9003);
 
@@ -719,11 +678,7 @@ function makeCallbackQueryPayload(data: string, updateId = 7001) {
 
 describe("telegram webhook handler: callback_query forwarding", () => {
   test("forwards callback_query data to the runtime with callback metadata", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeCallbackQueryPayload("apr:run-abc:approve", 7001);
@@ -744,11 +699,7 @@ describe("telegram webhook handler: callback_query forwarding", () => {
   });
 
   test("acknowledges the callback query via answerCallbackQuery after forwarding", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeCallbackQueryPayload("apr:run-xyz:reject", 7002);
@@ -767,11 +718,7 @@ describe("telegram webhook handler: callback_query forwarding", () => {
   });
 
   test("does not call answerCallbackQuery for regular text messages", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeTelegramPayload("hello", 7003);
@@ -789,11 +736,7 @@ describe("telegram webhook handler: callback_query forwarding", () => {
   });
 
   test("regular text messages do not include callback metadata in runtime payload", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeTelegramPayload("hello", 7004);
@@ -829,15 +772,7 @@ describe("telegram webhook handler: rooms", () => {
   }
 
   test("a supergroup message that mentions the bot is forwarded with the room facts", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        {
-          type: "conversation_id",
-          key: String(GROUP_CHAT_ID),
-          assistantId: "assistant-a",
-        },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     const res = await handleTelegramWebhook(
@@ -858,15 +793,7 @@ describe("telegram webhook handler: rooms", () => {
   });
 
   test("the bot's identity is resolved once and reused across updates", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        {
-          type: "conversation_id",
-          key: String(GROUP_CHAT_ID),
-          assistantId: "assistant-a",
-        },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     await handleTelegramWebhook(makeWebhookRequest(makeGroupPayload(5101)));
@@ -881,11 +808,7 @@ describe("telegram webhook handler: rooms", () => {
   test("a private-chat message never asks Telegram who the bot is", async () => {
     // Private chats are admitted without the identity, so a deployment that
     // only ever sees them makes no getMe call at all.
-    activeConfig = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "12345", assistantId: "assistant-a" },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     await handleTelegramWebhook(
@@ -901,15 +824,7 @@ describe("telegram webhook handler: rooms", () => {
   test("/new@bot in a supergroup resets the group conversation", async () => {
     // Telegram spells a group command `/new@username`; the route's parser
     // must see `/new`, or the reset silently becomes an ordinary message.
-    activeConfig = makeConfig({
-      routingEntries: [
-        {
-          type: "conversation_id",
-          key: String(GROUP_CHAT_ID),
-          assistantId: "assistant-a",
-        },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     const res = await handleTelegramWebhook(
@@ -931,15 +846,7 @@ describe("telegram webhook handler: rooms", () => {
   });
 
   test("a supergroup message that does not address the bot never reaches the runtime", async () => {
-    activeConfig = makeConfig({
-      routingEntries: [
-        {
-          type: "conversation_id",
-          key: String(GROUP_CHAT_ID),
-          assistantId: "assistant-a",
-        },
-      ],
-    });
+    activeConfig = makeConfig({});
     installFetchMock();
 
     const res = await handleTelegramWebhook(

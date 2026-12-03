@@ -353,20 +353,20 @@ describe("tryIpcProxy", () => {
 
   test("returns null when X-Cadet-Proxy-Server header is missing", async () => {
     const req = new Request("http://localhost:8080/v1/health");
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
     expect(result).toBeNull();
   });
 
   test("returns 404 for non-/v1/ path", async () => {
     const req = makeRequest("/other/path");
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
     expect(result).not.toBeNull();
     expect(result!.status).toBe(404);
   });
 
   test("returns 404 for unmatched route", async () => {
     const req = makeRequest("/v1/nonexistent/path");
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
     expect(result).not.toBeNull();
     expect(result!.status).toBe(404);
   });
@@ -375,7 +375,7 @@ describe("tryIpcProxy", () => {
     // The passthrough forwards caller-authored paths, so an undecodable one
     // is a typo away. It must not surface as an unhandled 500.
     const req = makeRequest("/v1/oauth/proxy/gh/a%zz");
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(400);
 
     const body = (await result!.json()) as { error: { code: string } };
@@ -402,7 +402,7 @@ describe("tryIpcProxy", () => {
       body: JSON.stringify({ message: "hello" }),
     });
 
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
     expect(result).not.toBeNull();
     expect(result!.status).toBe(200);
 
@@ -433,7 +433,7 @@ describe("tryIpcProxy", () => {
     });
 
     const req = makeRequest("/v1/apps/myapp/dist/bundle.js");
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
 
     expect(result).toBeNull();
   });
@@ -497,7 +497,7 @@ describe("tryIpcProxy", () => {
       },
     });
 
-    await tryIpcProxy(req, makeConfig());
+    await tryIpcProxy(req);
 
     const [, params] = ipcCallAssistantMock.mock.calls[0] as [
       string,
@@ -512,9 +512,8 @@ describe("tryIpcProxy", () => {
   });
 
   test("returns 401 when there is no bearer token", async () => {
-    const config = makeConfig();
     const req = makeRequest("/v1/health", { headers: {} });
-    const result = await tryIpcProxy(req, config);
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(401);
   });
 
@@ -523,20 +522,18 @@ describe("tryIpcProxy", () => {
       ok: false,
       reason: "expired",
     }));
-    const config = makeConfig();
     const req = makeRequest("/v1/health", {
       headers: { authorization: "Bearer bad-token" },
     });
-    const result = await tryIpcProxy(req, config);
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(401);
   });
 
   test("passes auth when token is valid", async () => {
-    const config = makeConfig();
     const req = makeRequest("/v1/health", {
       headers: { authorization: "Bearer good-token" },
     });
-    const result = await tryIpcProxy(req, config);
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(200);
     expect(validateEdgeTokenMock).toHaveBeenCalledWith("good-token");
   });
@@ -545,13 +542,12 @@ describe("tryIpcProxy", () => {
     // Cookie custody (#576): the served web holds no token in JS — the
     // cadet_web_access cookie is the credential, and the IPC fast-path must
     // accept it exactly where the HTTP proxy does.
-    const config = makeConfig();
     const req = makeRequest("/v1/health", {
       headers: {
         cookie: `cadet_web_access=${encodeURIComponent("cookie-token")}`,
       },
     });
-    const result = await tryIpcProxy(req, config);
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(200);
     expect(validateEdgeTokenMock).toHaveBeenCalledWith("cookie-token");
   });
@@ -562,7 +558,7 @@ describe("tryIpcProxy", () => {
     });
 
     const req = makeRequest("/v1/health");
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(404);
 
     const body = (await result!.json()) as Record<string, unknown>;
@@ -576,7 +572,7 @@ describe("tryIpcProxy", () => {
     });
 
     const req = makeRequest("/v1/health");
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(502);
   });
 
@@ -595,14 +591,13 @@ describe("tryIpcProxy", () => {
       },
     }));
 
-    const config = makeConfig();
     const req = makeRequest("/v1/oauth/proxy/stripe_link/v1/accounts", {
       headers: {
         authorization: "Bearer valid",
         "x-cadet-subject": "local:self:oauth-proxy.attacker",
       },
     });
-    await tryIpcProxy(req, config);
+    await tryIpcProxy(req);
 
     const [, params] = ipcCallAssistantMock.mock.calls[0] as [
       string,
@@ -613,7 +608,6 @@ describe("tryIpcProxy", () => {
   });
 
   test("derives the principal headers from the verified claims", async () => {
-    const config = makeConfig();
     const req = makeRequest("/v1/health", {
       headers: {
         authorization: "Bearer valid",
@@ -621,7 +615,7 @@ describe("tryIpcProxy", () => {
         "x-cadet-principal-type": "svc_gateway",
       },
     });
-    await tryIpcProxy(req, config);
+    await tryIpcProxy(req);
 
     const [, params] = ipcCallAssistantMock.mock.calls[0] as [
       string,
@@ -639,7 +633,7 @@ describe("tryIpcProxy", () => {
         "x-cadet-subject": "local:self:oauth-proxy.attacker",
       },
     });
-    await tryIpcProxy(req, makeConfig());
+    await tryIpcProxy(req);
 
     const [, params] = ipcCallAssistantMock.mock.calls[0] as [
       string,
@@ -651,7 +645,7 @@ describe("tryIpcProxy", () => {
 
   test("passes query params to IPC", async () => {
     const req = makeRequest("/v1/acp/sessions?limit=10&offset=5");
-    await tryIpcProxy(req, makeConfig());
+    await tryIpcProxy(req);
 
     const [, params] = ipcCallAssistantMock.mock.calls[0] as [
       string,
@@ -685,11 +679,10 @@ describe("policy enforcement", () => {
       },
     }));
 
-    const config = makeConfig();
     const req = makeRequest("/v1/settings", {
       headers: { authorization: "Bearer valid" },
     });
-    const result = await tryIpcProxy(req, config);
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(200);
   });
 
@@ -707,7 +700,6 @@ describe("policy enforcement", () => {
       },
     }));
 
-    const config = makeConfig();
     const req = makeRequest("/v1/calls/start", {
       method: "POST",
       headers: {
@@ -716,7 +708,7 @@ describe("policy enforcement", () => {
       },
       body: JSON.stringify({}),
     });
-    const result = await tryIpcProxy(req, config);
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(403);
 
     const body = (await result!.json()) as { error: { code: string } };
@@ -737,11 +729,10 @@ describe("policy enforcement", () => {
       },
     }));
 
-    const config = makeConfig();
     const req = makeRequest("/v1/settings", {
       headers: { authorization: "Bearer valid" },
     });
-    const result = await tryIpcProxy(req, config);
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(200);
   });
 
@@ -759,11 +750,10 @@ describe("policy enforcement", () => {
       },
     }));
 
-    const config = makeConfig();
     const req = makeRequest("/v1/health", {
       headers: { authorization: "Bearer valid" },
     });
-    const result = await tryIpcProxy(req, config);
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(200);
   });
 
@@ -781,11 +771,10 @@ describe("policy enforcement", () => {
       },
     }));
 
-    const config = makeConfig();
     const req = makeRequest("/v1/settings", {
       headers: { authorization: "Bearer valid" },
     });
-    const result = await tryIpcProxy(req, config);
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(403);
 
     const body = (await result!.json()) as { error: { message: string } };
@@ -859,7 +848,7 @@ describe("single-route grants on the IPC fast path", () => {
       const req = makeRequest("/v1/health", {
         headers: { authorization: "Bearer valid" },
       });
-      const result = await tryIpcProxy(req, makeConfig());
+      const result = await tryIpcProxy(req);
       expect(result!.status).toBe(status);
     },
   );
@@ -871,7 +860,7 @@ describe("single-route grants on the IPC fast path", () => {
       const req = makeRequest("/v1/debug/ping", {
         headers: { authorization: "Bearer valid" },
       });
-      const result = await tryIpcProxy(req, makeConfig());
+      const result = await tryIpcProxy(req);
       expect(result!.status).toBe(status);
     },
   );
@@ -881,7 +870,7 @@ describe("single-route grants on the IPC fast path", () => {
     const req = makeRequest("/v1/health", {
       headers: { authorization: "Bearer valid" },
     });
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
 
     expect(result!.status).toBe(403);
     const body = (await result!.json()) as { error: { code: string } };
@@ -895,7 +884,7 @@ describe("single-route grants on the IPC fast path", () => {
     const req = makeRequest("/v1/oauth/proxy/stripe_link/v1/accounts", {
       headers: { authorization: "Bearer valid" },
     });
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
 
     expect(result!.status).toBe(200);
     const [opId] = ipcCallAssistantMock.mock.calls[0] as [string];
@@ -918,7 +907,7 @@ describe("single-route grants on the IPC fast path", () => {
     const req = makeRequest("/v1/oauth/proxy/stripe_link/v1/accounts", {
       headers: { authorization: "Bearer valid" },
     });
-    expect(await tryIpcProxy(req, makeConfig())).toBeNull();
+    expect(await tryIpcProxy(req)).toBeNull();
   });
 
   test("a speech-relay token is refused on an unprotected route", async () => {
@@ -926,7 +915,7 @@ describe("single-route grants on the IPC fast path", () => {
     const req = makeRequest("/v1/health", {
       headers: { authorization: "Bearer valid" },
     });
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
     expect(result!.status).toBe(403);
   });
 });
@@ -962,7 +951,7 @@ describe("trust class on the IPC fast path", () => {
 
   test("a contact token gets 404 from POST /v1/messages", async () => {
     mockClaims("contact_client_v1");
-    const result = await tryIpcProxy(postJson("/v1/messages"), makeConfig());
+    const result = await tryIpcProxy(postJson("/v1/messages"));
 
     expect(result!.status).toBe(404);
     expect(await result!.json()).toEqual({
@@ -986,7 +975,7 @@ describe("trust class on the IPC fast path", () => {
         method: route.method,
         headers: { authorization: "Bearer valid" },
       });
-      const result = await tryIpcProxy(req, makeConfig());
+      const result = await tryIpcProxy(req);
       if (result?.status !== 404) {
         leaks.push(`${route.method} ${route.endpoint}: ${result?.status}`);
       }
@@ -1001,7 +990,7 @@ describe("trust class on the IPC fast path", () => {
     const req = makeRequest("/v1/oauth/proxy/gh/a%zz", {
       headers: { authorization: "Bearer valid" },
     });
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
 
     expect(result!.status).toBe(404);
     expect(ipcCallAssistantMock).not.toHaveBeenCalled();
@@ -1009,10 +998,7 @@ describe("trust class on the IPC fast path", () => {
 
   test("a guardian token reaches a route admitting guardians and contacts", async () => {
     mockClaims("actor_client_v1");
-    const result = await tryIpcProxy(
-      postJson("/v1/contact-probe"),
-      makeConfig(),
-    );
+    const result = await tryIpcProxy(postJson("/v1/contact-probe"));
 
     expect(result!.status).toBe(200);
     expect(resolveTrustVerdictMock).not.toHaveBeenCalled();
@@ -1020,10 +1006,7 @@ describe("trust class on the IPC fast path", () => {
 
   test("a guardian token gets 404 from a contact-only route, without a lookup", async () => {
     mockClaims("actor_client_v1");
-    const result = await tryIpcProxy(
-      postJson("/v1/contact-only-probe"),
-      makeConfig(),
-    );
+    const result = await tryIpcProxy(postJson("/v1/contact-only-probe"));
 
     expect(result!.status).toBe(404);
     expect(await result!.json()).toEqual({
@@ -1039,7 +1022,7 @@ describe("trust class on the IPC fast path", () => {
     const req = makeRequest("/v1/oauth/proxy/gh/a%zz", {
       headers: { authorization: "Bearer valid" },
     });
-    const result = await tryIpcProxy(req, makeConfig());
+    const result = await tryIpcProxy(req);
 
     expect(result!.status).toBe(400);
     const body = (await result!.json()) as { error: { code: string } };
@@ -1048,7 +1031,7 @@ describe("trust class on the IPC fast path", () => {
 
   test("a guardian token is unaffected and never looked up", async () => {
     mockClaims("actor_client_v1");
-    const result = await tryIpcProxy(postJson("/v1/messages"), makeConfig());
+    const result = await tryIpcProxy(postJson("/v1/messages"));
 
     expect(result!.status).toBe(200);
     expect(ipcCallAssistantMock).toHaveBeenCalledTimes(1);
@@ -1060,10 +1043,7 @@ describe("trust class on the IPC fast path", () => {
     async (trustClass) => {
       mockClaims("contact_client_v1");
       resolveTrustVerdictMock.mockImplementation(async () => ({ trustClass }));
-      const result = await tryIpcProxy(
-        postJson("/v1/contact-probe"),
-        makeConfig(),
-      );
+      const result = await tryIpcProxy(postJson("/v1/contact-probe"));
 
       expect(result!.status).toBe(200);
       expect(resolveTrustVerdictMock).toHaveBeenCalledWith({
@@ -1087,10 +1067,7 @@ describe("trust class on the IPC fast path", () => {
     async (_label, verdict) => {
       mockClaims("contact_client_v1");
       resolveTrustVerdictMock.mockImplementation(async () => verdict);
-      const result = await tryIpcProxy(
-        postJson("/v1/contact-probe"),
-        makeConfig(),
-      );
+      const result = await tryIpcProxy(postJson("/v1/contact-probe"));
 
       expect(result!.status).toBe(404);
       expect(ipcCallAssistantMock).not.toHaveBeenCalled();
@@ -1102,10 +1079,7 @@ describe("trust class on the IPC fast path", () => {
     resolveTrustVerdictMock.mockImplementation(async () => {
       throw new Error("db unavailable");
     });
-    const result = await tryIpcProxy(
-      postJson("/v1/contact-probe"),
-      makeConfig(),
-    );
+    const result = await tryIpcProxy(postJson("/v1/contact-probe"));
 
     expect(result!.status).toBe(404);
     expect(ipcCallAssistantMock).not.toHaveBeenCalled();
@@ -1119,7 +1093,6 @@ describe("trust class on the IPC fast path", () => {
       makeRequest("/v1/settings", {
         headers: { authorization: "Bearer valid" },
       }),
-      makeConfig(),
     );
     expect(guardian!.status).toBe(200);
 
@@ -1128,7 +1101,6 @@ describe("trust class on the IPC fast path", () => {
       makeRequest("/v1/settings", {
         headers: { authorization: "Bearer valid" },
       }),
-      makeConfig(),
     );
     expect(contact!.status).toBe(404);
   });

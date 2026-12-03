@@ -134,7 +134,7 @@ export async function handleRuntimeProxy(
     // the route is in the schema cache, serve via IPC instead of HTTP.
     // Auth is handled inside tryIpcProxy — it replicates the same JWT
     // validation as the HTTP path below.
-    const ipcResponse = await tryIpcProxy(req, config);
+    const ipcResponse = await tryIpcProxy(req);
     if (ipcResponse) return ipcResponse;
 
     // Validate the edge JWT (aud=cadet-gateway) when auth is required.

@@ -25,7 +25,6 @@ import {
 import { parseSub } from "../../auth/subject.js";
 import { validateEdgeToken } from "../../auth/token-exchange.js";
 import type { TokenClaims } from "../../auth/types.js";
-import type { GatewayConfig } from "../../config.js";
 import {
   IpcHandlerError,
   IpcTransportError,
@@ -67,10 +66,7 @@ function notFound(): Response {
  * `req` is never consumed, so a caller holding it can still read its body
  * on either `null` path.
  */
-export async function tryIpcProxy(
-  req: Request,
-  _config: GatewayConfig,
-): Promise<Response | null> {
+export async function tryIpcProxy(req: Request): Promise<Response | null> {
   if (req.headers.get("x-cadet-proxy-server") !== "ipc") {
     return null;
   }

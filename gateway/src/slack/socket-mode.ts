@@ -859,43 +859,24 @@ export class SlackSocketModeClient {
   }
 
   /**
-   * Returns true when the gateway has a configured `conversation_id` routing
-   * entry for the given channel — i.e. the bot is subscribed to that channel.
-   *
-   * Used by the reaction filter to admit reactions on any subscribed channel,
-   * not just those in tracked bot threads.
-   */
-  private isChannelSubscribed(channel: string): boolean {
-    for (const entry of this.config.gatewayConfig.routingEntries) {
-      if (entry.type === "conversation_id" && entry.key === channel) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * Admit a `message_changed` edit in DMs, tracked bot threads, or any channel
-   * the bot is explicitly subscribed to via a conversation_id routing entry.
-   * The subscription check keeps Slack unfurl (link preview) events in random
-   * channels from triggering the bot, while still surfacing edits made to any
-   * message in a configured channel so the daemon can correlate them with prior
-   * context.
+   * Admit a `message_changed` edit in DMs or tracked bot threads. This keeps
+   * Slack unfurl (link preview) events in random channels from triggering the
+   * bot, while still surfacing edits made to any message in a tracked thread
+   * so the daemon can correlate them with prior context.
    */
   private admitMessageEdit(event: SlackMessageChangedEvent): boolean {
     return (
       this.isDirectLikeChannel(event.channel, event.channel_type) ||
       (!!event.message?.thread_ts &&
         this.store.hasThread(event.message.thread_ts)) ||
-      (!!event.message?.ts && this.store.hasThread(event.message.ts)) ||
-      (!!event.channel && this.isChannelSubscribed(event.channel))
+      (!!event.message?.ts && this.store.hasThread(event.message.ts))
     );
   }
 
   /**
-   * Admit a `message_deleted` in DMs, tracked bot threads, or any channel the
-   * bot is subscribed to, so the daemon can mark the stored row deleted. Mirrors
-   * `admitMessageEdit`'s scoping, keyed on the deleted message's `ts`.
+   * Admit a `message_deleted` in DMs or tracked bot threads so the daemon can
+   * mark the stored row deleted. Mirrors `admitMessageEdit`'s scoping, keyed
+   * on the deleted message's `ts`.
    */
   private admitMessageDelete(event: SlackMessageDeletedEvent): boolean {
     return (
@@ -903,22 +884,19 @@ export class SlackSocketModeClient {
       (this.isDirectLikeChannel(event.channel, event.channel_type) ||
         (!!event.previous_message?.thread_ts &&
           this.store.hasThread(event.previous_message.thread_ts)) ||
-        this.store.hasThread(event.deleted_ts) ||
-        (!!event.channel && this.isChannelSubscribed(event.channel)))
+        this.store.hasThread(event.deleted_ts))
     );
   }
 
   /**
-   * Admit a reaction on a message in a tracked bot thread, a DM or group DM, or
-   * any channel the bot is subscribed to (a conversation_id routing entry, or
-   * any DM channel since DMs always route to the default assistant). Both
-   * reaction_added and reaction_removed share this filter; the daemon dispatches
-   * by callbackData prefix.
+   * Admit a reaction on a message in a tracked bot thread, a DM or group DM.
+   * Both reaction_added and reaction_removed share this filter; the daemon
+   * dispatches by callbackData prefix.
    *
    * Reaction payloads carry no `channel_type`, so the group-DM arm relies on
-   * the observed-kind cache and is evaluated **last**: the three preceding
-   * checks are pure local state, and short-circuiting on them keeps a reaction
-   * in an ordinary subscribed channel from firing a `conversations.info` warm.
+   * the observed-kind cache and is evaluated **last**: the preceding checks
+   * are pure local state, and short-circuiting on them keeps a reaction in an
+   * ordinary channel from firing a `conversations.info` warm.
    */
   private admitReaction(event: SlackReactionEvent): boolean {
     const targetChannel = event.item?.channel;
@@ -926,7 +904,6 @@ export class SlackSocketModeClient {
       !!event.item?.ts &&
       !!targetChannel &&
       (isSlackDmChannel(targetChannel) ||
-        this.isChannelSubscribed(targetChannel) ||
         this.store.hasThread(event.item.ts) ||
         this.isGroupDmChannel(targetChannel))
     );
@@ -1937,22 +1914,9 @@ export class SlackSocketModeClient {
     const oldestMs = Math.max(overlapMs, minOldestMs);
     const oldest = toSlackTs(oldestMs);
 
-    const routedChannels = new Set<string>();
-    for (const entry of this.config.gatewayConfig.routingEntries) {
-      // routingEntries is shared across channels (Slack, Telegram, WhatsApp,
-      // …), so filter to keys that look like Slack conversation IDs. Slack
-      // IDs always begin with C (public channel), D (DM/IM), or G (private
-      // channel / multi-person IM) — see
-      // https://api.slack.com/types/conversation.
-      if (
-        entry.type === "conversation_id" &&
-        isSlackConversationId(entry.key)
-      ) {
-        routedChannels.add(entry.key);
-      }
-    }
-    const dmChannels = this.store.listKnownSlackDmChannels();
-    for (const channel of dmChannels) routedChannels.add(channel);
+    const routedChannels = new Set<string>(
+      this.store.listKnownSlackDmChannels(),
+    );
 
     const activeThreads = this.store.listActiveThreadsWithChannel();
 
@@ -2154,7 +2118,6 @@ export class SlackSocketModeClient {
     const normalized = normalizeSlackBlockActions(
       payload,
       envelopeId ?? "unknown",
-      this.config.gatewayConfig,
     );
     if (normalized) {
       this.onEvent(normalized);
@@ -2264,16 +2227,6 @@ function toSlackTs(ms: number): string {
   const secs = Math.floor(ms / 1_000);
   const micros = Math.floor((ms % 1_000) * 1_000);
   return `${secs}.${String(micros).padStart(6, "0")}`;
-}
-
-/**
- * True if `id` looks like a Slack conversation ID. Slack IDs are 9–11
- * uppercase-alphanumeric characters prefixed with `C` (public channel),
- * `D` (direct message / IM), or `G` (private channel / multi-person IM).
- * See https://api.slack.com/types/conversation.
- */
-function isSlackConversationId(id: string): boolean {
-  return /^[CDG][A-Z0-9]+$/.test(id);
 }
 
 /**

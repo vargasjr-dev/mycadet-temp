@@ -260,7 +260,6 @@ describe("runtime proxy enforcement", () => {
   function makeConfig() {
     return {
       assistantRuntimeBaseUrl: "http://localhost:7821",
-      routingEntries: [],
       port: 7830,
     };
   }

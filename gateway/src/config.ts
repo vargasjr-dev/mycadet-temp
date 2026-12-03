@@ -1,8 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { getLogger } from "./logger.js";
-import { getWorkspaceDir } from "./paths.js";
 
 const log = getLogger("config");
 
@@ -10,53 +6,7 @@ export type GatewayConfig = {
   assistantRuntimeBaseUrl: string;
   tunnelBaseUrl?: string;
   port: number;
-  routingEntries: RoutingEntry[];
 };
-
-type RoutingEntry = {
-  type: "conversation_id" | "actor_id";
-  key: string;
-  assistantId: string;
-};
-
-/**
- * Read the workspace config file at startup to populate gateway operational
- * settings. In Docker, the daemon writes these values. In local mode, the
- * CLI passes them via env vars (which take precedence in loadConfig()).
- */
-function readWorkspaceConfig(): Record<string, unknown> {
-  try {
-    const configPath = join(getWorkspaceDir(), "config.json");
-    if (!existsSync(configPath)) return {};
-    const raw = readFileSync(configPath, "utf-8");
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== "object" || Array.isArray(data)) return {};
-    return data as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
-function parseRoutingEntries(raw: unknown): RoutingEntry[] {
-  if (!Array.isArray(raw)) return [];
-  const entries: RoutingEntry[] = [];
-  for (const item of raw) {
-    if (
-      item &&
-      typeof item === "object" &&
-      (item.type === "conversation_id" || item.type === "actor_id") &&
-      typeof item.key === "string" &&
-      typeof item.assistantId === "string"
-    ) {
-      entries.push({
-        type: item.type,
-        key: item.key,
-        assistantId: item.assistantId,
-      });
-    }
-  }
-  return entries;
-}
 
 function parsePositiveInteger(
   value: unknown,
@@ -105,27 +55,9 @@ export function loadConfig(): GatewayConfig {
 
   const tunnelBaseUrl = process.env.TUNNEL_BASE_URL?.trim() || undefined;
 
-  // Read operational settings from workspace config (Docker) or env vars (CLI).
-  const wsConfig = readWorkspaceConfig();
-  const gw = (wsConfig.gateway ?? {}) as Record<string, unknown>;
-
-  let routingEntries: RoutingEntry[] = [];
-  if (process.env.ROUTING_ENTRIES) {
-    try {
-      routingEntries = parseRoutingEntries(
-        JSON.parse(process.env.ROUTING_ENTRIES),
-      );
-    } catch {
-      log.warn("Invalid JSON in ROUTING_ENTRIES env var — ignoring");
-    }
-  } else {
-    routingEntries = parseRoutingEntries(gw.routingEntries);
-  }
-
   log.info(
     {
       assistantRuntimeBaseUrl,
-      routingEntryCount: routingEntries.length,
       hasTunnelBaseUrl: !!tunnelBaseUrl,
       port,
     },
@@ -136,7 +68,6 @@ export function loadConfig(): GatewayConfig {
     assistantRuntimeBaseUrl,
     tunnelBaseUrl,
     port,
-    routingEntries,
   };
 }
 

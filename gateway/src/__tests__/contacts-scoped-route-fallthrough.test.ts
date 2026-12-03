@@ -55,7 +55,6 @@ mock.module("../config.js", () => ({
 function makeConfig(): import("../config.js").GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
     port: 7830,
   };
 }

@@ -22,7 +22,6 @@ const { WhatsAppNonRetryableError } = await import("../whatsapp/api.js");
 function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
     port: 7830,
     ...overrides,
   };

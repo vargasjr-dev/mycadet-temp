@@ -28,7 +28,6 @@ import type { GatewayConfig } from "../config.js";
 
 function makeConfig(overrides?: Partial<GatewayConfig>): GatewayConfig {
   return {
-    routingEntries: [],
     ...overrides,
   } as GatewayConfig;
 }
@@ -106,9 +105,8 @@ function makeReactionRemovedEvent(
 
 describe("normalizeSlackBlockActions", () => {
   it("normalizes a block_actions payload with callbackData", () => {
-    const config = makeConfig();
     const payload = makeBlockActionsPayload();
-    const result = normalizeSlackBlockActions(payload, "env-1", config);
+    const result = normalizeSlackBlockActions(payload, "env-1");
 
     expect(result).not.toBeNull();
     expect(result!.event.message.eventKind).toBe("button");
@@ -129,7 +127,6 @@ describe("normalizeSlackBlockActions", () => {
   });
 
   it("uses thread root timestamp when message is a threaded reply", () => {
-    const config = makeConfig();
     const payload = makeBlockActionsPayload();
     // Simulate a button click on a message that lives inside a thread
     payload.message = {
@@ -137,7 +134,7 @@ describe("normalizeSlackBlockActions", () => {
       thread_ts: "1234567890.000001",
       text: "Choose an option",
     };
-    const result = normalizeSlackBlockActions(payload, "env-thread", config);
+    const result = normalizeSlackBlockActions(payload, "env-thread");
 
     expect(result).not.toBeNull();
     // threadTs should be the thread root, not the clicked message's ts
@@ -145,23 +142,21 @@ describe("normalizeSlackBlockActions", () => {
   });
 
   it("falls back to message ts when no thread_ts is present", () => {
-    const config = makeConfig();
     const payload = makeBlockActionsPayload();
-    const result = normalizeSlackBlockActions(payload, "env-no-thread", config);
+    const result = normalizeSlackBlockActions(payload, "env-no-thread");
 
     expect(result).not.toBeNull();
     expect(result!.threadTs).toBe("1234567890.123456");
   });
 
   it("generates unique externalMessageId per click via action_ts", () => {
-    const config = makeConfig();
     const payload1 = makeBlockActionsPayload();
     payload1.actions![0].action_ts = "1000000000.000001";
     const payload2 = makeBlockActionsPayload();
     payload2.actions![0].action_ts = "1000000000.000002";
 
-    const result1 = normalizeSlackBlockActions(payload1, "env-same", config);
-    const result2 = normalizeSlackBlockActions(payload2, "env-same", config);
+    const result1 = normalizeSlackBlockActions(payload1, "env-same");
+    const result2 = normalizeSlackBlockActions(payload2, "env-same");
 
     expect(result1).not.toBeNull();
     expect(result2).not.toBeNull();
@@ -171,12 +166,11 @@ describe("normalizeSlackBlockActions", () => {
   });
 
   it("falls back to action_id when value is undefined", () => {
-    const config = makeConfig();
     const payload = makeBlockActionsPayload({
       actionValue: undefined as unknown as string,
     });
     payload.actions![0].value = undefined;
-    const result = normalizeSlackBlockActions(payload, "env-2", config);
+    const result = normalizeSlackBlockActions(payload, "env-2");
 
     expect(result).not.toBeNull();
     expect(result!.event.message.callbackData).toBe("approve_btn");
@@ -184,28 +178,25 @@ describe("normalizeSlackBlockActions", () => {
   });
 
   it("returns null when actions array is empty", () => {
-    const config = makeConfig();
     const payload = makeBlockActionsPayload();
     payload.actions = [];
-    const result = normalizeSlackBlockActions(payload, "env-3", config);
+    const result = normalizeSlackBlockActions(payload, "env-3");
 
     expect(result).toBeNull();
   });
 
   it("returns null when user ID is missing", () => {
-    const config = makeConfig();
     const payload = makeBlockActionsPayload();
     payload.user = { id: "", username: "alice" };
-    const result = normalizeSlackBlockActions(payload, "env-4", config);
+    const result = normalizeSlackBlockActions(payload, "env-4");
 
     expect(result).toBeNull();
   });
 
   it("returns null when channel is missing", () => {
-    const config = makeConfig();
     const payload = makeBlockActionsPayload();
     payload.channel = undefined;
-    const result = normalizeSlackBlockActions(payload, "env-5", config);
+    const result = normalizeSlackBlockActions(payload, "env-5");
 
     expect(result).toBeNull();
   });
@@ -215,13 +206,8 @@ describe("normalizeSlackBlockActions", () => {
   // isn't in the routing table the click must still reach the assistant rather
   // than being silently dropped.
   it("resolves an unrouted DM channel to the local assistant", () => {
-    const config = makeConfig();
     const payload = makeBlockActionsPayload({ channelId: "D999" });
-    const result = normalizeSlackBlockActions(
-      payload,
-      "env-dm-fallback",
-      config,
-    );
+    const result = normalizeSlackBlockActions(payload, "env-dm-fallback");
 
     expect(result).not.toBeNull();
     expect(result!.channel).toBe("D999");
@@ -229,36 +215,11 @@ describe("normalizeSlackBlockActions", () => {
     expect(result!.routing.routeSource).toBe("default");
   });
 
-  it("uses explicit routing for a DM channel that is in the routing table", () => {
-    // The DM fallback only fires when routing rejects; an explicit
-    // conversation_id route for the DM channel must still win.
-    const config = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "D789", assistantId: "explicit-ast" },
-      ],
-    });
-    const payload = makeBlockActionsPayload({ channelId: "D789" });
-    const result = normalizeSlackBlockActions(
-      payload,
-      "env-dm-explicit",
-      config,
-    );
-
-    expect(result).not.toBeNull();
-    expect(result!.routing.assistantId).toBe("explicit-ast");
-    expect(result!.routing.routeSource).toBe("conversation_id");
-  });
-
   it("resolves an unrouted non-DM channel to the local assistant", () => {
     // Public channels used to keep strict routing and drop unrouted clicks.
     // They now normalize like DMs; the admission floor decides admittance.
-    const config = makeConfig();
     const payload = makeBlockActionsPayload({ channelId: "C456" });
-    const result = normalizeSlackBlockActions(
-      payload,
-      "env-non-dm-reject",
-      config,
-    );
+    const result = normalizeSlackBlockActions(payload, "env-non-dm-reject");
 
     expect(result).not.toBeNull();
     expect(result!.routing.assistantId).toBe(LOCAL_ASSISTANT_ID);
@@ -266,12 +227,10 @@ describe("normalizeSlackBlockActions", () => {
 });
 
 describe("block_actions tolerant validation", () => {
-  const config = makeConfig();
-
   it("drops a non-object payload instead of throwing", () => {
-    expect(normalizeSlackBlockActions("nope", "env-x1", config)).toBeNull();
-    expect(normalizeSlackBlockActions(null, "env-x2", config)).toBeNull();
-    expect(normalizeSlackBlockActions(42, "env-x3", config)).toBeNull();
+    expect(normalizeSlackBlockActions("nope", "env-x1")).toBeNull();
+    expect(normalizeSlackBlockActions(null, "env-x2")).toBeNull();
+    expect(normalizeSlackBlockActions(42, "env-x3")).toBeNull();
   });
 
   it("collapses a non-array actions field and drops the payload", () => {
@@ -284,7 +243,6 @@ describe("block_actions tolerant validation", () => {
         actions: "not-an-array",
       },
       "env-x4",
-      config,
     );
 
     expect(result).toBeNull();
@@ -300,7 +258,6 @@ describe("block_actions tolerant validation", () => {
         actions: [{ type: "button" }],
       },
       "env-x5",
-      config,
     );
 
     expect(result).toBeNull();
@@ -315,7 +272,6 @@ describe("block_actions tolerant validation", () => {
         actions: [{ action_id: "approve", type: "button" }],
       },
       "env-x6",
-      config,
     );
 
     expect(result).toBeNull();
@@ -330,7 +286,6 @@ describe("block_actions tolerant validation", () => {
         actions: [{ action_id: "approve", type: "button" }],
       },
       "env-x7",
-      config,
     );
 
     expect(result).toBeNull();
@@ -348,7 +303,6 @@ describe("block_actions tolerant validation", () => {
         ],
       },
       "env-x8",
-      config,
     );
 
     expect(result).not.toBeNull();
@@ -366,7 +320,7 @@ describe("block_actions tolerant validation", () => {
       ],
       unexpected_field: "surprise",
     };
-    const result = normalizeSlackBlockActions(payload, "env-x9", config);
+    const result = normalizeSlackBlockActions(payload, "env-x9");
 
     expect(result).not.toBeNull();
     expect(result!.event.raw).toEqual(payload);
@@ -441,16 +395,11 @@ describe("normalizeSlackReactionAdded", () => {
   });
 
   it("normalizes reactions on a non-bot-thread channel message", () => {
-    // Filter expansion: PR 3 admits reactions on any subscribed channel,
-    // not just tracked bot-thread messages. The normalizer itself doesn't
-    // gate on thread tracking — that filter lives in socket-mode.ts.
-    // Verify the normalizer happily produces a valid event for an arbitrary
-    // public-channel message ts when routing matches the channel.
-    const config = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "C500", assistantId: "ast-1" },
-      ],
-    });
+    // The normalizer itself doesn't gate on thread tracking — that filter
+    // lives in socket-mode.ts. Verify the normalizer happily produces a
+    // valid event for an arbitrary public-channel message ts; admission and
+    // routing (now always the local assistant) happen around it.
+    const config = makeConfig();
     const event = makeReactionAddedEvent({
       channelId: "C500",
       messageTs: "1700000000.999999",
@@ -462,7 +411,7 @@ describe("normalizeSlackReactionAdded", () => {
     expect(result!.event.message.reaction?.op).toBe("added");
     expect(result!.channel).toBe("C500");
     expect(result!.threadTs).toBe("1700000000.999999");
-    expect(result!.routing.assistantId).toBe("ast-1");
+    expect(result!.routing.assistantId).toBe(LOCAL_ASSISTANT_ID);
     expect(result!.event.message.externalMessageId).toBe(
       "C500:1700000000.999999:thumbsup:U123:evt-expand",
     );
@@ -580,14 +529,10 @@ describe("normalizeSlackReactionRemoved", () => {
   });
 
   it("normalizes reaction_removed on a non-bot-thread channel message", () => {
-    // Filter expansion: PR 3 admits reactions on any subscribed channel,
-    // not just tracked bot-thread messages. Verify the removed normalizer
-    // produces a valid event for an arbitrary public-channel message ts.
-    const config = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "C500", assistantId: "ast-1" },
-      ],
-    });
+    // Verify the removed normalizer produces a valid event for an arbitrary
+    // public-channel message ts; admission and routing (now always the local
+    // assistant) happen around it.
+    const config = makeConfig();
     const event = makeReactionRemovedEvent({
       channelId: "C500",
       messageTs: "1700000000.999999",
@@ -595,7 +540,7 @@ describe("normalizeSlackReactionRemoved", () => {
     const result = normalizeSlackReactionRemoved(event, "evt-r-10", config);
 
     expect(result).not.toBeNull();
-    expect(result!.routing.assistantId).toBe("ast-1");
+    expect(result!.routing.assistantId).toBe(LOCAL_ASSISTANT_ID);
     expect(result!.event.message.externalMessageId).toBe(
       "C500:1700000000.999999:thumbsup:U123:removed:evt-r-10",
     );
@@ -1428,11 +1373,7 @@ describe("normalizeSlackMessageEdit", () => {
   it("normalizes an edit in a subscribed channel (not DM, not bot thread)", () => {
     // Bot is subscribed to the channel via a conversation_id routing entry —
     // this is the case PR 4 expanded the gateway filter to admit.
-    const config = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "C456", assistantId: "ast-2" },
-      ],
-    });
+    const config = makeConfig();
     const event = makeMessageChangedEvent({
       channel: "C456",
       channelType: "channel",
@@ -1450,8 +1391,6 @@ describe("normalizeSlackMessageEdit", () => {
     expect(result!.event.message.conversationExternalId).toBe("C456");
     expect(result!.event.actor.actorExternalId).toBe("U123");
     expect(result!.event.source.chatType).toBe("channel");
-    expect(result!.routing.assistantId).toBe("ast-2");
-    expect(result!.routing.routeSource).toBe("conversation_id");
 
     // PR 3 invariant: source.messageId is the original Slack ts (the lookup
     // key the daemon uses to find the prior message), and externalMessageId
@@ -1465,11 +1404,7 @@ describe("normalizeSlackMessageEdit", () => {
   });
 
   it("uses message ts as threadTs for top-level channel edits", () => {
-    const config = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "C456", assistantId: "ast-2" },
-      ],
-    });
+    const config = makeConfig();
     const event = makeMessageChangedEvent({
       channel: "C456",
       channelType: "channel",
@@ -1485,11 +1420,7 @@ describe("normalizeSlackMessageEdit", () => {
   });
 
   it("preserves thread_ts on a threaded channel edit", () => {
-    const config = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "C456", assistantId: "ast-2" },
-      ],
-    });
+    const config = makeConfig();
     const event = makeMessageChangedEvent({
       channel: "C456",
       channelType: "channel",
@@ -1506,9 +1437,7 @@ describe("normalizeSlackMessageEdit", () => {
   it("resolves an edit in an unrouted non-DM channel to the local assistant", () => {
     // Previously dropped as unroutable; the gateway now normalizes it and
     // leaves the admittance decision to the admission floor.
-    const config = makeConfig({
-      routingEntries: [],
-    });
+    const config = makeConfig();
     const event = makeMessageChangedEvent({
       channel: "C999",
       channelType: "channel",
@@ -1521,11 +1450,7 @@ describe("normalizeSlackMessageEdit", () => {
 
   // Self-authored edits are now filtered upstream in processEventPayload.
   it("does not filter edits by bot user (handled upstream)", () => {
-    const config = makeConfig({
-      routingEntries: [
-        { type: "conversation_id", key: "C456", assistantId: "ast-2" },
-      ],
-    });
+    const config = makeConfig();
     const event = makeMessageChangedEvent({ user: "UBOT" });
     const result = normalizeSlackMessageEdit(event, "Ev4", config);
 
@@ -2006,11 +1931,7 @@ describe("source.threadId propagation", () => {
 
   describe("normalizeSlackMessageEdit", () => {
     it("populates source.threadId for channel edits inside a thread", () => {
-      const config = makeConfig({
-        routingEntries: [
-          { type: "conversation_id", key: "C456", assistantId: "ast-2" },
-        ],
-      });
+      const config = makeConfig();
       const event = makeMessageChangedEvent({
         threadTs: "1700000000.555555",
       });
@@ -2021,11 +1942,7 @@ describe("source.threadId propagation", () => {
     });
 
     it("omits source.threadId for channel edits with no thread", () => {
-      const config = makeConfig({
-        routingEntries: [
-          { type: "conversation_id", key: "C456", assistantId: "ast-2" },
-        ],
-      });
+      const config = makeConfig();
       const event = makeMessageChangedEvent();
       const result = normalizeSlackMessageEdit(event, "evt-tid-9", config);
 
@@ -2048,23 +1965,21 @@ describe("source.threadId propagation", () => {
 
   describe("normalizeSlackBlockActions", () => {
     it("populates source.threadId when message.thread_ts is present", () => {
-      const config = makeConfig();
       const payload = makeBlockActionsPayload();
       payload.message = {
         ts: "1234567890.999999",
         thread_ts: "1234567890.000001",
         text: "Choose an option",
       };
-      const result = normalizeSlackBlockActions(payload, "env-tid-1", config);
+      const result = normalizeSlackBlockActions(payload, "env-tid-1");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBe("1234567890.000001");
     });
 
     it("omits source.threadId when message.thread_ts is absent", () => {
-      const config = makeConfig();
       const payload = makeBlockActionsPayload();
-      const result = normalizeSlackBlockActions(payload, "env-tid-2", config);
+      const result = normalizeSlackBlockActions(payload, "env-tid-2");
 
       expect(result).not.toBeNull();
       expect(result!.event.source.threadId).toBeUndefined();

@@ -157,7 +157,6 @@ export async function admitInbound(
   const routing =
     options?.routingOverride ??
     resolveAssistant(
-      config,
       event.message.conversationExternalId,
       event.actor.actorExternalId,
     );

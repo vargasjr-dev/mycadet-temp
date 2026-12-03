@@ -126,7 +126,6 @@ export async function handleEmailWebhook(req: Request): Promise<Response> {
   // and actor ID — the standard routing chain will check explicit
   // routes first, then fall back to the default assistant.
   const routing = resolveAssistant(
-    config,
     event.message.conversationExternalId,
     event.actor.actorExternalId,
   );

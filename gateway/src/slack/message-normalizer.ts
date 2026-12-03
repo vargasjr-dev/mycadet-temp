@@ -196,7 +196,7 @@ export function normalizeSlackDirectMessage(
   if (isIgnoredSlackMessageSubtype(msg.subtype)) return null;
   if (!msg.user || !msg.channel || !msg.ts) return null;
 
-  const routing = resolveAssistant(config, msg.channel, msg.user);
+  const routing = resolveAssistant(msg.channel, msg.user);
   if (isRejection(routing)) return null;
 
   return buildNormalizedSlackMessage(
@@ -250,7 +250,7 @@ export function normalizeSlackGroupDirectMessage(
   if (isIgnoredSlackMessageSubtype(msg.subtype)) return null;
   if (!msg.user || !msg.channel || !msg.ts) return null;
 
-  const routing = resolveAssistant(config, msg.channel, msg.user);
+  const routing = resolveAssistant(msg.channel, msg.user);
   if (isRejection(routing)) return null;
 
   return buildNormalizedSlackMessage(
@@ -329,7 +329,7 @@ export function normalizeSlackChannelMessage(
   if (isIgnoredSlackMessageSubtype(msg.subtype)) return null;
   if (!msg.user || !msg.channel || !msg.ts) return null;
 
-  const routing = resolveAssistant(config, msg.channel, msg.user);
+  const routing = resolveAssistant(msg.channel, msg.user);
   if (isRejection(routing)) return null;
 
   return buildNormalizedSlackMessage(
@@ -364,7 +364,7 @@ export function normalizeSlackAppMention(
 
   if (!msg.user || !msg.channel || !msg.ts) return null;
 
-  const routing = resolveAssistant(config, msg.channel, msg.user);
+  const routing = resolveAssistant(msg.channel, msg.user);
   if (isRejection(routing)) return null;
 
   return buildNormalizedSlackMessage(

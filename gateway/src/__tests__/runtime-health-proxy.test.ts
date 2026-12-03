@@ -32,7 +32,6 @@ const { handleRuntimeHealth } =
 function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
   const merged: GatewayConfig = {
     assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
     port: 7830,
     ...overrides,
   };

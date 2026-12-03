@@ -168,7 +168,6 @@ function makeConfig(): GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     port: 7830,
-    routingEntries: [],
   };
 }
 

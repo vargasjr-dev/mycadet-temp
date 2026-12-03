@@ -53,7 +53,7 @@ export function normalizeSlackMessageEdit(
   const channel = changed.channel;
 
   const isDm = isSlackDmChannel(channel, changed.channel_type);
-  const routing = resolveAssistant(config, channel, edited.user);
+  const routing = resolveAssistant(channel, edited.user);
   if (isRejection(routing)) return null;
 
   const content = renderSlackInboundText(edited.text ?? "", renderContext);
@@ -157,7 +157,7 @@ export function normalizeSlackMessageDelete(
   const actorUnattributed = author === undefined;
 
   const isDm = isSlackDmChannel(channel, deleted.channel_type);
-  const routing = resolveAssistant(config, channel, actorId);
+  const routing = resolveAssistant(channel, actorId);
   if (isRejection(routing)) return null;
 
   const previousThreadTs = deleted.previous_message?.thread_ts;

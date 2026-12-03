@@ -18,7 +18,6 @@ function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     port: 7830,
-    routingEntries: [],
     ...overrides,
   };
 }
@@ -177,9 +176,7 @@ describe("normalizeSlackAppMention", () => {
   });
 
   test("resolves an unrouted mention to the local assistant", async () => {
-    const config = makeConfig({
-      routingEntries: [],
-    });
+    const config = makeConfig({});
     const event = makeEvent();
     const result = await normalizeSlackAppMention(event, "evt-011", config);
 
@@ -458,9 +455,7 @@ describe("normalizeSlackMessageEdit", () => {
   });
 
   test("DM edits use default assistant when channel is not in routing table", () => {
-    const config = makeConfig({
-      routingEntries: [],
-    });
+    const config = makeConfig({});
     const event = makeMessageChangedEvent({ channel_type: "im" });
     const result = normalizeSlackMessageEdit(event, "evt-108", config);
 
@@ -469,9 +464,7 @@ describe("normalizeSlackMessageEdit", () => {
   });
 
   test("resolves an unrouted non-DM edit to the local assistant", () => {
-    const config = makeConfig({
-      routingEntries: [],
-    });
+    const config = makeConfig({});
     const event = makeMessageChangedEvent({ channel_type: "channel" });
     const result = normalizeSlackMessageEdit(event, "evt-109", config);
 

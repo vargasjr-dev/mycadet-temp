@@ -100,13 +100,6 @@ function makeConfig(): GatewayConfig {
   return {
     assistantRuntimeBaseUrl: "http://localhost:7821",
     port: 7830,
-    routingEntries: [
-      {
-        type: "conversation_id",
-        key: "C-thread",
-        assistantId: "ast-slack",
-      },
-    ],
   };
 }
 
@@ -877,19 +870,11 @@ describe("SlackSocketModeClient thread tracking", () => {
     }
   });
 
-  test("tracks the bot's first thread reply in actor-routed workspaces, so later replies are admitted (JARVIS-1086)", async () => {
+  test("tracks the bot's first thread reply, so later replies are admitted (JARVIS-1086)", async () => {
     const { rawDb, store } = createSlackStore();
     const emitted: NormalizedSlackEvent[] = [];
     const client = createHarness(store, (event) => emitted.push(event));
     const ws = makeOpenSocket();
-    // Workspace routes by actor, not by channel: no conversation_id entry
-    // exists for any channel. The key must look like a real Slack user ID
-    // (uppercase, U-prefixed) — that's
-    // how the tracking check tells Slack actor routes apart from other
-    // channels' actor keys in the shared routingEntries list.
-    client.config.gatewayConfig.routingEntries = [
-      { type: "actor_id", key: "UHUMAN01", assistantId: "ast-actor" },
-    ];
     const threadTs = "1700000001.000100";
 
     try {
@@ -923,8 +908,8 @@ describe("SlackSocketModeClient thread tracking", () => {
       expect(emitted).toHaveLength(0);
       expect(store.hasThread(threadTs)).toBe(true);
 
-      // A routed human's follow-up (no @-mention) is now admitted and
-      // resolves through their actor_id route at normalize time.
+      // A human's follow-up (no @-mention) is now admitted and resolves
+      // through the default local assistant at normalize time.
       client.handleMessage(
         JSON.stringify({
           envelope_id: "env-actor-routed-followup",
@@ -950,13 +935,13 @@ describe("SlackSocketModeClient thread tracking", () => {
       expect(emitted[0].event.source.updateId).toBe("Ev-actor-routed-followup");
       expect(emitted[0].threadTs).toBe(threadTs);
       expect(emitted[0].routing).toEqual({
-        assistantId: "ast-actor",
-        routeSource: "actor_id",
+        assistantId: LOCAL_ASSISTANT_ID,
+        routeSource: "default",
       });
 
-      // A human with no explicit actor route replying in the armed thread is
-      // forwarded on the local assistant. Routing no longer gates on whether
-      // a route entry exists; the admission floor decides admittance.
+      // Any human replying in the armed thread is forwarded on the local
+      // assistant. Routing no longer gates on whether a route entry exists;
+      // the admission floor decides admittance.
       client.handleMessage(
         JSON.stringify({
           envelope_id: "env-unrouted-actor-followup",
@@ -988,10 +973,9 @@ describe("SlackSocketModeClient thread tracking", () => {
     }
   });
 
-  test("tracks bot replies in channels with no routing entry, without forwarding the echo", async () => {
-    // Channels without a routing entry used to be ineligible for thread
-    // tracking. Every channel is routable now, so the thread is armed — but
-    // the bot's own echo is still never forwarded.
+  test("tracks bot replies in channels the bot was never routed to, without forwarding the echo", async () => {
+    // Every channel is routable, so the thread is armed — but the bot's own
+    // echo is still never forwarded.
     const { rawDb, store } = createSlackStore();
     const emitted: NormalizedSlackEvent[] = [];
     const client = createHarness(store, (event) => emitted.push(event));
@@ -1610,120 +1594,6 @@ describe("SlackSocketModeClient thread tracking", () => {
     }
   });
 
-  test.each([
-    {
-      name: "reaction",
-      seedEventId: "Ev-reaction",
-      seedEvent: {
-        type: "reaction_added",
-        user: "U-reactor",
-        reaction: "eyes",
-        item: {
-          type: "message",
-          channel: "C-thread",
-          ts: "1700000000.000500",
-        },
-        item_user: "U-author",
-        event_ts: "1700000000.000501",
-      },
-      replyThreadTs: "1700000000.000500",
-    },
-    {
-      name: "message edit",
-      seedEventId: "Ev-edit",
-      seedEvent: {
-        type: "message",
-        subtype: "message_changed",
-        channel: "C-thread",
-        channel_type: "channel",
-        message: {
-          user: "U-editor",
-          text: "edited message",
-          ts: "1700000000.000600",
-          thread_ts: "1700000000.000550",
-        },
-      },
-      replyThreadTs: "1700000000.000550",
-    },
-    {
-      name: "message delete",
-      seedEventId: "Ev-delete",
-      seedEvent: {
-        type: "message",
-        subtype: "message_deleted",
-        channel: "C-thread",
-        channel_type: "channel",
-        deleted_ts: "1700000000.000700",
-        previous_message: {
-          user: "U-author",
-          text: "deleted message",
-          ts: "1700000000.000700",
-          thread_ts: "1700000000.000650",
-        },
-      },
-      replyThreadTs: "1700000000.000650",
-    },
-  ])(
-    "does not arm active thread tracking for admitted $name events",
-    async ({ seedEventId, seedEvent, replyThreadTs }) => {
-      const { rawDb, store } = createSlackStore();
-      const emitted: NormalizedSlackEvent[] = [];
-      const client = createHarness(store, (event) => emitted.push(event));
-      const ws = makeOpenSocket();
-
-      try {
-        await Promise.all([
-          resolveSlackUser("U-reactor", "xoxb-test"),
-          resolveSlackUser("U-editor", "xoxb-test"),
-          resolveSlackUser("U-author", "xoxb-test"),
-          resolveSlackUser("U-reply", "xoxb-test"),
-        ]);
-
-        client.handleMessage(
-          JSON.stringify({
-            envelope_id: `env-${seedEventId}`,
-            type: "events_api",
-            payload: {
-              event_id: seedEventId,
-              event: seedEvent,
-            },
-          }),
-          ws,
-        );
-        await flushAsyncEventEmission();
-
-        expect(emitted).toHaveLength(1);
-        expect(emitted[0].event.source.updateId).toBe(seedEventId);
-        expect(emitted[0].threadTs).toBe(replyThreadTs);
-
-        client.handleMessage(
-          JSON.stringify({
-            envelope_id: `env-reply-${seedEventId}`,
-            type: "events_api",
-            payload: {
-              event_id: `Ev-reply-${seedEventId}`,
-              event: {
-                type: "message",
-                user: "U-reply",
-                text: "unmentioned reply should stay filtered",
-                ts: `${replyThreadTs}-reply`,
-                channel: "C-thread",
-                channel_type: "channel",
-                thread_ts: replyThreadTs,
-              },
-            },
-          }),
-          ws,
-        );
-        await flushAsyncEventEmission();
-
-        expect(emitted).toHaveLength(1);
-      } finally {
-        rawDb.close();
-      }
-    },
-  );
-
   test("does not arm a thread for a malformed app mention missing its user", async () => {
     const { rawDb, store } = createSlackStore();
     const emitted: NormalizedSlackEvent[] = [];
@@ -1732,9 +1602,8 @@ describe("SlackSocketModeClient thread tracking", () => {
     const threadTs = "1700000005.000100";
 
     try {
-      // Channel "C-thread" IS routed (conversation_id), so routing succeeds on
-      // the channel alone even though `user` is missing. Without the identity
-      // guard the thread would arm here, then normalizeSlackAppMention drops the
+      // Without the identity guard the thread would arm here on a channel
+      // event carrying no `user`, then normalizeSlackAppMention drops the
       // mention for missing identity — leaving a thread that admits later
       // unmentioned replies.
       client.handleMessage(
@@ -1997,27 +1866,10 @@ describe("SlackSocketModeClient thread tracking", () => {
 
 // Characterization of the processEventPayload classification/admit filter,
 // pinning the observable emit/drop outcome for each event type across its
-// multi-branch admit conditions (DM, subscribed channel via conversation_id
-// routing, tracked thread, and unrouted/untracked). This locks the intricate
-// dispatch behavior before the discriminated-union classifier refactor.
+// multi-branch admit conditions (DM, tracked thread, untracked). This locks
+// the intricate dispatch behavior before the discriminated-union classifier
+// refactor.
 describe("SlackSocketModeClient event classification admit conditions", () => {
-  // A config whose only routes are actor_id entries for the event authors
-  // below. It routes those actors to an assistant regardless of channel
-  // subscription, so a reaction/edit/delete in an unsubscribed, non-DM channel
-  // WOULD route — leaving the dispatch filter's tracked-thread branch as the
-  // sole gate on the emit outcome. This is the "actor-routed Slack workspace"
-  // where the tracked-thread admit condition is observable.
-  function makeActorRoutedConfig(): GatewayConfig {
-    return {
-      ...makeConfig(),
-      routingEntries: [
-        { type: "actor_id", key: "U-reactor", assistantId: "ast-actor" },
-        { type: "actor_id", key: "U-editor", assistantId: "ast-actor" },
-        { type: "actor_id", key: "U-author", assistantId: "ast-actor" },
-      ],
-    };
-  }
-
   function emitFor(
     store: SlackStore,
     innerEvent: Record<string, unknown>,
@@ -2086,23 +1938,6 @@ describe("SlackSocketModeClient event classification admit conditions", () => {
     };
   }
 
-  test("admits a reaction in a subscribed channel (conversation_id route)", async () => {
-    const { rawDb, store } = createSlackStore();
-    try {
-      const { emitted, run } = emitFor(
-        store,
-        reaction("C-thread"),
-        "Ev-rx-sub",
-      );
-      await run();
-      expect(emitted).toHaveLength(1);
-      expect(emitted[0].event.message.reaction?.emoji).toBe("eyes");
-      expect(emitted[0].event.message.reaction?.op).toBe("added");
-    } finally {
-      rawDb.close();
-    }
-  });
-
   test("admits a reaction in a DM channel via the local assistant", async () => {
     const { rawDb, store } = createSlackStore();
     try {
@@ -2130,22 +1965,6 @@ describe("SlackSocketModeClient event classification admit conditions", () => {
     }
   });
 
-  test("admits a message edit in a subscribed channel", async () => {
-    const { rawDb, store } = createSlackStore();
-    try {
-      const { emitted, run } = emitFor(
-        store,
-        edit("C-thread", "channel"),
-        "Ev-edit-sub",
-      );
-      await run();
-      expect(emitted).toHaveLength(1);
-      expect(emitted[0].event.message.eventKind).toBe("edit");
-    } finally {
-      rawDb.close();
-    }
-  });
-
   test("drops a message edit in an unsubscribed, untracked, non-DM channel", async () => {
     const { rawDb, store } = createSlackStore();
     try {
@@ -2156,22 +1975,6 @@ describe("SlackSocketModeClient event classification admit conditions", () => {
       );
       await run();
       expect(emitted).toHaveLength(0);
-    } finally {
-      rawDb.close();
-    }
-  });
-
-  test("admits a message delete in a subscribed channel", async () => {
-    const { rawDb, store } = createSlackStore();
-    try {
-      const { emitted, run } = emitFor(
-        store,
-        del("C-thread", "channel"),
-        "Ev-del-sub",
-      );
-      await run();
-      expect(emitted).toHaveLength(1);
-      expect(emitted[0].event.message.eventKind).toBe("delete");
     } finally {
       rawDb.close();
     }
@@ -2193,13 +1996,12 @@ describe("SlackSocketModeClient event classification admit conditions", () => {
   });
 
   // Tracked-thread branch. The emit outcome passes two gates in series: the
-  // dispatch filter (channel subscribed / DM / tracked-thread) AND the
-  // normalizer's routing (conversation_id / actor_id / DM-default). To pin the
-  // FILTER's tracked-thread branch specifically, these cases hold routing
-  // "would-pass" via an actor_id route (makeActorRoutedConfig) in an
-  // unsubscribed, non-DM channel; tracking the event's ts is then the only
-  // variable, so admit-when-tracked vs drop-when-untracked isolates the
-  // filter branch. Without this pairing a classifier regression that stopped
+  // dispatch filter (DM / tracked-thread) AND the normalizer's routing
+  // (identity-present default). To pin the FILTER's tracked-thread branch
+  // specifically, these cases use an unsubscribed, non-DM channel — routing
+  // succeeds for any identified event, so tracking the event's ts is the only
+  // variable: admit-when-tracked vs drop-when-untracked isolates the filter
+  // branch. Without this pairing a classifier regression that stopped
   // admitting tracked-but-unsubscribed events would go unnoticed.
   test("admits a reaction in an unsubscribed channel whose item is a tracked thread", async () => {
     const { rawDb, store } = createSlackStore();
@@ -2210,29 +2012,27 @@ describe("SlackSocketModeClient event classification admit conditions", () => {
         store,
         reaction("C-random", trackedTs),
         "Ev-rx-tracked",
-        makeActorRoutedConfig(),
       );
       await run();
       expect(emitted).toHaveLength(1);
       expect(emitted[0].event.message.reaction?.emoji).toBe("eyes");
       expect(emitted[0].event.message.reaction?.op).toBe("added");
-      expect(emitted[0].routing.assistantId).toBe("ast-actor");
+      expect(emitted[0].routing.assistantId).toBe(LOCAL_ASSISTANT_ID);
     } finally {
       rawDb.close();
     }
   });
 
-  test("drops a reaction in an unsubscribed, untracked channel even when the actor is routable", async () => {
+  test("drops a reaction in an unsubscribed, untracked channel even though routing would admit it", async () => {
     const { rawDb, store } = createSlackStore();
     try {
-      // Same actor-routed config, same unsubscribed channel, but no tracked
-      // thread: routing would succeed, so the drop proves the filter — not
+      // Same unsubscribed channel, but no tracked thread: routing succeeds
+      // for any identified event, so the drop proves the filter — not
       // routing — gates on the tracked-thread branch.
       const { emitted, run } = emitFor(
         store,
         reaction("C-random"),
         "Ev-rx-untracked",
-        makeActorRoutedConfig(),
       );
       await run();
       expect(emitted).toHaveLength(0);
@@ -2251,25 +2051,23 @@ describe("SlackSocketModeClient event classification admit conditions", () => {
         store,
         edit("C-random", "channel"),
         "Ev-edit-tracked",
-        makeActorRoutedConfig(),
       );
       await run();
       expect(emitted).toHaveLength(1);
       expect(emitted[0].event.message.eventKind).toBe("edit");
-      expect(emitted[0].routing.assistantId).toBe("ast-actor");
+      expect(emitted[0].routing.assistantId).toBe(LOCAL_ASSISTANT_ID);
     } finally {
       rawDb.close();
     }
   });
 
-  test("drops a message edit in an unsubscribed, untracked channel even when the actor is routable", async () => {
+  test("drops a message edit in an unsubscribed, untracked channel even though routing would admit it", async () => {
     const { rawDb, store } = createSlackStore();
     try {
       const { emitted, run } = emitFor(
         store,
         edit("C-random", "channel"),
         "Ev-edit-untracked",
-        makeActorRoutedConfig(),
       );
       await run();
       expect(emitted).toHaveLength(0);
@@ -2288,25 +2086,23 @@ describe("SlackSocketModeClient event classification admit conditions", () => {
         store,
         del("C-random", "channel"),
         "Ev-del-tracked",
-        makeActorRoutedConfig(),
       );
       await run();
       expect(emitted).toHaveLength(1);
       expect(emitted[0].event.message.eventKind).toBe("delete");
-      expect(emitted[0].routing.assistantId).toBe("ast-actor");
+      expect(emitted[0].routing.assistantId).toBe(LOCAL_ASSISTANT_ID);
     } finally {
       rawDb.close();
     }
   });
 
-  test("drops a message delete in an unsubscribed, untracked channel even when the actor is routable", async () => {
+  test("drops a message delete in an unsubscribed, untracked channel even though routing would admit it", async () => {
     const { rawDb, store } = createSlackStore();
     try {
       const { emitted, run } = emitFor(
         store,
         del("C-random", "channel"),
         "Ev-del-untracked",
-        makeActorRoutedConfig(),
       );
       await run();
       expect(emitted).toHaveLength(0);

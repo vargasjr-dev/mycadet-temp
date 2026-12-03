@@ -2,7 +2,6 @@ import {
   slackBlockActionsPayloadSchema,
   type NormalizedSlackEvent,
 } from "./message-schemas.js";
-import type { GatewayConfig } from "../config.js";
 import { resolveAssistant, isRejection } from "../routing/resolve-assistant.js";
 
 /**
@@ -18,7 +17,6 @@ import { resolveAssistant, isRejection } from "../routing/resolve-assistant.js";
 export function normalizeSlackBlockActions(
   payload: unknown,
   envelopeId: string,
-  config: GatewayConfig,
 ): NormalizedSlackEvent | null {
   const parsed = slackBlockActionsPayloadSchema.safeParse(payload);
   if (!parsed.success) return null;
@@ -38,7 +36,7 @@ export function normalizeSlackBlockActions(
   const channelId = data.channel?.id;
   if (!channelId) return null;
 
-  const routing = resolveAssistant(config, channelId, userId);
+  const routing = resolveAssistant(channelId, userId);
   if (isRejection(routing)) return null;
 
   const messageTs = data.message?.ts;

@@ -35,7 +35,7 @@ function normalizeSlackReaction(
 
   const channel = event.item.channel;
 
-  const routing = resolveAssistant(config, channel, event.user);
+  const routing = resolveAssistant(channel, event.user);
   if (isRejection(routing)) return null;
 
   const character = slackEmojiCharacter(event.reaction);

@@ -152,7 +152,6 @@ export async function runEmailInboundPipeline(
   );
 
   const routing = resolveAssistant(
-    config,
     gatewayEvent.message.conversationExternalId,
     senderAddress,
   );

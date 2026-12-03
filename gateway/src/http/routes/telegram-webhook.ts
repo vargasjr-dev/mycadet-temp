@@ -404,7 +404,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
   const startCmd = parseTelegramStartCommand(normalized.message.content);
   if (startCmd !== null) {
     const startRouting = resolveAssistant(
-      config,
       normalized.message.conversationExternalId,
       normalized.actor.actorExternalId,
     );
@@ -579,7 +578,6 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
   // Handle /new command — reset conversation before it reaches the runtime
   if (isNewCommand(normalized.message.content)) {
     const routing = resolveAssistant(
-      config,
       normalized.message.conversationExternalId,
       normalized.actor.actorExternalId,
     );
@@ -635,11 +633,7 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
 
   // Check routing early so we can gate attachments
   const chatId = normalized.message.conversationExternalId;
-  const routing = resolveAssistant(
-    config,
-    chatId,
-    normalized.actor.actorExternalId,
-  );
+  const routing = resolveAssistant(chatId, normalized.actor.actorExternalId);
   const routable = !isRejection(routing);
 
   // Download and upload attachments if present. An event that refers to

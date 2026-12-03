@@ -187,7 +187,7 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
     });
 
     // Resolve routing once so we can gate further operations on it
-    const routing = resolveAssistant(config, from, from);
+    const routing = resolveAssistant(from, from);
 
     // Handle /new command — reset conversation before it reaches the runtime
     if (isNewCommand(event.message.content)) {

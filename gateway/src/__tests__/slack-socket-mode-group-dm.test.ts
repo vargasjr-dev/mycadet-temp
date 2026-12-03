@@ -106,7 +106,6 @@ function makeConfig(): GatewayConfig {
     port: 7830,
     // Intentionally empty: neither CHANNEL nor MPIM is a subscribed
     // conversation_id, so `isChannelSubscribed` cannot mask the fix.
-    routingEntries: [],
   };
 }
 

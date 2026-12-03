@@ -2,8 +2,6 @@ import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import { DocsContent } from "@/app/docs/_components/docs-content";
-import { SectionHeading } from "@/app/docs/_components/section-heading";
 import { TableOfContents } from "@/app/docs/_components/table-of-contents";
 import {
   readRoadmapFlow,

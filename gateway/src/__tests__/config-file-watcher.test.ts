@@ -137,7 +137,10 @@ describe("ConfigFileWatcher", () => {
 
   test("reports Twilio-only fields when Tunnel creates ingress from scratch", () => {
     writeConfig({
-      gateway: {},
+      ingress: {
+        publicBaseUrl: "https://tunnel.example.test",
+        publicBaseUrlManagedBy: "tunnel",
+      },
     });
     const events: ConfigChangeEvent[] = [];
     const watcher = new ConfigFileWatcher((event) => {
@@ -145,18 +148,10 @@ describe("ConfigFileWatcher", () => {
     });
 
     pollOnce(watcher);
-    writeConfig({
-      gateway: {},
-      ingress: {
-        publicBaseUrl: "https://tunnel.example.test",
-        publicBaseUrlManagedBy: "tunnel",
-      },
-    });
-    pollOnce(watcher);
 
-    expect(events).toHaveLength(2);
-    expect(events[1].changedKeys).toEqual(new Set(["ingress"]));
-    expect(events[1].changedFields.get("ingress")).toEqual(
+    expect(events).toHaveLength(1);
+    expect(events[0].changedKeys).toEqual(new Set(["ingress"]));
+    expect(events[0].changedFields.get("ingress")).toEqual(
       new Set(["publicBaseUrl", "publicBaseUrlManagedBy"]),
     );
   });
