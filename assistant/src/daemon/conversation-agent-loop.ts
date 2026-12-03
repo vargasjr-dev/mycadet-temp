@@ -133,7 +133,6 @@ import {
 } from "./conversation-runtime-assembly.js";
 import { CurrentTurnSurface } from "./conversation-surface-state.js";
 import {
-  blockingPendingSurfaceIds,
   hasBlockingPendingSurface,
   markSurfaceCompleted,
   settleRunningTaskProgressSurfaces,
@@ -1634,7 +1633,7 @@ export async function runAgentLoopImpl(
         assistantMessageInterface:
           capturedTurnInterfaceContext.assistantMessageInterface,
       };
-      const toolResultRowId = await finalizePendingToolResultRow(
+      await finalizePendingToolResultRow(
         state,
         ctx.conversationId,
         toolResultMetadata,

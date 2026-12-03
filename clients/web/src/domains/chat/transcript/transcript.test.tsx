@@ -11,7 +11,8 @@
  */
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act, useEffect } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, useEffect, type ReactElement, type ReactNode } from "react";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 
 // `ChatMarkdownMessage` pulls in `react-markdown` + `remark-gfm`. They render
@@ -73,7 +74,7 @@ mock.module("@/domains/chat/transcript/document-reopen-link", () => ({
 // Subjects under test — imported AFTER mocks are registered.
 // ---------------------------------------------------------------------------
 
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as renderToStaticMarkupRaw } from "react-dom/server";
 
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import type { DisplayMessage } from "@/domains/chat/types/types";
@@ -81,10 +82,49 @@ import type { TranscriptItem } from "@/domains/chat/transcript/types";
 
 import { Transcript } from "@/domains/chat/transcript/transcript";
 import { resetResponseArtifactAwards } from "@/domains/chat/transcript/resolve-response-artifacts";
+import { configGetQueryKey } from "@/generated/daemon/@tanstack/react-query.gen";
+import type { ConfigGetResponse } from "@/generated/daemon/types.gen";
+import { getActiveAssistantId } from "@/stores/resolved-assistant-store";
 import { INITIAL_TURN_STATE, useTurnStore } from "@/domains/chat/turn-store";
 import { viewportAxesStub } from "@/hooks/viewport-axes.test-helper";
 
 import { textBody } from "@/domains/chat/utils/message-test-helpers";
+
+// Rows call `useInspectAvailable` (a react-query hook) during render. These
+// tests render with no provider tree, so every render goes through a
+// never-refetching QueryClientProvider. The inspect query is seeded (the
+// boot-stamped test assistant id is the only one these tests render under)
+// so the mount never fires a real fetch; `enabled: false` is the same
+// "unknown → buttons down" reading an unseeded query produces.
+const INSPECT_CONFIG_SEED = {
+  llmRequestLogs: { enabled: false },
+} as unknown as ConfigGetResponse;
+
+function makeQueryClient(): QueryClient {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(
+    configGetQueryKey({ path: { assistant_id: getActiveAssistantId() } }),
+    INSPECT_CONFIG_SEED,
+  );
+  return client;
+}
+
+function withClient(ui: ReactElement, queryClient: QueryClient): ReactNode {
+  return <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>;
+}
+
+function renderToStaticMarkup(ui: ReactElement): string {
+  return renderToStaticMarkupRaw(withClient(ui, makeQueryClient())) as string;
+}
+
+/** Client-side render under a caller-held client — pass the SAME client to
+ *  any `rerender` so the provider never drops between renders. */
+function renderWithClient(ui: ReactElement, queryClient: QueryClient) {
+  return render(withClient(ui, queryClient));
+}
+
 function userMessage(id: string, content: string): TranscriptItem {
   const msg: DisplayMessage = {
     id,
@@ -127,7 +167,7 @@ describe("Transcript", () => {
     expect(html).not.toContain("flex-col-reverse");
   });
 
-  test("with trailing user message, renders history rows and the grouped latest response", () => {
+  test("with trailing user message, renders history rows and the latest turn as plain rows", () => {
     const items: TranscriptItem[] = [
       assistantMessage("a1", "hello"),
       userMessage("u1", "first question"),
@@ -146,11 +186,11 @@ describe("Transcript", () => {
     expect(html).toContain("first question");
     expect(html).toContain("some reply");
 
-    // Grouping is always on: the anchor question renders as a plain row and
-    // the streaming response mounts inside a session group collapsible.
+    // Everything renders as plain rows: the anchor question renders like any
+    // other row and the streaming response follows it. No session grouping.
     expect(html).toContain("latest question");
     expect(html).toContain("streaming reply");
-    expect(html).toContain('data-session-mode="');
+    expect(html).not.toContain('data-session-mode="');
 
     // The flat latest-turn row is gone; the latest-edge sentinel stays.
     expect(html).not.toContain('data-latest-turn="true"');
@@ -426,13 +466,15 @@ describe("Transcript no-anchor → anchor transition preserves avatar DOM identi
 
     const renderAvatar = () => <MountTracker />;
 
-    const { rerender } = render(
+    const queryClient = makeQueryClient();
+    const { rerender } = renderWithClient(
       <Transcript
         items={historyOnly}
         conversationId="conv-1"
         onSurfaceAction={noop}
         renderAvatar={renderAvatar}
       />,
+      queryClient,
     );
     expect(avatarMountCount).toBe(1);
     expect(avatarUnmountCount).toBe(0);
@@ -445,12 +487,15 @@ describe("Transcript no-anchor → anchor transition preserves avatar DOM identi
     ];
     await act(async () => {
       rerender(
-        <Transcript
-          items={withAnchor}
-          conversationId="conv-1"
-          onSurfaceAction={noop}
-          renderAvatar={renderAvatar}
-        />,
+        withClient(
+          <Transcript
+            items={withAnchor}
+            conversationId="conv-1"
+            onSurfaceAction={noop}
+            renderAvatar={renderAvatar}
+          />,
+          queryClient,
+        ),
       );
     });
 
@@ -464,12 +509,15 @@ describe("Transcript no-anchor → anchor transition preserves avatar DOM identi
     // conversation restore). Avatar identity must still be preserved.
     await act(async () => {
       rerender(
-        <Transcript
-          items={historyOnly}
-          conversationId="conv-1"
-          onSurfaceAction={noop}
-          renderAvatar={renderAvatar}
-        />,
+        withClient(
+          <Transcript
+            items={historyOnly}
+            conversationId="conv-1"
+            onSurfaceAction={noop}
+            renderAvatar={renderAvatar}
+          />,
+          queryClient,
+        ),
       );
     });
     expect(avatarMountCount).toBe(1);
@@ -520,7 +568,8 @@ describe("Transcript changed-document reopen links", () => {
   }
 
   function renderTranscript(items: TranscriptItem[]) {
-    return render(
+    const queryClient = makeQueryClient();
+    const result = renderWithClient(
       <Transcript
         items={items}
         conversationId="conv-doc"
@@ -528,7 +577,15 @@ describe("Transcript changed-document reopen links", () => {
         onSurfaceAction={noop}
         onOpenDocument={noop}
       />,
+      queryClient,
     );
+    return {
+      ...result,
+      // Re-renders keep the provider: a bare rerender would unmount the
+      // QueryClient mid-test.
+      rerender: (ui: ReactElement) =>
+        result.rerender(withClient(ui, queryClient)),
+    };
   }
 
   function reopenSurfaceIds(container: HTMLElement): (string | null)[] {
@@ -665,7 +722,8 @@ describe("Transcript changed-document reopen links", () => {
       userMessage("u2", "one more edit"),
       editingMessage("a2", [updateCall("tc-2", "surf-notes")]),
     ];
-    const render1 = render(
+    const renderClient = makeQueryClient();
+    const render1 = renderWithClient(
       <Transcript
         items={newestPage}
         conversationId={conversationId}
@@ -673,21 +731,25 @@ describe("Transcript changed-document reopen links", () => {
         onSurfaceAction={noop}
         onOpenDocument={noop}
       />,
+      renderClient,
     );
     expect(reopenSurfaceIds(render1.container)).toEqual(["surf-notes"]);
 
     render1.rerender(
-      <Transcript
-        items={[
-          userMessage("u1", "start my notes"),
-          editingMessage("a1", [updateCall("tc-1", "surf-notes")]),
-          ...newestPage,
-        ]}
-        conversationId={conversationId}
-        assistantId="asst-doc"
-        onSurfaceAction={noop}
-        onOpenDocument={noop}
-      />,
+      withClient(
+        <Transcript
+          items={[
+            userMessage("u1", "start my notes"),
+            editingMessage("a1", [updateCall("tc-1", "surf-notes")]),
+            ...newestPage,
+          ]}
+          conversationId={conversationId}
+          assistantId="asst-doc"
+          onSurfaceAction={noop}
+          onOpenDocument={noop}
+        />,
+        renderClient,
+      ),
     );
 
     const links = render1.container.querySelectorAll(
@@ -720,12 +782,13 @@ describe("Transcript top fade", () => {
   ];
 
   function renderTranscript() {
-    return render(
+    return renderWithClient(
       <Transcript
         items={items}
         conversationId="conv-fade"
         onSurfaceAction={noop}
       />,
+      makeQueryClient(),
     );
   }
 

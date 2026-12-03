@@ -2889,7 +2889,7 @@ export async function handleMessageComplete(
   // row as it arrived (`persistPendingToolResultRow`); this rewrites it to the
   // full batch (covering the case where a mid-arrival write failed), indexes it
   // for memory recall, and clears the batch state.
-  const toolResultRowId = await finalizePendingToolResultRow(
+  await finalizePendingToolResultRow(
     state,
     deps.ctx.conversationId,
     buildToolResultMetadata(deps),

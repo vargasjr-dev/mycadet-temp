@@ -2670,7 +2670,6 @@ export class Conversation {
 
   setHostCuProxy(proxy: HostCuProxy | undefined): void {
     if (this.hostCuProxy && this.hostCuProxy !== proxy) {
-      const previousProxy = this.hostCuProxy;
       this.hostCuProxy.dispose();
     }
     this.hostCuProxy = proxy;

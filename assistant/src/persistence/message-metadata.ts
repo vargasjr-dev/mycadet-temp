@@ -18,18 +18,3 @@ export function mergeMessageMetadata(
     ...updates,
   });
 }
-
-export function readMessageSentAt(
-  metadata: string | null | undefined,
-): number | undefined {
-  if (!metadata) {
-    return undefined;
-  }
-  const sentAt = safeParseRecord(metadata).sentAt;
-  return typeof sentAt === "number" &&
-    Number.isInteger(sentAt) &&
-    sentAt >= 0 &&
-    Number.isFinite(new Date(sentAt).getTime())
-    ? sentAt
-    : undefined;
-}

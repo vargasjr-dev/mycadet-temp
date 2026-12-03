@@ -15,7 +15,6 @@ process.env.DISABLE_HTTP_AUTH = "true";
 
 import type { AssistantEvent } from "../api/index.js";
 import type { Conversation } from "../daemon/conversation.js";
-import { persistUserMessage } from "../daemon/conversation-messaging.js";
 import {
   getConversationByKey,
   getOrCreateConversation,
@@ -103,7 +102,7 @@ mock.module(
 
 import type { AssistantEventEnvelope } from "../api/index.js";
 import { __resetGuardianDeliveryCacheForTest } from "../contacts/guardian-delivery-reader.js";
-import { getDb, getSqlite } from "../persistence/db-connection.js";
+import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import type { ApprovalConversationGenerator } from "../runtime/http-types.js";

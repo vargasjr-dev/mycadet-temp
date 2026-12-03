@@ -4,7 +4,7 @@
  * Tests the surfaceProxyResolver's CU tool routing — the integration
  * point between the agent loop and the HostCuProxy.
  */
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
