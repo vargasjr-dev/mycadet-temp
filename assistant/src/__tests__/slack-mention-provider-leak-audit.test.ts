@@ -15,6 +15,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { resolveInlineBlockArray } from "../persistence/message-content-file.js";
 import type { ContentBlock, Message } from "../providers/types.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 
@@ -114,13 +115,12 @@ describe("provider serializer leak audit", () => {
   });
 
   test("unknown block types are dropped, not serialized", async () => {
-    const sent = await sendAndCapture([
-      {
-        type: "slack_mention_source",
-        rawText: "<#C0123DEST>",
-      } as unknown as ContentBlock,
+    const restored = resolveInlineBlockArray([
+      { type: "slack_mention_source", rawText: "<#C0123DEST>" },
       { type: "text", text: "visible text" },
     ]);
+    expect(restored[0]).toHaveProperty("type", "slack_mention_source");
+    const sent = await sendAndCapture(restored);
 
     const userMsg = sent.find((m) => m.role === "user");
     expect(userMsg).toBeDefined();

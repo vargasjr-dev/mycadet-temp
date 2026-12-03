@@ -421,10 +421,14 @@ function isToolResultBlock(
  * Build a short diagnostic summary of a message array for error logging.
  * Shows role + block types (with tool_use/tool_result IDs) for each message.
  */
-function summarizeMessages(messages: Anthropic.MessageParam[]): string[] {
+type MessageForDiagnostics = { role: string; content: unknown };
+
+function summarizeMessages(
+  messages: readonly MessageForDiagnostics[],
+): string[] {
   return messages.map((m, idx) => {
     const content = Array.isArray(m.content) ? m.content : [{ type: "text" }];
-    const blockDescs = content.map((b) => {
+    const blockDescs = content.map((b: unknown) => {
       if (typeof b !== "object" || b == null) {
         return "(non-object block)";
       }
@@ -1073,6 +1077,7 @@ export class AnthropicProvider implements Provider {
     // every breakpoint is a paid cache write with no future read.
     const disableCache = config?.disableCache === true;
     let sentMessages: Anthropic.MessageParam[] | undefined;
+    let continuedMessages: MessageForDiagnostics[] | undefined;
     const startedAt = Date.now();
     // Hoisted so the catch block can distinguish our inner stream timeout
     // (30 min default) from an external transport abort (bun fetch deadline,
@@ -1124,10 +1129,11 @@ export class AnthropicProvider implements Provider {
         /claude-opus-5(-5)?\b/.test(effectiveModel) ||
         /claude-sonnet-5\b/.test(effectiveModel) ||
         /claude-fable-/.test(effectiveModel);
-      const mergedOutputConfig = {
+      const useExtendedEffort = effort === "xhigh" && supportsEffort;
+      const mergedOutputConfig: Anthropic.OutputConfig = {
         ...(output_config ?? {}),
-        ...(effort && effort !== "none" && supportsEffort
-          ? { effort: effort as Anthropic.OutputConfig["effort"] }
+        ...(effort && effort !== "none" && effort !== "xhigh" && supportsEffort
+          ? { effort }
           : {}),
       };
       // Build cache_control objects: Haiku doesn't support the extended
@@ -1146,7 +1152,7 @@ export class AnthropicProvider implements Provider {
         ? { type: "ephemeral" as const }
         : { type: "ephemeral" as const, ttl: cacheTtl };
 
-      let params: Anthropic.MessageStreamParams = {
+      const params: Anthropic.MessageStreamParams = {
         model: this.model,
         max_tokens: isHaiku
           ? Math.min(
@@ -1504,7 +1510,21 @@ export class AnthropicProvider implements Provider {
         const streamOnce = async (
           streamParams: Anthropic.MessageStreamParams,
         ): Promise<CompletedMessage> => {
-          inspectableRequest = streamParams;
+          const extendedOutputConfig = useExtendedEffort
+            ? { ...streamParams.output_config, effort: "xhigh" }
+            : undefined;
+          const wireOverrides =
+            extendedOutputConfig || continuedMessages
+              ? {
+                  ...(extendedOutputConfig
+                    ? { output_config: extendedOutputConfig }
+                    : {}),
+                  ...(continuedMessages ? { messages: continuedMessages } : {}),
+                }
+              : undefined;
+          inspectableRequest = wireOverrides
+            ? { ...streamParams, ...wireOverrides }
+            : streamParams;
           let stream: UnifiedStream;
           if (useFastMode || betas.length > 0) {
             // The beta endpoint carries fast mode and the explicit beta
@@ -1514,18 +1534,30 @@ export class AnthropicProvider implements Provider {
               output_config,
               ...baseParams
             } = streamParams;
-            const betaParams = {
+            const betaBody = {
               ...baseParams,
               ...(output_config == null ? {} : { output_config }),
               ...(useFastMode ? { speed: "fast" as const } : {}),
-              ...(betas.length > 0 ? { betas } : {}),
             };
             stream = this.client.beta.messages.stream(
-              betaParams,
-              requestOptions,
+              { ...betaBody, ...(betas.length > 0 ? { betas } : {}) },
+              wireOverrides
+                ? {
+                    ...requestOptions,
+                    body: { ...betaBody, ...wireOverrides, stream: true },
+                  }
+                : requestOptions,
             );
           } else {
-            stream = this.client.messages.stream(streamParams, requestOptions);
+            stream = this.client.messages.stream(
+              streamParams,
+              wireOverrides
+                ? {
+                    ...requestOptions,
+                    body: { ...streamParams, ...wireOverrides, stream: true },
+                  }
+                : requestOptions,
+            );
           }
 
           // Shadow the streamed content blocks so a mid-stream SDK accumulator
@@ -1787,25 +1819,12 @@ export class AnthropicProvider implements Provider {
             },
             "Anthropic pause_turn — re-sending paused assistant content to resume the turn",
           );
-          params = {
-            ...params,
-            messages: [
-              ...params.messages,
-              // The paused content re-sends VERBATIM on whichever endpoint
-              // produced it — the continuation pins as-is resend, so the
-              // array passes through by reference. The beta block union is
-              // wire-valid there even though the shared params type models
-              // only the standard endpoint (the beta bridge already narrows
-              // params at its own boundary below).
-              {
-                role: "assistant" as const,
-                content: response.content as Anthropic.MessageParam["content"],
-              },
-            ],
-          };
-          // Keep the 400-diagnostics dump in the catch block accurate for
-          // continuation requests.
-          sentMessages = params.messages;
+          // Send the original blocks back to the endpoint that produced
+          // them, including beta-only blocks outside the standard SDK type.
+          continuedMessages = [
+            ...(continuedMessages ?? params.messages),
+            { role: "assistant", content: response.content },
+          ];
           response = await streamOnce(params);
         }
         if (response.stop_reason === "pause_turn") {
@@ -1887,16 +1906,17 @@ export class AnthropicProvider implements Provider {
       const innerTimeoutFired =
         innerTimeoutSignal?.aborted === true && !callerAborted;
       if (error instanceof Anthropic.APIError) {
+        const diagnosticMessages = continuedMessages ?? sentMessages;
         // Log detailed message structure for tool_use/tool_result ordering errors
         if (
           error.status === 400 &&
           /tool_use.*tool_result|tool_result.*tool_use/i.test(error.message) &&
-          sentMessages
+          diagnosticMessages
         ) {
           log.error(
             {
-              messageSummary: summarizeMessages(sentMessages),
-              messageCount: sentMessages.length,
+              messageSummary: summarizeMessages(diagnosticMessages),
+              messageCount: diagnosticMessages.length,
             },
             "Anthropic 400: tool_use/tool_result pairing error — dumping message structure",
           );

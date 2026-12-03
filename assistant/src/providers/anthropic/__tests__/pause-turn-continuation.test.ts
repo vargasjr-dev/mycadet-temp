@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
 
 import { AnthropicProvider, MAX_PAUSE_TURN_CONTINUATIONS } from "../client.js";
 
@@ -54,12 +55,18 @@ function serverToolUseBlock(id: string): Anthropic.ContentBlock {
  */
 function stubProvider(responses: Anthropic.Message[]): {
   provider: AnthropicProvider;
-  calls: Anthropic.MessageStreamParams[];
+  calls: Array<{ messages: Array<{ role: string; content: unknown }> }>;
 } {
   const provider = new AnthropicProvider("test-key", "claude-opus-4-6");
-  const calls: Anthropic.MessageStreamParams[] = [];
-  const stream = (params: Anthropic.MessageStreamParams) => {
-    calls.push(params);
+  const wireSchema = z.object({
+    messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
+  });
+  const calls: Array<z.infer<typeof wireSchema>> = [];
+  const stream = (
+    params: Anthropic.MessageStreamParams,
+    options?: { body?: unknown },
+  ) => {
+    calls.push(wireSchema.parse(options?.body ?? params));
     const response =
       responses[Math.min(calls.length - 1, responses.length - 1)];
     return {
