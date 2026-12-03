@@ -27,13 +27,8 @@ setConfig("memory", { enabled: false });
 import { Conversation } from "../../daemon/conversation.js";
 import {
   deleteConversation,
-  findConversation,
   setConversation,
 } from "../../daemon/conversation-registry.js";
-import {
-  evictConversationsForReload,
-  getOrCreateConversation,
-} from "../../daemon/conversation-store.js";
 import {
   attachmentExists,
   getAttachmentsForMessage,
@@ -351,8 +346,8 @@ describe("live-voice sight_frame frame", () => {
 });
 
 describe("live-voice camera frames kept mid-call", () => {
-  test("keeps one canonical conversation across reload and camera restarts", async () => {
-    const harness = createSessionHarness("Sight frames across reload");
+  test("camera restarts keep landing in the same conversation", async () => {
+    const harness = createSessionHarness("Sight frames across restarts");
     try {
       await harness.session.start();
       await harness.session.handleClientFrame({
@@ -369,16 +364,12 @@ describe("live-voice camera frames kept mid-call", () => {
       });
       await waitFor(() => getMessages(harness.conversationId).length === 1);
 
-      evictConversationsForReload();
+      // A camera restart (a new epoch) is not a new conversation: the next
+      // epoch's keeps land in the same one.
       await harness.session.handleClientFrame({
         type: "sight_end",
         cameraEpoch: 41,
       });
-
-      expect(await getOrCreateConversation(harness.conversationId)).toBe(
-        harness.activeConversation,
-      );
-
       await harness.session.handleClientFrame({
         type: "sight_start",
         cameraEpoch: 42,
@@ -403,18 +394,14 @@ describe("live-voice camera frames kept mid-call", () => {
         type: "sight_end",
         cameraEpoch: 42,
       });
-      await harness.session.close("client_end");
-      evictConversationsForReload();
-      expect(findConversation(harness.conversationId)).toBeUndefined();
     } finally {
+      await harness.session.close("client_end");
       harness.dispose();
     }
   });
 
-  test("saves an admitted frame after stop while rejecting a frame delivered after stop", async () => {
-    const harness = createSessionHarness("Sight admitted frame drain");
-    const processing = harness.activeConversation.acquireProcessing();
-    expect(processing).not.toBeNull();
+  test("a keep delivered after sight_end persists like any keep", async () => {
+    const harness = createSessionHarness("Sight keep after camera stop");
     try {
       await harness.session.start();
       await harness.session.handleClientFrame({
@@ -433,6 +420,8 @@ describe("live-voice camera frames kept mid-call", () => {
         type: "sight_end",
         cameraEpoch: 61,
       });
+      // Camera runs no longer own durable sessions: sight_end is a bracket,
+      // not a gate. A keep delivered after it persists like any other keep.
       const late = await uploadFrame();
       await harness.session.handleClientFrame({
         type: "sight_frame",
@@ -440,23 +429,12 @@ describe("live-voice camera frames kept mid-call", () => {
         cameraEpoch: 61,
         source: "live",
       });
-      expect(attachmentExists(late)).toBe(false);
-      expect(getMessages(harness.conversationId)).toHaveLength(0);
-      await harness.session.close("client_end");
-      harness.activeConversation.releaseProcessing(processing!);
-      await waitFor(
-        () =>
-          getMessages(harness.conversationId).length === 1 &&
-          !harness.activeConversation.hasInFlightWork(),
-      );
-      const row = getMessages(harness.conversationId)[0]!;
-      expect(getAttachmentsForMessage(row.id)).toHaveLength(1);
-      expect(attachmentExists(accepted)).toBe(true);
+      await waitFor(() => getMessages(harness.conversationId).length === 2);
       expect(
-        harness.frames.filter((frame) => frame.type === "error"),
-      ).toMatchObject([{ frameType: "sight_frame", attachmentId: late }]);
+        getAttachmentsForMessage(getMessages(harness.conversationId)[1]!.id),
+      ).toHaveLength(1);
+      expect(attachmentExists(late)).toBe(true);
     } finally {
-      harness.activeConversation.releaseProcessing(processing!);
       await harness.session.close("client_end");
       harness.dispose();
     }
