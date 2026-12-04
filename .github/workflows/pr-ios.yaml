@@ -124,15 +124,32 @@ jobs:
         # The `AppTests` bundle links none of the app targets, so this costs
         # seconds rather than a second full build. The simulator is picked at
         # runtime: the runner image's device names follow whichever iOS
-        # runtime ships with Xcode.
+        # runtime ships with Xcode. That simulator intermittently wedges its
+        # service hub before xcodebuild can connect — the test runner then
+        # hangs ~15 minutes and dies with "hung before establishing
+        # connection" — so the device is booted and waited on up front, and
+        # one retry on an erased device bounds the flake.
         run: |
           simulator=$(xcrun simctl list devices available --json \
             | jq -er '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          xcodebuild test \
+          xcrun simctl boot "$simulator" 2>/dev/null || true
+          xcrun simctl bootstatus "$simulator" -b
+          attempt=1
+          until xcodebuild test \
             -project App.xcodeproj \
             -scheme AppTests \
             -destination "platform=iOS Simulator,id=$simulator" \
             CODE_SIGNING_ALLOWED=NO
+          do
+            if [ "$attempt" -ge 2 ]; then
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+            xcrun simctl shutdown "$simulator" || true
+            xcrun simctl erase "$simulator"
+            xcrun simctl boot "$simulator" 2>/dev/null || true
+            xcrun simctl bootstatus "$simulator" -b
+          done
 
       - name: Build (unsigned)
         if: steps.filters.outputs.ios_changed == 'true'
