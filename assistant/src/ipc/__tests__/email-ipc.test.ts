@@ -608,9 +608,15 @@ test("send: list-endpoint 500 surfaces platform error", async () => {
 // ---------------------------------------------------------------------------
 
 test("daemon-down scenario: no IPC server → exit 10", async () => {
+  // The IPC boundary is mocked in-process (see the mock above): there is no
+  // real server to stop — flipping the shim's flag IS the daemon going down.
+  // `status` no longer rides IPC (it invokes the cloud client directly,
+  // #1258), so the daemon-down contract is exercised on `list`, which still
+  // dials the daemon: the connect-shaped failure carries no status code,
+  // and the CLI maps that to exit 10.
   ipcServerUp = false;
 
-  const { stdout } = await runAssistantCommandFull("email", "--json", "status");
+  const { stdout } = await runAssistantCommandFull("email", "--json", "list");
 
   expect(process.exitCode).toBe(10);
   // JSON error should still be written to stdout in --json mode
