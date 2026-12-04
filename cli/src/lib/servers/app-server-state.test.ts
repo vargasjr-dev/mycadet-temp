@@ -179,10 +179,10 @@ describe("the app server's stop state", () => {
     expect(existsSync(getAppServerPaths().pidPath)).toBe(false);
   });
 
-  test("reads a pre-rename install's state from the legacy ingress dir", () => {
+  test("ignores a pre-rename install's state in the legacy ingress dir", () => {
     makeWorkspace();
-    // The renamed dir has no record; the pre-rename one (the data dir's
-    // own "ingress" sibling) does.
+    // The legacy fallback died (#731): state lives only in the app-server
+    // dir, so a stale pre-rename record must not resurrect as live state.
     const legacyDir = join(getAppServerPaths().dir, "..", "ingress");
     mkdirSync(legacyDir, { recursive: true });
     writeFileSync(
@@ -190,6 +190,6 @@ describe("the app server's stop state", () => {
       JSON.stringify({ listenPort: 7842 }) + "\n",
     );
 
-    expect(readAppServerState()).toEqual({ listenPort: 7842 });
+    expect(readAppServerState()).toBeNull();
   });
 });

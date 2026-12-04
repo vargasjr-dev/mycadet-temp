@@ -56,7 +56,7 @@ describe("client arg parsing", () => {
   });
 
   test("the runtime URL and bearer come from the entry's persisted state", () => {
-    process.argv = ["bun", "cadet", "client", "Remote Pal"];
+    process.argv = ["bun", "cadet", "client", "remote-xyz"];
     const parsed = parseArgs();
 
     expect(parsed.runtimeUrl).toBe("https://192.0.2.50:7830");
@@ -72,7 +72,7 @@ describe("client arg parsing", () => {
       "bun",
       "cadet",
       "client",
-      "Remote Pal",
+      "remote-xyz",
       "--assistant-id",
       "remote-abc",
     ];

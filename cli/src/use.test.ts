@@ -52,10 +52,10 @@ describe("cadet use", () => {
     rmSync(testDir, { recursive: true, force: true });
   });
 
-  test("sets active assistant by unique display name", async () => {
+  test("sets active assistant by id and prints its display name", async () => {
     makeEntry({ assistantId: "assistant-1", name: "Alice" });
     makeEntry({ assistantId: "assistant-2", name: "Bob" });
-    process.argv = ["bun", "cadet", "use", "Alice"];
+    process.argv = ["bun", "cadet", "use", "assistant-1"];
 
     await use();
 
@@ -65,16 +65,17 @@ describe("cadet use", () => {
     );
   });
 
-  test("sets active assistant by unquoted multi-word display name", async () => {
+  test("does not resolve a multi-word display name — ids only", async () => {
     makeEntry({ assistantId: "assistant-1", name: "Example Assistant" });
     makeEntry({ assistantId: "assistant-2", name: "Bob" });
     process.argv = ["bun", "cadet", "use", "Example", "Assistant"];
 
-    await use();
+    await expect(use()).rejects.toThrow("process.exit:1");
 
-    expect(getActiveAssistant()).toBe("assistant-1");
-    expect(consoleLogSpy.mock.calls.flat().join("\n")).toContain(
-      "Active assistant set to Example Assistant.",
+    expect(getActiveAssistant()).toBeNull();
+    const output = consoleErrorSpy.mock.calls.flat().join("\n");
+    expect(output).toContain(
+      "No assistant found with name or ID 'Example Assistant'",
     );
   });
 
@@ -89,7 +90,7 @@ describe("cadet use", () => {
     );
   });
 
-  test("rejects ambiguous display names without changing active assistant", async () => {
+  test("rejects an unknown name without changing active assistant", async () => {
     makeEntry({ assistantId: "assistant-1", name: "Alice" });
     makeEntry({ assistantId: "assistant-2", name: "Alice" });
     setActiveAssistant("assistant-2");
@@ -99,8 +100,6 @@ describe("cadet use", () => {
 
     expect(getActiveAssistant()).toBe("assistant-2");
     const output = consoleErrorSpy.mock.calls.flat().join("\n");
-    expect(output).toContain("Multiple assistants match 'Alice'");
-    expect(output).toContain("assistant-1");
-    expect(output).toContain("assistant-2");
+    expect(output).toContain("No assistant found with name or ID 'Alice'");
   });
 });

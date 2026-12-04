@@ -105,8 +105,9 @@ export function isSupportedLlmProvider(
 }
 
 function gatewayUrlWithPath(gatewayUrl: string, path: string): string {
-  // getGatewayUrl output is already slash-free — join directly.
-  return `${gatewayUrl}${path}`;
+  // getGatewayUrl output is already slash-free, but tolerate a trailing
+  // slash from hand-built or stored URLs so the join never doubles up.
+  return `${gatewayUrl.replace(/\/+$/, "")}${path}`;
 }
 
 function secretHeaders(bearerToken?: string): Record<string, string> {

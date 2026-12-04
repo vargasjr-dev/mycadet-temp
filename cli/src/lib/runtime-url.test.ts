@@ -49,7 +49,7 @@ describe("resolveRuntimeUrl", () => {
     });
     const entry = readEntry("11111111-2222-3333-4444-555555555555")!;
     expect(resolveRuntimeUrl(entry, "identity")).toBe(
-      "https://cloud.mycadet.ai/v1/assistants/11111111-2222-3333-4444-555555555555/identity",
+      "https://mycadet.ai/v1/assistants/11111111-2222-3333-4444-555555555555/identity",
     );
   });
 });
