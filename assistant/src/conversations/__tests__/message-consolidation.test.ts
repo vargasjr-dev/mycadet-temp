@@ -12,17 +12,7 @@ import {
   mergeToolResultsIntoAssistantMessages,
 } from "../message-consolidation.js";
 
-const sessionOwner = { mode: "browser", id: "session-123" } as const;
-
-function ownedMetadata(
-  owner: { mode: string; id: string } = sessionOwner,
-  sentAt?: number,
-): string {
-  return JSON.stringify({
-    modeSession: owner,
-    ...(sentAt !== undefined ? { sentAt } : {}),
-  });
-}
+const rowMetadata = JSON.stringify({ sentAt: 1735689600000 });
 
 function makeMsg(
   role: string,
@@ -295,7 +285,7 @@ describe("mergeToolResultsIntoAssistantMessages", () => {
     expect(userBlocks.map((b) => b.type)).toEqual(["text"]);
   });
 
-  test.each([null, ownedMetadata()])(
+  test.each([null, rowMetadata])(
     "preserves matching results across adjacent mixed user rows (metadata=%s)",
     (metadata) => {
       const calls = [

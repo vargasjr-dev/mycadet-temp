@@ -155,15 +155,11 @@ export async function fetchLatestHistoryPage(
   assistantId: string,
   conversationId: string,
   limit: number = DEFAULT_LATEST_LIMIT,
-  modeSessionIds: readonly string[] = [],
 ): Promise<PaginatedHistoryResult> {
   return fetchPaginatedHistory(assistantId, {
     conversationId,
     page: "latest",
     limit,
-    ...(modeSessionIds.length > 0
-      ? { modeSessionIds: modeSessionIds.join(",") }
-      : {}),
   });
 }
 

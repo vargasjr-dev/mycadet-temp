@@ -68,12 +68,6 @@ export function appendEventToMessages(
 ): DisplayMessage[] {
   switch (event.type) {
     case "assistant_turn_start": {
-      // Reserve the assistant row the turn's deltas will fill: merge the id
-      // into an assistant TAIL — only when the last message is assistant
-      // (a continuation of the turn in progress). A user row in between is
-      // a new turn: an interrupt-and-replace leaves the stopped reply's row
-      // behind, and the replacement must open its own row, not fold into
-      // the row the stop interrupted.
       const tail = messages.at(-1);
       if (tail?.role === "assistant") {
         const next = [...messages];

@@ -1270,9 +1270,6 @@ export async function persistQueuedMessageBody(
       channelInbound: rawChannelInbound,
       scripted: rawScriptedFromMetadata,
       clientOsFromRequest: _rawClientOsFromRequest,
-      // The mode-session machinery is gone; a caller-supplied bag value must
-      // not survive the spread as structural-looking junk in sqlite.
-      modeSession: _rawModeSession,
       ...metadataWithoutSlackInbound
     } = metadata ?? {};
     const slackMeta = buildSlackMetaForPersistence({

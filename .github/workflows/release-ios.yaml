@@ -145,10 +145,6 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      # The project must exist before Capacitor sync: cap sync ios writes the
-      # SPM package manifest and needs App.xcodeproj to register it in — on a
-      # fresh checkout (the repo ships project.yml, not the generated project)
-      # it fails with ENOENT project.pbxproj otherwise.
       - name: Generate Xcode project
         working-directory: clients/ios/App
         run: xcodegen generate --spec project.yml

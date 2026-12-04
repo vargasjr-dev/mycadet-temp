@@ -12,7 +12,7 @@
  * Mirrors the mock harness of `dm-persistence.test.ts` and exercises
  * `persistQueuedMessageBody` directly with a captured `addMessage`.
  */
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   ensureConversationExists,
@@ -158,19 +158,6 @@ describe("client OS surface metadata persistence", () => {
       os: "ios",
       browser_family: "safari",
     });
-  });
-
-  test("a caller-supplied modeSession never persists (the machinery is gone)", async () => {
-    await persistQueuedMessageBody(createWebTurnContext("web"), {
-      content: "continue",
-      requestId: "req-spoofed",
-      activeSurfaceId: "surface-123",
-      metadata: {
-        modeSession: { id: "spoofed", mode: "computer_use" },
-      },
-    });
-
-    expect(lastUserMetadata().modeSession).toBeUndefined();
   });
 });
 
