@@ -110,6 +110,7 @@ function paginationStub(): HistoryPaginationResult {
     error: null,
     hasMore: false,
     isFetchingOlderPages: false,
+    isFetchNextPageError: false,
     isFetching: false,
     fetchOlderPage: () => {},
     invalidate: async () => {},

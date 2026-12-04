@@ -1337,7 +1337,11 @@
     "reactionRemovedSelf": "Quitó la reacción {emoji}",
     "reactionAdded": "{name} reaccionó con {emoji}",
     "reactionRemoved": "{name} quitó su reacción {emoji}",
-    "reactionSomeone": "Alguien"
+    "reactionSomeone": "Alguien",
+    "loadingEarlier": "Cargando mensajes anteriores…",
+    "loadEarlierFailed": "No se pudieron cargar los mensajes anteriores.",
+    "retry": "Reintentar",
+    "startOfConversation": "Inicio de la conversación"
   },
   "watchRetroSurface": {
     "doneDiscarded": "No se guardó",

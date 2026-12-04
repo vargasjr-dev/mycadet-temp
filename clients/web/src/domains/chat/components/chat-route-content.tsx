@@ -105,6 +105,7 @@ import type {
   TranscriptProps,
 } from "@/domains/chat/transcript/transcript";
 import { useTranscriptScroll } from "@/domains/chat/transcript/use-transcript-scroll";
+import { OlderHistoryState } from "@/domains/chat/transcript/older-history-state";
 import { useIsNativePlatform } from "@/runtime/native-platform";
 import {
   resolveDroppedDirectories,
@@ -1074,6 +1075,15 @@ export function ChatMainPanel({
     onWorkflowClick,
     onStopWorkflow,
     renderOnboardingChoice,
+    olderHistoryState:
+      transcriptItems.length > 0 ? (
+        <OlderHistoryState
+          isLoadingOlder={transcriptPagination.isLoadingOlder}
+          loadOlderFailed={historyPagination.isFetchNextPageError}
+          hasMore={transcriptPagination.hasMore}
+          onRetry={historyPagination.fetchOlderPage}
+        />
+      ) : null,
   };
 
   const cmdEnterMode = cmdEnterToSend.useValue();
