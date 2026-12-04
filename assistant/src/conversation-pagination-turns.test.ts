@@ -13,6 +13,7 @@ import {
   addMessage,
   createConversation,
   getMessagesPaginated,
+  PAGINATION_ROW_BUDGET,
 } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
@@ -102,20 +103,48 @@ describe("turn-based getMessagesPaginated", () => {
   });
 
   test("the row budget trims to the oldest complete turn instead of a partial one", async () => {
-    const { id } = await seedRunConversation();
-
-    // A 3-row budget stops mid-T2 (a3 is its second row): the page trims to
-    // T3 in full and keeps hasMore so the client can drain the rest.
-    const { _setPaginationRowBudgetForTesting } =
-      await import("./persistence/conversation-crud.js");
-    _setPaginationRowBudgetForTesting(3);
-    try {
-      const page = getMessagesPaginated(id, 50);
-      expect(textOf(page.messages)).toEqual(["u3", "a4", "a5"]);
-      expect(page.hasMore).toBe(true);
-    } finally {
-      _setPaginationRowBudgetForTesting(undefined);
+    // Seeded from the real constant — no override seam. Turns are 3 rows
+    // ([u{i}, a{i}a, a{i}b], newest turn first in text), and the walk stops
+    // mid-turn at the budget: the page must trim to whole turns and leave
+    // the partial oldest turn for the next older-page request.
+    const budgetTurns = Math.floor(PAGINATION_ROW_BUDGET / 3);
+    const totalTurns = budgetTurns + 2;
+    const conversation = createConversation("Budget");
+    for (let turn = totalTurns - 1; turn >= 0; turn -= 1) {
+      for (const [role, text] of [
+        ["user", `u${turn}`],
+        ["assistant", `a${turn}a`],
+        ["assistant", `a${turn}b`],
+      ] as const) {
+        await addMessage(conversation.id, role, text, { skipIndexing: true });
+      }
     }
+
+    // A limit far above the turn count, so the budget — not the turn limit —
+    // is what stops the walk.
+    const page = getMessagesPaginated(conversation.id, totalTurns * 3);
+    expect(page.messages).toHaveLength(budgetTurns * 3);
+    expect(page.hasMore).toBe(true);
+    // The page opens exactly on a turn boundary: its oldest row is turn
+    // budgetTurns-1's user start (the result is chronological).
+    expect(textOf(page.messages)[0]).toBe(`u${budgetTurns - 1}`);
+
+    // Anchoring the next request on the kept page's oldest row refetches the
+    // trimmed partial turn plus the remaining older turns, with no overlap.
+    const second = getMessagesPaginated(
+      conversation.id,
+      totalTurns * 3,
+      page.messages[0]!.createdAt,
+    );
+    expect(textOf(second.messages)).toEqual([
+      `u${budgetTurns + 1}`,
+      `a${budgetTurns + 1}a`,
+      `a${budgetTurns + 1}b`,
+      `u${budgetTurns}`,
+      `a${budgetTurns}a`,
+      `a${budgetTurns}b`,
+    ]);
+    expect(second.hasMore).toBe(false);
   });
 
   test("limit is rows-free: a 3-row turn survives a limit of 2", async () => {
