@@ -144,7 +144,10 @@ export async function probeGatewayReadiness(
     if (parsed.success && parsed.data.status === "upstream_unreachable") {
       return "unreachable";
     }
-    return classifyReadyzResponse(response.ok, parsed.success ? parsed.data : null);
+    return classifyReadyzResponse(
+      response.ok,
+      parsed.success ? parsed.data : null,
+    );
   } catch {
     return "unreachable";
   }
@@ -531,8 +534,14 @@ export async function fetchCloudPs(
   }
 }
 
-/** The docker containers' readiness budget: image pulls and first-boot migrations ride the same deadline. */
-export const DOCKER_READY_TIMEOUT_MS = 5 * 60 * 1000;
+/** The docker containers' readiness budget: image pulls and first-boot migrations ride the same deadline.
+ * Overridable for slow environments (`CADET_DOCKER_READY_TIMEOUT_MS`, milliseconds) — CI runners
+ * boot a freshly built image stack on cold caches, which can outgrow the default. */
+export const DOCKER_READY_TIMEOUT_MS = (() => {
+  const raw = process.env.CADET_DOCKER_READY_TIMEOUT_MS;
+  const parsed = raw === undefined ? Number.NaN : Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 5 * 60 * 1000;
+})();
 
 /**
  * Poll the gateway's `/readyz` until the assistant answers ready, migrations
