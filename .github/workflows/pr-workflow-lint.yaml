@@ -30,4 +30,4 @@ jobs:
         # GC off it lints clean every run (and OOM is not a risk at this size).
         env:
           GOGC: "off"
-        run: /tmp/actionlint -shellcheck= -ignore 'constant expression "false" in condition' -color
+        run: /tmp/actionlint -shellcheck= -ignore 'constant expression "false" in condition' -ignore 'label "xcode-27(-xlarge)?" is unknown' -color

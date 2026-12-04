@@ -7,7 +7,6 @@ import { AppI18nProvider } from "./i18n/provider";
 import { useTranslation } from "./i18n/react";
 import { useElectronStatusSync } from "./hooks/use-electron-status-sync";
 import { AssistantFrame } from "./shell/assistant-frame";
-import { readHasSeenWelcome } from "./domains/onboarding/has-seen-welcome";
 import { routes } from "./utils/routes";
 
 export interface AppShellProps {
@@ -230,13 +229,8 @@ function NotReadyBody({
   );
 }
 
-/** An unauthenticated shell needs a destination, and the fork is a
- * first-visit test (see `has-seen-welcome.ts`): a brand-new install meets
- * the welcome front door — the pair page assumes a self-hosted assistant
- * printing pairing codes, which a first-time cloud user has never seen —
- * while a device that has already been here bounces off an expired session
- * to the pair page, the recoverable destination for a device that may have
- * paired one. Replaced, so the dead assistant URL doesn't linger in
+/** An unauthenticated shell IS a pairing problem — forward to the pair
+ * page once, replaced, so the dead assistant URL doesn't linger in
  * history. Renders nothing; the unauthenticated message shows for the
  * beat before the navigation lands. */
 function PairRedirect({
@@ -248,10 +242,7 @@ function PairRedirect({
   useEffect(() => {
     if (forwarded.current) return;
     forwarded.current = true;
-    const destination = readHasSeenWelcome()
-      ? routes.account.pair
-      : routes.account.onboarding.welcome;
-    onNavigate(destination, { replace: true });
+    onNavigate(routes.account.pair, { replace: true });
   }, [onNavigate]);
   return null;
 }

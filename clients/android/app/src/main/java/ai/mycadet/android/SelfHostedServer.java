@@ -23,7 +23,8 @@ import org.json.JSONObject;
 public final class SelfHostedServer {
     private static final String CONFIG_DIRECTORY = "capacitor-self-hosted";
     private static final String CONFIG_FILE = "capacitor.config.json";
-    private static final String PREFERENCES_NAME = "self_hosted_server";
+    /** The prefs file shared with MainActivity's first-launch flag. */
+    static final String PREFERENCES_NAME = "self_hosted_server";
     private static final String SERVER_URL_KEY = "server_url";
     private static final String SERVERS_KEY = "servers";
 

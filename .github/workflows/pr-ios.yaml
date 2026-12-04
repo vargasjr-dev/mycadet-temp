@@ -21,8 +21,7 @@ jobs:
     # the same toolchain that produces TestFlight builds.
     runs-on: xcode-27
     # The unsigned Xcode build is what needs the room here; the icon drift
-    # check rasterizes 54 icons in seconds. The budget covers a cold brew
-    # install plus a full build on the shared image.
+    # check rasterizes 54 icons in seconds.
     timeout-minutes: 45
     steps:
       - name: Checkout

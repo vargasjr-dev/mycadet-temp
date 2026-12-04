@@ -60,6 +60,16 @@ class MyViewController: CAPBridgeViewController {
     /// Mirrors the pairing page's cancel route.
     private static let chooserRoutePath = "select-assistant?noAutoSkip=1"
 
+    /// The route a first launch opens. A brand-new install has no session and
+    /// no assistant, so the assistant entry only bounces an unauthenticated
+    /// shell to the pair page — a dead end that assumes a self-hosted host
+    /// printing pairing codes. The welcome front door is the real start.
+    private static let firstLaunchRoutePath = "account/onboarding/welcome"
+
+    /// `UserDefaults` key marking a launch that is not the first. Written by
+    /// `instanceDescriptor()`, the one launch path every boot passes through.
+    private static let hasLaunchedKey = "has_launched_before"
+
     // MARK: - Self-hosted server origin
 
     /// The baked Cadet Cloud URL, captured before any self-hosted override
@@ -121,7 +131,16 @@ class MyViewController: CAPBridgeViewController {
         let configured = SelfHostedServer.configuredURL()
         appliedServerURL = configured ?? bakedServerURL
         WidgetSnapshotPlugin.recordAppliedOrigin(SelfHostedServer.activeOriginIdentity())
+        // The flag flips on this first read, so every later launch keeps the
+        // current boot. Only the baked-cloud boot (the local bundle) takes
+        // the welcome start: its scheme handler serves the SPA for any
+        // extension-less path, while a configured origin's gateway may not.
+        let hasLaunched = UserDefaults.standard.bool(forKey: Self.hasLaunchedKey)
+        UserDefaults.standard.set(true, forKey: Self.hasLaunchedKey)
         guard let configured else {
+            if !hasLaunched {
+                descriptor.appStartPath = Self.firstLaunchRoutePath
+            }
             return descriptor
         }
         descriptor.serverURL = configured.absoluteString
