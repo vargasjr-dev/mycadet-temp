@@ -95,8 +95,8 @@ async function shutdown(): Promise<void> {
   }, 30_000);
   forceTimer.unref();
 
-  // Drain the tasks' stop methods (heartbeat's is the first converted task).
-  for (const stopTask of shutdownTasks) {
+  // Drain the tasks' stop methods as a stack — first in, last out.
+  for (const stopTask of [...shutdownTasks].reverse()) {
     await stopTask();
   }
 

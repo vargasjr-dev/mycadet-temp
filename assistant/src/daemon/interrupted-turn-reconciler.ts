@@ -139,23 +139,52 @@ export function reconcileInterruptedConversations(
  * which must not join the lifecycle import graph (daemon ↔ runtime cycles).
  */
 /**
- * The startup task form of the resume: returns the fire-and-forget kicker
- * the lifecycle starts last (the wakes need the providers and CES the rest
- * of startup brings up) and drainable shutdown ignores. Colocated here with
- * the selection it consumes so the resume story reads in one place.
+ * The startup task: computes the targets (see
+ * {@link reconcileInterruptedConversations}) and kicks the wakes off. The
+ * lifecycle starts this last — the wakes need the providers and CES the rest
+ * of startup brings up. Nothing to drain — the wakes are fire-and-forget.
  */
-export function makeResumeTask(targets: InterruptedResumeTarget[]): Task {
+export function startResumeConversations(resumeEnabled: boolean): Task {
   return () => {
-    if (targets.length > 0) {
-      log.info(
-        { count: targets.length },
-        "Resuming conversations interrupted by the previous process",
+    let targets: InterruptedResumeTarget[] = [];
+    try {
+      const reconciled = reconcileInterruptedConversations(resumeEnabled);
+      targets = reconciled.resume;
+      if (reconciled.resume.length > 0) {
+        log.info(
+          { resuming: reconciled.resume.length },
+          "Selected interrupted conversations for auto-resume",
+        );
+      }
+      if (reconciled.capped.length > 0) {
+        log.warn(
+          {
+            conversationIds: reconciled.capped,
+            maxAttempts: MAX_RESUME_ATTEMPTS,
+          },
+          "Left interrupted conversations un-resumed after repeated interruptions",
+        );
+      }
+      if (reconciled.trustUnrecoverable.length > 0) {
+        log.warn(
+          { conversationIds: reconciled.trustUnrecoverable },
+          "Left interrupted conversations un-resumed: resting trust could not be reconstructed",
+        );
+      }
+    } catch (err) {
+      log.warn(
+        { err },
+        "Failed to reconcile interrupted conversations — continuing startup",
       );
-      // Fire-and-forget: the recovery promise was only awaited by the
-      // auto-archive worker's first sweep; nothing else consumes it.
-      void resumeInterruptedConversations(targets);
     }
-    // Nothing to drain — the wakes are fire-and-forget by design.
+    if (targets.length === 0) {return () => {};}
+    log.info(
+      { count: targets.length },
+      "Resuming conversations interrupted by the previous process",
+    );
+    // Fire-and-forget: the recovery promise was only awaited by the
+    // auto-archive worker's first sweep; nothing else consumes it.
+    void resumeInterruptedConversations(targets);
     return () => {};
   };
 }

@@ -26,11 +26,13 @@ async function main() {
   process.on("SIGTERM", () => {
     log.info("SIGTERM received, starting graceful shutdown");
     markDraining();
-    const shutdownPromises = shutdownTasks.map((stopTask) => stopTask());
+    // The stack unwinds first in, last out — the server stops last.
+    const shutdownPromises = [...shutdownTasks]
+      .reverse()
+      .map((stopTask) => stopTask());
     setTimeout(() => {
       log.info("Drain window elapsed, stopping server");
       void Promise.allSettled(shutdownPromises).then(() => {
-        stopServer();
         process.exit(0);
       });
     }, 5_000);
@@ -41,6 +43,8 @@ async function main() {
   await initGatewayFileSystem();
 
   const stopServer = await startServer();
+  // First thing started, so it is the last out of the stack.
+  shutdownTasks.push(stopServer);
 
   const tasks: Task[] = [
     startLogRetentionSweep,

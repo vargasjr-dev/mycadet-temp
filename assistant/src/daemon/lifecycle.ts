@@ -68,12 +68,7 @@ import { startEventLoopWatchdog } from "./event-loop-watchdog.js";
 import { initializePlugins } from "./external-plugins-bootstrap.js";
 import { backfillSlackInjectionTemplates } from "./handlers/config-slack-channel.js";
 import { installAssistantCommand } from "./install-assistant-command.js";
-import {
-  type InterruptedResumeTarget,
-  makeResumeTask,
-  MAX_RESUME_ATTEMPTS,
-  reconcileInterruptedConversations,
-} from "./interrupted-turn-reconciler.js";
+import { startResumeConversations } from "./interrupted-turn-reconciler.js";
 import { startOrphanReaper } from "./orphan-reaper.js";
 import { runProfilerSweep } from "./profiler-run-store.js";
 import {
@@ -115,13 +110,6 @@ export async function runDaemon(): Promise<void> {
     "Daemon starting",
   );
 
-  // Signal handlers install before any blocking startup work — a boot that
-  // inherits a large WAL can spend minutes inside `initializeDb()`, and
-  // without handlers a SIGTERM in that window is the default hard kill.
-  // Handlers run a minimal exit path until `setStartupComplete()` below
-  // switches them to the full graceful shutdown. The task-stop array goes in
-  // by reference: the drain below appends each stop as its task starts, so a
-  // signal (or a middle task failing) unwinds exactly what started.
   const shutdownTasks: StopTask[] = [];
   installShutdownHandlers(shutdownTasks);
 
@@ -468,48 +456,6 @@ export async function runDaemon(): Promise<void> {
   log.info("Daemon startup: loading config");
   const config = getConfig();
 
-  // Select conversations left mid-turn by the previous shutdown for auto-resume
-  // when `conversations.resumeProcessingOnStartup` is enabled. Their
-  // `processing_started_at` is still set even though the in-memory agent loop
-  // that owned the turn is gone; the monitor's recovery pass clears those stale
-  // flags out of process. The resume wakes need providers/CES, so they are
-  // kicked off next to `setStartupComplete()`.
-  let conversationsToResume: InterruptedResumeTarget[] = [];
-  if (dbReady) {
-    try {
-      const reconciled = reconcileInterruptedConversations(
-        config.conversations.resumeProcessingOnStartup,
-      );
-      conversationsToResume = reconciled.resume;
-      if (reconciled.resume.length > 0) {
-        log.info(
-          { resuming: reconciled.resume.length },
-          "Selected interrupted conversations for auto-resume",
-        );
-      }
-      if (reconciled.capped.length > 0) {
-        log.warn(
-          {
-            conversationIds: reconciled.capped,
-            maxAttempts: MAX_RESUME_ATTEMPTS,
-          },
-          "Left interrupted conversations un-resumed after repeated interruptions",
-        );
-      }
-      if (reconciled.trustUnrecoverable.length > 0) {
-        log.warn(
-          { conversationIds: reconciled.trustUnrecoverable },
-          "Left interrupted conversations un-resumed: resting trust could not be reconstructed",
-        );
-      }
-    } catch (err) {
-      log.warn(
-        { err },
-        "Failed to reconcile interrupted conversations — continuing startup",
-      );
-    }
-  }
-
   // Seed module-level ingress state from the workspace config so that
   // getIngressPublicBaseUrl() returns the correct value immediately after
   // startup (before any handleIngressConfig("set") call). Without this,
@@ -684,17 +630,9 @@ export async function runDaemon(): Promise<void> {
 
   void startEmbeddingRuntimeManager();
 
-  // Start the drainable background tasks. Each start returns its own stop
-  // method and the shutdown handler drains them — the gateway entrypoint's
-  // pattern (see gateway/src/index.ts). The heartbeat service is the first
-  // task converted; the remaining start* calls above follow it.
   const tasks: Task[] = [
     startHeartbeatService,
-    // The resume task, colocated with the rest of the resume logic in the
-    // reconciler module. Kicked off last: the wakes run full agent-loop
-    // turns and need the providers and CES the sequence above just brought
-    // up.
-    makeResumeTask(conversationsToResume),
+    startResumeConversations(config.conversations.resumeProcessingOnStartup),
   ];
   await Promise.all(
     tasks.map(async (task) => {
@@ -710,8 +648,5 @@ export async function runDaemon(): Promise<void> {
   // early-exit mode to the full graceful shutdown.
   setStartupComplete();
 
-  log.info(
-    { durationMs: Date.now() - startupStartedAt },
-    "Assistant started",
-  );
+  log.info({ durationMs: Date.now() - startupStartedAt }, "Assistant started");
 }
