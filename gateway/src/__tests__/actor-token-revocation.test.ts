@@ -4,7 +4,7 @@
  * activity off the same lookup, with fail-open semantics for non-actor,
  * unrecorded, and DB-error cases.
  */
-import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

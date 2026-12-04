@@ -1,5 +1,4 @@
 import { createHmac } from "node:crypto";
-import * as realConfig from "../../config.js";
 import * as realIngressApprovals from "../../channels/plugin-ingress-approvals.js";
 import { setTestSigningKey } from "../../__tests__/helpers/signing-key.js";
 

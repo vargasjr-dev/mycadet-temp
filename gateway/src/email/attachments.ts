@@ -75,7 +75,7 @@ export async function ingestEmailAttachments(
         data: att.content,
       };
     },
-    upload: (downloaded) => uploadAttachment(downloaded),
+    upload: uploadAttachment,
     failurePolicy: {
       mode: "rethrow-unless-skippable",
       // A rejected type or extension skips that one attachment; anything else

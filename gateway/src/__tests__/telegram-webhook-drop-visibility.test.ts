@@ -10,7 +10,6 @@ import {
   mock,
   test,
 } from "bun:test";
-import * as realConfig from "../config.js";
 
 import type { CredentialCache } from "../credential-cache.js";
 import { credentialKey } from "../credential-key.js";

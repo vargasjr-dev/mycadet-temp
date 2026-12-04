@@ -21,7 +21,6 @@ import { resolvePublicBaseWssUrl } from "../../runtime/client.js";
 
 import type { ConfigFileCache } from "../../config-file-cache.js";
 import * as realGatewayClient from "@mycadet/gateway-client";
-import * as realConfig from "../../config.js";
 import * as realAdmissionPolicyCache from "../../risk/admission-policy-cache.js";
 let lastForwardedParams: Record<string, string> | undefined;
 let _lastForwardedOriginalUrl: string | undefined;

@@ -260,7 +260,7 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
                 },
                 apiCaches,
               ),
-            upload: (downloaded) => uploadAttachment(downloaded),
+            upload: uploadAttachment,
             failurePolicy: {
               mode: "rethrow-unless-skippable",
               isSkippableError: (error) =>

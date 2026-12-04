@@ -1,6 +1,3 @@
-import { getLogger } from "./logger.js";
-
-const log = getLogger("config");
 
 function parsePositiveInteger(
   value: unknown,
@@ -90,18 +87,3 @@ export function getGatewayInternalBaseUrl(): string {
   return `http://127.0.0.1:${process.env.GATEWAY_PORT || "7830"}`;
 }
 
-/**
- * Boot-time environment validation: the process must refuse to start on a
- * malformed environment rather than fail per-request later. Logs what the
- * loader used to log so the startup line stays greppable.
- */
-export function validateAndLogConfig(): void {
-  log.info(
-    {
-      assistantRuntimeBaseUrl: getAssistantRuntimeBaseUrl(),
-      hasTunnelBaseUrl: !!getTunnelBaseUrl(),
-      port: getGatewayPort(),
-    },
-    "Configuration loaded",
-  );
-}

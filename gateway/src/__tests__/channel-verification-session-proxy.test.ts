@@ -150,8 +150,6 @@ describe("channel verification session proxy", () => {
         "TimeoutError",
       );
     });
-
-    const prevTimeout = process.env.RUNTIME_TIMEOUT_MS;
     process.env.RUNTIME_TIMEOUT_MS = "100";
     const res = await handleGetVerificationStatus(
       new Request(

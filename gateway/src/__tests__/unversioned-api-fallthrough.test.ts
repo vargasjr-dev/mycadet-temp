@@ -32,8 +32,6 @@ mock.module("../auth/token-exchange.js", () => ({
   }),
 }));
 
-const actualConfig = await import("../config.js");
-
 let capturedUrl: string | null = null;
 
 const { dispatchRoute } = await import("../http/router.js");

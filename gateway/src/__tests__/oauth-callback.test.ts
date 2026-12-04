@@ -2,7 +2,6 @@ import { describe, test, expect, mock, afterEach } from "bun:test";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
-import * as realConfig from "../config.js";
 setTestSigningKey();
 initSigningKey();
 

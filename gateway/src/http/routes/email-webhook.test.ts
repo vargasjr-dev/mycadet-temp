@@ -5,7 +5,6 @@ import { credentialKey } from "../../credential-key.js";
 
 // --- Mocks ----------------------------------------------------------------
 
-import * as realConfig from "../../config.js";
 type MockInboundResult = {
   forwarded: boolean;
   rejected: boolean;

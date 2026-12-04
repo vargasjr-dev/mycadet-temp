@@ -1,5 +1,4 @@
 import { startConfigFileWatcher } from "./config-file-watcher.js";
-import { validateAndLogConfig } from "./config.js";
 import { startCredentialWatcher } from "./credential-watcher.js";
 import { startPluginIngressWebhookRouteWatcher } from "./channels/plugin-webhook-route-sync.js";
 import { getLogger } from "./logger.js";
@@ -22,10 +21,6 @@ const log = getLogger("main");
 type StopTask = () => Promise<void> | void;
 
 async function main() {
-  // Still validated (and logged) even though nothing consumes the object —
-  // the process must refuse to boot on a bad environment.
-  validateAndLogConfig();
-
   log.info("Starting Cadet Gateway...");
 
   await initGatewayFileSystem();

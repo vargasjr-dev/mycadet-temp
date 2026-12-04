@@ -1,5 +1,4 @@
 import { describe, test, expect, mock, afterEach, beforeEach } from "bun:test";
-import * as realConfig from "../config.js";
 import { createHmac } from "node:crypto";
 import type { CredentialCache } from "../credential-cache.js";
 import type { ConfigFileCache } from "../config-file-cache.js";

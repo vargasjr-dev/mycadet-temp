@@ -26,7 +26,6 @@ mock.module("../../channels/plugin-ingress-approvals.js", () => ({
   ...realApprovals,
   resolveCachedPluginIngress: () => currentResolution(),
 }));
-const realConfig = await import("../../config.js");
 
 const realCredentialCache = await import("../../credential-cache.js");
 mock.module("../../credential-cache.js", () => ({

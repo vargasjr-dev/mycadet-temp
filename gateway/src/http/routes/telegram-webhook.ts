@@ -654,7 +654,7 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
                 configFile: caches?.configFile,
               },
             ),
-          upload: (downloaded) => uploadAttachment(downloaded),
+          upload: uploadAttachment,
           failurePolicy: {
             mode: "rethrow-unless-skippable",
             isSkippableError: (error) =>

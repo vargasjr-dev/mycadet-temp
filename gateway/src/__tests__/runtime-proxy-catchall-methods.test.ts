@@ -39,9 +39,6 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-
-const actualConfig = await import("../config.js");
-
 const { dispatchRoute } = await import("../http/router.js");
 
 let capturedUrl: string | null = null;

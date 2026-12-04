@@ -1,6 +1,4 @@
 import { describe, test, expect, afterAll, spyOn, afterEach } from "bun:test";
-import { mock } from "bun:test";
-import * as realConfig from "../config.js";
 
 const env: Record<string, string> = {
   TELEGRAM_BOT_TOKEN: "test-tok",

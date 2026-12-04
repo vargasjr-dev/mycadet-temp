@@ -2,6 +2,10 @@ import { describe, test, expect, mock, afterEach } from "bun:test";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
+afterEach(() => {
+  delete process.env.RUNTIME_TIMEOUT_MS;
+});
+
 setTestSigningKey();
 initSigningKey();
 
@@ -16,8 +20,6 @@ let fetchMock: ReturnType<typeof mock<FetchFn>> = mock(
 mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
-
-let healthTimeoutMs = 30_000;
 
 const { handleRuntimeHealth } =
   await import("../http/routes/runtime-health-proxy.js");
@@ -76,7 +78,7 @@ describe("runtime health proxy", () => {
       );
     });
 
-    healthTimeoutMs = 100;
+    process.env.RUNTIME_TIMEOUT_MS = "100";
     const res = await handleRuntimeHealth(
       new Request("http://localhost:7830/v1/health"),
     );
