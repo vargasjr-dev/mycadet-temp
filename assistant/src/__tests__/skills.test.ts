@@ -773,11 +773,6 @@ describe("always-candidate frontmatter parsing", () => {
     expect(skill!.alwaysCandidate).toBeUndefined();
   });
 
-  test("the bundled workflows skill is flagged always-candidate", () => {
-    const wf = loadSkillCatalog().find((s) => s.id === "workflows");
-    expect(wf?.alwaysCandidate).toBe(true);
-  });
-
   test("every always-candidate bundled skill's card fits its budget", async () => {
     // The card is pinned into the selector's stable prefix every turn, and
     // `buildSkillContent` hard-truncates at the budget — a skill that overruns
@@ -785,10 +780,12 @@ describe("always-candidate frontmatter parsing", () => {
     // is exactly the guidance the pinning was added to deliver.
     const { ALWAYS_CANDIDATE_CARD_CHARS, buildSkillContent } =
       await import("../plugins/defaults/memory/substrate/skill-content.js");
+    // No bundled skill is always-candidate right now (the last one,
+    // `workflows`, was nuked for the workflows CLI), so this passes
+    // vacuously until one returns — it still guards that day.
     const pinned = loadSkillCatalog().filter(
       (skill) => skill.bundled && skill.alwaysCandidate === true,
     );
-    expect(pinned.length).toBeGreaterThan(0);
 
     const overrun = pinned
       .map((skill) => ({

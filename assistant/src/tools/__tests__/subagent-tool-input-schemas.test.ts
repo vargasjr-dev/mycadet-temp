@@ -10,18 +10,16 @@ import { subagentMessageInputSchema } from "../subagent/message.js";
 import { subagentReadInputSchema } from "../subagent/read.js";
 import { subagentSpawnInputSchema } from "../subagent/spawn.js";
 import { subagentStatusInputSchema } from "../subagent/status.js";
-import { manageWorkflowsInputSchema } from "../workflows/manage-workflows.js";
-import { runWorkflowInputSchema } from "../workflows/run-workflow.js";
 import {
   expectNoSchemaDrift,
   toolManifestSchema,
 } from "./tool-schema-drift-harness.js";
 
 /**
- * Drift guard between the subagent and workflows skills' hand-written
- * `TOOLS.json` `input_schema`s (the advertised contract) and the executors'
- * runtime Zod schemas. See `tool-schema-drift-harness.ts` for what is (and
- * deliberately is not) compared.
+ * Drift guard between the subagent skill's hand-written `TOOLS.json`
+ * `input_schema`s (the advertised contract) and the executors' runtime Zod
+ * schemas. See `tool-schema-drift-harness.ts` for what is (and deliberately
+ * is not) compared.
  */
 
 function loadToolsJson(
@@ -84,29 +82,9 @@ const CASES: {
         "typeof-guarded read ignores malformed values (including non-integer numbers the advertised type wouldn't admit)",
     },
   },
-  {
-    skill: "workflows",
-    name: "run_workflow",
-    schema: runWorkflowInputSchema,
-    passthrough: {
-      args: "workflow runtime accepts any JSON value as args",
-      capabilities:
-        "CapabilityManifestSchema is the single validation authority; executor.ts reads it pre-execution for the requireFreshApproval promotion",
-    },
-  },
-  {
-    skill: "workflows",
-    name: "manage_workflows",
-    schema: manageWorkflowsInputSchema,
-    advertiseRequired: ["action"],
-    passthrough: {
-      action:
-        "switch default owns the unknown-action error; executor.ts reads it pre-execution for the requireFreshApproval promotion",
-    },
-  },
 ];
 
-describe("subagent + workflows TOOLS.json ↔ runtime Zod schema drift guard", () => {
+describe("subagent TOOLS.json ↔ runtime Zod schema drift guard", () => {
   for (const c of CASES) {
     test(`${c.skill}:${c.name}`, () => {
       expectNoSchemaDrift(
