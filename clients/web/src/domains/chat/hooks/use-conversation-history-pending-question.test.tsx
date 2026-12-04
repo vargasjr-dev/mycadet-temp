@@ -122,7 +122,7 @@ function paginationStub(): HistoryPaginationResult {
 
 mock.module("@/domains/chat/transcript/use-history-pagination", () => ({
   ...realPaginationModule,
-  useHistoryPagination: () => paginationStub(),
+  useHistoryPagination: paginationStub,
 }));
 
 /**

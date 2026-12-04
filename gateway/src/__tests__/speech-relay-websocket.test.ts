@@ -2,12 +2,12 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   test,
   expect,
   mock,
 } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import type { CredentialCache } from "../credential-cache.js";
@@ -23,7 +23,6 @@ import {
 } from "../http/routes/speech-relay-websocket.js";
 import { TUNNEL_FORWARDED_HEADER } from "../tunnel/bridge-utils.js";
 import {
-  makeConfig as makeGatewayConfig,
   makeFakeServer,
   mintEdgeToken,
   upgradedData,
@@ -56,26 +55,23 @@ function mintOverScopedDaemonToken(): string {
 }
 
 /** The relay dials an explicit tunnel origin; the derivation tests unset it. */
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return makeGatewayConfig({
-    tunnelBaseUrl: "https://tunnel.test",
-    ...overrides,
-  });
-}
-
 function makeCredentials(apiKey: string | undefined): CredentialCache {
   return {
     get: mock(async () => apiKey),
   } as unknown as CredentialCache;
 }
 
+// The real getters read env at call time. Pin the file-wide tunnel default
+// the derivation tests unset; the top-level afterEach restores it.
+process.env.TUNNEL_BASE_URL = "https://tunnel.test";
+afterEach(() => {
+  process.env.TUNNEL_BASE_URL = "https://tunnel.test";
+});
+
 // The handlers read config and the credential cache at call time; the tests
 // swap both through module-level holders.
-let testConfig = makeConfig();
 let testCredentials = makeCredentials("vk-1");
-mock.module("../config.js", () => ({
-  getConfig: () => testConfig,
-}));
+
 mock.module("../credential-cache.js", () => ({
   getCredentials: () => testCredentials,
 }));
@@ -100,6 +96,9 @@ describe("tunnel origin derivation", () => {
   // getCloudBaseUrl falls back to this env var; pin it absent so the
   // missing-credential cases below are deterministic on dev machines.
   const savedCloudUrl = process.env.CADET_CLOUD_URL;
+  beforeEach(() => {
+    delete process.env.TUNNEL_BASE_URL;
+  });
   beforeAll(() => {
     delete process.env.CADET_CLOUD_URL;
   });
@@ -130,7 +129,6 @@ describe("tunnel origin derivation", () => {
   test("derives the tunnel origin from CADET_CLOUD_URL when TUNNEL_BASE_URL is unset", async () => {
     const server = makeFakeServer();
     process.env.CADET_CLOUD_URL = "https://staging-cloud.mycadet.ai";
-    testConfig = makeConfig({ tunnelBaseUrl: undefined });
     testCredentials = makeKeyedCredentials({
       "credential/cadet/assistant_api_key": "vk-1",
     });
@@ -162,7 +160,6 @@ describe("tunnel origin derivation", () => {
       } else {
         process.env.CADET_CLOUD_URL = cloudBaseUrl;
       }
-      testConfig = makeConfig({ tunnelBaseUrl: undefined });
       testCredentials = makeKeyedCredentials({
         "credential/cadet/assistant_api_key": "vk-1",
       });
@@ -183,7 +180,7 @@ describe("tunnel origin derivation", () => {
   test("an explicit TUNNEL_BASE_URL wins over CADET_CLOUD_URL", async () => {
     const server = makeFakeServer();
     process.env.CADET_CLOUD_URL = "https://staging-cloud.mycadet.ai";
-    testConfig = makeConfig();
+    process.env.TUNNEL_BASE_URL = "https://tunnel.test";
     testCredentials = makeKeyedCredentials({
       "credential/cadet/assistant_api_key": "vk-1",
     });
@@ -202,7 +199,6 @@ describe("tunnel origin derivation", () => {
 describe("speech relay upgrades — gate", () => {
   test("upgrades a daemon service connection and strips the key param", async () => {
     const server = makeFakeServer();
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttWs;
     const req = new Request(
@@ -224,7 +220,6 @@ describe("speech relay upgrades — gate", () => {
 
   test("routes managed STT v2 to tunnel's v2 path with the Flux params", async () => {
     const server = makeFakeServer();
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttV2Ws;
     const req = new Request(
@@ -249,7 +244,6 @@ describe("speech relay upgrades — gate", () => {
   test("v1 STT still rejects the Flux-only params", async () => {
     // A nova-3 session must not be able to forward params its upstream does
     // not accept.
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttWs;
     for (const param of ["contract=flux", "eager_eot_threshold=0.5"]) {
@@ -265,7 +259,6 @@ describe("speech relay upgrades — gate", () => {
 
   test("routes the tts operation to tunnel's tts path", async () => {
     const server = makeFakeServer();
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelayTtsWs;
     const req = new Request(
@@ -283,7 +276,6 @@ describe("speech relay upgrades — gate", () => {
     // a gateway that rejects it silently breaks voice selection (the
     // daemon's synthesis fails before tunnel ever sees the session).
     const server = makeFakeServer();
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelayTtsWs;
     const req = new Request(
@@ -298,7 +290,6 @@ describe("speech relay upgrades — gate", () => {
   });
 
   test("rejects a missing token", async () => {
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttWs;
     const req = new Request("http://127.0.0.1:7830/v1/speech/stt/stream", {
@@ -311,7 +302,6 @@ describe("speech relay upgrades — gate", () => {
   });
 
   test("rejects an actor token — daemon service principal only", async () => {
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttWs;
     const req = new Request(
@@ -325,7 +315,6 @@ describe("speech relay upgrades — gate", () => {
   });
 
   test("rejects a daemon token with the broad gateway_service_v1 profile (ATL-1033)", async () => {
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttWs;
     const req = new Request(
@@ -339,7 +328,6 @@ describe("speech relay upgrades — gate", () => {
   });
 
   test("rejects non-allowlisted query parameters at the gateway boundary", async () => {
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttWs;
     const req = new Request(
@@ -356,7 +344,6 @@ describe("speech relay upgrades — gate", () => {
   });
 
   test("rejects tunnel-forwarded requests regardless of token", async () => {
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttWs;
     const req = new Request(
@@ -379,7 +366,6 @@ describe("speech relay upgrades — probe (non-upgrade GET)", () => {
   });
 
   test("returns missing_platform_connection without a stored API key", async () => {
-    testConfig = makeConfig();
     testCredentials = makeCredentials(undefined);
     const handler = handleSpeechRelaySttWs;
     const req = new Request(
@@ -400,7 +386,6 @@ describe("speech relay upgrades — probe (non-upgrade GET)", () => {
         ),
     ) as unknown as typeof fetch;
     globalThis.fetch = fetchImpl;
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttWs;
     const req = new Request(
@@ -430,7 +415,6 @@ describe("speech relay upgrades — probe (non-upgrade GET)", () => {
       async () => new Response("Upgrade Required", { status: 426 }),
     ) as unknown as typeof fetch;
     globalThis.fetch = fetchImpl;
-    testConfig = makeConfig();
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttWs;
     const req = new Request(
@@ -679,7 +663,7 @@ describe("getSpeechRelayWebsocketHandlers", () => {
 
   test("a ws:// relay base still yields a fetchable probe URL", async () => {
     const server = makeFakeServer();
-    testConfig = makeConfig({ tunnelBaseUrl: "wss://tunnel.test" } as never);
+    process.env.TUNNEL_BASE_URL = "wss://tunnel.test";
     testCredentials = makeCredentials("vk-1");
     const handler = handleSpeechRelaySttWs;
     const req = new Request(

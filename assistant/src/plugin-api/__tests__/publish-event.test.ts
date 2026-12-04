@@ -49,8 +49,10 @@ describe("publishEvent", () => {
       id: "evt-2",
       emittedAt: "2026-01-01T00:00:00.000Z",
       message: {
-        type: "host_bash_request",
-      } as unknown as AssistantEventEnvelope["message"],
+        type: "host_bash_cancel",
+        requestId: "request-1",
+        conversationId: "conversation-1",
+      },
     };
     await expect(publishEvent(hostEvent)).rejects.toThrow(/host-proxy/);
   });

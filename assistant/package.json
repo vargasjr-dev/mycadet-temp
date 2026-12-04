@@ -15,7 +15,6 @@
   },
   "scripts": {
     "generate:openapi": "bun run scripts/generate-openapi.ts",
-    "sync:llm-catalog": "bun run scripts/sync-llm-catalog.ts",
     "sync:web-search-catalog": "bun run scripts/sync-web-search-catalog.ts",
     "probe:skill-retrieval": "bun run scripts/probe-skill-retrieval.ts",
     "format": "prettier --write .",
@@ -36,7 +35,6 @@
     "@mycadet/ces-client": "workspace:*",
     "@mycadet/credential-storage": "workspace:*",
     "@mycadet/egress-proxy": "workspace:*",
-    "@mycadet/environments": "workspace:*",
     "@mycadet/gateway-client": "workspace:*",
     "@mycadet/ipc-server-utils": "workspace:*",
     "@mycadet/service-contracts": "workspace:*",
@@ -87,7 +85,6 @@
     "@mycadet/ces-client",
     "@mycadet/credential-storage",
     "@mycadet/egress-proxy",
-    "@mycadet/environments",
     "@mycadet/gateway-client",
     "@mycadet/ipc-server-utils",
     "@mycadet/service-contracts",

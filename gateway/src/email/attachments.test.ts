@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import type { Logger } from "pino";
-import type { GatewayConfig } from "../config.js";
 import type { EmailAttachment } from "./normalize.js";
 
 // --- Mocks ----------------------------------------------------------------
@@ -31,17 +30,6 @@ const silentLog = {
   error: () => {},
 } as unknown as Logger;
 
-const config = {
-  maxAttachmentBytes: {
-    telegram: 20 * 1024 * 1024,
-    slack: 100 * 1024 * 1024,
-    whatsapp: 16 * 1024 * 1024,
-    email: 25 * 1024 * 1024,
-    default: 100 * 1024 * 1024,
-  },
-  maxAttachmentConcurrency: 3,
-} as unknown as GatewayConfig;
-
 function att(overrides?: Partial<EmailAttachment>): EmailAttachment {
   return {
     filename: "receipt.pdf",
@@ -63,12 +51,12 @@ beforeEach(() => {
 
 describe("ingestEmailAttachments", () => {
   it("returns empty result for undefined or empty attachments", async () => {
-    expect(await ingestEmailAttachments(config, undefined, silentLog)).toEqual({
+    expect(await ingestEmailAttachments(undefined, silentLog)).toEqual({
       attachmentIds: [],
       failedAttachmentNames: [],
       oversizedAttachments: [],
     });
-    expect(await ingestEmailAttachments(config, [], silentLog)).toEqual({
+    expect(await ingestEmailAttachments([], silentLog)).toEqual({
       attachmentIds: [],
       failedAttachmentNames: [],
       oversizedAttachments: [],
@@ -78,7 +66,6 @@ describe("ingestEmailAttachments", () => {
 
   it("uploads attachments and returns their ids", async () => {
     const result = await ingestEmailAttachments(
-      config,
       [
         att({ filename: "a.pdf" }),
         att({ filename: "b.png", contentType: "image/png" }),
@@ -91,7 +78,7 @@ describe("ingestEmailAttachments", () => {
 
     // Maps email fields to the attachment-store upload shape.
     const firstCall = uploadAttachmentMock.mock.calls[0] as unknown[];
-    expect(firstCall[1]).toEqual({
+    expect(firstCall[0]).toEqual({
       filename: "a.pdf",
       mimeType: "application/pdf",
       data: att().content,
@@ -100,7 +87,6 @@ describe("ingestEmailAttachments", () => {
 
   it("skips oversized attachments by reported size", async () => {
     const result = await ingestEmailAttachments(
-      config,
       [
         att({ filename: "small.pdf", size: 1000 }),
         att({ filename: "huge.pdf", size: 30 * 1024 * 1024 }),
@@ -122,7 +108,6 @@ describe("ingestEmailAttachments", () => {
       Promise.reject(new MockAttachmentValidationError("bad type")),
     );
     const result = await ingestEmailAttachments(
-      config,
       [att({ filename: "bad.exe" }), att({ filename: "good.pdf" })],
       silentLog,
     );
@@ -135,25 +120,8 @@ describe("ingestEmailAttachments", () => {
       Promise.reject(new Error("upstream 503")),
     );
     await expect(
-      ingestEmailAttachments(config, [att()], silentLog),
+      ingestEmailAttachments([att()], silentLog),
     ).rejects.toThrow("upstream 503");
-  });
-
-  it("falls back to the default cap when no email cap is configured", async () => {
-    const noEmailCap = {
-      maxAttachmentBytes: { default: 10 },
-      maxAttachmentConcurrency: 3,
-    } as unknown as GatewayConfig;
-    const result = await ingestEmailAttachments(
-      noEmailCap,
-      [att({ filename: "over.pdf", size: 20 })],
-      silentLog,
-    );
-    expect(result.attachmentIds).toEqual([]);
-    expect(result.failedAttachmentNames).toEqual([]);
-    expect(result.oversizedAttachments).toEqual([
-      { name: "over.pdf", fileSize: 20, limit: 10 },
-    ]);
   });
 });
 

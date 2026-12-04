@@ -21,7 +21,10 @@ const log = getLogger("install-meta");
 
 const skillInstallMetaSchema = z.looseObject({
   origin: z.enum(["cadet", "clawhub", "skillssh", "custom"]),
-  installedAt: z.string(), // ISO 8601
+  // Optional: hand-written and backfill-edge files omit it, and the
+  // inventory reads it as null-when-unrecorded — rejecting the whole file
+  // over a missing stamp would drop the origin/slug provenance too.
+  installedAt: z.string().optional(), // ISO 8601
   installedBy: z.string().optional(), // actorPrincipalId from auth context (identifies who initiated the install)
   backfilledBy: z.string().optional(), // set by migration that backfilled this file (e.g. "migration-026")
   version: z.string().optional(), // semver if known

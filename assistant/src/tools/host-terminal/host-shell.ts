@@ -11,8 +11,6 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
-import { buildShellSpawnFlags } from "@mycadet/environments/shell";
-import { prependUniquePathEntries } from "@mycadet/environments/shell";
 import { z } from "zod";
 
 import { supportsHostProxy } from "../../channels/types.js";
@@ -28,7 +26,11 @@ import {
   watchShellProcessStart,
 } from "../../util/host-process.js";
 import { getLogger } from "../../util/logger.js";
-import { buildShellInvocation } from "../../util/shell-invocation.js";
+import {
+  buildShellInvocation,
+  buildShellSpawnFlags,
+  prependUniquePathEntries,
+} from "../../util/shell-invocation.js";
 import { trackToolProcess } from "../../util/tool-process-context.js";
 import type { CompletedBackgroundTool } from "../background-tool-registry.js";
 import {
@@ -682,18 +684,17 @@ export const hostShellTool = {
       }, timeoutMs);
 
       // Cooperative cancellation via AbortSignal
-      const onAbort = () => killTree();
       if (context.signal) {
         if (context.signal.aborted) {
           killTree();
         } else {
-          context.signal.addEventListener("abort", onAbort, { once: true });
+          context.signal.addEventListener("abort", killTree, { once: true });
         }
       }
 
       child.on("close", (code, signal) => {
         clearTimeout(timer);
-        context.signal?.removeEventListener("abort", onAbort);
+        context.signal?.removeEventListener("abort", killTree);
 
         const result = collector.format(code, timedOut, timeoutSec, {
           started: launch.didStart(),
@@ -709,7 +710,7 @@ export const hostShellTool = {
 
       child.on("error", (err) => {
         clearTimeout(timer);
-        context.signal?.removeEventListener("abort", onAbort);
+        context.signal?.removeEventListener("abort", killTree);
         let hint = "";
         if (("code" in err ? err.code : undefined) === "ENOENT") {
           hint = !existsSync(workingDir)

@@ -125,7 +125,7 @@ async function realFindBinary(): Promise<string | null> {
       choco: ["choco", "install", "-y", "tailscale"],
     },
     manualHint: getTailscaleInstallMessage(),
-    probe: () => probeTailscaleBinary(),
+    probe: probeTailscaleBinary,
   });
   return probeTailscaleBinary();
 }
@@ -165,7 +165,10 @@ export function normalizeDnsName(dnsName: string): string {
 const TailscaleStatusSchema = z.looseObject({
   BackendState: z.string().optional(),
   Self: z
-    .looseObject({ DNSName: z.string().optional(), Online: z.boolean().optional() })
+    .looseObject({
+      DNSName: z.string().optional(),
+      Online: z.boolean().optional(),
+    })
     .optional(),
 });
 

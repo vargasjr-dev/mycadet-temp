@@ -1,5 +1,10 @@
 import { isActiveAssistant, readLockfile } from "../lockfile";
-import { pairingCancel, pairingPoll, pairingStart } from "../pair";
+import {
+  pairingCancel,
+  pairingPoll,
+  pairingStart,
+  registerImportedPairing,
+} from "../pair";
 import { runDevicesList, runDevicesRevoke } from "../devices";
 import { readLockfileAssistantAvatar } from "../avatar";
 import { hatchAssistant, HatchAssistantParamsSchema } from "./hatch";
@@ -422,9 +427,17 @@ async function runPairingPollRoute(
       intervalSeconds: result.intervalSeconds,
     });
   }
-  // Pairing never defines or saves a lockfile entry — imports create
-  // entries; pairs pair with a defined one. The exchange's identity facts
-  // go back to the page; creating the entry is the import's burden.
+  // The exchange's credentials never reach the renderer, so the import's
+  // registration step is the serving host's burden too: the entry lands
+  // here, through the same encoding the CLI's import saves, before the
+  // page hears `imported`.
+  const registered = registerImportedPairing(result);
+  if (!registered.ok) {
+    return json(
+      { ok: false, reason: "import", error: registered.error },
+      registered.status,
+    );
+  }
   return json({
     ok: true,
     status: "imported",

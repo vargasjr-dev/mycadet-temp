@@ -31,7 +31,7 @@ import { tunnelHostForCloudHost } from "@mycadet/service-contracts/ingress";
 
 import { resolveScopeProfile } from "../../auth/scopes.js";
 import { validateEdgeToken } from "../../auth/token-exchange.js";
-import { getConfig, type GatewayConfig } from "../../config.js";
+import { getTunnelBaseUrl } from "../../config.js";
 import {
   getCredentials,
   type CredentialCache,
@@ -190,9 +190,10 @@ export function tunnelOriginForPlatformHost(host: string): string | null {
  * assistant's key is presented to its own environment's tunnel rather than
  * prod (which would reject it with `invalid_key`).
  */
-async function resolveTunnelBaseUrl(config: GatewayConfig): Promise<string> {
-  if (config.tunnelBaseUrl) {
-    return config.tunnelBaseUrl;
+async function resolveTunnelBaseUrl(): Promise<string> {
+  const configured = getTunnelBaseUrl();
+  if (configured) {
+    return configured;
   }
   const cloudBaseUrl = getCloudBaseUrl();
   if (cloudBaseUrl) {
@@ -278,7 +279,6 @@ async function handleSpeechRelayUpgrade(
   operation: SpeechRelayOperation,
   version: SpeechRelayVersion = "v1",
 ): Promise<Response | undefined> {
-  const config = getConfig();
   const deps: SpeechRelayDeps = { credentials: getCredentials() };
 
   if (req.method !== "GET") {
@@ -334,7 +334,7 @@ async function handleSpeechRelayUpgrade(
     }
   }
   const { wsUrl, httpUrl } = tunnelSpeechUrls(
-    await resolveTunnelBaseUrl(config),
+    await resolveTunnelBaseUrl(),
     operation,
     params,
     version,
@@ -596,17 +596,17 @@ export function closeSpeechRelayWebsocket(
 export const ROUTES: RouteDefinition[] = [
   {
     path: "/speech/stt/stream",
-    handler: async (req, _params, _getClientIp, server) =>
+    handler: async (req, _params, server) =>
       await handleSpeechRelaySttWs(req, server),
   },
   {
     path: "/v2/speech/stt/stream",
-    handler: async (req, _params, _getClientIp, server) =>
+    handler: async (req, _params, server) =>
       await handleSpeechRelaySttV2Ws(req, server),
   },
   {
     path: "/speech/tts/stream",
-    handler: async (req, _params, _getClientIp, server) =>
+    handler: async (req, _params, server) =>
       await handleSpeechRelayTtsWs(req, server),
   },
 ];

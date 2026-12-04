@@ -1,5 +1,4 @@
 import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "../runtime/client.js";
 
@@ -14,7 +13,6 @@ let fetchMock: ReturnType<typeof mock<FetchFn>> = mock(
 let runtimePayloads: RuntimeInboundPayload[] = [];
 const forwardToRuntimeMock = mock(
   async (
-    _config: GatewayConfig,
     payload: RuntimeInboundPayload,
   ): Promise<RuntimeInboundResponse> => {
     runtimePayloads.push(payload);
@@ -55,29 +53,6 @@ const { handleInbound } = await import("../handlers/handle-inbound.js");
 const { initGatewayDb, resetGatewayDb } = await import("../db/connection.js");
 const { resetAdmissionPolicyCache } =
   await import("../risk/admission-policy-cache.js");
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    maxWebhookPayloadBytes: 1048576,
-    port: 7830,
-    routingEntries: [],
-    runtimeInitialBackoffMs: 500,
-    runtimeMaxRetries: 2,
-    runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
-    trustProxy: false,
-    ...overrides,
-  } as GatewayConfig;
-}
 
 function makeEvent(
   overrides: Partial<SlackAppMentionEvent> = {},
@@ -431,15 +406,12 @@ describe("normalizeSlackAppMention with display name", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     });
-
-    const config = makeConfig();
     const event = makeEvent({ user: "U_WITH_NAME" });
 
     // First call: cache miss, fires background fetch, no display name yet
     const result1 = normalizeSlackAppMention(
       event,
       "evt-dn-1a",
-      config,
       "xoxb-test",
     );
     expect(result1).not.toBeNull();
@@ -452,7 +424,6 @@ describe("normalizeSlackAppMention with display name", () => {
     const result2 = normalizeSlackAppMention(
       event,
       "evt-dn-1b",
-      config,
       "xoxb-test",
     );
     expect(result2).not.toBeNull();
@@ -477,8 +448,6 @@ describe("normalizeSlackAppMention with display name", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     });
-
-    const config = makeConfig();
     const event = makeEvent({ user: "U_PREWARM" });
 
     // Pre-warm the cache with an explicit async call
@@ -487,7 +456,6 @@ describe("normalizeSlackAppMention with display name", () => {
     const result = normalizeSlackAppMention(
       event,
       "evt-dn-pw",
-      config,
       "xoxb-test",
     );
     expect(result).not.toBeNull();
@@ -515,20 +483,17 @@ describe("normalizeSlackAppMention with display name", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     });
-
-    const config = makeConfig();
     const event = makeEvent({ user: "U_WITH_TZ" });
     await resolveSlackUser("U_WITH_TZ", "xoxb-test");
 
     const result = normalizeSlackAppMention(
       event,
       "evt-tz-forward",
-      config,
       "xoxb-test",
     );
     expect(result).not.toBeNull();
 
-    await handleInbound(config, result!.event, {
+    await handleInbound(result!.event, {
       routingOverride: result!.routing,
     });
 
@@ -560,8 +525,6 @@ describe("normalizeSlackAppMention with display name", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     });
-
-    const config = makeConfig();
     const event = makeEvent({
       text: "<@U123BOT> <@ULEO> please look",
     });
@@ -570,7 +533,6 @@ describe("normalizeSlackAppMention with display name", () => {
     const result = normalizeSlackAppMention(
       event,
       "evt-mention-cache",
-      config,
       undefined,
       { userLabels: userInfo ? { ULEO: userInfo.displayName } : {} },
     );
@@ -587,8 +549,6 @@ describe("normalizeSlackAppMention with display name", () => {
     fetchMock = mock(async () => {
       return new Response("", { status: 500 });
     });
-
-    const config = makeConfig();
     const event = makeEvent({
       text: "<@U123BOT> <@UFAIL> please look",
     });
@@ -597,7 +557,6 @@ describe("normalizeSlackAppMention with display name", () => {
     const result = normalizeSlackAppMention(
       event,
       "evt-mention-fallback",
-      config,
       undefined,
       { userLabels: userInfo ? { UFAIL: userInfo.displayName } : {} },
     );
@@ -611,9 +570,8 @@ describe("normalizeSlackAppMention with display name", () => {
   });
 
   test("omits displayName when bot token is not configured", () => {
-    const config = makeConfig();
     const event = makeEvent();
-    const result = normalizeSlackAppMention(event, "evt-dn-2", config);
+    const result = normalizeSlackAppMention(event, "evt-dn-2");
 
     expect(result).not.toBeNull();
     expect(result!.event.actor.displayName).toBeUndefined();
@@ -624,13 +582,10 @@ describe("normalizeSlackAppMention with display name", () => {
     fetchMock = mock(async () => {
       return new Response("", { status: 500 });
     });
-
-    const config = makeConfig();
     const event = makeEvent();
     const result = normalizeSlackAppMention(
       event,
       "evt-dn-3",
-      config,
       "xoxb-test",
     );
 

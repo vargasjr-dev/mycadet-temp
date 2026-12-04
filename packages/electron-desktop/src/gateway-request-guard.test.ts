@@ -40,8 +40,6 @@ describe("installGatewayRequestGuard", () => {
 
     expect(registeredFilter?.urls).toEqual([
       "app://mycadet.ai/v1/assistants/*",
-      "app://mycadet.ai/assistant/__gateway/*",
-      "app://mycadet.ai/__gateway/*",
     ]);
 
     let cancel: boolean | undefined;

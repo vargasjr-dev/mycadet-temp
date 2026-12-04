@@ -4,7 +4,8 @@
  */
 
 import type { IncomingMessage } from "node:http";
-import { connect, type Socket } from "node:net";
+import { connect } from "node:net";
+import type { Duplex } from "node:stream";
 
 /**
  * Parse and validate a CONNECT target of the form `host:port`.
@@ -51,8 +52,8 @@ function parseTarget(
  * tunnel to the requested target.
  */
 export function handleConnect(
-  req: IncomingMessage,
-  clientSocket: Socket,
+  req: Pick<IncomingMessage, "url">,
+  clientSocket: Duplex,
   head: Buffer,
 ): void {
   const target = parseTarget(req.url);

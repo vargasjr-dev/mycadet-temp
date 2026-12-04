@@ -13,11 +13,11 @@ import type {
 import { getAttachmentContent } from "../../../persistence/attachments-store.js";
 import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import { getLogger } from "../../../util/logger.js";
+import { getObjectProperty } from "../../../util/object.js";
 import { type AcknowledgedSend, acknowledgedSend } from "../send-result.js";
 import {
   callTelegramBotApi,
   callTelegramBotApiMultipart,
-  type TelegramMessage,
   TelegramNonRetryableError,
 } from "./api.js";
 import { renderTelegramHtml } from "./render.js";
@@ -137,10 +137,9 @@ function buildInlineKeyboard(approval: ApprovalUIMetadata): {
 export type TelegramSendResult = AcknowledgedSend;
 
 /** The message id a Telegram send response carries, when it carries one. */
-function sentMessageId(sent: TelegramMessage | undefined): string | undefined {
-  return typeof sent?.message_id === "number"
-    ? String(sent.message_id)
-    : undefined;
+function sentMessageId(sent: unknown): string | undefined {
+  const id = getObjectProperty(sent, "message_id");
+  return typeof id === "number" ? String(id) : undefined;
 }
 
 /**
@@ -171,7 +170,7 @@ export async function editTelegramMessage(
   text: string,
 ): Promise<void> {
   try {
-    await callTelegramBotApi<TelegramMessage>("editMessageText", {
+    await callTelegramBotApi("editMessageText", {
       chat_id: chatId,
       message_id: Number(messageId),
       text,
@@ -212,10 +211,7 @@ export async function sendTelegramReply(
       payload.reply_markup = buildInlineKeyboard(approval);
     }
 
-    const sent = await callTelegramBotApi<TelegramMessage>(
-      "sendMessage",
-      payload,
-    );
+    const sent = await callTelegramBotApi("sendMessage", payload);
     ids.push(sentMessageId(sent));
   }
 
@@ -273,10 +269,7 @@ export async function sendTelegramRichReply(
 
   try {
     // sendRichMessage returns the sent Message like sendMessage does.
-    const sent = await callTelegramBotApi<TelegramMessage>(
-      "sendRichMessage",
-      payload,
-    );
+    const sent = await callTelegramBotApi("sendRichMessage", payload);
     log.debug({ chatId }, "Telegram rich message sent");
     return acknowledgedSend([sentMessageId(sent)]);
   } catch (err) {

@@ -71,7 +71,6 @@ async function invokeEcho(params: {
     req,
     url: new URL(req.url),
     // The echo handler doesn't touch `server`; a stub is fine.
-    server: undefined as never,
     authContext: params.authContext,
     params: {},
   });

@@ -759,7 +759,7 @@ function ensurePublicationScope(scopeId: string): PublicationScope {
   return scope;
 }
 
-function nextIdentityRevision(
+export function beginNotificationIdentityPublication(
   identity: NotificationIdentity,
 ): NotificationIdentityPublication {
   let scope = ensurePublicationScope(identity.scopeId);
@@ -779,13 +779,6 @@ function nextIdentityRevision(
     scopeEpoch: scope.scopeEpoch,
     identityRevision,
   };
-}
-
-/** Claim the generation that subsequent asynchronous preparation must use. */
-export function beginNotificationIdentityPublication(
-  identity: NotificationIdentity,
-): NotificationIdentityPublication {
-  return nextIdentityRevision(identity);
 }
 
 export function isNotificationIdentityPublicationCurrent(

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { MessageRole } from "../../../../persistence/conversation-crud.js";
+
 // Record enqueues instead of writing job rows — the trigger decision is the
 // unit under test here, not the jobs store's gating.
 let enqueueCalls: Array<{ conversationId: string; trigger: string }> = [];
@@ -173,7 +175,7 @@ let messageSeq = 0;
 function insertMessage(
   conversationId: string,
   opts: {
-    role?: string;
+    role?: MessageRole;
     createdAt: number;
     metadata?: Record<string, unknown> | null;
   },

@@ -156,9 +156,7 @@ describe("cadet-shared invite registration", () => {
   });
 
   test("the HTTP create returns the invite after registering", async () => {
-    const handler = createContactsControlPlaneProxyHandler(
-      {} as Parameters<typeof createContactsControlPlaneProxyHandler>[0],
-    );
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost/v1/contacts/invites", {
         method: "POST",
@@ -256,9 +254,7 @@ describe("a failed registration leaves no invite", () => {
 
   test("the HTTP create answers with the registration status", async () => {
     fetchMock = mock(async () => new Response(null, { status: 429 }));
-    const handler = createContactsControlPlaneProxyHandler(
-      {} as Parameters<typeof createContactsControlPlaneProxyHandler>[0],
-    );
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost/v1/contacts/invites", {
         method: "POST",

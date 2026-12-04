@@ -31,7 +31,7 @@ type Internals = any;
  * from `forModel`; constructing directly keeps tests from sharing state.
  */
 function newBackend(): Internals {
-  return new (LocalEmbeddingBackend as Internals)("test-model");
+  return LocalEmbeddingBackend.createIsolatedForTesting("test-model");
 }
 
 /** A stand-in for a Bun subprocess whose stdin `write` fails synchronously. */

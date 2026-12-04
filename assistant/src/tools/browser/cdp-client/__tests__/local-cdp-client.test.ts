@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { z } from "zod";
+
 let fakeSessionSendCalls: Array<{ method: string; params?: unknown }> = [];
 let fakeSessionDetachCalls = 0;
 let newCdpSessionCalls = 0;
@@ -87,7 +89,9 @@ describe("LocalCdpClient", () => {
       return undefined;
     };
     const client = createLocalCdpClient("conv-happy");
-    const result = await client.send<{ product: string }>("Browser.getVersion");
+    const result = z
+      .looseObject({ product: z.string() })
+      .parse(await client.send("Browser.getVersion"));
     expect(result).toEqual({ product: "HeadlessChrome/120.0.0.0" });
     expect(fakeSessionSendCalls).toEqual([
       { method: "Browser.getVersion", params: undefined },
@@ -297,7 +301,9 @@ describe("LocalCdpClient", () => {
     // Second call → cached promise was cleared, so ensureSession is
     // re-invoked, getOrCreateSessionPage runs again, and the call
     // succeeds against the freshly created session.
-    const result = await client.send<{ product: string }>("Browser.getVersion");
+    const result = z
+      .looseObject({ product: z.string() })
+      .parse(await client.send("Browser.getVersion"));
     expect(result).toEqual({ product: "HeadlessChrome/120.0.0.0" });
     expect(getOrCreateSessionPageCalls).toBe(2);
     expect(newCdpSessionCalls).toBe(1);

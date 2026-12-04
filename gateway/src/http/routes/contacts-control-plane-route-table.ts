@@ -25,7 +25,6 @@ import {
   handleContactPromptSubmit,
   handleContactRecordSubmit,
 } from "./contact-prompt.js";
-import { getConfig } from "../../config.js";
 
 type ContactsControlPlaneProxy = ReturnType<
   typeof createContactsControlPlaneProxyHandler
@@ -34,7 +33,8 @@ type ContactsControlPlaneProxy = ReturnType<
 /** Built on first request — module import stays side-effect-free. */
 let contactsProxy: ContactsControlPlaneProxy | undefined;
 function contactsControlPlaneProxy(): ContactsControlPlaneProxy {
-  return (contactsProxy ??= createContactsControlPlaneProxyHandler(getConfig()));
+  return (contactsProxy ??=
+    createContactsControlPlaneProxyHandler());
 }
 
 // ---------------------------------------------------------------------------
@@ -218,8 +218,7 @@ export const ROUTES: RouteDefinition[] = [
       contact: ContactPayloadSchema,
     }),
     auth: "edge",
-    handler: (req) =>
-      contactsControlPlaneProxy().handleUpsertContact(req),
+    handler: (req) => contactsControlPlaneProxy().handleUpsertContact(req),
   },
   {
     // Keep DELETE on the invite collection unsupported; only
@@ -257,7 +256,7 @@ export const ROUTES: RouteDefinition[] = [
         ),
     }),
     auth: "edge",
-    handler: (req) => handleContactPromptSubmit(req),
+    handler: handleContactPromptSubmit,
   },
   {
     path: "/contacts/record/submit",
@@ -279,7 +278,7 @@ export const ROUTES: RouteDefinition[] = [
         ),
     }),
     auth: "edge",
-    handler: (req) => handleContactRecordSubmit(req),
+    handler: handleContactRecordSubmit,
   },
   {
     path: "/contact-channels/{channel_id}/verify",
@@ -298,10 +297,7 @@ export const ROUTES: RouteDefinition[] = [
     }),
     auth: "edge-guardian",
     handler: (req, params) =>
-      contactsControlPlaneProxy().handleVerifyContactChannel(
-        req,
-        params[0]!,
-      ),
+      contactsControlPlaneProxy().handleVerifyContactChannel(req, params[0]!),
   },
   // ── Contacts/invites control plane ──
   // Scope map: invites list → settings.read; create/redeem/revoke/call →
@@ -310,49 +306,41 @@ export const ROUTES: RouteDefinition[] = [
     path: "/contacts",
     method: "get",
     auth: "edge",
-    handler: (req) =>
-      contactsControlPlaneProxy().handleListContacts(req),
+    handler: (req) => contactsControlPlaneProxy().handleListContacts(req),
   },
   {
     path: "/contacts/merge",
     method: "post",
     auth: "edge",
-    handler: (req) =>
-      contactsControlPlaneProxy().handleMergeContacts(req),
+    handler: (req) => contactsControlPlaneProxy().handleMergeContacts(req),
   },
   {
     path: "/contact-channels/{channel_id}",
     method: "patch",
     auth: "edge",
     handler: (req, params) =>
-      contactsControlPlaneProxy().handleUpdateContactChannel(
-        req,
-        params[0]!,
-      ),
+      contactsControlPlaneProxy().handleUpdateContactChannel(req, params[0]!),
   },
   {
     path: "/contacts/invites",
     method: "get",
     auth: "edge-scoped",
     scope: "settings.read",
-    handler: (req) =>
-      contactsControlPlaneProxy().handleListInvites(req),
+    handler: (req) => contactsControlPlaneProxy().handleListInvites(req),
   },
   {
     path: "/contacts/invites",
     method: "post",
     auth: "edge-scoped",
     scope: "settings.write",
-    handler: (req) =>
-      contactsControlPlaneProxy().handleCreateInvite(req),
+    handler: (req) => contactsControlPlaneProxy().handleCreateInvite(req),
   },
   {
     path: "/contacts/invites/redeem",
     method: "post",
     auth: "edge-scoped",
     scope: "settings.write",
-    handler: (req) =>
-      contactsControlPlaneProxy().handleRedeemInvite(req),
+    handler: (req) => contactsControlPlaneProxy().handleRedeemInvite(req),
   },
   {
     path: "/contacts/invites/{invite_id}/call",
@@ -368,10 +356,7 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.write",
     handler: (req, params) =>
-      contactsControlPlaneProxy().handleRevokeInvite(
-        req,
-        params[0]!,
-      ),
+      contactsControlPlaneProxy().handleRevokeInvite(req, params[0]!),
   },
   // ── Contacts catch-alls — LAST: the invites routes above must win on
   // /contacts/invites/*. Raw regexes because the DELETE needs a negative

@@ -150,15 +150,10 @@ const rememberToolDef: ToolDefinition[] = [
 function makeForkConversationDouble(forkId: string): Conversation {
   const rows = getMessages(forkId);
   const messages: Message[] = rows.map((row) => {
-    let content: unknown = row.content;
-    if (typeof content === "string") {
-      try {
-        content = JSON.parse(content);
-      } catch {
-        // Keep the raw string when not JSON.
-      }
+    if (row.role !== "user" && row.role !== "assistant") {
+      throw new Error(`Unexpected fixture role: ${row.role}`);
     }
-    return { role: row.role, content } as Message;
+    return { role: row.role, content: row.content };
   });
 
   const agentLoop = new AgentLoop({

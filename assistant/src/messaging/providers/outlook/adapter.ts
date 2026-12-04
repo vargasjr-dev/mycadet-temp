@@ -38,15 +38,18 @@ function mapOutlookMessage(msg: OutlookMessage): Message {
 
   return {
     id: msg.id,
-    conversationId: msg.conversationId,
+    conversationId: msg.conversationId ?? msg.id,
     sender: {
       id: senderEmail,
       name: senderName,
       email: senderEmail,
     },
-    text: msg.body.contentType === "text" ? msg.body.content : msg.bodyPreview,
-    timestamp: new Date(msg.receivedDateTime).getTime(),
-    threadId: msg.conversationId,
+    text:
+      msg.body?.contentType === "text"
+        ? msg.body.content
+        : (msg.bodyPreview ?? ""),
+    timestamp: msg.receivedDateTime ? Date.parse(msg.receivedDateTime) : 0,
+    threadId: msg.conversationId ?? undefined,
     platform: "outlook",
     hasAttachments: msg.hasAttachments ?? false,
     metadata: {

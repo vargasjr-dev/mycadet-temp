@@ -118,21 +118,12 @@ let failNextAddMessage = false;
 
 mock.module("../../persistence/conversation-crud.js", () => ({
   ...realCrud,
-  addMessage: (
-    conversationId: string,
-    role: string,
-    content: string,
-    options?: unknown,
-  ) => {
+  addMessage: (...args: Parameters<typeof realCrud.addMessage>) => {
     if (failNextAddMessage) {
       failNextAddMessage = false;
       throw new Error("simulated message insert failure");
     }
-    return (
-      realCrud.addMessage as (
-        ...args: unknown[]
-      ) => ReturnType<typeof realCrud.addMessage>
-    )(conversationId, role, content, options);
+    return realCrud.addMessage(...args);
   },
   updateMessageContent: (messageId: string, content: string) => {
     if (failNextContentUpdate) {

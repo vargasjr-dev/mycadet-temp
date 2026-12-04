@@ -221,7 +221,7 @@ export function useConversationLoader({
           code: CONVERSATION_LIST_LOAD_FAILED_CODE,
           message:
             status >= 500
-              ? "We couldn't reach your assistant. We'll keep checking the connection."
+              ? "Failed to reach your assistant."
               : "We couldn't load your conversations. Please refresh and try again.",
         };
       });

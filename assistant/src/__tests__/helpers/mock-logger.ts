@@ -54,8 +54,8 @@ export function createMockLoggerModule(
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
   return {
-    getLogger: () => makeMockLogger(),
-    getCliLogger: () => makeMockLogger(),
+    getLogger: makeMockLogger,
+    getCliLogger: makeMockLogger,
     initLogger: () => {},
     truncateForLog: (value: string) => value,
     pruneOldLogFiles: () => 0,

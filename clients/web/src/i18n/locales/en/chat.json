@@ -56,9 +56,6 @@
     "stopRunAria": "Stop run"
   },
   "activeChatView": {
-    "retryConfirm": "Retry",
-    "retryMessage": "The latest response will be discarded and regenerated. This can't be undone.",
-    "retryTitle": "Retry this response?",
     "startingFirst": "Starting your first conversation…",
     "stillWorking": "Your assistant is still working…",
     "takingLonger": "Your assistant is taking longer than expected.",
@@ -118,34 +115,6 @@
     "observe": "Observing",
     "navigate": "Navigating",
     "terminal": "Running a command"
-  },
-  "sessionGroupRow": {
-    "waiting": "Waiting",
-    "mode": {
-      "computerUse": "Computer session",
-      "browser": "Browser session",
-      "liveVision": "Live vision session",
-      "ambient": "Ambient session"
-    },
-    "durationSeconds": "{count, plural, one {# sec} other {# sec}}",
-    "durationMinutes": "{count, plural, one {# min} other {# min}}",
-    "working": "Working",
-    "workingWithDuration": "Working · {duration}",
-    "waitingWithDuration": "Waiting · {duration}",
-    "finishing": "Finishing",
-    "finishingWithDuration": "Finishing · {duration}",
-    "completedWithDurationAndEnd": "{duration} · Ended {endTime}",
-    "completedWithDuration": "{duration}",
-    "completedWithEnd": "Ended {endTime}",
-    "interrupted": "Interrupted",
-    "interruptedWithDurationAndEnd": "Interrupted · {duration} · Ended {endTime}",
-    "interruptedWithDurationAndLastActivity": "Interrupted · {duration} · Last active {lastActivityTime}",
-    "interruptedWithLastActivity": "Interrupted · Last active {lastActivityTime}",
-    "interruptedWithEnd": "Interrupted · Ended {endTime}",
-    "disconnected": "Connection lost",
-    "disconnectedWithDurationAndLastActivity": "Connection lost · {duration} · Last active {lastActivityTime}",
-    "disconnectedWithLastActivity": "Connection lost · Last active {lastActivityTime}",
-    "timingUnavailable": "Timing unavailable"
   },
   "assistantDesktop": {
     "fitView": "Fit",
@@ -781,7 +750,6 @@
     "openInSlack": "Open in Slack",
     "playFailed": "Couldn't read this message.",
     "readAloud": "Read aloud",
-    "retry": "Retry",
     "stop": "Stop",
     "inspect": "Inspect"
   },
@@ -884,11 +852,6 @@
   "pinnedAppNavItem": {
     "unpin": "Unpin",
     "unpinAria": "Unpin {name}"
-  },
-  "preferencesMenu": {
-    "preferences": "Preferences",
-    "settings": "Settings",
-    "shareFeedback": "Share Feedback"
   },
   "previewError": {
     "cannotPreview": "Can't preview this file"
@@ -1203,10 +1166,7 @@
   "useConversationLoader": {
     "authFailed": "Failed to authenticate user."
   },
-  "useConversationSecondaryActions": {
-    "assistantBusy": "Your assistant is busy. Try again when it finishes replying.",
-    "retryFailed": "Couldn't retry the response"
-  },
+  "useConversationSecondaryActions": {},
   "useSendMessage": {
     "commandFailed": "Couldn't run that command. Please try again."
   },
@@ -1471,13 +1431,13 @@
     "title": "Attachments and settings",
     "close": "Close settings",
     "back": "Back",
-    "allModes": "All models · {count}",
-    "newMode": "New",
+    "allModelProfiles": "All models · {count}",
+    "newModelProfile": "New",
     "builtIn": "Built-in",
     "yours": "Custom",
-    "noModes": "No models available.",
+    "noModelProfiles": "No models available.",
     "autonomyTitle": "Autonomy",
-    "modeTitle": "Model",
+    "modelProfileTitle": "Model",
     "loading": "Loading",
     "more": "More ({count})",
     "customHint": "Custom · {model}",
@@ -1507,7 +1467,7 @@
         "hint": "Auto-approves within access limits."
       }
     },
-    "modes": {
+    "modelProfiles": {
       "auto": {
         "hint": "Picks a model for each task."
       },
@@ -1934,5 +1894,9 @@
     "noInputSchema": "No input schema - this tool takes no structured input.",
     "required": "required",
     "settings": "Settings"
+  },
+  "sidebarFooterActions": {
+    "settings": "Settings",
+    "shareFeedback": "Share Feedback"
   }
 }

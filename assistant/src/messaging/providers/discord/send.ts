@@ -14,11 +14,11 @@ import { parseDiscordEmojiMention } from "@mycadet/service-contracts/reactions";
 import { getAttachmentContent } from "../../../persistence/attachments-store.js";
 import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import { getLogger } from "../../../util/logger.js";
+import { getObjectProperty } from "../../../util/object.js";
 import { type AcknowledgedSend, acknowledgedSend } from "../send-result.js";
 import {
   callDiscordApi,
   callDiscordApiMultipart,
-  type DiscordMessage,
   DiscordNonRetryableError,
 } from "./api.js";
 import { renderDiscordMessages } from "./render.js";
@@ -225,7 +225,7 @@ export async function editDiscordMessage(
   text: string,
   options?: { emphasis?: "muted" },
 ): Promise<void> {
-  await callDiscordApi<DiscordMessage>(
+  await callDiscordApi(
     "PATCH",
     `${messagesRoute(target)}/${encodeURIComponent(messageId)}`,
     {
@@ -265,18 +265,15 @@ export async function sendDiscordReply(
   const ids: Array<string | undefined> = [];
   for (const [index, chunk] of chunks.entries()) {
     try {
-      const sent = await callDiscordApi<DiscordMessage>(
-        "POST",
-        messagesRoute(target),
-        {
-          content: chunk,
-          allowed_mentions: DISCORD_ALLOWED_MENTIONS,
-          ...(components.length > 0 && index === chunks.length - 1
-            ? { components }
-            : {}),
-        },
-      );
-      ids.push(typeof sent?.id === "string" ? sent.id : undefined);
+      const sent = await callDiscordApi("POST", messagesRoute(target), {
+        content: chunk,
+        allowed_mentions: DISCORD_ALLOWED_MENTIONS,
+        ...(components.length > 0 && index === chunks.length - 1
+          ? { components }
+          : {}),
+      });
+      const id = getObjectProperty(sent, "id");
+      ids.push(typeof id === "string" ? id : undefined);
     } catch (err) {
       // Nothing posted yet propagates plainly; a caller may retry or fall
       // back with the full text. Past the first chunk the delivered prefix

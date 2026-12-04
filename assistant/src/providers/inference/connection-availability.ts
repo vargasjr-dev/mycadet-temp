@@ -16,6 +16,8 @@
  * drift.
  */
 
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import { getDb } from "../../persistence/db-connection.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { getSecureKeyResultAsync } from "../../security/secure-keys.js";
@@ -34,7 +36,6 @@ import {
   connectionProviderKind,
   resolveEntryConnectionName,
 } from "../connection-resolution.js";
-import { PROVIDER_CATALOG } from "../model-catalog.js";
 import {
   ConnectionResolutionError,
   resolveRoutingIdentity,

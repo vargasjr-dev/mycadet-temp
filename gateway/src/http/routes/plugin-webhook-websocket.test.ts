@@ -6,7 +6,6 @@ import "../../__tests__/test-preload.js";
 import { initSigningKey } from "../../auth/token-service.js";
 import type { PluginIngressResolution } from "../../channels/plugin-ingress-approvals.js";
 import type { CredentialCache } from "../../credential-cache.js";
-import type { GatewayConfig } from "../../config.js";
 import { signHandshakeUrl } from "../plugin-ingress-handshake.js";
 import { setTestSigningKey } from "../../__tests__/helpers/signing-key.js";
 import { IngressRoute } from "../../channels/plugin-ingress.js";
@@ -14,12 +13,6 @@ import type { PluginWebhookSocketData } from "./plugin-webhook-websocket.js";
 
 setTestSigningKey();
 initSigningKey();
-
-const CONFIG = {
-  assistantRuntimeBaseUrl: "http://runtime.test:7821",
-  runtimeTimeoutMs: 1000,
-  maxWebhookPayloadBytes: 1024,
-} as GatewayConfig;
 
 // The upgrade handler reads its seams at call time; the tests swap them
 // through module-level holders. findServableRoute and the rest of the
@@ -33,11 +26,7 @@ mock.module("../../channels/plugin-ingress-approvals.js", () => ({
   ...realApprovals,
   resolveCachedPluginIngress: () => currentResolution(),
 }));
-const realConfig = await import("../../config.js");
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getConfig: () => CONFIG,
-}));
+
 const realCredentialCache = await import("../../credential-cache.js");
 mock.module("../../credential-cache.js", () => ({
   ...realCredentialCache,
@@ -684,7 +673,7 @@ describe("frame delivery", () => {
 
     messagePluginWebhookWebsocket(
       ws,
-      JSON.stringify({ event: "x".repeat(2048) }),
+      JSON.stringify({ event: "x".repeat(1024 * 1024 + 1) }),
     );
     await settle();
 
@@ -709,7 +698,7 @@ describe("frame delivery", () => {
     for (let i = 0; i < 20; i++) {
       messagePluginWebhookWebsocket(
         ws,
-        JSON.stringify({ event: "x".repeat(900) }),
+        JSON.stringify({ event: "x".repeat(450 * 1024) }),
       );
     }
 

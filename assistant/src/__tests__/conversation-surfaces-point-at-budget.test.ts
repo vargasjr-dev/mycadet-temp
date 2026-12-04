@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { ComputerUseModeSessionProducer } from "../daemon/computer-use-mode-session.js";
-import { ConversationModeSessionCoordinator } from "../daemon/conversation-mode-session.js";
 import { HostCuProxy } from "../daemon/host-cu-proxy.js";
 import { POINT_AT_PROXY_TOOL } from "../tools/computer-use/skill-proxy-bridge.js";
 import { clearHubClients, registerHubClient } from "./helpers/hub-clients.js";
@@ -20,13 +18,7 @@ const { assistantEventHub } = await import("../runtime/assistant-event-hub.js");
  */
 function proxyDouble() {
   const recordAction = mock(() => {});
-  const request = mock(async (...args: unknown[]) => {
-    const onValidatedDispatch = args[8];
-    if (typeof onValidatedDispatch === "function") {
-      onValidatedDispatch();
-    }
-    return { content: "ok", isError: false };
-  });
+  const request = mock(async () => ({ content: "ok", isError: false }));
   return {
     recordAction,
     request,
@@ -48,27 +40,6 @@ const context = (proxy: HostCuProxy) =>
     hostCuProxy: proxy,
     currentTurnSourceActorPrincipalId: ACTOR,
   });
-
-function modeSessionContext(proxy: HostCuProxy) {
-  const recordAction = mock(() => undefined);
-  const endTask = mock(() => true);
-  return {
-    recordAction,
-    endTask,
-    ctx: asConversation({
-      conversationId: "conv-1",
-      currentRequestId: "turn-123",
-      hostCuProxy: proxy,
-      currentTurnSourceActorPrincipalId: ACTOR,
-      computerUseModeSessions: Object.assign(
-        new ComputerUseModeSessionProducer(
-          new ConversationModeSessionCoordinator("conv-1"),
-        ),
-        { recordAction, endTask },
-      ),
-    }),
-  };
-}
 
 /**
  * A client that can actually draw. Pointing resolves on `host_cu_annotate`
@@ -180,43 +151,5 @@ describe("the computer-use step budget", () => {
     });
 
     expect(recordAction).toHaveBeenCalledTimes(1);
-  });
-
-  test("claims a mode session only after target validation", async () => {
-    const { proxy } = proxyDouble();
-    const valid = modeSessionContext(proxy);
-
-    await surfaceProxyResolver(valid.ctx, "computer_use_click", {
-      element_id: 3,
-    });
-    expect(valid.recordAction).toHaveBeenCalledWith({
-      turnId: "turn-123",
-      source: { sourceId: proxy.sourceId, generation: proxy.resetGeneration },
-      at: expect.any(Number),
-    });
-
-    const rejected = modeSessionContext(proxy);
-    await surfaceProxyResolver(rejected.ctx, "computer_use_click", {
-      element_id: 3,
-      target_client_id: "missing-client",
-    });
-    expect(rejected.recordAction).not.toHaveBeenCalled();
-  });
-
-  test("terminal respond retires the exact run and begins draining", async () => {
-    const { proxy } = proxyDouble();
-    const state = modeSessionContext(proxy);
-
-    const result = await surfaceProxyResolver(
-      state.ctx,
-      "computer_use_respond",
-      { answer: "Finished" },
-    );
-
-    expect(result).toEqual({ content: "Finished", isError: false });
-    expect(state.endTask).toHaveBeenCalledWith({
-      turnId: "turn-123",
-      source: { sourceId: proxy.sourceId, generation: proxy.resetGeneration },
-    });
   });
 });

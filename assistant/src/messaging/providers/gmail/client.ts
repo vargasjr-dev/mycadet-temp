@@ -6,13 +6,20 @@ import { MAX_RETRY_AFTER_MS, parseRetryAfterMs } from "../../../util/retry.js";
 import type {
   GmailDraft,
   GmailLabel,
-  GmailLabelsListResponse,
   GmailMessage,
   GmailMessageFormat,
   GmailMessageListResponse,
   GmailModifyRequest,
   GmailProfile,
   GmailThread,
+} from "./types.js";
+import {
+  gmailDraftSchema,
+  gmailLabelsListResponseSchema,
+  gmailMessageListResponseSchema,
+  gmailMessageSchema,
+  gmailProfileSchema,
+  gmailThreadSchema,
 } from "./types.js";
 
 const GMAIL_BATCH_URL = "https://www.googleapis.com/batch/gmail/v1";
@@ -169,6 +176,7 @@ function extractBody(options?: GmailRequestOptions): unknown | undefined {
 }
 
 async function request<T>(
+  decode: (value: unknown) => T,
   connection: OAuthConnection,
   path: string,
   options?: GmailRequestOptions,
@@ -232,10 +240,7 @@ async function request<T>(
     }
 
     // Success — body is already parsed by connection.request()
-    if (resp.status === 204 || resp.body === undefined) {
-      return undefined as T;
-    }
-    return resp.body as T;
+    return decode(resp.status === 204 ? undefined : resp.body);
   }
 
   throw new Error(
@@ -265,7 +270,8 @@ export async function listMessages(
       params.append("labelIds", id);
     }
   }
-  return request<GmailMessageListResponse>(
+  return request(
+    gmailMessageListResponseSchema.parse,
     connection,
     "/messages",
     undefined,
@@ -292,7 +298,8 @@ async function getMessage(
   if (fields) {
     params.set("fields", fields);
   }
-  return request<GmailMessage>(
+  return request(
+    gmailMessageSchema.parse,
     connection,
     `/messages/${messageId}`,
     undefined,
@@ -314,7 +321,8 @@ export async function getThread(
       params.append("metadataHeaders", h);
     }
   }
-  return request<GmailThread>(
+  return request(
+    gmailThreadSchema.parse,
     connection,
     `/threads/${threadId}`,
     undefined,
@@ -454,7 +462,7 @@ async function executeBatchCall(
           try {
             messages.push({
               index: parsed.index,
-              msg: JSON.parse(parsed.json) as GmailMessage,
+              msg: gmailMessageSchema.parse(JSON.parse(parsed.json)),
             });
           } catch {
             failedIds.push({
@@ -637,11 +645,16 @@ export async function modifyMessage(
   messageId: string,
   modifications: GmailModifyRequest,
 ): Promise<GmailMessage> {
-  return request<GmailMessage>(connection, `/messages/${messageId}/modify`, {
-    method: "POST",
-    body: JSON.stringify(modifications),
-    retryable: true,
-  });
+  return request(
+    gmailMessageSchema.parse,
+    connection,
+    `/messages/${messageId}/modify`,
+    {
+      method: "POST",
+      body: JSON.stringify(modifications),
+      retryable: true,
+    },
+  );
 }
 
 /** Batch modify labels on multiple messages. */
@@ -650,7 +663,7 @@ export async function batchModifyMessages(
   messageIds: string[],
   modifications: GmailModifyRequest,
 ): Promise<void> {
-  await request<void>(connection, "/messages/batchModify", {
+  await request(() => undefined, connection, "/messages/batchModify", {
     method: "POST",
     body: JSON.stringify({ ids: messageIds, ...modifications }),
     retryable: true,
@@ -661,7 +674,11 @@ export async function batchModifyMessages(
 export async function listLabels(
   connection: OAuthConnection,
 ): Promise<GmailLabel[]> {
-  const resp = await request<GmailLabelsListResponse>(connection, "/labels");
+  const resp = await request(
+    gmailLabelsListResponseSchema.parse,
+    connection,
+    "/labels",
+  );
   return resp.labels ?? [];
 }
 
@@ -700,7 +717,7 @@ export async function createDraft(
   if (threadId) {
     message.threadId = threadId;
   }
-  return request<GmailDraft>(connection, "/drafts", {
+  return request(gmailDraftSchema.parse, connection, "/drafts", {
     method: "POST",
     body: JSON.stringify({ message }),
   });
@@ -716,7 +733,7 @@ export async function createDraftRaw(
   if (threadId) {
     message.threadId = threadId;
   }
-  return request<GmailDraft>(connection, "/drafts", {
+  return request(gmailDraftSchema.parse, connection, "/drafts", {
     method: "POST",
     body: JSON.stringify({ message }),
   });
@@ -749,7 +766,7 @@ export async function sendMessage(
   if (threadId) {
     payload.threadId = threadId;
   }
-  return request<GmailMessage>(connection, "/messages/send", {
+  return request(gmailMessageSchema.parse, connection, "/messages/send", {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -759,5 +776,5 @@ export async function sendMessage(
 export async function getProfile(
   connection: OAuthConnection,
 ): Promise<GmailProfile> {
-  return request<GmailProfile>(connection, "/profile");
+  return request(gmailProfileSchema.parse, connection, "/profile");
 }

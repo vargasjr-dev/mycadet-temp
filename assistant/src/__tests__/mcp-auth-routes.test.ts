@@ -19,7 +19,7 @@ let pluginServers: Array<{
 }> = [];
 
 mock.module("../daemon/mcp-reload-service.js", () => ({
-  reloadMcpServers: () => mockReloadMcpServers(),
+  reloadMcpServers: mockReloadMcpServers,
 }));
 
 mock.module("../plugins/mcp-servers.js", () => ({
@@ -36,7 +36,7 @@ mock.module("../mcp/mcp-auth-orchestrator.js", () => ({
   orchestrateMcpOAuthConnect: mockOrchestrateConnect,
 }));
 
-const mockGetMcpAuthState = mock((_serverId: string) => null as unknown);
+const mockGetMcpAuthState = mock((_serverId: string): unknown => null);
 
 mock.module("../mcp/mcp-auth-state.js", () => ({
   getMcpAuthState: mockGetMcpAuthState,

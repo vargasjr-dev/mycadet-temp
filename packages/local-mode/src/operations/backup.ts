@@ -1,5 +1,4 @@
 import type { LockfileAssistant } from "../lockfile-contract";
-import { cliCommand } from "../environment";
 import { backupCloud } from "../remotes/cloud/backup";
 import { backupLocal } from "../remotes/local/backup";
 import { backupDocker } from "../remotes/docker/backup";

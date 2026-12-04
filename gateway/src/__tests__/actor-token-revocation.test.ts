@@ -4,14 +4,13 @@
  * activity off the same lookup, with fail-open semantics for non-actor,
  * unrecorded, and DB-error cases.
  */
-import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { eq } from "drizzle-orm";
 
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import type { TokenClaims } from "../auth/types.js";
@@ -29,11 +28,6 @@ const {
   actorTokenRecordHash,
   __resetLastUsedDebounceForTests,
 } = await import("../auth/actor-token-revocation.js");
-let proxyConfig: GatewayConfig;
-
-mock.module("../config.js", () => ({
-  getConfig: () => proxyConfig,
-}));
 
 const { handleRuntimeProxy } = await import("../http/routes/runtime-proxy.js");
 const { bustGuardianIntegrityCache } =
@@ -256,28 +250,6 @@ describe("signature-encoding canonicalization (revocation bypass)", () => {
 });
 
 describe("runtime proxy enforcement", () => {
-  function makeConfig() {
-    return {
-      assistantRuntimeBaseUrl: "http://localhost:7821",
-      routingEntries: [],
-      port: 7830,
-      runtimeProxyRequireAuth: true,
-      runtimeTimeoutMs: 30000,
-      runtimeMaxRetries: 2,
-      runtimeInitialBackoffMs: 500,
-      maxWebhookPayloadBytes: 1048576,
-      logFile: { dir: undefined, retentionDays: 30 },
-      maxAttachmentBytes: {
-        telegram: 50 * 1024 * 1024,
-        slack: 100 * 1024 * 1024,
-        whatsapp: 16 * 1024 * 1024,
-        default: 50 * 1024 * 1024,
-      },
-      maxAttachmentConcurrency: 3,
-      trustProxy: false,
-    };
-  }
-
   function mintActorJwt(): string {
     return mintToken({
       aud: "cadet-gateway",
@@ -292,8 +264,7 @@ describe("runtime proxy enforcement", () => {
     const jwt = mintActorJwt();
     insertTokenRecord(jwt, "revoked");
 
-    proxyConfig = makeConfig();
-    const res = await handleRuntimeProxy(
+        const res = await handleRuntimeProxy(
       new Request("http://127.0.0.1:7830/v1/assistants/self/messages", {
         method: "POST",
         headers: {

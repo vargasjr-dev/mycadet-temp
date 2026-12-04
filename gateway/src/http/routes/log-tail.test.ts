@@ -2,8 +2,7 @@
  * Tests for the gateway log tail handler.
  *
  * Verifies:
- * - Returns empty result when logFile.dir is undefined
- * - Returns empty result when dir path doesn't exist
+ * - Returns empty result when the log dir doesn't exist
  * - Returns empty result when no files match the log pattern
  * - Returns last N entries in chronological order
  * - Filters by minimum log level
@@ -18,11 +17,9 @@
  */
 
 import { describe, test, expect, afterEach, mock } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-import type { GatewayConfig } from "../../config.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — must be registered before importing the handler
@@ -47,14 +44,6 @@ mock.module("../../logger.js", () => {
   };
 });
 
-// The handler reads the process-wide config; the tests point it at a
-// per-test config via the module mock.
-let logConfig: GatewayConfig;
-
-mock.module("../../config.js", () => ({
-  getConfig: () => logConfig,
-}));
-
 // Import handler after mocks
 const { handleLogTail } = await import("./log-tail.js");
 
@@ -63,31 +52,24 @@ const { handleLogTail } = await import("./log-tail.js");
 // ---------------------------------------------------------------------------
 
 let tmpDir: string;
+let securityDir: string | undefined;
+const savedSecurityDir = process.env.GATEWAY_SECURITY_DIR;
+
+/**
+ * Stages a fresh log dir under a per-test security dir and wires the env so
+ * `getGatewayLogDir()` resolves to it — the handler reads the dir from the
+ * shared path helpers, not from config.
+ */
+function makeLogDir(): string {
+  securityDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+  tmpDir = join(securityDir, "logs");
+  mkdirSync(tmpDir, { recursive: true });
+  process.env.GATEWAY_SECURITY_DIR = securityDir;
+  return tmpDir;
+}
 
 function makeReq(url: string): Request {
   return new Request(url);
-}
-
-function makeConfig(dir: string | undefined): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    logFile: { dir, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 20 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 100 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    maxWebhookPayloadBytes: 1024 * 1024,
-    port: 7830,
-    routingEntries: [],
-    runtimeInitialBackoffMs: 500,
-    runtimeMaxRetries: 2,
-    runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
-    trustProxy: false,
-  } as GatewayConfig;
 }
 
 function makeLogLine(
@@ -99,9 +81,11 @@ function makeLogLine(
 }
 
 afterEach(() => {
-  if (tmpDir) {
-    rmSync(tmpDir, { recursive: true, force: true });
+  if (securityDir) {
+    rmSync(securityDir, { recursive: true, force: true });
+    securityDir = undefined;
   }
+  process.env.GATEWAY_SECURITY_DIR = savedSecurityDir;
 });
 
 // ---------------------------------------------------------------------------
@@ -109,19 +93,10 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("log-tail handler", () => {
-  test("config.logFile.dir is undefined → returns { lines: [], truncated: false }", async () => {
-    const config = makeConfig(undefined);
-    logConfig = config;
-    const res = await handleLogTail(
-      makeReq("http://localhost:7830/v1/logs/tail"),
-    );
-    const body = await res.json();
-    expect(body).toEqual({ lines: [], truncated: false });
-  });
-
-  test("dir path doesn't exist → returns { lines: [], truncated: false }", async () => {
-    const config = makeConfig("/nonexistent/path/that/does/not/exist");
-    logConfig = config;
+  test("log dir doesn't exist → returns { lines: [], truncated: false }", async () => {
+    securityDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    process.env.GATEWAY_SECURITY_DIR = securityDir;
+    // No logs/ subdir created — the handler must treat that as empty.
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail"),
     );
@@ -130,11 +105,9 @@ describe("log-tail handler", () => {
   });
 
   test("dir exists but no files matching pattern → returns { lines: [], truncated: false }", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
     writeFileSync(join(tmpDir, "other.log"), "some content\n");
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail"),
     );
@@ -143,7 +116,7 @@ describe("log-tail handler", () => {
   });
 
   test("single file with 5 entries, n=3 → returns last 3 in chronological order, truncated: true", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
     const lines = [
       makeLogLine(30, "entry 1"),
@@ -154,8 +127,6 @@ describe("log-tail handler", () => {
     ];
     writeFileSync(join(tmpDir, "gateway-2026-05-04.jsonl"), lines.join("\n"));
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail?n=3"),
     );
@@ -173,7 +144,7 @@ describe("log-tail handler", () => {
   });
 
   test("level=error query param filters to levels >= 50", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
     const lines = [
       makeLogLine(20, "debug msg"),
@@ -183,8 +154,6 @@ describe("log-tail handler", () => {
     ];
     writeFileSync(join(tmpDir, "gateway-2026-05-04.jsonl"), lines.join("\n"));
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail?level=error"),
     );
@@ -202,7 +171,7 @@ describe("log-tail handler", () => {
   });
 
   test("module=mcp query param: only mcp entries returned", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
     const lines = [
       makeLogLine(30, "mcp message", { module: "mcp" }),
@@ -211,8 +180,6 @@ describe("log-tail handler", () => {
     ];
     writeFileSync(join(tmpDir, "gateway-2026-05-04.jsonl"), lines.join("\n"));
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail?module=mcp"),
     );
@@ -228,13 +195,11 @@ describe("log-tail handler", () => {
   });
 
   test("malformed JSON lines are silently skipped", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
     const lines = ["not json", makeLogLine(30, "valid entry"), "{broken json"];
     writeFileSync(join(tmpDir, "gateway-2026-05-04.jsonl"), lines.join("\n"));
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail"),
     );
@@ -248,7 +213,7 @@ describe("log-tail handler", () => {
   });
 
   test("n=2 with 4 matching entries → truncated: true", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
     const lines = [
       makeLogLine(30, "entry 1"),
@@ -258,8 +223,6 @@ describe("log-tail handler", () => {
     ];
     writeFileSync(join(tmpDir, "gateway-2026-05-04.jsonl"), lines.join("\n"));
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail?n=2"),
     );
@@ -270,7 +233,7 @@ describe("log-tail handler", () => {
   });
 
   test("n=10 with 3 matching entries → truncated: false", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
     const lines = [
       makeLogLine(30, "entry 1"),
@@ -279,8 +242,6 @@ describe("log-tail handler", () => {
     ];
     writeFileSync(join(tmpDir, "gateway-2026-05-04.jsonl"), lines.join("\n"));
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail?n=10"),
     );
@@ -291,7 +252,7 @@ describe("log-tail handler", () => {
   });
 
   test("multi-day: spans two files, returns 3 in chronological order", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
     // Yesterday file: 3 entries
     const yesterdayLines = [
@@ -311,8 +272,6 @@ describe("log-tail handler", () => {
       todayLines.join("\n"),
     );
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail?n=3"),
     );
@@ -340,15 +299,13 @@ describe("log-tail handler", () => {
   });
 
   test("n=1001 in querystring → returns successfully (clamped to 1000)", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
     writeFileSync(
       join(tmpDir, "gateway-2026-05-04.jsonl"),
       makeLogLine(30, "entry"),
     );
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail?n=1001"),
     );
@@ -359,10 +316,8 @@ describe("log-tail handler", () => {
   });
 
   test("invalid level=INVALID → response status 400", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail?level=INVALID"),
     );
@@ -372,14 +327,13 @@ describe("log-tail handler", () => {
     expect(body.error).toBe("Invalid level");
   });
 
-  test("filesystem error: config.logFile.dir is a file path not a dir → returns gracefully", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
-    const filePath = join(tmpDir, "not-a-directory.txt");
-    writeFileSync(filePath, "I am a file");
+  test("filesystem error: log dir resolves to a file path not a dir → returns gracefully", async () => {
+    securityDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    process.env.GATEWAY_SECURITY_DIR = securityDir;
+    // A FILE where the logs dir should be — readdirSync will throw ENOTDIR
+    writeFileSync(join(securityDir, "logs"), "I am a file");
+    tmpDir = join(securityDir, "logs");
 
-    // Point dir at a file path — readdirSync will throw ENOTDIR
-    const config = makeConfig(filePath);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail"),
     );
@@ -390,7 +344,7 @@ describe("log-tail handler", () => {
   });
 
   test("legacy .log fallback: pre-upgrade raw-JSON .log files still feed log-tail", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
     // Pre-upgrade: only a .log file exists (raw JSON, no .jsonl sidecar yet).
     // log-tail must still surface those entries so deploys don't blackhole
@@ -402,8 +356,6 @@ describe("log-tail handler", () => {
     ];
     writeFileSync(join(tmpDir, "gateway-2026-05-04.log"), lines.join("\n"));
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail?n=10"),
     );
@@ -423,7 +375,7 @@ describe("log-tail handler", () => {
   });
 
   test("mixed-format day: pretty .log lines fail to parse, JSONL entries still returned", async () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "gw-log-tail-test-"));
+    tmpDir = makeLogDir();
 
     // Current-format day: pretty .log (multi-line, won't JSON.parse) + JSONL
     // sidecar. log-tail should pull entries from .jsonl and silently skip the
@@ -442,8 +394,6 @@ describe("log-tail handler", () => {
       makeLogLine(50, "structured error"),
     );
 
-    const config = makeConfig(tmpDir);
-    logConfig = config;
     const res = await handleLogTail(
       makeReq("http://localhost:7830/v1/logs/tail?n=10"),
     );

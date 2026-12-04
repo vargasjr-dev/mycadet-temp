@@ -22,8 +22,8 @@ mock.module("@/lib/sounds/sound-manager", () => ({
   getSoundManager: () => ({ play: () => Promise.resolve() }),
 }));
 
-const { mintVoiceDraftConversation } =
-  await import("@/domains/chat/voice/voice-draft-conversation");
+const { prepareFreshConversation } =
+  await import("@/utils/conversation-navigation");
 
 /** The unrelated thread the app was left sitting on. */
 const PRIOR_CONVERSATION_ID = "conv-prior";
@@ -38,9 +38,9 @@ beforeEach(() => {
     .setActiveConversationId(PRIOR_CONVERSATION_ID);
 });
 
-describe("mintVoiceDraftConversation", () => {
+describe("prepareFreshConversation", () => {
   test("selects a fresh draft rather than the conversation the app was left on", () => {
-    const draftId = mintVoiceDraftConversation();
+    const draftId = prepareFreshConversation();
 
     expect(draftId).not.toBe(PRIOR_CONVERSATION_ID);
     expect(useConversationStore.getState().activeConversationId).toBe(draftId);
@@ -59,7 +59,7 @@ describe("mintVoiceDraftConversation", () => {
     });
     expect(useWorkflowStore.getState().orderedIds).toContain("run-1");
 
-    mintVoiceDraftConversation();
+    prepareFreshConversation();
 
     expect(useWorkflowStore.getState().byId["run-1"]).toBeUndefined();
     expect(useWorkflowStore.getState().orderedIds).toEqual([]);
@@ -73,7 +73,7 @@ describe("mintVoiceDraftConversation", () => {
       timestamp: Date.now(),
     });
 
-    mintVoiceDraftConversation();
+    prepareFreshConversation();
 
     expect(useSubagentStore.getState().byId["sub-1"]).toBeUndefined();
   });
@@ -88,7 +88,7 @@ describe("mintVoiceDraftConversation", () => {
       attachments: [],
     });
 
-    mintVoiceDraftConversation();
+    prepareFreshConversation();
 
     expect(useViewerStore.getState().activeMessageFiles).toBeNull();
     expect(useViewerStore.getState().mainView).toBe("chat");

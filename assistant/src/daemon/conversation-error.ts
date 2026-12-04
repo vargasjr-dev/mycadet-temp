@@ -1,3 +1,5 @@
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import {
   isUserTerminalHistoryError,
   ORDERING_ERROR_PATTERNS,
@@ -14,7 +16,6 @@ import {
   isImageUnprocessableError,
   isImageUnsupportedFormatError,
 } from "../plugins/defaults/image-recovery/detect.js";
-import { PROVIDER_CATALOG } from "../providers/model-catalog.js";
 import { getProviderRoutingSource } from "../providers/registry.js";
 import { ConnectionResolutionError } from "../providers/routing-identity.js";
 import { isAbortReason } from "../util/abort-reasons.js";

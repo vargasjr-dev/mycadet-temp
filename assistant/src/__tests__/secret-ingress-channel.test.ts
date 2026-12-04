@@ -39,9 +39,9 @@ function makeParams(
     actorExternalId: "user-1",
     actorUsername: "testuser",
     trustCtx: {
-      trustClass: "member" as const,
-      sourceChannel: "slack" as const,
-    } as any,
+      trustClass: "trusted_contact",
+      sourceChannel: "slack",
+    },
     replyCallbackUrl: undefined,
     ...overrides,
   };

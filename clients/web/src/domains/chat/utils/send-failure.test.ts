@@ -3,10 +3,10 @@ import { describe, expect, it } from "bun:test";
 import { classifySendFailure } from "@/domains/chat/utils/send-failure";
 
 describe("classifySendFailure", () => {
-  it("gives 502 a can't-reach framing", () => {
+  it("gives 502 the failed-to-reach framing", () => {
     const failure = classifySendFailure(502, undefined, "upstream gone");
-    expect(failure.title).toBe("Can't reach your assistant");
-    expect(failure.message).toMatch(/reach your assistant/);
+    expect(failure.title).toBe("Failed to reach your assistant");
+    expect(failure.message).toBe("Failed to reach your assistant.");
   });
 
   it("gives 503 a temporary/unavailable framing", () => {

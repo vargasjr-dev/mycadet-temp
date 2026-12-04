@@ -4,10 +4,10 @@ import { mergeAdjacentAssistantMessages } from "@/domains/chat/utils/message-mer
 import type { DisplayMessage } from "@/domains/chat/types/types";
 
 import {
-  messageText,
   textBody,
   thinkingBodyWithBlocks,
 } from "@/domains/chat/utils/message-test-helpers";
+import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 function makeAssistant(
   overrides: Omit<Partial<DisplayMessage>, "role"> & { id: string },
 ): DisplayMessage {
@@ -43,7 +43,7 @@ describe("mergeAdjacentAssistantMessages · happy path", () => {
     const result = mergeAdjacentAssistantMessages([older, newer]);
     expect(result).toHaveLength(1);
     expect(result[0]!.id).toBe("anchor-old");
-    expect(messageText(result[0]!)).toBe("first half second half");
+    expect(messagePlainText(result[0]!)).toBe("first half second half");
     expect(result[0]!.mergedMessageIds).toEqual(["anchor-new"]);
     expect(result[0]!.timestamp).toBe(1000);
   });
@@ -58,7 +58,7 @@ describe("mergeAdjacentAssistantMessages · happy path", () => {
     const result = mergeAdjacentAssistantMessages(messages);
     expect(result).toHaveLength(1);
     expect(result[0]!.id).toBe("a-1");
-    expect(messageText(result[0]!)).toBe("1 2 3 4");
+    expect(messagePlainText(result[0]!)).toBe("1 2 3 4");
     expect(result[0]!.mergedMessageIds).toEqual(["a-2", "a-3", "a-4"]);
   });
 
@@ -188,7 +188,7 @@ describe("mergeAdjacentAssistantMessages · reaction rows", () => {
     const result = mergeAdjacentAssistantMessages(messages);
     expect(result.map((m) => m.id)).toEqual(["a-1", "react-1", "a-2"]);
     expect(result[1]!.reaction?.emoji).toBe("eyes");
-    expect(messageText(result[0]!)).not.toContain("[reaction]");
+    expect(messagePlainText(result[0]!)).not.toContain("[reaction]");
   });
 
   test("a reaction row carrying only its Slack view never folds", () => {
@@ -214,7 +214,7 @@ describe("mergeAdjacentAssistantMessages · reaction rows", () => {
     ];
     const result = mergeAdjacentAssistantMessages(messages);
     expect(result.map((m) => m.id)).toEqual(["a-1", "react-1"]);
-    expect(messageText(result[0]!)).toBe("speech ");
+    expect(messagePlainText(result[0]!)).toBe("speech ");
   });
 });
 
@@ -272,7 +272,7 @@ describe("mergeAdjacentAssistantMessages · channel-deleted rows", () => {
     const result = mergeAdjacentAssistantMessages(messages);
     expect(result.map((m) => m.id)).toEqual(["a-1", "gone-1", "a-2"]);
     expect(result[1]!.deletedAt).toBe(1725100001000);
-    expect(messageText(result[0]!)).toBe("still visible ");
+    expect(messagePlainText(result[0]!)).toBe("still visible ");
   });
 });
 
@@ -609,44 +609,6 @@ describe("mergeAdjacentAssistantMessages · contentOrder remap", () => {
 });
 
 describe("mergeAdjacentAssistantMessages · skip predicates", () => {
-  test("does not fold across marked, unmarked, or differently owned sessions", () => {
-    const marked = makeAssistant({
-      id: "a-marked",
-      modeSession: { mode: "browser", id: "session-a" },
-    });
-    const unmarked = makeAssistant({ id: "a-unmarked" });
-    const different = makeAssistant({
-      id: "a-different",
-      modeSession: { mode: "browser", id: "session-b" },
-    });
-
-    expect(mergeAdjacentAssistantMessages([marked, unmarked])).toHaveLength(2);
-    expect(mergeAdjacentAssistantMessages([marked, different])).toHaveLength(2);
-  });
-
-  test("widens preserved activity bounds only for the same owner", () => {
-    const owner = { mode: "browser" as const, id: "session-a" };
-    const [merged] = mergeAdjacentAssistantMessages([
-      makeAssistant({
-        id: "a-1",
-        timestamp: 2_000,
-        modeSession: owner,
-        modeSessionActivity: { firstAt: 1_500, lastAt: 2_500 },
-      }),
-      makeAssistant({
-        id: "a-2",
-        timestamp: 3_000,
-        modeSession: owner,
-        modeSessionActivity: { firstAt: 1_000, lastAt: 4_000 },
-      }),
-    ]);
-
-    expect(merged?.modeSessionActivity).toEqual({
-      firstAt: 1_000,
-      lastAt: 4_000,
-    });
-  });
-
   test("does NOT fold when either side is optimistic", () => {
     const real = makeAssistant({ id: "a-1", ...textBody("done") });
     const optimistic = makeAssistant({
@@ -741,7 +703,7 @@ describe("mergeAdjacentAssistantMessages · cross-page bug repro", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]!.id).toBe("page-old-anchor");
-    expect(messageText(result[0]!)).toBe("[A] [B] [C]");
+    expect(messagePlainText(result[0]!)).toBe("[A] [B] [C]");
     expect(result[0]!.timestamp).toBe(1000);
     expect(result[0]!.toolCalls?.map((t) => t.id)).toEqual([
       "tool-A-1",

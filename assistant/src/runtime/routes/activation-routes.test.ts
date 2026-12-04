@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { ActivationProgress } from "../../api/responses/activation.js";
+import { ActivationProgressSchema } from "../../api/responses/activation.js";
 import type { ConversationRow } from "../../persistence/conversation-crud.js";
 import { RouteError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -98,7 +99,7 @@ async function call(
   route: RouteDefinition,
   args: RouteHandlerArgs = {},
 ): Promise<ActivationProgress> {
-  return (await route.handler(args)) as ActivationProgress;
+  return ActivationProgressSchema.parse(await route.handler(args));
 }
 
 let workspaceDir: string;

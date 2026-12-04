@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { getCatalogProviderForModel } from "../providers/model-catalog.js";
+import { getCatalogProviderForModel } from "@mycadet/shared/providers/llm-catalog";
+
 import { isPlainObject } from "../util/object.js";
 
 // Enable adaptive thinking on the cloud "balanced" and "quality-optimized"

@@ -11,7 +11,6 @@ import {
 import { slackUserActorFields, slackBotSenderInfo } from "./actor.js";
 import { extractSlackAttachments, extractSlackFileMap } from "./attachments.js";
 import type { ChannelConversationType } from "@mycadet/gateway-client";
-import type { GatewayConfig } from "../config.js";
 import { resolveAssistant, isRejection } from "../routing/resolve-assistant.js";
 import type { RouteResult } from "../routing/types.js";
 
@@ -183,7 +182,6 @@ function buildNormalizedSlackMessage(
 export function normalizeSlackDirectMessage(
   event: unknown,
   eventId: string,
-  config: GatewayConfig,
   botToken?: string,
   renderContext?: SlackTextRenderContext,
 ): NormalizedSlackEvent | null {
@@ -196,7 +194,7 @@ export function normalizeSlackDirectMessage(
   if (isIgnoredSlackMessageSubtype(msg.subtype)) return null;
   if (!msg.user || !msg.channel || !msg.ts) return null;
 
-  const routing = resolveAssistant(config, msg.channel, msg.user);
+  const routing = resolveAssistant(msg.channel, msg.user);
   if (isRejection(routing)) return null;
 
   return buildNormalizedSlackMessage(
@@ -239,7 +237,6 @@ export function normalizeSlackDirectMessage(
 export function normalizeSlackGroupDirectMessage(
   event: unknown,
   eventId: string,
-  config: GatewayConfig,
   botToken?: string,
   renderContext?: SlackTextRenderContext,
 ): NormalizedSlackEvent | null {
@@ -250,7 +247,7 @@ export function normalizeSlackGroupDirectMessage(
   if (isIgnoredSlackMessageSubtype(msg.subtype)) return null;
   if (!msg.user || !msg.channel || !msg.ts) return null;
 
-  const routing = resolveAssistant(config, msg.channel, msg.user);
+  const routing = resolveAssistant(msg.channel, msg.user);
   if (isRejection(routing)) return null;
 
   return buildNormalizedSlackMessage(
@@ -316,7 +313,6 @@ export function slackConversationVisibility(
 export function normalizeSlackChannelMessage(
   event: unknown,
   eventId: string,
-  config: GatewayConfig,
   botToken?: string,
   renderContext?: SlackTextRenderContext,
 ): NormalizedSlackEvent | null {
@@ -329,7 +325,7 @@ export function normalizeSlackChannelMessage(
   if (isIgnoredSlackMessageSubtype(msg.subtype)) return null;
   if (!msg.user || !msg.channel || !msg.ts) return null;
 
-  const routing = resolveAssistant(config, msg.channel, msg.user);
+  const routing = resolveAssistant(msg.channel, msg.user);
   if (isRejection(routing)) return null;
 
   return buildNormalizedSlackMessage(
@@ -354,7 +350,6 @@ export function normalizeSlackChannelMessage(
 export function normalizeSlackAppMention(
   event: unknown,
   eventId: string,
-  config: GatewayConfig,
   botToken?: string,
   renderContext?: SlackTextRenderContext,
 ): NormalizedSlackEvent | null {
@@ -364,7 +359,7 @@ export function normalizeSlackAppMention(
 
   if (!msg.user || !msg.channel || !msg.ts) return null;
 
-  const routing = resolveAssistant(config, msg.channel, msg.user);
+  const routing = resolveAssistant(msg.channel, msg.user);
   if (isRejection(routing)) return null;
 
   return buildNormalizedSlackMessage(

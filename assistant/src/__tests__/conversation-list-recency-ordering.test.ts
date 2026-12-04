@@ -1,4 +1,3 @@
-import type { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { createConversation } from "../persistence/conversation-crud.js";
@@ -14,10 +13,6 @@ import { createGroup } from "../persistence/group-crud.js";
 await initializeDb();
 ensureGroupMigration();
 
-function getRawDb(): Database {
-  return getSqlite();
-}
-
 /**
  * Every conversation list orders by recency, pinned and custom groups
  * included.
@@ -32,14 +27,14 @@ function getRawDb(): Database {
  */
 describe("conversation list ordering ignores display_order", () => {
   beforeEach(() => {
-    const raw = getRawDb();
+    const raw = getSqlite();
     raw.run("DELETE FROM conversations");
     raw.run("DELETE FROM conversation_groups WHERE is_system_group = 0");
   });
 
   /** Give a row a `display_order` and a recency stamp that disagree. */
   function arrange(id: string, displayOrder: number, lastMessageAt: number) {
-    getRawDb().run(
+    getSqlite().run(
       "UPDATE conversations SET display_order = ?, last_message_at = ? WHERE id = ?",
       [displayOrder, lastMessageAt, id],
     );
@@ -92,7 +87,7 @@ describe("conversation list ordering ignores display_order", () => {
       source: "user",
       groupId: "system:pinned",
     });
-    getRawDb().run("UPDATE conversations SET is_pinned = 1");
+    getSqlite().run("UPDATE conversations SET is_pinned = 1");
     arrange("pin-old", 0, 1_000);
     arrange("pin-new", 1, 9_000);
 

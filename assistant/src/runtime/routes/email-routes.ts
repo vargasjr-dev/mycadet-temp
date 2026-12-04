@@ -23,18 +23,6 @@ const registerResponseProbe = z.object({
   address: z.string(),
   created_at: z.string(),
 });
-const statusResponseProbe = z.object({
-  address: z.string(),
-  status: z.string(),
-  created_at: z.string(),
-  usage: z.object({
-    sent_today: z.number(),
-    daily_limit: z.number(),
-    received_today: z.number(),
-    sent_this_month: z.number(),
-    received_this_month: z.number(),
-  }),
-});
 const listResponseProbe = z.object({
   results: z.array(z.unknown()),
   count: z.number(),
@@ -78,39 +66,17 @@ const sendBodyProbe = z.object({
   reply_to: z.string().optional().catch(undefined),
 });
 
-import { CadetCloudClient } from "../../cloud/client.js";
 import { getReadinessService } from "../../daemon/handlers/config-channels.js";
+import {
+  getEmailStatus,
+  requireClient,
+  requireEmailAddressList,
+} from "../../email/cloud.js";
 import { markdownToEmailHtml } from "../../email/html-renderer.js";
-import {
-  invalidateRegisteredInboxCache,
-  listEmailAddresses,
-  type RegisteredEmailAddress,
-} from "../../email/registered-inbox.js";
+import { invalidateRegisteredInboxCache } from "../../email/registered-inbox.js";
 import { LOCAL_PRINCIPALS } from "../auth/route-policy.js";
-import {
-  BadRequestError,
-  NotFoundError,
-  RouteError,
-  UnauthorizedError,
-} from "./errors.js";
+import { BadRequestError, NotFoundError, RouteError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
-
-// ── Helpers ───────────────────────────────────────────────────────────
-
-async function requireClient(): Promise<CadetCloudClient> {
-  const client = await CadetCloudClient.create();
-  if (!client) {
-    throw new UnauthorizedError(
-      "Platform credentials not configured. Run: assistant cloud connect",
-    );
-  }
-  if (!client.cloudAssistantId) {
-    throw new UnauthorizedError(
-      "Assistant ID not configured. Run: assistant cloud connect",
-    );
-  }
-  return client;
-}
 
 // ── Handlers ──────────────────────────────────────────────────────────
 
@@ -156,24 +122,6 @@ function invalidateEmailReadinessState(): void {
   getReadinessService().invalidateChannel("email");
 }
 
-/**
- * The registered addresses, or the route-appropriate error: a listing
- * failure maps to LIST_FAILED with the cloud's status when it sent one.
- */
-async function requireEmailAddressList(
-  client: CadetCloudClient,
-): Promise<RegisteredEmailAddress[]> {
-  const list = await listEmailAddresses(client);
-  if (!list.ok) {
-    throw new RouteError(
-      `Failed to list email addresses: ${list.detail}`,
-      "LIST_FAILED",
-      list.status ?? 502,
-    );
-  }
-  return list.addresses;
-}
-
 async function handleEmailUnregister(_args: RouteHandlerArgs) {
   const client = await requireClient();
 
@@ -205,36 +153,7 @@ async function handleEmailUnregister(_args: RouteHandlerArgs) {
   return { unregistered: target.address };
 }
 
-async function handleEmailStatus(_args: RouteHandlerArgs) {
-  const client = await requireClient();
-
-  const addresses = await requireEmailAddressList(client);
-  if (addresses.length === 0) {
-    throw new NotFoundError(
-      "No email address registered for this assistant. Run: assistant email register <username>",
-    );
-  }
-
-  const target = addresses[0];
-
-  const statusResponse = await client.fetch(
-    `/v1/assistants/${client.cloudAssistantId}/email-addresses/${target.id}/status/`,
-  );
-
-  if (!statusResponse.ok) {
-    const respBody = errorBodyProbe.parse(
-      await statusResponse.json().catch(() => ({})),
-    );
-    const detail = respBody.detail ?? `HTTP ${statusResponse.status}`;
-    throw new RouteError(
-      String(detail),
-      "STATUS_FAILED",
-      statusResponse.status,
-    );
-  }
-
-  return statusResponseProbe.parse(await statusResponse.json());
-}
+// ── Handlers ──────────────────────────────────────────────────────────
 
 async function handleEmailList({ queryParams = {} }: RouteHandlerArgs) {
   const client = await requireClient();
@@ -495,22 +414,28 @@ export const ROUTES: RouteDefinition[] = [
       requiredScopes: ["settings.read"],
       allowedPrincipalTypes: LOCAL_PRINCIPALS,
     },
-    handler: handleEmailStatus,
+    handler: getEmailStatus,
     summary: "Get email address status and usage",
     description:
-      "Show the email address registered for this assistant along with current usage and quota information.",
+      "Show the currently configured email service along with the " +
+      "registered inbox's usage when the service is the Cadet cloud " +
+      "inbox. A credential-backed provider (resend, mailgun) is reported " +
+      "when the Cadet path has nothing configured.",
     tags: ["email"],
     responseBody: z.object({
-      address: z.string(),
+      provider: z.string(),
+      address: z.string().optional(),
       status: z.string(),
-      created_at: z.string(),
-      usage: z.object({
-        sent_today: z.number(),
-        daily_limit: z.number(),
-        received_today: z.number(),
-        sent_this_month: z.number(),
-        received_this_month: z.number(),
-      }),
+      created_at: z.string().optional(),
+      usage: z
+        .object({
+          sent_today: z.number(),
+          daily_limit: z.number(),
+          received_today: z.number(),
+          sent_this_month: z.number(),
+          received_this_month: z.number(),
+        })
+        .optional(),
     }),
   },
   {

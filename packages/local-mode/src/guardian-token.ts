@@ -1,4 +1,4 @@
-import { execSync, spawn } from "node:child_process";
+import { execSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,8 +9,6 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 
 import { isDnsIndependentLoopbackUrl } from "@mycadet/service-contracts/remote-web-pairing";
-
-import { loopbackSafeFetch } from "./loopback-fetch";
 
 import {
   basetenTokenPath,

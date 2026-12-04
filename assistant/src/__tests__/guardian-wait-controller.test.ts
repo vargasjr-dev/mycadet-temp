@@ -26,7 +26,10 @@ import {
 // ── Module mocks (must come before source imports) ───────────────────
 
 // Gateway guardian-request client — in-memory map driven by tests.
-const guardianRequests = new Map<string, GuardianRequestWire>();
+const guardianRequests = new Map<
+  string,
+  Pick<GuardianRequestWire, "id" | "status">
+>();
 // Spread the actual module so transitive importers of names this
 // factory does not stub keep resolving (a partial factory breaks at
 // import time when the graph gains a new named import).
@@ -113,7 +116,7 @@ function seedRequest(status: GuardianRequestWire["status"]): void {
   guardianRequests.set(REQUEST_ID, {
     id: REQUEST_ID,
     status,
-  } as GuardianRequestWire);
+  });
 }
 
 function createController(overrides?: Partial<GuardianWaitControllerDeps>) {

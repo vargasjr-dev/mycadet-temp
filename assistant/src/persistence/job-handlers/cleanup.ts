@@ -80,7 +80,7 @@ SELECT changes();`,
     return;
   }
 
-  const deleted = parseDeletedCount(result.stdout);
+  const deleted = _parseDeletedCount(result.stdout);
 
   if (deleted >= PRUNE_LOG_BATCH_LIMIT) {
     enqueueMemoryJob("prune_old_llm_request_logs", { retentionMs });
@@ -136,10 +136,6 @@ export async function pruneOldToolInvocationsJob(
  * doesn't throw the parse off.
  */
 export function _parseDeletedCount(stdout: string | undefined): number {
-  return parseDeletedCount(stdout);
-}
-
-function parseDeletedCount(stdout: string | undefined): number {
   if (!stdout) {
     return 0;
   }

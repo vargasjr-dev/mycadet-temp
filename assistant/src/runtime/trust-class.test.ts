@@ -146,7 +146,7 @@ describe("derivePersonaTrustFlags", () => {
               .parse(flag)
           ]
         ) {
-          expect(guidance).toBe(expected as typeof guidance);
+          expect<unknown>(guidance).toBe(expected);
         }
       }
     }

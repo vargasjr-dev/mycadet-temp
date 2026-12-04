@@ -760,7 +760,7 @@ describe("verdictUsability", () => {
   test("unrecognized trust class (version skew) is unusable", () => {
     expect(
       verdictUsability({
-        trustClass: "superadmin" as TrustVerdict["trustClass"],
+        trustClass: "superadmin",
         canonicalSenderId: "u-1",
       }),
     ).toEqual({ usable: false, reason: "unrecognized trust class" });

@@ -17,7 +17,8 @@
 import { proxyForwardToResponse } from "@mycadet/assistant-client";
 
 import { mintUiPageToken } from "../../auth/token-exchange.js";
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import type { RouteDefinition } from "./types.js";
@@ -25,13 +26,12 @@ import type { RouteDefinition } from "./types.js";
 const log = getLogger("brain-graph-proxy");
 
 async function proxyTo(req: Request, path: string): Promise<Response> {
-  const config = getConfig();
   const start = performance.now();
 
   const response = await proxyForwardToResponse(req, {
-    baseUrl: config.assistantRuntimeBaseUrl,
+    baseUrl: getAssistantRuntimeBaseUrl(),
     path,
-    timeoutMs: config.runtimeTimeoutMs,
+    timeoutMs: getRuntimeTimeoutMs(),
     fetchImpl,
   });
 
@@ -84,12 +84,12 @@ export const ROUTES: RouteDefinition[] = [
     path: "/brain-graph",
     method: "get",
     auth: "edge",
-    handler: (req) => handleBrainGraph(req),
+    handler: handleBrainGraph,
   },
   {
     path: "/brain-graph-ui",
     method: "get",
     auth: "edge",
-    handler: (req) => handleBrainGraphUI(req),
+    handler: handleBrainGraphUI,
   },
 ];

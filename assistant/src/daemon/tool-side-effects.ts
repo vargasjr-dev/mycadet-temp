@@ -10,7 +10,6 @@
 import { isAbsolute, resolve, sep } from "node:path";
 
 import { DOCUMENT_MUTATION_TOOL_NAMES } from "../api/constants/document-tools.js";
-import type { AssistantEvent } from "../api/index.js";
 import { getApp, linkAppToConversationLineage } from "../apps/app-store.js";
 import { getConfig } from "../config/loader.js";
 import { generateAppIcon } from "../media/app-icon-generator.js";
@@ -233,7 +232,7 @@ registerHook("voice_config_update", (_name, input) => {
     type: "client_settings_update",
     key,
     value: coerced,
-  } as unknown as AssistantEvent);
+  });
 });
 
 // Invalidate the in-memory v2 edge index and page index when the LLM writes

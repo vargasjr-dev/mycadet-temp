@@ -43,7 +43,7 @@ async function handleUiRequest({ body = {} }: RouteHandlerArgs) {
 
 // ── Route definition ──────────────────────────────────────────────────
 
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
     operationId: "ui_request",
     endpoint: "ui/request",
@@ -59,4 +59,4 @@ export const ROUTES: RouteDefinition[] = [
     tags: ["ui"],
     requestBody: UiRequestParams,
   },
-];
+] satisfies RouteDefinition[];

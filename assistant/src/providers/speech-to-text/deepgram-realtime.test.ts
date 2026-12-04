@@ -38,7 +38,7 @@ class MockWebSocket {
   closeCode?: number;
   closeReason?: string;
 
-  private listeners = new Map<WsEventType, WsListener[]>();
+  private listeners = new Map<string, WsListener[]>();
 
   addEventListener(type: WsEventType, listener: WsListener): void {
     const list = this.listeners.get(type) ?? [];
@@ -47,11 +47,11 @@ class MockWebSocket {
   }
 
   removeEventListener(type: string, listener: unknown): void {
-    const list = this.listeners.get(type as WsEventType);
+    const list = this.listeners.get(type);
     if (!list) {
       return;
     }
-    const idx = list.indexOf(listener as WsListener);
+    const idx = list.findIndex((entry) => entry === listener);
     if (idx !== -1) {
       list.splice(idx, 1);
     }

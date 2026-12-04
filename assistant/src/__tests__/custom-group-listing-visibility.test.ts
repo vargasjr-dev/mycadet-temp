@@ -1,4 +1,3 @@
-import type { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { createConversation } from "../persistence/conversation-crud.js";
@@ -11,10 +10,6 @@ import { createGroup } from "../persistence/group-crud.js";
 await initializeDb();
 ensureGroupMigration();
 
-function getRawDb(): Database {
-  return getSqlite();
-}
-
 /**
  * Custom-group arm of standard-listing visibility: a row filed into a
  * user-created group renders in the standard (Recents) listing regardless of
@@ -26,7 +21,7 @@ describe("custom-group standard-listing visibility", () => {
   let groupId: string;
 
   beforeEach(() => {
-    const raw = getRawDb();
+    const raw = getSqlite();
     raw.run("DELETE FROM conversations");
     raw.run("DELETE FROM conversation_groups WHERE is_system_group = 0");
     groupId = createGroup("Briefs").id;
@@ -84,7 +79,7 @@ describe("custom-group standard-listing visibility", () => {
     // "private" is not a creatable type (legacy rows only, see the
     // conversationTypeClause docstring), so simulate a legacy row directly.
     createConversation({ id: "conv-private-custom", groupId });
-    getRawDb().run(
+    getSqlite().run(
       "UPDATE conversations SET conversation_type = 'private' WHERE id = 'conv-private-custom'",
     );
 

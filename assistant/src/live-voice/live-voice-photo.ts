@@ -71,21 +71,15 @@
 
 import { v7 as uuidv7 } from "uuid";
 
-import type { ModeSession } from "../api/mode-session.js";
 import {
   type PersistMessageOptions,
   persistQueuedMessageBody,
 } from "../daemon/conversation-messaging.js";
-import type {
-  ConversationModeSessionCoordinator,
-  ModeSessionSourceHandle,
-} from "../daemon/conversation-mode-session.js";
 import { findConversation } from "../daemon/conversation-registry.js";
 import {
   getConversationIfExists,
   isSameIncarnation,
 } from "../daemon/conversation-store.js";
-import { bestEffortModeSessionTracking } from "../daemon/mode-session-tracking.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import {
   deleteOrphanAttachments,
@@ -498,7 +492,7 @@ function deferFrameReclaimDecision(
  * The wait before the next pass: quick while any record is still in its early
  * passes, slow once every one of them has outlasted those.
  */
-function nextFrameReclaimRecheckDelay(): number {
+export function _nextFrameReclaimRecheckDelayForTests(): number {
   return pendingFrameReclaims.some(
     (pending) => pending.attempts < RECLAIM_RECHECK_QUICK_PASSES,
   )
@@ -513,7 +507,7 @@ function scheduleFrameReclaimRecheck(): void {
   reclaimRecheckTimer = setTimeout(() => {
     reclaimRecheckTimer = null;
     drainFrameReclaimRechecks();
-  }, nextFrameReclaimRecheckDelay());
+  }, _nextFrameReclaimRecheckDelayForTests());
   // A pending reclaim is never a reason to keep the process alive.
   reclaimRecheckTimer.unref?.();
 }
@@ -537,7 +531,6 @@ function announceDeferredImage(pending: PendingFrameReclaim): void {
   try {
     announcePersistedImage(
       pending.conversationId,
-      pending.content,
       pending.messageId,
       pending.kind,
     );
@@ -605,10 +598,6 @@ export function _pendingFrameReclaimCountForTests(): number {
 }
 
 /** The wait the next recheck pass would use. */
-export function _nextFrameReclaimRecheckDelayForTests(): number {
-  return nextFrameReclaimRecheckDelay();
-}
-
 /** Ask the store now rather than on the recheck timer. */
 export function _drainFrameReclaimRechecksForTests(): void {
   drainFrameReclaimRechecks();
@@ -697,7 +686,6 @@ function persistStandaloneImage(
     | "onUndiscardedAttachments"
   >,
   acceptedIncarnation?: number,
-  modeSessionSource?: ModeSessionSourceHandle,
 ): Promise<LiveVoicePhotoResult> {
   let incarnation: number | null;
   try {
@@ -742,50 +730,6 @@ function persistStandaloneImage(
     return Promise.resolve({ ok: false });
   }
   const requestId = uuidv7();
-  let modeSessionCoordinator: ConversationModeSessionCoordinator | undefined;
-  let modeSession: ModeSession | undefined;
-  if (modeSessionSource) {
-    const conversation = findConversation(conversationId);
-    modeSessionCoordinator = conversation?.modeSessions;
-    let owner: ModeSession | undefined;
-    let trackingFailed = false;
-    try {
-      owner = modeSessionCoordinator?.claimTurn(
-        requestId,
-        modeSessionSource,
-        Date.now(),
-      );
-    } catch (err) {
-      trackingFailed = true;
-      log.warn(
-        { err, conversationId, attachmentId },
-        "Standalone camera image could not claim its accepted session owner",
-      );
-    }
-    if (
-      !conversation ||
-      (!trackingFailed && owner?.id !== modeSessionSource.id)
-    ) {
-      log.warn(
-        { conversationId, attachmentId },
-        "Standalone camera image lost its accepted session owner",
-      );
-      bestEffortModeSessionTracking("stale camera claim release", () =>
-        modeSessionCoordinator?.releaseTurn(requestId),
-      );
-      reclaimOrDefer(
-        conversationId,
-        [attachmentId],
-        persistOptions.content,
-        requestId,
-        kind,
-      );
-      return Promise.resolve({ ok: false });
-    }
-    if (owner) {
-      modeSession = { id: owner.id, mode: owner.mode };
-    }
-  }
   return enqueueStandaloneImagePersist(
     conversationId,
     attachmentId,
@@ -800,18 +744,8 @@ function persistStandaloneImage(
         persistOptions,
         queueWaitMs,
         requestId,
-        modeSession,
       ),
-  ).finally(() => {
-    try {
-      modeSessionCoordinator?.releaseTurn(requestId);
-    } catch (err) {
-      log.warn(
-        { err, conversationId, attachmentId },
-        "Standalone camera image could not release its session owner",
-      );
-    }
-  });
+  );
 }
 
 /**
@@ -851,7 +785,6 @@ async function writeStandaloneImage(
   >,
   queueWaitMs: number,
   requestId: string,
-  modeSession?: ModeSession,
 ): Promise<LiveVoicePhotoResult> {
   const { content } = persistOptions;
   // Ids the persist materialized for this attempt and then could not delete.
@@ -930,7 +863,6 @@ async function writeStandaloneImage(
         ...persistOptions,
         attachments,
         requestId,
-        publishModeSessionChanges: false,
         // Asked again in the insert's own tick, about both things that can
         // stop being true across the awaits the persist takes to materialize
         // the attachment and build its content.
@@ -960,13 +892,7 @@ async function writeStandaloneImage(
       // of.
       conversation.markHistoryStaleForForeignScope(persistOptions.trustContext);
 
-      announcePersistedImage(
-        conversationId,
-        content,
-        persisted.id,
-        kind,
-        modeSession,
-      );
+      announcePersistedImage(conversationId, persisted.id, kind);
 
       return {
         ok: true,
@@ -1014,13 +940,7 @@ async function writeStandaloneImage(
       // `ensureActorScopedHistory` reloads instead of reusing what it holds.
       findConversation(conversationId)?.markHistoryStale();
       try {
-        announcePersistedImage(
-          conversationId,
-          content,
-          requestId,
-          kind,
-          modeSession,
-        );
+        announcePersistedImage(conversationId, requestId, kind);
       } catch (announceErr) {
         log.warn(
           { err: announceErr, conversationId, messageId: requestId },
@@ -1061,21 +981,25 @@ async function writeStandaloneImage(
  *
  * No turn will announce it, so without this the image does not appear until
  * something else forces a refetch.
+ *
+ * Both kinds announce with `standalone_image_persisted`. No
+ * `user_message_echo`: standalone images are not turns, and a nonce-less
+ * echo would retire the client's most recent optimistic user send — an
+ * image landing while that client is typing would prematurely confirm a
+ * row that has not landed. The event renders nothing by itself; clients
+ * learn the row from the `sync_changed` invalidation below and the refetch
+ * renders it from the authoritative row.
  */
 function announcePersistedImage(
   conversationId: string,
-  text: string,
   messageId: string,
   kind: "photo" | "sight_frame",
-  modeSession?: ModeSession,
 ): void {
   broadcastMessage({
-    type: "user_message_echo",
-    text,
+    type: "standalone_image_persisted",
     conversationId,
     messageId,
-    ...(kind === "sight_frame" ? { cameraFrame: true as const } : {}),
-    ...(modeSession ? { modeSession } : {}),
+    kind,
   });
   recordConversationPersistedSeq(conversationId, getCurrentSeq());
   publishConversationMessagesChanged(conversationId);
@@ -1183,7 +1107,6 @@ export async function persistAmbientSightFrame(
   surface: SightFrameSurface,
   trustContext?: TrustContext,
   acceptedIncarnation?: number,
-  modeSessionSource?: ModeSessionSourceHandle,
 ): Promise<LiveVoicePhotoResult> {
   return persistStandaloneImage(
     conversationId,
@@ -1206,6 +1129,5 @@ export async function persistAmbientSightFrame(
       sightFrameAttachmentIds: [attachmentId],
     },
     acceptedIncarnation,
-    modeSessionSource,
   );
 }

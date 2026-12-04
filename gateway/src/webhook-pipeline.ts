@@ -1,6 +1,5 @@
 import type { Logger } from "pino";
 import type { ChannelId } from "./channels/types.js";
-import type { GatewayConfig } from "./config.js";
 import type { StringDedupCache } from "./dedup-cache.js";
 import type { InboundResult } from "./handlers/handle-inbound.js";
 import {
@@ -47,7 +46,6 @@ export function handleCircuitBreakerError(
  * are terminal for this message.
  */
 export async function handleNewCommand(
-  config: GatewayConfig,
   sourceChannel: ChannelId,
   conversationExternalId: string,
   sendReply: (text: string) => Promise<void>,
@@ -56,7 +54,6 @@ export async function handleNewCommand(
 ): Promise<{ handled: true }> {
   try {
     await resetConversation(
-      config,
       sourceChannel,
       conversationExternalId,
       sourceThreadId,

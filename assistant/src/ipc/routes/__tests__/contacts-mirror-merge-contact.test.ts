@@ -56,19 +56,20 @@ function seedChannel(
     );
 }
 
-function contactRow(id: string): {
+type StoredContactFields = {
   display_name: string;
   notes: string | null;
   user_file: string | null;
-} | null {
+};
+
+function contactRow(id: string): StoredContactFields | null {
   return (
-    (getSqlite()
-      .prepare(
-        "SELECT display_name, notes, user_file FROM contacts WHERE id = ?",
-      )
-      .get(id) as
-      | { display_name: string; notes: string | null; user_file: string | null }
-      | undefined) ?? null
+    getSqlite()
+      .prepare<
+        StoredContactFields,
+        [string]
+      >("SELECT display_name, notes, user_file FROM contacts WHERE id = ?")
+      .get(id) ?? null
   );
 }
 

@@ -5,7 +5,8 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { makeMockLogger } from "../../__tests__/helpers/mock-logger.js";
+import pino from "pino";
+
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 
 // The finalize module's import graph reaches the memory indexer; keep it inert
@@ -77,9 +78,7 @@ mock.module("../../persistence/conversation-crud.js", () => ({
 const { runDeferredTurnTail } =
   await import("../conversation-turn-finalize.js");
 
-const rlog = makeMockLogger() as Parameters<
-  typeof runDeferredTurnTail
->[0]["rlog"];
+const rlog = pino({ level: "silent" });
 
 async function runTail(overrides: {
   turnCompleted: boolean;

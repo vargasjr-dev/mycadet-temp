@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { ensureBun } from "../../util/bun-runtime.js";
 import { getExternalDir } from "../../util/layout.js";
 import { getLogger } from "../../util/logger.js";
-import { isObjectRecord } from "../../util/object.js";
+import { getObjectProperty, isObjectRecord } from "../../util/object.js";
 
 const log = getLogger("runtime-check");
 
@@ -19,17 +19,30 @@ export interface BrowserRuntimeStatus {
  * Resolve playwright's chromium export from a module namespace object,
  * handling CJS→ESM interop where named exports may land under .default.
  */
+type ChromiumModule = {
+  chromium: Pick<
+    typeof import("playwright").chromium,
+    "executablePath" | "launch" | "launchPersistentContext"
+  >;
+};
+
+function hasChromium(value: unknown): value is ChromiumModule {
+  const chromium = getObjectProperty(value, "chromium");
+  return (
+    isObjectRecord(chromium) &&
+    typeof chromium.executablePath === "function" &&
+    typeof chromium.launch === "function" &&
+    typeof chromium.launchPersistentContext === "function"
+  );
+}
+
 function resolveChromium(
   pw: Record<string, unknown>,
-): Record<string, unknown> | undefined {
-  if (pw.chromium) {
+): ChromiumModule | undefined {
+  if (hasChromium(pw)) {
     return pw;
   }
-  const def = pw.default;
-  if (isObjectRecord(def) && def.chromium) {
-    return def;
-  }
-  return undefined;
+  return hasChromium(pw.default) ? pw.default : undefined;
 }
 
 /**
@@ -37,14 +50,12 @@ function resolveChromium(
  * if chromium is resolvable, otherwise undefined. This never installs
  * anything - safe for diagnostic/read-only use.
  */
-async function tryBundledPlaywright(): Promise<
-  typeof import("playwright") | undefined
-> {
+async function tryBundledPlaywright(): Promise<ChromiumModule | undefined> {
   try {
     const pw = await import("playwright");
     const mod = resolveChromium(pw);
     if (mod?.chromium) {
-      return mod as typeof import("playwright");
+      return mod;
     }
   } catch {
     // Bundled import failed entirely
@@ -80,7 +91,7 @@ function resolvePackageEntry(pkgDir: string): string {
  * bundled import fails (compiled Bun binaries can't initialize
  * playwright's in-process client/server bridge correctly).
  */
-export async function importPlaywright(): Promise<typeof import("playwright")> {
+export async function importPlaywright(): Promise<ChromiumModule> {
   // Try bundled import (works in dev/source mode)
   const bundled = await tryBundledPlaywright();
   if (bundled) {
@@ -101,13 +112,30 @@ export async function importPlaywright(): Promise<typeof import("playwright")> {
       writeFileSync(join(externalDir, "package.json"), '{"private":true}\n');
     }
     const bunPath = await ensureBun();
+    // Bound the install: an unbounded `bun add` against a slow or wedged
+    // registry left the first browser command hanging with no feedback.
+    const installTimeoutMs = 120_000;
     const proc = Bun.spawn([bunPath, "add", "playwright"], {
       cwd: externalDir,
       stdout: "pipe",
       stderr: "pipe",
       windowsHide: true,
     });
-    const exitCode = await proc.exited;
+    let installTimer: ReturnType<typeof setTimeout>;
+    const exitCode = await Promise.race([
+      proc.exited.finally(() => clearTimeout(installTimer)),
+      new Promise<never>(
+        (_, reject) =>
+          (installTimer = setTimeout(() => {
+            proc.kill();
+            reject(
+              new Error(
+                `playwright install timed out after ${installTimeoutMs / 1000}s`,
+              ),
+            );
+          }, installTimeoutMs)),
+      ),
+    ]);
     if (exitCode !== 0) {
       const stderr = await new Response(proc.stderr).text();
       throw new Error(`Failed to install playwright: ${stderr}`);
@@ -124,7 +152,7 @@ export async function importPlaywright(): Promise<typeof import("playwright")> {
       "Failed to resolve Playwright chromium from runtime-installed copy",
     );
   }
-  return mod as typeof import("playwright");
+  return mod;
 }
 
 /** In-flight headless shell install promise to deduplicate concurrent callers. */
@@ -137,7 +165,7 @@ let headlessShellInstalling: Promise<void> | undefined;
  * (~111 MB), not the full Chrome for Testing browser.
  */
 export async function ensureChromiumHeadlessShell(
-  pw: typeof import("playwright"),
+  pw: ChromiumModule,
 ): Promise<void> {
   try {
     const execPath = pw.chromium.executablePath();

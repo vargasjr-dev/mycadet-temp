@@ -32,7 +32,10 @@
 import { isChannelId } from "@mycadet/service-contracts/channels";
 
 import type { ConversationStrategy } from "../channels/config.js";
-import { getConversationStrategy } from "../channels/config.js";
+import {
+  getConversationStrategy,
+  getDeliverableChannels,
+} from "../channels/config.js";
 import {
   addMessage,
   createConversation,
@@ -127,15 +130,22 @@ export interface PairingOptions {
  */
 export async function pairDeliveryWithConversation(
   rawSignal: NotificationSignal,
-  channel: NotificationChannel,
+  requestedChannel: import("@mycadet/service-contracts/channels").ChannelId,
   copy: RenderedChannelCopy,
   options?: PairingOptions,
 ): Promise<PairingResult> {
   try {
     const signal = rawSignal;
-    const strategy = getConversationStrategy(channel);
+    const strategy = getConversationStrategy(requestedChannel);
+    const channel = getDeliverableChannels().find(
+      (entry) => entry === requestedChannel,
+    );
 
-    if (strategy === "not_deliverable" || strategy === "push_only") {
+    if (
+      !channel ||
+      strategy === "not_deliverable" ||
+      strategy === "push_only"
+    ) {
       return {
         conversationId: null,
         messageId: null,
@@ -424,12 +434,12 @@ export async function pairDeliveryWithConversation(
     };
   } catch (err) {
     log.error(
-      { err, signalId: rawSignal.signalId, channel },
+      { err, signalId: rawSignal.signalId, channel: requestedChannel },
       "Failed to pair notification delivery with conversation — continuing without pairing",
     );
     const fallbackStrategy = (() => {
       try {
-        return getConversationStrategy(channel);
+        return getConversationStrategy(requestedChannel);
       } catch {
         return "not_deliverable" as const;
       }

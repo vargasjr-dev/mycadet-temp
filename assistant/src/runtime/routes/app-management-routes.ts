@@ -88,7 +88,10 @@ function getSharedAppsDirs(): string[] {
   return legacy === canonical ? [canonical] : [canonical, legacy];
 }
 
-function resolveSharedAppDir(appUuid: string, dirs: string[]): string | null {
+export function resolveSharedAppDir(
+  appUuid: string,
+  dirs: string[],
+): string | null {
   return (
     dirs.find((dir) => existsSync(join(dir, `${appUuid}-meta.json`))) ?? null
   );
@@ -255,7 +258,7 @@ function getAppDataResult(
   }
 }
 
-function listSharedApps(
+export function listSharedApps(
   dirs = getSharedAppsDirs(),
 ): Array<Record<string, unknown>> {
   const apps: Array<{
@@ -436,19 +439,6 @@ function forkSharedApp(
   }
 
   return { success: true, appId: newApp.id, name: newApp.name };
-}
-
-export function _listSharedAppsForTests(
-  dirs: string[],
-): Array<Record<string, unknown>> {
-  return listSharedApps(dirs);
-}
-
-export function _resolveSharedAppDirForTests(
-  appUuid: string,
-  dirs: string[],
-): string | null {
-  return resolveSharedAppDir(appUuid, dirs);
 }
 
 async function openBundle(filePath: string): Promise<Record<string, unknown>> {
@@ -1029,7 +1019,11 @@ function existingAppIds(): string[] {
   ];
 }
 
-function handlePinApp({ pathParams, body = {}, headers }: RouteHandlerArgs) {
+export function handlePinApp({
+  pathParams,
+  body = {},
+  headers,
+}: Pick<RouteHandlerArgs, "pathParams" | "headers"> & { body?: unknown }) {
   const appId = stringParam(pathParams?.id);
   if (!appId) {
     throw new NotFoundError("App not found: no id given");

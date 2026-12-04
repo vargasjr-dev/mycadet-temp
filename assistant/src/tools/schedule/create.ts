@@ -1,8 +1,8 @@
 import { z } from "zod";
 
+import { validateInferenceProfileKey } from "../../config/inference-profile-validation.js";
 import { throwIfCancelled } from "../../plugin-api/tool-cancellation.js";
 import { resolveCapabilities } from "../../runtime/capabilities.js";
-import { validateScheduleInferenceProfile } from "../../schedule/inference-profile.js";
 import { formatIntegrationSummary } from "../../schedule/integration-status.js";
 import { validateRruleSetLines } from "../../schedule/recurrence-engine.js";
 import { normalizeScheduleSyntax } from "../../schedule/recurrence-types.js";
@@ -140,7 +140,7 @@ export async function executeScheduleCreate(
   }
 
   if (inferenceProfile !== undefined) {
-    const profileError = validateScheduleInferenceProfile(inferenceProfile);
+    const profileError = validateInferenceProfileKey(inferenceProfile);
     if (profileError) {
       return { content: `Error: ${profileError}`, isError: true };
     }

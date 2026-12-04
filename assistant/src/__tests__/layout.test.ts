@@ -12,7 +12,6 @@ import {
   getLogsDir,
   getPidPath,
   getSandboxRootDir,
-  getSandboxWorkingDir,
   getWorkspaceConfigPath,
   getWorkspaceDir,
   getWorkspaceHooksDir,
@@ -93,7 +92,7 @@ describe("path characterization", () => {
     expect(getLogsDir()).toBe(join(data, "logs"));
     expect(getHistoryPath()).toBe(join(data, "history"));
     expect(getSandboxRootDir()).toBe(join(data, "sandbox"));
-    expect(getSandboxWorkingDir()).toBe(ws);
+    expect(getWorkspaceDir()).toBe(ws);
 
     // Hooks live under workspace
     expect(getWorkspaceHooksDir()).toBe(join(ws, "hooks"));

@@ -28,7 +28,10 @@ import {
 } from "../providers/speech-to-text/resolve.js";
 import { sttCatalogKeyForRole } from "../stt/roles.js";
 import type { SttProviderId } from "../stt/types.js";
-import { getCatalogProvider, getTtsProvider } from "../tts/provider-catalog.js";
+import {
+  getProviderDefinition,
+  getTtsProvider,
+} from "../tts/provider-catalog.js";
 import { TtsProviderCatalogEntry } from "../tts/provider-definition.js";
 import type { TtsProviderId } from "../tts/types.js";
 
@@ -164,7 +167,7 @@ async function resolveTtsGap(
 ): Promise<GapWithClause | null> {
   let entry: TtsProviderCatalogEntry;
   try {
-    entry = getCatalogProvider(providerId);
+    entry = getProviderDefinition(providerId);
   } catch {
     return {
       gap: {

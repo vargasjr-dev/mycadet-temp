@@ -5,7 +5,7 @@
  *   - register calls email_register with username param
  *   - send calls email_send with correct params (to/text/subject/cc/bcc/reply_to)
  *   - list calls email_list with correct filter params
- *   - status calls email_status
+ *   - status invokes the email status logic directly (no IPC hop)
  *   - unregister calls email_unregister with --confirm
  *   - download calls email_download with messageId
  */
@@ -14,6 +14,8 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { Command } from "commander";
 
 import type { CliIpcCallResult } from "../../../ipc/cli-client.js";
+import { RouteError } from "../../../runtime/routes/errors.js";
+import { parseJsonRecord } from "../../../util/json.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -87,6 +89,16 @@ describe("email register", () => {
       }),
     }));
 
+    mock.module("../../../ipc/cli-client.js", () => ({
+      cliIpcCall: mockIpcCallFn,
+      cliIpcCallStream: mock(() =>
+        Promise.resolve({ ok: false, error: "not used" }),
+      ),
+      exitFromIpcResult: mock((_r: { error?: string }) => {
+        process.exitCode = 10;
+      }),
+    }));
+
     const { registerEmailCommand: registerEmailCmd } =
       await import("../email.js");
 
@@ -126,6 +138,16 @@ describe("email register", () => {
       ),
       exitFromIpcResult: mock((r: { error?: string }) => {
         process.stderr.write((r.error ?? "Unknown error") + "\n");
+        process.exitCode = 10;
+      }),
+    }));
+
+    mock.module("../../../ipc/cli-client.js", () => ({
+      cliIpcCall: mockIpcCallFn,
+      cliIpcCallStream: mock(() =>
+        Promise.resolve({ ok: false, error: "not used" }),
+      ),
+      exitFromIpcResult: mock((_r: { error?: string }) => {
         process.exitCode = 10;
       }),
     }));
@@ -498,45 +520,143 @@ describe("email list", () => {
 // ---------------------------------------------------------------------------
 
 describe("email status", () => {
-  test("calls email_status", async () => {
-    mockIpcCallFn = mock<() => Promise<CliIpcCallResult>>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          address: "bot@mycadet.bot",
-          status: "active",
-          created_at: "2026-01-01T00:00:00Z",
-          usage: {
-            sent_today: 1,
-            daily_limit: 100,
-            received_today: 0,
-            sent_this_month: 5,
-            received_this_month: 2,
-          },
-        },
-      }),
-    );
+  // Mutable impl — the CLI dynamic-imports email/cloud.js at action time,
+  // so re-pointing the impl between tests is enough.
+  let emailStatusImpl: () => Promise<unknown> = () =>
+    Promise.resolve({ provider: "cadet" });
+  const mockEmailStatus = mock<() => Promise<unknown>>(() => emailStatusImpl());
 
-    mock.module("../../../ipc/cli-client.js", () => ({
-      cliIpcCall: mockIpcCallFn,
-      cliIpcCallStream: mock(() =>
-        Promise.resolve({ ok: false, error: "not used" }),
-      ),
-      exitFromIpcResult: mock((_r: { error?: string }) => {
-        process.exitCode = 10;
-      }),
+  beforeEach(() => {
+    mock.module("../../../email/cloud.js", () => ({
+      getEmailStatus: mockEmailStatus,
     }));
+  });
+
+  test("invokes the email status logic directly and reports the cadet provider", async () => {
+    emailStatusImpl = () =>
+      Promise.resolve({
+        provider: "cadet",
+        address: "bot@mycadet.bot",
+        status: "active",
+        created_at: "2026-01-01T00:00:00Z",
+        usage: {
+          sent_today: 1,
+          daily_limit: 100,
+          received_today: 0,
+          sent_this_month: 5,
+          received_this_month: 2,
+        },
+      });
 
     const { registerEmailCommand: registerEmailCmd } =
       await import("../email.js");
 
-    const program = new Command();
-    program.exitOverride();
-    program.configureOutput({ writeErr: () => {}, writeOut: () => {} });
-    registerEmailCmd(program);
-    await program.parseAsync(["node", "assistant", "email", "status"]);
+    const stdoutChunks: string[] = [];
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (chunk: unknown) => {
+      stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
+      return true;
+    };
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("email_status", {});
+    try {
+      const program = new Command();
+      program.exitOverride();
+      program.configureOutput({ writeErr: () => {}, writeOut: () => {} });
+      registerEmailCmd(program);
+      await program.parseAsync([
+        "node",
+        "assistant",
+        "email",
+        "--json",
+        "status",
+      ]);
+    } finally {
+      process.stdout.write = origWrite;
+    }
+
+    expect(mockEmailStatus).toHaveBeenCalledTimes(1);
+    const payload = parseJsonRecord(stdoutChunks.join(""));
+    expect(payload.provider).toBe("cadet");
+    expect(payload.address).toBe("bot@mycadet.bot");
+    expect(payload.usage).toEqual({
+      sent_today: 1,
+      daily_limit: 100,
+      received_today: 0,
+      sent_this_month: 5,
+      received_this_month: 2,
+    });
+  });
+
+  test("renders the credential-backed provider when no inbox is registered", async () => {
+    emailStatusImpl = () =>
+      Promise.resolve({ provider: "resend", status: "configured" });
+
+    const { registerEmailCommand: registerEmailCmd } =
+      await import("../email.js");
+
+    const stdoutChunks: string[] = [];
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (chunk: unknown) => {
+      stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
+      return true;
+    };
+
+    try {
+      const program = new Command();
+      program.exitOverride();
+      program.configureOutput({ writeErr: () => {}, writeOut: () => {} });
+      registerEmailCmd(program);
+      await program.parseAsync([
+        "node",
+        "assistant",
+        "email",
+        "--json",
+        "status",
+      ]);
+    } finally {
+      process.stdout.write = origWrite;
+    }
+
+    const payload = parseJsonRecord(stdoutChunks.join(""));
+    expect(payload.provider).toBe("resend");
+    expect(payload.status).toBe("configured");
+  });
+
+  test("maps a thrown route error to the error envelope and exit code", async () => {
+    emailStatusImpl = () =>
+      Promise.reject(new RouteError("cloud unavailable", "STATUS_FAILED", 503));
+
+    const { registerEmailCommand: registerEmailCmd } =
+      await import("../email.js");
+
+    const stdoutChunks: string[] = [];
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (chunk: unknown) => {
+      stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
+      return true;
+    };
+    const prevExitCode = process.exitCode;
+
+    try {
+      const program = new Command();
+      program.exitOverride();
+      program.configureOutput({ writeErr: () => {}, writeOut: () => {} });
+      registerEmailCmd(program);
+      await program.parseAsync([
+        "node",
+        "assistant",
+        "email",
+        "--json",
+        "status",
+      ]);
+    } finally {
+      process.stdout.write = origWrite;
+    }
+
+    const payload = parseJsonRecord(stdoutChunks.join(""));
+    expect(payload.error).toBe("cloud unavailable");
+    expect(process.exitCode).toBe(3);
+    process.exitCode = prevExitCode;
   });
 });
 

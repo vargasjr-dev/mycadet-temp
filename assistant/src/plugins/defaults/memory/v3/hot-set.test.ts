@@ -15,6 +15,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { MemoryV3ConfigSchema } from "../../../../config/schemas/memory-v3.js";
 import {
   clearStoredDb,
+  setDbUnavailableForTesting,
   setStoredDb,
 } from "../../../../persistence/db-singleton.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
@@ -119,14 +120,7 @@ describe("computeHotSet", () => {
 
   test("degrades to an empty hot set when the memory database is unavailable", () => {
     seed("page-a", [NOW]);
-    // Simulate unavailability through the singleton slot instead of
-    // `mock.module`, which is process-global and leaks into sibling test
-    // files. The accessor extracts the raw connection from the stored
-    // handle's `$client`, so a handle without one makes `getMemorySqlite()`
-    // resolve to null, the same contract computeHotSet sees when the
-    // dedicated open fails.
-    clearStoredDb("memory");
-    setStoredDb("memory", { $client: null }, () => {});
+    setDbUnavailableForTesting("memory");
     expect(hotSet()).toEqual([]);
   });
 });

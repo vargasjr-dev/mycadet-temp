@@ -1,7 +1,5 @@
 import { describe, test, expect, mock, afterEach } from "bun:test";
-import * as realConfig from "../config.js";
 import { createHmac } from "node:crypto";
-import type { GatewayConfig } from "../config.js";
 import type { CredentialCache } from "../credential-cache.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
@@ -36,16 +34,11 @@ function createMockLogger(): Record<string, unknown> {
 }
 
 mock.module("../logger.js", () => ({
-  getLogger: () => createMockLogger(),
+  getLogger: createMockLogger,
 }));
 
 // Config and credential singletons the plain handler reads at request time.
 let activeCredentials: CredentialCache;
-
-mock.module("../config.js", () => ({
-  ...realConfig,
-  getConfig: () => makeConfig(),
-}));
 
 mock.module("../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
@@ -62,38 +55,14 @@ mock.module("../config-file-cache.js", () => ({
   }),
 }));
 
-const { handleWhatsAppWebhook } = await import(
-  "../http/routes/whatsapp-webhook.js"
-);
+const { handleWhatsAppWebhook } =
+  await import("../http/routes/whatsapp-webhook.js");
 
 const APP_SECRET = "test-whatsapp-app-secret";
 
 afterEach(() => {
   fetchMock = mock(async () => new Response());
 });
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
-    port: 7830,
-    runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    trustProxy: false,
-    ...overrides,
-  };
-}
 
 /**
  * Build a WhatsApp webhook payload that normalizes to an empty messages array
@@ -145,7 +114,6 @@ describe("WhatsApp webhook force retry on credential-missing", () => {
       invalidate: () => {},
     } as unknown as CredentialCache;
 
-
     const body = JSON.stringify(makeStatusPayload());
     const signature = computeSignature(body, APP_SECRET);
 
@@ -170,7 +138,6 @@ describe("WhatsApp webhook force retry on credential-missing", () => {
       get: async () => undefined,
       invalidate: () => {},
     } as unknown as CredentialCache;
-
 
     const body = JSON.stringify(makeStatusPayload());
 

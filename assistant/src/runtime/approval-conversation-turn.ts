@@ -13,7 +13,6 @@ import { isObjectRecord } from "../util/object.js";
 import type {
   ApprovalConversationContext,
   ApprovalConversationDisposition,
-  ApprovalConversationGenerator,
   ApprovalConversationResult,
 } from "./http-types.js";
 
@@ -67,9 +66,9 @@ function isValidResult(value: unknown): value is ApprovalConversationResult {
  */
 export async function runApprovalConversationTurn(
   context: ApprovalConversationContext,
-  generator: ApprovalConversationGenerator,
+  generator: (context: ApprovalConversationContext) => Promise<unknown>,
 ): Promise<ApprovalConversationResult> {
-  let result: ApprovalConversationResult;
+  let result: unknown;
 
   try {
     result = await generator(context);

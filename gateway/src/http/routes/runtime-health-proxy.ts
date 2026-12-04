@@ -7,7 +7,8 @@
 
 import { proxyForwardToResponse } from "@mycadet/assistant-client";
 
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import type { RouteDefinition } from "./types.js";
@@ -15,12 +16,11 @@ import type { RouteDefinition } from "./types.js";
 const log = getLogger("runtime-health-proxy");
 
 export async function handleRuntimeHealth(req: Request): Promise<Response> {
-  const config = getConfig();
   const start = performance.now();
   const response = await proxyForwardToResponse(req, {
-    baseUrl: config.assistantRuntimeBaseUrl,
+    baseUrl: getAssistantRuntimeBaseUrl(),
     path: "/v1/health",
-    timeoutMs: config.runtimeTimeoutMs,
+    timeoutMs: getRuntimeTimeoutMs(),
     fetchImpl,
   });
   const duration = Math.round(performance.now() - start);
@@ -50,12 +50,12 @@ export const ROUTES: RouteDefinition[] = [
     path: "/health",
     method: "get",
     auth: "edge",
-    handler: (req) => handleRuntimeHealth(req),
+    handler: handleRuntimeHealth,
   },
   {
     path: "/healthz",
     method: "get",
     auth: "edge",
-    handler: (req) => handleRuntimeHealth(req),
+    handler: handleRuntimeHealth,
   },
 ];

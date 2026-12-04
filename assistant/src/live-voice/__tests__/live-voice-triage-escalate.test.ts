@@ -68,9 +68,7 @@ class RecordingLiveActivityReporter extends LiveActivityReporter {
   readonly dispatched: Array<{ phase: string; event: string; detail: string }> =
     [];
 
-  waitForDispatches(): Promise<void> {
-    return this.waitForPendingDispatches();
-  }
+  waitForDispatches = this.waitForPendingDispatches.bind(this);
 
   protected override async dispatch(
     phase: string,

@@ -40,8 +40,6 @@ export const HatchAssistantParamsSchema = z
       .transform((remote) => remote ?? "local"),
     name: z.string().nullable().optional(),
     watch: z.boolean().optional(),
-    /** The merged hatch config (the CLI folds its provider choice in). */
-    configValues: z.record(z.string(), z.string()).optional(),
     /** Show the arms' per-service startup logs (the local leg). */
     verbose: z.boolean().optional(),
     /** The caller's release version. */
@@ -118,7 +116,6 @@ async function hatchRemote(
       const {
         name,
         watch,
-        configValues,
         verbose,
         version,
         provider,
@@ -128,7 +125,6 @@ async function hatchRemote(
       return await hatchLocal({
         name,
         watch,
-        configValues,
         verbose,
         version,
         provider,
@@ -140,7 +136,6 @@ async function hatchRemote(
       const {
         name,
         watch,
-        configValues,
         sourcePath,
         netnsContainer,
         gatewayPort,
@@ -153,7 +148,6 @@ async function hatchRemote(
       return await hatchDocker({
         name,
         watch,
-        configValues,
         sourcePath,
         netnsContainer,
         gatewayPort,
@@ -165,10 +159,9 @@ async function hatchRemote(
       });
     }
     case "baseten": {
-      const { name, configValues, verbose, version, reporter } = params;
+      const { name, verbose, version, reporter } = params;
       return await hatchBaseten({
         name: name ?? undefined,
-        configValues,
         verbose,
         version,
         reporter,

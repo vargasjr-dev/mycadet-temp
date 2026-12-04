@@ -3,16 +3,27 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 
-import { buildShellSpawnFlags } from "@mycadet/environments/shell";
+import {
+  RiskAllowlistOptionSchema,
+  RiskDirectoryScopeOptionSchema,
+  RiskPatternScopeOptionSchema,
+} from "@mycadet/gateway-client";
+import { z } from "zod";
 
+import { AnsweredQuestionSchema } from "../../api/events/question-answered.js";
+import { ToolActivityMetadataSchema } from "../../api/events/tool-result.js";
 import { PLUGIN_NAME_ENV } from "../../plugin-api/plugin-name-env.js";
+import { contentBlockArraySchema } from "../../providers/content-block-schema.js";
 import { conversationRevealNonce } from "../../runtime/reveal-nonce.js";
 import { computeSkillVersionHash } from "../../skills/version-hash.js";
 import {
   terminateProcessTree,
   watchShellProcessStart,
 } from "../../util/host-process.js";
-import { buildShellInvocation } from "../../util/shell-invocation.js";
+import {
+  buildShellInvocation,
+  buildShellSpawnFlags,
+} from "../../util/shell-invocation.js";
 import { trackToolProcess } from "../../util/tool-process-context.js";
 import { safeStringSlice } from "../../util/unicode.js";
 import { SHELL_DID_NOT_START_MESSAGE } from "../shared/shell-output.js";
@@ -266,6 +277,46 @@ function spawnRunner(
   });
 }
 
+const skillResultSchema = z.looseObject({
+  content: z.string(),
+  isError: z.boolean(),
+  errorCode: z.string().optional(),
+  status: z.string().optional(),
+  resolvedAppId: z.string().optional(),
+  yieldToUser: z.boolean().optional(),
+  diff: z
+    .looseObject({
+      filePath: z.string(),
+      oldContent: z.string(),
+      newContent: z.string(),
+      isNewFile: z.boolean(),
+    })
+    .optional(),
+  contentBlocks: contentBlockArraySchema.optional(),
+  sensitiveBindings: z
+    .array(
+      z.looseObject({
+        kind: z.literal("invite_code"),
+        placeholder: z.string(),
+        value: z.string(),
+      }),
+    )
+    .optional(),
+  riskLevel: z.string().optional(),
+  riskReason: z.string().optional(),
+  matchedTrustRuleId: z.string().optional(),
+  approvalMode: z.string().optional(),
+  approvalReason: z.string().optional(),
+  riskThreshold: z.string().optional(),
+  isContainerized: z.boolean().optional(),
+  riskScopeOptions: z.array(RiskPatternScopeOptionSchema).optional(),
+  riskAllowlistOptions: z.array(RiskAllowlistOptionSchema).optional(),
+  riskDirectoryScopeOptions: z.array(RiskDirectoryScopeOptionSchema).optional(),
+  activityMetadata: ToolActivityMetadataSchema.optional(),
+  answeredQuestion: AnsweredQuestionSchema.optional(),
+});
+const skillResultLineSchema = z.object({ __skill_result: skillResultSchema });
+
 /**
  * Scan stdout for the last occurrence of our structured result marker.
  * Uses a backward-scanning approach to find the last valid result line.
@@ -286,12 +337,9 @@ function parseSkillResult(
     const line = stdout.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
 
     try {
-      const parsed = JSON.parse(line);
-      if (parsed && typeof parsed === "object" && "__skill_result" in parsed) {
-        const result = parsed.__skill_result;
-        if (result && typeof result === "object" && "content" in result) {
-          return result as ToolExecutionResult;
-        }
+      const parsed = skillResultLineSchema.safeParse(JSON.parse(line));
+      if (parsed.success) {
+        return parsed.data.__skill_result;
       }
     } catch {
       // malformed line - keep scanning

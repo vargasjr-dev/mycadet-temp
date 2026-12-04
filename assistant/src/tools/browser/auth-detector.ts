@@ -1,9 +1,11 @@
+import { z } from "zod";
+
 import { truncate } from "../../util/truncate.js";
 import {
   evaluateExpression,
   getCurrentUrl,
 } from "./cdp-client/cdp-dom-helpers.js";
-import type { CdpClient } from "./cdp-client/types.js";
+import type { CdpCommandSender } from "./cdp-client/types.js";
 
 /**
  * Caps on the page-authored parts of a formatted challenge — the service
@@ -112,10 +114,16 @@ export function isAuthUrl(url: string): boolean {
 
 // ── DOM-based detection ──────────────────────────────────────────────
 
-interface DomDetectionResult {
-  type: AuthChallengeType;
-  fields: AuthField[];
-}
+const domDetectionSchema = z.object({
+  type: z.enum(["login", "2fa", "oauth_consent", "captcha"]),
+  fields: z.array(
+    z.object({
+      type: z.enum(["email", "password", "code", "approval"]),
+      selector: z.string(),
+      label: z.string(),
+    }),
+  ),
+});
 
 /**
  * JavaScript expression evaluated inside the page to detect auth-related
@@ -283,11 +291,11 @@ const CAPTCHA_DETECT_EXPRESSION = `(() => {
  * this as best-effort detection.
  */
 export async function detectCaptchaChallenge(
-  cdp: CdpClient,
+  cdp: CdpCommandSender,
   signal?: AbortSignal,
 ): Promise<AuthChallenge | null> {
   try {
-    const isCaptcha = await evaluateExpression<boolean>(
+    const isCaptcha = await evaluateExpression(
       cdp,
       CAPTCHA_DETECT_EXPRESSION,
       {},
@@ -329,7 +337,7 @@ export async function detectCaptchaChallenge(
  * this as best-effort detection.
  */
 export async function detectAuthChallenge(
-  cdp: CdpClient,
+  cdp: CdpCommandSender,
   signal?: AbortSignal,
 ): Promise<AuthChallenge | null> {
   try {
@@ -338,12 +346,9 @@ export async function detectAuthChallenge(
     const urlIsAuth = isAuthUrl(currentUrl);
 
     // DOM-based detection via Runtime.evaluate
-    const domResult = await evaluateExpression<DomDetectionResult | null>(
-      cdp,
-      DOM_DETECT_EXPRESSION,
-      {},
-      signal,
-    );
+    const domResult = domDetectionSchema.safeParse(
+      await evaluateExpression(cdp, DOM_DETECT_EXPRESSION, {}, signal),
+    ).data;
 
     if (domResult) {
       return {

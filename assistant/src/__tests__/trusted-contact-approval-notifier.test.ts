@@ -368,13 +368,13 @@ describe("trusted-contact pending-approval notifier", () => {
     const notified = new Map<string, string>();
     const baseParams = {
       conversationId: "conv-1",
-      sourceChannel: "telegram" as ChannelId,
+      sourceChannel: "telegram",
       externalChatId: "chat-123",
       trustClass: "trusted_contact" as const,
       guardianExternalUserId: "guardian-1",
       replyCallbackUrl: "http://localhost:3000/deliver/telegram",
       notifiedRequestIds: notified,
-    };
+    } satisfies Parameters<typeof simulateNotifierPoll>[0];
 
     // First poll: should send
     const sent1 = await simulateNotifierPoll(baseParams);
@@ -393,13 +393,13 @@ describe("trusted-contact pending-approval notifier", () => {
     const notified = new Map<string, string>();
     const baseParams = {
       conversationId: "conv-1",
-      sourceChannel: "telegram" as ChannelId,
+      sourceChannel: "telegram",
       externalChatId: "chat-123",
       trustClass: "trusted_contact" as const,
       guardianExternalUserId: "guardian-1",
       replyCallbackUrl: "http://localhost:3000/deliver/telegram",
       notifiedRequestIds: notified,
-    };
+    } satisfies Parameters<typeof simulateNotifierPoll>[0];
 
     // First request
     mockPendingApprovals = [
@@ -581,13 +581,13 @@ describe("trusted-contact pending-approval notifier", () => {
     const notified = new Map<string, string>();
     const baseParams = {
       conversationId: "conv-1",
-      sourceChannel: "telegram" as ChannelId,
+      sourceChannel: "telegram",
       externalChatId: "chat-123",
       trustClass: "trusted_contact" as const,
       guardianExternalUserId: "guardian-1",
       replyCallbackUrl: "http://localhost:3000/deliver/telegram",
       notifiedRequestIds: notified,
-    };
+    } satisfies Parameters<typeof simulateNotifierPoll>[0];
 
     // First attempt: delivery fails
     deliverShouldFail = true;

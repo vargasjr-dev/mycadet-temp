@@ -31,7 +31,7 @@ mock.module("../messaging/providers/telegram-bot/send.js", () => ({
   sendTelegramReply: async (
     chatId: string,
     text: string,
-    approval?: unknown,
+    approval?: Parameters<typeof actualTelegramSend.sendTelegramReply>[2],
   ) => {
     if (rejectRichDelivery && approval) {
       throw new Error("Telegram API error: buttons not supported");
@@ -39,7 +39,7 @@ mock.module("../messaging/providers/telegram-bot/send.js", () => ({
     sendCalls.push({
       chatId,
       text,
-      approval: approval as (typeof sendCalls)[0]["approval"],
+      approval,
     });
     // The real send result: the id of the sent message, which the adapter
     // surfaces so the delivery row can address the card later.

@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 
 import type { DisplayMessage } from "@/domains/chat/types/types";
 import { textBody } from "@/domains/chat/utils/message-test-helpers";
+
+// The Inspect-availability gate reads live daemon config over react-query;
+// this suite pins frame projection, not the gate, so hold the door open.
+mock.module("@/domains/chat/inspector/use-inspect-available", () => ({
+  useInspectAvailable: () => true,
+}));
 
 import { buildTranscriptItems } from "./build-items";
 import { TranscriptRow } from "./transcript-row";

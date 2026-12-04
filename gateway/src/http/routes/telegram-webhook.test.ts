@@ -1,7 +1,4 @@
 import { describe, it, expect, mock, beforeEach } from "bun:test";
-import * as realConfig from "../../config.js";
-import type { GatewayConfig } from "../../config.js";
-import { makeGatewayConfig } from "../../__tests__/helpers/gateway-config.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 
@@ -13,7 +10,7 @@ const callTelegramApiMock = mock(
 );
 const sendTelegramReplyMock = mock(() => Promise.resolve());
 const handleInboundMock = mock(
-  (_config: GatewayConfig, _normalized: unknown, _options?: unknown) =>
+  (_normalized: unknown, _options?: unknown) =>
     Promise.resolve({ forwarded: true, rejected: false }),
 );
 const resetConversationMock = mock(() => Promise.resolve());
@@ -55,11 +52,6 @@ mock.module("../../telegram/download.js", () => ({
 // Config and credential singletons the plain handler reads at request time.
 let activeCredentials: CredentialCache;
 
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getConfig: () => baseConfig,
-}));
-
 mock.module("../../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
 }));
@@ -72,10 +64,6 @@ const { handleTelegramWebhook } = await import("./telegram-webhook.js");
 const { resetForTests } = await import("../../telegram/dedup.js");
 
 // --- Helpers ---------------------------------------------------------------
-
-const baseConfig: GatewayConfig = makeGatewayConfig({
-  runtimeProxyRequireAuth: true,
-});
 
 function makeCallbackQueryBody(data: string, updateId = 200) {
   return JSON.stringify({
@@ -251,7 +239,7 @@ describe("telegram-webhook callback query acknowledgment", () => {
 
     expect(res.status).toBe(200);
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const options = handleInboundMock.mock.calls[0][2] as {
+    const options = handleInboundMock.mock.calls[0][1] as {
       sourceMetadata?: {
         commandIntent?: { type: string; payload?: string };
       };

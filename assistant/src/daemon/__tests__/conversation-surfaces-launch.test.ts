@@ -24,8 +24,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { mockUnownedModeSessions } from "../../__tests__/helpers/mock-conversation.js";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
+import { OpenConversationEventSchema } from "../../api/events/open-conversation.js";
 import { setHubPublishOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 
 // ── Module-level mocks ─────────────────────────────────────────────
@@ -220,18 +220,13 @@ function openConversationEvents(): Array<{
         .parse(e);
       return ev.message?.type === "open_conversation";
     })
-    .map(
-      (e) =>
-        e as {
-          conversationId?: string;
-          message: {
-            type: "open_conversation";
-            conversationId: string;
-            title?: string;
-            anchorMessageId?: string;
-            focus?: boolean;
-          };
-        },
+    .map((event) =>
+      z
+        .object({
+          conversationId: z.string().optional(),
+          message: OpenConversationEventSchema,
+        })
+        .parse(event),
     );
 }
 
@@ -441,10 +436,7 @@ describe("handleSurfaceAction — launch_conversation dispatch", () => {
     // claimed to eliminate that round-trip; this test enforces it.
     nextKeyStoreResult = { conversationId: "conv-pending-set" };
 
-    const settleStructuralWait = mock(() => true);
-    const ctx = makeContext({
-      modeSessions: mockUnownedModeSessions({ settleStructuralWait }),
-    });
+    const ctx = makeContext({});
     registerCardSurface(ctx, "surface-pending");
     // Simulate `ui_show` having stamped a pending entry for this surface
     // (which it does for any interactive card, including persistent ones).
@@ -477,10 +469,6 @@ describe("handleSurfaceAction — launch_conversation dispatch", () => {
     // Pending entry was deleted so subsequent sibling clicks on the same
     // persistent card aren't blocked behind a stale "owes-an-answer" flag.
     expect(ctx.pendingSurfaceActions.has("surface-pending")).toBe(false);
-    expect(settleStructuralWait).toHaveBeenCalledWith(
-      { kind: "surface", responseId: "surface-pending" },
-      { status: "completed", endReason: "surface_launch_settled" },
-    );
 
     await processStartedPromise;
     resolveProcess();

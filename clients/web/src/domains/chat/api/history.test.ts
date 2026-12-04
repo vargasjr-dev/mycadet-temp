@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { ApiError } from "@/utils/api-errors";
-import {
-  messageText,
-  textBody,
-} from "@/domains/chat/utils/message-test-helpers";
+import { textBody } from "@/domains/chat/utils/message-test-helpers";
+import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 
 const recordedDiagnostics: Array<{
   kind: string;
@@ -113,14 +111,6 @@ describe("fetchLatestHistoryPage URL construction", () => {
     expect(url.searchParams.get("limit")).toBe("25");
   });
 
-  test("requests loaded active session descriptors in the same latest-page fetch", async () => {
-    nextResponse = makeJsonResponse({ messages: [], hasMore: false });
-
-    await fetchLatestHistoryPage("asst-1", "K", 50, ["session-a", "session-b"]);
-
-    const url = new URL(captured[0]!.url, "http://localhost");
-    expect(url.searchParams.get("modeSessionIds")).toBe("session-a,session-b");
-  });
 });
 
 describe("fetchOlderHistoryPage URL construction", () => {
@@ -190,9 +180,9 @@ describe("response parsing", () => {
     expect(new Set(ids).size).toBe(ids.length);
 
     expect(result.messages[0]!.role).toBe("user");
-    expect(messageText(result.messages[0]!)).toBe("hello");
+    expect(messagePlainText(result.messages[0]!)).toBe("hello");
     expect(result.messages[1]!.role).toBe("assistant");
-    expect(messageText(result.messages[1]!)).toBe("hi");
+    expect(messagePlainText(result.messages[1]!)).toBe("hi");
   });
 
   test("older-page response is parsed the same way", async () => {

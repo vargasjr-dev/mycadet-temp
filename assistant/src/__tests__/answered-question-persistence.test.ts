@@ -33,10 +33,7 @@ import {
   getMessageById,
 } from "../persistence/conversation-crud.js";
 import { initializeDb } from "../persistence/db-init.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 import { createMockProvider, textResponse } from "./helpers/mock-provider.js";
 beforeAll(async () => {
   await initializeDb();
@@ -58,7 +55,6 @@ function makeDeps(): EventHandlerDeps {
       emitActivityState: () => {},
       markWorkspaceTopLevelDirty: () => {},
       currentTurnSurfaces: [],
-      modeSessions: mockUnownedModeSessions(),
     }),
     onEvent: (event) => {
       emitted.push(event);

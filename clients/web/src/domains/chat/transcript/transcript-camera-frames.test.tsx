@@ -9,6 +9,12 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+// The Inspect-availability gate reads live daemon config over react-query;
+// this suite pins the frame rows, not the gate, so hold the door open.
+mock.module("@/domains/chat/inspector/use-inspect-available", () => ({
+  useInspectAvailable: () => true,
+}));
+
 import { TranscriptRow } from "@/domains/chat/transcript/transcript-row";
 import {
   cameraFrame,

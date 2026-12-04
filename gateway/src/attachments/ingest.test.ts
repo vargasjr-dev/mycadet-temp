@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import pino from "pino";
-import type { GatewayConfig } from "../config.js";
+import {
+  ATTACHMENT_BYTE_LIMITS,
+  MAX_ATTACHMENT_CONCURRENCY,
+} from "../constants.js";
 import {
   appendFailedAttachmentNotice,
   AttachmentTooLargeError,
@@ -9,29 +12,10 @@ import {
 
 const log = pino({ level: "silent" });
 
-function config(overrides?: Partial<GatewayConfig>): GatewayConfig {
-  const base: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 20,
-      slack: 100,
-      whatsapp: 16,
-      discord: 100,
-      default: 100,
-    },
-    maxAttachmentConcurrency: 2,
-    maxWebhookPayloadBytes: 1024 * 1024,
-    port: 7830,
-    routingEntries: [],
-    runtimeInitialBackoffMs: 1,
-    runtimeMaxRetries: 0,
-    runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 1000,
-    trustProxy: false,
-  };
-  return { ...base, ...overrides };
-}
+const TELEGRAM_CAP =
+  ATTACHMENT_BYTE_LIMITS.telegram ?? ATTACHMENT_BYTE_LIMITS.default;
+const DISCORD_CAP =
+  ATTACHMENT_BYTE_LIMITS.discord ?? ATTACHMENT_BYTE_LIMITS.default;
 
 function attachment(fileId: string, fileSize?: number) {
   return {
@@ -51,9 +35,8 @@ describe("ingestAttachments", () => {
   test("filters oversized attachments", async () => {
     const downloadedIds: string[] = [];
     const result = await ingestAttachments(
-      config(),
       "telegram",
-      [attachment("small", 10), attachment("large", 21)],
+      [attachment("small", 1000), attachment("large", TELEGRAM_CAP + 1)],
       log,
       {
         download: async (att) => {
@@ -69,7 +52,7 @@ describe("ingestAttachments", () => {
     expect(result.attachmentIds).toEqual(["file.txt"]);
     // The oversized file is accounted for, never dropped in silence.
     expect(result.oversizedAttachments).toEqual([
-      { name: "large.txt", fileSize: 21, limit: 20 },
+      { name: "large.txt", fileSize: TELEGRAM_CAP + 1, limit: TELEGRAM_CAP },
     ]);
     expect(result.failedAttachmentNames).toEqual([]);
   });
@@ -80,14 +63,13 @@ describe("ingestAttachments", () => {
     // never transient, so the rethrow policy does not see it either.
     const download = async () => {
       throw new AttachmentTooLargeError("too big", {
-        limit: 20,
-        fileSize: 25,
+        limit: TELEGRAM_CAP,
+        fileSize: TELEGRAM_CAP + 5 * 1024 * 1024,
       });
     };
     const upload = async () => ({ id: "unused" });
 
     const rethrowing = await ingestAttachments(
-      config(),
       "telegram",
       [attachment("unsized")],
       log,
@@ -101,39 +83,45 @@ describe("ingestAttachments", () => {
       },
     );
     expect(rethrowing.oversizedAttachments).toEqual([
-      { name: "unsized.txt", fileSize: 25, limit: 20 },
+      {
+        name: "unsized.txt",
+        fileSize: TELEGRAM_CAP + 5 * 1024 * 1024,
+        limit: TELEGRAM_CAP,
+      },
     ]);
     expect(rethrowing.failedAttachmentNames).toEqual([]);
 
     const skipping = await ingestAttachments(
-      config(),
       "slack",
       [attachment("unsized")],
       log,
       { download, upload, failurePolicy: { mode: "skip" } },
     );
     expect(skipping.oversizedAttachments).toEqual([
-      { name: "unsized.txt", fileSize: 25, limit: 20 },
+      {
+        name: "unsized.txt",
+        fileSize: TELEGRAM_CAP + 5 * 1024 * 1024,
+        limit: TELEGRAM_CAP,
+      },
     ]);
     expect(skipping.failedAttachmentNames).toEqual([]);
   });
 
   test("a stream that overflowed without a stated size is oversized with the size unknown", async () => {
     const result = await ingestAttachments(
-      config(),
       "discord",
       [attachment("stream")],
       log,
       {
         download: async () => {
-          throw new AttachmentTooLargeError("too big", { limit: 100 });
+          throw new AttachmentTooLargeError("too big", { limit: DISCORD_CAP });
         },
         upload: async () => ({ id: "unused" }),
         failurePolicy: { mode: "skip" },
       },
     );
     expect(result.oversizedAttachments).toEqual([
-      { name: "stream.txt", limit: 100 },
+      { name: "stream.txt", limit: DISCORD_CAP },
     ]);
   });
 
@@ -141,7 +129,6 @@ describe("ingestAttachments", () => {
     let active = 0;
     let maximum = 0;
     const result = await ingestAttachments(
-      config({ maxAttachmentConcurrency: 2 }),
       "discord",
       [attachment("1"), attachment("2"), attachment("3"), attachment("4")],
       log,
@@ -158,13 +145,12 @@ describe("ingestAttachments", () => {
       },
     );
 
-    expect(maximum).toBe(2);
+    expect(maximum).toBe(MAX_ATTACHMENT_CONCURRENCY);
     expect(result.attachmentIds).toHaveLength(4);
   });
 
   test("skips classified errors and rethrows transient errors", async () => {
     const skipped = await ingestAttachments(
-      config(),
       "telegram",
       [attachment("bad"), attachment("good")],
       log,
@@ -190,7 +176,7 @@ describe("ingestAttachments", () => {
     });
 
     await expect(
-      ingestAttachments(config(), "telegram", [attachment("transient")], log, {
+      ingestAttachments("telegram", [attachment("transient")], log, {
         download: async () => {
           throw new Error("transient");
         },

@@ -14,11 +14,6 @@ import {
   statSync,
 } from "node:fs";
 
-/** Check whether a path (file or directory) exists on disk. */
-export function pathExists(path: string): boolean {
-  return existsSync(path);
-}
-
 /** Create a directory (and parents) if it doesn't already exist. */
 export function ensureDir(dir: string): void {
   if (!existsSync(dir)) {

@@ -1,5 +1,4 @@
 import type { SQLQueryBindings } from "bun:sqlite";
-import type { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
@@ -17,10 +16,6 @@ import type { ToolContext } from "../tools/types.js";
 await initializeDb();
 ensureGroupMigration();
 
-function getRawDb(): Database {
-  return getSqlite();
-}
-
 const ctx: ToolContext = {
   workingDir: "/tmp",
   conversationId: "test-conversation",
@@ -28,7 +23,7 @@ const ctx: ToolContext = {
 };
 
 function clearState(): void {
-  const raw = getRawDb();
+  const raw = getSqlite();
   raw.run("DELETE FROM conversations");
   raw.run("DELETE FROM conversation_groups WHERE is_system_group = 0");
 }
@@ -179,7 +174,7 @@ describe("conversation_move_to_group tool", () => {
     expect(result.isError).toBe(false);
     expect(result.content).toContain("pinned");
     expect(groupIdOf("conv-pin")).toBe("system:pinned");
-    const pinned = getRawDb()
+    const pinned = getSqlite()
       .query<
         { is_pinned: number },
         SQLQueryBindings[]
@@ -190,7 +185,7 @@ describe("conversation_move_to_group tool", () => {
 
   test("preserves display_order across a move", async () => {
     createConversation({ id: "conv-ord" });
-    getRawDb().run(
+    getSqlite().run(
       "UPDATE conversations SET display_order = 7 WHERE id = 'conv-ord'",
     );
     await executeConversationGroupCreate({ name: "Ordered" }, ctx);
@@ -201,7 +196,7 @@ describe("conversation_move_to_group tool", () => {
     );
 
     expect(result.isError).toBe(false);
-    const row = getRawDb()
+    const row = getSqlite()
       .query<
         { display_order: number | null },
         SQLQueryBindings[]
@@ -239,7 +234,7 @@ describe("conversation_move_to_group tool", () => {
     // Two custom groups whose names differ only by case
     await executeConversationGroupCreate({ name: "Alpha" }, ctx);
     // Bypass the tool's dedup to create the case-variant directly
-    getRawDb().run(
+    getSqlite().run(
       "INSERT INTO conversation_groups (id, name, sort_position, is_system_group, created_at, updated_at) VALUES ('dup-group-id', 'alpha', 99, 0, 0, 0)",
     );
     createConversation({ id: "conv-5" });

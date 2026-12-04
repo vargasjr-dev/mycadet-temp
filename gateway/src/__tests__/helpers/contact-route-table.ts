@@ -7,7 +7,6 @@
  */
 import { mock } from "bun:test";
 
-import { expandRoute } from "../../http/router.js";
 import "../test-preload.js";
 
 const actualProxyModule =
@@ -41,6 +40,12 @@ mock.module("../../http/routes/contact-prompt.js", () => ({
   handleContactRecordSubmit: marker("handleContactRecordSubmit"),
 }));
 
+// expandRoute (and the router module's own route-barrel import) must load
+// AFTER the marker mocks: the barrel evaluates every route table, and the
+// tables capture their handler references at evaluation time — importing the
+// router first would freeze the real handlers in ahead of the mocks.
+const { expandRoute } = await import("../../http/router.js");
+
 const { ROUTES: contactRoutes } =
   await import("../../http/routes/contacts-control-plane-route-table.js");
 
@@ -57,7 +62,6 @@ export async function markedHandlerName(
   const res = await route.handler(
     new Request("http://gateway.local/"),
     ["p0"],
-    () => "127.0.0.1",
     { requestIP: () => null } as never,
   );
   if (!res) throw new Error("handler returned undefined (treated as 101)");

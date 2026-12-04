@@ -5,7 +5,7 @@
  * Home page header. Uses the BTW side-chain for LLM generation and
  * caches the result for 4 hours (busted when identity files change).
  *
- * The GET handler reads only from cache (`getPersonalizedGreeting`).
+ * The GET handler reads only from cache (`getCachedHomeGreeting`).
  * Generation runs on demand via `refreshPersonalizedGreeting`, invoked
  * fire-and-forget by the home-content revalidation coordinator when a
  * client fetches the home feed and the cache is stale (see
@@ -33,10 +33,6 @@ const GENERATION_TIMEOUT_MS = 5_000;
  * available yet. This is a synchronous cache read — safe for GET
  * handlers.
  */
-export function getPersonalizedGreeting(): string | null {
-  return getCachedHomeGreeting();
-}
-
 /**
  * Generate a personalized greeting via LLM and write it to cache.
  * No-ops when the cache is still fresh. Intended for fire-and-forget

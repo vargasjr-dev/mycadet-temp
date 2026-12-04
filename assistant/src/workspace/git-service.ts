@@ -1851,7 +1851,7 @@ export class WorkspaceGitService {
    * Must be called with the mutex lock held.
    */
   private async ensureOnMainLocked(): Promise<void> {
-    let currentBranch: string | null = null;
+    let currentBranch: string | null;
     try {
       const { stdout } = await this.execGit([
         "symbolic-ref",

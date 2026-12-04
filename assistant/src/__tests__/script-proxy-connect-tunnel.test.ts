@@ -250,8 +250,8 @@ describe("CONNECT tunnel", () => {
 
     const fakeClient = new PassThrough();
     handleConnect(
-      { url: `127.0.0.1:${echo.port}` } as import("node:http").IncomingMessage,
-      fakeClient as unknown as import("node:net").Socket,
+      { url: `127.0.0.1:${echo.port}` },
+      fakeClient,
       Buffer.alloc(0),
     );
 

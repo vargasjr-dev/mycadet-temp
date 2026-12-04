@@ -10,7 +10,10 @@ import {
 } from "../persistence/jobs-store.js";
 import { memoryJobs } from "../persistence/schema/index.js";
 
-function setStatus(id: string, status: string): void {
+function setStatus(
+  id: string,
+  status: (typeof memoryJobs.$inferSelect)["status"],
+): void {
   getMemoryDb()!
     .update(memoryJobs)
     .set({ status })

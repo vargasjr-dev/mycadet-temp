@@ -30,7 +30,6 @@ import {
   forgetActivationConversation,
   forgetAllActivationConversations,
 } from "../activation/progress-store.js";
-import { TolerantModeSessionSchema } from "../api/mode-session.js";
 import type { InterfaceId } from "../channels/types.js";
 import { parseChannelId, parseInterfaceId } from "../channels/types.js";
 import { getConfig } from "../config/loader.js";
@@ -52,10 +51,10 @@ import type { ContentBlock } from "../providers/types.js";
 import { getCurrentSeq } from "../runtime/assistant-stream-state.js";
 import { publishSyncInvalidation } from "../runtime/sync/sync-publisher.js";
 import { UserError } from "../util/errors.js";
+import { parseJsonSafe } from "../util/json.js";
 import { getConversationsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { getLogsDbPath } from "../util/logs-db-path.js";
-import { createRowMapper, parseJsonNullable } from "../util/row-mapper.js";
 import {
   isRetryableSqliteError,
   withSqliteRetry,
@@ -95,7 +94,6 @@ import {
   REFERENTIAL_FORK_STRATEGY,
   resolveConversationLineage,
 } from "./conversation-lineage.js";
-import { repairConversationModeSessionBoundaries } from "./conversation-mode-sessions.js";
 import { deleteConversationRowsInBatches } from "./conversation-row-batch-delete.js";
 import {
   BACKGROUND_CONVERSATION_TYPES,
@@ -337,8 +335,6 @@ const backgroundToolCompletionMetadataSchema = z.object({
 
 export const messageMetadataSchema = z
   .object({
-    /** Immutable ownership of this transcript row by a recorded mode session. */
-    modeSession: TolerantModeSessionSchema,
     /**
      * Epoch ms the content actually happened, when that differs from when
      * the row was written. Set wherever persistence lags the event: a queued
@@ -787,56 +783,55 @@ export interface ConversationRow {
   processingStartedAt: number | null;
 }
 
-export const parseConversation = createRowMapper<
-  typeof conversations.$inferSelect,
-  ConversationRow
->({
-  id: "id",
-  title: "title",
-  createdAt: "createdAt",
-  updatedAt: "updatedAt",
-  totalInputTokens: {
-    from: "totalInputTokens",
-    transform: (v) => numberParam(v) ?? 0,
-  },
-  totalOutputTokens: "totalOutputTokens",
-  totalEstimatedCost: "totalEstimatedCost",
-  contextSummary: "contextSummary",
-  contextCompactedMessageCount: "contextCompactedMessageCount",
-  contextCompactedAt: "contextCompactedAt",
-  historyStrippedAt: "historyStrippedAt",
-  slackContextCompactionWatermarkTs: "slackContextCompactionWatermarkTs",
-  slackContextCompactionWatermarkAt: "slackContextCompactionWatermarkAt",
-  conversationType: "conversationType",
-  source: "source",
-  originChannel: "originChannel",
-  originInterface: "originInterface",
-  forkParentConversationId: "forkParentConversationId",
-  forkParentMessageId: "forkParentMessageId",
-  forkStrategy: "forkStrategy",
-  isAutoTitle: "isAutoTitle",
-  scheduleJobId: "scheduleJobId",
-  lastMessageAt: "lastMessageAt",
-  archivedAt: "archivedAt",
-  surfacedAt: "surfacedAt",
-  inferenceProfile: "inferenceProfile",
-  enabledPlugins: {
-    from: "enabledPlugins",
-    transform: parseJsonNullable<string[]>(),
-  },
-  inferenceProfileSessionId: "inferenceProfileSessionId",
-  inferenceProfileExpiresAt: "inferenceProfileExpiresAt",
-  lastNotifiedInferenceProfile: "lastNotifiedInferenceProfile",
-  processingStartedAt: "processingStartedAt",
-});
+const enabledPluginsSchema = z.array(z.string());
 
-/** Allowed values for the `role` column on `messages`. */
-export type MessageRole = "user" | "assistant" | "system";
+export function parseConversation(
+  row: typeof conversations.$inferSelect,
+): ConversationRow {
+  return {
+    id: row.id,
+    title: row.title,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    totalInputTokens: numberParam(row.totalInputTokens) ?? 0,
+    totalOutputTokens: row.totalOutputTokens,
+    totalEstimatedCost: row.totalEstimatedCost,
+    contextSummary: row.contextSummary,
+    contextCompactedMessageCount: row.contextCompactedMessageCount,
+    contextCompactedAt: row.contextCompactedAt,
+    historyStrippedAt: row.historyStrippedAt,
+    slackContextCompactionWatermarkTs: row.slackContextCompactionWatermarkTs,
+    slackContextCompactionWatermarkAt: row.slackContextCompactionWatermarkAt,
+    conversationType: row.conversationType,
+    source: row.source,
+    originChannel: row.originChannel,
+    originInterface: row.originInterface,
+    forkParentConversationId: row.forkParentConversationId,
+    forkParentMessageId: row.forkParentMessageId,
+    forkStrategy: row.forkStrategy,
+    isAutoTitle: row.isAutoTitle,
+    scheduleJobId: row.scheduleJobId,
+    lastMessageAt: row.lastMessageAt,
+    archivedAt: row.archivedAt,
+    surfacedAt: row.surfacedAt,
+    inferenceProfile: row.inferenceProfile,
+    enabledPlugins: parseJsonSafe(row.enabledPlugins, enabledPluginsSchema),
+    inferenceProfileSessionId: row.inferenceProfileSessionId,
+    inferenceProfileExpiresAt: row.inferenceProfileExpiresAt,
+    lastNotifiedInferenceProfile: row.lastNotifiedInferenceProfile,
+    processingStartedAt: row.processingStartedAt,
+  };
+}
+
+/** Allowed values for the `role` column on `messages`. Derived from the
+ * drizzle column's declared domain (`schema/conversations.ts`), which every
+ * insert path is typed against — the column never holds anything else. */
+export type MessageRole = (typeof messages.$inferSelect)["role"];
 
 export interface MessageRow {
   id: string;
   conversationId: string;
-  role: string;
+  role: MessageRole;
   /**
    * Typed content blocks, resolved at the row-fetch chokepoint by
    * `resolveMessageContentBlocks`: inline JSON parses, file-backed
@@ -851,16 +846,9 @@ export interface MessageRow {
   finalized: number;
 }
 
-const parseMessage = createRowMapper<typeof messages.$inferSelect, MessageRow>({
-  id: "id",
-  conversationId: "conversationId",
-  role: "role",
-  content: { from: "content", transform: resolveMessageContentBlocks },
-  createdAt: "createdAt",
-  metadata: "metadata",
-  clientMessageId: "clientMessageId",
-  finalized: "finalized",
-});
+function parseMessage(row: typeof messages.$inferSelect): MessageRow {
+  return { ...row, content: resolveMessageContentBlocks(row.content) };
+}
 
 /**
  * Monotonic timestamp source for message ordering and conversation creation.
@@ -3893,7 +3881,7 @@ export function getConversationEnabledPlugins(
     .from(conversations)
     .where(eq(conversations.id, conversationId))
     .get();
-  return parseJsonNullable<string[]>()(row?.enabledPlugins);
+  return parseJsonSafe(row?.enabledPlugins, enabledPluginsSchema);
 }
 
 /**
@@ -4405,24 +4393,6 @@ export function purgeConversationSegments(
   return segmentIds;
 }
 
-/** Repair derived mode-session boundaries without changing delete success. */
-function repairModeSessionBoundariesAfterDelete(conversationId: string): void {
-  const maxAttempts = 2;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      repairConversationModeSessionBoundaries(conversationId);
-      return;
-    } catch (err) {
-      if (attempt === maxAttempts) {
-        log.warn(
-          { err, conversationId, attempts: maxAttempts },
-          "Failed to repair mode session boundaries after message deletion; continuing",
-        );
-      }
-    }
-  }
-}
-
 export function deleteLastExchange(conversationId: string): number {
   const db = getDb();
 
@@ -4525,10 +4495,6 @@ export function deleteLastExchange(conversationId: string): number {
       messageId: row.id,
       createdAt: row.createdAt,
     } satisfies MessageDeletedInputContext);
-  }
-
-  if (deleted > 0) {
-    repairModeSessionBoundariesAfterDelete(conversationId);
   }
 
   return deleted;
@@ -4841,7 +4807,6 @@ export function deleteMessageById(
       messageId,
       createdAt: msgRow.createdAt,
     } satisfies MessageDeletedInputContext);
-    repairModeSessionBoundariesAfterDelete(msgRow.conversationId);
   }
 
   return result;

@@ -426,7 +426,7 @@ export class GuardianWaitController {
       consumeSequence: () => this.heartbeatSequence++,
       resolveGuardianLabel: () => this.deps.resolveGuardianLabel(),
       sendTextToken: (text, _last) => void this.speak(text),
-      scheduleNext: () => this.scheduleHeartbeat(),
+      scheduleNext: this.scheduleHeartbeat.bind(this),
     });
   }
 

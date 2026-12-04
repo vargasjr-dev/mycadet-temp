@@ -4,11 +4,18 @@ import {
   ComposerConfigurationContent,
   ComposerSettingsSurface,
 } from "@/domains/chat/components/composer-settings-menu";
-import { composerConfigurationFixture } from "@/domains/chat/components/composer-configuration.test-utils";
+import {
+  composerConfigurationFixture,
+  composerModelProfileSelectionFixture,
+  modelProfileFixtures,
+} from "@/domains/chat/components/composer-configuration.test-utils";
 
 // The menu invokes the quick-add hook directly (the newMode unwind), so the
 // tests observe the flow through the hook's mock rather than a spied
-// configuration field.
+// configuration field. The autonomy and mode selection flows do the same
+// through their hooks — mocked at module scope with a shared fixture the
+// per-test cases can mutate (the content component reads the mode selection
+// from useModelProfileSelection, not from the configuration prop).
 interface QuickAddInvite {
   existingNames: string[];
   onCreated: (name: string) => void;
@@ -17,10 +24,36 @@ const openProfileQuickAdd = mock<(invite: QuickAddInvite) => void>(() => {});
 mock.module("@/components/profile-quick-add-provider", () => ({
   useProfileQuickAdd: () => ({ openProfileQuickAdd }),
 }));
+const selectAutonomy = mock<(value: string) => Promise<boolean>>(
+  async () => true,
+);
+mock.module("@/domains/chat/hooks/use-autonomy-selection", () => ({
+  useAutonomySelection: () => ({
+    autonomy: "medium",
+    autonomyReady: true,
+    selectAutonomy,
+  }),
+}));
+const selectModelProfile = mock<(value: string) => Promise<boolean>>(async () => true);
+const modelProfileSelection = composerModelProfileSelectionFixture();
+mock.module("@/domains/chat/hooks/use-model-profile-selection", () => ({
+  useModelProfileSelection: () => ({
+    ...modelProfileSelection,
+    selectModelProfile,
+  }),
+}));
 
 afterEach(() => {
   cleanup();
   openProfileQuickAdd.mockClear();
+  selectAutonomy.mockClear();
+  selectModelProfile.mockClear();
+  modelProfileSelection.modelProfile = "balanced";
+  modelProfileSelection.modelProfileReady = true;
+  modelProfileSelection.profiles = modelProfileFixtures;
+  modelProfileSelection.allProfiles = modelProfileFixtures;
+  modelProfileSelection.preferencesAvailable = true;
+  modelProfileSelection.supportsPreferences = true;
 });
 describe("composer configuration menu", () => {
   test.each(["ctrlKey", "metaKey"])(
@@ -74,38 +107,34 @@ describe("composer configuration menu", () => {
   test.each([false, true])(
     "Hands-off selects immediately (mobile: %s)",
     (mobile) => {
-      const configuration = composerConfigurationFixture();
-      configuration.selectAutonomy = mock(async () => true);
       render(
         <ComposerConfigurationContent
-          configuration={configuration}
+          configuration={composerConfigurationFixture()}
           mobile={mobile}
           attachments={null}
         />,
       );
       fireEvent.click(screen.getByRole("button", { name: "Autonomy" }));
       fireEvent.click(screen.getByRole("radio", { name: "Hands-off" }));
-      expect(configuration.selectAutonomy).toHaveBeenCalledWith("high");
-      expect(configuration.selectAutonomy).toHaveBeenCalledTimes(1);
+      expect(selectAutonomy).toHaveBeenCalledWith("high");
+      expect(selectAutonomy).toHaveBeenCalledTimes(1);
       expect(
         screen.queryByRole("button", { name: "Use Hands-off" }),
       ).toBeNull();
     },
   );
   test("All models groups custom profiles and reuses the creation action", () => {
-    const configuration = composerConfigurationFixture();
-    configuration.profiles.push(
-      ...[1, 2, 3].map((i) => ({
-        name: `custom-${i}`,
-        label: `Custom ${i}`,
-        provider: "anthropic" as const,
-        model: "claude-fable-5",
-      })),
-    );
-    configuration.selectMode = mock(async () => true);
+    const customs = [1, 2, 3].map((i) => ({
+      name: `custom-${i}`,
+      label: `Custom ${i}`,
+      provider: "anthropic" as const,
+      model: "claude-fable-5",
+    }));
+    modelProfileSelection.profiles = [...modelProfileFixtures, ...customs];
+    modelProfileSelection.allProfiles = [...modelProfileFixtures, ...customs];
     render(
       <ComposerConfigurationContent
-        configuration={configuration}
+        configuration={composerConfigurationFixture()}
         mobile
         attachments={null}
       />,
@@ -119,14 +148,13 @@ describe("composer configuration menu", () => {
     const invite = openProfileQuickAdd.mock.calls[0]?.[0];
     expect(invite?.existingNames).toContain("custom-1");
     invite?.onCreated("custom-1");
-    expect(configuration.selectMode).toHaveBeenCalledWith("custom-1");
+    expect(selectModelProfile).toHaveBeenCalledWith("custom-1");
   });
   test("Escape from All models returns to the group before closing the menu", () => {
-    const configuration = composerConfigurationFixture();
-    configuration.setOpen = mock(() => {});
+    const setOpen = mock(() => {});
     render(
       <ComposerConfigurationContent
-        configuration={configuration}
+        configuration={{ ...composerConfigurationFixture(), setOpen }}
         mobile={false}
         attachments={null}
       />,
@@ -137,19 +165,18 @@ describe("composer configuration menu", () => {
       key: "Escape",
     });
     expect(screen.getByRole("radiogroup", { name: "Model" })).toBeTruthy();
-    expect(configuration.setOpen).not.toHaveBeenCalled();
+    expect(setOpen).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByRole("button", { name: "Model" }), {
       key: "Escape",
     });
-    expect(configuration.setOpen).toHaveBeenCalledWith(false);
+    expect(setOpen).toHaveBeenCalledWith(false);
   });
   test("legacy preferences explain the update without a visibility toggle", () => {
-    const configuration = composerConfigurationFixture();
-    configuration.preferencesAvailable = false;
-    configuration.supportsPreferences = false;
+    modelProfileSelection.preferencesAvailable = false;
+    modelProfileSelection.supportsPreferences = false;
     render(
       <ComposerConfigurationContent
-        configuration={configuration}
+        configuration={composerConfigurationFixture()}
         mobile={false}
         attachments={null}
       />,

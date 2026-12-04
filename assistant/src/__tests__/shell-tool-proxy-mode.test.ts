@@ -6,18 +6,23 @@ const originalSpawn = realChildProcess.spawn;
 // Track spawn calls to inspect env vars passed to child processes
 const spawnCalls: {
   command: string;
-  args: string[];
-  env: Record<string, string> | undefined;
+  args: readonly string[];
+  env: NodeJS.ProcessEnv | undefined;
 }[] = [];
-const spawnSpy = mock((...args: Parameters<typeof realChildProcess.spawn>) => {
-  const opts = args[2] as { env?: Record<string, string> } | undefined;
+const spawnSpy = (
+  command: string,
+  args: readonly string[],
+  options?: realChildProcess.SpawnOptions,
+) => {
   spawnCalls.push({
-    command: args[0],
-    args: args[1] as string[],
-    env: opts?.env ? { ...opts.env } : undefined,
+    command,
+    args,
+    env: options?.env ? { ...options.env } : undefined,
   });
-  return (originalSpawn as (...a: unknown[]) => unknown)(...args);
-});
+  return options
+    ? originalSpawn(command, args, options)
+    : originalSpawn(command, args);
+};
 
 mock.module("node:child_process", () => ({
   ...realChildProcess,

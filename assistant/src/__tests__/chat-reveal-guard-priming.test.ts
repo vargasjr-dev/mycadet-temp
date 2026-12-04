@@ -93,10 +93,7 @@ import {
   _resetRevealSuccessRegistryForTest,
   recordRevealSuccess,
 } from "../runtime/reveal-success-registry.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 import { SYNTHETIC_OPAQUE_CREDENTIAL } from "./secret-fixtures.js";
 
 function toolResults(events: AssistantEvent[]): string[] {
@@ -120,7 +117,6 @@ function createMockDeps(collected: AssistantEvent[]): EventHandlerDeps {
       emitActivityState: () => {},
       markWorkspaceTopLevelDirty: () => {},
       currentTurnSurfaces: [],
-      modeSessions: mockUnownedModeSessions(),
     }),
     onEvent: (msg: AssistantEvent) => {
       collected.push(msg);

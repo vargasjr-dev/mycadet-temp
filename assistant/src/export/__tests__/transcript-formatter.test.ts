@@ -2,12 +2,13 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import type { MessageRole } from "../../persistence/conversation-crud.js";
 import type { ContentBlock } from "../../providers/types.js";
 
 type TestMessage = {
   id: string;
   conversationId: string;
-  role: string;
+  role: MessageRole;
   content: ContentBlock[];
   createdAt: number;
   metadata: string | null;

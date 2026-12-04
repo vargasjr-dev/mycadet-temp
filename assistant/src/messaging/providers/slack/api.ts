@@ -14,12 +14,15 @@
  *     {@link getSlackConversationInfo} for why that stays within the
  *     neutral-bot rule for route-reachable calls.
  */
-
 import type { SlackStreamTask } from "@mycadet/gateway-client";
 import type { KnownBlock } from "@slack/types";
 
 import { resolveSlackAuth, type SlackAuthIdentity } from "./auth.js";
 import { conversationInfo } from "./client.js";
+import {
+  slackHistoryResponseSchema,
+  slackOutboundApiResponseSchema,
+} from "./response-schemas.js";
 import type {
   SlackApiResponse,
   SlackConversationInfoResponse,
@@ -58,7 +61,8 @@ export interface SlackConversationInfo {
  * Throws when no Slack credentials are configured at all; `resolveSlackAuth`
  * itself falls back user -> bot -> legacy OAuth connection before that.
  */
-async function slackApiRequest<T extends SlackApiResponse>(
+async function slackApiRequest<T>(
+  decode: (body: unknown) => T,
   identity: SlackAuthIdentity,
   method: string,
   opts: SlackRequestOptions,
@@ -67,7 +71,7 @@ async function slackApiRequest<T extends SlackApiResponse>(
   if (!auth) {
     throw new Error("Slack bot token not configured");
   }
-  return slackRequest<T>(auth, method, opts);
+  return decode(await slackRequest(auth, method, opts));
 }
 
 /**
@@ -80,7 +84,9 @@ export async function callSlackApi(
   method: string,
   body: Record<string, unknown>,
 ): Promise<SlackOutboundApiResponse> {
-  return slackApiRequest<SlackOutboundApiResponse>("bot", method, { body });
+  return slackApiRequest(slackOutboundApiResponseSchema.parse, "bot", method, {
+    body,
+  });
 }
 
 /**
@@ -90,7 +96,7 @@ export async function callSlackApiForm(
   method: string,
   params: URLSearchParams,
 ): Promise<SlackOutboundApiResponse> {
-  return slackApiRequest<SlackOutboundApiResponse>("bot", method, {
+  return slackApiRequest(slackOutboundApiResponseSchema.parse, "bot", method, {
     form: params,
   });
 }
@@ -315,10 +321,6 @@ export async function getSlackConversationInfo(
   }
 }
 
-interface SlackHistoryResponse extends SlackApiResponse {
-  messages?: Array<{ ts?: string; blocks?: unknown[] }>;
-}
-
 /**
  * Fetch the Block Kit blocks of a single channel message by timestamp.
  *
@@ -333,7 +335,8 @@ export async function getSlackMessageBlocks(
   channelId: string,
   ts: string,
 ): Promise<unknown[] | null> {
-  const data = await slackApiRequest<SlackHistoryResponse>(
+  const data = await slackApiRequest(
+    slackHistoryResponseSchema.parse,
     "bot",
     "conversations.history",
     {

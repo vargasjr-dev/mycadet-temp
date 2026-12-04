@@ -31,7 +31,6 @@ import { getLogger } from "../util/logger.js";
 import { prepareComputerUseObservation } from "./computer-use-observation.js";
 import { resolveHostCuTarget } from "./host-cu-target.js";
 import { resolveHostToolResult } from "./host-tool-result.js";
-import { bestEffortModeSessionTracking } from "./mode-session-tracking.js";
 
 const log = getLogger("host-cu-proxy");
 
@@ -327,7 +326,6 @@ export class HostCuProxy {
     signal?: AbortSignal,
     targetClientId?: string,
     sourceActorPrincipalId?: string,
-    onValidatedDispatch?: () => void,
   ): Promise<ToolExecutionResult> {
     if (signal?.aborted) {
       return Promise.resolve({
@@ -399,9 +397,6 @@ export class HostCuProxy {
         isError: true,
       });
     }
-    bestEffortModeSessionTracking("computer admission", () =>
-      onValidatedDispatch?.(),
-    );
     const scopedObservation = hasCaptureTarget(input);
     if (scopedObservation) {
       this._previousAXTree = undefined;

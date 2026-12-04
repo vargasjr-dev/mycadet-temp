@@ -69,7 +69,7 @@ const mockReloadMcpServers = mock(async () => ({
 }));
 
 mock.module("../../daemon/mcp-reload-service.js", () => ({
-  reloadMcpServers: () => mockReloadMcpServers(),
+  reloadMcpServers: mockReloadMcpServers,
 }));
 
 mock.module("../../config/env-registry.js", () => ({

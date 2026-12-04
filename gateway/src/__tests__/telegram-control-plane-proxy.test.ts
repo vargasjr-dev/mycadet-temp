@@ -1,5 +1,4 @@
 import { describe, test, expect, mock, afterEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
@@ -18,11 +17,6 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-let telegramConfig: GatewayConfig;
-
-mock.module("../config.js", () => ({
-  getConfig: () => telegramConfig,
-}));
 
 const {
   handleClearTelegramConfig,
@@ -31,30 +25,6 @@ const {
   handleSetTelegramConfig,
   handleSetupTelegram,
 } = await import("../http/routes/telegram-control-plane-proxy.js");
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  const merged: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
-    port: 7830,
-    runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    trustProxy: false,
-    ...overrides,
-  };
-  return merged;
-}
 
 afterEach(() => {
   fetchMock = mock(async () => new Response());
@@ -70,8 +40,6 @@ describe("telegram control-plane proxy", () => {
         headers: { "content-type": "application/json" },
       });
     });
-
-    telegramConfig = makeConfig();
 
     await handleGetTelegramConfig(
       new Request("http://localhost:7830/v1/integrations/telegram/config"),
@@ -98,11 +66,11 @@ describe("telegram control-plane proxy", () => {
     );
 
     expect(captured).toEqual([
-      "http://localhost:7821/v1/integrations/telegram/config",
-      "http://localhost:7821/v1/integrations/telegram/config",
-      "http://localhost:7821/v1/integrations/telegram/config",
-      "http://localhost:7821/v1/integrations/telegram/commands",
-      "http://localhost:7821/v1/integrations/telegram/setup",
+      "http://127.0.0.1:7821/v1/integrations/telegram/config",
+      "http://127.0.0.1:7821/v1/integrations/telegram/config",
+      "http://127.0.0.1:7821/v1/integrations/telegram/config",
+      "http://127.0.0.1:7821/v1/integrations/telegram/commands",
+      "http://127.0.0.1:7821/v1/integrations/telegram/setup",
     ]);
   });
 
@@ -114,8 +82,6 @@ describe("telegram control-plane proxy", () => {
         return new Response("ok", { status: 200 });
       },
     );
-
-    telegramConfig = makeConfig();
     const res = await handleSetupTelegram(
       new Request("http://localhost:7830/v1/integrations/telegram/setup", {
         method: "POST",
@@ -149,8 +115,6 @@ describe("telegram control-plane proxy", () => {
         },
       );
     });
-
-    telegramConfig = makeConfig();
     const res = await handleSetupTelegram(
       new Request("http://localhost:7830/v1/integrations/telegram/setup", {
         method: "POST",
@@ -168,8 +132,6 @@ describe("telegram control-plane proxy", () => {
     fetchMock = mock(async () => {
       throw new Error("Connection refused");
     });
-
-    telegramConfig = makeConfig();
     const res = await handleGetTelegramConfig(
       new Request("http://localhost:7830/v1/integrations/telegram/config"),
     );

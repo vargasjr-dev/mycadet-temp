@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
@@ -1545,9 +1546,10 @@ describe("scaffold_cloud_skill tool", () => {
 
     expect(result.isError).toBe(false);
     expect(skillCardJobUpserts).toHaveLength(1);
-    const skill = (
-      skillCardJobUpserts[0]!.payload.skills as Record<string, unknown>[]
-    )[0]!;
+    const skills = skillCardJobUpserts[0]!.payload.skills;
+    assert(Array.isArray(skills));
+    const [skill] = skills;
+    assert(skill && typeof skill === "object");
     expect(skill.skillId).toBe("no-emoji-card");
     expect("emoji" in skill).toBe(false);
   });

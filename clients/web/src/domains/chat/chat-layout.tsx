@@ -73,7 +73,7 @@ import { requestComposerFocus } from "./composer-focus";
 
 import { LazyBoundary } from "@/components/lazy-boundary";
 import { AssistantSideMenu } from "@/domains/chat/components/assistant-side-menu";
-import { PreferencesMenu } from "@/domains/chat/components/preferences-menu";
+import { SidebarFooterActions } from "@/domains/chat/components/sidebar-footer-actions";
 import { useCommandPaletteOrchestrator } from "@/domains/chat/hooks/use-command-palette-orchestrator";
 import { useAssistantIdentityStore } from "@/stores/assistant-identity-store";
 import { OnboardingAvatarApplier } from "@/components/onboarding-avatar-applier";
@@ -660,8 +660,8 @@ export function ChatLayout({
         args.variant === "overlay" ? topBarAccessory : undefined
       }
       footerAction={
-        <PreferencesMenu
-          triggerVariant={args.variant === "overlay" ? "pill" : "item"}
+        <SidebarFooterActions
+          presentation={args.variant === "overlay" ? "overlay" : "rail"}
         />
       }
       onClose={args.onClose}

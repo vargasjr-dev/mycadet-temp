@@ -122,7 +122,6 @@ import type { DisplayMessage } from "@/domains/chat/types/types";
 import { DisplayAttachment } from "@/types/attachment-types";
 import type { TranscriptItem } from "@/domains/chat/transcript/types";
 import type { HistoryPaginationResult } from "@/domains/chat/transcript/use-history-pagination";
-import type { SessionDisclosureState } from "@/domains/chat/transcript/use-session-disclosure-state";
 import type { UIContext } from "@/domains/chat/turn-selectors";
 import { getDiskPressureChatBlockReason } from "@/assistant/disk-pressure";
 import { useActiveProfileModel } from "@/domains/chat/hooks/use-active-profile-model";
@@ -182,12 +181,9 @@ export interface ChatMainPanelProps {
   handleForkConversation?: (throughMessageId: string) => Promise<void>;
   /** Opens the "Summarize up to here" confirm dialog for a message. */
   handleInspectMessage?: (messageId: string) => void;
-  /** Opens the "Retry" confirm dialog for the latest assistant turn. */
-  onRetryLatestTurn?: () => void;
 
   // History pagination (from useConversationLoader in ActiveChatView)
   historyPagination: HistoryPaginationResult;
-  sessionDisclosureState?: SessionDisclosureState;
 
   // Disk pressure (single instance lives in ActiveChatView; passed down to
   // avoid duplicate polling intervals and bus subscriptions)
@@ -273,9 +269,7 @@ export function ChatMainPanel({
   handleEditQueueTail,
   handleForkConversation,
   handleInspectMessage,
-  onRetryLatestTurn,
   historyPagination,
-  sessionDisclosureState,
   diskPressure,
   resourcePressure,
   setRefreshEpoch,
@@ -1056,11 +1050,6 @@ export function ChatMainPanel({
   const chatTranscriptProps: TranscriptProps = {
     items: transcriptItems,
     conversationId: activeConversationId,
-    modeSessionDescriptors: historyPagination.modeSessions,
-    sessionDisclosureState,
-    sessionClockConnected: !(isMobile && documentRoute.showingDocument),
-    onBeforeSessionDisclosureToggle:
-      scrollCoordinator.prepareForDisclosureToggle,
     assistantDisplayName: assistantName?.trim() || undefined,
     onOpenRuleEditor: handleOpenRuleEditorForToolCall,
     onOpenApp: handleOpenApp,
@@ -1072,9 +1061,6 @@ export function ChatMainPanel({
     onConfirmationSubmit: handleConfirmationSubmit,
     onAllowAndCreateRule: handleAllowAndCreateRule,
     onForkConversation: handleForkConversationCallback,
-    // Hidden while a turn is in flight: retrying mid-generation would 409,
-    // and the affordance targets the settled latest response.
-    onRetryLatestTurn: isAssistantBusy ? undefined : onRetryLatestTurn,
     onInspectMessage: handleInspectMessage,
     renderAvatar,
     onPullRefresh: handlePullRefresh,

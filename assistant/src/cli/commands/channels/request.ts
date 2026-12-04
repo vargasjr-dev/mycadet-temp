@@ -37,7 +37,10 @@ import { CHANNELS_PLUGIN_SEARCH_HINT } from "./index.help.js";
 export const REQUESTABLE_CHANNELS: readonly string[] =
   Object.keys(CHANNEL_BOT_PROVIDER);
 
-export function registerChannelsRequestCommand(channels: Command): void {
+export function registerChannelsRequestCommand(
+  channels: Command,
+  exitProcess?: (code: number) => void,
+): void {
   attachRequestOptions(subcommand(channels, "request")).action(
     async (
       channel: string,
@@ -60,6 +63,7 @@ export function registerChannelsRequestCommand(channels: Command): void {
         opts,
         diagnosticsHint: `For channel diagnostics, run 'assistant channels get ${channel}'.`,
         cmd,
+        exitProcess,
       });
     },
   );

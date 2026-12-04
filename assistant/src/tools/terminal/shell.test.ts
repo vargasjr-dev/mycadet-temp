@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +28,13 @@ type CapturedEvent = { type: string } & Record<string, unknown>;
 const events: CapturedEvent[] = [];
 
 setBroadcastOverrideForTesting((msg: unknown) => {
-  events.push(msg as CapturedEvent);
+  assert(
+    msg &&
+      typeof msg === "object" &&
+      "type" in msg &&
+      typeof msg.type === "string",
+  );
+  events.push({ ...msg, type: msg.type });
 });
 
 // Background completion wakes the agent; that side-effect is out of scope here.

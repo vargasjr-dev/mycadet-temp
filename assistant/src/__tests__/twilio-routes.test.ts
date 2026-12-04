@@ -188,7 +188,7 @@ mock.module("../calls/twilio-config.js", () => ({
     authToken: "test-auth-token-for-webhooks",
     phoneNumber: "+14155550111",
   }),
-  resolveTwilioPhoneNumber: () => readMockTwilioPhoneNumber(),
+  resolveTwilioPhoneNumber: readMockTwilioPhoneNumber,
 }));
 
 mock.module("../calls/twilio-rest.js", () => ({

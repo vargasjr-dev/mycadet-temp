@@ -480,51 +480,6 @@ describe("HostCuProxy", () => {
       expect(result.isError).toBe(false);
     });
 
-    test("runs the lifecycle callback only for a validated dispatch", async () => {
-      setup(0);
-      const rejectedCallback = mock(() => {});
-      proxy.recordAction("computer_use_click", { element_id: 1 });
-      const rejected = await proxy.request(
-        "computer_use_click",
-        { element_id: 1 },
-        "session-1",
-        proxy.stepCount,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        rejectedCallback,
-      );
-      expect(rejected.isError).toBe(true);
-      expect(rejectedCallback).not.toHaveBeenCalled();
-
-      setup();
-      const acceptedCallback = mock(() => {});
-      const pending = proxy.request(
-        "computer_use_click",
-        { element_id: 1 },
-        "session-1",
-        1,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        acceptedCallback,
-      );
-      expect(acceptedCallback).toHaveBeenCalledTimes(1);
-      const requestId = z
-        .looseObject({ requestId: z.string() })
-        .parse(sentMessages[0]).requestId;
-      proxy.processObservation(requestId, { executionResult: "Clicked" });
-      await pending;
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Loop detection
-  // -------------------------------------------------------------------------
-
-  describe("loop detection", () => {
     test("injects warning when same action repeated 3 times", () => {
       setup();
 

@@ -38,7 +38,8 @@ describe("createWorkflowSandbox — functional", () => {
       hostFunctions: {
         step: async (n: unknown) => {
           await new Promise((r) => setTimeout(r, 1));
-          return (n as number) * 2;
+          assert(typeof n === "number");
+          return n * 2;
         },
       },
     });
@@ -55,7 +56,12 @@ describe("createWorkflowSandbox — functional", () => {
 
   test("synchronous host function works", async () => {
     const sandbox = createWorkflowSandbox({
-      hostFunctions: { double: (n: unknown) => (n as number) * 2 },
+      hostFunctions: {
+        double(n: unknown) {
+          assert(typeof n === "number");
+          return n * 2;
+        },
+      },
     });
     const result = await sandbox.run(`return double(21);`, null);
     expect(result).toBe(42);

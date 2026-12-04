@@ -109,11 +109,19 @@ async function didSettle(
  *
  * Produces 384-dimensional embeddings.
  */
+type BunEmbeddingWorker = Subprocess<"pipe", "pipe", "pipe">;
+type EmbeddingWorker = Pick<
+  BunEmbeddingWorker,
+  "pid" | "kill" | "exited" | "stdout"
+> & {
+  stdin: Pick<BunEmbeddingWorker["stdin"], "write" | "flush">;
+};
+
 export class LocalEmbeddingBackend implements EmbeddingBackend {
   readonly provider = "local" as const;
   readonly model: string;
 
-  private workerProc: Subprocess<"pipe", "pipe", "pipe"> | null = null;
+  private workerProc: EmbeddingWorker | null = null;
   private stdoutBuffer = "";
   private requestCounter = 0;
   private pendingRequests = new Map<
@@ -165,6 +173,11 @@ export class LocalEmbeddingBackend implements EmbeddingBackend {
       backend.disposeRequested = false;
     }
     return backend;
+  }
+
+  /** Create an isolated backend outside the production worker registry for lifecycle tests. */
+  static createIsolatedForTesting(model: string): LocalEmbeddingBackend {
+    return new LocalEmbeddingBackend(model);
   }
 
   /** {@link shutdown} every backend, then reap any worker still parented here. */

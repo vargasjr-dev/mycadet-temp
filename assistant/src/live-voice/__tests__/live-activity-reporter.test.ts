@@ -17,15 +17,10 @@ import {
 } from "../live-activity-reporter.js";
 import type { LiveVoiceServerFramePayload } from "../protocol.js";
 
-/**
- * A server frame of `type`, with whatever else that variant requires.
- *
- * Cast rather than fully constructed: these tests care only about the
- * discriminant, and the protocol's frames carry fields (turn ids, audio
- * payloads) that say nothing about the phase.
- */
-function frame(type: string): LiveVoiceServerFramePayload {
-  return { type } as LiveVoiceServerFramePayload;
+function frame(
+  type: Exclude<LiveVoiceServerFramePayload["type"], "activity" | "stt_final">,
+) {
+  return { type };
 }
 
 function sttFinal(text: string): LiveVoiceServerFramePayload {
@@ -37,9 +32,7 @@ class RecordingReporter extends LiveActivityReporter {
   readonly dispatched: Array<{ phase: string; event: string; detail: string }> =
     [];
 
-  waitForDispatches(): Promise<void> {
-    return this.waitForPendingDispatches();
-  }
+  waitForDispatches = this.waitForPendingDispatches.bind(this);
 
   protected override async dispatch(
     phase: string,
@@ -61,9 +54,7 @@ class BlockingReporter extends LiveActivityReporter {
     this.releaseFirstDispatch?.();
   }
 
-  waitForDispatches(): Promise<void> {
-    return this.waitForPendingDispatches();
-  }
+  waitForDispatches = this.waitForPendingDispatches.bind(this);
 
   protected override async dispatch(phase: string): Promise<void> {
     this.dispatched.push(phase);
@@ -77,9 +68,7 @@ class TimeoutReporter extends LiveActivityReporter {
   readonly dispatched: string[] = [];
   protected override readonly dispatchTimeoutMs = 1;
 
-  waitForDispatches(): Promise<void> {
-    return this.waitForPendingDispatches();
-  }
+  waitForDispatches = this.waitForPendingDispatches.bind(this);
 
   protected override async dispatch(phase: string): Promise<void> {
     this.dispatched.push(phase);

@@ -46,29 +46,25 @@ class TestProxy extends HostProxyBase<TestRequest, TestResultPayload> {
   constructor(timeoutMs?: number) {
     super({
       capabilityName: "host_cu",
-      requestEventName: "test_request",
-      cancelEventName: "test_cancel",
+      requestEventName: "host_cu_request",
+      cancelEventName: "host_cu_cancel",
       resultPendingKind: "host_cu",
       timeoutMs,
       disposedMessage: "Test proxy disposed",
     });
   }
 
-  // Re-expose the protected `dispatchRequest` so the tests can drive it directly.
   send(
     toolName: string,
     input: TestRequest,
     conversationId: string,
     signal?: AbortSignal,
     extraFields?: Record<string, unknown>,
-  ): Promise<TestResultPayload> {
-    return this.dispatchRequest(
-      toolName,
-      input,
-      conversationId,
-      signal,
-      extraFields,
-    );
+  ) {
+    return this.dispatchRequest(toolName, input, conversationId, signal, {
+      stepNumber: 1,
+      ...extraFields,
+    });
   }
 }
 
@@ -94,7 +90,7 @@ describe("HostProxyBase", () => {
 
       expect(sentMessages).toHaveLength(1);
       const sent = sentMessages[0];
-      expect(sent.type).toBe("test_request");
+      expect(sent.type).toBe("host_cu_request");
       expect(sent.conversationId).toBe("conv-1");
       expect(sent.toolName).toBe("tool-1");
       expect(sent.input).toEqual({ payload: "hello" });
@@ -195,7 +191,7 @@ describe("HostProxyBase", () => {
       // Second message should be the cancel envelope.
       expect(sentMessages).toHaveLength(2);
       const cancel = sentMessages[1];
-      expect(cancel.type).toBe("test_cancel");
+      expect(cancel.type).toBe("host_cu_cancel");
       expect(cancel.requestId).toBe(requestId);
       expect(cancel.conversationId).toBe("conv-1");
 
@@ -265,7 +261,7 @@ describe("HostProxyBase", () => {
       // Cancel envelopes broadcast for each pending request.
       const cancelMessages = sentMessages
         .slice(2)
-        .filter((m) => m.type === "test_cancel");
+        .filter((m) => m.type === "host_cu_cancel");
       expect(cancelMessages).toHaveLength(2);
       const cancelIds = cancelMessages.map((m) =>
         requestIdSchema.parse(m.requestId),

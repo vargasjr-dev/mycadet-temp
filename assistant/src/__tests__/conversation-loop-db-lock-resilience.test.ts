@@ -93,10 +93,7 @@ import {
   handleMessageComplete,
 } from "../daemon/conversation-agent-loop-handlers.js";
 import { getConversationPersistedSeq } from "../persistence/conversation-crud.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 
 const CONVERSATION_ID = "test-session-id";
 
@@ -112,7 +109,6 @@ function createMockDeps(): EventHandlerDeps {
       emitActivityState: () => {},
       markWorkspaceTopLevelDirty: () => {},
       currentTurnSurfaces: [],
-      modeSessions: mockUnownedModeSessions(),
     }),
     onEvent: (_msg: AssistantEvent) => {},
     reqId: "test-req-id",

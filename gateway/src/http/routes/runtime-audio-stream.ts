@@ -1,3 +1,4 @@
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
 /**
  * Helpers for Runtime Audio Streaming
  */
@@ -13,7 +14,6 @@ import {
 import { validateEdgeToken } from "../../auth/token-exchange.js";
 import { admitActorToken } from "../../auth/actor-token-revocation.js";
 import { parseSub } from "../../auth/subject.js";
-import { getConfig, type GatewayConfig } from "../../config.js";
 import { z } from "zod";
 import { getRemoteWebAccessCookie } from "../browser-auth-cookies.js";
 import { isWebsocketUpgradeRequest } from "../utils.js";
@@ -74,7 +74,6 @@ export type RuntimeAudioStreamAuth =
  */
 export function authorizeRuntimeAudioStream(
   req: Request,
-  config: GatewayConfig,
   log: Logger,
 ): RuntimeAudioStreamAuth {
   if (!isWebsocketUpgradeRequest(req)) {
@@ -82,12 +81,6 @@ export function authorizeRuntimeAudioStream(
       ok: false,
       response: new Response("Upgrade Required", { status: 426 }),
     };
-  }
-
-  // The dev bypass, which turns off runtime proxy auth globally. The upgrade
-  // still has to be a well-formed one, so only token validation is skipped.
-  if (!config.runtimeProxyRequireAuth) {
-    return { ok: true, actorPrincipalId: null };
   }
 
   const authHeader = req.headers.get("authorization");
@@ -191,7 +184,7 @@ export function openRuntimeAudioStream<T extends RuntimeAudioStreamState>({
 
   const { url: upstreamUrl, logSafeUrl: logSafeUpstreamUrl } =
     buildWsUpstreamUrl({
-      baseUrl: getConfig().assistantRuntimeBaseUrl,
+      baseUrl: getAssistantRuntimeBaseUrl(),
       path: upstreamPath,
       extraParams: ws.data,
     });

@@ -315,10 +315,11 @@ describe("getCdpClient", () => {
     expect(client.conversationId).toBe("test-convo");
 
     // Lazy creation: client is not created until first send
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
     expect(result).toEqual({ ok: true, via: "extension" });
     expect(createExtensionCdpClientMock).toHaveBeenCalledTimes(1);
     // Call signature includes optional cdpSessionId, sourceActorPrincipalId,
@@ -348,9 +349,9 @@ describe("getCdpClient", () => {
     expect(client.kind).toBe("local");
     expect(client.conversationId).toBe("disconnected-proxy");
 
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "local" });
     expect(createExtensionCdpClientMock).not.toHaveBeenCalled();
     expect(createLocalCdpClientMock).toHaveBeenCalledTimes(1);
@@ -368,9 +369,9 @@ describe("getCdpClient", () => {
 
     expect(client.kind).toBe("cdp-inspect");
 
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "cdp-inspect" });
     expect(createExtensionCdpClientMock).not.toHaveBeenCalled();
     expect(createCdpInspectClientMock).toHaveBeenCalledTimes(1);
@@ -387,9 +388,9 @@ describe("getCdpClient", () => {
     const client = getCdpClient(ctx);
 
     expect(client.kind).toBe("extension");
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "extension" });
     expect(createExtensionCdpClientMock).toHaveBeenCalledTimes(1);
     expect(createCdpInspectClientMock).not.toHaveBeenCalled();
@@ -407,10 +408,11 @@ describe("getCdpClient", () => {
     expect(client.kind).toBe("cdp-inspect");
     expect(client.conversationId).toBe("inspect-convo");
 
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
     expect(result).toEqual({ ok: true, via: "cdp-inspect" });
     expect(createCdpInspectClientMock).toHaveBeenCalledTimes(1);
     expect(createCdpInspectClientMock).toHaveBeenCalledWith("inspect-convo", {
@@ -433,10 +435,9 @@ describe("getCdpClient", () => {
     expect(client.kind).toBe("local");
     expect(client.conversationId).toBe("local-convo");
 
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Runtime.evaluate",
-      { expression: "1+1" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Runtime.evaluate", { expression: "1+1" }));
     expect(result).toEqual({ ok: true, via: "local" });
     expect(createLocalCdpClientMock).toHaveBeenCalledTimes(1);
     expect(createLocalCdpClientMock).toHaveBeenCalledWith("local-convo");
@@ -470,9 +471,9 @@ describe("getCdpClient", () => {
 
     const client = getCdpClient(ctx);
     expect(client.kind).toBe("extension");
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "extension" });
   });
 
@@ -481,9 +482,9 @@ describe("getCdpClient", () => {
 
     const client = getCdpClient(ctx, { mode: "auto" });
     expect(client.kind).toBe("local");
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Runtime.evaluate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Runtime.evaluate"));
     expect(result).toEqual({ ok: true, via: "local" });
   });
 
@@ -497,10 +498,11 @@ describe("getCdpClient", () => {
     });
 
     const client = getCdpClient(ctx);
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
 
     expect(result).toEqual({ ok: true, via: "extension" });
     expect(lastExtensionClient?.send).toHaveBeenCalledTimes(1);
@@ -517,10 +519,9 @@ describe("getCdpClient", () => {
     const ctx = makeContext({ conversationId: "send-local" });
 
     const client = getCdpClient(ctx);
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Runtime.evaluate",
-      { expression: "1+1" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Runtime.evaluate", { expression: "1+1" }));
 
     expect(result).toEqual({ ok: true, via: "local" });
     expect(lastLocalClient?.send).toHaveBeenCalledTimes(1);
@@ -538,10 +539,11 @@ describe("getCdpClient", () => {
     const ctx = makeContext({ conversationId: "send-inspect" });
 
     const client = getCdpClient(ctx);
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
 
     expect(result).toEqual({ ok: true, via: "cdp-inspect" });
     expect(lastCdpInspectClient?.send).toHaveBeenCalledTimes(1);
@@ -835,9 +837,9 @@ describe("getCdpClient", () => {
     });
     expect(client.kind).toBe("extension");
 
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "extension" });
 
     expect(createExtensionCdpClientMock).toHaveBeenCalledTimes(1);
@@ -1222,10 +1224,11 @@ describe("buildChainedClient failover", () => {
     });
 
     const client = getCdpClient(ctx);
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
 
     expect(result).toEqual({ ok: true, via: "local" });
     // Extension was tried first
@@ -1272,10 +1275,11 @@ describe("buildChainedClient failover", () => {
     });
 
     const client = getCdpClient(ctx);
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
 
     expect(result).toEqual({ ok: true, via: "local" });
     expect(createExtensionCdpClientMock).toHaveBeenCalledTimes(1);
@@ -1305,10 +1309,11 @@ describe("buildChainedClient failover", () => {
     const ctx = makeContext({ conversationId: "failover-bridge-to-local" });
 
     const client = getCdpClient(ctx);
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
 
     expect(result).toEqual({ ok: true, via: "local" });
     expect(createHostBridgeCdpClientMock).toHaveBeenCalledTimes(1);
@@ -1345,10 +1350,11 @@ describe("buildChainedClient failover", () => {
         sourceActorPrincipalId: "actor-a",
       }),
     );
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
 
     expect(result).toEqual({ ok: true, via: "local" });
     expect(_getHostBridgeCooldownSince("actor-a")).toBeGreaterThan(0);
@@ -1462,17 +1468,17 @@ describe("buildChainedClient failover", () => {
     const client = getCdpClient(ctx);
 
     // First send fails over from extension to cdp-inspect
-    const result1 = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result1 = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
     expect(result1).toEqual({ ok: true, via: "cdp-inspect" });
 
     // Second send should reuse cdp-inspect without trying extension again
-    const result2 = await client.send<{ ok: boolean; via: string }>(
-      "Runtime.evaluate",
-      { expression: "1+1" },
-    );
+    const result2 = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Runtime.evaluate", { expression: "1+1" }));
     expect(result2).toEqual({ ok: true, via: "cdp-inspect" });
 
     // Extension should only have been constructed once (during failover)
@@ -1812,9 +1818,9 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
     const client = getCdpClient(ctx);
 
     // First send: cdp-inspect fails, falls over to local
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "local" });
 
     // Cooldown should now be active
@@ -1845,9 +1851,9 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
     // Extension unavailable no longer suppresses cdp-inspect — desktop-auto
     // inserts it as a candidate and it succeeds.
     expect(client.kind).toBe("cdp-inspect");
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "cdp-inspect" });
     expect(createCdpInspectClientMock).toHaveBeenCalledTimes(1);
     expect(createExtensionCdpClientMock).not.toHaveBeenCalled();
@@ -1868,9 +1874,9 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
     // Extension unavailable no longer suppresses cdp-inspect — desktop-auto
     // inserts it as a candidate and it succeeds.
     expect(client.kind).toBe("cdp-inspect");
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "cdp-inspect" });
     expect(createExtensionCdpClientMock).not.toHaveBeenCalled();
     expect(createCdpInspectClientMock).toHaveBeenCalledTimes(1);
@@ -1901,7 +1907,9 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
     });
 
     const client = getCdpClient(ctx);
-    await client.send<{ ok: boolean; via: string }>("Page.navigate");
+    z.looseObject({ ok: z.boolean(), via: z.string() }).parse(
+      await client.send("Page.navigate"),
+    );
     client.dispose();
 
     // Cooldown should NOT be recorded for explicit config candidates
@@ -1965,9 +1973,9 @@ describe("pinned-mode selection", () => {
     const client = getCdpClient(ctx, { mode: "extension" });
     expect(client.kind).toBe("extension");
 
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "extension" });
     expect(createExtensionCdpClientMock).toHaveBeenCalledTimes(1);
     expect(createLocalCdpClientMock).not.toHaveBeenCalled();
@@ -2056,9 +2064,9 @@ describe("pinned-mode selection", () => {
     const client = getCdpClient(ctx, { mode: "cdp-inspect" });
     expect(client.kind).toBe("cdp-inspect");
 
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "cdp-inspect" });
     expect(createCdpInspectClientMock).toHaveBeenCalledTimes(1);
     expect(createExtensionCdpClientMock).not.toHaveBeenCalled();
@@ -2118,9 +2126,9 @@ describe("pinned-mode selection", () => {
     const client = getCdpClient(ctx, { mode: "local" });
     expect(client.kind).toBe("local");
 
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Runtime.evaluate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Runtime.evaluate"));
     expect(result).toEqual({ ok: true, via: "local" });
     expect(createLocalCdpClientMock).toHaveBeenCalledTimes(1);
     expect(createExtensionCdpClientMock).not.toHaveBeenCalled();
@@ -2414,9 +2422,9 @@ describe("attempt diagnostics", () => {
     });
 
     const client = getCdpClient(ctx);
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "local" });
 
     // The fallback log should have been emitted with attempt data
@@ -2462,7 +2470,9 @@ describe("attempt diagnostics", () => {
     });
 
     const client = getCdpClient(ctx);
-    await client.send<{ ok: boolean; via: string }>("Page.navigate");
+    z.looseObject({ ok: z.boolean(), via: z.string() }).parse(
+      await client.send("Page.navigate"),
+    );
 
     // Check that a warn-level log was emitted for the completed fallback
     const completedLogs = logWarnCalls.filter(
@@ -2542,9 +2552,9 @@ describe("attempt diagnostics", () => {
     const client = getCdpClient(ctx);
 
     // cdp-inspect construction fails, falls back to local
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "local" });
   });
 
@@ -2739,10 +2749,11 @@ describe("macOS host-browser proxy without extension registry", () => {
     const client = getCdpClient(ctx);
 
     expect(client.kind).toBe("extension");
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
     expect(result).toEqual({ ok: true, via: "extension" });
     expect(createExtensionCdpClientMock).toHaveBeenCalledTimes(1);
   });
@@ -2792,9 +2803,9 @@ describe("macOS host-browser proxy without extension registry", () => {
     const client = getCdpClient(ctx);
 
     expect(client.kind).toBe("extension");
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(await client.send("Page.navigate"));
     expect(result).toEqual({ ok: true, via: "extension" });
   });
   test("setCdpSessionId is forwarded to the underlying client through buildChainedClient", async () => {
@@ -2819,10 +2830,11 @@ describe("macOS host-browser proxy without extension registry", () => {
     const newTabId = "12345";
     client.setCdpSessionId(newTabId);
     // Verify the client is still functional after the session ID call.
-    const result = await client.send<{ ok: boolean; via: string }>(
-      "Page.navigate",
-      { url: "https://example.com" },
-    );
+    const result = z
+      .looseObject({ ok: z.boolean(), via: z.string() })
+      .parse(
+        await client.send("Page.navigate", { url: "https://example.com" }),
+      );
     expect(result).toEqual({ ok: true, via: "extension" });
   });
 });

@@ -6,7 +6,7 @@ import {
 
 import type { CredentialCache } from "../credential-cache.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
-import type { GatewayConfig } from "../config.js";
+import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../constants.js";
 import { credentialKey } from "../credential-key.js";
 import { getLogger } from "../logger.js";
 import { verifyTwilioSignature } from "./verify.js";
@@ -217,7 +217,6 @@ function isPublicIngressDisabled(
  */
 export async function validateTwilioWebhookRequest(
   req: Request,
-  config: GatewayConfig,
   caches?: TwilioValidationCaches,
 ): Promise<TwilioValidationSuccess | Response> {
   if (req.method !== "POST") {
@@ -226,7 +225,7 @@ export async function validateTwilioWebhookRequest(
 
   // Payload size guard (Content-Length header)
   const contentLength = req.headers.get("content-length");
-  if (contentLength && Number(contentLength) > config.maxWebhookPayloadBytes) {
+  if (contentLength && Number(contentLength) > MAX_WEBHOOK_PAYLOAD_BYTES) {
     log.warn({ contentLength }, "Twilio webhook payload too large");
     return Response.json({ error: "Payload too large" }, { status: 413 });
   }
@@ -290,7 +289,7 @@ export async function validateTwilioWebhookRequest(
   }
 
   // Payload size guard (actual body size)
-  if (Buffer.byteLength(rawBody) > config.maxWebhookPayloadBytes) {
+  if (Buffer.byteLength(rawBody) > MAX_WEBHOOK_PAYLOAD_BYTES) {
     log.warn(
       { bodyLength: Buffer.byteLength(rawBody), ...validationLogContext },
       "Twilio webhook payload too large",

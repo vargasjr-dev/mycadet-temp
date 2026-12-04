@@ -1,6 +1,5 @@
 import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import type { GatewayConfig } from "../../config.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 
@@ -33,17 +32,17 @@ mock.module("../../runtime/client.js", () => ({
 // Config and credential singletons the plain handler reads at request time.
 let activeCredentials: CredentialCache;
 
-mock.module("../../config.js", () => ({
-  getConfig: () => config,
-}));
-
 mock.module("../../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
 }));
 
 // Import after mocks are registered
-const { handleResendWebhook, getResendDedupCache, resetForTests, normalizeResendToCadetPayload } =
-  await import("./resend-webhook.js");
+const {
+  handleResendWebhook,
+  getResendDedupCache,
+  resetForTests,
+  normalizeResendToCadetPayload,
+} = await import("./resend-webhook.js");
 
 activeCredentials = makeCaches().credentials;
 
@@ -127,12 +126,6 @@ describe("normalizeResendToCadetPayload sender authentication", () => {
 // after the prefix and HMACs `${svix-id}.${svix-timestamp}.${rawBody}`.
 const SECRET_BYTES = Buffer.from("resend-webhook-secret-key-bytes");
 const WEBHOOK_SECRET = `whsec_${SECRET_BYTES.toString("base64")}`;
-
-const config = {
-  maxWebhookPayloadBytes: 1024 * 1024,
-  maxAttachmentBytes: { email: 25 * 1024 * 1024, default: 100 * 1024 * 1024 },
-  maxAttachmentConcurrency: 3,
-} as unknown as GatewayConfig;
 
 function makeCaches(opts?: { apiKey?: string; apiKeyThrows?: boolean }) {
   const credentials = {

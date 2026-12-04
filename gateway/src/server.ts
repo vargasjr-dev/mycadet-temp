@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import type { Server, ServerWebSocket } from "bun";
+import type { ServerWebSocket } from "bun";
 import { forwardedIdentityHeaders } from "@mycadet/assistant-client";
 import { getAuthRateLimiter } from "./auth-rate-limiter.js";
-import { loadConfig } from "./config.js";
+import { getAssistantRuntimeBaseUrl, getGatewayPort } from "./config.js";
 import { CircuitBreakerOpenError } from "./runtime/client.js";
 import {
   closeTwilioMediaStream,
@@ -62,7 +62,8 @@ import {
 } from "./http/middleware/cors.js";
 import { validateEdgeToken } from "./auth/token-exchange.js";
 import { checkAuthRateLimit } from "./http/middleware/rate-limit.js";
-import { dispatchRoute, type GetClientIp } from "./http/router.js";
+import { dispatchRoute } from "./http/router.js";
+import { getClientIp } from "./util/get-client-ip.js";
 import { refreshRouteSchema } from "./ipc/route-schema-cache.js";
 import { runPostAssistantReady } from "./post-assistant-ready.js";
 import {
@@ -107,23 +108,7 @@ function closeUnknownSocket(
   ws.close(1008, "unknown socket type");
 }
 
-function getClientIp(
-  req: Request,
-  server: Server<unknown> | undefined,
-  trustProxy: boolean,
-): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (trustProxy && forwarded) {
-    const first = forwarded.split(",")[0].trim();
-    if (first) return first;
-  }
-  const addr = server?.requestIP(req);
-  return addr ? addr.address : "unknown";
-}
-
 export async function startServer(): Promise<() => void> {
-  const config = loadConfig();
-
   /** Stamp the assistant version header on a response. */
   function stampVersion<T extends Response>(res: T): T {
     res.headers.set(VERSION_HEADER_NAME, VERSION_HEADER_VALUE);
@@ -131,7 +116,7 @@ export async function startServer(): Promise<() => void> {
   }
 
   const server = Bun.serve({
-    port: config.port,
+    port: getGatewayPort(),
     idleTimeout: 0,
     // Match the daemon's 512 MB limit (assistant/src/runtime/http-server.ts)
     // to accommodate large app package uploads.
@@ -302,7 +287,7 @@ export async function startServer(): Promise<() => void> {
       // pre-upgrade migration state through the gateway.
       try {
         const upstream = await fetch(
-          `${config.assistantRuntimeBaseUrl}/v1/health`,
+          `${getAssistantRuntimeBaseUrl()}/v1/health`,
           {
             signal: AbortSignal.timeout(3000),
             headers: forwardedIdentityHeaders(),
@@ -338,7 +323,7 @@ export async function startServer(): Promise<() => void> {
       // detect terminally failed migrations.
       try {
         const upstream = await fetch(
-          `${config.assistantRuntimeBaseUrl}/readyz`,
+          `${getAssistantRuntimeBaseUrl()}/readyz`,
           { signal: AbortSignal.timeout(3000) },
         );
         const upstreamBody = (await upstream
@@ -397,13 +382,11 @@ export async function startServer(): Promise<() => void> {
 
     // Per-request IP resolver — scoped to this request so it remains
     // correct across async yields under concurrent load.
-    const resolveClientIp: GetClientIp = () =>
-      getClientIp(req, svr, config.trustProxy);
 
     const rateLimitResponse = checkAuthRateLimit(
       url,
       authRateLimiter,
-      resolveClientIp(),
+      getClientIp(req, svr),
     );
     if (rateLimitResponse) {
       if (extensionOrigin)
@@ -421,7 +404,7 @@ export async function startServer(): Promise<() => void> {
 
     // ── Route table dispatch ──
     try {
-      const response = await dispatchRoute(req, url, resolveClientIp, svr);
+      const response = await dispatchRoute(req, url, svr);
       if (response !== null) {
         if (extensionOrigin) {
           return withExtensionCorsHeaders(response, extensionOrigin);

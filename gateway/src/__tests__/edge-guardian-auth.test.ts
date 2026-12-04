@@ -60,15 +60,22 @@ mock.module("../auth/token-exchange.js", () => ({
   validateEdgeToken: (token: string) => mockValidateEdgeToken(token),
 }));
 
-const { AuthRateLimiter } = await import("../auth-rate-limiter.js");
+const { __resetAuthRateLimiterForTests } =
+  await import("../auth-rate-limiter.js");
 const { createAuthMiddleware } = await import("../http/middleware/auth.js");
 
 const PLATFORM_USER_ID = "user-abc-123";
 const GUARDIAN_PRINCIPAL = "actor-guardian-xyz";
 
 function makeMiddleware() {
-  const rl = new AuthRateLimiter();
-  return createAuthMiddleware(rl, () => "1.2.3.4");
+  __resetAuthRateLimiterForTests();
+  return createAuthMiddleware();
+}
+
+function makeLoopbackServer(address = "127.0.0.1") {
+  return {
+    requestIP: () => ({ address, port: 12345 }),
+  } as never;
 }
 
 function makeReq(headers: Record<string, string> = {}): Request {
@@ -102,7 +109,7 @@ describe("requireEdgeGuardianAuth — platform header mode", () => {
 
   test("returns 401 when X-Cadet-User-Id header is missing", async () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(makeReq());
+    const res = await requireEdgeGuardianAuth(makeReq(), makeLoopbackServer());
     expect(res?.status).toBe(401);
   });
 
@@ -113,6 +120,7 @@ describe("requireEdgeGuardianAuth — platform header mode", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(503);
   });
@@ -122,6 +130,7 @@ describe("requireEdgeGuardianAuth — platform header mode", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(503);
   });
@@ -131,6 +140,7 @@ describe("requireEdgeGuardianAuth — platform header mode", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(403);
   });
@@ -140,6 +150,7 @@ describe("requireEdgeGuardianAuth — platform header mode", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ "x-cadet-user-id": "different-user" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(403);
   });
@@ -149,13 +160,14 @@ describe("requireEdgeGuardianAuth — platform header mode", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
   });
 
   test("uses platform header check before tokenless loopback fallback", async () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(makeReq());
+    const res = await requireEdgeGuardianAuth(makeReq(), makeLoopbackServer());
     expect(res?.status).toBe(401);
     expect(mockReadCredential).not.toHaveBeenCalled();
     expect(mockValidateEdgeToken).not.toHaveBeenCalled();
@@ -170,6 +182,7 @@ describe("requireEdgeGuardianAuth — platform header mode", () => {
         "x-cadet-user-id": PLATFORM_USER_ID,
         authorization: "Bearer vak_platform_key",
       }),
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
     expect(mockValidateEdgeToken).not.toHaveBeenCalled();
@@ -183,6 +196,7 @@ describe("requireEdgeGuardianAuth — platform header mode", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
   });
@@ -193,17 +207,16 @@ describe("requireEdgeGuardianAuth — platform header mode", () => {
 // =========================================================================
 
 describe("requireEdgeGuardianAuth — actor principal mode", () => {
-
   test("rejects edge-forwarded loopback requests when Authorization header is absent", async () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ "x-cadet-edge-forwarded": "1" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
     expect(mockValidateEdgeToken).not.toHaveBeenCalled();
     expect(mockFindCadetGuardian).not.toHaveBeenCalled();
   });
-
 
   test("returns 503 when findCadetGuardian throws (transient assistant DB outage)", async () => {
     mockValidateEdgeToken = mock(() => ({
@@ -219,11 +232,10 @@ describe("requireEdgeGuardianAuth — actor principal mode", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ authorization: "Bearer fake-jwt" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(503);
   });
-
-
 
   test("returns 403 when actor principal does not match the bound guardian", async () => {
     mockValidateEdgeToken = mock(() => ({
@@ -239,6 +251,7 @@ describe("requireEdgeGuardianAuth — actor principal mode", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ authorization: "Bearer fake-jwt" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(403);
   });
@@ -257,6 +270,7 @@ describe("requireEdgeGuardianAuth — actor principal mode", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ authorization: "Bearer fake-jwt" }),
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
   });
@@ -282,7 +296,7 @@ describe("browser access-cookie fallback (cookie custody)", () => {
     }));
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const req = makeReq({ cookie: "cadet_web_access=fake-jwt" });
-    const res = await requireEdgeGuardianAuth(req);
+    const res = await requireEdgeGuardianAuth(req, makeLoopbackServer());
     expect(res).toBeNull();
     expect(mockValidateEdgeToken).toHaveBeenCalledWith("fake-jwt");
   });
@@ -304,6 +318,7 @@ describe("browser access-cookie fallback (cookie custody)", () => {
         authorization: "Bearer header-jwt",
         cookie: "cadet_web_access=cookie-jwt",
       }),
+      makeLoopbackServer(),
     );
     expect(res).toBeNull();
     expect(mockValidateEdgeToken).toHaveBeenCalledWith("header-jwt");
@@ -317,13 +332,14 @@ describe("browser access-cookie fallback (cookie custody)", () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
     const res = await requireEdgeGuardianAuth(
       makeReq({ cookie: "cadet_web_access=garbage" }),
+      makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);
   });
 
   test("no bearer and no cookie still 401s (missing authorization)", async () => {
     const { requireEdgeGuardianAuth } = makeMiddleware();
-    const res = await requireEdgeGuardianAuth(makeReq());
+    const res = await requireEdgeGuardianAuth(makeReq(), makeLoopbackServer());
     expect(res?.status).toBe(401);
   });
 });

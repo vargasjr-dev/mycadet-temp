@@ -70,9 +70,8 @@ const backfillDmMock = mock<BackfillDmFn>(async () => []);
 const backfillThreadMock = mock(async () => []);
 
 mock.module("../messaging/providers/slack/backfill.js", () => ({
-  backfillDm: (channelId: string, opts?: { limit?: number; before?: string }) =>
-    backfillDmMock(channelId, opts),
-  backfillThread: () => backfillThreadMock(),
+  backfillDm: backfillDmMock,
+  backfillThread: backfillThreadMock,
 }));
 
 import * as inboundTrustReader from "../calls/inbound-trust-reader.js";

@@ -21,7 +21,8 @@ import {
   RECONCILE_LATEST_PAGE_LIMIT,
   steerToMessage,
 } from "@/domains/chat/api/messages";
-import { messageText } from "@/domains/chat/utils/message-test-helpers";
+
+import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 import type {
   ConversationContentBlock,
   ConversationMessage,
@@ -498,7 +499,7 @@ describe("getChatHistory", () => {
       slackMessage,
       timestamp: Date.parse("2026-05-15T12:34:56.000Z"),
     });
-    expect(messageText(result.messages[0])).toBe("Slack reply");
+    expect(messagePlainText(result.messages[0])).toBe("Slack reply");
   });
 });
 

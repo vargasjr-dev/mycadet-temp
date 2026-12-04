@@ -6,7 +6,10 @@ import { mapGatewayIpcConnectError } from "../../ipc/gateway-ipc-errors.js";
 import { isObjectRecord } from "../../util/object.js";
 import { requireBoundGuardian } from "../auth/require-bound-guardian.js";
 import { httpError } from "../http-errors.js";
-import type { HTTPRouteDefinition } from "../http-router-types.js";
+import type {
+  HTTPRouteDefinition,
+  RouteContext,
+} from "../http-router-types.js";
 import { RouteError } from "./errors.js";
 import type { ResponseHeaderArgs, RouteDefinition } from "./types.js";
 import { RouteResponse } from "./types.js";
@@ -37,9 +40,15 @@ function resolveResponseStatus(
   return Number(spec);
 }
 
+type AdaptedRoute = Omit<HTTPRouteDefinition, "handler"> & {
+  handler: (
+    context: Omit<RouteContext, "server"> & { server?: RouteContext["server"] },
+  ) => Promise<Response>;
+};
+
 export function routeDefinitionsToHTTPRoutes(
   routes: RouteDefinition[],
-): HTTPRouteDefinition[] {
+): AdaptedRoute[] {
   return routes.map((r) => ({
     endpoint: r.endpoint,
     method: r.method,

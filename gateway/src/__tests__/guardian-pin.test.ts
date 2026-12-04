@@ -4,7 +4,6 @@ import { getLogger } from "../logger.js";
 import {
   GUARDIAN_PRINCIPAL,
   TUNNEL_USER_ID,
-  makeConfig,
   mintEdgeToken,
   mintServiceEdgeToken,
 } from "./runtime-stream-test-utils.js";
@@ -55,12 +54,11 @@ afterEach(() => {
  * treated as the owner. This is the only place a non-guardian can be refused.
  */
 describe("authorizeGuardianStream: the actor token path", () => {
-  const authorize = (token?: string, config = makeConfig()) =>
+  const authorize = (token?: string) =>
     authorizeGuardianStream(
       new Request(token ? `${STREAM_URL}?token=${token}` : STREAM_URL, {
         headers: { upgrade: "websocket" },
       }),
-      config,
       log,
     );
 
@@ -112,22 +110,10 @@ describe("authorizeGuardianStream: the actor token path", () => {
   test("returns 426 when the request is not a WebSocket upgrade", async () => {
     const res = await authorizeGuardianStream(
       new Request(`${STREAM_URL}?token=${mintEdgeToken()}`),
-      makeConfig(),
       log,
     );
 
     expect(res!.status).toBe(426);
-  });
-
-  /** The dev bypass validates no token, so there is no principal to pin. */
-  test("admits an unauthenticated caller when auth is disabled", async () => {
-    const res = await authorize(
-      undefined,
-      makeConfig({ runtimeProxyRequireAuth: false }),
-    );
-
-    expect(res).toBeNull();
-    expect(mockFindCadetGuardian).not.toHaveBeenCalled();
   });
 });
 
@@ -177,10 +163,14 @@ describe("authorizeGuardianStream: the tunnel-attested managed path", () => {
     if (bridgeProof) {
       setTunnelBridgeAuthHeader(headers);
     }
+    if (tunnelBaseUrl) {
+      process.env.TUNNEL_BASE_URL = tunnelBaseUrl;
+    } else {
+      delete process.env.TUNNEL_BASE_URL;
+    }
     const query = token ? `?token=${token}` : "";
     return authorizeGuardianStream(
       new Request(`${STREAM_URL}${query}`, { headers }),
-      makeConfig({ tunnelBaseUrl }),
       log,
     );
   };

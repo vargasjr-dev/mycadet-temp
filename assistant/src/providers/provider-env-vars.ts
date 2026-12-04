@@ -18,7 +18,8 @@
  * Each helper returns `undefined` for keyless providers (e.g. Ollama),
  * unknown IDs, and providers outside the helper's scope.
  */
-import { PROVIDER_CATALOG } from "./model-catalog.js";
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import { SEARCH_PROVIDER_CATALOG } from "./search-provider-catalog.js";
 
 /**

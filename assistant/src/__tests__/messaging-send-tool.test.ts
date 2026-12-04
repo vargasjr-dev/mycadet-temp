@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { MessagingProvider } from "../messaging/provider.js";
-import type { SendOptions } from "../messaging/provider-types.js";
 import type { OAuthConnection } from "../oauth/connection.js";
 import type { ChannelSendParams } from "../runtime/channel-send.js";
 
@@ -28,12 +27,7 @@ function makeProvider(id: string, displayName: string): MessagingProvider {
     listConversations: async () => [],
     getHistory: async () => [],
     search: async () => ({ total: 0, messages: [], hasMore: false }),
-    sendMessage: (
-      connection: OAuthConnection | undefined,
-      conversationId: string,
-      text: string,
-      options?: SendOptions,
-    ) => sendMessageMock(connection, conversationId, text, options),
+    sendMessage: sendMessageMock,
   };
 }
 

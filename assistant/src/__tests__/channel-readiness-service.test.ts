@@ -228,10 +228,7 @@ describe("ChannelReadinessService", () => {
   });
 
   test("unknown channel returns unsupported_channel reason", async () => {
-    // Cast to exercise runtime handling of an unrecognized channel value
-    const [snapshot] = await service.getReadiness(
-      "carrier_pigeon" as ChannelId,
-    );
+    const [snapshot] = await service.getReadiness("carrier_pigeon");
 
     expect<string>(snapshot.channel).toBe("carrier_pigeon");
     expect(snapshot.ready).toBe(false);

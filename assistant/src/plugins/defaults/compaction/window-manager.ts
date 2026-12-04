@@ -502,14 +502,6 @@ export class ContextWindowManager {
     return { needed: estimated >= threshold, estimatedTokens: estimated };
   }
 
-  async maybeCompact(
-    messages: Message[],
-    signal?: AbortSignal,
-    options?: ContextWindowCompactOptions,
-  ): Promise<ContextWindowResult> {
-    return await this._maybeCompact(messages, signal, options);
-  }
-
   /**
    * Advance the context-overflow reduction ladder by one rung against
    * `messages`, holding the reducer state across the successive calls of a
@@ -519,14 +511,6 @@ export class ContextWindowManager {
    * reduced history lands under the provider's true ceiling rather than the
    * under-counted estimate.
    */
-  async reduceOverflowOneRung(
-    messages: Message[],
-    options: OverflowRecoveryRungOptions,
-    signal?: AbortSignal,
-  ): Promise<ReducerStepResult> {
-    return await this._reduceOverflowOneRung(messages, options, signal);
-  }
-
   /**
    * Drive the context-overflow reduction ladder one rung against `messages`
    * and adapt the rung into a {@link ContextWindowResult} the agent loop's
@@ -597,7 +581,7 @@ export class ContextWindowManager {
     };
   }
 
-  private async _reduceOverflowOneRung(
+  async reduceOverflowOneRung(
     messages: Message[],
     options: OverflowRecoveryRungOptions,
     signal?: AbortSignal,
@@ -725,7 +709,7 @@ export class ContextWindowManager {
     return Math.max(1, Math.min(raw, ceiling));
   }
 
-  private async _maybeCompact(
+  async maybeCompact(
     messages: Message[],
     signal?: AbortSignal,
     options?: ContextWindowCompactOptions,

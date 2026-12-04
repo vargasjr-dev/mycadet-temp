@@ -1,4 +1,3 @@
-import { getConfig } from "../../config.js";
 import { getLogger } from "../../logger.js";
 import { forwardOAuthCallback } from "../../runtime/client.js";
 
@@ -56,7 +55,6 @@ export function _resetConsumedStates(): void {
 }
 
 export async function handleOAuthCallback(req: Request): Promise<Response> {
-  const config = getConfig();
   const url = new URL(req.url);
     const state = url.searchParams.get("state");
     const code = url.searchParams.get("code");
@@ -93,7 +91,6 @@ export async function handleOAuthCallback(req: Request): Promise<Response> {
 
     try {
       const response = await forwardOAuthCallback(
-        config,
         state,
         code || undefined,
         error || undefined,

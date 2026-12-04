@@ -90,9 +90,9 @@ export interface OpenGuardianFormOptions {
  * on the deadline. It never rejects, because the caller's failure is a result
  * it has to report, not an exception to unwind through.
  */
-export function openGuardianForm<TResult extends GuardianFormResult>(
+export function openGuardianForm(
   options: OpenGuardianFormOptions,
-): Promise<TResult> {
+): Promise<GuardianFormResult> {
   const {
     kind,
     broadcast,
@@ -103,7 +103,7 @@ export function openGuardianForm<TResult extends GuardianFormResult>(
   } = options;
   const requestId = uuid();
 
-  return new Promise<TResult>((resolve) => {
+  return new Promise<GuardianFormResult>((resolve) => {
     const timer = setTimeout(() => {
       const pending = pendingForms.get(requestId);
       if (!pending) {
@@ -115,9 +115,7 @@ export function openGuardianForm<TResult extends GuardianFormResult>(
 
     pendingForms.set(requestId, {
       kind,
-      // The registry knows only the base shape; the owner's extra fields ride
-      // through resolveGuardianForm untouched, so the cast is confined here.
-      resolve: resolve as (result: GuardianFormResult) => void,
+      resolve,
       timer,
       closed: broadcast.closed,
       meta,

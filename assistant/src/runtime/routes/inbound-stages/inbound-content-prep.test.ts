@@ -149,7 +149,7 @@ describe("slack app context", () => {
           { type: "slack#/types/channel_id", value: null },
           { type: "slack#/types/message_context", value: "C0123ABC" },
           CHANNEL_ENTITY,
-        ] as never,
+        ],
       },
     });
     expect(result.content).toContain("channel: C0123ABC");

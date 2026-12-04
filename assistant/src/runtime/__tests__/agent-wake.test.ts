@@ -69,7 +69,7 @@ interface WakeConversationProbe {
   /** Every `setProcessing` value, in call order. */
   processingToggles: boolean[];
   /** Tail messages persisted via `addMessage`, in call order. */
-  persistedTailCalls: Message[];
+  persistedTailCalls: Array<{ role: string; content: unknown }>;
   /** Number of times `kickDrainQueue` was invoked. */
   drainQueueCalls: number;
   /**
@@ -204,7 +204,7 @@ mock.module("../../persistence/conversation-crud.js", () => ({
       } catch {
         // Leave the raw string if it is not valid JSON.
       }
-      probe.persistedTailCalls.push({ role, content } as Message);
+      probe.persistedTailCalls.push({ role, content });
       probe.callSequence.push("persist");
     }
     return { id: `msg-${probe ? probe.persistedTailCalls.length : 0}` };
@@ -535,6 +535,7 @@ function makeWakeConversation(options: {
         probe.callSequence.push("drain");
       };
 
+  let preactivatedSkillIds: string[] | undefined;
   const conversation = {
     conversationId,
     ...probe,
@@ -554,9 +555,11 @@ function makeWakeConversation(options: {
     // Mirrors Conversation.setPreactivatedSkillIds; the wake's tool-scope
     // restore calls it, and a double without it throws inside the restore
     // closure, leaving every field restored after it untouched.
-    preactivatedSkillIds: undefined as string[] | undefined,
+    get preactivatedSkillIds() {
+      return preactivatedSkillIds;
+    },
     setPreactivatedSkillIds(ids: string[] | undefined) {
-      this.preactivatedSkillIds = ids;
+      preactivatedSkillIds = ids;
     },
     get wakePersonaOverride() {
       return wakePersonaOverride;
@@ -667,6 +670,11 @@ function makeWakeConversation(options: {
     ...(kickDrainQueue ? { kickDrainQueue } : {}),
   };
 
+  // The double implements the wake's read surface (~15 members of a
+  // 137-member class); completing it would stub the whole class, and
+  // segregating the wake's parameter into a structural view is the
+  // follow-up refactor. Until then the double needs the two-hop bridge.
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return conversation as unknown as WakeConversation;
 }
 

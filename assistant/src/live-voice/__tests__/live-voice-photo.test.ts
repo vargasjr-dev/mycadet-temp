@@ -23,6 +23,7 @@ import {
 } from "../../daemon/conversation-registry.js";
 import { applySightFrameRetention } from "../../daemon/conversation-runtime-assembly.js";
 import { destroyActiveConversation } from "../../daemon/conversation-store.js";
+import { conversationMessagesSyncTag } from "../../daemon/message-types/sync.js";
 import * as portOversized from "../../daemon/port-oversized-content.js";
 import * as attachmentsStore from "../../persistence/attachments-store.js";
 import {
@@ -214,7 +215,8 @@ function watchProcessing(conversation: Conversation): {
   depth: number;
   maxDepth: number;
 } {
-  const seen = { calls: [] as boolean[], depth: 0, maxDepth: 0 };
+  const calls: boolean[] = [];
+  const seen = { calls, depth: 0, maxDepth: 0 };
   const record = (value: boolean): void => {
     seen.calls.push(value);
     seen.depth += value ? 1 : -1;
@@ -249,7 +251,7 @@ function frameStored(attachmentId: string): boolean {
 }
 
 /** Collect the row announcements the hub carries for one conversation. */
-function watchEchoes(conversationId: string) {
+function watchAnnouncements(conversationId: string) {
   const published: AssistantEvent[] = [];
   const subscription = assistantEventHub.subscribe({
     type: "process",
@@ -260,6 +262,14 @@ function watchEchoes(conversationId: string) {
   });
   return {
     echoes: () => published.filter((e) => e.type === "user_message_echo"),
+    syncs: () =>
+      published.filter(
+        (e) =>
+          e.type === "sync_changed" &&
+          "tags" in e &&
+          Array.isArray(e.tags) &&
+          e.tags.includes(conversationMessagesSyncTag(conversationId)),
+      ),
     dispose: () => subscription.dispose(),
   };
 }
@@ -356,7 +366,7 @@ async function attachmentLinkedElsewhere(
 }
 
 describe("persistLiveVoicePhoto", () => {
-  test("persists and echoes the image with human-readable context", async () => {
+  test("persists the image and announces it without an echo", async () => {
     const conversation = createConversation("Live voice photo");
     const { provider } = createMockProvider([textResponse("")]);
     const activeConversation = new Conversation(
@@ -394,8 +404,11 @@ describe("persistLiveVoicePhoto", () => {
       expect(result.ok).toBe(true);
 
       await waitFor(
-        () => published.some((event) => event.type === "user_message_echo"),
-        { message: "Timed out waiting for live-voice photo echo" },
+        () =>
+          published.some(
+            (event) => event.type === "standalone_image_persisted",
+          ),
+        { message: "Timed out waiting for the photo announce" },
       );
 
       const [message] = getMessages(conversation.id);
@@ -407,13 +420,17 @@ describe("persistLiveVoicePhoto", () => {
       ]);
       expect(getAttachmentsForMessage(message.id)).toHaveLength(1);
       expect(
-        published.find((event) => event.type === "user_message_echo"),
+        published.find((event) => event.type === "standalone_image_persisted"),
       ).toMatchObject({
-        type: "user_message_echo",
-        text: "here's a photo:",
+        type: "standalone_image_persisted",
         conversationId: conversation.id,
         messageId: message.id,
+        kind: "photo",
       });
+      // The photo is not a turn: it must not echo.
+      expect(
+        published.some((event) => event.type === "user_message_echo"),
+      ).toBe(false);
     } finally {
       subscription.dispose();
       deleteConversation(conversation.id);
@@ -1481,7 +1498,7 @@ describe("standalone image persists are serialized per conversation", () => {
     // could not explain has to come back to the question rather than leave the
     // bytes for good.
     const live = liveConversation("Live voice keep unreadable store");
-    const watch = watchEchoes(live.id);
+    const watch = watchAnnouncements(live.id);
     try {
       const frame = await uploadFrame("unreadable.png");
 
@@ -1502,6 +1519,7 @@ describe("standalone image persists are serialized per conversation", () => {
       // No row landed, so there is nothing to tell the client about and the
       // refusal it already has stands.
       expect(watch.echoes()).toHaveLength(0);
+      expect(watch.syncs()).toHaveLength(0);
     } finally {
       storeUnreadable = false;
       watch.dispose();
@@ -1516,7 +1534,7 @@ describe("standalone image persists are serialized per conversation", () => {
     // the attachment alone. The client was told the frame was dropped, so
     // without the announce the row it never heard about waits for a reload.
     const live = liveConversation("Live voice keep row landed unreadable");
-    const watch = watchEchoes(live.id);
+    const watch = watchAnnouncements(live.id);
     try {
       const frame = await uploadFrame("landed.png");
 
@@ -1535,17 +1553,12 @@ describe("standalone image persists are serialized per conversation", () => {
       expect(rows).toHaveLength(1);
       expect(frameStored(frame)).toBe(true);
 
-      await waitFor(() => watch.echoes().length > 0, {
+      await waitFor(() => watch.syncs().length > 0, {
         message: "Timed out waiting for the deferred row announcement",
       });
-      expect(watch.echoes()).toMatchObject([
-        {
-          type: "user_message_echo",
-          text: "(camera frame)",
-          conversationId: live.id,
-          messageId: rows[0].id,
-        },
-      ]);
+      // Sight frames announce through the invalidation alone — no echo.
+      expect(watch.syncs()).toHaveLength(1);
+      expect(watch.echoes()).toHaveLength(0);
     } finally {
       breakStoreAfterInsert = false;
       storeUnreadable = false;
@@ -1559,7 +1572,7 @@ describe("standalone image persists are serialized per conversation", () => {
     // its upload for good: nothing else in the daemon collects an attachment
     // no caller names. The passes only get further apart.
     const live = liveConversation("Live voice keep long outage");
-    const watch = watchEchoes(live.id);
+    const watch = watchAnnouncements(live.id);
     try {
       const landed = await uploadFrame("outage-landed.png");
       const dropped = await uploadFrame("outage-dropped.png");
@@ -1600,12 +1613,11 @@ describe("standalone image persists are serialized per conversation", () => {
 
       const rows = getMessages(live.id);
       expect(rows).toHaveLength(1);
-      await waitFor(() => watch.echoes().length > 0, {
+      await waitFor(() => watch.syncs().length > 0, {
         message: "Timed out waiting for the post-outage row announcement",
       });
-      expect(watch.echoes()).toMatchObject([
-        { type: "user_message_echo", messageId: rows[0].id },
-      ]);
+      expect(watch.syncs()).toHaveLength(1);
+      expect(watch.echoes()).toHaveLength(0);
     } finally {
       breakStoreAfterInsert = false;
       storeUnreadable = false;

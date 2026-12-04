@@ -554,7 +554,7 @@ export class CdpInspectClient implements ScopedCdpClient {
   ): Promise<AttachedSession> {
     let attachResult: unknown;
     try {
-      attachResult = await transport.send<unknown>(
+      attachResult = await transport.send(
         "Target.attachToTarget",
         {
           targetId: target.id,
@@ -598,11 +598,11 @@ export class CdpInspectClient implements ScopedCdpClient {
     return { transport, sessionId, target, version };
   }
 
-  async send<T = unknown>(
+  async send(
     method: string,
     params?: Record<string, unknown>,
     signal?: AbortSignal,
-  ): Promise<T> {
+  ): Promise<unknown> {
     if (this.disposed) {
       throw new CdpError("disposed", "CdpInspectClient already disposed", {
         cdpMethod: method,
@@ -651,7 +651,7 @@ export class CdpInspectClient implements ScopedCdpClient {
     }
 
     try {
-      return await attached.transport.send<T>(method, params, {
+      return await attached.transport.send(method, params, {
         sessionId: attached.sessionId,
         signal,
       });

@@ -1,5 +1,4 @@
 import { createHmac } from "node:crypto";
-import * as realConfig from "../../config.js";
 import * as realIngressApprovals from "../../channels/plugin-ingress-approvals.js";
 import { setTestSigningKey } from "../../__tests__/helpers/signing-key.js";
 
@@ -21,7 +20,6 @@ import type { GatewayInboundEvent } from "../../channels/inbound-event.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import type { PluginIngressResolution } from "../../channels/plugin-ingress-approvals.js";
 import type { IngressRoute } from "../../channels/plugin-ingress.js";
-import type { GatewayConfig } from "../../config.js";
 import {
   getGatewayDb,
   initGatewayDb,
@@ -48,7 +46,6 @@ import type {
  * rather than injected, so the route calls it the way production does.
  */
 let admitImpl: (
-  config: GatewayConfig,
   event: GatewayInboundEvent,
   options?: HandleInboundOptions,
 ) => Promise<InboundAdmission> = async () => ADMIT_GUARDIAN;
@@ -59,13 +56,12 @@ const gateCalls: {
 
 mock.module("../../handlers/handle-inbound.js", () => ({
   admitInbound: (
-    config: GatewayConfig,
     event: GatewayInboundEvent,
     options?: HandleInboundOptions,
   ) => {
     gateCalls.events.push(event);
     gateCalls.options.push(options);
-    return admitImpl(config, event, options);
+    return admitImpl(event, options);
   },
 }));
 
@@ -73,11 +69,6 @@ mock.module("../../handlers/handle-inbound.js", () => ({
 // ingress-resolution singletons at request time; tests swap them per test.
 let activeResolve: () => PluginIngressResolution;
 let activeCredentials: CredentialCache;
-
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getConfig: () => CONFIG,
-}));
 
 mock.module("../../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
@@ -142,12 +133,6 @@ const ADMIT_GUARDIAN = {
   displayName: undefined,
 } as unknown as InboundAdmission;
 
-const CONFIG = {
-  assistantRuntimeBaseUrl: "http://runtime.test:7821",
-  runtimeTimeoutMs: 1000,
-  maxWebhookPayloadBytes: 1024,
-} as GatewayConfig;
-
 const ROUTE: IngressRoute = {
   path: "realtime",
   kind: "http" as const,
@@ -202,7 +187,10 @@ function approvedWith(routes: IngressRoute[]): PluginIngressResolution {
 const fetchRestores: (() => void)[] = [];
 
 function installGlobalFetch(
-  impl: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
+  impl: (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => Promise<Response>,
 ): void {
   const saved = globalThis.fetch;
   globalThis.fetch = impl as unknown as typeof fetch;
@@ -248,7 +236,7 @@ describe("approved routes", () => {
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(
-      "http://runtime.test:7821/v1/x/plugins/meeting-bot/realtime",
+      "http://127.0.0.1:7821/v1/x/plugins/meeting-bot/realtime",
     );
     expect(calls[0]!.method).toBe("POST");
     expect(calls[0]!.body).toBe('{"event":"joined"}');
@@ -282,7 +270,7 @@ describe("approved routes", () => {
 
     expect(res.status).toBe(200);
     expect(calls[0]!.url).toBe(
-      "http://runtime.test:7821/v1/x/plugins/meeting-bot/realtime",
+      "http://127.0.0.1:7821/v1/x/plugins/meeting-bot/realtime",
     );
   });
 });
@@ -324,7 +312,10 @@ describe("the gate", () => {
     for (const req of [
       post("/webhooks/plugins/meeting-bot/realtime", "{}", ""),
       post("/webhooks/plugins/meeting-bot/realtime", "{}", "wrong-secret"),
-      post("/webhooks/plugins/meeting-bot/realtime", "x".repeat(2048)),
+      post(
+        "/webhooks/plugins/meeting-bot/realtime",
+        "x".repeat(1024 * 1024 + 1),
+      ),
     ]) {
       const res = await handlePluginWebhook(req, "meeting-bot", "realtime");
       expect(res.status).toBe(404);
@@ -355,15 +346,15 @@ describe("the gate", () => {
     // extended that trust when they connected their account.
     const { calls } = recordingFetch();
     activeResolve = () =>
-        resolution({
-          pending: [
-            {
-              plugin: "meeting-bot",
-              routes: [{ ...ROUTE, signer: "cadet" as const }],
-              digest: "d".repeat(32),
-            },
-          ],
-        });
+      resolution({
+        pending: [
+          {
+            plugin: "meeting-bot",
+            routes: [{ ...ROUTE, signer: "cadet" as const }],
+            digest: "d".repeat(32),
+          },
+        ],
+      });
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime", "{}", CADET_SECRET),
@@ -379,15 +370,15 @@ describe("the gate", () => {
     // Skipping approval did not skip authentication.
     const { calls } = recordingFetch();
     activeResolve = () =>
-        resolution({
-          pending: [
-            {
-              plugin: "meeting-bot",
-              routes: [{ ...ROUTE, signer: "cadet" as const }],
-              digest: "d".repeat(32),
-            },
-          ],
-        });
+      resolution({
+        pending: [
+          {
+            plugin: "meeting-bot",
+            routes: [{ ...ROUTE, signer: "cadet" as const }],
+            digest: "d".repeat(32),
+          },
+        ],
+      });
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime", "{}", PLUGIN_SECRET),
@@ -465,7 +456,8 @@ describe("the gate", () => {
   it("refuses to serve a websocket-kind route over plain HTTP", async () => {
     // Approving a WebSocket route did not approve an HTTP one at that path.
     const { calls } = recordingFetch();
-    activeResolve = () => approvedWith([{ ...ROUTE, kind: "websocket" as const }]);
+    activeResolve = () =>
+      approvedWith([{ ...ROUTE, kind: "websocket" as const }]);
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime"),
@@ -480,8 +472,8 @@ describe("the gate", () => {
   it("fails closed when the approved set cannot be resolved", async () => {
     const { calls } = recordingFetch();
     activeResolve = () => {
-        throw new Error("db unavailable");
-      };
+      throw new Error("db unavailable");
+    };
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime"),
@@ -564,7 +556,8 @@ describe("signature verification", () => {
 
   it("verifies a cadet-signed route against the cloud secret", async () => {
     const { calls } = recordingFetch();
-    activeResolve = () => approvedWith([{ ...ROUTE, signer: "cadet" as const }]);
+    activeResolve = () =>
+      approvedWith([{ ...ROUTE, signer: "cadet" as const }]);
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime", "{}", CADET_SECRET),
@@ -580,7 +573,8 @@ describe("signature verification", () => {
     // Otherwise declaring `signer: "cadet"` would widen rather than narrow
     // who can reach the route.
     const { calls } = recordingFetch();
-    activeResolve = () => approvedWith([{ ...ROUTE, signer: "cadet" as const }]);
+    activeResolve = () =>
+      approvedWith([{ ...ROUTE, signer: "cadet" as const }]);
 
     const res = await handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/realtime", "{}", PLUGIN_SECRET),
@@ -769,8 +763,8 @@ describe("declared verification", () => {
     // declared and approved, but nothing can authenticate a caller yet.
     const { calls } = recordingFetch();
     activeCredentials = credentialsFor({
-        "credential/meeting-bot/webhook_secret": PLUGIN_SECRET,
-      });
+      "credential/meeting-bot/webhook_secret": PLUGIN_SECRET,
+    });
     activeResolve = () => approvedWith([BODY_ONLY]);
 
     const res = await handlePluginWebhook(
@@ -865,7 +859,11 @@ describe("declared verification", () => {
     const { calls } = recordingFetch();
     activeResolve = () => approvedWith([BODY_ONLY]);
 
-    const res = await handlePluginWebhook(vendorPost("{}", {}), "meeting-bot", "realtime");
+    const res = await handlePluginWebhook(
+      vendorPost("{}", {}),
+      "meeting-bot",
+      "realtime",
+    );
 
     expect(res.status).toBe(403);
     expect(calls).toEqual([]);
@@ -957,8 +955,8 @@ describe("standard-webhooks verification", () => {
   it("409s when the Standard Webhooks secret field holds nothing", async () => {
     const { calls } = recordingFetch();
     activeCredentials = credentialsFor({
-        "credential/meeting-bot/webhook_secret": PLUGIN_SECRET,
-      });
+      "credential/meeting-bot/webhook_secret": PLUGIN_SECRET,
+    });
     activeResolve = () => approvedWith([STANDARD]);
 
     const body = '{"event_type":"message.received"}';
@@ -984,7 +982,10 @@ describe("payload limits", () => {
     activeResolve = () => approvedWith([ROUTE]);
 
     const res = await handlePluginWebhook(
-      post("/webhooks/plugins/meeting-bot/realtime", "x".repeat(2048)),
+      post(
+        "/webhooks/plugins/meeting-bot/realtime",
+        "x".repeat(1024 * 1024 + 1),
+      ),
       "meeting-bot",
       "realtime",
     );
@@ -1005,7 +1006,9 @@ describe("payload limits", () => {
         method: "POST",
         body: new ReadableStream({
           start(controller) {
-            controller.enqueue(new TextEncoder().encode("x".repeat(2048)));
+            controller.enqueue(
+              new TextEncoder().encode("x".repeat(1024 * 1024 + 1)),
+            );
             controller.close();
           },
         }),
@@ -1053,8 +1056,8 @@ describe("upstream failures", () => {
 
   it("passes an upstream error status through rather than masking it", async () => {
     activeResolve = () => approvedWith([ROUTE]);
-    installGlobalFetch(async () =>
-      new Response("no such route", { status: 404 }),
+    installGlobalFetch(
+      async () => new Response("no such route", { status: 404 }),
     );
 
     const res = await handlePluginWebhook(
@@ -1139,10 +1142,7 @@ describe("inbound delivery", () => {
     };
   }
 
-  function deliver(
-    _deps?: unknown,
-    vendorBody: unknown = MESSAGE,
-  ) {
+  function deliver(_deps?: unknown, vendorBody: unknown = MESSAGE) {
     const body = JSON.stringify(vendorBody);
     return handlePluginWebhook(
       post("/webhooks/plugins/meeting-bot/events", body),
@@ -1174,7 +1174,7 @@ describe("inbound delivery", () => {
 
     expect(forwards).toHaveLength(1);
     expect(forwards[0]!.url).toBe(
-      "http://runtime.test:7821/v1/x/plugins/meeting-bot/events",
+      "http://127.0.0.1:7821/v1/x/plugins/meeting-bot/events",
     );
     expect(JSON.parse(forwards[0]!.body)).toEqual(MESSAGE as never);
   });
@@ -1217,7 +1217,7 @@ describe("inbound delivery", () => {
     expect(res.status).toBe(200);
     expect(forwards).toHaveLength(1);
     expect(forwards[0]!.url).toBe(
-      `http://runtime.test:7821/v1/x/plugins/meeting-bot/${PLUGIN_ADMISSION_DENIED_NOTICE_PATH}`,
+      `http://127.0.0.1:7821/v1/x/plugins/meeting-bot/${PLUGIN_ADMISSION_DENIED_NOTICE_PATH}`,
     );
     expect(JSON.parse(forwards[0]!.body)).toEqual({
       reason: "admission_floor",

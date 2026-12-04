@@ -1548,6 +1548,27 @@ describe("config GET serves profiles verbatim", () => {
     }
   });
 
+  test("GET /v1/config response schema documents llmRequestLogs — the inspector gate reads it", () => {
+    // The web hides its Inspect affordances off this very subtree (aligned
+    // with the master switch that stops the underlying data from being
+    // recorded at all), so the spec has to keep documenting it. Picked
+    // schemas strip unknown keys, so the block surviving a parse IS the
+    // documentation proof.
+    const body = configGetRoute.responseBody!;
+    if (!("parse" in body)) {
+      throw new Error("config_get should advertise a bare Zod response schema");
+    }
+    const parsed = body.parse({ llmRequestLogs: { enabled: false } });
+    expect(parsed).toMatchObject({ llmRequestLogs: { enabled: false } });
+  });
+
+  test("GET /v1/config returns the raw llmRequestLogs block verbatim", async () => {
+    rawConfigFixture = { llmRequestLogs: { enabled: false } };
+    seedRawConfig();
+    const body = await configGetRoute.handler({});
+    expect(body).toMatchObject({ llmRequestLogs: { enabled: false } });
+  });
+
   test("PATCH /v1/config response serves profiles verbatim and never persists wire-only keys", async () => {
     const body = await configPatchRoute.handler({
       body: { memory: { enabled: true } },

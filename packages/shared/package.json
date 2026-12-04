@@ -12,8 +12,10 @@
     "./fetch": "./fetch.ts",
     "./github-repository": "./github-repository.ts",
     "./providers/baseten": "./providers/baseten.ts",
+    "./providers/llm-catalog": "./providers/llm-catalog.ts",
     "./scripts/run-isolated-tests": "./scripts/run-isolated-tests.ts",
     "./seeds": "./seeds.ts",
+    "./test-path-guard": "./test-path-guard.ts",
     "./version": "./version.ts"
   },
   "devDependencies": {

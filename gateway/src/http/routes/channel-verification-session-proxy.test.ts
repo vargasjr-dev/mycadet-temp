@@ -1,5 +1,4 @@
 import { describe, it, expect, mock, beforeEach } from "bun:test";
-import type { GatewayConfig } from "../../config.js";
 
 // --- Mocks -------------------------------------------------------------------
 
@@ -47,25 +46,12 @@ mock.module("../../auth/guardian-bootstrap.js", () => ({
 
 // The handler reads the process-wide config; the tests point it at a
 // per-test config via the module mock.
-let cvsConfig: GatewayConfig;
-
-mock.module("./config.js", () => ({
-  getConfig: () => cvsConfig,
-}));
 
 // Import after mocks are registered
 const { handleCreateVerificationSession, handleGetVerificationStatus } =
   await import("./channel-verification-session-proxy.js");
 
 // --- Helpers -----------------------------------------------------------------
-
-function makeConfig(overrides?: Partial<GatewayConfig>): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    runtimeTimeoutMs: 30_000,
-    ...overrides,
-  } as GatewayConfig;
-}
 
 // --- Tests -------------------------------------------------------------------
 
@@ -77,7 +63,6 @@ describe("channel-verification-session-proxy x-forwarded-for handling", () => {
   });
 
   it("strips x-forwarded-for for loopback client IP", async () => {
-    cvsConfig = makeConfig();
 
     const req = new Request("http://gateway/v1/channel-verification-sessions", {
       method: "POST",
@@ -97,7 +82,6 @@ describe("channel-verification-session-proxy x-forwarded-for handling", () => {
   });
 
   it("asserts the gateway service identity in x-cadet-* headers", async () => {
-    cvsConfig = makeConfig();
 
     const req = new Request("http://gateway/v1/channel-verification-sessions", {
       method: "POST",
@@ -120,7 +104,6 @@ describe("channel-verification-session-proxy x-forwarded-for handling", () => {
   });
 
   it("forwards query params for status endpoint", async () => {
-    cvsConfig = makeConfig();
 
     const req = new Request(
       "http://gateway/v1/channel-verification-sessions/status?channel=telegram&id=123",
@@ -138,7 +121,6 @@ describe("channel-verification-session-proxy x-forwarded-for handling", () => {
   });
 
   it("strips hop-by-hop headers from forwarded request", async () => {
-    cvsConfig = makeConfig();
 
     const req = new Request("http://gateway/v1/channel-verification-sessions", {
       method: "POST",
@@ -159,7 +141,6 @@ describe("channel-verification-session-proxy x-forwarded-for handling", () => {
   });
 
   it("removes incoming host and authorization headers", async () => {
-    cvsConfig = makeConfig();
 
     const req = new Request("http://gateway/v1/channel-verification-sessions", {
       method: "POST",

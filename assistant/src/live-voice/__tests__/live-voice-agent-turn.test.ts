@@ -160,12 +160,7 @@ function lastActivityFrame(
   return activity[activity.length - 1];
 }
 
-function createCapturingTurnStarter(): {
-  startVoiceTurn: LiveVoiceTurnStarter;
-  getCallbacks: () => VoiceTurnCallbacks | undefined;
-  announceApprovalPending: () => void;
-  announceApprovalsResolved: () => void;
-} {
+function createCapturingTurnStarter() {
   let callbacks: VoiceTurnCallbacks | undefined;
   let onApprovalPending: ((requestId: string) => void) | undefined;
   let onApprovalsResolved: (() => void) | undefined;
@@ -651,7 +646,7 @@ describe("LiveVoiceSession room reveal", () => {
       startVoiceTurn,
       streamTtsAudio,
     });
-    return { ...harness, getCallbacks, ttsTexts };
+    return { ...harness, getCallbacks, ttsTexts, startVoiceTurn };
   }
 
   /**
@@ -1093,7 +1088,7 @@ describe("LiveVoiceSession spoken session controls", () => {
         ...(sessionControls ? { sessionControls } : {}),
       },
     });
-    return { ...harness, getCallbacks, ttsTexts };
+    return { ...harness, getCallbacks, ttsTexts, startVoiceTurn };
   }
 
   test("a reply ending with [END_CALL] sends an end control after tts_done", async () => {
@@ -1213,9 +1208,7 @@ describe("LiveVoiceSession spoken session controls", () => {
     ]);
 
     await startReleasedTurn(session, getCallbacks);
-    const prompt =
-      (startVoiceTurn as ReturnType<typeof mock>).mock.calls[0]?.[0]
-        ?.voiceControlPrompt ?? "";
+    const prompt = startVoiceTurn.mock.calls[0]?.[0]?.voiceControlPrompt ?? "";
 
     expect(prompt).toContain("[MUTE]");
     expect(prompt).not.toContain("[END_CALL]");

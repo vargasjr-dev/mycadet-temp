@@ -67,7 +67,7 @@ mock.module("../daemon/disk-pressure-guard.js", () => ({
       error: evaluateError,
     };
   },
-  getDiskPressureStatus: () => makeOpenStatus(),
+  getDiskPressureStatus: makeOpenStatus,
   acknowledgeDiskPressureLock: () => ({
     ok: false,
     reason: "not_locked",

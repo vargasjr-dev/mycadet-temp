@@ -110,7 +110,9 @@ function removePkbBuffer(): void {
   rmSync(join(tmpWorkspace, "pkb", "buffer.md"), { force: true });
 }
 
-function countPendingJobs(type: string): number {
+function countPendingJobs(
+  type: (typeof memoryJobs.$inferSelect)["type"],
+): number {
   return getMemoryDb()!
     .select()
     .from(memoryJobs)

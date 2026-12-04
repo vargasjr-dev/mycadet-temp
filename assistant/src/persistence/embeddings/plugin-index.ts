@@ -255,14 +255,6 @@ export async function computeEmbedding(
   return embedDense(config, input);
 }
 
-/**
- * Generate the sparse (lexical) vector for a text, using the same encoder the
- * host uses for hybrid search. Pure and local: no backend call, no persistence.
- */
-export function computeSparseEmbedding(text: string): SparseEmbedding {
-  return generateSparseEmbedding(text);
-}
-
 // ── Plugin-owned index ───────────────────────────────────────────────────────
 
 /**

@@ -26,6 +26,13 @@
 
 import { createHash, randomUUID } from "node:crypto";
 
+import {
+  ChannelConversationTypeSchema,
+  TrustClassSchema,
+} from "@mycadet/gateway-client";
+import { CHANNEL_IDS } from "@mycadet/service-contracts/channels";
+import { z } from "zod";
+
 import { getConfig } from "../config/loader.js";
 import type { AssistantConfig } from "../config/schema.js";
 import { FALLBACK_TURN_TRUST } from "../daemon/trust-context.js";
@@ -131,7 +138,8 @@ interface StartWorkflowCommon {
 export interface WorkflowRunManagerDeps {
   executeWorkflow: typeof executeWorkflow;
   leafRunner: typeof runLeaf;
-  journal: typeof journalStore;
+  journal: import("./engine.js").WorkflowJournal &
+    Pick<typeof journalStore, "markRunningAsInterrupted" | "listRuns">;
   getConfig: () => AssistantConfig;
   wake: typeof wakeAgentForOpportunity;
   broadcast: typeof broadcastMessage;
@@ -148,7 +156,7 @@ function defaultDeps(): WorkflowRunManagerDeps {
     getConfig,
     wake: wakeAgentForOpportunity,
     broadcast: broadcastMessage,
-    newRunId: () => randomUUID(),
+    newRunId: randomUUID,
     getWorkflow: library.getWorkflow,
   };
 }
@@ -537,13 +545,29 @@ interface RunContext {
   trustContext: TrustContext;
 }
 
-/** The trust classes a persisted trust snapshot may legitimately carry. */
-const VALID_TRUST_CLASSES: ReadonlySet<TrustContext["trustClass"]> = new Set([
-  "guardian",
-  "trusted_contact",
-  "unverified_contact",
-  "unknown",
-]);
+const resumeTrustSchema = z.looseObject({
+  sourceChannel: z.enum(CHANNEL_IDS),
+  trustClass: TrustClassSchema,
+  guardianChatId: z.string().optional(),
+  guardianExternalUserId: z.string().optional(),
+  guardianPrincipalId: z.string().optional(),
+  requesterIdentifier: z.string().optional(),
+  requesterDisplayName: z.string().optional(),
+  requesterSenderDisplayName: z.string().optional(),
+  requesterMemberDisplayName: z.string().optional(),
+  requesterTimezone: z.string().optional(),
+  requesterTimezoneLabel: z.string().optional(),
+  requesterTimezoneOffsetSeconds: z.number().optional(),
+  requesterExternalUserId: z.string().optional(),
+  requesterChatId: z.string().optional(),
+  sourceMessageId: z.string().optional(),
+  sourceThreadId: z.string().optional(),
+  conversationType: ChannelConversationTypeSchema.optional(),
+  requesterContactId: z.string().optional(),
+  memberStatus: z.string().optional(),
+  memberPolicy: z.string().optional(),
+  requesterInteractionCount: z.number().optional(),
+});
 
 /**
  * Reconstruct the {@link TrustContext} for a resumed run from its persisted
@@ -556,17 +580,7 @@ const VALID_TRUST_CLASSES: ReadonlySet<TrustContext["trustClass"]> = new Set([
  * internal guardian context, which would clear the side-effect approval gate.
  */
 function reconstructResumeTrustContext(persisted: unknown): TrustContext {
-  if (persisted && typeof persisted === "object") {
-    const candidate: Partial<TrustContext> = persisted;
-    if (
-      typeof candidate.trustClass === "string" &&
-      VALID_TRUST_CLASSES.has(candidate.trustClass)
-    ) {
-      // The snapshot is a well-formed trust context — replay it verbatim.
-      return candidate as TrustContext;
-    }
-  }
-  return FALLBACK_TURN_TRUST;
+  return resumeTrustSchema.safeParse(persisted).data ?? FALLBACK_TURN_TRUST;
 }
 
 /**

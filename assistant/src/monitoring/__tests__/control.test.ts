@@ -50,17 +50,6 @@ function stubProcessKill(
   };
 }
 
-function stubBunSpawn(
-  makeChild: () => {
-    unref: () => void;
-    kill: () => void;
-    pid: number;
-    exited?: Promise<unknown>;
-  },
-): () => void {
-  return overrideWorkerSpawnForTesting(makeChild);
-}
-
 function neverExits(): Promise<unknown> {
   return new Promise(() => {});
 }
@@ -85,7 +74,7 @@ afterEach(() => {
 
 describe("spawnMonitoringWorkerProcess", () => {
   test("returns the PID when the monitor writes its file immediately", async () => {
-    const restore = stubBunSpawn(() => {
+    const restore = overrideWorkerSpawnForTesting(() => {
       writeFileSync(pidPath, "4242");
       return {
         unref: () => {},
@@ -107,7 +96,7 @@ describe("spawnMonitoringWorkerProcess", () => {
 
   test("fails fast when the child exits during startup", async () => {
     let killed = false;
-    const restore = stubBunSpawn(() => ({
+    const restore = overrideWorkerSpawnForTesting(() => ({
       unref: () => {},
       kill: () => {
         killed = true;
@@ -131,7 +120,7 @@ describe("spawnMonitoringWorkerProcess", () => {
 
   test("terminates a still-alive child on timeout when asked", async () => {
     let killed = false;
-    const restore = stubBunSpawn(() => ({
+    const restore = overrideWorkerSpawnForTesting(() => ({
       unref: () => {},
       kill: () => {
         killed = true;
@@ -156,7 +145,7 @@ describe("spawnMonitoringWorkerProcess", () => {
   test("spawns when the PID file names an unrelated live process", async () => {
     writeFileSync(pidPath, String(process.pid));
     let spawned = false;
-    const restore = stubBunSpawn(() => {
+    const restore = overrideWorkerSpawnForTesting(() => {
       spawned = true;
       writeFileSync(pidPath, "4242");
       return {

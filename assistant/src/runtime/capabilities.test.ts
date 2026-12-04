@@ -65,9 +65,9 @@ const MATRIX: Record<TrustClass, CapabilitySet> = {
 };
 
 describe("resolveCapabilities", () => {
-  for (const trustClass of Object.keys(MATRIX) as TrustClass[]) {
+  for (const [trustClass, expected] of Object.entries(MATRIX)) {
     test(`resolves the full capability set for "${trustClass}"`, () => {
-      expect(resolveCapabilities(trustClass)).toEqual(MATRIX[trustClass]);
+      expect(resolveCapabilities(trustClass)).toEqual(expected);
     });
   }
 

@@ -324,16 +324,12 @@ export function createStorageAccessor<T>(
     return watchSetting(key, onStoreChange);
   }
 
-  function getSnapshot(): T {
-    return load();
-  }
-
   function getServerSnapshot(): T {
     return fallback;
   }
 
   function useValue(): T {
-    return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+    return useSyncExternalStore(subscribe, load, getServerSnapshot);
   }
 
   return { load, save, remove, key, scope, subscribe, useValue };

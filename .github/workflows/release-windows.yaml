@@ -225,6 +225,8 @@ jobs:
           AZURE_TRUSTED_SIGNING_ENDPOINT: https://eus.codesigning.azure.net/
           AZURE_TRUSTED_SIGNING_ACCOUNT: mycadet
           AZURE_TRUSTED_SIGNING_PROFILE: mycadet
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         run: bunx electron-builder --win --config electron-builder.config.cjs --publish never
 
       - name: Verify signatures

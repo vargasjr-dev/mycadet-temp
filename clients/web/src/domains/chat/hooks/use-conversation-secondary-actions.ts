@@ -7,20 +7,16 @@
  * unarchive, delete, pin, rename, mark read/unread) live in `useConversationActions`.
  */
 
-import { t } from "@/i18n";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { useCallback, useEffect, useRef } from "react";
 
 import { useNavigate } from "react-router";
-import { toast } from "@mycadet/design-library";
 
 import type { Conversation } from "@/types/conversation-types";
 import {
-  conversationsByIdRetryPost,
   conversationsForkPost,
 } from "@/generated/daemon/sdk.gen";
-import { ApiError } from "@/utils/api-errors";
 import { isElectron } from "@/runtime/is-electron";
 import { openPopoutWindow } from "@/runtime/popout-window";
 import { navigateToConversation } from "@/utils/conversation-navigation";
@@ -49,7 +45,6 @@ export interface UseConversationSecondaryActionsParams {
 export interface UseConversationSecondaryActionsReturn {
   handleForkConversation: (throughMessageId: string) => Promise<void>;
   handleForkConversationFromMenu: () => void;
-  handleRetryLatestTurn: () => Promise<void>;
   handleInspectConversation: (conversation: Conversation) => void;
   handleInspectMessage: (messageId: string) => void;
   handleOpenInNewWindow: (conversation: Conversation) => void;
@@ -129,35 +124,6 @@ export function useConversationSecondaryActions({
     },
     [refreshConversations, navigate],
   );
-
-  // Discards the latest assistant display turn and re-runs generation from
-  // its user message. Fire-and-forget: the daemon acknowledges with 202, the
-  // regenerated turn streams over the existing SSE events, and the discarded
-  // rows disappear via the messages sync invalidation — no local state to
-  // update here.
-  const handleRetryLatestTurn = useCallback(async () => {
-    const assistantId = getActiveAssistantId();
-    const activeConversationId =
-      useConversationStore.getState().activeConversationId;
-    if (!assistantId || !activeConversationId) {
-      return;
-    }
-    haptic.light();
-
-    try {
-      await conversationsByIdRetryPost({
-        path: { assistant_id: assistantId, id: activeConversationId },
-        throwOnError: true,
-      });
-    } catch (err) {
-      captureError(err, { context: "retry_latest_turn" });
-      toast.error(
-        err instanceof ApiError && err.status === 409
-          ? t("chat:useConversationSecondaryActions.assistantBusy")
-          : t("chat:useConversationSecondaryActions.retryFailed"),
-      );
-    }
-  }, []);
 
   const handleForkConversationFromMenu = useCallback(() => {
     const latestPersisted = transcriptRef.current.findLast((m) => m.id != null);
@@ -252,7 +218,6 @@ export function useConversationSecondaryActions({
   return {
     handleForkConversation,
     handleForkConversationFromMenu,
-    handleRetryLatestTurn,
     handleInspectConversation,
     handleInspectMessage,
     handleOpenInNewWindow,

@@ -296,12 +296,12 @@ const emailProbe: ChannelProbe = {
    * Ask the cloud whether an inbox address is registered, falling back to
    * a "your own" provider credential. The cloud's email-addresses API is
    * the only writer of managed inbox registrations (nothing about one lands
-   * in workspace config), and a BYO deployment's configuration claim is its
+   * in workspace config), and a credential-backed deployment's configuration claim is its
    * stored provider API key, so those are the only sources this check may
    * read.
    *
    * Three outcomes, matching the Telegram probe: an answer passes or fails
-   * the check outright, and an unreachable platform (with no BYO credential
+   * the check outright, and an unreachable platform (with no provider credential
    * to fall back to) is indeterminate, which is not evidence of a fault and
    * must not report the channel broken.
    */
@@ -321,15 +321,15 @@ const emailProbe: ChannelProbe = {
     const name = "inbox_configured";
 
     if (inbox.status !== "registered") {
-      const { resolveConfiguredByoEmailService } =
-        await import("../email/byo-email-credential.js");
-      const byoService = await resolveConfiguredByoEmailService();
-      if (byoService) {
+      const { resolveConfiguredEmailService } =
+        await import("../email/email-service.js");
+      const emailService = await resolveConfiguredEmailService();
+      if (emailService && emailService !== "cadet") {
         return [
           {
             name,
             passed: true,
-            message: `Email is configured through your own provider (${byoService} API key is stored)`,
+            message: `Email is configured through your own provider (${emailService} API key is stored)`,
           },
         ];
       }
@@ -642,7 +642,7 @@ const discordProbe: ChannelProbe = {
 // ── Service ─────────────────────────────────────────────────────────────────
 
 export class ChannelReadinessService {
-  private probes = new Map<ChannelId, ChannelProbe>();
+  private probes = new Map<string, ChannelProbe>();
   private snapshots = new Map<string, ChannelReadinessSnapshot>();
 
   registerProbe(probe: ChannelProbe): void {
@@ -656,7 +656,7 @@ export class ChannelReadinessService {
    * missing.
    */
   async getReadiness(
-    channel?: ChannelId,
+    channel?: string,
     includeRemote?: boolean,
   ): Promise<ChannelReadinessSnapshot[]> {
     const channels = channel ? [channel] : Array.from(this.probes.keys());
@@ -807,7 +807,7 @@ export class ChannelReadinessService {
     this.snapshots.clear();
   }
 
-  private unsupportedSnapshot(channel: ChannelId): ChannelReadinessSnapshot {
+  private unsupportedSnapshot(channel: string): ChannelReadinessSnapshot {
     return {
       channel,
       ready: false,
@@ -824,7 +824,7 @@ export class ChannelReadinessService {
     };
   }
 
-  private snapshotCacheKey(channel: ChannelId): string {
+  private snapshotCacheKey(channel: string): string {
     return `${channel}::__default__`;
   }
 }

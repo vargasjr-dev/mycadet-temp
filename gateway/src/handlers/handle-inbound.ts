@@ -6,7 +6,6 @@ import {
   type TrustVerdict,
   resolveInboundEventKind,
 } from "@mycadet/gateway-client";
-import type { GatewayConfig } from "../config.js";
 import { ContactStore } from "../db/contact-store.js";
 import { getLogger } from "../logger.js";
 import { resolveAdmissionPolicy } from "../risk/admission-policy-cache.js";
@@ -115,7 +114,6 @@ function normalizeTransportHints(hints: string[] | undefined): string[] {
  * of it will.
  */
 export async function admitInbound(
-  config: GatewayConfig,
   event: GatewayInboundEvent,
   options?: HandleInboundOptions,
 ): Promise<InboundAdmission> {
@@ -157,7 +155,6 @@ export async function admitInbound(
   const routing =
     options?.routingOverride ??
     resolveAssistant(
-      config,
       event.message.conversationExternalId,
       event.actor.actorExternalId,
     );
@@ -325,11 +322,10 @@ export async function admitInbound(
 }
 
 export async function handleInbound(
-  config: GatewayConfig,
   event: GatewayInboundEvent,
   options?: HandleInboundOptions,
 ): Promise<InboundResult> {
-  const admission = await admitInbound(config, event, options);
+  const admission = await admitInbound(event, options);
   if (!admission.admitted) {
     return admission.result;
   }
@@ -343,7 +339,6 @@ export async function handleInbound(
 
   try {
     const response = await forwardToRuntime(
-      config,
       {
         sourceChannel: event.sourceChannel,
         interface: event.sourceChannel,

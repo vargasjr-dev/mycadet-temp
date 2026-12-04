@@ -9,13 +9,12 @@ import { readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, win32 } from "node:path";
 
+import { getGatewayInternalBaseUrl } from "../../config/env.js";
+import { getDataDir, getWorkspaceDir } from "../../util/layout.js";
 import {
   pathListDelimiter,
   prependUniquePathEntries,
-} from "@mycadet/environments/shell";
-
-import { getGatewayInternalBaseUrl } from "../../config/env.js";
-import { getDataDir, getWorkspaceDir } from "../../util/layout.js";
+} from "../../util/shell-invocation.js";
 
 export const SAFE_ENV_VARS = [
   "PATH",

@@ -1,3 +1,4 @@
+import { getObjectProperty } from "../../util/object.js";
 /**
  * Configurable stub factory for `channels/gateway-verification-sessions.js`.
  *
@@ -73,7 +74,7 @@ export interface GatewayVerificationSessionsStub {
 export function createGatewayVerificationSessionsStub(options: {
   mintResult: () => GatewaySessionMintResult;
 }): GatewayVerificationSessionsStub {
-  const unreachable = {
+  const reachableDefaults = {
     all: false,
     resolveBootstrapToken: false,
     bindSessionIdentity: false,
@@ -84,6 +85,8 @@ export function createGatewayVerificationSessionsStub(options: {
     findActiveSession: false,
     getPendingSession: false,
   };
+
+  const unreachable = { ...reachableDefaults };
 
   const calls: GatewayVerificationSessionsStub["calls"] = {
     resolveBootstrapToken: [],
@@ -146,9 +149,7 @@ export function createGatewayVerificationSessionsStub(options: {
     findActiveSession: async (...args: unknown[]) => {
       calls.sessionReads.push("findActiveSession");
       throwIfUnreachable("findActiveSession");
-      const wantedActor = (
-        args[1] as { expectedExternalUserId?: string } | undefined
-      )?.expectedExternalUserId;
+      const wantedActor = getObjectProperty(args[1], "expectedExternalUserId");
       if (
         wantedActor !== undefined &&
         state.activeSession?.expectedExternalUserId !== wantedActor
@@ -165,11 +166,7 @@ export function createGatewayVerificationSessionsStub(options: {
   };
 
   function reset(): void {
-    for (const key of Object.keys(unreachable) as Array<
-      keyof typeof unreachable
-    >) {
-      unreachable[key] = false;
-    }
+    Object.assign(unreachable, reachableDefaults);
     for (const recorder of Object.values(calls)) {
       recorder.length = 0;
     }

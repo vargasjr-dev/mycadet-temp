@@ -41,14 +41,10 @@ function clearConnections(): void {
   getDb().delete(providerConnections).run();
 }
 
-function normalizeTimestamps<T extends object>(
-  obj: T,
-): Omit<T, "createdAt" | "updatedAt"> {
-  const {
-    createdAt: _c,
-    updatedAt: _u,
-    ...rest
-  } = obj as T & { createdAt?: unknown; updatedAt?: unknown };
+function normalizeTimestamps<
+  T extends { createdAt?: unknown; updatedAt?: unknown },
+>(obj: T): Omit<T, "createdAt" | "updatedAt"> {
+  const { createdAt: _c, updatedAt: _u, ...rest } = obj;
   return rest;
 }
 

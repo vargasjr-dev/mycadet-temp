@@ -154,15 +154,23 @@ jobs:
           path: clients/android/app/build/outputs/bundle/${{ inputs.environment }}Release/*.aab
           if-no-files-found: error
 
-      - name: Authenticate to GCP
-        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-
       - name: Publish to Google Play
+        env:
+          # The Google Play publisher service account's key (see
+          # mycadet-cloud terraform modules/prod/github-secrets-android.tf):
+          # the only machine credential Google offers for the Play
+          # Developer API, scoped by its Play Console invite to
+          # publishing alone. Deliberately NOT workload-identity — the
+          # OSS repo holds no GCP project access, just this one key.
+          ANDROID_PLAY_PUBLISHER_JSON: ${{ secrets.ANDROID_PLAY_PUBLISHER_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: /tmp/play-publisher.json
         run: |
-          set -euo pipefail
+          if [ -z "$ANDROID_PLAY_PUBLISHER_JSON" ]; then
+            echo "::warning::ANDROID_PLAY_PUBLISHER_JSON is not configured; the signed AAB rides as this run's artifact, unpublished to Google Play"
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$ANDROID_PLAY_PUBLISHER_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
           shopt -s nullglob
           bundles=(clients/android/app/build/outputs/bundle/${{ inputs.environment }}Release/*.aab)
           if [ "${#bundles[@]}" -ne 1 ]; then
@@ -180,4 +188,5 @@ jobs:
         if: ${{ always() }}
         run: |
           rm -f /tmp/cadet-android-upload.jks
+          rm -f /tmp/play-publisher.json
           rm -f clients/android/app/google-services.json

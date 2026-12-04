@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 /**
  * Process teardown reaches every local embedding worker the process owns.
  *
@@ -9,12 +10,11 @@ import { expect, test } from "bun:test";
 import { AssistantConfigSchema } from "../../config/schema.js";
 import {
   clearEmbeddingBackendCache,
+  LazyLocalEmbeddingBackend,
   selectEmbeddingBackend,
   shutdownEmbeddingBackends,
 } from "./embedding-backend.js";
-
-/** Reach past `private`, which is compile-time only, so tests drive real state. */
-type Internals = any;
+import { LocalEmbeddingBackend } from "./embedding-local.js";
 
 /**
  * A backend-cache reset forgets a backend whose disposal is waiting on
@@ -25,18 +25,21 @@ test("shutdown reaps a busy local worker the cache has already forgotten", async
     memory: { embeddings: { provider: "local" } },
   });
   const { backend } = await selectEmbeddingBackend(config);
-  const delegate = await (backend as Internals).getDelegate();
+  assert(backend instanceof LazyLocalEmbeddingBackend);
+  const delegate = await backend["getDelegate"]();
+  assert(delegate instanceof LocalEmbeddingBackend);
   let killed = false;
-  delegate.workerProc = {
+  delegate["workerProc"] = {
     pid: 7201,
     exited: new Promise<number>(() => {}),
     kill() {
       killed = true;
     },
     stdin: { write: () => 0, flush: () => 0 },
+    stdout: new ReadableStream(),
   };
-  delegate.terminateGraceMs = 10;
-  delegate.activeEmbeds = 1;
+  delegate["terminateGraceMs"] = 10;
+  delegate["activeEmbeds"] = 1;
 
   clearEmbeddingBackendCache();
   expect(killed).toBe(false);

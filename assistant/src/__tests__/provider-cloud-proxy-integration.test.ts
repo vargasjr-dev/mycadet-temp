@@ -7,7 +7,7 @@ import type {
 import { z } from "zod";
 
 import type { Services } from "../config/schemas/services.js";
-import { PLATFORM_PROVIDER_META } from "../providers/cloud-proxy/constants.js";
+import { PLATFORM_PROVIDER_META } from "../providers/cloud-proxy/provider-meta.js";
 import { credentialKey } from "../security/credential-key.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 import { useMemorySecureKeyMap } from "./helpers/secure-keys.js";

@@ -30,13 +30,13 @@ function makeFakeCdp(
   return {
     kind,
     conversationId,
-    async send<T>(
+    async send(
       method: string,
       params?: Record<string, unknown>,
-    ): Promise<T> {
+    ): Promise<unknown> {
       cdpSendCalls.push({ method, params });
       const value = cdpSendHandler(method, params);
-      return (await value) as T;
+      return value;
     },
     dispose() {
       _cdpDisposed = true;
@@ -711,10 +711,17 @@ describe("browser_mode wiring through tool execution", () => {
           {},
           {
             ...ctx,
-            cdpClient: makeFakeCdp(
-              "cdp-inspect",
-              `desktop-browser:${ctx.conversationId}`,
-            ),
+            cdpClient: {
+              ...makeFakeCdp(
+                "cdp-inspect",
+                `desktop-browser:${ctx.conversationId}`,
+              ),
+              async send() {
+                throw new Error(
+                  "Releasing the desktop client should not send CDP commands",
+                );
+              },
+            },
           },
         );
         expect(desktop.isError).toBe(false);

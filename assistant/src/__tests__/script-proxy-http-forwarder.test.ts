@@ -5,15 +5,18 @@ import http, {
 } from "node:http";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import { createProxyServer } from "../outbound-proxy/index.js";
 
 /** Shape of the JSON body echoed by the upstream test server. */
-interface EchoBody {
-  method: string;
-  url: string;
-  headers: Record<string, string | string[] | undefined>;
-  body: string;
-}
+const echoBodySchema = z.object({
+  method: z.string(),
+  url: z.string(),
+  headers: z.record(z.string(), z.union([z.string(), z.array(z.string())])),
+  body: z.string(),
+});
+type EchoBody = z.infer<typeof echoBodySchema>;
 
 /** Start an HTTP server and return its URL + cleanup handle. */
 function listenEphemeral(
@@ -119,7 +122,11 @@ describe("http-forwarder", () => {
             resolve(
               new Response(Buffer.concat(chunks), {
                 status: res.statusCode!,
-                headers: res.headers as Record<string, string>,
+                headers: Object.entries(res.headers).flatMap(([key, value]) => {
+                  const values =
+                    typeof value === "string" ? [value] : (value ?? []);
+                  return values.map((entry): [string, string] => [key, entry]);
+                }),
               }),
             );
           });
@@ -130,7 +137,7 @@ describe("http-forwarder", () => {
     });
 
     expect(response.status).toBe(200);
-    const data = (await response.json()) as EchoBody;
+    const data = echoBodySchema.parse(await response.json());
     expect(data.method).toBe("GET");
     expect(data.url).toBe("/hello?a=1");
     expect(data.headers["x-custom"]).toBe("test-value");

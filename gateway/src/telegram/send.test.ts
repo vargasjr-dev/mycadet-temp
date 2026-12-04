@@ -1,6 +1,4 @@
 import { describe, it, expect, mock, beforeEach, afterEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
-import { makeGatewayConfig } from "../__tests__/helpers/gateway-config.js";
 import type { CredentialCache } from "../credential-cache.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
 import { credentialKey } from "../credential-key.js";
@@ -21,10 +19,6 @@ mock.module("../fetch.js", () => ({
 }));
 
 const { sendTelegramReply } = await import("./send.js");
-
-const baseConfig: GatewayConfig = makeGatewayConfig({
-  runtimeProxyRequireAuth: true,
-});
 
 /** Mock credential cache providing test bot token. */
 const testCreds: CredentialCache = {
@@ -84,7 +78,7 @@ afterEach(() => {
 
 describe("sendTelegramReply", () => {
   it("sends a plain message without reply_markup", async () => {
-    await sendTelegramReply(baseConfig, "chat-1", "Hello", testOpts);
+    await sendTelegramReply("chat-1", "Hello", testOpts);
 
     expect(fetchCalls).toHaveLength(1);
     expect(fetchCalls[0].url).toContain("/sendMessage");
@@ -97,7 +91,7 @@ describe("sendTelegramReply", () => {
   it("splits long text into one sendMessage per chunk", async () => {
     // Exceeds TELEGRAM_MAX_MESSAGE_LEN (4000 chars)
     const longText = "A".repeat(4001);
-    await sendTelegramReply(baseConfig, "chat-1", longText, testOpts);
+    await sendTelegramReply("chat-1", longText, testOpts);
 
     expect(fetchCalls).toHaveLength(2);
     for (const call of fetchCalls) {

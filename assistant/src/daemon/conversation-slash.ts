@@ -1,3 +1,5 @@
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import type { InterfaceId } from "../channels/types.js";
 import { getConversationProfilesForProvider } from "../config/default-profile-catalog.js";
 import { resolveEffectiveContextWindow } from "../config/llm-context-resolution.js";
@@ -10,7 +12,6 @@ import {
 } from "../config/loader.js";
 import { orderProfileKeys } from "../config/profile-order.js";
 import { getConversationOverrideProfile } from "../persistence/conversation-crud.js";
-import { PROVIDER_CATALOG } from "../providers/model-catalog.js";
 import { getConfiguredProviders } from "../providers/provider-availability.js";
 import { isPlainObject } from "../util/object.js";
 

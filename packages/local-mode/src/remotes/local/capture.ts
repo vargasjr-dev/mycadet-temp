@@ -1,5 +1,5 @@
 import { cp, lstat, mkdir } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 
 import { getLocalInstanceDir } from "./instance";
 import { persistent, STATE_ROOTS } from "../../state-roots";
@@ -27,17 +27,7 @@ export async function captureLocalRoot(
     await cp(source, join(target, stateRoot), {
       recursive: true,
       verbatimSymlinks: true,
-      filter: async (path) =>
-        persistent(
-          posix.join(
-            stateRoot,
-            path
-              .slice(source.length + 1)
-              .split("\\")
-              .join("/"),
-          ),
-          await lstat(path),
-        ),
+      filter: async (path) => persistent(await lstat(path)),
     });
   }
 }

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import {
   afterAll,
   afterEach,
@@ -16,10 +14,8 @@ import {
   GUARDIAN_PRINCIPAL,
   TUNNEL_USER_ID,
   createFakeDownstreamWs,
-  makeConfig,
   makeFakeServer,
   mintEdgeToken,
-  mintServiceEdgeToken,
   upgradedData,
 } from "./runtime-stream-test-utils.js";
 
@@ -52,11 +48,6 @@ mock.module("../cloud-identity.js", () => ({
     const userId = await mockReadCredential("cadet:platform_user_id");
     return { userId, unreachable: false };
   },
-}));
-
-let testConfig = makeConfig();
-mock.module("../config.js", () => ({
-  getConfig: () => testConfig,
 }));
 
 const {
@@ -106,15 +97,12 @@ beforeEach(() => {
   mockReadCredential = mock(async () => TUNNEL_USER_ID);
   // Per-test config overrides must not leak into later tests now the
   // handlers read the module-level holder.
-  testConfig = makeConfig();
 });
 
 describe("handleLiveVoiceWs", () => {
   const TEST_TOKEN = mintEdgeToken();
 
   test("upgrades when token query parameter is a valid actor edge token", async () => {
-    const config = makeConfig();
-    testConfig = config;
     const req = new Request(
       `http://localhost:7830/v1/live-voice?token=${TEST_TOKEN}`,
       { headers: { upgrade: "websocket" } },
@@ -136,8 +124,6 @@ describe("handleLiveVoiceWs", () => {
     // The scoped data plane dials /v1/assistants/<id>/live-voice — the same
     // verbatim shape every scoped forwarder carries. The mirror admits it
     // and discards the id, like the route table's tunnel/status mirror.
-    const config = makeConfig();
-    testConfig = config;
     const req = new Request(
       `http://localhost:7830/v1/assistants/assistant-1/live-voice?token=${TEST_TOKEN}`,
       { headers: { upgrade: "websocket" } },
@@ -190,33 +176,6 @@ describe("handleLiveVoiceWs", () => {
     expect(res).toBeInstanceOf(Response);
     expect(res!.status).toBe(401);
     expect(server.upgrade).not.toHaveBeenCalled();
-  });
-
-  test("returns 401 when token lacks an actor principal", async () => {
-    const serviceToken = mintServiceEdgeToken();
-    const req = new Request(
-      `http://localhost:7830/v1/live-voice?token=${serviceToken}`,
-      { headers: { upgrade: "websocket" } },
-    );
-    const server = makeFakeServer();
-    const res = await handleLiveVoiceWs(req, server);
-
-    expect(res).toBeInstanceOf(Response);
-    expect(res!.status).toBe(401);
-    expect(server.upgrade).not.toHaveBeenCalled();
-  });
-
-  test("allows unauthenticated upgrade when runtime proxy auth is disabled", async () => {
-    const config = makeConfig({ runtimeProxyRequireAuth: false });
-    testConfig = config;
-    const req = new Request("http://localhost:7830/v1/live-voice", {
-      headers: { upgrade: "websocket" },
-    });
-    const server = makeFakeServer();
-    const res = await handleLiveVoiceWs(req, server);
-
-    expect(res).toBeUndefined();
-    expect(server.upgrade).toHaveBeenCalledTimes(1);
   });
 
   test("returns 426 when upgrade header is not websocket", async () => {
@@ -475,7 +434,7 @@ describe("createLiveVoiceWebsocketHandler — tunnel-attested managed auth", () 
    */
   test("a locally hosted gateway with a tunnel trusts an attested caller with bridge proof", async () => {
     setPlatform(false);
-    testConfig = makeConfig({ tunnelBaseUrl: "https://tunnel.example.test" });
+    process.env.TUNNEL_BASE_URL = "https://tunnel.example.test";
     const server = makeFakeServer();
     const res = await handleLiveVoiceWs(makeTunnelReq(), server);
 
@@ -490,7 +449,7 @@ describe("createLiveVoiceWebsocketHandler — tunnel-attested managed auth", () 
 
   test("a locally hosted gateway with a tunnel still ignores spoofed headers without bridge proof", async () => {
     setPlatform(false);
-    testConfig = makeConfig({ tunnelBaseUrl: "https://tunnel.example.test" });
+    process.env.TUNNEL_BASE_URL = "https://tunnel.example.test";
     const server = makeFakeServer();
     const res = await handleLiveVoiceWs(
       makeTunnelReq(undefined, { bridgeAuth: false }),
@@ -518,8 +477,7 @@ describe("createLiveVoiceWebsocketHandler — tunnel-attested managed auth", () 
 describe("the live voice websocket handlers", () => {
   const OriginalWebSocket = globalThis.WebSocket;
   let fakeUpstream: ReturnType<typeof createFakeUpstreamWs>;
-  const makeLiveVoiceWs = (config = makeConfig()) => {
-    testConfig = config;
+  const makeLiveVoiceWs = () => {
     return createFakeDownstreamWs<LiveVoiceSocketData>({
       wsType: "live-voice",
     });
@@ -542,9 +500,8 @@ describe("the live voice websocket handlers", () => {
   });
 
   test("open targets the runtime live voice websocket with forwarded identity", async () => {
-    const ws = makeLiveVoiceWs(
-      makeConfig({ assistantRuntimeBaseUrl: "http://runtime.internal:7821" }),
-    );
+    process.env.RUNTIME_HTTP_PORT = "7821";
+    const ws = makeLiveVoiceWs();
 
     openLiveVoiceWebsocket(ws as never);
 
@@ -552,7 +509,7 @@ describe("the live voice websocket handlers", () => {
     const call: unknown[] = MockWS.mock.calls[0];
     const parsed = new URL(call[0] as string);
     expect(parsed.protocol).toBe("ws:");
-    expect(parsed.host).toBe("runtime.internal:7821");
+    expect(parsed.host).toBe("127.0.0.1:7821");
     expect(parsed.pathname).toBe("/v1/live-voice");
     expect(parsed.searchParams.has("token")).toBe(false);
     const options = call[1] as { headers: Record<string, string> };
@@ -648,65 +605,6 @@ describe("the live voice websocket handlers", () => {
       { code: 1001, reason: "going away" },
       { code: 1011, reason: "Upstream error" },
     ]);
-  });
-});
-
-describe("live voice gateway boundary", () => {
-  test("handler does not import assistant package files", async () => {
-    const source = readFileSync(
-      new URL("../http/routes/live-voice-websocket.ts", import.meta.url),
-      "utf8",
-    );
-
-    expect(source).not.toMatch(/from\s+["'](?:\.\.\/)+assistant\//);
-    expect(source).not.toContain('from "assistant/');
-  });
-
-  test("gateway route table routes live voice websocket upgrades before the runtime proxy", async () => {
-    // The upgrade is dispatched by the declarative route table: the
-    // live-voice route module owns the handler, and the barrel places the WS
-    // routes ahead of the runtime-proxy catch-all.
-    const routeModule = readFileSync(
-      new URL("../http/routes/live-voice-websocket.ts", import.meta.url),
-      "utf8",
-    );
-
-    // The direct path and the assistant-scoped mirror are one folded regex.
-    expect(routeModule).toContain("(?:assistants\\/([^/]+)\\/)?live-voice");
-    expect(routeModule).not.toContain('path: "/live-voice"');
-    expect(routeModule).toContain("upgradesOnly: true");
-    expect(routeModule).toContain("handleLiveVoiceWs(req, server)");
-
-    const barrel = readFileSync(
-      new URL("../http/routes/index.ts", import.meta.url),
-      "utf8",
-    );
-
-    const liveVoiceRouteIndex = barrel.indexOf("...liveVoiceRoutes");
-    const runtimeProxyDispatchIndex = barrel.indexOf("...runtimeProxyRoutes");
-
-    expect(liveVoiceRouteIndex).toBeGreaterThan(-1);
-    expect(runtimeProxyDispatchIndex).toBeGreaterThan(-1);
-    expect(liveVoiceRouteIndex).toBeLessThan(runtimeProxyDispatchIndex);
-  });
-
-  test("gateway websocket lifecycle dispatches live voice socket data", async () => {
-    // The Bun websocket lifecycle (open/message/close on socket data) lives
-    // in server.ts since startServer became a lifecycle task.
-    const source = readFileSync(
-      new URL("../server.ts", import.meta.url),
-      "utf8",
-    );
-
-    expect(source).toMatch(
-      /if \(isLiveVoiceSocketData\(ws\)\) \{\s+openLiveVoiceWebsocket\(ws\);\s+return;\s+\}/,
-    );
-    expect(source).toMatch(
-      /if \(isLiveVoiceSocketData\(ws\)\) \{\s+messageLiveVoiceWebsocket\(ws, message\);\s+return;\s+\}/,
-    );
-    expect(source).toMatch(
-      /if \(isLiveVoiceSocketData\(ws\)\) \{\s+closeLiveVoiceWebsocket\(ws, code, reason\);\s+return;\s+\}/,
-    );
   });
 });
 

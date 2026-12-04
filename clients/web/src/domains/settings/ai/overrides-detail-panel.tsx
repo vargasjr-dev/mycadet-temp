@@ -22,7 +22,7 @@ import {
   type CallSiteGroup,
   OverridesCallSiteList,
 } from "@/domains/settings/ai/overrides-call-site-list";
-import { useSelectableInferenceProviders } from "@/domains/settings/ai/provider-availability";
+import { selectableInferenceProvidersForAssistant } from "@/domains/settings/ai/provider-availability";
 import { useOverrideDrafts } from "@/domains/settings/ai/use-override-drafts";
 import { profileDisplayLabel } from "@/domains/settings/ai/utils";
 import {
@@ -79,7 +79,8 @@ export function OverridesDetailPanel({
     () => profilesData?.profiles ?? [],
     [profilesData],
   );
-  const selectableInferenceProviders = useSelectableInferenceProviders();
+  const selectableInferenceProviders =
+    selectableInferenceProvidersForAssistant();
   // Older assistants live-inherit blank profile fields at resolution time,
   // so a sparse profile dispatches there and must not be judged incomplete.
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();

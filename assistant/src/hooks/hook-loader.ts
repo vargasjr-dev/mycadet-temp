@@ -62,6 +62,7 @@ import type {
   InitContext,
   ShutdownContext,
 } from "../plugin-api/types.js";
+import { isHookFunction } from "../plugins/external-plugin-loader.js";
 import { listSurfaceDir } from "../plugins/external-plugin-loader.js";
 import {
   evictModule,
@@ -195,8 +196,8 @@ async function importHook(
   evictModule(file.path);
 
   try {
-    const hook = await importWithTimeout<HookFunction>(file.path);
-    if (hook === undefined || typeof hook !== "function") {
+    const hook = await importWithTimeout(file.path);
+    if (!isHookFunction(hook)) {
       log.error(
         { plugin: ownerName, hook: hookName, path: file.path },
         `hook ${hookName} default export must be a function (got ${typeof hook}) — skipping`,

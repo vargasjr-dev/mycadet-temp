@@ -15,6 +15,12 @@
  * (`commitConfigWrite` + the cloud-profile guards), so a CLI-created profile
  * is completed/materialized identically to a UI-created one.
  */
+import {
+  catalogContextWindowTokens,
+  catalogMaxOutputTokens,
+  getModelDisplayName,
+  isModelInCatalog,
+} from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
 
 import { validateInferenceProfileConfig } from "../../api/constants/profile-config-validation.js";
@@ -57,12 +63,6 @@ import {
 } from "../../providers/inference/connection-availability.js";
 import { getConnection } from "../../providers/inference/connections.js";
 import { probeInferenceProfile } from "../../providers/inference/profile-probe.js";
-import {
-  catalogContextWindowTokens,
-  catalogMaxOutputTokens,
-  getModelDisplayName,
-  isModelInCatalog,
-} from "../../providers/model-catalog.js";
 import { isPlainObject } from "../../util/object.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { commitConfigWrite } from "./conversation-query-routes.js";

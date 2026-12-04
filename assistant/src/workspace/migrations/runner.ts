@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 
 import { ensureDir, readTextFileSync } from "../../util/fs.js";
 import { getLogger } from "../../util/logger.js";
+import { isPlainObject } from "../../util/object.js";
 import type {
   MigrationRunContext,
   WorkspaceMigration,
@@ -42,14 +43,34 @@ export function loadCheckpoints(workspaceDir: string): CheckpointFile {
     return { applied: {} };
   }
   try {
-    const data = JSON.parse(raw);
-    if (
-      typeof data === "object" &&
-      data != null &&
-      typeof data.applied === "object" &&
-      data.applied != null
-    ) {
-      return data as CheckpointFile;
+    const data: unknown = JSON.parse(raw);
+    if (isPlainObject(data) && isPlainObject(data.applied)) {
+      const applied = Object.fromEntries(
+        Object.entries(data.applied).flatMap(([id, value]) => {
+          if (!isPlainObject(value)) {
+            return [];
+          }
+          const checkpoint: CheckpointFile["applied"][string] = {
+            appliedAt:
+              typeof value.appliedAt === "string" ? value.appliedAt : "",
+          };
+          const status = value.status;
+          switch (status) {
+            case "started":
+            case "completed":
+            case "rolling_back":
+            case "failed":
+              checkpoint.status = status;
+          }
+          return [[id, checkpoint]];
+        }),
+      );
+      return {
+        applied,
+        ...(typeof data.isNewWorkspace === "boolean"
+          ? { isNewWorkspace: data.isNewWorkspace }
+          : {}),
+      };
     }
     log.warn(
       "Workspace migration checkpoint file has unexpected structure; treating as fresh state",

@@ -41,10 +41,7 @@ import { configureHatchProviderApiKey } from "../../provider-credentials";
 import { saveLockfileAssistant } from "../../lockfile";
 import { exec, execOutput } from "../../exec";
 import { buildImage, serviceImageConfigs, startFileWatcher } from "./watch";
-import type {
-  DockerAssistant,
-  LockfileAssistant,
-} from "../../lockfile-contract";
+import type { LockfileAssistant } from "../../lockfile-contract";
 import { getGatewayUrl } from "../../lockfile-contract";
 import { getOrCreateHostDeviceId } from "../../device-id";
 import {
@@ -315,6 +312,15 @@ export async function ensureDockerInstalled(): Promise<void> {
   // Always add ~/.local/bin to PATH so previously installed binaries are found.
   ensureLocalBinOnPath();
 
+  // If Docker already answers (Docker Desktop, OrbStack, a running Colima,
+  // Linux), there's nothing to install.
+  try {
+    await exec("docker", ["info"]);
+    return;
+  } catch {
+    // Docker isn't running yet. Install or start it below.
+  }
+
   const isLinux = platform() === "linux";
 
   // On Linux, Docker runs natively — only need the docker CLI + daemon.
@@ -569,7 +575,6 @@ export interface HatchDockerParams {
   /** Build from a local source tree and hot-reload on change. */
   watch?: boolean;
   /** Hatch-time config values (key → value). */
-  configValues?: Record<string, string>;
   /**
    * The provider the caller's interactive flow settled on. `undefined` =
    * skip provider credential setup entirely (internal hatches); `null` =
@@ -626,7 +631,7 @@ export interface HatchDockerParams {
 export async function hatchDocker(
   params: HatchDockerParams,
 ): Promise<HatchAssistantResult> {
-  const { name = null, configValues = {} } = params;
+  const { name = null } = params;
   let watch = params.watch ?? false;
   const reporter = params.reporter ?? consoleLifecycleReporter;
   const log = (msg: string) => reporter.log(msg);
@@ -825,7 +830,7 @@ export async function hatchDocker(
     // The hatch's config values ride the assistant's public config API once
     // the container is up (see the `if (ready)` block below) — no side
     // channel, the same route a local hatch and the web client use.
-    const hatchConfigValues = buildHatchConfigValues(configValues, provider);
+    const hatchConfigValues = buildHatchConfigValues(provider);
     const extraAssistantEnv: Record<string, string> = {};
 
     const hostDeviceId = getOrCreateHostDeviceId();

@@ -897,10 +897,7 @@ import {
   recordInjected as recordV3Injected,
 } from "../plugins/defaults/memory/v3/ever-injected-store.js";
 import { installFastTimers } from "./fast-timers.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 import {
   createMockProvider,
   type ScriptedResponse,
@@ -954,12 +951,6 @@ function makeCtx(
     toolExecutor,
   });
 
-  const modeSessions = mockUnownedModeSessions({
-    invalidateStructuralWait: mock(() => false),
-    releaseTurn: () => false,
-    transferTurn: () => undefined,
-  });
-
   const ctx = asConversation({
     conversationId: "test-conv",
     messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
@@ -1008,7 +999,6 @@ function makeCtx(
     pendingSurfaceActions: new Map(),
     surfaceActionRequestIds: new Set<string>(),
     currentTurnSurfaces: [],
-    modeSessions,
 
     workingDir: "/tmp",
     channelCapabilities: undefined,
@@ -1305,43 +1295,6 @@ beforeEach(() => {
   resetPluginRegistryAndRegisterDefaults();
 });
 
-function makeModeSessionDouble(options?: {
-  terminalDisposition?: {
-    status: "completed" | "interrupted";
-    endReason: string;
-  };
-  structuralWait?: boolean;
-  sourceLifetime?: boolean;
-}) {
-  const owner = { id: "session-1", mode: "computer_use" as const };
-  const trackPersistedRow = mock(() => true);
-  const recordStructuralWait = mock(() => options?.structuralWait ?? false);
-  const beginDraining = mock(() => true);
-  const finalizeTurn = mock(() => true);
-  const releaseTurn = mock(() => true);
-  const transferTurn = mock(() => undefined);
-  const coordinator = mockUnownedModeSessions({
-    getTurnOwner: () => owner,
-    getTerminalDisposition: () => options?.terminalDisposition,
-    keepsSessionOpenAfterTurn: () => options?.sourceLifetime ?? false,
-    trackPersistedRow,
-    recordStructuralWait,
-    beginDraining,
-    finalizeTurn,
-    releaseTurn,
-    transferTurn,
-  });
-  return {
-    coordinator,
-    trackPersistedRow,
-    recordStructuralWait,
-    beginDraining,
-    finalizeTurn,
-    releaseTurn,
-    transferTurn,
-  };
-}
-
 describe("prompt cache warming", () => {
   test("attributes provider usage to the conversation", async () => {
     const sendMessage = mock(
@@ -1419,247 +1372,6 @@ describe("prompt cache warming", () => {
 });
 
 describe("session-agent-loop", () => {
-  describe("mode session settlement", () => {
-    test.each(["reply", "provider error"] as const)(
-      "row tracking failures preserve tool output and the final %s",
-      async (outcome) => {
-        const sessions = makeModeSessionDouble();
-        sessions.trackPersistedRow.mockImplementation(() => {
-          throw new Error("session row tracking unavailable");
-        });
-        for (let index = 1; index <= 3; index += 1) {
-          reserveMessageMock.mockImplementationOnce(async () => ({
-            id: `msg-tracking-${index}`,
-            createdAt: 1_700_000_000_050 + index,
-          }));
-        }
-        mockMessageById = {
-          id: "msg-tracking-2",
-          conversationId: "test-conv",
-          createdAt: 1_700_000_000_052,
-          role: "user",
-          content: "[]",
-          metadata: null,
-        };
-        const scripted = createMockProvider([
-          toolUseResponse("tool-123", "file_read", {}),
-          outcome === "reply"
-            ? textResponse("Finished reading")
-            : new Error("upstream unavailable"),
-        ]);
-        let savedToolOutputBeforeFollowup = false;
-        const provider: Provider = {
-          ...scripted.provider,
-          async sendMessage(messages, options) {
-            if (scripted.calls.length === 1) {
-              savedToolOutputBeforeFollowup = inflightDeltaFiles().some(
-                (path) => readFileSync(path, "utf8").includes("file content"),
-              );
-            }
-            return scripted.provider.sendMessage(messages, options);
-          },
-        };
-        const executeTool = mock(async () => ({
-          content: "file content",
-          isError: false,
-        }));
-        const ctx = makeCtx({
-          modeSessions: sessions.coordinator,
-          loopProvider: provider,
-          loopTools: [
-            {
-              name: "file_read",
-              description: "Read a file",
-              input_schema: { type: "object", properties: {} },
-            },
-          ],
-          toolExecutor: executeTool,
-        });
-        const events: AssistantEvent[] = [];
-
-        await runAgentLoopImpl(ctx, "read the file", "msg-user-123", (event) =>
-          events.push(event),
-        );
-
-        expect(executeTool).toHaveBeenCalledTimes(1);
-        expect(scripted.calls).toHaveLength(2);
-        expect(savedToolOutputBeforeFollowup).toBe(true);
-        expect(
-          events.filter((event) => event.type === "assistant_turn_start"),
-        ).toHaveLength(2);
-        expect(
-          events.filter((event) => event.type === "message_complete"),
-        ).toHaveLength(1);
-        expect(events.some((event) => event.type === "error")).toBe(false);
-        expect(inflightDeltaFiles()).toHaveLength(0);
-        expect(sessions.finalizeTurn).toHaveBeenCalledTimes(1);
-        const finalized = finalizeMessageContentMock.mock.calls.map(
-          ([id, content]) => ({ id, content }),
-        );
-        expect(finalized).toContainEqual({
-          id: "msg-tracking-2",
-          content: expect.stringContaining("file content"),
-        });
-        if (outcome === "reply") {
-          expect(finalized).toContainEqual({
-            id: "msg-tracking-3",
-            content: expect.stringContaining("Finished reading"),
-          });
-          expect(addMessageMock).not.toHaveBeenCalled();
-        } else {
-          expect(addMessageMock).toHaveBeenCalledTimes(1);
-          expect(backfillMessageIdOnLogsMock).toHaveBeenCalledWith(
-            "test-conv",
-            "mock-msg-id",
-          );
-          expect(ctx.messages.at(-1)?.content).toEqual([
-            {
-              type: "text",
-              text: mockConversationErrorClassification.userMessage,
-            },
-          ]);
-        }
-      },
-    );
-
-    test("finalizes an owned turn after its assistant output settles", async () => {
-      const sessions = makeModeSessionDouble();
-      const ctx = makeCtx({ modeSessions: sessions.coordinator });
-
-      await runAgentLoopImpl(ctx, "hello", "msg-1", () => {});
-
-      expect(sessions.trackPersistedRow).toHaveBeenCalledWith(
-        "test-req",
-        expect.any(String),
-        expect.anything(),
-      );
-      expect(sessions.beginDraining).not.toHaveBeenCalled();
-      expect(sessions.finalizeTurn).toHaveBeenCalledWith({
-        turnId: "test-req",
-        status: "completed",
-        endedAt: expect.any(Number),
-        endReason: "turn_settled",
-        lastActivityAt: expect.any(Number),
-      });
-    });
-
-    test.each(["throw", "conflict"] as const)(
-      "keeps a delivered reply successful after a finalization %s",
-      async (failedOperation) => {
-        const sessions = makeModeSessionDouble();
-        sessions.finalizeTurn.mockImplementation(() => {
-          if (failedOperation === "throw") {
-            throw new Error("session settlement unavailable");
-          }
-          return false;
-        });
-        const ctx = makeCtx({ modeSessions: sessions.coordinator });
-        const events: AssistantEvent[] = [];
-
-        await runAgentLoopImpl(ctx, "hello", "msg-1", (event) =>
-          events.push(event),
-        );
-
-        expect(
-          events.filter((event) => event.type === "message_complete"),
-        ).toHaveLength(1);
-        expect(events.some((event) => event.type === "error")).toBe(false);
-        expect(sessions.releaseTurn).toHaveBeenCalledWith("test-req", {
-          status: "completed",
-          endReason: "turn_settled",
-        });
-      },
-    );
-
-    test("releases a retired source only after final output settles", async () => {
-      const sessions = makeModeSessionDouble({
-        terminalDisposition: {
-          status: "interrupted",
-          endReason: "browser_cancelled",
-        },
-      });
-      const ctx = makeCtx({ modeSessions: sessions.coordinator });
-
-      await runAgentLoopImpl(ctx, "hello", "msg-1", () => {});
-
-      expect(sessions.beginDraining).not.toHaveBeenCalled();
-      expect(sessions.releaseTurn).toHaveBeenCalledWith("test-req", {
-        status: "completed",
-        endReason: "turn_settled",
-      });
-      expect(sessions.finalizeTurn).not.toHaveBeenCalled();
-    });
-
-    test("keeps a source-lifetime session active across a cancelled turn", async () => {
-      const abortController = new AbortController();
-      const provider: Provider = {
-        name: "mock",
-        async sendMessage(_messages, options) {
-          options?.onEvent?.({ type: "text_delta", text: "partial" });
-          abortController.abort();
-          return textResponse("partial");
-        },
-      };
-      const sessions = makeModeSessionDouble({ sourceLifetime: true });
-      const cancelledCtx = makeCtx({
-        loopProvider: provider,
-        abortController,
-        modeSessions: sessions.coordinator,
-      });
-
-      await runAgentLoopImpl(cancelledCtx, "hello", "msg-1", () => {});
-
-      expect(sessions.releaseTurn).toHaveBeenCalledWith("test-req");
-      expect(sessions.beginDraining).not.toHaveBeenCalled();
-      expect(sessions.finalizeTurn).not.toHaveBeenCalled();
-
-      const laterCtx = makeCtx({ modeSessions: sessions.coordinator });
-      await runAgentLoopImpl(laterCtx, "later", "msg-2", () => {});
-
-      expect(sessions.releaseTurn).toHaveBeenCalledTimes(2);
-      expect(sessions.finalizeTurn).not.toHaveBeenCalled();
-    });
-
-    test("keeps a source-lifetime session active across a failed turn", async () => {
-      const sessions = makeModeSessionDouble({ sourceLifetime: true });
-      const failedCtx = makeCtx({
-        loopProvider: {
-          name: "mock",
-          async sendMessage() {
-            throw new Error("provider failure");
-          },
-        },
-        modeSessions: sessions.coordinator,
-      });
-
-      await runAgentLoopImpl(failedCtx, "hello", "msg-1", () => {});
-
-      expect(sessions.releaseTurn).toHaveBeenCalledWith("test-req");
-      expect(sessions.beginDraining).not.toHaveBeenCalled();
-      expect(sessions.finalizeTurn).not.toHaveBeenCalled();
-    });
-
-    test("keeps an owned turn open for an exact structural response", async () => {
-      const sessions = makeModeSessionDouble({ structuralWait: true });
-      const ctx = makeCtx({
-        modeSessions: sessions.coordinator,
-        pendingSurfaceActions: new Map([
-          ["surface-1", { surfaceType: "form" }],
-        ]),
-      });
-
-      await runAgentLoopImpl(ctx, "hello", "msg-1", () => {});
-
-      expect(sessions.recordStructuralWait).toHaveBeenCalledWith("test-req", {
-        kind: "surface",
-        responseId: "surface-1",
-      });
-      expect(sessions.releaseTurn).toHaveBeenCalledWith("test-req");
-      expect(sessions.beginDraining).not.toHaveBeenCalled();
-      expect(sessions.finalizeTurn).not.toHaveBeenCalled();
-    });
-  });
-
   describe("user-prompt-submit hook failures", () => {
     test.each([true, false, undefined])(
       "fresh memory policy is scoped to the turn (%s)",
@@ -2918,23 +2630,11 @@ describe("session-agent-loop", () => {
         },
       };
 
-      const sessions = makeModeSessionDouble();
-      const ctx = makeCtx({
-        loopProvider: provider,
-        abortController,
-        modeSessions: sessions.coordinator,
-      });
+      const ctx = makeCtx({ loopProvider: provider, abortController });
       await runAgentLoopImpl(ctx, "hello", "msg-1", (msg) => events.push(msg));
 
       const cancelled = events.find((e) => e.type === "generation_cancelled");
       expect(cancelled).toBeDefined();
-      expect(sessions.finalizeTurn).toHaveBeenCalledWith({
-        turnId: "test-req",
-        status: "interrupted",
-        endedAt: expect.any(Number),
-        endReason: "cancelled",
-        lastActivityAt: expect.any(Number),
-      });
     });
 
     // A `task_progress` card mid-run. `data` mirrors what `ui_show` stores for
@@ -2966,7 +2666,10 @@ describe("session-agent-loop", () => {
       if (entry?.surfaceType !== "card") {
         return undefined;
       }
-      return entry.data.templateData?.status;
+      return (
+        entry.data.templateData &&
+        Reflect.get(Object(entry.data.templateData), "status")
+      );
     }
 
     test("settles a running progress card when the user stops the turn", async () => {
@@ -3287,72 +2990,6 @@ describe("session-agent-loop", () => {
       expect(ctx.pendingSurfaceActions.has("page-1")).toBe(true);
       expect(ctx.pendingSurfaceActions.has("stale-table-1")).toBe(false);
       expect(ctx.pendingSurfaceActions.has("stale-form-1")).toBe(false);
-      expect(ctx.modeSessions.invalidateStructuralWait).toHaveBeenCalledTimes(
-        2,
-      );
-      expect(ctx.modeSessions.invalidateStructuralWait).toHaveBeenCalledWith({
-        kind: "surface",
-        responseId: "stale-table-1",
-      });
-      expect(ctx.modeSessions.invalidateStructuralWait).toHaveBeenCalledWith({
-        kind: "surface",
-        responseId: "stale-form-1",
-      });
-    });
-
-    test("tracking cleanup failure does not prevent a new user turn", async () => {
-      const events: AssistantEvent[] = [];
-      const ctx = makeCtx();
-      ctx.pendingSurfaceActions.set("stale-surface", { surfaceType: "form" });
-      ctx.modeSessions.invalidateStructuralWait = () => {
-        throw new Error("session tracking unavailable");
-      };
-      await runAgentLoopImpl(
-        ctx,
-        "hello",
-        "msg-1",
-        (event) => events.push(event),
-        { isUserMessage: true },
-      );
-      expect(ctx.pendingSurfaceActions.has("stale-surface")).toBe(false);
-      expect(
-        events.filter((event) => event.type === "message_complete"),
-      ).toHaveLength(1);
-      expect(events.some((event) => event.type === "error")).toBe(false);
-    });
-
-    test("withholds the dismissal event and keeps the surface pending when its persisted write fails", async () => {
-      const events: AssistantEvent[] = [];
-
-      const ctx = makeCtx();
-      ctx.pendingSurfaceActions.set("stale-table-2", { surfaceType: "table" });
-      mockStoredMessages = [
-        {
-          id: "msg-with-stale-surface",
-          conversationId: "conv-1",
-          role: "assistant",
-          content: [{ type: "ui_surface", surfaceId: "stale-table-2" }],
-          createdAt: 0,
-          metadata: null,
-        },
-      ];
-      updateMessageContentMock.mockImplementationOnce(() => {
-        throw new Error("database is locked");
-      });
-
-      await runAgentLoopImpl(ctx, "hello", "msg-1", (msg) => events.push(msg), {
-        isUserMessage: true,
-      });
-
-      // Announcing a dismissal the DB still holds as pending leaves the client
-      // showing a card the next history reseed reverts.
-      expect(
-        events.filter((e) => e.type === "ui_surface_complete"),
-      ).toHaveLength(0);
-      // The card stays live on the client, so the daemon must keep treating it
-      // as pending; the sweep retries on the next user message.
-      expect(ctx.pendingSurfaceActions.has("stale-table-2")).toBe(true);
-      expect(ctx.modeSessions.invalidateStructuralWait).not.toHaveBeenCalled();
     });
 
     test("dismisses the remaining surfaces when one write fails", async () => {
@@ -3420,7 +3057,6 @@ describe("session-agent-loop", () => {
       expect(completeEvents).toHaveLength(0);
       // The pending surface should still be there
       expect(ctx.pendingSurfaceActions.has("active-table-1")).toBe(true);
-      expect(ctx.modeSessions.invalidateStructuralWait).not.toHaveBeenCalled();
     });
 
     test("no-op when no pending surfaces exist", async () => {
@@ -3482,10 +3118,6 @@ describe("session-agent-loop", () => {
       });
 
       expect(ctx.pendingSurfaceActions.has("stale-table-1")).toBe(false);
-      expect(ctx.modeSessions.invalidateStructuralWait).toHaveBeenCalledWith({
-        kind: "surface",
-        responseId: "stale-table-1",
-      });
       expect(ctx.isProcessing()).toBe(false);
       expect(ctx.abortController).toBeNull();
       expect(ctx.currentRequestId).toBeUndefined();

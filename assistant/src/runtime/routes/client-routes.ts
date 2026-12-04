@@ -11,7 +11,6 @@ import { z } from "zod";
 import { isHttpAuthDisabled } from "../../config/env.js";
 import { listClientConnectionHistory } from "../../persistence/client-connection-events-store.js";
 import { HOST_PROXY_CAPABILITIES } from "../../types/host-capabilities.js";
-import { datesToISO } from "../../util/json.js";
 import { getLogger } from "../../util/logger.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
@@ -107,23 +106,21 @@ export const ROUTES: RouteDefinition[] = [
 
       const now = new Date();
       return {
-        clients: filtered.map((c) =>
-          datesToISO({
-            clientId: c.clientId,
-            interfaceId: c.interfaceId,
-            capabilities: c.capabilities,
-            machineName: c.machineName,
-            clientVersion: c.clientVersion,
-            sseWatchdog: c.sseWatchdog,
-            connectedAt: c.connectedAt,
-            lastActiveAt: c.lastActiveAt,
-            degraded: isClientDegraded(
-              c.lastActiveAt,
-              now,
-              DEFAULT_HEARTBEAT_INTERVAL_MS,
-            ),
-          }),
-        ),
+        clients: filtered.map((c) => ({
+          clientId: c.clientId,
+          interfaceId: c.interfaceId,
+          capabilities: c.capabilities,
+          machineName: c.machineName,
+          clientVersion: c.clientVersion,
+          sseWatchdog: c.sseWatchdog,
+          connectedAt: c.connectedAt.toISOString(),
+          lastActiveAt: c.lastActiveAt.toISOString(),
+          degraded: isClientDegraded(
+            c.lastActiveAt,
+            now,
+            DEFAULT_HEARTBEAT_INTERVAL_MS,
+          ),
+        })),
       };
     },
   },

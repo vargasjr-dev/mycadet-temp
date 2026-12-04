@@ -118,6 +118,7 @@ import {
 } from "@/domains/chat/transcript/transcript-message-body-shared";
 import { workspaceFileContentGet } from "@/generated/daemon/sdk.gen";
 import { saveFile } from "@/runtime/native-file";
+import { useInspectAvailable } from "@/domains/chat/inspector/use-inspect-available";
 
 /**
  * Word-fade cutoff for the streaming trailing text group. The fade wraps
@@ -169,7 +170,6 @@ export function TranscriptMessageBody({
   assistantDisplayName,
   onSurfaceAction,
   onForkConversation,
-  onRetryLatestTurn,
   onInspectMessage,
   onOpenRuleEditor,
   unknownNudgeToolCallIds,
@@ -188,6 +188,7 @@ export function TranscriptMessageBody({
   isLatestMessage = false,
 }: TranscriptMessageBodyProps) {
   const { t } = useTranslation("chat");
+  const inspectAvailable = useInspectAvailable();
   const isSlackMessage = Boolean(message.slackMessage);
   const isSlackReaction = getMessageRenderKind(message) === "slackReaction";
   const isUser = message.role === "user";
@@ -318,21 +319,11 @@ export function TranscriptMessageBody({
       ? () => onForkConversation(actionMessageId)
       : undefined;
   const inspectMessageId = message.id;
+  // Hidden while llm request logging is off — nothing is recorded to inspect.
   const inspectHandler =
-    inspectMessageId && onInspectMessage
+    inspectAvailable && inspectMessageId && onInspectMessage
       ? () => onInspectMessage(inspectMessageId)
       : undefined;
-  // Retry only attaches to the latest persisted assistant message — the turn
-  // the daemon's retry endpoint would discard and re-run. Everything else
-  // (user rows, older assistant rows, optimistic rows) gets no button.
-  const retryHandler =
-    isLatestMessage &&
-    message.role === "assistant" &&
-    !message.isOptimistic &&
-    message.id
-      ? onRetryLatestTurn
-      : undefined;
-
   const { wrapperRef, revealed, toggleRevealed } = useCoarsePointerReveal();
   const slackMessageUrl = getExternalLinkUrl(message.slackMessage?.messageLink);
 
@@ -1270,7 +1261,6 @@ export function TranscriptMessageBody({
           openInSlackUrl={slackMessageUrl}
           onFork={forkHandler}
           onInspect={inspectHandler}
-          onRetry={retryHandler}
           workSummary={
             quietTurn && !quietTurnLive ? (
               <QuietTurnWorkSummary messageId={message.id} groups={groups} />

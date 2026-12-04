@@ -98,7 +98,7 @@ function segmentCountFor(messageId: string): number {
 /** Memory-jobs of `type` whose payload references `messageId` (embed_segment
  *  payloads carry segment metadata, so those are matched by conversation-wide
  *  count instead — callers reset the table between saves). */
-function jobCount(type: string): number {
+function jobCount(type: (typeof memoryJobs.$inferSelect)["type"]): number {
   return getMemoryDb()!
     .select()
     .from(memoryJobs)

@@ -15,7 +15,7 @@ import {
   LLMConfigBase,
   type LLMDefaultConfig,
   type LLMProvider,
-  type ProfileEntry,
+  ProfileEntry,
   RawDefaultSelectionSchema,
 } from "../config/schemas/llm.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
@@ -646,12 +646,14 @@ function repairProfileSelections(
   defaultBlob: LLMDefaultConfig,
   carriedDisables: ReadonlySet<HatchEraProfileKey>,
 ): void {
-  const effectiveEntry = (name: string): ProfileEntry | undefined =>
-    resolveDefaultProfileForProvider(
-      profiles as Record<string, ProfileEntry>,
+  const effectiveEntry = (name: string): ProfileEntry | undefined => {
+    const entry = ProfileEntry.safeParse(profiles[name]);
+    return resolveDefaultProfileForProvider(
+      entry.success ? { [name]: entry.data } : undefined,
       name,
       defaultBlob,
     );
+  };
 
   const advisor = llm.advisorProfile;
   const advisorEntry =

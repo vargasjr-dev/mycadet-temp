@@ -133,7 +133,7 @@ function verdictFor(trustClass: TrustClass): TrustVerdict {
 
 function route(
   admissionPolicy: AdmissionPolicy | null | undefined,
-  verdict?: TrustVerdict | null,
+  verdict?: (Omit<TrustVerdict, "trustClass"> & { trustClass: string }) | null,
 ) {
   return routeSetup({
     callSessionId: "cs_1",
@@ -145,7 +145,9 @@ function route(
   });
 }
 
-function routeOutbound(verdict?: TrustVerdict | null) {
+function routeOutbound(
+  verdict?: (Omit<TrustVerdict, "trustClass"> & { trustClass: string }) | null,
+) {
   return routeSetup({
     callSessionId: "cs_1",
     session: {
@@ -187,7 +189,7 @@ beforeEach(() => {
 describe("routeSetup — unusable verdict fails closed", () => {
   const unusableVerdicts: Array<{
     name: string;
-    verdict: TrustVerdict | null;
+    verdict: Parameters<typeof routeSetup>[0]["verdict"] | null;
   }> = [
     { name: "null verdict", verdict: null },
     {
@@ -225,10 +227,11 @@ describe("routeSetup — unusable verdict fails closed", () => {
     },
     {
       name: "unrecognized trust class (version skew)",
-      verdict: makeVerdict({
-        trustClass: "superadmin" as TrustVerdict["trustClass"],
+      verdict: {
+        ...makeVerdict(),
+        trustClass: "superadmin",
         canonicalSenderId: "+12025550142",
-      }),
+      },
     },
     {
       // Contradictory: the gateway proves guardian identity via a

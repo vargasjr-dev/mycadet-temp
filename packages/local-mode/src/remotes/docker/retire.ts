@@ -3,7 +3,6 @@ import { stopProcess, isCadetProcess } from "../../process";
 import { DockerAssistant, isDockerEntry } from "../../lockfile-contract";
 import { removeDockerResources } from "./common";
 import { sleepDocker } from "./sleep";
-import { DOCKER_STATEFUL_SET_SPEC } from "./statefulset";
 
 /** Silently attempt to stop and remove a Docker container. */
 export async function removeContainer(containerName: string): Promise<void> {

@@ -106,8 +106,13 @@ beforeEach(() => {
       // A group spreads its real module so a stub cannot fall behind the
       // exports a transport imports, which means it also carries constants
       // and untouched functions. Only the spies have anything to clear.
-      const spy = value as { mockClear?: () => void };
-      spy.mockClear?.();
+      if (
+        typeof value === "function" &&
+        "mockClear" in value &&
+        typeof value.mockClear === "function"
+      ) {
+        value.mockClear();
+      }
     }
   }
 });

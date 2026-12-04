@@ -1,3 +1,8 @@
+import {
+  isModelInCatalog,
+  PROVIDER_CATALOG,
+} from "@mycadet/shared/providers/llm-catalog";
+
 import { resolveCallSiteConfig } from "../config/llm-resolver.js";
 import { type LLMConfig } from "../config/schemas/llm.js";
 import { getProviderKeyAsync } from "../security/secure-keys.js";
@@ -24,7 +29,6 @@ import {
   ROUTING_IDENTITY_PROVIDERS,
 } from "./inference/auth.js";
 import { resolveAuth } from "./inference/resolve-auth.js";
-import { isModelInCatalog, PROVIDER_CATALOG } from "./model-catalog.js";
 import { getProviderDefaultModel } from "./model-intents.js";
 import { RetryProvider } from "./retry.js";
 import type { Provider } from "./types.js";

@@ -361,7 +361,7 @@ export function ContactsPage({
       }
     },
     onError: toastOnError(t("contactsPage.createFailed")),
-    onSettled: () => invalidateContacts(),
+    onSettled: invalidateContacts,
   });
 
   // Fresh options reach only the newest mutation, so an older delete's
@@ -496,7 +496,7 @@ export function ContactsPage({
       setMergeDialogOpen(false);
       toast.success(t("contactsPage.mergeSucceeded"));
     },
-    onSettled: () => invalidateContacts(),
+    onSettled: invalidateContacts,
   });
 
   // The mutation object is new every render; its bound methods are not, so
@@ -527,7 +527,7 @@ export function ContactsPage({
   }, [mergeMutation]);
 
   const revokeMutation = useContactchannelsByContactChannelIdPatchMutation({
-    onSuccess: () => invalidateContacts(),
+    onSuccess: invalidateContacts,
   });
 
   const handleRevokeChannel = useCallback(
@@ -625,7 +625,7 @@ export function ContactsPage({
   const verifyChannelMutation = useMutation({
     mutationFn: (args: { channelId: string }) =>
       verifyContactChannel(assistantId, args.channelId),
-    onSuccess: () => invalidateContacts(),
+    onSuccess: invalidateContacts,
     onError: toastOnError(t("contactsPage.verifyFailed")),
   });
 
@@ -643,7 +643,7 @@ export function ContactsPage({
         { type: args.type, address: args.address },
       );
     },
-    onSuccess: () => invalidateContacts(),
+    onSuccess: invalidateContacts,
     onError: toastOnError(t("contactsPage.verifyFailed")),
   });
 

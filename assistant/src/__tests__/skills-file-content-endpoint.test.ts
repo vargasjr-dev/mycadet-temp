@@ -294,6 +294,7 @@ describe("getSkillFileContent — uninstalled skill (provider chain)", () => {
       {
         status: 200,
         body: {
+          name: "SKILL.md",
           type: "file",
           size: 20,
           download_url:

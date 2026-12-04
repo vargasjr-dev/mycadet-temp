@@ -7,7 +7,8 @@
 
 import { proxyForwardToResponse } from "@mycadet/assistant-client";
 
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import { isLoopbackAddress } from "../../util/is-loopback-address.js";
@@ -44,14 +45,13 @@ async function proxyToRuntime(
   upstreamSearch: string,
   clientIp?: string,
 ): Promise<Response> {
-  const config = getConfig();
   const prepared = withForwardedFor(req, clientIp);
   const start = performance.now();
   const response = await proxyForwardToResponse(prepared, {
-    baseUrl: config.assistantRuntimeBaseUrl,
+    baseUrl: getAssistantRuntimeBaseUrl(),
     path: upstreamPath,
     search: upstreamSearch || undefined,
-    timeoutMs: config.runtimeTimeoutMs,
+    timeoutMs: getRuntimeTimeoutMs(),
     fetchImpl,
   });
   const duration = Math.round(performance.now() - start);
@@ -116,30 +116,30 @@ export const ROUTES: RouteDefinition[] = [
     path: "/channel-verification-sessions",
     method: "post",
     auth: "edge",
-    handler: (req) => handleCreateVerificationSession(req),
+    handler: handleCreateVerificationSession,
   },
   {
     path: "/channel-verification-sessions",
     method: "delete",
     auth: "edge",
-    handler: (req) => handleCancelVerificationSession(req),
+    handler: handleCancelVerificationSession,
   },
   {
     path: "/channel-verification-sessions/resend",
     method: "post",
     auth: "edge",
-    handler: (req) => handleResendVerificationSession(req),
+    handler: handleResendVerificationSession,
   },
   {
     path: "/channel-verification-sessions/status",
     method: "get",
     auth: "edge",
-    handler: (req) => handleGetVerificationStatus(req),
+    handler: handleGetVerificationStatus,
   },
   {
     path: "/channel-verification-sessions/revoke",
     method: "post",
     auth: "edge",
-    handler: (req) => handleRevokeVerificationBinding(req),
+    handler: handleRevokeVerificationBinding,
   },
 ];

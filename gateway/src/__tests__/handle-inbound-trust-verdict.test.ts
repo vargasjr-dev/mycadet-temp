@@ -13,7 +13,6 @@
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import type { GatewayConfig } from "../config.js";
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "../runtime/client.js";
 import type { GatewayInboundEvent } from "../channels/inbound-event.js";
@@ -28,7 +27,6 @@ const fetchMock: ReturnType<typeof mock<FetchFn>> = mock(
 let runtimePayloads: RuntimeInboundPayload[] = [];
 const forwardToRuntimeMock = mock(
   async (
-    _config: GatewayConfig,
     payload: RuntimeInboundPayload,
   ): Promise<RuntimeInboundResponse> => {
     runtimePayloads.push(payload);
@@ -129,23 +127,6 @@ function insertChannel(args: {
     .run();
 }
 
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: { default: 50 * 1024 * 1024 },
-    maxAttachmentConcurrency: 3,
-    maxWebhookPayloadBytes: 1048576,
-    port: 7830,
-    routingEntries: [],
-    runtimeInitialBackoffMs: 500,
-    runtimeMaxRetries: 2,
-    runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
-    trustProxy: false,
-  } as unknown as GatewayConfig;
-}
-
 function makeEvent(
   overrides: Record<string, unknown> = {},
 ): GatewayInboundEvent {
@@ -213,7 +194,7 @@ describe("handle-inbound trust verdict stamping", () => {
       status: "active",
     });
 
-    const result = await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    const result = await handleInbound(makeEvent(), ROUTING);
 
     expect(result.forwarded).toBe(true);
     expect(forwardToRuntimeMock).toHaveBeenCalledTimes(1);
@@ -233,7 +214,7 @@ describe("handle-inbound trust verdict stamping", () => {
       status: "active",
     });
 
-    await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    await handleInbound(makeEvent(), ROUTING);
 
     const verdict = runtimePayloads[0]!.sourceMetadata!.trustVerdict!;
     expect(verdict.trustClass).toBe("trusted_contact");
@@ -245,7 +226,7 @@ describe("handle-inbound trust verdict stamping", () => {
   });
 
   test("unknown actor (no rows) → trustVerdict 'unknown', canonicalSenderId set, not resolutionFailed", async () => {
-    await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    await handleInbound(makeEvent(), ROUTING);
 
     const verdict = runtimePayloads[0]!.sourceMetadata!.trustVerdict!;
     expect(verdict.trustClass).toBe("unknown");
@@ -256,7 +237,7 @@ describe("handle-inbound trust verdict stamping", () => {
   });
 
   test("admissionPolicy stamp present and unchanged alongside the new trustVerdict", async () => {
-    const result = await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    const result = await handleInbound(makeEvent(), ROUTING);
 
     expect(result.forwarded).toBe(true);
     const sm = runtimePayloads[0]!.sourceMetadata!;
@@ -273,7 +254,7 @@ describe("handle-inbound trust verdict stamping", () => {
       pendingReplyText: "Verified!",
     };
 
-    const result = await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    const result = await handleInbound(makeEvent(), ROUTING);
 
     expect(result.verificationIntercepted).toBe(true);
     expect(result.forwarded).toBe(false);
@@ -289,7 +270,7 @@ describe("handle-inbound trust verdict stamping", () => {
     // stamp still flows.
     resetGatewayDb();
 
-    const result = await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    const result = await handleInbound(makeEvent(), ROUTING);
 
     expect(result.forwarded).toBe(true);
     expect(forwardToRuntimeMock).toHaveBeenCalledTimes(1);
@@ -310,7 +291,6 @@ describe("handle-inbound trust verdict stamping", () => {
     resetGatewayDb();
 
     await handleInbound(
-      makeConfig(),
       makeEvent({
         actor: { actorExternalId: "   ", displayName: "Blank", username: "" },
       }),
@@ -367,7 +347,7 @@ describe("handle-inbound sender-authentication downgrade", () => {
     // SPF/DKIM/DMARC must NOT inherit that trust.
     insertGuardianEmailContact();
 
-    await handleInbound(makeConfig(), makeEmailEvent(), {
+    await handleInbound(makeEmailEvent(), {
       ...ROUTING,
       senderAuthenticated: false,
     });
@@ -388,7 +368,7 @@ describe("handle-inbound sender-authentication downgrade", () => {
   test("authenticated guardian From: with senderAuthenticated=true → verdict stays guardian", async () => {
     insertGuardianEmailContact();
 
-    await handleInbound(makeConfig(), makeEmailEvent(), {
+    await handleInbound(makeEmailEvent(), {
       ...ROUTING,
       senderAuthenticated: true,
     });
@@ -403,7 +383,7 @@ describe("handle-inbound sender-authentication downgrade", () => {
     // its senders downgraded (enforcement only engages on an explicit false).
     insertGuardianEmailContact();
 
-    await handleInbound(makeConfig(), makeEmailEvent(), ROUTING);
+    await handleInbound(makeEmailEvent(), ROUTING);
 
     const verdict = runtimePayloads[0]!.sourceMetadata!.trustVerdict!;
     expect(verdict.trustClass).toBe("guardian");
@@ -416,7 +396,7 @@ describe("handle-inbound sender-authentication downgrade", () => {
     // instead of getting stranger-lane treatment.
     insertContact({ id: "c-residual", displayName: "Residual Member" });
 
-    await handleInbound(makeConfig(), makeEmailEvent(), {
+    await handleInbound(makeEmailEvent(), {
       ...ROUTING,
       senderAuthenticated: false,
     });
@@ -441,7 +421,7 @@ describe("handle-inbound sender-authentication downgrade", () => {
       status: "active",
     });
 
-    await handleInbound(makeConfig(), makeEmailEvent(), {
+    await handleInbound(makeEmailEvent(), {
       ...ROUTING,
       senderAuthenticated: false,
     });
@@ -471,7 +451,7 @@ describe("handle-inbound contact channel stats", () => {
       externalChatId: "chat-member",
     });
 
-    await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    await handleInbound(makeEvent(), ROUTING);
 
     const channel = readChannel("ch-member");
     expect(channel.interactionCount).toBe(1);
@@ -486,12 +466,12 @@ describe("handle-inbound contact channel stats", () => {
       contactId: "c-member",
       address: "U_USER_1",
     });
-    forwardToRuntimeMock.mockImplementationOnce(async (_config, payload) => {
+    forwardToRuntimeMock.mockImplementationOnce(async (payload) => {
       runtimePayloads.push(payload);
       return { accepted: true, duplicate: true, eventId: "runtime-dup-1" };
     });
 
-    await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    await handleInbound(makeEvent(), ROUTING);
 
     const channel = readChannel("ch-member");
     expect(channel.interactionCount).toBe(0);
@@ -508,7 +488,7 @@ describe("handle-inbound contact channel stats", () => {
       externalChatId: "C_CHAT_1",
     });
 
-    await handleInbound(makeConfig(), makeEvent(), ROUTING);
+    await handleInbound(makeEvent(), ROUTING);
 
     const channel = readChannel("ch-legacy");
     expect(channel.interactionCount).toBe(1);

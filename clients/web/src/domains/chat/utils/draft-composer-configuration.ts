@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { isDispatchableProfile } from "@/assistant/profile-pickers";
 import { useComposerStore } from "@/domains/chat/composer-store";
 import {
-  composerProfiles,
+  modelProfiles,
   type Autonomy,
 } from "@/domains/chat/utils/composer-configuration";
 import {
@@ -38,7 +38,7 @@ export function initializeDraftComposerConfiguration(
   ) {
     return;
   }
-  const profiles = composerProfiles(
+  const profiles = modelProfiles(
     llm?.profiles ?? {},
     llm?.profileOrder ?? [],
   );

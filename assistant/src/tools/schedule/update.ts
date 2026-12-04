@@ -1,11 +1,9 @@
 import { z } from "zod";
 
+import { validateInferenceProfileKey } from "../../config/inference-profile-validation.js";
 import { throwIfCancelled } from "../../plugin-api/tool-cancellation.js";
 import { resolveCapabilities } from "../../runtime/capabilities.js";
-import {
-  formatScheduleInferenceProfile,
-  validateScheduleInferenceProfile,
-} from "../../schedule/inference-profile.js";
+import { formatScheduleInferenceProfile } from "../../schedule/inference-profile.js";
 import { validateRruleSetLines } from "../../schedule/recurrence-engine.js";
 import {
   detectScheduleSyntax,
@@ -224,7 +222,7 @@ export async function executeScheduleUpdate(
     if (parsed.inference_profile === null) {
       updates.inferenceProfile = null;
     } else {
-      const profileError = validateScheduleInferenceProfile(
+      const profileError = validateInferenceProfileKey(
         parsed.inference_profile,
       );
       if (profileError) {

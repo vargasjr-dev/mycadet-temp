@@ -65,7 +65,7 @@ describe("resolveSlackAuth", () => {
     connectionByProvider["slack"] = { id: "conn-1" };
     oauthConnection = { accessToken: "xoxp-oauth" };
 
-    expect((await resolveSlackAuth("user")) as unknown).toBe(oauthConnection);
+    expect<unknown>(await resolveSlackAuth("user")).toBe(oauthConnection);
   });
 
   test("the pasted user token still wins over an OAuth connection", async () => {
@@ -93,7 +93,7 @@ describe("resolveSlackAuth", () => {
   test("resolves the refreshing OAuth connection for legacy installs", async () => {
     connectionByProvider["slack"] = { id: "conn-1" };
     oauthConnection = { accessToken: "xoxb-oauth" };
-    expect((await resolveSlackAuth("bot")) as unknown).toBe(oauthConnection);
+    expect<unknown>(await resolveSlackAuth("bot")).toBe(oauthConnection);
     expect(resolveOAuthCalls).toEqual([
       { provider: "slack", opts: { account: undefined } },
     ]);

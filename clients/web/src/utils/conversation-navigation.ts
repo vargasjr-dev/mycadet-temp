@@ -100,7 +100,7 @@ function isNarrowViewport(): boolean {
  * holding an app by a route that unmounted the chat page, which shows nobody
  * an app and must not put one back on screen.
  */
-function appOnScreenId(): string | null {
+export function keptAppId(): string | null {
   const viewer = useViewerStore.getState();
   if (!isAppMainView(viewer.mainView) || viewer.activeAppId === null) {
     return null;
@@ -118,7 +118,7 @@ function appOnScreenId(): string | null {
  * Narrow viewports have no split layout, so those still fall through to chat.
  */
 export function keepOpenAppBesideConversation(conversationId: string): boolean {
-  if (isNarrowViewport() || appOnScreenId() === null) {
+  if (isNarrowViewport() || keptAppId() === null) {
     return false;
   }
   useConversationStore.getState().setEditingConversationId(conversationId);
@@ -147,16 +147,6 @@ export function revealConversationView(conversationId: string): void {
   if (!keepOpenAppBesideConversation(conversationId)) {
     useViewerStore.getState().setMainView("chat");
   }
-}
-
-/**
- * The app to carry in the next conversation URL: {@link appOnScreenId}, read
- * after `revealConversationView` / `prepareFreshConversation`, which decide
- * whether the app stays. Reads `activeAppId` rather than the loaded
- * `openedAppState`, so an app still loading is already named in the URL.
- */
-export function keptAppId(): string | null {
-  return appOnScreenId();
 }
 
 /**

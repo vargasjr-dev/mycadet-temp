@@ -19,7 +19,10 @@ let ipcCalls: IpcCall[] = [];
 let ipcError: Error | undefined;
 
 const ipcCallPersistentMock = mock(
-  async (method: string, params?: Record<string, unknown>) => {
+  async (
+    method: string,
+    params?: Record<string, unknown>,
+  ): Promise<unknown> => {
     ipcCalls.push({ method, params });
     if (ipcError) {
       throw ipcError;
@@ -194,9 +197,7 @@ describe("verification revoke relay", () => {
 
   test("malformed gateway response surfaces as an error", async () => {
     // Deliberately malformed shape: must fail schema validation, not pass.
-    ipcCallPersistentMock.mockImplementationOnce(
-      async () => ({ ok: "nope" }) as never,
-    );
+    ipcCallPersistentMock.mockImplementationOnce(async () => ({ ok: "nope" }));
 
     let thrown: unknown;
     try {

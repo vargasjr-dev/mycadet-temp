@@ -9,7 +9,7 @@ import type { Command } from "commander";
 
 import { cliIpcCall } from "../../ipc/cli-client.js";
 import { readStdinSync } from "../../util/read-stdin.js";
-import { existsSync, readFileSync } from "../lib/cache-fs.js";
+import { cacheFs } from "../lib/cache-fs.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
 import { registerCommand } from "../lib/register-command.js";
 import { log } from "../logger.js";
@@ -131,13 +131,13 @@ function readPayloadFromStdin(): unknown {
  * Read JSON payload from a file path. Throws on missing file or invalid JSON.
  */
 function readPayloadFromFile(filePath: string): unknown {
-  if (!existsSync(filePath)) {
+  if (!cacheFs.existsSync(filePath)) {
     throw new Error(`File not found: ${filePath}`);
   }
 
   let raw: string;
   try {
-    raw = readFileSync(filePath, "utf-8");
+    raw = cacheFs.readFileSync(filePath, "utf-8");
   } catch (err) {
     throw new Error(
       `Failed to read file "${filePath}": ${err instanceof Error ? err.message : String(err)}`,

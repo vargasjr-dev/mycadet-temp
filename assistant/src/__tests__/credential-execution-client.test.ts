@@ -46,9 +46,13 @@ function createMockTransport(): CesTransport & {
   simulateMessage(raw: string): void;
   alive: boolean;
 } {
+  const sentMessages: string[] = [];
+  let messageHandler: ((message: string) => void) | null = null;
   const mock = {
-    sentMessages: [] as string[],
-    messageHandler: null as ((message: string) => void) | null,
+    sentMessages,
+    get messageHandler() {
+      return messageHandler;
+    },
     alive: true,
 
     write(line: string): void {
@@ -56,7 +60,7 @@ function createMockTransport(): CesTransport & {
     },
 
     onMessage(handler: (message: string) => void): void {
-      mock.messageHandler = handler;
+      messageHandler = handler;
     },
 
     isAlive(): boolean {

@@ -48,7 +48,7 @@ export function useSkillActions(
 
   const installMutation = useMutation({
     mutationFn: (slug: string) => installSkill(assistantId, slug),
-    onMutate: (slug) => setInstallingSkillId(slug),
+    onMutate: setInstallingSkillId,
     onSettled: () => {
       setInstallingSkillId(null);
       invalidateSkills();

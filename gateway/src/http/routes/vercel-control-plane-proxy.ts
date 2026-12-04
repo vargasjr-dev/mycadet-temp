@@ -8,7 +8,8 @@
 
 import { proxyForward } from "@mycadet/assistant-client";
 
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import type { RouteDefinition } from "./types.js";
@@ -20,13 +21,12 @@ async function forward(
   upstreamPath: string,
   upstreamSearch?: string,
 ): Promise<Response> {
-  const config = getConfig();
   const start = performance.now();
   const result = await proxyForward(req, {
-    baseUrl: config.assistantRuntimeBaseUrl,
+    baseUrl: getAssistantRuntimeBaseUrl(),
     path: upstreamPath,
     search: upstreamSearch,
-    timeoutMs: config.runtimeTimeoutMs,
+    timeoutMs: getRuntimeTimeoutMs(),
     fetchImpl,
   });
 
@@ -77,20 +77,20 @@ export const ROUTES: RouteDefinition[] = [
     method: "get",
     auth: "edge-scoped",
     scope: "settings.read",
-    handler: (req) => handleGetVercelConfig(req),
+    handler: handleGetVercelConfig,
   },
   {
     path: "/integrations/vercel/config",
     method: "post",
     auth: "edge-scoped",
     scope: "settings.write",
-    handler: (req) => handleSetVercelConfig(req),
+    handler: handleSetVercelConfig,
   },
   {
     path: "/integrations/vercel/config",
     method: "delete",
     auth: "edge-scoped",
     scope: "settings.write",
-    handler: (req) => handleDeleteVercelConfig(req),
+    handler: handleDeleteVercelConfig,
   },
 ];

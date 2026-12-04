@@ -23,7 +23,16 @@ import {
   currentEntryState,
   currentPathname,
 } from "@/utils/conversation-navigation";
-import { conversationsByIdSlashPost } from "@/generated/daemon/sdk.gen";
+import {
+  conversationsByIdInferenceprofilePut,
+  conversationsByIdSlashPost,
+} from "@/generated/daemon/sdk.gen";
+import { conversationsByIdGetQueryKey as conversationsByIdGetQueryKeyGen } from "@/generated/daemon/@tanstack/react-query.gen";
+import {
+  setConversationOverride,
+  type GlobalThresholds,
+} from "@/lib/threshold-api";
+import { serializeComposerWrite } from "@/domains/chat/utils/composer-configuration";
 import {
   isLocalMetaCommand,
   parseDoctorCommand,
@@ -93,6 +102,79 @@ import {
   ConversationNotFoundError,
   fetchConversationDetail,
 } from "@/utils/fetch-conversation-detail";
+
+/**
+ * Push a mid-flight draft selection onto the now-real row: the POST that
+ * created the row read the stash before the pick landed, so the row exists
+ * without the choice (ATL-1136). Same serialized writes the selection hooks
+ * use, with the same session-generation guard — a stash left behind by a
+ * dead session never writes. A failure toasts and drops the stash: the row
+ * keeps the configuration it was created with, and the picker shows the
+ * row's truth.
+ */
+function persistStashedConfiguration(
+  assistantId: string,
+  conversationId: string,
+  profile: string | undefined,
+  autonomy: GlobalThresholds["interactive"] | undefined,
+  sessionGeneration: number,
+  queryClient: ReturnType<typeof useQueryClient>,
+): void {
+  const generationIsCurrent = () =>
+    useComposerStore.getState().sessionGeneration === sessionGeneration;
+  if (profile !== undefined) {
+    void serializeComposerWrite(
+      `${assistantId}:${conversationId}:profile`,
+      async () => {
+        if (!generationIsCurrent()) {
+          throw new Error("Composer context changed");
+        }
+        await conversationsByIdInferenceprofilePut({
+          path: { assistant_id: assistantId, id: conversationId },
+          body: { profile },
+          throwOnError: true,
+        });
+        if (!generationIsCurrent()) {
+          throw new Error("Composer context changed");
+        }
+        await queryClient.invalidateQueries({
+          queryKey: conversationsByIdGetQueryKeyGen({
+            path: { assistant_id: assistantId, id: conversationId },
+          }),
+        });
+      },
+    ).catch(() => {
+      if (generationIsCurrent()) {
+        toast.error(t("chat:composerConfiguration.saveFailed"));
+      }
+    });
+  }
+  if (autonomy !== undefined) {
+    void serializeComposerWrite(
+      `${assistantId}:${conversationId}:autonomy`,
+      async () => {
+        if (!generationIsCurrent()) {
+          throw new Error("Composer context changed");
+        }
+        await setConversationOverride(assistantId, conversationId, autonomy);
+        if (!generationIsCurrent()) {
+          throw new Error("Composer context changed");
+        }
+        await queryClient.invalidateQueries({
+          queryKey: [
+            "conversationThresholdOverride",
+            assistantId,
+            conversationId,
+          ],
+        });
+      },
+    ).catch(() => {
+      if (generationIsCurrent()) {
+        toast.error(t("chat:composerConfiguration.saveFailed"));
+      }
+    });
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Stream send result
@@ -1024,31 +1106,31 @@ export function useSendMessage({
             activeConversationId,
             newConversationId,
           );
-          // A profile picked while the mint was in flight is stashed under the
-          // draft id after the POST already read the stash — re-key it to the
-          // minted id so the composer's promotion effect persists it now that
-          // the real row exists (ATL-1136).
+          // A profile or autonomy picked while the mint was in flight is
+          // stashed under the draft id after the POST already read the stash
+          // (ATL-1136) — the POST created the row without it, so push the
+          // stash onto the minted row directly and drop the stash.
           const stashedAutonomy = useConversationStore
             .getState()
             .pendingDraftAutonomy.get(activeConversationId);
-          if (stashedAutonomy !== undefined) {
-            useConversationStore
-              .getState()
-              .setPendingDraftAutonomy(newConversationId, stashedAutonomy);
-            useConversationStore
-              .getState()
-              .clearPendingDraftAutonomy(activeConversationId);
-          }
           const stashedProfile = useConversationStore
             .getState()
             .pendingDraftProfiles.get(activeConversationId);
-          if (stashedProfile !== undefined) {
+          if (stashedAutonomy !== undefined || stashedProfile !== undefined) {
             useConversationStore
               .getState()
-              .setPendingDraftProfile(newConversationId, stashedProfile);
+              .clearPendingDraftAutonomy(activeConversationId);
             useConversationStore
               .getState()
               .clearPendingDraftProfile(activeConversationId);
+            persistStashedConfiguration(
+              assistantId,
+              newConversationId,
+              stashedProfile,
+              stashedAutonomy,
+              composerSessionGeneration,
+              queryClient,
+            );
           }
 
           // Only update active view state if the user is still on this conversation.
@@ -1083,20 +1165,17 @@ export function useSendMessage({
           }
         } else if (resolvedId && isDraft) {
           // Legacy (pre-0.8.6) assistants echo the client-minted draft id
-          // back, so the re-key above is skipped. The row is persisted
-          // server-side now — a profile picked while the POST was in flight
-          // still sits in the stash, and nothing would push it: the row's
-          // draft flag only clears via the async list refetch, which doesn't
-          // touch the promotion effect's deps. Clear the flag, then clear and
-          // re-set the stash entry — `setPendingDraftProfile` no-ops on an
-          // unchanged value, so a clear/set pair is needed to change the Map
-          // identity the promotion effect depends on. Whether or not React
-          // batches the pair into one render, the effect re-runs with the
-          // stash present and persists the selection (ATL-1136).
+          // back, so the minted-id re-key above is skipped — the row was
+          // created under the draft id. A profile or autonomy picked while
+          // the POST was in flight still sits in the stash; push it directly
+          // now that the row exists (ATL-1136).
+          const stashedAutonomy = useConversationStore
+            .getState()
+            .pendingDraftAutonomy.get(activeConversationId);
           const stashedProfile = useConversationStore
             .getState()
             .pendingDraftProfiles.get(activeConversationId);
-          if (stashedProfile !== undefined) {
+          if (stashedAutonomy !== undefined || stashedProfile !== undefined) {
             resolveDraftKey(
               queryClient,
               assistantId,
@@ -1105,10 +1184,18 @@ export function useSendMessage({
             );
             useConversationStore
               .getState()
-              .clearPendingDraftProfile(activeConversationId);
+              .clearPendingDraftAutonomy(activeConversationId);
             useConversationStore
               .getState()
-              .setPendingDraftProfile(activeConversationId, stashedProfile);
+              .clearPendingDraftProfile(activeConversationId);
+            persistStashedConfiguration(
+              assistantId,
+              activeConversationId,
+              stashedProfile,
+              stashedAutonomy,
+              composerSessionGeneration,
+              queryClient,
+            );
           }
         }
 

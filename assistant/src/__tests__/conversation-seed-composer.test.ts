@@ -13,10 +13,7 @@ import {
   resolveVerbosity,
 } from "../notifications/conversation-seed-composer.js";
 import type { NotificationSignal } from "../notifications/signal.js";
-import type {
-  NotificationChannel,
-  RenderedChannelCopy,
-} from "../notifications/types.js";
+import type { RenderedChannelCopy } from "../notifications/types.js";
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
@@ -119,9 +116,7 @@ describe("resolveVerbosity", () => {
   });
 
   test("unknown channel without hints defaults to compact", () => {
-    expect(resolveVerbosity("phone" as NotificationChannel, {})).toBe(
-      "compact",
-    );
+    expect(resolveVerbosity("phone", {})).toBe("compact");
   });
 });
 

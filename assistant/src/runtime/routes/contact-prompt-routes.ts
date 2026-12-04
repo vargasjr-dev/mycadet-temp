@@ -305,7 +305,7 @@ async function handleContactPrompt({
     return conflict;
   }
 
-  return openGuardianForm<ContactPromptResult>({
+  return openGuardianForm({
     kind: ADDRESS_FORM,
     timeoutMs,
     // Read back by the gateway when a client too old for these fields submits
@@ -388,7 +388,7 @@ async function handleContactRecordPrompt({
     return conflict;
   }
 
-  return openGuardianForm<ContactPromptResult>({
+  return openGuardianForm({
     kind: RECORD_FORM,
     timeoutMs,
     logContext: { operation, contactId, donorContactId },

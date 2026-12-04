@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { MessageRole } from "../../../../persistence/conversation-crud.js";
+
 // Record enqueues instead of writing job rows — the sweep's scan/gate decision
 // is the unit under test, not the jobs store's coalescing. The enqueue's own
 // recursion/low-yield/user-activity guards are covered by
@@ -81,7 +83,7 @@ let messageSeq = 0;
 function insertMessage(
   conversationId: string,
   opts: {
-    role?: string;
+    role?: MessageRole;
     createdAt: number;
     metadata?: Record<string, unknown> | null;
   },

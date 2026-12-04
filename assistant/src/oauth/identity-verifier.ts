@@ -1,3 +1,6 @@
+import { z } from "zod";
+
+import { parseJsonSafe } from "../util/json.js";
 import { isObjectRecord } from "../util/object.js";
 /**
  * Generic, data-driven identity verifier for OAuth providers.
@@ -51,18 +54,6 @@ export function providerReportsFailure(
   return getNestedValue(body, providerRow.responseOkField) === false;
 }
 
-/** Safely parse a JSON string, returning a fallback on failure or null/undefined input. */
-function safeJsonParse<T>(value: string | null | undefined, fallback: T): T {
-  if (value == null) {
-    return fallback;
-  }
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -94,10 +85,11 @@ export async function verifyIdentity(
     const url = rawUrl.replace("${accessToken}", accessToken);
 
     // Build headers
-    const parsedHeaders = safeJsonParse<Record<string, string>>(
-      providerRow.identityHeaders,
-      {},
-    );
+    const parsedHeaders =
+      parseJsonSafe(
+        providerRow.identityHeaders,
+        z.record(z.string(), z.string()),
+      ) ?? {};
     const headers: Record<string, string> = {
       ...parsedHeaders,
     };
@@ -112,10 +104,8 @@ export async function verifyIdentity(
 
     // Add body if present
     if (providerRow.identityBody != null) {
-      const bodyValue = safeJsonParse<unknown>(
-        providerRow.identityBody,
-        providerRow.identityBody,
-      );
+      const bodyValue =
+        parseJsonSafe(providerRow.identityBody) ?? providerRow.identityBody;
       if (typeof bodyValue === "string") {
         init.body = bodyValue;
       } else {
@@ -140,10 +130,9 @@ export async function verifyIdentity(
     }
 
     // Parse response paths
-    const responsePaths = safeJsonParse<string[]>(
-      providerRow.identityResponsePaths,
-      [],
-    );
+    const responsePaths =
+      parseJsonSafe(providerRow.identityResponsePaths, z.array(z.string())) ??
+      [];
     if (responsePaths.length === 0) {
       return undefined;
     }

@@ -165,7 +165,7 @@ class PermissionsService {
   ): Promise<SystemPermissionStateItem> {
     const context: PermissionsRequestContext = {
       presentation,
-      refresh: () => this.refresh(),
+      refresh: this.refresh.bind(this),
     };
     if (this.shell.request) {
       await this.shell.request(kind, context);
@@ -185,7 +185,7 @@ class PermissionsService {
     kind: SystemPermissionKind,
   ): Promise<SystemPermissionStateItem> {
     if (this.shell.openSettings) {
-      await this.shell.openSettings(kind, { refresh: () => this.refresh() });
+      await this.shell.openSettings(kind, { refresh: this.refresh.bind(this) });
     } else {
       const uri = this.settingsUri(kind);
       if (uri) {

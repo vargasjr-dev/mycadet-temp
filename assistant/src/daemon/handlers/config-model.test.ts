@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { PROVIDER_CATALOG } from "../../providers/model-catalog.js";
 import { projectProviderForWire } from "./config-model.js";
 
 /**

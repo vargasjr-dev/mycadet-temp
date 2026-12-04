@@ -32,6 +32,27 @@ export async function execAppleContainer(
 }
 
 /**
+ * Run a gateway CLI command inside the assistant's gateway service — the
+ * apple-container topology's gateway CLI, run through the management
+ * socket's exec with the output CAPTURED (the caller needs the command's
+ * stdout, not a terminal stream). Returns the command's stdout; its last
+ * line is the command's own output.
+ */
+export async function appleContainerGatewayCommand(
+  entry: AppleContainerAssistant,
+  args: string[],
+): Promise<string> {
+  const chunks: Buffer[] = [];
+  await runAppleContainerExec(
+    entry,
+    ["bun", "run", "src/cli/index.ts", ...args],
+    "cadet-gateway",
+    (data) => chunks.push(data),
+  );
+  return Buffer.concat(chunks).toString("utf-8");
+}
+
+/**
  * Mint (and approve) a remote-web pairing challenge inside the assistant's
  * gateway service — the apple-container topology's `gateway pairing mint`,
  * run through the management socket's exec with the output CAPTURED (the
@@ -41,14 +62,7 @@ export async function execAppleContainer(
 export async function appleContainerPair(
   entry: AppleContainerAssistant,
 ): Promise<string> {
-  const chunks: Buffer[] = [];
-  await runAppleContainerExec(
-    entry,
-    ["bun", "run", "src/cli/index.ts", "pairing", "mint"],
-    "cadet-gateway",
-    (data) => chunks.push(data),
-  );
-  return Buffer.concat(chunks).toString("utf-8");
+  return appleContainerGatewayCommand(entry, ["pairing", "mint"]);
 }
 
 async function runAppleContainerExec(

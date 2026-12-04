@@ -80,12 +80,8 @@ await initializeDb();
 
 const pluginsDir = getWorkspacePluginsDir();
 
-function getRawDb(): import("bun:sqlite").Database {
-  return getSqlite();
-}
-
 function rawJob(id: string): Record<string, unknown> {
-  return getRawDb()
+  return getSqlite()
     .query<
       Record<string, unknown>,
       [string]
@@ -309,7 +305,7 @@ describe("reconcilePluginSchedules", () => {
     expect(disarmed.id).toBe(created.id);
     expect(disarmed.enabled).toBe(false);
     expect(disarmed.sourceKey).toBe(DIGEST_KEY);
-    const runs = getRawDb()
+    const runs = getSqlite()
       .query<
         { n: number },
         [string]
@@ -549,7 +545,7 @@ describe("reconcilePluginSchedules", () => {
 
     // Recurrence exhaustion latch: the claim path disables the row, zeroes
     // nextRunAt, and stamps lastRunAt in one write.
-    getRawDb().run(
+    getSqlite().run(
       "UPDATE cron_jobs SET enabled = 0, next_run_at = 0, last_run_at = ? WHERE id = ?",
       [Date.now(), created.id],
     );
@@ -871,7 +867,7 @@ describe("reconcilePluginSchedules", () => {
 
     // The engine latches an exhausted recurrence in one write: disabled,
     // next run zeroed, last run stamped.
-    getRawDb().run(
+    getSqlite().run(
       "UPDATE cron_jobs SET enabled = 0, next_run_at = 0, last_run_at = ? WHERE id = ?",
       [Date.now(), created.id],
     );

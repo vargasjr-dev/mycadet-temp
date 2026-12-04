@@ -35,7 +35,7 @@ import { contentBlockSchema } from "../providers/content-block-schema.js";
 import type { ContentBlock } from "../providers/types.js";
 import { getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
-import { getObjectProperty, isObjectRecord } from "../util/object.js";
+import { isObjectRecord } from "../util/object.js";
 
 const log = getLogger("message-content-file");
 
@@ -198,11 +198,10 @@ function safeJson(value: unknown): string {
 /**
  * Repair a historical block that fails the current schema. Field-level
  * repair for the variants whose string fields consumers touch directly
- * (text, tool_result, web_search_tool_result); any other block that at
- * least carries a string `type` passes through untouched — a persisted
- * kind the union does not model yet is live data whose renderers own its
- * shape. Only type-less values are wrapped in a text block carrying their
- * serialized payload.
+ * (text, tool_result, web_search_tool_result); anything else — including a
+ * block whose `type` the union does not model — is wrapped in a text block
+ * carrying its serialized payload, so an unmodeled kind surfaces as visible
+ * content instead of passing silently as a type it isn't.
  */
 function coerceLegacyBlock(block: unknown): ContentBlock {
   if (isObjectRecord(block)) {
@@ -234,9 +233,6 @@ function coerceLegacyBlock(block: unknown): ContentBlock {
           : {}),
       };
     }
-  }
-  if (typeof getObjectProperty(block, "type") === "string") {
-    return block as ContentBlock;
   }
   return { type: "text", text: safeJson(block) };
 }

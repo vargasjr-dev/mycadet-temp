@@ -1,3 +1,8 @@
+import {
+  modelEffortCeilings,
+  PROMPT_CACHE_BREAKPOINT_MODEL_IDS,
+} from "@mycadet/shared/providers/llm-catalog";
+
 import { getObjectProperty, isObjectRecord } from "../../util/object.js";
 import { AnthropicProvider } from "../anthropic/client.js";
 import {
@@ -5,10 +10,6 @@ import {
   retagDelegateError,
   toAnthropicMessagesBaseURL,
 } from "../anthropic-gateway-shared.js";
-import {
-  modelEffortCeilings,
-  PROMPT_CACHE_BREAKPOINT_MODEL_IDS,
-} from "../model-catalog.js";
 import {
   clampReasoningEffort,
   EFFORT_TO_REASONING_EFFORT,
@@ -273,11 +274,8 @@ export class OpenRouterProvider extends OpenAIChatCompletionsProvider {
     );
   }
 
-  protected override resolveOutputTokenLimitField(
-    model: string,
-  ): "max_completion_tokens" | "max_tokens" {
-    return openRouterOutputTokenLimitField(model);
-  }
+  protected override resolveOutputTokenLimitField =
+    openRouterOutputTokenLimitField;
 
   private resolveEffectiveModel(options?: SendMessageOptions): string {
     const config: Record<string, unknown> | undefined = options?.config;

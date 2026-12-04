@@ -139,7 +139,6 @@ import {
   type InflightContentWriter,
 } from "./inflight-message-content.js";
 import { UiSurfaceShow } from "./message-types/surfaces.js";
-import { bestEffortModeSessionTracking } from "./mode-session-tracking.js";
 import { referenceMediaBlocksForPersist } from "./persist-media-references.js";
 import { buildProviderRejectionLogFields } from "./provider-rejection-log-fields.js";
 import { turnOrRestingTrust } from "./trust-context-types.js";
@@ -1372,10 +1371,8 @@ export async function handleLlmCallStarted(
     }
   }
 
-  const modeSession = deps.ctx.modeSessions.getTurnOwner(deps.reqId);
   const metadata = {
     ...buildAssistantChannelMetadata(state, deps),
-    ...(modeSession ? { modeSession } : {}),
   };
   const reservedRow = await reserveInflightMessageRow(
     state,
@@ -1384,13 +1381,6 @@ export async function handleLlmCallStarted(
     metadata,
   );
   state.lastAssistantMessageId = reservedRow.id;
-  bestEffortModeSessionTracking("assistant row reservation", () =>
-    deps.ctx.modeSessions.trackPersistedRow(
-      deps.reqId,
-      reservedRow.id,
-      reservedRow.createdAt,
-    ),
-  );
   state.assistantRowAwaitingFinalization = true;
   // Fresh row → fresh accumulator. If an earlier (failed) LLM call
   // within the same run left partial state behind, the
@@ -1402,7 +1392,6 @@ export async function handleLlmCallStarted(
     type: "assistant_turn_start",
     messageId: reservedRow.id,
     conversationId: deps.ctx.conversationId,
-    ...(modeSession ? { modeSession } : {}),
   });
 }
 
@@ -1610,7 +1599,6 @@ export function handleToolUse(
     // Carry the first-byte timestamp through so a client that connected after
     // the preview event still anchors the perceived-latency timer to it.
     previewStartedAt: state.toolPreviewStartedAt.get(event.id),
-    modeSession: deps.ctx.modeSessions.getTurnOwner(deps.reqId),
   });
   // `message_complete` always precedes tool events (see handleMessageComplete),
   // so this tool_use block is already durable in the assistant row. The
@@ -1897,7 +1885,6 @@ function buildToolResultBlocks(
 function buildToolResultMetadata(
   deps: EventHandlerDeps,
 ): Record<string, unknown> {
-  const modeSession = deps.ctx.modeSessions.getTurnOwner(deps.reqId);
   return {
     ...provenanceFromTrustContext(turnOrRestingTrust(deps.ctx)),
     userMessageChannel: deps.turnChannelContext.userMessageChannel,
@@ -1905,7 +1892,6 @@ function buildToolResultMetadata(
     userMessageInterface: deps.turnInterfaceContext.userMessageInterface,
     assistantMessageInterface:
       deps.turnInterfaceContext.assistantMessageInterface,
-    ...(modeSession ? { modeSession } : {}),
   };
 }
 
@@ -1962,19 +1948,6 @@ async function persistPendingToolResultRow(
     deps.ctx.conversationId,
     buildToolResultMetadata(deps),
   );
-  bestEffortModeSessionTracking("tool result persistence", () => {
-    const row = getMessageById(rowId, deps.ctx.conversationId);
-    if (row) {
-      deps.ctx.modeSessions.trackPersistedRow(
-        deps.reqId,
-        rowId,
-        row.createdAt,
-        {
-          startsDisplayBoundary: false,
-        },
-      );
-    }
-  });
   // Snapshot the batch after the reservation resolves so the last of the
   // concurrent writers reflects the fullest batch. On-arrival writes go to
   // the in-flight delta file; the finalize seam folds the row inline.
@@ -2247,7 +2220,6 @@ export async function handleToolResult(
       conversationId: deps.ctx.conversationId,
       messageId: state.lastAssistantMessageId,
       toolUseId: event.toolUseId,
-      modeSession: deps.ctx.modeSessions.getTurnOwner(deps.reqId),
     });
     // Capture the seq synchronously (before the persist await) so it reflects
     // the just-stamped tool_result event, then persist on arrival. A failure
@@ -2441,7 +2413,6 @@ export async function handleToolResult(
     answeredQuestion: event.answeredQuestion,
     errorCode: event.errorCode,
     completedAt,
-    modeSession: deps.ctx.modeSessions.getTurnOwner(deps.reqId),
   });
 
   // Capture the seq synchronously (before the persist await) so it reflects the
@@ -2918,28 +2889,12 @@ export async function handleMessageComplete(
   // row as it arrived (`persistPendingToolResultRow`); this rewrites it to the
   // full batch (covering the case where a mid-arrival write failed), indexes it
   // for memory recall, and clears the batch state.
-  const toolResultRowId = await finalizePendingToolResultRow(
+  await finalizePendingToolResultRow(
     state,
     deps.ctx.conversationId,
     buildToolResultMetadata(deps),
     deps.rlog,
   );
-  if (toolResultRowId) {
-    bestEffortModeSessionTracking("tool result finalization", () => {
-      const toolResultRow = getMessageById(
-        toolResultRowId,
-        deps.ctx.conversationId,
-      );
-      if (toolResultRow) {
-        deps.ctx.modeSessions.trackPersistedRow(
-          deps.reqId,
-          toolResultRowId,
-          toolResultRow.createdAt,
-          { startsDisplayBoundary: false },
-        );
-      }
-    });
-  }
 
   // Accumulate directives + warnings from the assistant content for
   // downstream attachment processing. `cleanAssistantContent` is also

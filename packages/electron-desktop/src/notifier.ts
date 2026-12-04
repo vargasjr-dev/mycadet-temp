@@ -120,7 +120,7 @@ const isNotifier = (value: unknown): value is Notifier => {
 // `undefined` means "not attempted yet"; `null` means "attempted, unavailable".
 let cached: Notifier | null | undefined;
 
-const loadNotifier = (): Notifier | null => {
+export const getNotifier = (): Notifier | null => {
   if (cached !== undefined) {
     return cached;
   }
@@ -150,8 +150,6 @@ const loadNotifier = (): Notifier | null => {
   return cached;
 };
 
-export const getNotifier = (): Notifier | null => loadNotifier();
-
 /**
  * Whether the addon is loaded and can own the notification center. False when
  * the addon is absent, disabled, or reports unsupported (an unbundled run),
@@ -159,7 +157,7 @@ export const getNotifier = (): Notifier | null => loadNotifier();
  * boot cannot be taken down by it.
  */
 export const isNotifierSupported = (): boolean => {
-  const notifier = loadNotifier();
+  const notifier = getNotifier();
   if (!notifier) {
     return false;
   }
@@ -178,7 +176,7 @@ export const isNotifierSupported = (): boolean => {
  */
 export const requestNotifierAuthorization =
   (): Promise<NotifierAuthorizationResult | null> => {
-    const notifier = loadNotifier();
+    const notifier = getNotifier();
     if (!notifier) {
       return Promise.resolve(null);
     }
@@ -198,7 +196,7 @@ export const requestNotifierAuthorization =
 export const registerNotifierCategories = (
   categories: NotifierCategory[],
 ): void => {
-  const notifier = loadNotifier();
+  const notifier = getNotifier();
   if (!notifier) {
     return;
   }
@@ -217,7 +215,7 @@ export const registerNotifierCategories = (
  * call, and the delegate then moves back on the addon's next post.
  */
 export const ensureNotifierDelegate = (): void => {
-  const notifier = loadNotifier();
+  const notifier = getNotifier();
   if (!notifier?.ensureDelegate) {
     return;
   }
@@ -233,7 +231,7 @@ export const ensureNotifierDelegate = (): void => {
  * addon installed its own, so the app quits leaving the seat as it found it.
  */
 export const restoreNotifierDelegate = (): void => {
-  const notifier = loadNotifier();
+  const notifier = getNotifier();
   if (!notifier) {
     return;
   }

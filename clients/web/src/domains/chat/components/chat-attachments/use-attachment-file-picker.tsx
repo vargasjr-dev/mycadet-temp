@@ -143,7 +143,7 @@ export function useAttachmentFilePicker({
       // (Safari 16.4) always arrives there; arming this as well would add a
       // second close signal that also fires on plain app foregrounding, which
       // ends the session with the picker still on screen.
-      const onFocus = () => refocusComposer();
+      const onFocus = refocusComposer;
       window.addEventListener("focus", onFocus, { once: true });
       disarmFocusFallbackRef.current = () =>
         window.removeEventListener("focus", onFocus);
@@ -185,7 +185,7 @@ export function useAttachmentFilePicker({
   // effect cleanup also disarms any pending focus fallback on unmount.
   useEffect(() => {
     const input = inputRef.current;
-    const onCancel = () => refocusComposer();
+    const onCancel = refocusComposer;
     input?.addEventListener("cancel", onCancel);
     return () => {
       input?.removeEventListener("cancel", onCancel);

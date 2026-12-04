@@ -12,15 +12,7 @@
  * blocks are preserved so callers can route the result through the same
  * `renderSlackTextForModel` pass as ordinary message text.
  */
-import type {
-  AnyBlock,
-  ContextBlock,
-  HeaderBlock,
-  MarkdownBlock,
-  MessageAttachment,
-  SectionBlock,
-} from "@slack/types";
-
+import { getObjectProperty, isObjectRecord } from "../../../util/object.js";
 import type { SlackMessage } from "./types.js";
 
 /**
@@ -41,15 +33,20 @@ export function slackMessageRawText(
   return parts.join("\n");
 }
 
-function slackAttachmentText(attachment: MessageAttachment): string {
+function slackAttachmentText(attachment: unknown): string {
+  if (!isObjectRecord(attachment)) {
+    return "";
+  }
   // An attachment carrying Block Kit blocks renders them as its body, so
   // they lead; the legacy fields still contribute when both are present.
   const blockParts = slackBlocksText(attachment.blocks);
   const title = trimmed(attachment.title);
   const titleLink = trimmed(attachment.title_link);
-  const fieldLines = (attachment.fields ?? []).map((field) => {
-    const fieldTitle = trimmed(field.title);
-    const fieldValue = trimmed(field.value);
+  const fieldLines = (
+    Array.isArray(attachment.fields) ? attachment.fields : []
+  ).map((field: unknown) => {
+    const fieldTitle = trimmed(getObjectProperty(field, "title"));
+    const fieldValue = trimmed(getObjectProperty(field, "value"));
     if (fieldTitle && fieldValue) {
       return `${fieldTitle}: ${fieldValue}`;
     }
@@ -70,58 +67,43 @@ function slackAttachmentText(attachment: MessageAttachment): string {
   return trimmed(attachment.fallback) ?? "";
 }
 
-function isSectionBlock(block: AnyBlock): block is SectionBlock {
-  return block.type === "section";
-}
-
-function isHeaderBlock(block: AnyBlock): block is HeaderBlock {
-  return block.type === "header";
-}
-
-function isContextBlock(block: AnyBlock): block is ContextBlock {
-  return block.type === "context";
-}
-
-function isMarkdownBlock(block: AnyBlock): block is MarkdownBlock {
-  return block.type === "markdown";
-}
-
 /**
  * Text carried by the block types that hold a message body's copy. Other
  * block types contribute nothing: images/dividers/actions are non-textual,
  * and `rich_text` (deeply nested; produced for user-typed messages, which
  * carry the equivalent top-level `text`) is intentionally not walked.
  */
-function slackBlocksText(blocks: readonly AnyBlock[] | undefined): string[] {
+function slackBlocksText(blocks: unknown): string[] {
   const parts: string[] = [];
-  for (const block of blocks ?? []) {
-    if (isSectionBlock(block)) {
-      const text = trimmed(block.text?.text);
+  if (!Array.isArray(blocks)) {
+    return parts;
+  }
+  for (const block of blocks) {
+    if (!isObjectRecord(block)) {
+      continue;
+    }
+    if (block.type === "section" || block.type === "header") {
+      const text = trimmed(getObjectProperty(block.text, "text"));
       if (text) {
         parts.push(text);
       }
-      for (const field of block.fields ?? []) {
-        const fieldText = trimmed(field.text);
-        if (fieldText) {
-          parts.push(fieldText);
+      if (block.type === "section" && Array.isArray(block.fields)) {
+        for (const field of block.fields) {
+          const text = trimmed(getObjectProperty(field, "text"));
+          if (text) {
+            parts.push(text);
+          }
         }
       }
-    } else if (isHeaderBlock(block)) {
-      const text = trimmed(block.text.text);
+    } else if (block.type === "context" && Array.isArray(block.elements)) {
+      const text = block.elements
+        .map((element: unknown) => trimmed(getObjectProperty(element, "text")))
+        .filter((value): value is string => value !== undefined)
+        .join(" ");
       if (text) {
         parts.push(text);
       }
-    } else if (isContextBlock(block)) {
-      const contextText = block.elements
-        .map((element) =>
-          "text" in element ? trimmed(element.text) : undefined,
-        )
-        .filter((text): text is string => !!text)
-        .join(" ");
-      if (contextText) {
-        parts.push(contextText);
-      }
-    } else if (isMarkdownBlock(block)) {
+    } else if (block.type === "markdown") {
       const text = trimmed(block.text);
       if (text) {
         parts.push(text);
@@ -131,7 +113,6 @@ function slackBlocksText(blocks: readonly AnyBlock[] | undefined): string[] {
   return parts;
 }
 
-function trimmed(value: string | undefined): string | undefined {
-  const result = value?.trim();
-  return result ? result : undefined;
+function trimmed(value: unknown): string | undefined {
+  return typeof value === "string" ? value.trim() || undefined : undefined;
 }

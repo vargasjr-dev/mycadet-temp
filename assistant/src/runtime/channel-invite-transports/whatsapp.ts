@@ -36,7 +36,5 @@ export function resolveWhatsAppDisplayNumber(): string | undefined {
 export const whatsappInviteAdapter: ChannelInviteAdapter = {
   channel: "whatsapp",
 
-  resolveChannelHandle(): string | undefined {
-    return resolveWhatsAppDisplayNumber();
-  },
+  resolveChannelHandle: resolveWhatsAppDisplayNumber,
 };

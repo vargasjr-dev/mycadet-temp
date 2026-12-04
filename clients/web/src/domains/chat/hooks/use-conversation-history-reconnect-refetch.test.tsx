@@ -55,7 +55,7 @@ function paginationStub(): HistoryPaginationResult {
 
 mock.module("@/domains/chat/transcript/use-history-pagination", () => ({
   ...realPaginationModule,
-  useHistoryPagination: () => paginationStub(),
+  useHistoryPagination: paginationStub,
 }));
 
 // real gate reads auth/lifecycle/org stores that are out of scope here.

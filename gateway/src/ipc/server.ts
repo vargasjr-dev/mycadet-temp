@@ -120,7 +120,7 @@ export class GatewayIpcServer {
     this.watchdog = new SocketWatchdog({
       socketPath: this.socketPath,
       getServer: () => this.server,
-      createServer: () => this.createListeningServer(),
+      createServer: this.createListeningServer.bind(this),
       onRebind: (newServer, oldServer) => {
         this.server = newServer;
         // Move the previous listener into the legacy set so already-

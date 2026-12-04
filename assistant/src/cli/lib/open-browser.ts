@@ -22,7 +22,14 @@ export function openInHostBrowser(
   url: string,
   deps: {
     platform?: NodeJS.Platform;
-    spawnImpl?: typeof spawn;
+    spawnImpl?: (
+      command: string,
+      args: readonly string[],
+      options: { detached: true; stdio: "ignore" },
+    ) => {
+      on(event: "error", handler: (error: Error) => void): void;
+      unref(): void;
+    };
     workspaceDir?: string;
   } = {},
 ): void {

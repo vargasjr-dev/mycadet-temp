@@ -186,7 +186,7 @@ function subscribe(onStoreChange: () => void): () => void {
 }
 
 const actions = {
-  hydrate: (): Promise<void> => hydrate(),
+  hydrate: hydrate,
   addOrigin,
   removeOrigin,
 };

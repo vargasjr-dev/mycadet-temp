@@ -13,7 +13,11 @@
 import type { Logger } from "pino";
 
 import type { GatewayInboundAttachment } from "../channels/inbound-event.js";
-import type { AttachmentByteChannel, GatewayConfig } from "../config.js";
+import {
+  ATTACHMENT_BYTE_LIMITS,
+  MAX_ATTACHMENT_CONCURRENCY,
+  type AttachmentByteChannel,
+} from "../constants.js";
 import type { UploadAttachmentInput } from "../runtime/client.js";
 
 export type IngestibleAttachment = Omit<GatewayInboundAttachment, "type">;
@@ -55,7 +59,6 @@ export type AttachmentIngestResult = {
 };
 
 export async function ingestAttachments(
-  config: GatewayConfig,
   channel: AttachmentByteChannel,
   attachments: readonly IngestibleAttachment[],
   log: Logger,
@@ -77,7 +80,7 @@ export async function ingestAttachments(
   const failedAttachmentNames: string[] = [];
   const oversizedAttachments: OversizedAttachment[] = [];
   const maxBytes =
-    config.maxAttachmentBytes[channel] ?? config.maxAttachmentBytes.default;
+    ATTACHMENT_BYTE_LIMITS[channel] ?? ATTACHMENT_BYTE_LIMITS.default;
 
   const eligible = attachments.filter((attachment) => {
     if (attachment.fileSize !== undefined && attachment.fileSize > maxBytes) {
@@ -99,8 +102,8 @@ export async function ingestAttachments(
     return true;
   });
 
-  for (let i = 0; i < eligible.length; i += config.maxAttachmentConcurrency) {
-    const batch = eligible.slice(i, i + config.maxAttachmentConcurrency);
+  for (let i = 0; i < eligible.length; i += MAX_ATTACHMENT_CONCURRENCY) {
+    const batch = eligible.slice(i, i + MAX_ATTACHMENT_CONCURRENCY);
     const results = await Promise.allSettled(
       batch.map(async (attachment) => {
         const downloaded = await options.download(attachment, maxBytes);

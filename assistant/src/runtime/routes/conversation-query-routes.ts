@@ -618,7 +618,7 @@ const ConfigPatchRequestSchema = z
   .meta({ id: "ConfigPatchRequest" });
 
 /**
- * The response contract for `GET`/`PATCH /v1/config` — the five subtrees
+ * The response contract for `GET`/`PATCH /v1/config` — the subtrees
  * external clients actually read, picked out of the full graph. Rendering
  * the whole `AssistantConfigSchema` into the spec blasted openapi.yaml past
  * 12K lines; we're not ready to trim the response schema itself yet, so the
@@ -630,6 +630,9 @@ const ConfigGetResponseSchema = AssistantConfigSchema.pick({
   llm: true,
   memory: true,
   services: true,
+  // The web's inspector gate reads this before showing Inspect affordances:
+  // when logging is off there is nothing to inspect.
+  llmRequestLogs: true,
 });
 
 /**

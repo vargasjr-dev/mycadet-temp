@@ -46,6 +46,7 @@ import { rawAll } from "./raw-query.js";
 import {
   conversationAssistantAttentionState,
   conversations,
+  type MessageRole,
 } from "./schema/index.js";
 
 const log = getLogger("conversation-store");
@@ -581,7 +582,7 @@ export function listConversationsBySource(
  */
 export function getMessageRoleStatsByConversation(
   conversationIds: string[],
-  role: string = "assistant",
+  role: MessageRole = "assistant",
 ): Map<string, { count: number; lastAt: number }> {
   return countMessagesByRoleForConversations(conversationIds, role);
 }

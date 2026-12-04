@@ -22,10 +22,6 @@
  * slot without adding a runtime import between them. See
  * `__tests__/db-test-helpers.ts` for the test-side reader.
  *
- * The stored value is typed as `unknown` so this file never has to import
- * Drizzle types. Callers in `db-connection.ts` narrow via the type
- * parameter on `getStoredDb<DrizzleDb>()`.
- *
  * Consumers:
  *   - `db-connection.ts` (opens/owns the connections)
  *   - production callers that need to close the active connections
@@ -38,6 +34,8 @@
  * `CadetDbSlotKey` (see `src/mycadet-namespace.d.ts`); this
  * re-export is the DB layer's public name for it.
  */
+import type { DrizzleDb } from "./db-types.js";
+
 export type DbSlotKey = CadetDbSlotKey;
 
 function emptySlot(): CadetDbSlot {
@@ -59,9 +57,19 @@ function slot(key: DbSlotKey): CadetDbSlot {
   return slots()[key];
 }
 
-/** Read the current singleton for `key`, narrowed to `T`. `null` means not yet opened. */
-export function getStoredDb<T>(key: DbSlotKey): T | null {
-  return slot(key).db as T | null;
+/** Read the current singleton for `key`. `null` means not yet opened. */
+export function getStoredDb(key: DbSlotKey): DrizzleDb | null {
+  return slot(key).db;
+}
+
+/** Simulate a dedicated connection that could not be opened. */
+export function setDbUnavailableForTesting(key: DbSlotKey): void {
+  clearStoredDb(key);
+  slot(key).unavailableForTest = true;
+}
+
+export function isDbUnavailableForTesting(key: DbSlotKey): boolean {
+  return slot(key).unavailableForTest === true;
 }
 
 /**
@@ -70,13 +78,14 @@ export function getStoredDb<T>(key: DbSlotKey): T | null {
  * inside a try/catch, so partial failures are swallowed (best-effort
  * close on shutdown / restore paths).
  */
-export function setStoredDb<T>(
+export function setStoredDb(
   key: DbSlotKey,
-  newDb: T,
+  newDb: DrizzleDb,
   close: () => void,
 ): void {
   const s = slot(key);
   s.db = newDb;
+  delete s.unavailableForTest;
   s.closer = close;
 }
 
@@ -94,5 +103,6 @@ export function clearStoredDb(key: DbSlotKey): void {
     }
   }
   s.db = null;
+  delete s.unavailableForTest;
   s.closer = null;
 }

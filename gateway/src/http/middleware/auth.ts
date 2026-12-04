@@ -1,3 +1,4 @@
+import type { Server } from "bun";
 import {
   admitActorToken,
   type AdmittedActorTokenRecord,
@@ -11,14 +12,13 @@ import { parseSub } from "../../auth/subject.js";
 import { validateEdgeToken } from "../../auth/token-exchange.js";
 import { getRemoteWebAccessCookie } from "../browser-auth-cookies.js";
 import type { Scope, TokenClaims } from "../../auth/types.js";
-import type { AuthRateLimiter } from "../../auth-rate-limiter.js";
+import { getAuthRateLimiter } from "../../auth-rate-limiter.js";
 import { getIsCloud } from "../../cloud-url.js";
 import { getLogger } from "../../logger.js";
+import { getClientIp } from "../../util/get-client-ip.js";
 import { readStoredCloudUserId } from "../../cloud-identity.js";
 
 const log = getLogger("auth");
-
-type GetClientIp = () => string;
 
 // ---------------------------------------------------------------------------
 // Clout auth bypass — DISABLE_HTTP_AUTH + IS_CLOUD
@@ -40,28 +40,6 @@ export function isCloudAuthBypassActive(): boolean {
 }
 
 /**
- * Log auth bypass state at gateway startup. Call once after the logger is
- * initialized.
- */
-export function logAuthBypassState(): void {
-  if (!isHttpAuthDisabled()) {
-    return;
-  }
-  if (getIsCloud()) {
-    log.info(
-      "DISABLE_HTTP_AUTH + IS_CLOUD both set: JWT validation bypassed; " +
-        "X-Cadet-User-Id is cross-checked against the bound platform user id",
-    );
-  } else {
-    log.warn(
-      "DISABLE_HTTP_AUTH is set but IS_CLOUD is NOT — bypass is INACTIVE. " +
-        "JWT validation runs as normal. Set IS_CLOUD=true to opt into the " +
-        "cloud-managed auth model.",
-    );
-  }
-}
-
-/**
  * The actor-token row the auth layer already loaded by the request bearer's
  * hash while admitting it (see admitActorToken), keyed by request so routes
  * can reuse the row instead of re-querying the same token hash.
@@ -79,7 +57,10 @@ export function admittedActorTokenRecord(
 }
 
 /**
- * Build edge-auth guard functions that share a rate limiter and IP resolver.
+ * Build edge-auth guard functions. The shared auth rate limiter and the
+ * caller's IP (from the request's socket peer via the Bun server) are both
+ * resolved inside, so callers hand the guards nothing but the request and
+ * the server.
  *
  *   - `requireEdgeAuth` — validates a JWT bearer token (aud=cadet-gateway)
  *     OR (when bypass is active) cross-checks X-Cadet-User-Id against the
@@ -94,10 +75,8 @@ export function admittedActorTokenRecord(
  * such a grant is handed to code outside this install's trust boundary,
  * which usually runs on the loopback host itself.
  */
-export function createAuthMiddleware(
-  authRateLimiter: AuthRateLimiter,
-  getClientIp: GetClientIp,
-) {
+export function createAuthMiddleware() {
+  const authRateLimiter = getAuthRateLimiter();
   /**
    * Cross-check `X-Cadet-User-Id` against the bound platform user id.
    * Used by all three guards under the cloud-managed bypass. Returns
@@ -156,19 +135,22 @@ export function createAuthMiddleware(
    * Loopback peers (127.0.0.0/8, ::1) fall back when auth is missing,
    * malformed, or invalid.
    */
-  async function requireEdgeAuth(req: Request): Promise<Response | null> {
+  async function requireEdgeAuth(
+    req: Request,
+    server: Server<unknown>,
+  ): Promise<Response | null> {
     if (isCloudAuthBypassActive()) {
       return requireCloudUserHeader(req);
     }
     const hasAuthHeader = hasAuthorizationHeader(req);
     const token = extractBearerToken(req);
     if (token) {
-      return validateEdgeBearer(req, token);
+      return validateEdgeBearer(req, token, server);
     }
     if (hasAuthHeader) {
-      return rejectMalformedAuthorization(req, "Edge auth");
+      return rejectMalformedAuthorization(req, server, "Edge auth");
     }
-    return rejectMissingAuthorization(req, "Edge auth");
+    return rejectMissingAuthorization(req, server, "Edge auth");
   }
 
   /**
@@ -180,6 +162,7 @@ export function createAuthMiddleware(
   async function requireEdgeAuthWithScope(
     req: Request,
     scope: Scope,
+    server: Server<unknown>,
   ): Promise<Response | null> {
     if (isCloudAuthBypassActive()) {
       return requireCloudUserHeader(req);
@@ -187,12 +170,16 @@ export function createAuthMiddleware(
     const hasAuthHeader = hasAuthorizationHeader(req);
     const token = extractBearerToken(req);
     if (token) {
-      return validateScopedEdgeBearer(req, token, scope);
+      return validateScopedEdgeBearer(req, token, scope, server);
     }
     if (hasAuthHeader) {
-      return rejectMalformedAuthorization(req, "Scoped edge auth", { scope });
+      return rejectMalformedAuthorization(req, server, "Scoped edge auth", {
+        scope,
+      });
     }
-    return rejectMissingAuthorization(req, "Scoped edge auth", { scope });
+    return rejectMissingAuthorization(req, server, "Scoped edge auth", {
+      scope,
+    });
   }
 
   /**
@@ -211,36 +198,47 @@ export function createAuthMiddleware(
    */
   async function requireEdgeGuardianAuth(
     req: Request,
+    server: Server<unknown>,
   ): Promise<Response | null> {
     if (isCloudAuthBypassActive()) {
       return requireCloudUserHeader(req);
     }
-    return requireEdgeGuardianAuthByActorPrincipal(req);
+    return requireEdgeGuardianAuthByActorPrincipal(req, server);
   }
 
-  function validateEdgeBearer(req: Request, token: string): Response | null {
+  function validateEdgeBearer(
+    req: Request,
+    token: string,
+    server: Server<unknown>,
+  ): Response | null {
     const result = validateEdgeToken(token);
     if (!result.ok) {
-      authRateLimiter.recordFailure(getClientIp());
+      authRateLimiter.recordFailure(getClientIp(req, server));
       log.warn(
         { path: new URL(req.url).pathname, reason: result.reason },
         "Edge auth rejected: token validation failed",
       );
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const contained = rejectSingleRouteGrant(req, result.claims, "Edge auth");
+    const contained = rejectSingleRouteGrant(
+      req,
+      result.claims,
+      "Edge auth",
+      server,
+    );
     if (contained) return contained;
-    return rejectIfActorTokenRevoked(req, token, result.claims);
+    return rejectIfActorTokenRevoked(req, token, result.claims, server);
   }
 
   function validateScopedEdgeBearer(
     req: Request,
     token: string,
     scope: Scope,
+    server: Server<unknown>,
   ): Response | null {
     const result = validateEdgeToken(token);
     if (!result.ok) {
-      authRateLimiter.recordFailure(getClientIp());
+      authRateLimiter.recordFailure(getClientIp(req, server));
       log.warn(
         { path: new URL(req.url).pathname, scope, reason: result.reason },
         "Scoped edge auth rejected: token validation failed",
@@ -251,10 +249,16 @@ export function createAuthMiddleware(
       req,
       result.claims,
       "Scoped edge auth",
+      server,
       { scope },
     );
     if (contained) return contained;
-    const revoked = rejectIfActorTokenRevoked(req, token, result.claims);
+    const revoked = rejectIfActorTokenRevoked(
+      req,
+      token,
+      result.claims,
+      server,
+    );
     if (revoked) return revoked;
     const scopes = resolveScopeProfile(result.claims.scope_profile);
     if (!scopes.has(scope)) {
@@ -265,10 +269,11 @@ export function createAuthMiddleware(
 
   function rejectMissingAuthorization(
     req: Request,
+    server: Server<unknown>,
     label: string,
     extra?: Record<string, unknown>,
   ): Response | null {
-    authRateLimiter.recordFailure(getClientIp());
+    authRateLimiter.recordFailure(getClientIp(req, server));
     log.warn(
       { path: new URL(req.url).pathname, ...extra },
       `${label} rejected: missing Authorization header`,
@@ -278,10 +283,11 @@ export function createAuthMiddleware(
 
   function rejectMalformedAuthorization(
     req: Request,
+    server: Server<unknown>,
     label: string,
     extra?: Record<string, unknown>,
   ): Response | null {
-    authRateLimiter.recordFailure(getClientIp());
+    authRateLimiter.recordFailure(getClientIp(req, server));
     log.warn(
       { path: new URL(req.url).pathname, ...extra },
       `${label} rejected: malformed Authorization header`,
@@ -298,10 +304,11 @@ export function createAuthMiddleware(
     req: Request,
     claims: TokenClaims,
     label: string,
+    server: Server<unknown>,
     extra?: Record<string, unknown>,
   ): Response | null {
     if (!isSingleRouteGrant(claims)) return null;
-    authRateLimiter.recordFailure(getClientIp());
+    authRateLimiter.recordFailure(getClientIp(req, server));
     log.warn(
       {
         path: new URL(req.url).pathname,
@@ -330,13 +337,14 @@ export function createAuthMiddleware(
     req: Request,
     token: string,
     claims: TokenClaims,
+    server: Server<unknown>,
   ): Response | null {
     const admission = admitActorToken(token, claims);
     if (admission.record) {
       admittedActorTokenRecords.set(req, admission.record);
     }
     if (!admission.admitted) {
-      authRateLimiter.recordFailure(getClientIp());
+      authRateLimiter.recordFailure(getClientIp(req, server));
       log.warn(
         { path: new URL(req.url).pathname },
         "Edge auth rejected: actor token revoked",
@@ -352,10 +360,11 @@ export function createAuthMiddleware(
    */
   async function requireEdgeGuardianAuthByActorPrincipal(
     req: Request,
+    server: Server<unknown>,
   ): Promise<Response | null> {
     const token = extractBearerToken(req);
     if (!token) {
-      authRateLimiter.recordFailure(getClientIp());
+      authRateLimiter.recordFailure(getClientIp(req, server));
       log.warn(
         { path: new URL(req.url).pathname },
         "Guardian edge auth rejected: missing or malformed Authorization header",
@@ -364,7 +373,7 @@ export function createAuthMiddleware(
     }
     const result = validateEdgeToken(token);
     if (!result.ok) {
-      authRateLimiter.recordFailure(getClientIp());
+      authRateLimiter.recordFailure(getClientIp(req, server));
       log.warn(
         { path: new URL(req.url).pathname, reason: result.reason },
         "Guardian edge auth rejected: token validation failed",
@@ -375,9 +384,15 @@ export function createAuthMiddleware(
       req,
       result.claims,
       "Guardian edge auth",
+      server,
     );
     if (contained) return contained;
-    const revoked = rejectIfActorTokenRevoked(req, token, result.claims);
+    const revoked = rejectIfActorTokenRevoked(
+      req,
+      token,
+      result.claims,
+      server,
+    );
     if (revoked) return revoked;
     const parsed = parseSub(result.claims.sub);
     if (
@@ -427,16 +442,15 @@ export function createAuthMiddleware(
 export function wrapWithAuthFailureTracking(
   handler: (
     req: Request,
+    server: Server<unknown>,
   ) => Promise<Response | undefined> | Response | undefined,
-  authRateLimiter: AuthRateLimiter,
-  getClientIp: GetClientIp,
   failureStatuses: readonly number[] = [401],
-): (req: Request) => Promise<Response | undefined> {
-  return async (req: Request): Promise<Response | undefined> => {
-    const res = await handler(req);
+): (req: Request, server: Server<unknown>) => Promise<Response | undefined> {
+  return async (req: Request, server: Server<unknown>) => {
+    const res = await handler(req, server);
     if (!res) return undefined;
     if (failureStatuses.includes(res.status)) {
-      authRateLimiter.recordFailure(getClientIp());
+      getAuthRateLimiter().recordFailure(getClientIp(req, server));
     }
     return res;
   };

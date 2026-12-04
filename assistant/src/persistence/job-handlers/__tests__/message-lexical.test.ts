@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { MessageRole } from "../../conversation-crud.js";
 import type { SparseEmbedding } from "../../embeddings/embedding-types.js";
 
 // Capture calls into the lexical index singleton.
@@ -107,7 +108,7 @@ function insertMessage(opts: {
   conversationId: string;
   content: string;
   createdAt: number;
-  role?: string;
+  role?: MessageRole;
   metadata?: string;
 }): void {
   getDb()

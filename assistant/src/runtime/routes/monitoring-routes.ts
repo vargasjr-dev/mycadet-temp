@@ -18,6 +18,7 @@ import {
   spawnMonitoringWorkerProcess,
   stopMonitoringWorkerProcess,
 } from "../../monitoring/control.js";
+import { resourceSampleSchema } from "../../monitoring/persisted-sample-schemas.js";
 import type { ResourceSample } from "../../monitoring/resource-sample-types.js";
 import { SampleRingBuffer } from "../../monitoring/sample-ring-buffer.js";
 import {
@@ -186,6 +187,7 @@ function readLatestSample(): ResourceSample | null {
     const buffer = new SampleRingBuffer<ResourceSample>(
       join(getMonitoringDataDir(), "samples.jsonl"),
       config.monitoring.ringBufferSize,
+      resourceSampleSchema.parse,
     );
     const sample = buffer.readLast();
     if (sample == null) {

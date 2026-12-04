@@ -1,88 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
-import { getLogger, type LogFileConfig } from "./logger.js";
-import { getWorkspaceDir } from "./paths.js";
-import { getGatewaySecurityDir } from "./paths.js";
-import type { InboundChannelId } from "./channels/inbound-event.js";
-
-const log = getLogger("config");
-
-export type AttachmentByteChannel = InboundChannelId;
-
-export type AttachmentByteLimits = {
-  default: number;
-} & Partial<Record<AttachmentByteChannel, number>>;
-
-export type GatewayConfig = {
-  assistantRuntimeBaseUrl: string;
-  tunnelBaseUrl?: string;
-  logFile: LogFileConfig;
-  maxAttachmentBytes: AttachmentByteLimits;
-  maxAttachmentConcurrency: number;
-  maxWebhookPayloadBytes: number;
-  /**
-   * Body cap for the inbound email webhook (`/webhooks/email`). Email
-   * attachments arrive inlined as base64 in the payload, so this ceiling is
-   * much larger than {@link maxWebhookPayloadBytes} to fit the cloud's
-   * per-file / per-message attachment cap. Optional — callers fall back to
-   * {@link maxWebhookPayloadBytes} when unset.
-   */
-  maxEmailWebhookPayloadBytes?: number;
-  port: number;
-  routingEntries: RoutingEntry[];
-  runtimeInitialBackoffMs: number;
-  runtimeMaxRetries: number;
-  runtimeProxyRequireAuth: boolean;
-  runtimeTimeoutMs: number;
-  /** When true, trust X-Forwarded-For for client IP resolution (set when behind a reverse proxy). */
-  trustProxy: boolean;
-};
-
-type RoutingEntry = {
-  type: "conversation_id" | "actor_id";
-  key: string;
-  assistantId: string;
-};
-
-/**
- * Read the workspace config file at startup to populate gateway operational
- * settings. In Docker, the daemon writes these values. In local mode, the
- * CLI passes them via env vars (which take precedence in loadConfig()).
- */
-function readWorkspaceConfig(): Record<string, unknown> {
-  try {
-    const configPath = join(getWorkspaceDir(), "config.json");
-    if (!existsSync(configPath)) return {};
-    const raw = readFileSync(configPath, "utf-8");
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== "object" || Array.isArray(data)) return {};
-    return data as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
-function parseRoutingEntries(raw: unknown): RoutingEntry[] {
-  if (!Array.isArray(raw)) return [];
-  const entries: RoutingEntry[] = [];
-  for (const item of raw) {
-    if (
-      item &&
-      typeof item === "object" &&
-      (item.type === "conversation_id" || item.type === "actor_id") &&
-      typeof item.key === "string" &&
-      typeof item.assistantId === "string"
-    ) {
-      entries.push({
-        type: item.type,
-        key: item.key,
-        assistantId: item.assistantId,
-      });
-    }
-  }
-  return entries;
-}
 
 function parsePositiveInteger(
   value: unknown,
@@ -110,107 +25,58 @@ function parsePositiveInteger(
   return parsed;
 }
 
-export function loadConfig(): GatewayConfig {
+/**
+ * The port this gateway's HTTP server binds. Validated per read so the
+ * process refuses to serve on a malformed GATEWAY_PORT.
+ */
+export function getGatewayPort(): number {
   const portRaw = process.env.GATEWAY_PORT || "7830";
   const port = Number(portRaw);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("GATEWAY_PORT must be a valid port number");
   }
+  return port;
+}
 
-  // Port-based routing: each gateway instance reads RUNTIME_HTTP_PORT to
-  // discover its co-located daemon's HTTP port. In multi-instance setups,
-  // the CLI passes a per-instance daemon port so each gateway proxies to
-  // the correct daemon process (see cli/src/lib/local.ts startGateway).
-  //
-  // 127.0.0.1, never `localhost`: the daemon binds IPv4 loopback only
-  // (RUNTIME_HTTP_HOST defaults to 127.0.0.1), and Bun's fetch resolves
-  // `localhost` to ::1 first without falling back — the ConnectionRefused
-  // every topology with a shared netns would otherwise trip over.
+/**
+ * The co-located assistant daemon's HTTP base URL. Port-based routing: each
+ * gateway instance reads RUNTIME_HTTP_PORT to discover its co-located
+ * daemon's HTTP port. In multi-instance setups, the CLI passes a
+ * per-instance daemon port so each gateway proxies to the correct daemon
+ * process (see cli/src/lib/local.ts startGateway).
+ *
+ * 127.0.0.1, never `localhost`: the daemon binds IPv4 loopback only
+ * (RUNTIME_HTTP_HOST defaults to 127.0.0.1), and Bun's fetch resolves
+ * `localhost` to ::1 first without falling back — the ConnectionRefused
+ * every topology with a shared netns would otherwise trip over.
+ */
+export function getAssistantRuntimeBaseUrl(): string {
   const runtimePort = process.env.RUNTIME_HTTP_PORT || "7821";
-  const assistantRuntimeBaseUrl = `http://127.0.0.1:${runtimePort}`;
+  return `http://127.0.0.1:${runtimePort}`;
+}
 
-  const tunnelBaseUrl = process.env.TUNNEL_BASE_URL?.trim() || undefined;
+/**
+ * The tunnel's public base URL, when public ingress is configured.
+ * Env-only by design: the workspace config file is writable by the
+ * assistant container, and the assistant must not be able to edit gateway
+ * settings.
+ */
+export function getTunnelBaseUrl(): string | undefined {
+  return process.env.TUNNEL_BASE_URL?.trim() || undefined;
+}
 
-  // Read operational settings from workspace config (Docker) or env vars (CLI).
-  const wsConfig = readWorkspaceConfig();
-  const gw = (wsConfig.gateway ?? {}) as Record<string, unknown>;
-
-  // Client-facing auth on the runtime proxy is on unless this process was
-  // launched with RUNTIME_PROXY_REQUIRE_AUTH=false. Workspace config is not
-  // consulted, so the setting cannot persist across restarts.
-  const runtimeProxyRequireAuth =
-    process.env.RUNTIME_PROXY_REQUIRE_AUTH !== "false";
-
-  const trustProxy =
-    process.env.GATEWAY_TRUST_PROXY !== undefined
-      ? process.env.GATEWAY_TRUST_PROXY === "true" ||
-        process.env.GATEWAY_TRUST_PROXY === "1"
-      : gw.trustProxy === true || gw.trustProxy === "true";
-  const runtimeTimeoutMs =
+/**
+ * The per-request ceiling for calls into the assistant runtime. Env-only by
+ * design: the workspace config file is writable by the assistant container,
+ * and the assistant must not be able to edit gateway settings.
+ */
+export function getRuntimeTimeoutMs(): number {
+  return (
     parsePositiveInteger(
       process.env.RUNTIME_TIMEOUT_MS,
       "RUNTIME_TIMEOUT_MS",
-    ) ??
-    parsePositiveInteger(gw.runtimeTimeoutMs, "gateway.runtimeTimeoutMs") ??
-    30000;
-  let routingEntries: RoutingEntry[] = [];
-  if (process.env.ROUTING_ENTRIES) {
-    try {
-      routingEntries = parseRoutingEntries(
-        JSON.parse(process.env.ROUTING_ENTRIES),
-      );
-    } catch {
-      log.warn("Invalid JSON in ROUTING_ENTRIES env var — ignoring");
-    }
-  } else {
-    routingEntries = parseRoutingEntries(gw.routingEntries);
-  }
-
-  const logFile: LogFileConfig = {
-    dir: join(getGatewaySecurityDir(), "logs"),
-    retentionDays: 30,
-  };
-
-  log.info(
-    {
-      assistantRuntimeBaseUrl,
-      routingEntryCount: routingEntries.length,
-      hasTunnelBaseUrl: !!tunnelBaseUrl,
-      port,
-      runtimeProxyRequireAuth,
-      runtimeTimeoutMs,
-      trustProxy,
-    },
-    "Configuration loaded",
+    ) ?? 30000
   );
-
-  return {
-    assistantRuntimeBaseUrl,
-    tunnelBaseUrl,
-    logFile,
-    maxAttachmentBytes: {
-      telegram: 20 * 1024 * 1024, // Telegram Bot API getFile (download) limit
-      slack: 100 * 1024 * 1024, // Slack standard plan
-      whatsapp: 16 * 1024 * 1024, // WhatsApp Business API limit
-      // Discord's attachment limit can exceed this value; the runtime's
-      // MAX_UPLOAD_BYTES cap of 100 MB is the effective ceiling.
-      discord: 100 * 1024 * 1024,
-      email: 25 * 1024 * 1024, // Platform inbound-attachment per-file cap
-      default: 100 * 1024 * 1024, // Fallback; capped by runtime MAX_UPLOAD_BYTES (100 MB)
-    },
-    maxAttachmentConcurrency: 3,
-    maxWebhookPayloadBytes: 1024 * 1024,
-    // Fits the cloud's inbound-attachment cap (25 MB/file × 10 files),
-    // expanded by base64 (~4/3) plus body/JSON overhead.
-    maxEmailWebhookPayloadBytes: 350 * 1024 * 1024,
-    port,
-    routingEntries,
-    runtimeInitialBackoffMs: 500,
-    runtimeMaxRetries: 2,
-    runtimeProxyRequireAuth,
-    runtimeTimeoutMs,
-    trustProxy,
-  };
 }
 
 /**
@@ -221,12 +87,3 @@ export function getGatewayInternalBaseUrl(): string {
   return `http://127.0.0.1:${process.env.GATEWAY_PORT || "7830"}`;
 }
 
-/**
- * The process-wide gateway config, loaded once on first call. Route modules
- * and other late consumers read config at request time through this instead
- * of receiving it piped in through init functions.
- */
-let cachedConfig: GatewayConfig | undefined;
-export function getConfig(): GatewayConfig {
-  return (cachedConfig ??= loadConfig());
-}

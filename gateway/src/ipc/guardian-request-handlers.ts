@@ -38,7 +38,6 @@ import { z } from "zod";
 
 import {
   createGuardianRequest,
-  createGuardianRequestDelivery,
   decideGuardianRequest,
   expireGuardianRequest,
   expireInteractionBoundRequests,
@@ -46,9 +45,6 @@ import {
   getGuardianRequestByCode,
   getPendingRequestByCallSession,
   getRequestByPendingQuestion,
-  isGuardianRequestInScope,
-  listGuardianRequestDeliveries,
-  listGuardianRequestDeliveriesByChat,
   listGuardianRequests,
   listPendingRequestsByDestination,
   listPendingRequestsByScope,
@@ -56,6 +52,12 @@ import {
   updateGuardianRequest,
   updateGuardianRequestDelivery,
 } from "../approvals/guardian-request-service.js";
+import {
+  createDelivery,
+  isRequestInConversationScope,
+  listDeliveries,
+  listDeliveriesByChat,
+} from "../db/guardian-request-store.js";
 import type { IpcRoute } from "./server.js";
 
 // The server validates req.params BEFORE the handler runs, and no-arg daemon
@@ -147,7 +149,7 @@ export const guardianRequestRoutes: IpcRoute[] = [
     // Daemon-boot expiry (daemon-keyed — never run on gateway restart).
     method: GUARDIAN_REQUESTS_IPC_METHODS.expireInteractionBound,
     schema: ExpireInteractionBoundParamsSchema,
-    handler: () => expireInteractionBoundRequests(),
+    handler: expireInteractionBoundRequests,
   },
   {
     // Read-only, bounded: the daemon runs each row's expiry side effects
@@ -165,7 +167,7 @@ export const guardianRequestRoutes: IpcRoute[] = [
     schema: CreateGuardianRequestDeliveryIpcParamsSchema,
     handler: (params?: Record<string, unknown>) => {
       const input = CreateGuardianRequestDeliveryIpcParamsSchema.parse(params);
-      return createGuardianRequestDelivery(input);
+      return createDelivery(input);
     },
   },
   {
@@ -184,7 +186,7 @@ export const guardianRequestRoutes: IpcRoute[] = [
     handler: (params?: Record<string, unknown>) => {
       const { requestId } =
         ListGuardianRequestDeliveriesIpcParamsSchema.parse(params);
-      return listGuardianRequestDeliveries(requestId);
+      return listDeliveries(requestId);
     },
   },
   {
@@ -196,7 +198,7 @@ export const guardianRequestRoutes: IpcRoute[] = [
     handler: (params?: Record<string, unknown>) => {
       const { channel, chatId } =
         ListGuardianRequestDeliveriesByChatIpcParamsSchema.parse(params);
-      return listGuardianRequestDeliveriesByChat(channel, chatId);
+      return listDeliveriesByChat(channel, chatId);
     },
   },
   {
@@ -226,7 +228,7 @@ export const guardianRequestRoutes: IpcRoute[] = [
       const { requestId, conversationId } =
         GuardianRequestInScopeIpcParamsSchema.parse(params);
       return {
-        inScope: isGuardianRequestInScope(requestId, conversationId),
+        inScope: isRequestInConversationScope(requestId, conversationId),
       };
     },
   },

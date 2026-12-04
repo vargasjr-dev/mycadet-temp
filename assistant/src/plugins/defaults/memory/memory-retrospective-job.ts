@@ -898,10 +898,10 @@ function resolveSourceLiveClientOs(
       continue;
     }
     const { clientOsFromRequest, client } = meta;
-    if (clientOsFromRequest !== true || !client || typeof client !== "object") {
+    if (clientOsFromRequest !== true || !isObjectRecord(client)) {
       continue;
     }
-    const clientOs = parseClientOs((client as Record<string, unknown>).os);
+    const clientOs = parseClientOs(client.os);
     if (clientOs) {
       return clientOs;
     }

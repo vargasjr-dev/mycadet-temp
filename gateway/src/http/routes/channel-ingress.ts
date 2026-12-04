@@ -430,7 +430,7 @@ export const ROUTES: RouteDefinition[] = [
     responseBody: ChannelIngressListSchema,
     auth: "edge-guardian",
     scoped: true,
-    handler: () => handleChannelIngressList(),
+    handler: handleChannelIngressList,
   },
   {
     path: "/channel-ingress/{source}/approve",

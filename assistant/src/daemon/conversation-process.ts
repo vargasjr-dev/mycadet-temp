@@ -33,7 +33,6 @@ import {
 } from "../persistence/conversation-crud.js";
 import { isEchoSuppressedUserMessage } from "../persistence/conversation-types.js";
 import { isHiddenMessageMetadata } from "../persistence/conversation-types.js";
-import { isSuppressedQueuedMessage } from "../persistence/conversation-types.js";
 import { isReplyPushIneligibleUserMessage } from "../persistence/conversation-types.js";
 import { stampTurnOutcome } from "../persistence/turn-outcome.js";
 import type { ContextWindowResult } from "../plugins/defaults/compaction/window-manager.js";
@@ -313,7 +312,7 @@ async function buildPassthroughBatch(
  * showing as queued. See {@link requeueDrainedMessages}.
  *
  * Queue events come in pairs. A row with no client-visible queued counterpart
- * ({@link isSuppressedQueuedMessage} — hidden sends and the daemon-injected
+ * ({@link isEchoSuppressedUserMessage} — hidden sends and the daemon-injected
  * subagent/ACP/wake notifications) never produced a `message_queued` ack, so
  * releasing one produces no dequeue either: an unpaired dequeue would retire a
  * client's counter entry for a message that is still waiting. Nothing was
@@ -325,7 +324,7 @@ function announceDequeue(
   conversation: Conversation,
   message: QueuedMessage,
 ): void {
-  if (isSuppressedQueuedMessage(message.metadata)) {
+  if (isEchoSuppressedUserMessage(message.metadata)) {
     return;
   }
   message.onEvent({
@@ -352,7 +351,7 @@ function visibleQueuePosition(
 ): number | undefined {
   let position = 0;
   for (const item of conversation.queue.snapshot()) {
-    if (isSuppressedQueuedMessage(item.metadata)) {
+    if (isEchoSuppressedUserMessage(item.metadata)) {
       continue;
     }
     position += 1;
@@ -379,7 +378,7 @@ function visibleQueuePosition(
  * drain. Messages requeued before the announcement (the pre-flight
  * processing-lock checks) get nothing, because clients never stopped showing
  * them as queued and an event there would be noise. Rows with no client-visible
- * queued counterpart ({@link isSuppressedQueuedMessage} — hidden sends and
+ * queued counterpart ({@link isEchoSuppressedUserMessage} — hidden sends and
  * daemon-injected subagent/ACP/wake notifications) are suppressed for the same
  * reason they get no queued ack: they have no client row.
  */
@@ -408,7 +407,7 @@ function requeueDrainedMessages(
       continue;
     }
     message.dequeueAnnounced = false;
-    if (isSuppressedQueuedMessage(message.metadata)) {
+    if (isEchoSuppressedUserMessage(message.metadata)) {
       continue;
     }
     const position = visibleQueuePosition(conversation, message.requestId);
@@ -635,7 +634,7 @@ export async function kickQueueDrain(
     // user never sent.
     const strandedVisible = conversation.queue
       .snapshot()
-      .filter((queued) => !isSuppressedQueuedMessage(queued.metadata));
+      .filter((queued) => !isEchoSuppressedUserMessage(queued.metadata));
     for (const queued of strandedVisible) {
       queued.onEvent({
         type: "error",
@@ -1172,7 +1171,6 @@ async function drainSingleMessage(
       messageId: userMessageId,
       requestId: next.requestId,
       clientMessageId: next.clientMessageId,
-      modeSession: conversation.modeSessions.getTurnOwner(next.requestId),
     });
     // The row this echo announces is already durably persisted, so advance
     // the snapshot↔stream anchor to the echo's seq (stamped inline by the
@@ -1625,7 +1623,6 @@ async function drainBatch(
         messageId: lastUserMessageId,
         requestId: qm.requestId,
         clientMessageId: qm.clientMessageId,
-        modeSession: conversation.modeSessions.getTurnOwner(qm.requestId),
       });
       // Advance the snapshot↔stream anchor to this echo's seq — the batched
       // row persisted just above and the agent loop for the batch has not

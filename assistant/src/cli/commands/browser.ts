@@ -117,28 +117,33 @@ function attachOperationAction(
   const subcmd = subcommand(browser, toKebab(meta.operation));
 
   subcmd.action(async (opts: Record<string, unknown>) => {
-    const parentOpts = browser.opts();
+    const parentOpts = browser.opts<{
+      session?: string;
+      json?: boolean;
+      targetClientId?: string;
+    }>();
     const sessionId = parentOpts.session ?? "default";
     const jsonMode = parentOpts.json ?? false;
     const conversationId = resolveContextConversationId();
 
     // Map Commander camelCase options back to snake_case input keys,
-    // filtering out parent-level options (session, json, browserMode,
-    // targetClientId) and screenshot ergonomics (output).
+    // filtering out parent-level options (session, json, targetClientId)
+    // and screenshot ergonomics (output).
     const input: Record<string, unknown> = {};
     const excludeKeys = new Set([
-      "desktop",
-      "virtualDesktop",
       "session",
       "json",
       "output",
-      "browserMode",
       "targetClientId",
     ]);
 
-    // Inject parent-level flags into the operation input.
-    if (parentOpts.browserMode) {
-      input.browser_mode = parentOpts.browserMode;
+    // The CLI pins the assistant's own Playwright browser as the default
+    // backend; an explicit --target-client-id routes to that client's
+    // browser instead and the mode is left to the daemon's routing.
+    // "playwright" (not "local"): several future providers will also be
+    // local, so the mode names the software, not the location.
+    if (!parentOpts.targetClientId) {
+      input.browser_mode = "playwright";
     }
     if (parentOpts.targetClientId) {
       input.target_client_id = parentOpts.targetClientId;
@@ -169,7 +174,6 @@ function attachOperationAction(
           operation: meta.operation,
           input,
           sessionId,
-          ...(parentOpts.desktop ? { desktop: true } : {}),
           ...(conversationId ? { conversationId } : {}),
         },
       },
@@ -324,22 +328,6 @@ export function registerBrowserCommand(program: Command): void {
     description: browserHelp.description,
     build: (browser) => {
       applyCommandHelp(browser, browserHelp);
-      browser.hook("preAction", () => {
-        if (browser.opts().virtualDesktop) {
-          browser.setOptionValue("desktop", true);
-        }
-        const options = browser.opts();
-        if (
-          options.desktop &&
-          (options.targetClientId ||
-            (options.browserMode &&
-              !["auto", "cdp-inspect"].includes(options.browserMode)))
-        ) {
-          throw new Error(
-            "--virtual-desktop cannot be combined with a personal browser target or another browser mode",
-          );
-        }
-      });
 
       // Attach one action per browser operation
       for (const meta of BROWSER_OPERATION_META) {
@@ -372,10 +360,7 @@ export function registerBrowserCommand(program: Command): void {
             body: {
               command: "list",
               sessionId,
-              ...(parentOpts.desktop ? { desktop: true } : {}),
-              ...(parentOpts.browserMode
-                ? { browserMode: parentOpts.browserMode }
-                : {}),
+              ...(targetClientId ? {} : { browserMode: "playwright" }),
               ...(conversationId ? { conversationId } : {}),
               ...(targetClientId ? { targetClientId } : {}),
             },
@@ -433,10 +418,7 @@ export function registerBrowserCommand(program: Command): void {
             body: {
               command: "select",
               sessionId,
-              ...(parentOpts.desktop ? { desktop: true } : {}),
-              ...(parentOpts.browserMode
-                ? { browserMode: parentOpts.browserMode }
-                : {}),
+              ...(targetClientId ? {} : { browserMode: "playwright" }),
               tabId,
               ...(conversationId ? { conversationId } : {}),
               ...(targetClientId ? { targetClientId } : {}),
@@ -483,10 +465,7 @@ export function registerBrowserCommand(program: Command): void {
             body: {
               command: "new",
               sessionId,
-              ...(parentOpts.desktop ? { desktop: true } : {}),
-              ...(parentOpts.browserMode
-                ? { browserMode: parentOpts.browserMode }
-                : {}),
+              ...(targetClientId ? {} : { browserMode: "playwright" }),
               ...(opts.url ? { url: opts.url } : {}),
               ...(conversationId ? { conversationId } : {}),
               ...(targetClientId ? { targetClientId } : {}),
@@ -540,10 +519,7 @@ export function registerBrowserCommand(program: Command): void {
             body: {
               command: "close",
               sessionId,
-              ...(parentOpts.desktop ? { desktop: true } : {}),
-              ...(parentOpts.browserMode
-                ? { browserMode: parentOpts.browserMode }
-                : {}),
+              ...(targetClientId ? {} : { browserMode: "playwright" }),
               tabId,
               ...(conversationId ? { conversationId } : {}),
               ...(targetClientId ? { targetClientId } : {}),

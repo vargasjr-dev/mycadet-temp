@@ -16,7 +16,7 @@ import {
   AVATAR_IMAGE_FILENAME,
   resolveAvatarDir,
 } from "@mycadet/avatar-manifest";
-import { assertTestPathIsEphemeral as assertEphemeralInTests } from "@mycadet/environments/test-path-guard";
+import { assertTestPathIsEphemeral as assertEphemeralInTests } from "@mycadet/shared/test-path-guard";
 
 /**
  * Returns the internal data directory ($CADET_WORKSPACE_DIR/data). Runtime
@@ -76,15 +76,6 @@ export function getEmbeddingModelsDir(): string {
  */
 export function getSandboxRootDir(): string {
   return join(getDataDir(), "sandbox");
-}
-
-/**
- * Returns the default sandbox working directory ($CADET_WORKSPACE_DIR).
- * This is the workspace root — tool working directories should use this
- * path unless explicitly overridden.
- */
-export function getSandboxWorkingDir(): string {
-  return getWorkspaceDir();
 }
 
 /**
@@ -236,7 +227,7 @@ export function getProcPidPath(name: string): string {
 // A test process must never resolve the workspace (or the cadet root) to a
 // real, non-temp directory: production code exercised by a test would then
 // read and destructively write live state. The containment assertion is
-// shared with the gateway via @mycadet/environments/test-path-guard;
+// shared with the gateway via @mycadet/shared/test-path-guard;
 // src/__tests__/assert-not-live-db.ts keeps its own containment check
 // because test machinery must not import production dependencies.
 

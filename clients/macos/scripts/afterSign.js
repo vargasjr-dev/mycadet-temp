@@ -191,7 +191,7 @@ exports.default = async function afterSign(context) {
       entitlements: path.join(entitlementsDir, "bun.plist"),
     },
     {
-      name: helperAppName ?? "cadet-mac-helper",
+      name: `${productName}.app`,
       path: helperAppPath,
       entitlements: path.join(entitlementsDir, "helper.plist"),
     },

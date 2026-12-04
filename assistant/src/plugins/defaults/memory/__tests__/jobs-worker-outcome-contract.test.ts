@@ -49,13 +49,10 @@ mock.module("../substrate/consolidation-job.js", () => ({
   readConsolidationFailureState: () => null,
 }));
 
-mock.module("../graph/graph-search.js", () => ({
-  embedGraphNodeDirect: async () => {},
-  embedGraphNodeJob: async (): Promise<void> => {},
-  enqueueGraphNodeEmbed: () => {},
-  embedGraphTriggerJob: async (): Promise<void> => {},
-  enqueueGraphTriggerEmbed: () => {},
-}));
+// The real `graph/graph-search.js` module is fine to import here; the handler
+// entry points it exports are replaced with no-ops directly in the worker
+// registry in `beforeAll` — no `mock.module`, which a static dispatch table
+// would freeze out.
 
 mock.module("../v1/graph/graph-search.js", () => ({
   searchGraphNodes: async () => [],
@@ -82,7 +79,7 @@ import {
 } from "../../../../persistence/jobs-store.js";
 import { memoryJobs } from "../../../../persistence/schema/index.js";
 import { registerMemoryPluginJobHandlers } from "../job-handler-registration.js";
-import { runMemoryJobsOnce } from "../jobs-worker.js";
+import { registerJobHandler, runMemoryJobsOnce } from "../jobs-worker.js";
 
 function jobRow(jobId: string) {
   return getMemoryDb()!
@@ -95,6 +92,11 @@ function jobRow(jobId: string) {
 describe("job outcome truthfulness", () => {
   beforeAll(async () => {
     registerMemoryPluginJobHandlers();
+    // Defensive no-ops for the handler entry points the deleted graph-search
+    // module mock used to stub — registered straight into the worker registry
+    // (later registrations overwrite earlier ones).
+    registerJobHandler("embed_graph_node", async () => {});
+    registerJobHandler("graph_trigger_embed", async () => {});
     await initializeDb();
   });
 

@@ -52,8 +52,9 @@ function abortedContext(overrides: Partial<ToolContext> = {}): ToolContext {
     conversationId: "conv-abort-guard",
     workingDir: "/tmp/abort-guard",
     signal: controller.signal,
+    trustClass: "guardian",
     ...overrides,
-  } as ToolContext;
+  };
 }
 
 /** Absolute path of the executor a bundled skill declares for one of its tools. */
@@ -87,12 +88,15 @@ function resolveSkillExecutor(toolName: string): string {
 async function invokeSkillTool(
   guarded: GuardedTool,
 ): Promise<ToolExecutionResult> {
-  const module = (await import(resolveSkillExecutor(guarded.name))) as {
-    run: (
-      input: Record<string, unknown>,
-      context: ToolContext,
-    ) => Promise<ToolExecutionResult> | ToolExecutionResult;
-  };
+  const module: unknown = await import(resolveSkillExecutor(guarded.name));
+  if (
+    !module ||
+    typeof module !== "object" ||
+    !("run" in module) ||
+    typeof module.run !== "function"
+  ) {
+    throw new TypeError(`Missing executor for ${guarded.name}`);
+  }
   return module.run(guarded.input, abortedContext(guarded.context));
 }
 

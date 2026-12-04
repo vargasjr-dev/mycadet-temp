@@ -4,7 +4,6 @@ import {
 } from "../attachments/download.js";
 import { AttachmentTooLargeError } from "../attachments/ingest.js";
 import type { DownloadedAttachment } from "../attachments/ingest.js";
-import type { GatewayConfig } from "../config.js";
 import {
   getWhatsAppMediaMetadata,
   downloadWhatsAppMediaBytes,
@@ -48,7 +47,6 @@ function inferFilename(mediaId: string, mimeType: string): string {
  * the same shape used by uploadAttachment() in the runtime.
  */
 export async function downloadWhatsAppFile(
-  config: GatewayConfig,
   mediaId: string,
   maxBytes: number,
   hint?: { fileName?: string; mimeType?: string },

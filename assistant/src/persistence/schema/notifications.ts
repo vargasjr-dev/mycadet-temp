@@ -54,7 +54,9 @@ export const sequences = sqliteTable("sequences", {
   exitOnReply: integer("exit_on_reply", { mode: "boolean" })
     .notNull()
     .default(true),
-  status: text("status").notNull().default("active"), // active | paused | archived
+  status: text("status", { enum: ["active", "paused", "archived"] })
+    .notNull()
+    .default("active"),
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
@@ -69,7 +71,11 @@ export const sequenceEnrollments = sqliteTable(
     contactEmail: text("contact_email").notNull(),
     contactName: text("contact_name"),
     currentStep: integer("current_step").notNull().default(0),
-    status: text("status").notNull().default("active"), // active | paused | completed | replied | cancelled | failed
+    status: text("status", {
+      enum: ["active", "paused", "completed", "replied", "cancelled", "failed"],
+    })
+      .notNull()
+      .default("active"),
     conversationId: text("conversation_id"),
     nextStepAt: integer("next_step_at"), // epoch ms
     context: text("context"), // JSON

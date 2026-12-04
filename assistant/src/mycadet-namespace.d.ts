@@ -32,11 +32,10 @@ type CadetDbSlotKey =
 
 /**
  * Slot value: one lazily-opened DB connection and the closer that drops it.
- * `db` is `unknown` so this shape never has to name a Drizzle type; callers in
- * `persistence/db-connection.ts` narrow it via `getStoredDb<T>()`.
  */
 interface CadetDbSlot {
-  db: unknown;
+  db: import("./persistence/db-types.js").DrizzleDb | null;
+  unavailableForTest?: true;
   closer: (() => void) | null;
 }
 

@@ -2771,7 +2771,8 @@ describe("GET /v1/plugins/:name/icon", () => {
 
     const result = iconHandler({
       pathParams: { name: "with-icon" },
-    }) as RouteResponse;
+    });
+    assert(result instanceof RouteResponse);
 
     // Exact bytes flow through unmodified as an image/png body.
     expect(result).toBeInstanceOf(RouteResponse);

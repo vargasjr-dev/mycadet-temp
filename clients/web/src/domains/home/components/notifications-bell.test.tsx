@@ -2,7 +2,7 @@
  * Tests for `NotificationsBell`.
  *
  * The trigger tests use `renderToStaticMarkup` (SSR) like
- * `preferences-menu.test.tsx`: the unread dot lives on the trigger, which is
+ * `sidebar-footer-actions.test.tsx`: the unread dot lives on the trigger, which is
  * all Radix renders while the popover is closed. The panel tests render into
  * happy-dom and click the trigger open, since the rows only mount with it.
  *

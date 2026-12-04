@@ -43,6 +43,7 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../../../../../__tests__/helpers/json-object-schema.js";
 import { AssistantConfigSchema } from "../../../../../config/schema.js";
+import type { MessageRole } from "../../../../../persistence/conversation-crud.js";
 import { getObjectProperty } from "../../../../../util/object.js";
 
 // Provider stub. Each test sets `providerStub` to control the response;
@@ -189,7 +190,7 @@ function extractFirstUserText(msgs: { content: unknown }[]): string {
 /** Insert a conversation + N messages, with createdAt offsets in ms relative to now. */
 function seedMessages(
   conversationId: string,
-  rows: Array<{ role: string; content: string; offsetMs: number }>,
+  rows: Array<{ role: MessageRole; content: string; offsetMs: number }>,
   conversationType: "standard" | "background" | "scheduled" = "standard",
 ): void {
   const db = getDb();

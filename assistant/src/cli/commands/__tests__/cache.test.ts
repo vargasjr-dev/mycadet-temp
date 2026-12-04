@@ -90,16 +90,18 @@ mock.module("../../../util/logger.js", () => ({
 }));
 
 mock.module("../../lib/cache-fs.js", () => ({
-  // File reads (`--file`) resolve real paths. Stdin never flows through here:
-  // reopening "/dev/stdin" fails ENXIO for pipe read-ends, so any regression
-  // to path-based stdin reading trips this loud throw.
-  readFileSync: (path: string | number, encoding?: BufferEncoding) => {
-    if (path === "/dev/stdin") {
-      throw new Error("ENXIO: no such device or address, open '/dev/stdin'");
-    }
-    return actualReadFileSync(path, encoding);
+  cacheFs: {
+    // File reads (`--file`) resolve real paths. Stdin never flows through here:
+    // reopening "/dev/stdin" fails ENXIO for pipe read-ends, so any regression
+    // to path-based stdin reading trips this loud throw.
+    readFileSync: (path: string | number, encoding?: BufferEncoding) => {
+      if (path === "/dev/stdin") {
+        throw new Error("ENXIO: no such device or address, open '/dev/stdin'");
+      }
+      return actualReadFileSync(path, encoding);
+    },
+    existsSync: actualExistsSync,
   },
-  existsSync: actualExistsSync,
 }));
 
 // Stdin is read via fd 0 through the shared helper, never by reopening

@@ -13,8 +13,7 @@ import { z } from "zod";
  * servers and must not be discoverable by clients or the OpenAPI spec.
  *
  * No runtime feature may use this surface: gateway callers are pinned to the
- * proxy module (`db/assistant-db-proxy.ts`) plus `db/data-migrations/` by
- * the allowlist guard (gateway `__tests__/db-proxy-allowlist.test.ts`).
+ * proxy module (`db/assistant-db-proxy.ts`) plus `db/data-migrations/`.
  */
 import { getSqlite } from "../../persistence/db-connection.js";
 import { getLogger } from "../../util/logger.js";

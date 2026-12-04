@@ -102,7 +102,7 @@ mock.module("../skills/active-skill-tools.js", () => {
   };
 
   return {
-    deriveActiveSkills: (messages: Message[]) => parseMarkers(messages),
+    deriveActiveSkills: parseMarkers,
   };
 });
 

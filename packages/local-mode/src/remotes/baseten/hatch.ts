@@ -113,7 +113,6 @@ async function recordSandbox(params: {
   gatewayPort: number;
   reporter: LifecycleReporter;
 }): Promise<{ entry: LockfileAssistant; gatewayUrl: string }> {
-  const warn = (msg: string) => params.reporter.warn(msg);
   const assistantId =
     readLockfile().assistants.find(
       (a) => a.cloud === "baseten" && a.name === params.name,
@@ -164,7 +163,6 @@ const BASETEN_PREVIEW_TOKEN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
 export type HatchBasetenParams = {
   name?: string;
-  configValues?: Record<string, string>;
   verbose?: boolean;
   /** The caller's release version — stamped into the image build. */
   version?: string;
@@ -178,14 +176,7 @@ export async function hatchBaseten(
   const { name, verbose = false } = params;
   const reporter = params.reporter ?? consoleLifecycleReporter;
   const log = (msg: string) => reporter.log(msg);
-  const warn = (msg: string) => reporter.warn(msg);
   try {
-    if (Object.keys(params.configValues ?? {}).length > 0) {
-      log(
-        "Warning: --config values are not wired for the baseten remote yet — ignoring them.",
-      );
-    }
-
     const staged = stageBasetenBuildContext({
       version: params.version ?? "",
       assistantName: name,

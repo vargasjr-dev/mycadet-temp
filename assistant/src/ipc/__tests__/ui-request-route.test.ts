@@ -84,8 +84,10 @@ function baseParams(
   };
 }
 
-async function call<T>(body: Record<string, unknown>): Promise<T> {
-  return routeFor("ui_request").handler({ body }) as Promise<T>;
+async function call(
+  body: Record<string, unknown>,
+): Promise<InteractiveUiResult> {
+  return routeFor("ui_request").handler({ body });
 }
 
 beforeEach(() => {
@@ -117,7 +119,7 @@ describe("ui_request route", () => {
       surfaceId: "mock-surface-1",
     };
 
-    const result = await call<InteractiveUiResult>({
+    const result = await call({
       ...baseParams(),
       actions: [
         { id: "confirm", label: "Yes", variant: "primary" },
@@ -138,7 +140,7 @@ describe("ui_request route", () => {
       surfaceId: "mock-surface-2",
     };
 
-    const result = await call<InteractiveUiResult>(baseParams());
+    const result = await call(baseParams());
 
     expect(result.status).toBe("cancelled");
   });
@@ -151,9 +153,7 @@ describe("ui_request route", () => {
       surfaceId: "mock-surface-3",
     };
 
-    const result = await call<InteractiveUiResult>(
-      baseParams({ timeoutMs: 1000 }),
-    );
+    const result = await call(baseParams({ timeoutMs: 1000 }));
 
     expect(result.status).toBe("timed_out");
   });
@@ -163,7 +163,7 @@ describe("ui_request route", () => {
   test("returns cancelled with resolver_error reason when showStandaloneSurface throws", async () => {
     mockSurfaceThrows = new Error("Surface rendering failed");
 
-    const result = await call<InteractiveUiResult>(
+    const result = await call(
       baseParams({ conversationId: "conv-nonexistent" }),
     );
 
@@ -177,7 +177,7 @@ describe("ui_request route", () => {
   test("returns cancelled with conversation_not_found when conversation is not in memory", async () => {
     mockConversation = null;
 
-    const result = await call<InteractiveUiResult>(baseParams());
+    const result = await call(baseParams());
 
     expect(result.status).toBe("cancelled");
     expect(result.cancellationReason).toBe("conversation_not_found");
@@ -337,9 +337,7 @@ describe("ui_request route", () => {
       summary: "Confirm Action",
     };
 
-    const result = await call<InteractiveUiResult>(
-      baseParams({ title: "Confirm Action" }),
-    );
+    const result = await call(baseParams({ title: "Confirm Action" }));
 
     expect(result.status).toBe("submitted");
     expect(result.summary).toBe("Confirm Action");
@@ -354,7 +352,7 @@ describe("ui_request route", () => {
       cancellationReason: "user_dismissed",
     };
 
-    const result = await call<InteractiveUiResult>(baseParams());
+    const result = await call(baseParams());
 
     expect(result.status).toBe("cancelled");
     expect(result.cancellationReason).toBe("user_dismissed");
@@ -363,9 +361,7 @@ describe("ui_request route", () => {
   test("round-trips conversation_not_found cancellation reason", async () => {
     mockConversation = null;
 
-    const result = await call<InteractiveUiResult>(
-      baseParams({ conversationId: "conv-missing" }),
-    );
+    const result = await call(baseParams({ conversationId: "conv-missing" }));
 
     expect(result.status).toBe("cancelled");
     expect(result.cancellationReason).toBe("conversation_not_found");
@@ -378,7 +374,7 @@ describe("ui_request route", () => {
       surfaceId: "mock-surface-submitted",
     };
 
-    const result = await call<InteractiveUiResult>(baseParams());
+    const result = await call(baseParams());
 
     expect(result.status).toBe("submitted");
     expect(result.cancellationReason).toBeUndefined();
@@ -397,9 +393,7 @@ describe("ui_request route", () => {
       surfaceId: "hydrated-surface-conv-in-memory",
     };
 
-    const result = await call<InteractiveUiResult>(
-      baseParams({ conversationId: "conv-in-memory" }),
-    );
+    const result = await call(baseParams({ conversationId: "conv-in-memory" }));
 
     expect(result.status).toBe("submitted");
     expect(result.actionId).toBe("confirm");
@@ -411,7 +405,7 @@ describe("ui_request route", () => {
   test("returns cancelled with conversation_not_found for unknown conversation ID", async () => {
     mockConversation = null;
 
-    const result = await call<InteractiveUiResult>(
+    const result = await call(
       baseParams({ conversationId: "conv-truly-unknown-xyz" }),
     );
 
@@ -429,7 +423,7 @@ describe("ui_request route", () => {
       surfaceId: "mock-surface-form",
     };
 
-    const result = await call<InteractiveUiResult>({
+    const result = await call({
       conversationId: "conv-form",
       surfaceType: "form",
       data: { fields: [{ name: "name" }, { name: "email" }] },

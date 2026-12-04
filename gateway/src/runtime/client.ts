@@ -16,7 +16,15 @@ import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { ChannelId } from "../channels/types.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
 import { mintRelayToken } from "../auth/token-exchange.js";
-import type { GatewayConfig } from "../config.js";
+import {
+  RUNTIME_RETRY_INITIAL_BACKOFF_MS,
+  RUNTIME_RETRY_MAX_RETRIES,
+} from "../constants.js";
+import {
+  getAssistantRuntimeBaseUrl,
+  getRuntimeTimeoutMs,
+  getTunnelBaseUrl,
+} from "../config.js";
 import { fetchImpl } from "../fetch.js";
 import { getLogger } from "../logger.js";
 
@@ -205,14 +213,13 @@ export type ForwardOptions = {
 };
 
 export async function forwardToRuntime(
-  config: GatewayConfig,
   payload: RuntimeInboundPayload,
   options?: ForwardOptions,
 ): Promise<RuntimeInboundResponse> {
   const isHalfOpenProbe = cbBeforeRequest();
 
   const url = buildUpstreamUrl(
-    config.assistantRuntimeBaseUrl,
+    getAssistantRuntimeBaseUrl(),
     "/v1/channels/inbound",
   );
 
@@ -227,11 +234,11 @@ export async function forwardToRuntime(
 
   // Half-open probes get a single attempt — retries would defeat the
   // purpose of cautiously testing whether the runtime has recovered.
-  const maxRetries = isHalfOpenProbe ? 0 : config.runtimeMaxRetries;
+  const maxRetries = isHalfOpenProbe ? 0 : RUNTIME_RETRY_MAX_RETRIES;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (attempt > 0) {
-      const delay = config.runtimeInitialBackoffMs * Math.pow(2, attempt - 1);
+      const delay = RUNTIME_RETRY_INITIAL_BACKOFF_MS * Math.pow(2, attempt - 1);
       log.debug({ attempt, delay }, "Retrying runtime forward");
       await new Promise((r) => setTimeout(r, delay));
     }
@@ -244,7 +251,7 @@ export async function forwardToRuntime(
           headers: forwardedHeaders(GATEWAY_INGRESS_IDENTITY, extraHeaders),
           body: JSON.stringify(payload),
         },
-        config.runtimeTimeoutMs,
+        getRuntimeTimeoutMs(),
       );
 
       if (response.status >= 400 && response.status < 500) {
@@ -292,7 +299,6 @@ export async function forwardToRuntime(
 }
 
 export async function resetConversation(
-  config: GatewayConfig,
   sourceChannel: ChannelId,
   conversationExternalId: string,
   sourceThreadId?: string,
@@ -300,7 +306,7 @@ export async function resetConversation(
   cbBeforeRequest();
 
   const url = buildUpstreamUrl(
-    config.assistantRuntimeBaseUrl,
+    getAssistantRuntimeBaseUrl(),
     "/v1/channels/conversation",
   );
 
@@ -319,7 +325,7 @@ export async function resetConversation(
           ...(sourceThreadId ? { sourceThreadId } : {}),
         }),
       },
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
   } catch (err) {
     cbOnFailure();
@@ -394,13 +400,12 @@ function extractPlatformCallbackAssistantId(
 }
 
 function resolveTunnelBaseWssUrl(
-  config: GatewayConfig,
   cloudAssistantId?: string,
 ): string | undefined {
-  if (!config.tunnelBaseUrl || !cloudAssistantId) return undefined;
+  const tunnelBaseUrl = getTunnelBaseUrl();
+  if (!tunnelBaseUrl || !cloudAssistantId) return undefined;
 
-  const withPath =
-    config.tunnelBaseUrl.replace(/\/+$/, "") + "/" + cloudAssistantId;
+  const withPath = tunnelBaseUrl.replace(/\/+$/, "") + "/" + cloudAssistantId;
   const normalizedTunnelUrl = normalizePublicBaseUrl(withPath);
   return normalizedTunnelUrl
     ? toWebSocketBaseUrl(normalizedTunnelUrl)
@@ -424,7 +429,6 @@ function resolveTunnelBaseWssUrl(
  * correct behavior since without a public URL the assistant is unreachable.
  */
 export function resolvePublicBaseWssUrl(
-  config: GatewayConfig,
   configFile?: ConfigFileCache,
   cloudAssistantId?: string,
   validatedPublicUrl?: string,
@@ -434,10 +438,8 @@ export function resolvePublicBaseWssUrl(
 
   const validatedCallbackAssistantId =
     extractPlatformCallbackAssistantId(validatedPublicUrl);
-  const validatedCallbackWssUrl = resolveTunnelBaseWssUrl(
-    config,
-    validatedCallbackAssistantId,
-  );
+  const validatedCallbackWssUrl =
+    resolveTunnelBaseWssUrl(validatedCallbackAssistantId);
   if (validatedCallbackWssUrl) return validatedCallbackWssUrl;
 
   const configuredCallbackAssistantId = extractPlatformCallbackAssistantId(raw);
@@ -447,7 +449,6 @@ export function resolvePublicBaseWssUrl(
   }
 
   return resolveTunnelBaseWssUrl(
-    config,
     configuredCallbackAssistantId ?? cloudAssistantId,
   );
 }
@@ -472,7 +473,6 @@ export function resolvePublicBaseWssUrl(
  * Returns `undefined` when no source provides a value.
  */
 export async function resolvePublicHttpBaseUrl(
-  config: GatewayConfig,
   configFile?: ConfigFileCache,
   getCloudAssistantId?: () => Promise<string | undefined>,
 ): Promise<string | undefined> {
@@ -481,7 +481,7 @@ export async function resolvePublicHttpBaseUrl(
       configFile?.getString("ingress", "publicBaseUrl"),
     ) ??
     normalizeHttpPublicBaseUrl(
-      await resolveTunnelHttpFallback(config, getCloudAssistantId),
+      await resolveTunnelHttpFallback(getCloudAssistantId),
     );
 
   // Drop a root-path trailing slash so callers can append `/…` without
@@ -495,13 +495,13 @@ export async function resolvePublicHttpBaseUrl(
  * configured, so it's skipped entirely on self-hosted deployments.
  */
 async function resolveTunnelHttpFallback(
-  config: GatewayConfig,
   getCloudAssistantId?: () => Promise<string | undefined>,
 ): Promise<string | undefined> {
-  if (!config.tunnelBaseUrl || !getCloudAssistantId) return undefined;
+  const tunnelBaseUrl = getTunnelBaseUrl();
+  if (!tunnelBaseUrl || !getCloudAssistantId) return undefined;
   const cloudAssistantId = await getCloudAssistantId();
   if (!cloudAssistantId) return undefined;
-  return config.tunnelBaseUrl.replace(/\/+$/, "") + "/" + cloudAssistantId;
+  return tunnelBaseUrl.replace(/\/+$/, "") + "/" + cloudAssistantId;
 }
 
 /**
@@ -518,7 +518,6 @@ async function resolveTunnelHttpFallback(
  * phone number and forwarded so the runtime knows which assistant to bootstrap.
  */
 export async function forwardTwilioVoiceWebhook(
-  config: GatewayConfig,
   params: Record<string, string>,
   originalUrl: string,
   publicBaseWssUrl?: string,
@@ -526,7 +525,7 @@ export async function forwardTwilioVoiceWebhook(
   cbBeforeRequest();
 
   const url = buildUpstreamUrl(
-    config.assistantRuntimeBaseUrl,
+    getAssistantRuntimeBaseUrl(),
     "/v1/internal/twilio/voice-webhook",
   );
 
@@ -541,7 +540,7 @@ export async function forwardTwilioVoiceWebhook(
         }),
         body: JSON.stringify({ params, originalUrl }),
       },
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
   } catch (err) {
     cbOnFailure();
@@ -587,13 +586,12 @@ export async function forwardTwilioVoiceWebhook(
  * Forward a validated Twilio status callback payload to the runtime.
  */
 export async function forwardTwilioStatusWebhook(
-  config: GatewayConfig,
   params: Record<string, string>,
 ): Promise<TwilioForwardResponse> {
   cbBeforeRequest();
 
   const url = buildUpstreamUrl(
-    config.assistantRuntimeBaseUrl,
+    getAssistantRuntimeBaseUrl(),
     "/v1/internal/twilio/status",
   );
 
@@ -608,7 +606,7 @@ export async function forwardTwilioStatusWebhook(
         }),
         body: JSON.stringify({ params }),
       },
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
   } catch (err) {
     cbOnFailure();
@@ -626,7 +624,6 @@ export async function forwardTwilioStatusWebhook(
 }
 
 export async function uploadAttachment(
-  config: GatewayConfig,
   input: UploadAttachmentInput,
   opts?: { skipCircuitBreaker?: boolean },
 ): Promise<UploadAttachmentResponse> {
@@ -640,7 +637,7 @@ export async function uploadAttachment(
   const recordOutcome = !skipCb || isProbe;
 
   const url = buildUpstreamUrl(
-    config.assistantRuntimeBaseUrl,
+    getAssistantRuntimeBaseUrl(),
     "/v1/attachments",
   );
 
@@ -655,7 +652,7 @@ export async function uploadAttachment(
         }),
         body: JSON.stringify(input),
       },
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
   } catch (err) {
     if (recordOutcome) cbOnFailure();
@@ -694,7 +691,6 @@ export type OAuthCallbackResponse = {
  * can only be consumed once.
  */
 export async function forwardOAuthCallback(
-  config: GatewayConfig,
   state: string,
   code?: string,
   error?: string,
@@ -702,7 +698,7 @@ export async function forwardOAuthCallback(
   cbBeforeRequest();
 
   const url = buildUpstreamUrl(
-    config.assistantRuntimeBaseUrl,
+    getAssistantRuntimeBaseUrl(),
     "/v1/internal/oauth/callback",
   );
 
@@ -717,7 +713,7 @@ export async function forwardOAuthCallback(
         }),
         body: JSON.stringify({ state, code, error }),
       },
-      config.runtimeTimeoutMs,
+      getRuntimeTimeoutMs(),
     );
   } catch (err) {
     cbOnFailure();

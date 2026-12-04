@@ -8,7 +8,8 @@
 
 import { proxyForwardToResponse } from "@mycadet/assistant-client";
 
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import type { RouteDefinition } from "./types.js";
@@ -16,13 +17,12 @@ import type { RouteDefinition } from "./types.js";
 const log = getLogger("workspace-commit-proxy");
 
 export async function handleWorkspaceCommit(req: Request): Promise<Response> {
-  const config = getConfig();
   const start = performance.now();
 
   const response = await proxyForwardToResponse(req, {
-    baseUrl: config.assistantRuntimeBaseUrl,
+    baseUrl: getAssistantRuntimeBaseUrl(),
     path: "/v1/admin/workspace-commit",
-    timeoutMs: config.runtimeTimeoutMs,
+    timeoutMs: getRuntimeTimeoutMs(),
     fetchImpl,
   });
 
@@ -49,6 +49,6 @@ export const ROUTES: RouteDefinition[] = [
     method: "post",
     auth: "edge-scoped",
     scope: "admin.write",
-    handler: (req) => handleWorkspaceCommit(req),
+    handler: handleWorkspaceCommit,
   },
 ];

@@ -175,7 +175,6 @@ describe("identity routes — health endpoint", () => {
       expect(body.migrations).toBeDefined();
       expect(body.capabilities).toEqual({
         memoryOptOut: true,
-        retryLastTurn: true,
         appPins: true,
         chatsSettings: true,
         composerSettings: true,

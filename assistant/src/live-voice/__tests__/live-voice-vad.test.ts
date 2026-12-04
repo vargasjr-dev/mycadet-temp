@@ -18,10 +18,6 @@ import {
 } from "../../config/loader.js";
 import type { VoiceFrontModelConfig } from "../../config/schemas/voice.js";
 import type {
-  ConversationModeSessionCoordinator,
-  ModeSessionSourceHandle,
-} from "../../daemon/conversation-mode-session.js";
-import type {
   StreamingTranscriber,
   SttStreamServerEvent,
 } from "../../stt/types.js";
@@ -42,7 +38,6 @@ import {
   type LiveVoiceBackgroundContinuationSpawner,
   LiveVoiceSession,
   type LiveVoiceSessionAudioArchiver,
-  type LiveVoiceSessionOptions,
   type LiveVoiceTtsStreamer,
   type LiveVoiceTurnStarter,
 } from "../live-voice-session.js";
@@ -228,9 +223,6 @@ function createHarness(options: {
   foregroundTaskResumeSilenceMs?: number;
   foregroundTaskMaxSuspendedMs?: number;
   foregroundTaskMaxInterveningTurns?: number;
-  acquireModeSessionResidency?: NonNullable<
-    LiveVoiceSessionOptions["acquireModeSessionResidency"]
-  >;
 }) {
   const sequencer = createLiveVoiceServerFrameSequencer();
   const frames: LiveVoiceServerFrame[] = [];
@@ -334,9 +326,6 @@ function createHarness(options: {
           foregroundTaskMaxInterveningTurns:
             options.foregroundTaskMaxInterveningTurns,
         }
-      : {}),
-    ...(options.acquireModeSessionResidency
-      ? { acquireModeSessionResidency: options.acquireModeSessionResidency }
       : {}),
   };
   const session = options.viaFactory
@@ -3822,146 +3811,6 @@ describe("LiveVoiceSession server VAD", () => {
     await waitFor(() => announcementCount(calls) === 1);
   });
 
-  test("a held speculative turn hands the stashed answer back for the replay", async () => {
-    const continuation = makeControlledContinuation();
-    const calls: VoiceTurnOptions[] = [];
-    const claimedTurnIds: string[] = [];
-    const releasedTurnIds = new Set<string>();
-    let activation = 0;
-    let activeSource: ModeSessionSourceHandle | undefined;
-    const modeSessions = {
-      activateSource: (input: {
-        sourceId: string;
-        generation: number;
-        mode: "ambient" | "live_vision";
-      }) => {
-        activation += 1;
-        activeSource = {
-          sourceId: input.sourceId,
-          generation: input.generation,
-          activation,
-          id: `camera-session-${activation}`,
-          mode: input.mode,
-        };
-        return activeSource;
-      },
-      claimTurn: (turnId: string, source: ModeSessionSourceHandle) => {
-        if (source !== activeSource) {
-          return undefined;
-        }
-        claimedTurnIds.push(turnId);
-        return { id: source.id, mode: source.mode };
-      },
-      recordActivity: () => true,
-      releaseTurn: (turnId: string) => {
-        releasedTurnIds.add(turnId);
-        return true;
-      },
-      retireSource: (source: ModeSessionSourceHandle) => {
-        if (source !== activeSource) {
-          return false;
-        }
-        activeSource = undefined;
-        return true;
-      },
-      trackPersistedRow: () => {},
-    } as unknown as ConversationModeSessionCoordinator;
-    // The first turn stays thinking so the barge-in lands on it. Every
-    // speculative leg afterwards answers with the hold token while it is
-    // offered one (`unifiedVerdict`), and answers for real on the replay.
-    const startVoiceTurn: LiveVoiceTurnStarter = async (options) => {
-      calls.push(options);
-      const index = calls.length;
-      const discard = mock(async () => {
-        const requestId = options.preacceptedModeSession?.requestId;
-        if (requestId) {
-          modeSessions.releaseTurn(requestId);
-        }
-      });
-      if (options.content !== "first question") {
-        const reply = options.unifiedVerdict === true ? "[0]" : "Sure thing.";
-        setTimeout(() => {
-          options.callbacks?.assistant_text_delta?.(makeTextDelta(reply));
-          if (reply !== "[0]") {
-            options.callbacks?.message_complete?.(makeMessageComplete());
-          }
-        }, 0);
-      }
-      return { turnId: `bridge-turn-${index}`, abort: mock(), discard };
-    };
-    const { frames, session, transcribers } = createHarness({
-      finals: ["first question", "", "third question"],
-      startVoiceTurn,
-      streamTtsAudio: makeImmediateTts(),
-      spawnBackgroundContinuation: continuation.spawnBackgroundContinuation,
-      frontModelConfig: { endpointExtensionMs: 30 },
-      // The announcement must not fire during the hold window — the replay
-      // turn is the delivery this test is about.
-      continuationAnnounceSilenceMs: 5_000,
-      acquireModeSessionResidency: async () => ({
-        coordinator: modeSessions,
-        release: () => {},
-      }),
-    });
-
-    await session.start();
-    await session.handleClientFrame({
-      type: "sight_start",
-      cameraEpoch: 1,
-      source: "live",
-    });
-    expect(claimedTurnIds).toHaveLength(1);
-    await session.handleBinaryAudio(LOUD_CHUNK);
-    await waitFor(() => frames.some((frame) => frame.type === "thinking"));
-    await session.handleBinaryAudio(SUSTAINED_LOUD_CHUNK);
-    await waitFor(
-      () => continuation.spawnBackgroundContinuation.mock.calls.length === 1,
-    );
-    await waitFor(() =>
-      frames.some((frame) => frame.type === "utterance_discarded"),
-    );
-
-    continuation.finish("THE_RESULT");
-    await flushAsyncCallbacks();
-
-    await waitFor(() => transcribers.length === 3);
-    transcribers[2]?.emit({ type: "partial", text: "third question" });
-    await session.handleBinaryAudio(LOUD_CHUNK);
-
-    // The speculative leg holds: it is rolled back, taking nothing with it.
-    await waitFor(() =>
-      calls.some(
-        (call) =>
-          call.content === "third question" && call.unifiedVerdict === true,
-      ),
-    );
-    const speculative = calls.find(
-      (call) =>
-        call.content === "third question" && call.unifiedVerdict === true,
-    );
-    expect(speculative?.preacceptedModeSession).toBeDefined();
-    await waitFor(() =>
-      releasedTurnIds.has(speculative?.preacceptedModeSession?.requestId ?? ""),
-    );
-    const primaryIndex = claimedTurnIds.indexOf(
-      speculative!.preacceptedModeSession!.requestId,
-    );
-    expect(primaryIndex).toBeGreaterThanOrEqual(0);
-    expect(releasedTurnIds.has(claimedTurnIds[primaryIndex + 1]!)).toBe(true);
-    expect(releasedTurnIds.has(claimedTurnIds[primaryIndex + 2]!)).toBe(true);
-
-    // The extension replays the boundary and the replay leg answers. It is a
-    // different dispatch, so it only carries the answer if the rollback gave
-    // it back.
-    await waitFor(
-      () => calls.filter((c) => c.content === "third question").length === 2,
-    );
-    const replay = calls.filter((c) => c.content === "third question")[1];
-    expect(replay?.unifiedVerdict).toBeUndefined();
-    expect(replay?.voiceControlPrompt).toContain("THE_RESULT");
-    await session.close("client_end");
-  });
-
   test("an announcement waits out the client's queued playback", async () => {
     const continuation = makeControlledContinuation();
     const { startVoiceTurn, calls } = makeNeverCompletingTurnStarter();
@@ -5864,7 +5713,7 @@ describe("LiveVoiceSession unified front-door endpointing", () => {
   test("a discard that beats the bridge handle still rolls back the user row", async () => {
     const discard = mock(async () => {});
     const abort = mock();
-    let resolveHandle: (() => void) | null = null;
+    const delayed: { resolveHandle?: () => void } = {};
     const calls: VoiceTurnOptions[] = [];
     const startVoiceTurn: LiveVoiceTurnStarter = async (options) => {
       calls.push(options);
@@ -5872,7 +5721,7 @@ describe("LiveVoiceSession unified front-door endpointing", () => {
         // The speculative leg's handle resolution is delayed past the
         // discard — models startVoiceTurn still inside its persist wait.
         await new Promise<void>((resolve) => {
-          resolveHandle = resolve;
+          delayed.resolveHandle = resolve;
         });
         return { turnId: "bridge-slow", abort, discard };
       }
@@ -5895,9 +5744,8 @@ describe("LiveVoiceSession unified front-door endpointing", () => {
 
     // The handle finally arrives: it must complete the rollback via
     // discard(), not a plain abort that leaks the persisted user row.
-    await waitFor(() => resolveHandle !== null);
-    // Cast: TS narrows the closure-assigned resolver to null here.
-    (resolveHandle as (() => void) | null)?.();
+    await waitFor(() => delayed.resolveHandle !== undefined);
+    delayed.resolveHandle?.();
     await waitFor(() => discard.mock.calls.length === 1);
     expect(abort).not.toHaveBeenCalled();
   });

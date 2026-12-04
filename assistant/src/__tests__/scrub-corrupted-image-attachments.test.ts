@@ -14,12 +14,6 @@ function createTestDb() {
   return drizzle(sqlite, { schema });
 }
 
-type TestDb = ReturnType<typeof createTestDb>;
-
-function getRawSqlite(db: TestDb): Database {
-  return getSqliteFrom(db);
-}
-
 function createRequiredTables(raw: Database) {
   raw.exec(/*sql*/ `
     CREATE TABLE memory_checkpoints (
@@ -77,7 +71,7 @@ const HTML_UPPERCASE_BASE64 = Buffer.from(
 describe("migrateScrubCorruptedImageAttachments", () => {
   test("removes corrupted image attachment with HTML data_base64", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
     const now = Date.now();
 
     createRequiredTables(raw);
@@ -112,7 +106,7 @@ describe("migrateScrubCorruptedImageAttachments", () => {
 
   test("does NOT remove valid PNG attachment", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
     const now = Date.now();
 
     createRequiredTables(raw);
@@ -146,7 +140,7 @@ describe("migrateScrubCorruptedImageAttachments", () => {
 
   test("removes corrupted and preserves valid attachments together", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
     const now = Date.now();
 
     createRequiredTables(raw);
@@ -194,7 +188,7 @@ describe("migrateScrubCorruptedImageAttachments", () => {
 
   test("detects HTML with leading BOM and whitespace", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
     const now = Date.now();
 
     createRequiredTables(raw);
@@ -214,7 +208,7 @@ describe("migrateScrubCorruptedImageAttachments", () => {
 
   test("detects uppercase <HTML> tag", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
     const now = Date.now();
 
     createRequiredTables(raw);
@@ -234,7 +228,7 @@ describe("migrateScrubCorruptedImageAttachments", () => {
 
   test("is idempotent — running twice does not error", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
     const now = Date.now();
 
     createRequiredTables(raw);
@@ -267,7 +261,7 @@ describe("migrateScrubCorruptedImageAttachments", () => {
 
   test("skips non-image MIME types", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
     const now = Date.now();
 
     createRequiredTables(raw);

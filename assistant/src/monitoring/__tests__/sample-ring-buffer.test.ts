@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import { SampleRingBuffer } from "../sample-ring-buffer.js";
 
 let tmpDir: string;
@@ -27,9 +29,11 @@ afterEach(() => {
   rmSync(tmpDir, { recursive: true, force: true });
 });
 
+const decodeSample = z.object({ n: z.number() }).parse;
+
 describe("SampleRingBuffer", () => {
   test("readRecent returns records oldest-first", () => {
-    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 100);
+    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 100, decodeSample);
     for (let n = 0; n < 5; n++) {
       buf.append({ n });
     }
@@ -38,7 +42,7 @@ describe("SampleRingBuffer", () => {
   });
 
   test("readRecent honours the limit, keeping the most recent", () => {
-    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 100);
+    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 100, decodeSample);
     for (let n = 0; n < 10; n++) {
       buf.append({ n });
     }
@@ -47,7 +51,7 @@ describe("SampleRingBuffer", () => {
 
   test("rotates at capacity and keeps history across the boundary", () => {
     // capacity 3: after 3 appends the active file rotates to <name>.1.
-    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 3);
+    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 3, decodeSample);
     for (let n = 0; n < 5; n++) {
       buf.append({ n });
     }
@@ -62,7 +66,7 @@ describe("SampleRingBuffer", () => {
   });
 
   test("never keeps more than two files, bounding disk use", () => {
-    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 2);
+    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 2, decodeSample);
     for (let n = 0; n < 20; n++) {
       buf.append({ n });
     }
@@ -72,7 +76,7 @@ describe("SampleRingBuffer", () => {
   });
 
   test("skips a malformed trailing line (as a SIGKILL mid-write would leave)", () => {
-    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 100);
+    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 100, decodeSample);
     buf.append({ n: 1 });
     // Simulate a half-written line with no trailing newline.
     appendFileSync(bufPath, '{"n":2,"partia');
@@ -81,13 +85,17 @@ describe("SampleRingBuffer", () => {
   });
 
   test("resumes line accounting from an existing file so it still rotates", () => {
-    const first = new SampleRingBuffer<{ n: number }>(bufPath, 3);
+    const first = new SampleRingBuffer<{ n: number }>(bufPath, 3, decodeSample);
     first.append({ n: 0 });
     first.append({ n: 1 });
 
     // A fresh instance over the same path must count the two existing lines and
     // rotate on the next append rather than growing to 5.
-    const second = new SampleRingBuffer<{ n: number }>(bufPath, 3);
+    const second = new SampleRingBuffer<{ n: number }>(
+      bufPath,
+      3,
+      decodeSample,
+    );
     second.append({ n: 2 });
     second.append({ n: 3 });
 
@@ -97,7 +105,7 @@ describe("SampleRingBuffer", () => {
   });
 
   test("readLast returns null on an empty buffer", () => {
-    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 10);
+    const buf = new SampleRingBuffer<{ n: number }>(bufPath, 10, decodeSample);
     expect(buf.readLast()).toBeNull();
     expect(buf.readRecent()).toEqual([]);
   });

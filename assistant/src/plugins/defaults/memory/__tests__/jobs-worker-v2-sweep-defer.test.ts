@@ -30,13 +30,10 @@ import { eq } from "drizzle-orm";
 // loader reading this file's (empty) workspace config already yields the
 // v2-enabled state this regression needs — no seeding required.
 
-mock.module("../graph/graph-search.js", () => ({
-  embedGraphNodeDirect: async () => {},
-  embedGraphNodeJob: async (): Promise<void> => {},
-  enqueueGraphNodeEmbed: () => {},
-  embedGraphTriggerJob: async (): Promise<void> => {},
-  enqueueGraphTriggerEmbed: () => {},
-}));
+// The real `graph/graph-search.js` module is fine to import here; the handler
+// entry points it exports are replaced with no-ops directly in the worker
+// registry in `beforeAll` — no `mock.module`, which a static dispatch table
+// would freeze out.
 
 // `searchGraphNodes` lives in the v1 tier, and the handler-registration import
 // graph still reaches it (`job-handlers.js` → `v1/graph/extraction-job.js` →
@@ -62,7 +59,7 @@ import { _resetQdrantBreaker } from "../../../../persistence/embeddings/qdrant-c
 import { enqueueMemoryJob } from "../../../../persistence/jobs-store.js";
 import { memoryJobs } from "../../../../persistence/schema/index.js";
 import { registerMemoryPluginJobHandlers } from "../job-handler-registration.js";
-import { runMemoryJobsOnce } from "../jobs-worker.js";
+import { registerJobHandler, runMemoryJobsOnce } from "../jobs-worker.js";
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
@@ -77,6 +74,11 @@ function jobRow(jobId: string) {
 describe("V1 Qdrant job dispatch under memory v2", () => {
   beforeAll(async () => {
     registerMemoryPluginJobHandlers();
+    // Defensive no-ops for the handler entry points the deleted graph-search
+    // module mock used to stub — registered straight into the worker registry
+    // (later registrations overwrite earlier ones).
+    registerJobHandler("embed_graph_node", async () => {});
+    registerJobHandler("graph_trigger_embed", async () => {});
     await initializeDb();
   });
 

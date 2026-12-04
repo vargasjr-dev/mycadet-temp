@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
@@ -176,7 +177,8 @@ describe("Parallel tool execution benchmarks", () => {
       const start = Date.now();
       await new Promise((r) => setTimeout(r, delayMs));
       const end = Date.now();
-      executionLog.push({ index: input.index as number, start, end });
+      assert(typeof input.index === "number");
+      executionLog.push({ index: input.index, start, end });
       return { content: "ok", isError: false };
     };
 

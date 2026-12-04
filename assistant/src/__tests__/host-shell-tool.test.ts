@@ -8,11 +8,17 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 const originalSpawn = realChildProcess.spawn;
 
 // Capture spawn calls to verify the host tool spawns 'bash' directly
-const spawnCalls: { command: string; args: string[] }[] = [];
-const spawnSpy = mock((...args: Parameters<typeof realChildProcess.spawn>) => {
-  spawnCalls.push({ command: args[0], args: args[1] as string[] });
-  return (originalSpawn as (...a: unknown[]) => unknown)(...args);
-});
+const spawnCalls: { command: string; args: readonly string[] }[] = [];
+const spawnSpy = (
+  command: string,
+  args: readonly string[],
+  options?: realChildProcess.SpawnOptions,
+) => {
+  spawnCalls.push({ command, args });
+  return options
+    ? originalSpawn(command, args, options)
+    : originalSpawn(command, args);
+};
 
 mock.module("node:child_process", () => ({
   ...realChildProcess,

@@ -123,7 +123,7 @@ export const ROUTES: RouteDefinition[] = [
       totalKnowledgeCount: z.number().int(),
       generatedAt: z.string().describe("ISO 8601 timestamp"),
     }),
-    handler: () => handleGetBrainGraph(),
+    handler: handleGetBrainGraph,
   },
   {
     operationId: "brain_graph_ui",
@@ -141,6 +141,6 @@ export const ROUTES: RouteDefinition[] = [
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": BRAIN_GRAPH_CSP,
     },
-    handler: () => handleServeBrainGraphUI(),
+    handler: handleServeBrainGraphUI,
   },
 ];

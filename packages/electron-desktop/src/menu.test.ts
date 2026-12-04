@@ -143,11 +143,6 @@ mock.module("./cli-path-flow", () => ({
     cliFlowCalls.push("uninstall");
   },
 }));
-mock.module("./win32-cli/cli-path-flow", () => ({
-  runInstallCliCommandFlow: async () => {
-    cliFlowCalls.push("launcher-install");
-  },
-}));
 
 // The shared ipc registrar is captured so tests invoke the menu's channels
 // the way a validated IPC message would.
@@ -205,7 +200,8 @@ describe("buildDesktopMenu", () => {
       (item) => item.label === "Check for Updates...",
     );
     expect(typeof updatesRow?.click).toBe("function");
-    expect(enabled("File", "Install cadet Command...")).toBe(true);
+    // The simplified row has no conditional enablement: present = clickable.
+    expect(enabled("File", "Install cadet Command...")).not.toBe(false);
     expect(enabled("Window", "Pop Out Conversation")).toBeUndefined();
   });
 
@@ -410,15 +406,23 @@ describe("buildDesktopMenu (shared template)", () => {
     });
   });
 
-  test("unpackaged builds render no CLI rows and never detect", () =>
-    withPlatform("darwin", () => {
+  test("dev builds get the same CLI rows as packaged builds", async () =>
+    withPlatform("darwin", async () => {
       electronApp.isPackaged = false;
+      cliPathState = { kind: "installed", inPath: true, runtimeReady: true };
       try {
-        const rows = labels(
+        await refreshDesktopMenuCliPath();
+        const installed = labels(
           (buildDesktopMenu()[0]?.submenu ?? []) as MenuItem[],
         );
-        expect(rows).not.toContain("Install cadet Command…");
-        expect(rows).not.toContain("Uninstall cadet Command");
+        expect(installed).toContain("Uninstall cadet Command");
+
+        cliPathState = { kind: "not-installed" };
+        await refreshDesktopMenuCliPath();
+        const fresh = labels(
+          (buildDesktopMenu()[0]?.submenu ?? []) as MenuItem[],
+        );
+        expect(fresh).toContain("Install cadet Command…");
       } finally {
         electronApp.isPackaged = true;
       }

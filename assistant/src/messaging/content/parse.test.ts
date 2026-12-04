@@ -1,6 +1,6 @@
+import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 
-import type { Paragraph } from "mdast";
 import { z } from "zod";
 
 import { parseMarkdown } from "./parse.js";
@@ -31,7 +31,8 @@ describe("parseMarkdown", () => {
 
   test("parses inline strong / emphasis / link as structured spans", () => {
     const tree = parseMarkdown("**b** _i_ [x](https://e.com)");
-    const para = tree.children[0] as Paragraph;
+    const para = tree.children[0];
+    assert(para?.type === "paragraph");
     const types = para.children.map((c) => c.type);
     expect(types).toContain("strong");
     expect(types).toContain("emphasis");

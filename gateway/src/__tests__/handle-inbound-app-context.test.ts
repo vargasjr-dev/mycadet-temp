@@ -11,7 +11,6 @@
  * verification intercept so only the forwarding path is exercised.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "../runtime/client.js";
 import type { GatewayInboundEvent } from "../channels/inbound-event.js";
@@ -26,7 +25,6 @@ const fetchMock: ReturnType<typeof mock<FetchFn>> = mock(
 let runtimePayloads: RuntimeInboundPayload[] = [];
 const forwardToRuntimeMock = mock(
   async (
-    _config: GatewayConfig,
     payload: RuntimeInboundPayload,
   ): Promise<RuntimeInboundResponse> => {
     runtimePayloads.push(payload);
@@ -69,23 +67,6 @@ const APP_CONTEXT = {
     },
   ],
 };
-
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: { default: 50 * 1024 * 1024 },
-    maxAttachmentConcurrency: 3,
-    maxWebhookPayloadBytes: 1048576,
-    port: 7830,
-    routingEntries: [],
-    runtimeInitialBackoffMs: 500,
-    runtimeMaxRetries: 2,
-    runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
-    trustProxy: false,
-  };
-}
 
 function makeSlackEvent(
   source: Record<string, unknown> = {},
@@ -131,7 +112,6 @@ afterEach(() => {
 describe("handle-inbound app context", () => {
   test("forwards source.appContext onto sourceMetadata verbatim", async () => {
     await handleInbound(
-      makeConfig(),
       makeSlackEvent({ appContext: APP_CONTEXT }),
       ROUTING,
     );
@@ -143,7 +123,7 @@ describe("handle-inbound app context", () => {
   });
 
   test("omits appContext entirely when the event carries none", async () => {
-    await handleInbound(makeConfig(), makeSlackEvent(), ROUTING);
+    await handleInbound(makeSlackEvent(), ROUTING);
 
     expect(forwardToRuntimeMock).toHaveBeenCalledTimes(1);
     expect(runtimePayloads[0]!.sourceMetadata).not.toHaveProperty("appContext");

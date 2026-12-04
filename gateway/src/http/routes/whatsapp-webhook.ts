@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "crypto";
 import { buildWhatsAppTransportMetadata } from "../../channels/transport-hints.js";
 import { readSavedIngressPublicBaseUrl } from "../../remote-web/public-base-url.js";
-import { getConfig } from "../../config.js";
+import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
 import { getConfigFileCache } from "../../config-file-cache.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
@@ -51,331 +51,322 @@ const rejectionLimiter = new RejectionRateLimiter();
 /** The `/webhooks/whatsapp` provider callback. Reads the config, credential,
  * and dedup-cache singletons at request time — no factory, no injection. */
 export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
-  const config = getConfig();
   const credentials = getCredentials();
   const dedupCache = getWhatsappDedupCache();
 
   // Build API caches from the credential cache for outbound WhatsApp calls
-  const apiCaches: WhatsAppApiCaches = { credentials, configFile: getConfigFileCache() };
+  const apiCaches: WhatsAppApiCaches = {
+    credentials,
+    configFile: getConfigFileCache(),
+  };
 
   const traceId = req.headers.get("x-trace-id") ?? undefined;
-    const tlog = traceId ? log.child({ traceId }) : log;
+  const tlog = traceId ? log.child({ traceId }) : log;
 
-    // Meta sends a GET request to verify the webhook subscription
-    if (req.method === "GET") {
-      const url = new URL(req.url);
-      const mode = url.searchParams.get("hub.mode");
-      const token = url.searchParams.get("hub.verify_token");
-      const challenge = url.searchParams.get("hub.challenge");
+  // Meta sends a GET request to verify the webhook subscription
+  if (req.method === "GET") {
+    const url = new URL(req.url);
+    const mode = url.searchParams.get("hub.mode");
+    const token = url.searchParams.get("hub.verify_token");
+    const challenge = url.searchParams.get("hub.challenge");
 
-      // Resolve the verify token from cache
-      const verifyToken = credentials
-        ? await credentials.get(
-            credentialKey("whatsapp", "webhook_verify_token"),
-          )
-        : undefined;
+    // Resolve the verify token from cache
+    const verifyToken = credentials
+      ? await credentials.get(credentialKey("whatsapp", "webhook_verify_token"))
+      : undefined;
 
-      if (mode === "subscribe" && token && verifyToken) {
-        const a = Buffer.from(token);
-        const b = Buffer.from(verifyToken);
-        const match = a.length === b.length && timingSafeEqual(a, b);
-        if (match) {
-          tlog.info("WhatsApp webhook verify token validated");
-          // Return the challenge as plain text to complete the handshake
-          return new Response(challenge ?? "", { status: 200 });
-        }
-        tlog.warn("WhatsApp webhook verify token mismatch");
-        return Response.json({ error: "Forbidden" }, { status: 403 });
+    if (mode === "subscribe" && token && verifyToken) {
+      const a = Buffer.from(token);
+      const b = Buffer.from(verifyToken);
+      const match = a.length === b.length && timingSafeEqual(a, b);
+      if (match) {
+        tlog.info("WhatsApp webhook verify token validated");
+        // Return the challenge as plain text to complete the handshake
+        return new Response(challenge ?? "", { status: 200 });
       }
-      return Response.json({ error: "Bad Request" }, { status: 400 });
-    }
-
-    if (req.method !== "POST") {
-      return Response.json({ error: "Method not allowed" }, { status: 405 });
-    }
-
-    // Cap body buffering before the (unauthenticated) signature check; a
-    // header-only guard is bypassable via chunked / absent Content-Length.
-    const bodyResult = await readLimitedBody(
-      req,
-      config.maxWebhookPayloadBytes,
-    );
-    if (bodyResult.status === "too_large") {
-      tlog.warn("WhatsApp webhook payload too large");
-      return Response.json({ error: "Payload too large" }, { status: 413 });
-    }
-    if (bodyResult.status === "unreadable") {
-      return Response.json({ error: "Failed to read body" }, { status: 400 });
-    }
-    const rawBody = bodyResult.text;
-
-    // Signature validation is required — reject requests when the app secret is not configured
-    // rather than silently accepting unauthenticated payloads (fail-closed).
-    const appSecret = await resolveCredentialWithRefresh(
-      credentials,
-      credentialKey("whatsapp", "app_secret"),
-    );
-    if (!appSecret) {
-      tlog.warn("WhatsApp app secret is not configured — rejecting request");
-      return Response.json(
-        { error: "Webhook signature validation not configured" },
-        { status: 500 },
-      );
-    }
-
-    const signatureValid = await verifySecretWithRefresh({
-      credentials,
-      key: credentialKey("whatsapp", "app_secret"),
-      verify: (secret) =>
-        verifyWhatsAppWebhookSignature(req.headers, rawBody, secret),
-      log: tlog,
-      label: "WhatsApp webhook signature",
-    });
-
-    if (!signatureValid) {
-      tlog.warn("WhatsApp webhook signature verification failed");
+      tlog.warn("WhatsApp webhook verify token mismatch");
       return Response.json({ error: "Forbidden" }, { status: 403 });
     }
+    return Response.json({ error: "Bad Request" }, { status: 400 });
+  }
 
-    let payload: Record<string, unknown>;
-    try {
-      payload = JSON.parse(rawBody) as Record<string, unknown>;
-    } catch {
-      return Response.json({ error: "Invalid JSON" }, { status: 400 });
-    }
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
 
-    const normalizedMessages = normalizeWhatsAppWebhook(payload);
-    if (normalizedMessages.length === 0) {
-      // Delivery receipts, status updates, etc. — acknowledge silently
-      return Response.json({ ok: true });
-    }
+  // Cap body buffering before the (unauthenticated) signature check; a
+  // header-only guard is bypassable via chunked / absent Content-Length.
+  const bodyResult = await readLimitedBody(req, MAX_WEBHOOK_PAYLOAD_BYTES);
+  if (bodyResult.status === "too_large") {
+    tlog.warn("WhatsApp webhook payload too large");
+    return Response.json({ error: "Payload too large" }, { status: 413 });
+  }
+  if (bodyResult.status === "unreadable") {
+    return Response.json({ error: "Failed to read body" }, { status: 400 });
+  }
+  const rawBody = bodyResult.text;
 
-    // Track whether any message failed so we can signal Meta to retry the batch.
-    // Returning 500 causes Meta to resend the webhook; the dedup cache ensures
-    // already-processed messages are skipped while failed ones are retried.
-    let hasFailure = false;
+  // Signature validation is required — reject requests when the app secret is not configured
+  // rather than silently accepting unauthenticated payloads (fail-closed).
+  const appSecret = await resolveCredentialWithRefresh(
+    credentials,
+    credentialKey("whatsapp", "app_secret"),
+  );
+  if (!appSecret) {
+    tlog.warn("WhatsApp app secret is not configured — rejecting request");
+    return Response.json(
+      { error: "Webhook signature validation not configured" },
+      { status: 500 },
+    );
+  }
 
-    for (const normalized of normalizedMessages) {
-      const { event, whatsappMessageId, mediaType } = normalized;
-      const from = event.message.conversationExternalId;
+  const signatureValid = await verifySecretWithRefresh({
+    credentials,
+    key: credentialKey("whatsapp", "app_secret"),
+    verify: (secret) =>
+      verifyWhatsAppWebhookSignature(req.headers, rawBody, secret),
+    log: tlog,
+    label: "WhatsApp webhook signature",
+  });
 
-      // Dedup by WhatsApp message ID — atomically reserve so concurrent retries
-      // are blocked while the first request is still processing.
-      if (!dedupCache.reserve(whatsappMessageId)) {
-        tlog.info(
-          { whatsappMessageId },
-          "Duplicate WhatsApp message ID, ignoring",
-        );
-        continue;
-      }
+  if (!signatureValid) {
+    tlog.warn("WhatsApp webhook signature verification failed");
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
 
+  let payload: Record<string, unknown>;
+  try {
+    payload = JSON.parse(rawBody) as Record<string, unknown>;
+  } catch {
+    return Response.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  const normalizedMessages = normalizeWhatsAppWebhook(payload);
+  if (normalizedMessages.length === 0) {
+    // Delivery receipts, status updates, etc. — acknowledge silently
+    return Response.json({ ok: true });
+  }
+
+  // Track whether any message failed so we can signal Meta to retry the batch.
+  // Returning 500 causes Meta to resend the webhook; the dedup cache ensures
+  // already-processed messages are skipped while failed ones are retried.
+  let hasFailure = false;
+
+  for (const normalized of normalizedMessages) {
+    const { event, whatsappMessageId, mediaType } = normalized;
+    const from = event.message.conversationExternalId;
+
+    // Dedup by WhatsApp message ID — atomically reserve so concurrent retries
+    // are blocked while the first request is still processing.
+    if (!dedupCache.reserve(whatsappMessageId)) {
       tlog.info(
-        {
-          source: "whatsapp",
-          messageId: whatsappMessageId,
-          from,
-          ...(mediaType ? { mediaType } : {}),
-        },
-        "WhatsApp webhook received",
+        { whatsappMessageId },
+        "Duplicate WhatsApp message ID, ignoring",
       );
+      continue;
+    }
 
-      // Mark message as read (best-effort, do not await)
-      markWhatsAppMessageRead(whatsappMessageId, apiCaches).catch((err) => {
-        tlog.debug(
-          { err, messageId: whatsappMessageId },
-          "Failed to mark WhatsApp message as read",
-        );
-      });
+    tlog.info(
+      {
+        source: "whatsapp",
+        messageId: whatsappMessageId,
+        from,
+        ...(mediaType ? { mediaType } : {}),
+      },
+      "WhatsApp webhook received",
+    );
 
-      // Resolve routing once so we can gate further operations on it
-      const routing = resolveAssistant(config, from, from);
+    // Mark message as read (best-effort, do not await)
+    markWhatsAppMessageRead(whatsappMessageId, apiCaches).catch((err) => {
+      tlog.debug(
+        { err, messageId: whatsappMessageId },
+        "Failed to mark WhatsApp message as read",
+      );
+    });
 
-      // Handle /new command — reset conversation before it reaches the runtime
-      if (isNewCommand(event.message.content)) {
-        if (isRejection(routing)) {
-          tlog.warn(
-            { from, reason: routing.reason },
-            "Routing rejected /new command",
-          );
-          sendWhatsAppReply(
-            config,
-            from,
-            ROUTING_REJECTION_NOTICE,
-            apiCaches,
-          ).catch((err) => {
-            tlog.error(
-              { err, to: from },
-              "Failed to send /new routing rejection notice",
-            );
-          });
-        } else {
-          await handleNewCommand(
-            config,
-            event.sourceChannel,
-            event.message.conversationExternalId,
-            async (text) => {
-              await sendWhatsAppReply(config, from, text, apiCaches);
-            },
-            tlog,
-          );
-        }
+    // Resolve routing once so we can gate further operations on it
+    const routing = resolveAssistant(from, from);
 
-        dedupCache.mark(whatsappMessageId);
-        continue;
-      }
-
+    // Handle /new command — reset conversation before it reaches the runtime
+    if (isNewCommand(event.message.content)) {
       if (isRejection(routing)) {
         tlog.warn(
           { from, reason: routing.reason },
-          "Routing rejected inbound WhatsApp message",
+          "Routing rejected /new command",
         );
-        if (rejectionLimiter.shouldSend(from)) {
-          sendWhatsAppReply(
-            config,
-            from,
-            ROUTING_REJECTION_NOTICE,
-            apiCaches,
-          ).catch((err) => {
-            tlog.error(
-              { err, to: from },
-              "Failed to send routing rejection notice",
-            );
-          });
-        }
-        dedupCache.mark(whatsappMessageId);
-        continue;
-      }
-
-      // Download and upload attachments if present
-      let attachmentIds: string[] | undefined;
-      const eventAttachments = event.message.attachments;
-      if (eventAttachments && eventAttachments.length > 0) {
-        try {
-          const result = await ingestAttachments(
-            config,
-            "whatsapp",
-            eventAttachments,
-            tlog,
-            {
-              download: (att, maxBytes) =>
-                downloadWhatsAppFile(
-                  config,
-                  att.fileId,
-                  maxBytes,
-                  {
-                    fileName: att.fileName,
-                    mimeType: att.mimeType,
-                  },
-                  apiCaches,
-                ),
-              upload: (downloaded) => uploadAttachment(config, downloaded),
-              failurePolicy: {
-                mode: "rethrow-unless-skippable",
-                isSkippableError: (error) =>
-                  error instanceof AttachmentValidationError ||
-                  error instanceof ContentMismatchError ||
-                  error instanceof WhatsAppNonRetryableError,
-              },
-            },
-          );
-          attachmentIds = result.attachmentIds;
-          event.message.content = appendFailedAttachmentNotice(
-            event.message.content,
-            result,
-          );
-        } catch (err) {
-          // Transient attachment failure — return 500 so Meta retries.
+        sendWhatsAppReply(
+          from,
+          ROUTING_REJECTION_NOTICE,
+          apiCaches,
+        ).catch((err) => {
           tlog.error(
-            { err },
-            "WhatsApp attachment processing failed with transient error",
+            { err, to: from },
+            "Failed to send /new routing rejection notice",
           );
-          dedupCache.unreserve(whatsappMessageId);
-          hasFailure = true;
-          continue;
-        }
-      }
-
-      // Media-only messages with no successfully uploaded attachments have
-      // nothing to forward — skip silently.
-      if (
-        event.message.content.length === 0 &&
-        (!attachmentIds || attachmentIds.length === 0)
-      ) {
-        dedupCache.mark(whatsappMessageId);
-        continue;
-      }
-
-      try {
-        const result = await handleInbound(config, event, {
-          attachmentIds,
-          transportMetadata: buildWhatsAppTransportMetadata(),
-          replyCallbackUrl: `${readSavedIngressPublicBaseUrl()}/deliver/whatsapp`,
-          traceId,
-          routingOverride: routing,
         });
-
-        const processed = processInboundResult(
-          result,
-          dedupCache,
-          whatsappMessageId,
-          () => {
-            if (rejectionLimiter.shouldSend(from)) {
-              sendWhatsAppReply(
-                config,
-                from,
-                ROUTING_REJECTION_NOTICE,
-                apiCaches,
-              ).catch((err) => {
-                tlog.error(
-                  { err, to: from },
-                  "Failed to send routing rejection notice",
-                );
-              });
-            }
+      } else {
+        await handleNewCommand(
+          event.sourceChannel,
+          event.message.conversationExternalId,
+          async (text) => {
+            await sendWhatsAppReply(from, text, apiCaches);
           },
           tlog,
         );
+      }
 
-        if (!processed.ok) {
-          hasFailure = true;
-          continue;
-        }
+      dedupCache.mark(whatsappMessageId);
+      continue;
+    }
 
-        // Rejected messages are processed successfully (ok: true) but should
-        // not be logged as "forwarded" — the rejection callback already handled them.
-        if (result.rejected) {
-          dedupCache.mark(whatsappMessageId);
-          continue;
-        }
-
-        dedupCache.mark(whatsappMessageId);
-        if (!processed.rejected) {
-          tlog.info(
-            { status: "forwarded", whatsappMessageId },
-            "WhatsApp message forwarded to runtime",
+    if (isRejection(routing)) {
+      tlog.warn(
+        { from, reason: routing.reason },
+        "Routing rejected inbound WhatsApp message",
+      );
+      if (rejectionLimiter.shouldSend(from)) {
+        sendWhatsAppReply(
+          from,
+          ROUTING_REJECTION_NOTICE,
+          apiCaches,
+        ).catch((err) => {
+          tlog.error(
+            { err, to: from },
+            "Failed to send routing rejection notice",
           );
-        }
-      } catch (err) {
-        const cbResponse = handleCircuitBreakerError(
-          err,
-          dedupCache,
-          whatsappMessageId,
-          tlog,
-        );
-        if (cbResponse) return cbResponse;
+        });
+      }
+      dedupCache.mark(whatsappMessageId);
+      continue;
+    }
 
+    // Download and upload attachments if present
+    let attachmentIds: string[] | undefined;
+    const eventAttachments = event.message.attachments;
+    if (eventAttachments && eventAttachments.length > 0) {
+      try {
+        const result = await ingestAttachments(
+          "whatsapp",
+          eventAttachments,
+          tlog,
+          {
+            download: (att, maxBytes) =>
+              downloadWhatsAppFile(
+                att.fileId,
+                maxBytes,
+                {
+                  fileName: att.fileName,
+                  mimeType: att.mimeType,
+                },
+                apiCaches,
+              ),
+            upload: uploadAttachment,
+            failurePolicy: {
+              mode: "rethrow-unless-skippable",
+              isSkippableError: (error) =>
+                error instanceof AttachmentValidationError ||
+                error instanceof ContentMismatchError ||
+                error instanceof WhatsAppNonRetryableError,
+            },
+          },
+        );
+        attachmentIds = result.attachmentIds;
+        event.message.content = appendFailedAttachmentNotice(
+          event.message.content,
+          result,
+        );
+      } catch (err) {
+        // Transient attachment failure — return 500 so Meta retries.
         tlog.error(
-          { err, whatsappMessageId },
-          "Failed to process inbound WhatsApp message",
+          { err },
+          "WhatsApp attachment processing failed with transient error",
         );
         dedupCache.unreserve(whatsappMessageId);
         hasFailure = true;
+        continue;
       }
     }
 
-    if (hasFailure) {
-      return Response.json({ error: "Internal error" }, { status: 500 });
+    // Media-only messages with no successfully uploaded attachments have
+    // nothing to forward — skip silently.
+    if (
+      event.message.content.length === 0 &&
+      (!attachmentIds || attachmentIds.length === 0)
+    ) {
+      dedupCache.mark(whatsappMessageId);
+      continue;
     }
 
-    return Response.json({ ok: true });
+    try {
+      const result = await handleInbound(event, {
+        attachmentIds,
+        transportMetadata: buildWhatsAppTransportMetadata(),
+        replyCallbackUrl: `${readSavedIngressPublicBaseUrl()}/deliver/whatsapp`,
+        traceId,
+        routingOverride: routing,
+      });
+
+      const processed = processInboundResult(
+        result,
+        dedupCache,
+        whatsappMessageId,
+        () => {
+          if (rejectionLimiter.shouldSend(from)) {
+            sendWhatsAppReply(
+              from,
+              ROUTING_REJECTION_NOTICE,
+              apiCaches,
+            ).catch((err) => {
+              tlog.error(
+                { err, to: from },
+                "Failed to send routing rejection notice",
+              );
+            });
+          }
+        },
+        tlog,
+      );
+
+      if (!processed.ok) {
+        hasFailure = true;
+        continue;
+      }
+
+      // Rejected messages are processed successfully (ok: true) but should
+      // not be logged as "forwarded" — the rejection callback already handled them.
+      if (result.rejected) {
+        dedupCache.mark(whatsappMessageId);
+        continue;
+      }
+
+      dedupCache.mark(whatsappMessageId);
+      if (!processed.rejected) {
+        tlog.info(
+          { status: "forwarded", whatsappMessageId },
+          "WhatsApp message forwarded to runtime",
+        );
+      }
+    } catch (err) {
+      const cbResponse = handleCircuitBreakerError(
+        err,
+        dedupCache,
+        whatsappMessageId,
+        tlog,
+      );
+      if (cbResponse) return cbResponse;
+
+      tlog.error(
+        { err, whatsappMessageId },
+        "Failed to process inbound WhatsApp message",
+      );
+      dedupCache.unreserve(whatsappMessageId);
+      hasFailure = true;
+    }
+  }
+
+  if (hasFailure) {
+    return Response.json({ error: "Internal error" }, { status: 500 });
+  }
+
+  return Response.json({ ok: true });
 }

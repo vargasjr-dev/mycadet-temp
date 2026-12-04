@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { AssistantConfigSchema } from "../../config/schema.js";
 import { GeminiEmbedError } from "./embedding-gemini.js";
 
 // Capture delays passed to abortableSleep so tests can assert retry behavior
@@ -22,7 +23,7 @@ mock.module("./embedding-backend.js", () => ({
 
 import { EMBED_BASE_DELAY_MS, embedWithRetry } from "./embed.js";
 
-const STUB_CONFIG = {} as Parameters<typeof embedWithRetry>[0];
+const STUB_CONFIG = AssistantConfigSchema.parse({});
 
 describe("embedWithRetry: Retry-After header", () => {
   beforeEach(() => {

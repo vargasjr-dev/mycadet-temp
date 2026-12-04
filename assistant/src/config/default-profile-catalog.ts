@@ -1,9 +1,10 @@
-import { getCloudUpstream } from "../providers/cadet-model-routing.js";
-import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
 import {
   catalogMaxOutputTokens,
   isModelInCatalog,
-} from "../providers/model-catalog.js";
+} from "@mycadet/shared/providers/llm-catalog";
+
+import { getCloudUpstream } from "../providers/cadet-model-routing.js";
+import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
 import { resolveModelIntent } from "../providers/model-intents.js";
 import { isCodexSubscriptionModel } from "../providers/openai/codex-models.js";
 import type { ModelIntent } from "../providers/types.js";
@@ -575,7 +576,7 @@ if (getCloudUpstream(JEV_MANAGED_PROFILE_TEMPLATE.model ?? "") !== "typesafe") {
   throw new Error(
     `JEV_MANAGED_PROFILE_TEMPLATE references model "${JEV_MANAGED_PROFILE_TEMPLATE.model ?? ""}" ` +
       `which the cloud route does not serve through typesafe. ` +
-      `Update model-catalog.ts, cloud-proxy/constants.ts, or default-profile-catalog.ts.`,
+      `Update packages/shared/providers/llm-catalog.ts, providers/cloud-proxy/provider-meta.ts, or default-profile-catalog.ts.`,
   );
 }
 

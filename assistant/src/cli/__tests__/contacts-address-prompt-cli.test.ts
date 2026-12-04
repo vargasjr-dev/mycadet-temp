@@ -82,11 +82,12 @@ const baseIpcImplementation = async (
     return { ok: true, result: { ok: true, contact } };
   }
   if (operationId === "listContacts") {
-    const query =
-      (options?.queryParams as {
-        channelAddress?: string;
-        channelType?: string;
-      }) ?? {};
+    const query = z
+      .object({
+        channelAddress: z.string().optional(),
+        channelType: z.string().optional(),
+      })
+      .parse(options?.queryParams ?? {});
     return {
       ok: true,
       result: {

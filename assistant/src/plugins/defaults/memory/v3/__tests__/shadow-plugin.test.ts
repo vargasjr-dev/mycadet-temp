@@ -411,12 +411,9 @@ mock.module("../../substrate/page-store.js", () => ({
     shadowMockActive
       ? { slug, frontmatter: {}, body: `body for ${slug}` }
       : realPageStore.readPage(workspaceDir, slug),
-  renderPageContent: (page: { slug: string; body: string }) =>
-    shadowMockActive
-      ? page.body
-      : realPageStore.renderPageContent(
-          page as Parameters<typeof realPageStore.renderPageContent>[0],
-        ),
+  renderPageContent: (
+    page: Parameters<typeof realPageStore.renderPageContent>[0],
+  ) => (shadowMockActive ? page.body : realPageStore.renderPageContent(page)),
 }));
 
 // Capability stores: `renderCapabilityBody` (reached from `initLanes`' pageBody)

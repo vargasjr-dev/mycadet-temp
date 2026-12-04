@@ -49,14 +49,14 @@ import { NavPanelShell } from "@/app/docs/_components/nav-panel-shell";
 
 interface DocsNavChild {
   label: string;
-  href: Route | string;
+  href: Route;
   icon: ReactNode;
   children?: DocsNavChild[];
 }
 
 interface DocsNavSection {
   label: string;
-  href?: Route | string;
+  href?: Route;
   icon: ReactNode;
   collapsedByDefault?: boolean;
   hidden?: boolean;
@@ -65,7 +65,7 @@ interface DocsNavSection {
 
 interface DocsNavTopLevel {
   label: string;
-  href: Route | string;
+  href: Route;
   icon: ReactNode;
 }
 
@@ -519,7 +519,7 @@ function NavChildLink({
   const isActive = pathname === child.href;
   return (
     <Link
-      href={new URL(child.href, window.location.origin)}
+      href={child.href}
       onClick={onLinkClick}
       className={`flex items-center gap-2.5 rounded-md py-2 px-3 text-[14px] no-underline transition-colors ${
         isActive ? "docs-nav-link-active font-medium" : "docs-nav-link-inactive"
@@ -564,9 +564,7 @@ function NavSection({
                     return (
                       <li key={grandchild.href} className="m-0 p-0">
                         <Link
-                          href={
-                            new URL(grandchild.href, window.location.origin)
-                          }
+                          href={grandchild.href}
                           onClick={onLinkClick}
                           className={`flex items-center rounded-md py-1.5 px-3 text-[13px] no-underline transition-colors ${
                             isGrandActive
@@ -611,7 +609,7 @@ export function DocsNav() {
           return (
             <li key={item.href} className="m-0 p-0">
               <Link
-                href={new URL(item.href, window.location.origin)}
+                href={item.href}
                 onClick={close}
                 className={`flex items-center gap-2.5 rounded-md py-2 px-3 text-[14px] no-underline transition-colors ${
                   isActive

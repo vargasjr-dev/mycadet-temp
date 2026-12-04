@@ -48,7 +48,6 @@ import { useDraftPersistence } from "@/domains/chat/hooks/use-draft-persistence"
 import { useOnboardingOrchestrator } from "@/domains/chat/hooks/use-onboarding-orchestrator";
 
 import { useConversationSecondaryActions } from "@/domains/chat/hooks/use-conversation-secondary-actions";
-import { useAssistantCapability } from "@/hooks/use-assistant-capability";
 import { useSendMessage } from "@/domains/chat/hooks/use-send-message";
 import { useMessageLifecycle } from "@/domains/chat/hooks/use-message-lifecycle";
 import { useActiveAppPinSync } from "@/domains/chat/hooks/use-active-app-pin-sync";
@@ -67,7 +66,6 @@ import { useAutoGreetStore } from "@/domains/chat/auto-greet-store";
 import { isSending, useTurnStore } from "@/domains/chat/turn-store";
 import { useOnboardingFocusStore } from "@/stores/onboarding-focus-store";
 import { Button } from "@mycadet/design-library/components/button";
-import { ConfirmDialog } from "@mycadet/design-library/components/confirm-dialog";
 
 const DeployDialogs = lazy(() =>
   import("@/components/deploy-dialogs").then((m) => ({
@@ -86,7 +84,6 @@ import { usePendingDeepLinkStore } from "@/stores/pending-deep-link-store";
 
 import { ChatContentLayout } from "@/domains/chat/components/chat-content-layout";
 import type { ChatMainPanelProps } from "@/domains/chat/components/chat-route-content";
-import { useSessionDisclosureState } from "@/domains/chat/transcript/use-session-disclosure-state";
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
 
 /**
@@ -131,8 +128,6 @@ export function ActiveChatView() {
   // Zustand store selectors
   // -------------------------------------------------------------------------
   const activeConversationId = useConversationStore.use.activeConversationId();
-  const sessionDisclosureState =
-    useSessionDisclosureState(activeConversationId);
   const isTokenDialogOpen = useDeployStore.use.isTokenDialogOpen();
   const complexDeployApp = useDeployStore.use.complexDeployApp();
 
@@ -285,7 +280,6 @@ export function ActiveChatView() {
     latestPageOldestTimestamp:
       historyResult.pagination.latestPageOldestTimestamp,
     setAssetsRefreshKey,
-    observeLiveModeSession: sessionDisclosureState.observeLiveSession,
   });
 
   // -------------------------------------------------------------------------
@@ -444,7 +438,6 @@ export function ActiveChatView() {
   const {
     handleForkConversation,
     handleForkConversationFromMenu,
-    handleRetryLatestTurn,
     handleOpenInNewWindow,
     handleInspectConversation,
     handleInspectMessage,
@@ -453,29 +446,6 @@ export function ActiveChatView() {
     activeConversation: activeConversation ?? null,
     refreshConversations,
   });
-
-  // "Retry" confirm dialog: the hover action only opens the dialog; the POST
-  // fires from its confirm button — retry permanently discards the latest
-  // assistant response, so it always goes through an explicit confirmation. Capability-gated at the callback
-  // source: daemons without the retry endpoint get no `onRetryLatestTurn`,
-  // so the hover button never renders and the dialog is unreachable.
-  const supportsRetryTurn = useAssistantCapability("retryLastTurn");
-  const [retryConfirmOpen, setRetryConfirmOpen] = useState(false);
-  const [retryPending, setRetryPending] = useState(false);
-  const handleRetryLatestTurnRequested = useCallback(() => {
-    setRetryConfirmOpen(true);
-  }, []);
-  const handleConfirmRetry = useCallback(() => {
-    setRetryPending(true);
-    // Errors toast inside the handler; the dialog just closes.
-    void handleRetryLatestTurn().finally(() => {
-      setRetryPending(false);
-      setRetryConfirmOpen(false);
-    });
-  }, [handleRetryLatestTurn]);
-  const handleCancelRetry = useCallback(() => {
-    setRetryConfirmOpen(false);
-  }, []);
 
   // Manual "Refresh" menu item — re-fetch the latest history page through the
   // same TanStack Query invalidation the pull-to-refresh gesture uses, so the
@@ -541,14 +511,10 @@ export function ActiveChatView() {
 
     // Conversation secondary actions
     handleForkConversation,
-    onRetryLatestTurn: supportsRetryTurn
-      ? handleRetryLatestTurnRequested
-      : undefined,
     handleInspectMessage,
 
     // History pagination
     historyPagination: historyResult.pagination,
-    sessionDisclosureState,
 
     // Disk pressure (single instance — avoids duplicate polling/subscriptions)
     diskPressure,
@@ -585,15 +551,6 @@ export function ActiveChatView() {
           />
         </LazyBoundary>
       ) : null}
-      <ConfirmDialog
-        open={retryConfirmOpen}
-        title={t("activeChatView.retryTitle")}
-        message={t("activeChatView.retryMessage")}
-        confirmLabel={t("activeChatView.retryConfirm")}
-        isPending={retryPending}
-        onConfirm={handleConfirmRetry}
-        onCancel={handleCancelRetry}
-      />
       <MobileChatOverlays />
     </>
   );

@@ -262,6 +262,11 @@ class BrowserManager {
 
         if (!chromiumInstalled) {
           log.info("Chromium not installed, installing via playwright...");
+          // --with-deps stays for now: we want to see which shared-library
+          // dependency actually fails first, then solve apt installs for
+          // non-sudo users as its own problem. The tight timeout keeps a
+          // wedged apt-get from hanging the command — its stderr lands in
+          // the failure message for diagnosis.
           const proc = Bun.spawn(
             ["bunx", "playwright", "install", "--with-deps", "chromium"],
             {
@@ -270,7 +275,7 @@ class BrowserManager {
               windowsHide: true,
             },
           );
-          const timeoutMs = 300_000;
+          const timeoutMs = 180_000;
           let timer: ReturnType<typeof setTimeout>;
           const exitCode = await Promise.race([
             proc.exited.finally(() => clearTimeout(timer)),

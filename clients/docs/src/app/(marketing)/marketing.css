@@ -646,3 +646,10 @@
     display: block;
   }
 }
+
+/* The roadmap reuses the docs content components outside the docs shell, so
+   the docs reading width (.docs-shell .docs-main) doesn't apply there — cap
+   it to the same measure the docs pages use. */
+.marketing .docs-main {
+  max-width: 900px;
+}

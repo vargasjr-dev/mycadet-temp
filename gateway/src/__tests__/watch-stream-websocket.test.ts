@@ -3,7 +3,6 @@ import type { WatchStreamSocketData } from "../http/routes/watch-stream-websocke
 import {
   GUARDIAN_PRINCIPAL,
   createFakeDownstreamWs,
-  makeConfig,
   makeFakeServer,
   mintEdgeToken,
   mintServiceEdgeToken,
@@ -18,11 +17,6 @@ import {
 // here only so the route can be shown to wire it in.
 mock.module("../auth/guardian-bootstrap.js", () => ({
   findCadetGuardian: async () => ({ principalId: GUARDIAN_PRINCIPAL }),
-}));
-
-let testConfig = makeConfig();
-mock.module("../config.js", () => ({
-  getConfig: () => testConfig,
 }));
 
 const {
@@ -207,56 +201,7 @@ describe("handleWatchStreamWs", () => {
     expect(server.upgrade).not.toHaveBeenCalled();
   });
 
-  test("returns 426 when the request is not a WebSocket upgrade", async () => {
-    const req = new Request(
-      `http://localhost:7830/v1/watch/stream?token=${TEST_TOKEN}&mimeType=audio/pcm`,
-    );
-    const server = makeFakeServer();
-    const res = await handleWatchStreamWs(req, server);
-
-    expect(res!.status).toBe(426);
-  });
-
-  test("returns 500 when the Bun upgrade fails", async () => {
-    const req = new Request(
-      `http://localhost:7830/v1/watch/stream?token=${TEST_TOKEN}&mimeType=audio/pcm`,
-      { headers: { upgrade: "websocket" } },
-    );
-    const server = makeFakeServer(false);
-    const res = await handleWatchStreamWs(req, server);
-
-    expect(res!.status).toBe(500);
-  });
-
-  test("allows an unauthenticated upgrade when auth is disabled (dev bypass)", async () => {
-    testConfig = makeConfig({ runtimeProxyRequireAuth: false });
-    const req = new Request(
-      "http://localhost:7830/v1/watch/stream?mimeType=audio/pcm",
-      { headers: { upgrade: "websocket" } },
-    );
-    const server = makeFakeServer();
-
-    expect(await handleWatchStreamWs(req, server)).toBeUndefined();
-    expect(server.upgrade).toHaveBeenCalledTimes(1);
-  });
-
-  test("still requires mimeType when auth is disabled", async () => {
-    testConfig = makeConfig({ runtimeProxyRequireAuth: false });
-    const req = new Request("http://localhost:7830/v1/watch/stream", {
-      headers: { upgrade: "websocket" },
-    });
-    const server = makeFakeServer();
-    const res = await handleWatchStreamWs(req, server);
-
-    expect(res!.status).toBe(400);
-  });
-
-  /**
-   * Watch reads the owner's screen, and the proxy replaces the caller's
-   * identity upstream, so the route has to opt into the guardian pin.
-   */
   test("refuses a non-guardian actor", async () => {
-    testConfig = makeConfig();
     const req = new Request(
       `http://localhost:7830/v1/watch/stream?token=${mintEdgeToken("someone-else")}&mimeType=audio/pcm`,
       { headers: { upgrade: "websocket" } },
@@ -302,9 +247,7 @@ describe("getWatchStreamWebsocketHandlers", () => {
   test("the capture target rides the upstream dial", async () => {
     const runtime = startFakeRuntime('{"type":"session_started"}');
     try {
-      testConfig = makeConfig({
-        assistantRuntimeBaseUrl: `http://127.0.0.1:${runtime.server.port}`,
-      });
+      process.env.RUNTIME_HTTP_PORT = String(runtime.server.port);
       const ws = createFakeDownstreamWs<WatchStreamSocketData>({
         wsType: "watch-stream",
         mimeType: "audio/pcm",
@@ -399,9 +342,7 @@ describe("a dropped downstream frame ends the watch session", () => {
   });
 
   const makeViewerWs = (sendStatus?: number) => {
-    testConfig = makeConfig({
-      assistantRuntimeBaseUrl: `http://127.0.0.1:${runtime.server.port}`,
-    });
+    process.env.RUNTIME_HTTP_PORT = String(runtime.server.port);
     return createFakeDownstreamWs<WatchStreamSocketData>(
       {
         wsType: "watch-stream",

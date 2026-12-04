@@ -16,11 +16,7 @@ import {
 
 import { INTRO_CALL_CHORD_KEYS } from "@/domains/chat/voice/live-voice/intro-call-chords";
 
-import {
-  CompanionIntro,
-  INTRO_DEMO_SHORTCUTS,
-  introSpotlight,
-} from "./companion-intro";
+import { CompanionIntro, INTRO_DEMO_SHORTCUTS } from "./companion-intro";
 import { CompanionSurface } from "./companion-surface";
 import { introPermission } from "./companion-intro-fixtures";
 
@@ -167,7 +163,7 @@ describe("the companion introduction's clearance", () => {
     // 22-point half box and the 12-point gap.
     expect(
       COMPANION_INTRO_BEATS.filter(
-        (beat) => introSpotlight(beat) === undefined,
+        (beat) => companionIntroCallControlFor(beat) === undefined,
       ).map(stepFor),
     ).toEqual([34, 34, 34, 34, 34]);
 
@@ -176,7 +172,7 @@ describe("the companion introduction's clearance", () => {
     // then the room left over its head (6).
     expect(
       COMPANION_INTRO_BEATS.filter(
-        (beat) => introSpotlight(beat) !== undefined,
+        (beat) => companionIntroCallControlFor(beat) !== undefined,
       ).map(stepFor),
     ).toEqual([84, 84, 84]);
   });

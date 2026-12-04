@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import type {
   LocalAssistant,
   LockfileAssistant,
@@ -59,9 +57,6 @@ async function wakeLocalSteps(
   opts: { watch: boolean },
 ): Promise<WakeResult> {
   const { watch } = opts;
-
-  const daemonPort =
-    entry.daemonPort ?? Number(process.env.RUNTIME_HTTP_PORT || "7821");
 
   const portHeal = await healConflictedLocalPorts(entry);
   if (portHeal) {

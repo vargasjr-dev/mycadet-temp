@@ -10,13 +10,12 @@ import {
   formatImageSourceAnnotation,
   formatStoredPathAnnotation,
 } from "../agent/attachments.js";
-import { SurfaceData } from "../api/surfaces.js";
 import { SurfaceType } from "../api/surfaces.js";
 import { getConfig } from "../config/loader.js";
 import { usesConceptPageMemory } from "../config/memory-v3-gate.js";
 import type { PermissionPrompter } from "../permissions/prompter.js";
 import type { SecretPrompter } from "../permissions/secret-prompter.js";
-import { isSuppressedQueuedMessage } from "../persistence/conversation-types.js";
+import { isEchoSuppressedUserMessage } from "../persistence/conversation-types.js";
 import {
   enqueueMemoryJob,
   isMemoryEnabled,
@@ -42,6 +41,7 @@ import type {
   QueueDrainReason,
 } from "./conversation-queue-manager.js";
 import { resetSkillToolProjection } from "./conversation-skill-tools.js";
+import type { SurfaceStateEntry } from "./conversation-surface-state.js";
 
 const log = getLogger("conversation-lifecycle");
 
@@ -145,20 +145,7 @@ export interface AbortContext {
   secretPrompter: SecretPrompter;
   pendingSurfaceActions: Map<string, { surfaceType: SurfaceType }>;
   surfaceActionRequestIds: Set<string>;
-  surfaceState: Map<
-    string,
-    {
-      surfaceType: SurfaceType;
-      data: SurfaceData;
-      title?: string;
-      actions?: Array<{
-        id: string;
-        label: string;
-        style?: string;
-        data?: Record<string, unknown>;
-      }>;
-    }
-  >;
+  surfaceState: Map<string, SurfaceStateEntry>;
   accumulatedSurfaceState: Map<string, Record<string, unknown>>;
   readonly queue: MessageQueue;
   /** Armed when an interrupt leaves queued messages behind, so the drain
@@ -271,7 +258,7 @@ function preserveQueueAcrossInterrupt(
  * the terminal event for the queued row itself, the same one a user-issued
  * DELETE emits (`deleteQueuedMessage`). Without the second, a client holds the
  * pending indicator forever, since no `message_dequeued` is coming. Rows with
- * no client-visible queued counterpart ({@link isSuppressedQueuedMessage} —
+ * no client-visible queued counterpart ({@link isEchoSuppressedUserMessage} —
  * hidden sends and daemon-injected subagent/ACP/wake notifications) are
  * suppressed for the same reason they get no queued ack: they have no client
  * row to close.
@@ -291,7 +278,7 @@ export function discardQueueOnAbort(
       type: "generation_cancelled",
       conversationId: ctx.conversationId,
     });
-    if (isSuppressedQueuedMessage(queued.metadata)) {
+    if (isEchoSuppressedUserMessage(queued.metadata)) {
       continue;
     }
     queued.onEvent({
@@ -341,7 +328,7 @@ export function abortConversation(
           dispatch.messages.some(
             (message) =>
               message.metadata?.automated !== true &&
-              !isSuppressedQueuedMessage(message.metadata),
+              !isEchoSuppressedUserMessage(message.metadata),
           ),
         ),
       )

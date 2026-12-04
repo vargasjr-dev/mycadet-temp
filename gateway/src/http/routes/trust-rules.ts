@@ -529,7 +529,7 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.read",
     scoped: true,
-    handler: (req) => handleTrustRulesList(req),
+    handler: handleTrustRulesList,
   },
   {
     path: "/trust-rules",
@@ -543,7 +543,7 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.write",
     scoped: true,
-    handler: (req) => handleTrustRulesCreate(req),
+    handler: handleTrustRulesCreate,
   },
   {
     path: "/trust-rules/suggest",
@@ -558,7 +558,7 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.write",
     scoped: true,
-    handler: (req) => handleTrustRulesSuggest(req),
+    handler: handleTrustRulesSuggest,
   },
   {
     path: "/trust-rules/{rule_id}",

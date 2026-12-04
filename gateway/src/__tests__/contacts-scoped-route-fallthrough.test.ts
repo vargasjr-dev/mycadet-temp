@@ -9,34 +9,20 @@
  */
 
 import { describe, expect, mock, test } from "bun:test";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 
 import "./test-preload.js";
+import { setTestSigningKey } from "./helpers/signing-key.js";
+import { initSigningKey, mintToken } from "../auth/token-service.js";
+import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 
-// ---------------------------------------------------------------------------
-// Source pinning — no scoped contact registrations in index.ts
-// ---------------------------------------------------------------------------
-
-// Belt-and-suspenders grep over index.ts; the route-table tests below pin the
-// real registrations.
-describe("contact route registrations (index.ts)", () => {
-  test("no route path scopes a contact-family path under /v1/assistants", () => {
-    const routesDir = join(import.meta.dir, "..", "http", "routes");
-    const pathLines = readdirSync(routesDir)
-      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
-      .flatMap((f) =>
-        readFileSync(join(routesDir, f), "utf8")
-          .split("\n")
-          .filter((line) => /^\s*path:/.test(line)),
-      );
-
-    expect(pathLines.length).toBeGreaterThan(0);
-    const scopedContactPaths = pathLines.filter(
-      (line) => line.includes("assistants") && line.includes("contact"),
-    );
-    expect(scopedContactPaths).toEqual([]);
-  });
+setTestSigningKey();
+initSigningKey();
+const TOKEN = mintToken({
+  aud: "cadet-gateway",
+  sub: "actor:test-assistant:test-user",
+  scope_profile: "actor_client_v1",
+  policy_epoch: CURRENT_POLICY_EPOCH,
+  ttlSeconds: 300,
 });
 
 // ---------------------------------------------------------------------------
@@ -58,38 +44,7 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-let proxyConfig: import("../config.js").GatewayConfig;
-
-const actualConfig = await import("../config.js");
-mock.module("../config.js", () => ({
-  ...actualConfig,
-  getConfig: () => proxyConfig,
-}));
-
-function makeConfig(): import("../config.js").GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
-    port: 7830,
-    runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
-    maxAttachmentConcurrency: 3,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 50 * 1024 * 1024,
-      whatsapp: 50 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    trustProxy: false,
-  };
-}
-
 let capturedUrl: string | null = null;
-let nextIp = 0;
 
 const { dispatchRoute, expandRoute } = await import("../http/router.js");
 const { ROUTES } = await import("../http/routes/index.js");
@@ -107,9 +62,11 @@ function captureDials() {
  */
 async function dispatch(method: string, path: string) {
   const url = new URL(`http://gateway.local${path}`);
-  const req = new Request(url, { method });
-  const ip = `203.0.113.${++nextIp}`;
-  return dispatchRoute(req, url, () => ip, { requestIP: () => null } as never);
+  const req = new Request(url, {
+    method,
+    headers: { authorization: `Bearer ${TOKEN}` },
+  });
+  return dispatchRoute(req, url, { requestIP: () => null } as never);
 }
 
 const SCOPED_CONTACT_WRITES: Array<[string, string]> = [
@@ -124,22 +81,20 @@ describe("scoped contact writes fall through to the runtime proxy", () => {
   test.each(SCOPED_CONTACT_WRITES)(
     "%s %s → runtime-proxy catch-all, not the control plane",
     async (method, path) => {
-      proxyConfig = makeConfig();
       captureDials();
       const res = await dispatch(method, path);
       expect(res?.status).toBe(200);
       // The catch-all flattens assistant-scoped paths onto the daemon's
       // flat surface; a control-plane route would have answered here.
-      expect(capturedUrl).toContain("localhost:7821");
+      expect(capturedUrl).toContain("127.0.0.1:7821");
     },
   );
 
   test("daemon-only subpaths fall through to the runtime proxy", async () => {
-    proxyConfig = makeConfig();
     captureDials();
     for (const path of ["/v1/contacts/search", "/v1/contacts/prompt"]) {
       await dispatch("POST", path);
-      expect(capturedUrl).toContain("localhost:7821");
+      expect(capturedUrl).toContain("127.0.0.1:7821");
       capturedUrl = null;
     }
   });

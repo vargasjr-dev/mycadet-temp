@@ -4,7 +4,6 @@
   "ignoreDependencies": [
     "@mycadet/assistant-client",
     "@mycadet/ces-client",
-    "@mycadet/environments",
     "@mycadet/gateway-client",
     "@mycadet/ipc-server-utils",
     "@mycadet/service-contracts",

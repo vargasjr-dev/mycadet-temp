@@ -2,7 +2,10 @@ import { createRequire } from "node:module";
 
 import type { Command } from "commander";
 
-import { resolveBundledCliModule } from "../bundled-modules.js";
+import {
+  readCliProviderCatalog,
+  resolveBundledCliModule,
+} from "../bundled-modules.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
 import { registerCommand } from "../lib/register-command.js";
 import { log } from "../logger.js";
@@ -20,9 +23,9 @@ function apiKeyProviders(): readonly string[] {
   const { API_KEY_PROVIDERS } = resolveBundledCliModule(
     "providerSecretCatalog",
     () =>
-      loadModule(
-        "../../providers/provider-secret-catalog.js",
-      ) as typeof import("../../providers/provider-secret-catalog.js"),
+      readCliProviderCatalog(
+        loadModule("../../providers/provider-secret-catalog.js"),
+      ),
   );
   return API_KEY_PROVIDERS;
 }

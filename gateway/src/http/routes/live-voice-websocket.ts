@@ -9,7 +9,7 @@ import { validateEdgeToken } from "../../auth/token-exchange.js";
 import { admitActorToken } from "../../auth/actor-token-revocation.js";
 import { findCadetGuardian } from "../../auth/guardian-bootstrap.js";
 import { parseSub } from "../../auth/subject.js";
-import { getConfig, type GatewayConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
 import { z } from "zod";
 
 import { getLogger } from "../../logger.js";
@@ -60,7 +60,7 @@ export async function handleLiveVoiceWs(
   }
 
   const url = new URL(req.url);
-  const admission = await checkLiveVoiceAuth(req, url, getConfig());
+  const admission = await checkLiveVoiceAuth(req, url);
   if (admission.response) return admission.response;
 
   const upgraded = server.upgrade(req, {
@@ -95,14 +95,7 @@ interface LiveVoiceAdmission {
 async function checkLiveVoiceAuth(
   req: Request,
   url: URL,
-  config: GatewayConfig,
 ): Promise<LiveVoiceAdmission> {
-  if (!config.runtimeProxyRequireAuth) {
-    // Auth off: nothing was admitted, so nothing is claimed about who this
-    // is. The daemon reads a socket with no guardian as a turn with no actor.
-    return {};
-  }
-
   // Tunnel path: tunnel validates the browser wsToken and injects X-Tunnel-*
   // context into the tunnel frame. Trust it only when this request also has
   // the process-local proof injected by the gateway's own loopback bridge. A
@@ -110,7 +103,7 @@ async function checkLiveVoiceAuth(
   // cannot know the bridge proof value. Taken by managed pods and by locally
   // hosted gateways with a tunnel alike; the Twilio media socket has no
   // such branch because it authenticates a gateway-minted relay token.
-  if (acceptsTunnelAttestation(config)) {
+  if (acceptsTunnelAttestation()) {
     const tunnelContext = extractTunnelAttestedContext(req);
     if (tunnelContext) {
       if (requestHasTunnelBridgeAuth(req)) {
@@ -213,13 +206,12 @@ async function checkLiveVoiceAuth(
 export function openLiveVoiceWebsocket(
   ws: ServerWebSocket<LiveVoiceSocketData>,
 ) {
-  const config = getConfig();
 
   ws.data.pendingMessages = [];
 
   const { url: upstreamUrl, logSafeUrl: logSafeUpstreamUrl } =
     buildWsUpstreamUrl({
-      baseUrl: config.assistantRuntimeBaseUrl,
+      baseUrl: getAssistantRuntimeBaseUrl(),
       path: "/v1/live-voice",
       // The guardian this socket was admitted for, so the daemon stamps
       // its turns with the identity the admission decision was made
@@ -328,7 +320,7 @@ export const ROUTES: RouteDefinition[] = [
   {
     path: /^\/(?:assistants\/([^/]+)\/)?live-voice\/?$/,
     upgradesOnly: true,
-    handler: async (req, _params, _getClientIp, server) =>
+    handler: async (req, _params, server) =>
       await handleLiveVoiceWs(req, server),
   },
 ];

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+
+import { z } from "zod";
 
 import { RetryProvider } from "../providers/retry.js";
 import type {
@@ -118,7 +120,18 @@ mock.module("openai", () => ({
           params: CapturedCreateParams,
           options?: Record<string, unknown>,
         ) => {
-          lastCreateParams = params;
+          // The SDK prefers options.body over its default body.
+          lastCreateParams =
+            options?.body === undefined
+              ? params
+              : z
+                  .looseObject({
+                    messages: z.array(z.record(z.string(), z.unknown())),
+                    tools: z
+                      .array(z.record(z.string(), z.unknown()))
+                      .optional(),
+                  })
+                  .parse(options.body);
           lastCreateOptions = options ?? null;
           if (shouldThrow) {
             throw shouldThrow;
@@ -1854,17 +1867,12 @@ describe("OpenRouterProvider Anthropic-compatible errors", () => {
       { cause, retryAfterMs: 1250, abortReason },
     );
 
-    (
-      provider as unknown as {
-        anthropicInner: {
-          sendMessage: OpenRouterProvider["sendMessage"];
-        };
-      }
-    ).anthropicInner = {
-      sendMessage: async () => {
-        throw innerError;
-      },
-    };
+    const { AnthropicProvider } =
+      await import("../providers/anthropic/client.js");
+    const send = spyOn(
+      AnthropicProvider.prototype,
+      "sendMessage",
+    ).mockRejectedValueOnce(innerError);
 
     try {
       await provider.sendMessage([userMsg("hi")]);
@@ -1876,6 +1884,8 @@ describe("OpenRouterProvider Anthropic-compatible errors", () => {
       expect(error.retryAfterMs).toBe(1250);
       expect(error.abortReason).toBe(abortReason);
       expect(error.cause).toBe(cause);
+    } finally {
+      send.mockRestore();
     }
   });
 });

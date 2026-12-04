@@ -64,14 +64,9 @@ import { runDueSchedulesOnce } from "../schedule/scheduler.js";
 
 await initializeDb();
 
-/** Access the underlying bun:sqlite Database for raw parameterized queries. */
-function getRawDb(): import("bun:sqlite").Database {
-  return getSqlite();
-}
-
 /** Force a schedule to be due by setting next_run_at in the past. */
 function forceScheduleDue(scheduleId: string): void {
-  getRawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+  getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
     Date.now() - 1000,
     scheduleId,
   ]);
@@ -162,7 +157,7 @@ describe("scheduler RRULE execution", () => {
     // schedule that was valid when created but has since expired.
     const id = crypto.randomUUID();
     const now = Date.now();
-    getRawDb().run(
+    getSqlite().run(
       `INSERT INTO cron_jobs (id, name, enabled, cron_expression, schedule_syntax, timezone, message, next_run_at, last_run_at, last_status, retry_count, created_by, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [

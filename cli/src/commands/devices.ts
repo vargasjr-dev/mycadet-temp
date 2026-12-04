@@ -1,64 +1,52 @@
 /**
  * `cadet devices [name]` and `cadet devices revoke <hashedDeviceId> [name] [--yes]`
  *
- * Host-side of pairing lifecycle: list and revoke the devices paired to a LOCAL
- * self-hosted assistant. Calls the loopback-only gateway endpoints
- * `GET /v1/devices` and `POST /v1/devices/revoke` (added in the gateway slice),
- * which self-guard loopback + reject any browser/WebView Origin. The gateway
- * only ever stores the HASHED device id, so list returns and revoke accepts the
- * same `hashedDeviceId` (the raw device id is never persisted anywhere).
+ * Pairing lifecycle host side: list and revoke the devices paired to any
+ * assistant. Runs the gateway's own `devices list --json` and
+ * `devices revoke <id>` commands, the same way `cadet pair` runs
+ * `gateway pairing mint` (per topology: the instance-pinned shim locally,
+ * `docker exec`, the management socket, or the platform's exec API). The
+ * gateway only ever stores the HASHED device id, so list returns and revoke
+ * accepts the same `hashedDeviceId` (the raw device id is never persisted
+ * anywhere).
  */
 
-import { z } from "zod";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 
 import {
   DeviceRecord,
-  dockerResourceNames,
   getAssistantDisplayName,
   findAssistant,
   loadGuardianToken,
-  loopbackSafeFetch,
-  execOutput,
+  parseDeviceRecords,
+  runGatewayDevicesCommand,
 } from "@mycadet/local-mode";
-import { type LockfileAssistant } from "@mycadet/local-mode/contract";
+import type { LockfileAssistant } from "@mycadet/local-mode/contract";
 import type { GuardianTokenData } from "@mycadet/local-mode";
 import { computeDeviceId } from "@mycadet/local-mode";
 import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
 import {
-  CLI_INTERFACE_ID,
-  getClientRegistrationHeaders,
-} from "../lib/client-identity.js";
-import {
   canPromptForConfirmation,
   confirmAction,
 } from "../lib/confirm-action.js";
-import { GATEWAY_INTERNAL_PORT } from "../lib/environments/paths.js";
-
-const dockerGatewayResponseSchema = z.object({
-  status: z.number().int().min(200).max(599),
-  body: z.string(),
-});
 
 function printUsage(): void {
-  console.log(`cadet devices - List and revoke devices paired to a local assistant
+  console.log(`cadet devices - List and revoke devices paired to an assistant
 
 USAGE:
     cadet devices [name]
     cadet devices revoke <hashedDeviceId> [name] [--yes]
 
 ARGUMENTS:
-    [name]              Name or id of the local assistant (defaults to the active/sole one)
+    [name]              Name or id of the assistant (defaults to the active/sole one)
     <hashedDeviceId>    The device's hashed id (copy it from the list output)
 
 OPTIONS:
     --yes              Skip the interactive confirmation prompt when revoking (for automation)
     --json             Print machine-readable JSON on stdout (revoke requires --yes)
 
-Lists the devices paired to a local (host-side) assistant, or revokes one by its
-hashed id. Runs on the machine that hosts the assistant.
+Lists the devices paired to an assistant, or revokes one by its hashed id.
 
 EXAMPLES:
     cadet devices
@@ -68,53 +56,21 @@ EXAMPLES:
 `);
 }
 
-/**
- * Resolve the LOOPBACK gateway base URL for a host-side assistant, or exit with
- * a helpful error. Never falls back to a non-loopback URL.
- */
-function resolveLoopbackBase(entry: LockfileAssistant): string {
-  const displayName = getAssistantDisplayName(entry);
-
-  if (entry.cloud === "docker")
-    return `http://127.0.0.1:${GATEWAY_INTERNAL_PORT}`;
-
-  const base = getGatewayUrl(entry);
-  if (
-    !base.startsWith("http://127.0.0.1:") &&
-    !base.startsWith("http://localhost:")
-  ) {
+/** Run the gateway's `devices` command, or exit with its error. */
+async function gatewayDevices(
+  entry: LockfileAssistant,
+  args: string[],
+): Promise<string> {
+  try {
+    return await runGatewayDevicesCommand(entry, args);
+  } catch (err) {
     console.error(
-      `Error: no local gateway found for '${displayName}'. \`cadet devices\` runs on the machine hosting the assistant.`,
+      `Error: the gateway's devices command failed for '${getAssistantDisplayName(entry)}': ${
+        err instanceof Error ? err.message : String(err)
+      }`,
     );
     process.exit(1);
   }
-
-  return base;
-}
-
-/** Docker host management enters the gateway network namespace before calling loopback-only routes. */
-async function deviceRequest(
-  entry: LockfileAssistant,
-  url: string,
-  init: RequestInit,
-): Promise<Response> {
-  if (entry.cloud !== "docker") return loopbackSafeFetch(url, init);
-  const script = `const r = await fetch(process.argv[1], {...JSON.parse(process.argv[2]), signal: AbortSignal.timeout(10000)}); console.log(JSON.stringify({status:r.status, body:await r.text()}));`;
-  const output = await execOutput(
-    "docker",
-    [
-      "exec",
-      dockerResourceNames(entry.assistantId).gatewayContainer,
-      "bun",
-      "-e",
-      script,
-      url,
-      JSON.stringify(init),
-    ],
-    { timeoutMs: 15000 },
-  );
-  const result = dockerGatewayResponseSchema.parse(JSON.parse(output));
-  return new Response(result.body, { status: result.status });
 }
 
 /**
@@ -162,37 +118,23 @@ function formatTimestamp(ms: number | null, absent: string): string {
 
 async function listDevices(
   entry: LockfileAssistant,
-  base: string,
   jsonOutput: boolean,
 ): Promise<void> {
   const displayName = getAssistantDisplayName(entry);
 
-  let response: Response;
-  try {
-    response = await deviceRequest(entry, `${base}/v1/devices`, {
-      method: "GET",
-      headers: getClientRegistrationHeaders(CLI_INTERFACE_ID),
-    });
-  } catch (err) {
+  // The JSON document is the command's last stdout line.
+  const stdout = await gatewayDevices(entry, ["list", "--json"]);
+  const listed = parseDeviceRecords(stdout.split("\n").pop() ?? "");
+  if (!listed) {
     console.error(
-      `Error: could not reach the gateway for '${displayName}' at ${base}: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      `Error: the gateway gave unexpected output listing devices for '${displayName}'.`,
     );
     process.exit(1);
   }
 
-  if (!response.ok) {
-    console.error(
-      `Error: gateway returned ${response.status} listing devices for '${displayName}'.`,
-    );
-    process.exit(1);
-  }
-
-  const body = (await response.json()) as { devices?: DeviceRecord[] };
   const token = loadGuardianToken(entry.assistantId);
   const hostHash = currentHostHashedDeviceId(token);
-  const devices = (body.devices ?? []).map((device) =>
+  const devices = listed.map((device) =>
     device.hashedDeviceId === hostHash
       ? { ...device, isCurrentHost: true as const }
       : device,
@@ -243,7 +185,6 @@ async function listDevices(
 
 async function revokeDevice(
   entry: LockfileAssistant,
-  base: string,
   hashedDeviceId: string,
   yes: boolean,
   jsonOutput: boolean,
@@ -293,31 +234,7 @@ async function revokeDevice(
     }
   }
 
-  let response: Response;
-  try {
-    response = await deviceRequest(entry, `${base}/v1/devices/revoke`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...getClientRegistrationHeaders(CLI_INTERFACE_ID),
-      },
-      body: JSON.stringify({ hashedDeviceId }),
-    });
-  } catch (err) {
-    console.error(
-      `Error: could not reach the gateway for '${displayName}' at ${base}: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-    );
-    process.exit(1);
-  }
-
-  if (!response.ok) {
-    console.error(
-      `Error: gateway returned ${response.status} revoking device for '${displayName}'.`,
-    );
-    process.exit(1);
-  }
+  await gatewayDevices(entry, ["revoke", hashedDeviceId]);
 
   if (jsonOutput) {
     console.log(
@@ -367,8 +284,7 @@ export const devices = Object.assign(
         );
         process.exit(1);
       }
-      const base = resolveLoopbackBase(entry);
-      await revokeDevice(entry, base, hashedDeviceId, yes, jsonOutput);
+      await revokeDevice(entry, hashedDeviceId, yes, jsonOutput);
       return;
     }
 
@@ -382,8 +298,7 @@ export const devices = Object.assign(
       );
       process.exit(1);
     }
-    const base = resolveLoopbackBase(entry);
-    await listDevices(entry, base, jsonOutput);
+    await listDevices(entry, jsonOutput);
   },
   { description: "List or revoke devices paired to a local assistant" },
 );

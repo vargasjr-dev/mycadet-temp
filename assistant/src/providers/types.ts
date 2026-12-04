@@ -190,7 +190,12 @@ export type ContentBlock =
   | UiSurfaceContent;
 
 export interface Message {
-  role: "user" | "assistant";
+  /** The messages table's `role` column domain: the displayable chat turns
+   * plus `system` — skill-authored agent-context scaffolding rows that the
+   * load path passes through untouched (see `chatRowRole` history in the
+   * conversation loader; renderers and the routes' UI transcripts filter
+   * them at their own layer). */
+  role: "user" | "assistant" | "system";
   content: ContentBlock[];
 }
 

@@ -785,9 +785,9 @@ describe("mapProxyRequestError", () => {
 
   /** An upstream failure the connection layer surfaced with a status. */
   const withStatus = (status: number): Error => {
-    const err = new Error(`HTTP ${status} from stripe_link`);
-    (err as Error & { status: number }).status = status;
-    return err;
+    return Object.assign(new Error(`HTTP ${status} from stripe_link`), {
+      status,
+    });
   };
 
   const credentialFailures = (): Error[] => [

@@ -1,6 +1,4 @@
 import { describe, test, expect, afterAll, spyOn, afterEach } from "bun:test";
-import { mock } from "bun:test";
-import * as realConfig from "../config.js";
 
 const env: Record<string, string> = {
   TELEGRAM_BOT_TOKEN: "test-tok",
@@ -14,17 +12,9 @@ for (const [k, v] of Object.entries(env)) {
   process.env[k] = v;
 }
 
-const { loadConfig } = await import("../config.js");
-mock.module("../config.js", () => ({
-  ...realConfig,
-  getConfig: () => config,
-}));
-
 const { handleTelegramWebhook } = await import(
   "../http/routes/telegram-webhook.js"
 );
-
-const config = await loadConfig();
 
 let draining = false;
 let postAssistantReadyComplete = true;
@@ -206,7 +196,7 @@ describe("/readyz upstream probe", () => {
     try {
       // Simulate the real /readyz handler from gateway/src/index.ts:
       // it fetches `${config.assistantRuntimeBaseUrl}/readyz` with a 3s timeout.
-      const upstream = await fetch(`${config.assistantRuntimeBaseUrl}/readyz`, {
+      const upstream = await fetch(`http://127.0.0.1:7821/readyz`, {
         signal: AbortSignal.timeout(3000),
       });
       expect(upstream.ok).toBe(true);

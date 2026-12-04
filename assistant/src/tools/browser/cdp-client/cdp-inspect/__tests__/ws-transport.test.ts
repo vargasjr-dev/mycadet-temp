@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 
 import type { ServerWebSocket } from "bun";
+import { z } from "zod";
 
 import {
   type CdpWsTransport,
@@ -22,12 +23,13 @@ import {
   connectCdpWsTransport,
 } from "../ws-transport.js";
 
-interface WsFrame {
-  id?: number;
-  method?: string;
-  params?: Record<string, unknown>;
-  sessionId?: string;
-}
+const wsFrameSchema = z.object({
+  id: z.number().optional(),
+  method: z.string().optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
+  sessionId: z.string().optional(),
+});
+type WsFrame = z.infer<typeof wsFrameSchema>;
 
 interface FakeWsServer {
   url: string;
@@ -68,7 +70,7 @@ function startFakeWsServer(options: {
             : new TextDecoder().decode(message);
         let parsed: WsFrame;
         try {
-          parsed = JSON.parse(raw) as WsFrame;
+          parsed = wsFrameSchema.parse(JSON.parse(raw));
         } catch {
           return;
         }
@@ -183,9 +185,9 @@ describe("connectCdpWsTransport", () => {
     });
     try {
       await withTransport(server, async (transport) => {
-        const result = await transport.send<{ product: string }>(
-          "Browser.getVersion",
-        );
+        const result = z
+          .looseObject({ product: z.string() })
+          .parse(await transport.send("Browser.getVersion"));
         expect(result.product).toBe("Chrome/123.0.0.0");
       });
     } finally {
@@ -239,9 +241,15 @@ describe("connectCdpWsTransport", () => {
     });
     try {
       await withTransport(server, async (transport) => {
-        const p1 = transport.send<{ n: number }>("A.one");
-        const p2 = transport.send<{ n: number }>("B.two");
-        const p3 = transport.send<{ n: number }>("C.three");
+        const p1 = transport
+          .send("A.one")
+          .then(z.looseObject({ n: z.number() }).parse);
+        const p2 = transport
+          .send("B.two")
+          .then(z.looseObject({ n: z.number() }).parse);
+        const p3 = transport
+          .send("C.three")
+          .then(z.looseObject({ n: z.number() }).parse);
         const results = await Promise.all([p1, p2, p3]);
         expect(results).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }]);
       });
@@ -317,7 +325,9 @@ describe("connectCdpWsTransport", () => {
         await new Promise((r) => setTimeout(r, 20));
         // Pending-request map must still be empty here — otherwise
         // a subsequent send would deadlock on a stale entry.
-        const result = await transport.send<{ ok: boolean }>("Test.ping");
+        const result = z
+          .looseObject({ ok: z.boolean() })
+          .parse(await transport.send("Test.ping"));
         expect(result.ok).toBe(true);
         expect(gotRequest).toBe(true);
       });
@@ -327,10 +337,10 @@ describe("connectCdpWsTransport", () => {
   });
 
   test("forwards sessionId on the wire when opts.sessionId is provided", async () => {
-    let seen: WsFrame | null = null;
+    const seen: WsFrame[] = [];
     const server = startFakeWsServer({
       onMessage(ws, frame) {
-        seen = frame;
+        seen.push(frame);
         ws.send(JSON.stringify({ id: frame.id, result: {} }));
       },
     });
@@ -340,11 +350,8 @@ describe("connectCdpWsTransport", () => {
           sessionId: "sess-42",
         });
       });
-      expect(seen).not.toBeNull();
-      // seen is WsFrame | null; narrow via unknown for the
-      // assertions below (TS narrows `seen` to `null` inside the
-      // closure, which is why a direct cast trips noImplicitAny).
-      const frame = seen as unknown as WsFrame;
+      assert.equal(seen.length, 1);
+      const [frame] = seen;
       expect(frame.sessionId).toBe("sess-42");
       expect(frame.method).toBe("Runtime.enable");
     } finally {
@@ -595,7 +602,9 @@ describe("connectCdpWsTransport", () => {
         // Wait for the event to arrive and be swallowed.
         await new Promise((r) => setTimeout(r, 20));
         // Subsequent requests must still work.
-        const result = await transport.send<{ ok: boolean }>("Page.enable");
+        const result = z
+          .looseObject({ ok: z.boolean() })
+          .parse(await transport.send("Page.enable"));
         expect(result.ok).toBe(true);
       });
     } finally {

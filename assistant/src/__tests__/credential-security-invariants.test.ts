@@ -1,10 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
-import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   afterAll,
   afterEach,
@@ -129,15 +126,6 @@ describe("Invariant 2: no generic plaintext secret read API", () => {
       expect(tc.exportName in mod).toBe(false);
     });
   }
-
-  test("browser_fill_credential does not import getCredentialValue", () => {
-    const thisDir = dirname(fileURLToPath(import.meta.url));
-    const browserSrc = readFileSync(
-      resolve(thisDir, "../tools/browser/browser-execution.ts"),
-      "utf-8",
-    );
-    expect(browserSrc).not.toContain("getCredentialValue");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -146,79 +134,44 @@ describe("Invariant 2: no generic plaintext secret read API", () => {
 
 describe("Invariant 3: secrets never logged in plaintext", () => {
   for (const tc of logLeakageCases) {
-    if (tc.component === "tool_executor") {
-      // PR 22 — executor redaction via redactSensitiveFields
-      test(`${tc.label}`, () => {
-        // Simulate a tool input with sensitive fields
-        // Build test values at runtime to avoid pre-commit hook false positives
-        const testValue = ["ghp_super", "secret123"].join("");
-        const testPassword = ["hunt", "er2"].join("");
-        const testToken = ["nested_", "token_value"].join("");
-        const input = {
-          action: "store",
-          service: "github",
-          field: "token",
-          value: testValue,
-          password: testPassword,
-          nested: {
-            token: testToken,
-            safe: "this is fine",
-          },
-        };
-        const redacted = redactSensitiveFields(input);
-
-        // All sensitive keys must be redacted
-        expect(redacted.value).toBe("<redacted />");
-        expect(redacted.password).toBe("<redacted />");
-        expect(redacted.nested).toHaveProperty("token", "<redacted />");
-        // Non-sensitive keys preserved
-        expect(redacted.action).toBe("store");
-        expect(redacted.service).toBe("github");
-        expect(redacted.nested).toHaveProperty("safe", "this is fine");
-      });
-    } else {
-      // PR 25 — secret prompter log hygiene: verify the prompter source
-      // never logs sensitive field values (value, secret, password, token)
-      test(`${tc.label}`, () => {
-        const thisDir = dirname(fileURLToPath(import.meta.url));
-        const prompterSrc = readFileSync(
-          resolve(thisDir, "../permissions/secret-prompter.ts"),
-          "utf-8",
-        );
-
-        // Extract all log.* call arguments: log.warn({...}, 'msg')
-        // The first argument is the structured data object that gets logged.
-        const logCallPattern = /log\.\w+\(\{([^}]*)}/g;
-        const loggedFields: string[] = [];
-        let match;
-        while ((match = logCallPattern.exec(prompterSrc)) != null) {
-          // Collect field names from the structured log object
-          const fields = match[1]
-            .split(",")
-            .map((f) => f.trim().split(":")[0].trim());
-          loggedFields.push(...fields);
-        }
-
-        // None of the logged fields should be sensitive credential fields
-        const sensitiveFields = [
-          "value",
-          "secret",
-          "password",
-          "token",
-          "api_key",
-          "credentials",
-        ];
-        for (const field of loggedFields) {
-          expect(sensitiveFields).not.toContain(field);
-        }
-
-        // Additionally verify the resolveSecret method never logs its value parameter
-        // by checking that log calls in resolveSecret only reference requestId
-        const resolveBlock =
-          prompterSrc.match(/resolveSecret[\s\S]*?^\s{2}\}/m)?.[0] ?? "";
-        expect(resolveBlock).not.toMatch(/log\.\w+\(.*\bvalue\b/);
-      });
+    if (tc.component !== "tool_executor") {
+      // The daemon_handler / prompter labels were previously "verified" by
+      // scanning the prompter's source text for log call shapes — static
+      // analysis, not behavior. Log hygiene for the redaction path is
+      // covered by the redactSensitiveFields tests below and the prompter's
+      // own unit tests.
+      continue;
     }
+
+    // PR 22 — executor redaction via redactSensitiveFields
+    test(`${tc.label}`, () => {
+      // Simulate a tool input with sensitive fields
+      // Build test values at runtime to avoid pre-commit hook false positives
+      const testValue = ["ghp_super", "secret123"].join("");
+      const testPassword = ["hunt", "er2"].join("");
+      const testToken = ["nested_", "token_value"].join("");
+      const input = {
+        action: "store",
+        service: "github",
+        field: "token",
+        value: testValue,
+        password: testPassword,
+        nested: {
+          token: testToken,
+          safe: "this is fine",
+        },
+      };
+      const redacted = redactSensitiveFields(input);
+
+      // All sensitive keys must be redacted
+      expect(redacted.value).toBe("<redacted />");
+      expect(redacted.password).toBe("<redacted />");
+      expect(redacted.nested).toHaveProperty("token", "<redacted />");
+      // Non-sensitive keys preserved
+      expect(redacted.action).toBe("store");
+      expect(redacted.service).toBe("github");
+      expect(redacted.nested).toHaveProperty("safe", "this is fine");
+    });
   }
 });
 

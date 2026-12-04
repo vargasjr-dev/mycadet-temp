@@ -36,7 +36,7 @@ import { RateLimitProvider } from "../providers/ratelimit.js";
 import { listProviders } from "../providers/registry.js";
 import type { Message, TextContent } from "../providers/types.js";
 import { createAbortReason } from "../util/abort-reasons.js";
-import { getSandboxWorkingDir } from "../util/layout.js";
+import { getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { sleep } from "../util/retry.js";
 import { injectMessageIntoParent } from "./notify.js";
@@ -109,14 +109,16 @@ const QUEUED_TURN_POLL_MS = 25;
  * the manager's answer to give, not this shape's: see
  * {@link SubagentManager.currentToolStats}.
  */
-export function subagentStateFromRecord(rec: SubagentRecord): SubagentState {
+export function subagentStateFromRecord(
+  rec: SubagentRecord,
+): Omit<SubagentState, "status"> & { status: string } {
   return {
     config: {
       id: rec.id,
       parentConversationId: rec.parentConversationId,
       label: rec.label,
       objective: rec.objective,
-      role: rec.role as SubagentRole,
+      role: rec.role,
       fork: rec.isFork,
       ...(rec.sendResultToUser != null
         ? { sendResultToUser: rec.sendResultToUser }
@@ -125,7 +127,7 @@ export function subagentStateFromRecord(rec: SubagentRecord): SubagentState {
         ? { parentToolUseId: rec.parentToolUseId }
         : {}),
     },
-    status: rec.status as SubagentStatus,
+    status: rec.status,
     conversationId: rec.conversationId,
     isFork: rec.isFork,
     ...(rec.error != null ? { error: rec.error } : {}),
@@ -680,7 +682,7 @@ export class SubagentManager {
         : {}),
       ...(config.forceOverrideProfile ? { forceOverrideProfile: true } : {}),
     }).maxTokens;
-    const workingDir = getSandboxWorkingDir();
+    const workingDir = getWorkspaceDir();
 
     // ── Initialise state ────────────────────────────────────────────
     const now = Date.now();

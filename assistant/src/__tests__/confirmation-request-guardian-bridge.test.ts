@@ -9,29 +9,20 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { EmitSignalParams } from "../notifications/emit-signal.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 
 // Mock notification emission — capture calls without running the full pipeline
-const emittedSignals: Array<Record<string, unknown>> = [];
-const mockOnConversationCreatedCallbacks: Array<
-  (info: {
-    conversationId: string;
-    title: string;
-    sourceEventName: string;
-  }) => void
-> = [];
+const emittedSignals: EmitSignalParams<string>[] = [];
+const mockOnConversationCreatedCallbacks: NonNullable<
+  EmitSignalParams<string>["onConversationCreated"]
+>[] = [];
 mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: async (params: Record<string, unknown>) => {
+  emitNotificationSignal: async (params: EmitSignalParams<string>) => {
     emittedSignals.push(params);
     // Capture onConversationCreated callback so tests can invoke it
     if (typeof params.onConversationCreated === "function") {
-      mockOnConversationCreatedCallbacks.push(
-        params.onConversationCreated as (info: {
-          conversationId: string;
-          title: string;
-          sourceEventName: string;
-        }) => void,
-      );
+      mockOnConversationCreatedCallbacks.push(params.onConversationCreated);
     }
     return {
       signalId: "test-signal",
@@ -291,6 +282,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
     // Simulate the broadcaster invoking onConversationCreated. The callback
     // kicks off an async recorder write — flush it before reading rows.
     mockOnConversationCreatedCallbacks[0]({
+      silent: false,
       conversationId: "guardian-conversation-1",
       title: "Guardian question",
       sourceEventName: "guardian.question",
@@ -339,7 +331,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
       toolName: "bash",
     });
 
-    expect(emittedSignals[0].assistantId).toBeUndefined();
+    expect(emittedSignals[0]).not.toHaveProperty("assistantId");
   });
 
   test("includes requesterChatId as null when not provided", async () => {

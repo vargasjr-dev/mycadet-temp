@@ -15,7 +15,7 @@ import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { runShutdownHook } from "../../hooks/hook-loader.js";
-import { MESSAGE_KEYS, t } from "../../i18n/index.js";
+import { MESSAGE_KEYS } from "../../i18n/index.js";
 import { isPluginDisabled } from "../../plugins/disabled-state.js";
 import { PLUGIN_MCP_MANIFEST } from "../../plugins/mcp-servers.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
@@ -46,12 +46,6 @@ export const PLUGIN_UNINSTALL_WARNING_KEYS = {
 
 export type PluginUninstallWarningKey =
   (typeof PLUGIN_UNINSTALL_WARNING_KEYS)[keyof typeof PLUGIN_UNINSTALL_WARNING_KEYS];
-
-export function resolvePluginUninstallWarning(
-  key: PluginUninstallWarningKey,
-): string {
-  return t(key);
-}
 
 /** Result of a successful uninstall. */
 export interface UninstallPluginResult {

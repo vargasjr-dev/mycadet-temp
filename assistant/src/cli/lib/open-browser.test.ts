@@ -1,4 +1,3 @@
-import type { ChildProcess, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,19 +14,19 @@ describe("openInHostBrowser", () => {
       options: unknown;
     }> = [];
     let unrefCalled = false;
-    const child = new EventEmitter() as ChildProcess;
-    child.unref = () => {
-      unrefCalled = true;
-      return child;
-    };
-    const spawnImpl = ((
+    const child = Object.assign(new EventEmitter(), {
+      unref() {
+        unrefCalled = true;
+      },
+    });
+    const spawnImpl = (
       command: string,
       args: readonly string[],
       options: unknown,
     ) => {
       calls.push({ command, args, options });
       return child;
-    }) as typeof spawn;
+    };
 
     openInHostBrowser("https://example.com/auth", {
       platform: "darwin",

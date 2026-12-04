@@ -36,9 +36,9 @@ const GENERATORS: Array<[string, string]> = [
 // placeholder and singularize the collection segment, landing on the
 // unscoped "current assistant" dial (`/v1/assistant/config`, SINGULAR) —
 // the shape every server already speaks for the assistantless call. The
-// original pattern doubles as the canary: if a hey-api upgrade changes the
-// template, generation fails loudly here rather than silently regressing
-// to the collapsing builders.
+// Singularization is hyperspecific to `assistants` — the only noun whose
+// singular spelling is a real route shape — and doubles as the canary: a
+// hey-api template change fails loudly here instead of regressing silently.
 const PATH_PARAM_SKIP = `      if (value === undefined || value === null) {
         continue;
       }`;
@@ -47,9 +47,8 @@ const PATH_PARAM_SINGULAR = `      if (value === undefined || value === null || 
         const before = url.slice(0, start);
         const collectionStart = before.lastIndexOf("/") + 1;
         const collection = before.slice(collectionStart);
-        const singular = collection.endsWith("s")
-          ? collection.slice(0, -1)
-          : collection;
+        const singular =
+          collection === "assistants" ? "assistant" : collection;
         url =
           before.slice(0, collectionStart) +
           singular +

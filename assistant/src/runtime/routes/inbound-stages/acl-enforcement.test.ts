@@ -11,7 +11,7 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { SourceMetadata, TrustVerdict } from "@mycadet/gateway-client";
+import type { TrustVerdict } from "@mycadet/gateway-client";
 
 import { createGatewayVerificationSessionsStub } from "../../../__tests__/helpers/gateway-verification-sessions-stub.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
@@ -88,6 +88,7 @@ mock.module(
   () => gatewaySessions.module,
 );
 
+import type { UncheckedTrustVerdict } from "../../trust-verdict-consumer.js";
 import type { AclEnforcementParams } from "./acl-enforcement.js";
 import { enforceIngressAcl } from "./acl-enforcement.js";
 
@@ -126,7 +127,9 @@ function memberVerdict(overrides: Partial<TrustVerdict> = {}): TrustVerdict {
   };
 }
 
-function withVerdict(verdict: TrustVerdict): SourceMetadata {
+function withVerdict(
+  verdict: UncheckedTrustVerdict,
+): AclEnforcementParams["sourceMetadata"] {
   return { trustVerdict: verdict };
 }
 
@@ -273,8 +276,8 @@ describe("enforceIngressAcl — verdict-sourced member resolution", () => {
       makeParams({
         sourceMetadata: withVerdict({
           // Deliberately out-of-contract wire data (version skew / malformed
-          // payload) — the cast is the point of the test.
-          trustClass: "totally_new_class" as TrustVerdict["trustClass"],
+          // payload).
+          trustClass: "totally_new_class",
           canonicalSenderId: "sender-1",
         }),
       }),
@@ -542,9 +545,7 @@ describe("enforceIngressAcl — fail-closed on malformed member verdict", () => 
   test("member identity + unknown policy → not_a_member deny even under strangers", async () => {
     const result = await enforceIngressAcl(
       makeParams({
-        sourceMetadata: withVerdict(
-          memberVerdict({ policy: "bogus" as TrustVerdict["policy"] }),
-        ),
+        sourceMetadata: withVerdict(memberVerdict({ policy: "bogus" })),
         effectiveAdmissionPolicy: "strangers",
       }),
     );
@@ -563,7 +564,7 @@ describe("enforceIngressAcl — fail-closed on malformed member verdict", () => 
       makeParams({
         sourceMetadata: withVerdict(
           memberVerdict({
-            status: undefined as unknown as TrustVerdict["status"],
+            status: undefined,
           }),
         ),
         effectiveAdmissionPolicy: "strangers",

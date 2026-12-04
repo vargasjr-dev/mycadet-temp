@@ -9,9 +9,21 @@
  */
 
 import { describe, expect, test, mock, afterEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 
 import "./test-preload.js";
+import { setTestSigningKey } from "./helpers/signing-key.js";
+import { initSigningKey, mintToken } from "../auth/token-service.js";
+import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
+
+setTestSigningKey();
+initSigningKey();
+const TOKEN = mintToken({
+  aud: "cadet-gateway",
+  sub: "actor:test-assistant:test-user",
+  scope_profile: "actor_client_v1",
+  policy_epoch: CURRENT_POLICY_EPOCH,
+  ttlSeconds: 300,
+});
 
 type FetchFn = (
   input: string | URL | Request,
@@ -27,38 +39,7 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-let proxyConfig: GatewayConfig;
-
-const actualConfig = await import("../config.js");
-mock.module("../config.js", () => ({
-  ...actualConfig,
-  getConfig: () => proxyConfig,
-}));
-
 const { dispatchRoute } = await import("../http/router.js");
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
-    port: 7830,
-    runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
-    maxAttachmentConcurrency: 3,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    trustProxy: false,
-    ...overrides,
-  };
-}
 
 let capturedUrl: string | null = null;
 
@@ -69,7 +50,6 @@ afterEach(() => {
 
 describe("the runtime-proxy catch-all serves every verb", () => {
   test("a POST the table doesn't mirror forwards to the daemon's flat path", async () => {
-    proxyConfig = makeConfig();
     fetchMock = mock(async (input) => {
       capturedUrl = String(input);
       return new Response(JSON.stringify({ ok: true }), {
@@ -84,11 +64,13 @@ describe("the runtime-proxy catch-all serves every verb", () => {
     const response = await dispatchRoute(
       new Request(url, {
         method: "POST",
+        headers: {
+          authorization: `Bearer ${TOKEN}`,
+          "content-type": "application/json",
+        },
         body: JSON.stringify({ conversationId: "conv-1" }),
-        headers: { "content-type": "application/json" },
       }),
       url,
-      () => "203.0.113.9",
       serverStub(),
     );
 
@@ -96,11 +78,10 @@ describe("the runtime-proxy catch-all serves every verb", () => {
     // assistant-scoped spelling flattened onto the daemon's flat surface.
     expect(response).not.toBeNull();
     expect(response!.status).toBe(200);
-    expect(capturedUrl).toBe("http://localhost:7821/v1/messages");
+    expect(capturedUrl).toBe("http://127.0.0.1:7821/v1/messages");
   });
 
   test("a DELETE falls through the same way", async () => {
-    proxyConfig = makeConfig();
     fetchMock = mock(async (input) => {
       capturedUrl = String(input);
       return new Response(null, { status: 204 });
@@ -110,19 +91,20 @@ describe("the runtime-proxy catch-all serves every verb", () => {
       "http://gateway.local/v1/assistants/clear-bat-gzpuwp/messages/queued/q-1",
     );
     const response = await dispatchRoute(
-      new Request(url, { method: "DELETE" }),
+      new Request(url, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${TOKEN}` },
+      }),
       url,
-      () => "203.0.113.9",
       serverStub(),
     );
 
     expect(response).not.toBeNull();
     expect(response!.status).toBe(204);
-    expect(capturedUrl).toBe("http://localhost:7821/v1/messages/queued/q-1");
+    expect(capturedUrl).toBe("http://127.0.0.1:7821/v1/messages/queued/q-1");
   });
 
   test("a GET keeps falling through (the spelling the web has always used)", async () => {
-    proxyConfig = makeConfig();
     fetchMock = mock(async (input) => {
       capturedUrl = String(input);
       return new Response(JSON.stringify({ messages: [] }), { status: 200 });
@@ -132,16 +114,18 @@ describe("the runtime-proxy catch-all serves every verb", () => {
       "http://gateway.local/v1/assistants/clear-bat-gzpuwp/messages?conversationId=conv-1",
     );
     const response = await dispatchRoute(
-      new Request(url, { method: "GET" }),
+      new Request(url, {
+        method: "GET",
+        headers: { authorization: `Bearer ${TOKEN}` },
+      }),
       url,
-      () => "203.0.113.9",
       serverStub(),
     );
 
     expect(response).not.toBeNull();
     expect(response!.status).toBe(200);
     expect(capturedUrl).toBe(
-      "http://localhost:7821/v1/messages?conversationId=conv-1",
+      "http://127.0.0.1:7821/v1/messages?conversationId=conv-1",
     );
   });
 });

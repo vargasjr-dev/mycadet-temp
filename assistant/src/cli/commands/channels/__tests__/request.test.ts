@@ -48,7 +48,9 @@ beforeEach(() => {
  * normally attaches after every command is registered.
  */
 function registerChannels(program: Command): void {
-  registerChannelsCommand(program);
+  registerChannelsCommand(program, (code) => {
+    process.exitCode = code;
+  });
   program.commands
     .find((c) => c.name() === "channels")
     ?.commands.find((c) => c.name() === "request")

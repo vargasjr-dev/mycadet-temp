@@ -61,9 +61,9 @@ describe("ExtensionCdpClient", () => {
     }));
 
     const client = createExtensionCdpClient(proxy, "conv-1");
-    const result = await client.send<{ product: string; userAgent: string }>(
-      "Browser.getVersion",
-    );
+    const result = z
+      .looseObject({ product: z.string(), userAgent: z.string() })
+      .parse(await client.send("Browser.getVersion"));
 
     expect(result).toEqual({
       product: "Chrome/123.0",

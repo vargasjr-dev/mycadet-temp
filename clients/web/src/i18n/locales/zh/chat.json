@@ -53,9 +53,6 @@
     "stopRunAria": "停止运行"
   },
   "activeChatView": {
-    "retryConfirm": "重试",
-    "retryMessage": "最新回复将被丢弃并重新生成。此操作无法撤销。",
-    "retryTitle": "重试此回复？",
     "startingFirst": "正在开始您的首次对话…",
     "stillWorking": "您的助手仍在工作中…",
     "takingLonger": "您的助手响应时间超出预期。",
@@ -115,34 +112,6 @@
     "observe": "查看",
     "navigate": "导航",
     "terminal": "运行命令"
-  },
-  "sessionGroupRow": {
-    "waiting": "等待中",
-    "mode": {
-      "computerUse": "计算机会话",
-      "browser": "浏览器会话",
-      "liveVision": "实时视觉会话",
-      "ambient": "环境会话"
-    },
-    "durationSeconds": "{count, plural, other {# 秒}}",
-    "durationMinutes": "{count, plural, other {# 分钟}}",
-    "working": "正在工作",
-    "workingWithDuration": "正在工作 · {duration}",
-    "waitingWithDuration": "等待中 · {duration}",
-    "finishing": "正在结束",
-    "finishingWithDuration": "正在结束 · {duration}",
-    "completedWithDurationAndEnd": "{duration} · 结束于 {endTime}",
-    "completedWithDuration": "{duration}",
-    "completedWithEnd": "结束于 {endTime}",
-    "interrupted": "已中断",
-    "interruptedWithDurationAndEnd": "已中断 · {duration} · 结束于 {endTime}",
-    "interruptedWithDurationAndLastActivity": "已中断 · {duration} · 上次活动于 {lastActivityTime}",
-    "interruptedWithLastActivity": "已中断 · 上次活动于 {lastActivityTime}",
-    "interruptedWithEnd": "已中断 · 结束于 {endTime}",
-    "disconnected": "连接已断开",
-    "disconnectedWithDurationAndLastActivity": "连接已断开 · {duration} · 最后活动时间 {lastActivityTime}",
-    "disconnectedWithLastActivity": "连接已断开 · 最后活动时间 {lastActivityTime}",
-    "timingUnavailable": "时间不可用"
   },
   "assistantDesktop": {
     "fitView": "适应屏幕",
@@ -771,7 +740,6 @@
     "openInSlack": "在 Slack 中打开",
     "playFailed": "无法朗读这条消息。",
     "readAloud": "朗读",
-    "retry": "重试",
     "stop": "停止",
     "inspect": "检查"
   },
@@ -873,11 +841,6 @@
   "pinnedAppNavItem": {
     "unpin": "取消固定",
     "unpinAria": "取消固定 {name}"
-  },
-  "preferencesMenu": {
-    "preferences": "偏好设置",
-    "settings": "设置",
-    "shareFeedback": "分享反馈"
   },
   "previewError": {
     "cannotPreview": "无法预览此文件"
@@ -1192,10 +1155,7 @@
   "useConversationLoader": {
     "authFailed": "用户身份验证失败。"
   },
-  "useConversationSecondaryActions": {
-    "assistantBusy": "您的助手正忙。请在回复完成后重试。",
-    "retryFailed": "无法重试响应"
-  },
+  "useConversationSecondaryActions": {},
   "useSendMessage": {
     "commandFailed": "无法运行该命令。请重试。"
   },
@@ -1466,13 +1426,13 @@
     "title": "附件与设置",
     "close": "关闭设置",
     "back": "返回",
-    "allModes": "所有模型 · {count}",
-    "newMode": "新建",
+    "allModelProfiles": "所有模型 · {count}",
+    "newModelProfile": "新建",
     "builtIn": "内置",
     "yours": "自定义",
-    "noModes": "没有可用模型。",
+    "noModelProfiles": "没有可用模型。",
     "autonomyTitle": "自主程度",
-    "modeTitle": "模型",
+    "modelProfileTitle": "模型",
     "loading": "加载中",
     "more": "更多（{count}）",
     "customHint": "自定义 · {model}",
@@ -1502,7 +1462,7 @@
         "hint": "在访问权限范围内自动批准。"
       }
     },
-    "modes": {
+    "modelProfiles": {
       "auto": {
         "hint": "为每项任务选择模型。"
       },
@@ -1929,5 +1889,9 @@
     "noInputSchema": "无输入架构 - 此工具不接受结构化输入。",
     "required": "必填",
     "settings": "设置"
+  },
+  "sidebarFooterActions": {
+    "settings": "设置",
+    "shareFeedback": "分享反馈"
   }
 }

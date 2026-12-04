@@ -375,7 +375,7 @@ async function resolveEmbedder(
       await import("../src/persistence/embeddings/embedding-backend.js");
     return {
       embed: async (texts) => (await embedWithBackend(config, texts)).vectors,
-      dispose: () => shutdownEmbeddingBackends(),
+      dispose: shutdownEmbeddingBackends,
     };
   }
   const localModel = config.memory.embeddings.localModel;

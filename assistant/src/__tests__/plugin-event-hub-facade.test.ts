@@ -21,9 +21,16 @@ import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 // forwards over IPC. A test process defaults to "main daemon" (set by the test
 // preload), so these local-delivery assertions hold.
 
-/** Minimal event envelope; the facade guard keys only off `message.type`. */
-function envelope(type: string): AssistantEventEnvelope {
-  return { message: { type } } as unknown as AssistantEventEnvelope;
+function envelope(type: string) {
+  return { message: { type } };
+}
+
+function syncEnvelope(): AssistantEventEnvelope {
+  return {
+    id: "sync-test",
+    emittedAt: new Date().toISOString(),
+    message: { type: "sync_changed", tags: ["test"] },
+  };
 }
 
 function eventType(event: unknown): unknown {
@@ -80,16 +87,12 @@ describe("plugin-facing assistantEventHub facade", () => {
     const received: AssistantEventEnvelope[] = [];
     const sub = subscribeHostClient("facade-proto-client", received);
     try {
-      const p = Object.getPrototypeOf(pluginHub) as {
-        publish?: (
-          event: AssistantEventEnvelope,
-          options?: unknown,
-        ) => Promise<void>;
-      } | null;
-      await p?.publish?.call(pluginHub, envelope("host_bash_request"), {
-        targetClientId: "facade-proto-client",
-        targetCapability: "host_bash",
-      });
+      if (typeof proto?.publish === "function") {
+        await proto.publish.call(pluginHub, envelope("host_bash_request"), {
+          targetClientId: "facade-proto-client",
+          targetCapability: "host_bash",
+        });
+      }
       expect(received).toHaveLength(0);
     } finally {
       sub.dispose();
@@ -118,7 +121,8 @@ describe("plugin-facing assistantEventHub facade", () => {
       // `message.type` reads benign first (what the guard would see) then turns
       // into a host event — the classic time-of-check/time-of-use trick.
       let reads = 0;
-      const message: Record<string, unknown> = {};
+      const { message: syncMessage, ...fields } = syncEnvelope();
+      const message: Record<string, unknown> = { ...syncMessage };
       Object.defineProperty(message, "type", {
         enumerable: true,
         get() {
@@ -126,7 +130,7 @@ describe("plugin-facing assistantEventHub facade", () => {
           return reads === 1 ? "sync_changed" : "host_bash_request";
         },
       });
-      const sneaky = { message } as unknown as AssistantEventEnvelope;
+      const sneaky = { ...fields, message };
 
       await pluginHub.publish(sneaky, {
         targetClientId: "facade-toctou-client",
@@ -160,7 +164,7 @@ describe("plugin-facing assistantEventHub facade", () => {
     });
     const hostSub = subscribeHostClient("facade-fanout-client", hostReceived);
     try {
-      await pluginHub.publish(envelope("sync_changed"));
+      await pluginHub.publish(syncEnvelope());
       expect(hostReceived).toHaveLength(1);
       expect(eventType(hostReceived[0])).toBe("sync_changed");
     } finally {
@@ -180,7 +184,7 @@ describe("plugin-facing assistantEventHub facade", () => {
       const boxedType = new String("host_bash_request");
       const boxed = {
         message: { type: boxedType },
-      } as unknown as AssistantEventEnvelope;
+      };
       let rejected: unknown;
       try {
         await pluginHub.publish(boxed, {
@@ -210,7 +214,7 @@ describe("plugin-facing assistantEventHub facade", () => {
       },
     });
     try {
-      await pluginHub.publish(envelope("sync_changed"));
+      await pluginHub.publish(syncEnvelope());
       expect(received.some((e) => eventType(e) === "sync_changed")).toBe(true);
     } finally {
       sub.dispose();
@@ -243,7 +247,7 @@ describe("plugin-facing assistantEventHub facade", () => {
       },
     });
     try {
-      await rawHub.publish(envelope("host_bash_request"), {
+      await rawHub.publish(syncEnvelope(), {
         targetCapability: "host_bash",
       });
       expect(received).toHaveLength(0);
@@ -276,7 +280,7 @@ describe("plugin-facing assistantEventHub facade", () => {
     try {
       // Daemon-published untargeted event (not via the facade): the plugin runs
       // first in the fanout but only receives an isolated copy.
-      await rawHub.publish(envelope("sync_changed"));
+      await rawHub.publish(syncEnvelope());
       expect(hostReceived).toHaveLength(1);
       expect(eventType(hostReceived[0])).toBe("sync_changed");
     } finally {
@@ -307,9 +311,9 @@ describe("plugin-facing assistantEventHub facade", () => {
       // during fanout; with an inert snapshot the plugin's getter never fires.
       await rawHub.publish(
         {
-          message: { type: "host_bash_request" },
+          ...syncEnvelope(),
           conversationId: "conv-1",
-        } as unknown as AssistantEventEnvelope,
+        },
         { targetCapability: "host_bash" },
       );
       expect(getterCalls).toBe(callsAfterSubscribe);

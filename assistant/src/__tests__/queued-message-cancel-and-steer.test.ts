@@ -105,8 +105,8 @@ function registerLatchedTurn(): LatchedTurn {
     },
     abortController: null,
     queue: mockMessageQueue({
-      findByRequestId: (requestId: string) => queuedItem(requestId),
-      promoteToHead: (requestId: string) => queuedItem(requestId),
+      findByRequestId: queuedItem,
+      promoteToHead: queuedItem,
     }),
     pendingSteerRepair: false,
     kickDrainQueue: async (reason: QueueDrainReason = "loop_complete") => {

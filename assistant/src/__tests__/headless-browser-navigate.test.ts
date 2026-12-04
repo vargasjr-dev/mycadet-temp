@@ -30,13 +30,13 @@ function makeFakeCdp(kind: "local" | "extension", conversationId: string) {
   return {
     kind,
     conversationId,
-    async send<T>(
+    async send(
       method: string,
       params?: Record<string, unknown>,
-    ): Promise<T> {
+    ): Promise<unknown> {
       cdpSendCalls.push({ method, params });
       const value = cdpSendHandler(method, params);
-      return (await value) as T;
+      return value;
     },
     dispose() {
       cdpDisposed = true;

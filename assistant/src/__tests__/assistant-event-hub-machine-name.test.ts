@@ -125,20 +125,24 @@ describe("AssistantEventHub — machineName", () => {
   });
 });
 
+// The registration capability headers died (#1164): the server derives the
+// host-proxy set from the interface id alone (the HOST_PROXY_SUPPORT table),
+// so no client header can opt in or out. macos carries the CU capabilities
+// unconditionally; windows/linux share the desktop set without them; the
+// chrome-extension's host_browser is outside the CU pair.
 describe.each([
   ["x-cadet-cu-window-capture", "host_cu_window_capture"],
   ["x-cadet-cu-sequence", "host_cu_sequence"],
-] as const)("%s negotiation", (header, capability) => {
+] as const)("%s derives from the interface id", (header, capability) => {
   test.each([
-    ["macos", undefined, false],
-    ["macos", "0", false],
-    ["macos", "unknown", false],
-    ["macos", "1", true],
+    ["macos", undefined, true],
+    ["macos", "0", true],
+    ["macos", "unknown", true],
     ["windows", "1", false],
     ["linux", "1", false],
     ["chrome-extension", "1", false],
   ] as const)(
-    "%s advertising %s negotiates support=%s",
+    "%s advertising %s still derives support=%s",
     (interfaceId, advertised, supported) => {
       const ac = new AbortController();
       const hub = new AssistantEventHub();

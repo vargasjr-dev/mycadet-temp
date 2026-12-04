@@ -1,5 +1,4 @@
 import { describe, test, expect, mock, afterEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
@@ -18,12 +17,6 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-let cvsConfig: GatewayConfig;
-
-mock.module("../config.js", () => ({
-  getConfig: () => cvsConfig,
-}));
-
 const {
   handleCancelVerificationSession,
   handleCreateVerificationSession,
@@ -31,32 +24,9 @@ const {
   handleResendVerificationSession,
 } = await import("../http/routes/channel-verification-session-proxy.js");
 
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  const merged: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
-    port: 7830,
-    runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    trustProxy: false,
-    ...overrides,
-  };
-  return merged;
-}
-
 afterEach(() => {
   fetchMock = mock(async () => new Response());
+  delete process.env.RUNTIME_TIMEOUT_MS;
 });
 
 describe("channel verification session proxy", () => {
@@ -69,8 +39,6 @@ describe("channel verification session proxy", () => {
         headers: { "content-type": "application/json" },
       });
     });
-
-    cvsConfig = makeConfig();
 
     await handleCreateVerificationSession(
       new Request("http://localhost:7830/v1/channel-verification-sessions", {
@@ -101,11 +69,11 @@ describe("channel verification session proxy", () => {
     );
 
     expect(captured).toEqual([
-      "http://localhost:7821/v1/channel-verification-sessions",
-      "http://localhost:7821/v1/channel-verification-sessions/status?channel=phone",
-      "http://localhost:7821/v1/channel-verification-sessions",
-      "http://localhost:7821/v1/channel-verification-sessions/resend",
-      "http://localhost:7821/v1/channel-verification-sessions",
+      "http://127.0.0.1:7821/v1/channel-verification-sessions",
+      "http://127.0.0.1:7821/v1/channel-verification-sessions/status?channel=phone",
+      "http://127.0.0.1:7821/v1/channel-verification-sessions",
+      "http://127.0.0.1:7821/v1/channel-verification-sessions/resend",
+      "http://127.0.0.1:7821/v1/channel-verification-sessions",
     ]);
   });
 
@@ -122,7 +90,6 @@ describe("channel verification session proxy", () => {
       },
     );
 
-    cvsConfig = makeConfig();
     const res = await handleCreateVerificationSession(
       new Request("http://localhost:7830/v1/channel-verification-sessions", {
         method: "POST",
@@ -163,7 +130,6 @@ describe("channel verification session proxy", () => {
       );
     });
 
-    cvsConfig = makeConfig();
     const res = await handleCreateVerificationSession(
       new Request("http://localhost:7830/v1/channel-verification-sessions", {
         method: "POST",
@@ -184,8 +150,7 @@ describe("channel verification session proxy", () => {
         "TimeoutError",
       );
     });
-
-    cvsConfig = makeConfig({ runtimeTimeoutMs: 100 });
+    process.env.RUNTIME_TIMEOUT_MS = "100";
     const res = await handleGetVerificationStatus(
       new Request(
         "http://localhost:7830/v1/channel-verification-sessions/status?channel=phone",
@@ -201,7 +166,6 @@ describe("channel verification session proxy", () => {
       throw new Error("Connection refused");
     });
 
-    cvsConfig = makeConfig();
     const res = await handleGetVerificationStatus(
       new Request(
         "http://localhost:7830/v1/channel-verification-sessions/status?channel=phone",

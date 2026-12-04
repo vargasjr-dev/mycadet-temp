@@ -38,6 +38,7 @@ import {
 import { deliverChannelReply } from "../../gateway-client.js";
 import type { VerdictMember } from "../../trust-verdict-consumer.js";
 import {
+  type UncheckedTrustVerdict,
   verdictMemberFromVerdict,
   verdictUsability,
 } from "../../trust-verdict-consumer.js";
@@ -93,7 +94,19 @@ export interface AclEnforcementParams {
   sourceChannel: ChannelId;
   conversationExternalId: string;
   trimmedContent: string;
-  sourceMetadata: SourceMetadata | undefined;
+  sourceMetadata:
+    | (Pick<
+        SourceMetadata,
+        | "commandIntent"
+        | "isBot"
+        | "isRestricted"
+        | "isStranger"
+        | "messageId"
+        | "threadId"
+      > & {
+        trustVerdict?: UncheckedTrustVerdict;
+      })
+    | undefined;
   actorDisplayName: string | undefined;
   actorUsername: string | undefined;
   replyCallbackUrl: string | undefined;

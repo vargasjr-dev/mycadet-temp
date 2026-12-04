@@ -88,7 +88,9 @@ describe("advisor context pack: personal-memory gating", () => {
     await buildAdvisorContext(sources);
     // The gate must see exactly the class threaded from the ToolContext
     // snapshot, so a concurrent live-trust change cannot elevate this
-    // invocation.
-    expect(gateArg).toEqual({ trustClass: "unknown" });
+    // invocation. `sourceChannel` rides along only because TrustContext
+    // requires it (the FALLBACK_TURN_TRUST shape) — the gate reads the
+    // class alone.
+    expect(gateArg).toEqual({ trustClass: "unknown", sourceChannel: "cadet" });
   });
 });

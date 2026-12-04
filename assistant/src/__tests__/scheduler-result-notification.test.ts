@@ -131,12 +131,8 @@ import { setConfig } from "./helpers/set-config.js";
 
 await initializeDb();
 
-function getRawDb(): import("bun:sqlite").Database {
-  return getSqlite();
-}
-
 function latestAssistantText(conversationId: string): string | undefined {
-  const rows = getRawDb()
+  const rows = getSqlite()
     .query<{ content: string }, SQLQueryBindings[]>(
       `SELECT content FROM messages
          WHERE conversation_id = ? AND role = 'assistant'
@@ -196,7 +192,7 @@ function attachRunningChild(
 }
 
 function forceScheduleDue(scheduleId: string): void {
-  getRawDb().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
+  getSqlite().run("UPDATE cron_jobs SET next_run_at = ? WHERE id = ?", [
     Date.now() - 1000,
     scheduleId,
   ]);

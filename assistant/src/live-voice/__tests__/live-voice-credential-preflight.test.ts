@@ -116,7 +116,13 @@ beforeEach(() => {
   // Baseline: everything ready — a streaming STT transcriber resolves and
   // the streaming-capable fish-audio TTS provider has credentials plus a
   // configured voice reference ID.
-  streamingTranscriber = {} as StreamingTranscriber;
+  streamingTranscriber = {
+    providerId: "deepgram",
+    boundaryId: "daemon-streaming",
+    start: mock(async () => {}),
+    sendAudio: mock(() => {}),
+    stop: mock(() => {}),
+  };
   providerKeys = { deepgram: "test-key", "fish-audio": "test-key" };
   sttProvider = "deepgram";
   ttsProvider = "fish-audio";

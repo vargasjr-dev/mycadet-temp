@@ -142,18 +142,18 @@ jobs:
           CADET_ENVIRONMENT: ${{ steps.config.outputs.cadet_env }}
         run: bun run build:capacitor
 
-      - name: Capacitor sync
-        working-directory: clients/ios
-        env:
-          CADET_ENVIRONMENT: ${{ steps.config.outputs.cadet_env }}
-        run: bunx cap sync ios
-
       - name: Install XcodeGen
         run: brew install xcodegen
 
       - name: Generate Xcode project
         working-directory: clients/ios/App
         run: xcodegen generate --spec project.yml
+
+      - name: Capacitor sync
+        working-directory: clients/ios
+        env:
+          CADET_ENVIRONMENT: ${{ steps.config.outputs.cadet_env }}
+        run: bunx cap sync ios
 
       - name: Select Xcode 26.2
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer

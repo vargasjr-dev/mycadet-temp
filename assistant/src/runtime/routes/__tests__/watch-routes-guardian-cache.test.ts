@@ -51,8 +51,10 @@ function guardian(principalId: string): GuardianDelivery {
   return {
     principalId,
     channelType: "cadet",
+    contactId: "guardian-contact",
+    address: "guardian",
     status: "active",
-  } as unknown as GuardianDelivery;
+  };
 }
 
 /** A socket that keeps the frame types the session sent it. */

@@ -18,7 +18,6 @@ import { resolveCapabilities } from "../../../runtime/capabilities.js";
 export interface UnifiedTurnContextOptions {
   timestamp: string;
   interfaceName?: string;
-  clientOs?: string;
   /**
    * App the user currently has open on screen. Rendered as the `visible_app:`
    * line so unqualified references to "the app" resolve without a lookup.
@@ -126,9 +125,6 @@ export function buildUnifiedTurnContextBlock(
   }
   if (options.interfaceName) {
     lines.push(`interface: ${options.interfaceName}`);
-  }
-  if (options.clientOs) {
-    lines.push(`client_os: ${options.clientOs}`);
   }
   if (options.visibleApp) {
     const app = options.visibleApp;

@@ -9,9 +9,9 @@
  * `isModelInCatalog` validates against when a profile is created.
  */
 
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
 
-import { PROVIDER_CATALOG } from "../../providers/model-catalog.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { BadRequestError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";

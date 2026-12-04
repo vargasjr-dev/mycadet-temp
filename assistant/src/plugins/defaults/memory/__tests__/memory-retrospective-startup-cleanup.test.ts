@@ -10,6 +10,8 @@ import {
 
 import { z } from "zod";
 
+import type { MessageRole } from "../../../../persistence/conversation-crud.js";
+
 // ---------------------------------------------------------------------------
 // Mock state — reset between tests.
 // ---------------------------------------------------------------------------
@@ -27,7 +29,7 @@ type JobRow = {
   payload: string;
 };
 type MessageRow = {
-  role: string;
+  role: MessageRole;
   createdAt: number;
   metadata: string | null;
 };
@@ -35,6 +37,19 @@ type MessageRow = {
 let mockConversations: ConvRow[] = [];
 let mockJobs: JobRow[] = [];
 let mockMessages: Record<string, MessageRow[]> = {};
+
+function readMessageFixtures(
+  conversationId: string,
+): Awaited<ReturnType<typeof pluginApi.getMessages>> {
+  return (mockMessages[conversationId] ?? []).map((row, index) => ({
+    ...row,
+    conversationId,
+    id: `${conversationId}-${index}`,
+    content: [],
+    clientMessageId: null,
+    finalized: 1,
+  }));
+}
 let deletedIds: string[] = [];
 
 const RETRO_SOURCES = ["memory-retrospective", "memory-retrospective-fork"];
@@ -165,10 +180,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       },
     );
     spyOn(pluginApi, "getMessages").mockImplementation(
-      async (conversationId: string) =>
-        (mockMessages[conversationId] ?? []) as Awaited<
-          ReturnType<typeof pluginApi.getMessages>
-        >,
+      async (conversationId: string) => readMessageFixtures(conversationId),
     );
   });
 
@@ -549,9 +561,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
             payload: JSON.stringify({ conversationId: "source-B" }),
           });
         }
-        return (mockMessages[conversationId] ?? []) as Awaited<
-          ReturnType<typeof pluginApi.getMessages>
-        >;
+        return readMessageFixtures(conversationId);
       },
     );
 

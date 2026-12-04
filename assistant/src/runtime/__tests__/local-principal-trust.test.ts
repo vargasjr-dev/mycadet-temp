@@ -20,7 +20,7 @@ mock.module("../../contacts/guardian-delivery-reader.js", () => ({
       return mockGuardianList;
     }
     return mockGuardianList.filter((g) =>
-      input.channelTypes!.includes(g.channelType as string),
+      input.channelTypes!.some((channelType) => channelType === g.channelType),
     );
   },
   guardianForChannel: (

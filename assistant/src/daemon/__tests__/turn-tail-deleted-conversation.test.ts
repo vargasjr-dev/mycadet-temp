@@ -7,7 +7,8 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { makeMockLogger } from "../../__tests__/helpers/mock-logger.js";
+import pino from "pino";
+
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { ConversationRow } from "../../persistence/conversation-crud.js";
 import type { Message } from "../../providers/types.js";
@@ -117,9 +118,7 @@ mock.module("../../persistence/conversation-disk-view.js", () => ({
 
 const { settleTurnContent } = await import("../conversation-turn-finalize.js");
 
-const rlog = makeMockLogger() as Parameters<
-  typeof settleTurnContent
->[0]["rlog"];
+const rlog = pino({ level: "silent" });
 
 /** Settles one turn's content and hands back the history it left behind. */
 async function runSettle(): Promise<Message[]> {

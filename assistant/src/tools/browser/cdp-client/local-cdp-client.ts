@@ -79,11 +79,11 @@ export class LocalCdpClient implements ScopedCdpClient {
     return session;
   }
 
-  async send<T = unknown>(
+  async send(
     method: string,
     params?: Record<string, unknown>,
     signal?: AbortSignal,
-  ): Promise<T> {
+  ): Promise<unknown> {
     if (this.disposed) {
       throw new CdpError("disposed", "LocalCdpClient already disposed", {
         cdpMethod: method,
@@ -125,7 +125,7 @@ export class LocalCdpClient implements ScopedCdpClient {
       });
     }
     try {
-      return (await session.send(method, params)) as T;
+      return await session.send(method, params);
     } catch (err) {
       if (signal?.aborted) {
         throw new CdpError("aborted", "Aborted during send", {

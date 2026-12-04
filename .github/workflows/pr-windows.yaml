@@ -1,27 +1,11 @@
 name: PR Windows Checks
 
 on:
-  # rebrand(cadet): PR triggers disabled for the CI-minute budget.
-  # Vargas re-enables by uncommenting this block.
-  # pull_request:
-  #   types: [synchronize, opened, reopened]
-  #   paths:
-  #     - "package.json"
-  #     - "bun.lock"
-  #     - ".tool-versions"
-  #     - "patches/**"
-  #     - "assistant/**"
-  #     - "cli/**"
-  #     - "credential-executor/**"
-  #     - "gateway/**"
-  #     - "clients/windows/**"
-  #     - "clients/web/**"
-  #     - "clients/macos/src/preload/**"
-  #     - "skills/**"
-  #     - "packages/**"
-  #     - ".github/workflows/pr-windows.yaml"
-  #     - ".github/workflows/release-windows.yaml"
-  #
+  pull_request:
+    types: [synchronize, opened, reopened]
+    paths:
+      - "clients/windows/**"
+      - ".github/workflows/pr-windows.yaml"
   workflow_dispatch:
 concurrency:
   group: pr-windows-${{ github.event.pull_request.number }}

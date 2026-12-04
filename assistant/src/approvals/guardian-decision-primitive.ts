@@ -41,9 +41,9 @@ import {
   getGuardianRequest,
 } from "../channels/gateway-guardian-requests.js";
 import {
-  APPROVAL_ACTION_SET,
   type ApprovalAction,
   INTRODUCTION_ACTION_SET,
+  isApprovalAction,
 } from "../runtime/channel-approval-types.js";
 import { getLogger } from "../util/logger.js";
 import { mintGrantFromDecision } from "./approval-primitive.js";
@@ -147,13 +147,12 @@ export function mintGuardianRequestGrant(params: {
  * for `access_request` requests — kind scoping is enforced after the
  * request lookup.
  */
-const VALID_DECISION_ACTIONS: ReadonlySet<string> = APPROVAL_ACTION_SET;
 
 export interface ApplyGuardianDecisionParams {
   /** The guardian request ID to resolve. */
   requestId: string;
   /** The decision action. */
-  action: ApprovalAction;
+  action: string;
   /** Actor context for the entity making the decision. */
   actorContext: ActorContext;
   /**
@@ -274,7 +273,7 @@ export async function applyGuardianDecision(
   }
 
   // 2b. Validate action is valid
-  if (!VALID_DECISION_ACTIONS.has(action)) {
+  if (!isApprovalAction(action)) {
     log.warn(
       { event: "canonical_decision_invalid_action", requestId, action },
       "Invalid action for guardian decision",

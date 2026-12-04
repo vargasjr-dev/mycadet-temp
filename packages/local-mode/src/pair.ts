@@ -13,7 +13,7 @@ import {
 import { nanoid } from "nanoid";
 
 import { isConfidentialRefreshUrl, saveGuardianToken } from "./guardian-token";
-import { readLockfile } from "./lockfile";
+import { readLockfile, saveLockfileAssistant } from "./lockfile";
 
 /**
  * The session credentials a pairing exchange yields.
@@ -283,6 +283,40 @@ export function pairAssistant({ credentials, name }: PairOptions): PairResult {
     // imports create entries; pairs pair with a defined one.
     gatewayUrl: credentials.gatewayUrl,
   };
+}
+
+/**
+ * The import's registration step, shared by the CLI command and the serving
+ * host's pairing route: define the lockfile entry from the exchange's
+ * identity facts, in the canonical custom encoding every reader derives
+ * from. Pairing itself never defines an entry — imports create entries;
+ * pairs pair with a defined one — so the importing caller saves it, and
+ * both of its drivers go through this one encoding.
+ */
+export function registerImportedPairing(result: {
+  assistantId: string;
+  name: string;
+  gatewayUrl: string;
+}): { ok: true } | { ok: false; status: number; error: string } {
+  try {
+    const gateway = new URL(result.gatewayUrl);
+    saveLockfileAssistant({
+      assistantId: result.assistantId,
+      name: result.name,
+      cloud: "custom",
+      ipAddress: gateway.hostname,
+      port: Number(gateway.port) || (gateway.protocol === "https:" ? 443 : 80),
+    });
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 500,
+      error: `Failed to register the pairing: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    };
+  }
 }
 
 // ── Host-side pairing sessions ──────────────────────────────────────────────

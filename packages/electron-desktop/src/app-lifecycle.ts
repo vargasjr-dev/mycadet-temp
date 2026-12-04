@@ -69,10 +69,6 @@ import {
 import { registerCompanionSurfaceSync } from "./companion-menu";
 import { install as installShare } from "./features/share";
 import { install as installVoiceModeChord } from "./features/voice-mode-chord";
-import {
-  provisionCliForCurrentUser,
-  resolveCliPathFlowOptions,
-} from "./win32-cli/cli-path-flow";
 import { provisionCliForWrapper } from "./cli-path-installer";
 import { writeCliLocator } from "./cli-installer";
 import log from "./app-logger";
@@ -162,27 +158,12 @@ const applyUserDataSuffix = (environmentName: string): void => {
 };
 
 /**
- * The packaged CLI provisioning every shell shipped: the locator write plus
- * the eager provision, gated on packaged builds. The wrapper family
- * (macOS + Linux) rewrites the locator every launch so app moves and version
- * bumps self-heal; macOS also refreshes the menu's CLI rows. Windows runs the
- * launcher flow instead.
+ * Startup CLI provisioning: rewrite the locator so app moves and version
+ * bumps self-heal on the next shell invocation, and eagerly provision the
+ * runtime when the wrapper is already ours (absent/foreign wrappers keep the
+ * lazy install path). Also refreshes the menu's CLI rows.
  */
 const provisionPackagedCli = (): void => {
-  if (!app.isPackaged) {
-    return;
-  }
-  if (process.platform === "win32") {
-    try {
-      const result = provisionCliForCurrentUser(resolveCliPathFlowOptions());
-      if (["foreign", "shadowed"].includes(result.launcherState)) {
-        log.warn(`[cli] Windows launcher is ${result.launcherState}`);
-      }
-    } catch (error) {
-      log.error("[cli] Failed to provision the Windows CLI:", error);
-    }
-    return;
-  }
   writeCliLocator();
   void provisionCliForWrapper().catch((err: unknown) => {
     log.error("[app] startup CLI provisioning failed:", err);
@@ -193,7 +174,6 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
   app.setMaxListeners(20);
 
   applyUserDataSuffix(resolveEnvironmentName());
-  const ensureMainWindow = () => ensureVisible();
 
   registerPrivilegedSchemes();
   configureMainWindow({ titleBarMode: inputs.titleBarMode });
@@ -204,10 +184,10 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
   // can fire before `whenReady`). Registering in `whenReady` misses
   // the launching URL — the #1 deep-link bug in Electron apps.
   configureDeepLinks({
-    ensureVisible: ensureMainWindow,
+    ensureVisible: ensureVisible,
   });
   installDeepLinks();
-  configureFileOpen({ ensureMainWindowVisible: ensureMainWindow });
+  configureFileOpen({ ensureMainWindowVisible: ensureVisible });
   installFileOpen();
   // Cold-launch argv: files the OS handed the first instance before the
   // handlers existed. macOS reads `open-file` events instead, so its input
@@ -224,7 +204,7 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
 
   const hasInstanceLock = app.requestSingleInstanceLock();
   if (!hasInstanceLock) app.quit();
-  app.on("second-instance", () => void ensureMainWindow());
+  app.on("second-instance", () => void ensureVisible());
 
   // Feature modules each attach cleanup listeners; lift the default cap of
   // 10 so they don't trip MaxListenersExceededWarning. The security wiring
@@ -277,7 +257,7 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
       installConnectivityIpc(retryProbe);
 
       configureNotifications({
-        ensureVisible: ensureMainWindow,
+        ensureVisible: ensureVisible,
         logger: log,
         ...nativeNotificationOverrides(),
       });
@@ -313,7 +293,7 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
       installGlobalShortcuts({
         handlers: {
           globalHotkey: () => {
-            void ensureMainWindow();
+            void ensureVisible();
           },
           // Registered through installGlobalShortcuts so the Keyboard
           // Shortcuts rebinding applies and the chord is bound exactly once.
@@ -326,7 +306,7 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
             // No renderer to act in. Building one necessarily shows
             // it, which is still better than a press that lands
             // nowhere.
-            void ensureMainWindow().then(() => {
+            void ensureVisible().then(() => {
               dispatchToMain({ kind: "toggleVoice" });
             });
           },

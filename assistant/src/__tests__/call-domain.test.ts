@@ -291,10 +291,7 @@ describe("resolveCallerIdentity — strict implicit-default policy", () => {
   });
 
   test("invalid mode returns error", async () => {
-    const result = await resolveCallerIdentity(
-      makeConfig(),
-      "custom_number" as "assistant_number",
-    );
+    const result = await resolveCallerIdentity(makeConfig(), "custom_number");
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error).toContain("Invalid callerIdentityMode");

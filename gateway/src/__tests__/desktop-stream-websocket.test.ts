@@ -3,7 +3,6 @@ import type { DesktopStreamSocketData } from "../http/routes/desktop-stream-webs
 import {
   GUARDIAN_PRINCIPAL,
   createFakeDownstreamWs,
-  makeConfig,
   makeFakeServer,
   mintEdgeToken,
   settle,
@@ -17,11 +16,6 @@ import {
 // here only so the route can be shown to wire it in.
 mock.module("../auth/guardian-bootstrap.js", () => ({
   findCadetGuardian: async () => ({ principalId: GUARDIAN_PRINCIPAL }),
-}));
-
-let testConfig = makeConfig();
-mock.module("../config.js", () => ({
-  getConfig: () => testConfig,
 }));
 
 const {
@@ -86,9 +80,7 @@ describe("handleDesktopStreamWs", () => {
 describe("getDesktopStreamWebsocketHandlers", () => {
   /** A viewer socket whose pump dials `runtime`. */
   function makeViewerWs(runtime: FakeRuntime, sendStatus?: number) {
-    testConfig = makeConfig({
-      assistantRuntimeBaseUrl: `http://127.0.0.1:${runtime.server.port}`,
-    });
+    process.env.RUNTIME_HTTP_PORT = String(runtime.server.port);
     return createFakeDownstreamWs<DesktopStreamSocketData>(
       {
         wsType: "desktop-stream",

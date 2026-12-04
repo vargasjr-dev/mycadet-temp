@@ -8,7 +8,7 @@
 
 import { proxyForwardToResponse } from "@mycadet/assistant-client";
 
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import type { RouteDefinition } from "./types.js";
@@ -19,11 +19,10 @@ const log = getLogger("migration-rollback-proxy");
 const MIGRATION_ROLLBACK_TIMEOUT_MS = 120_000;
 
 export async function handleMigrationRollback(req: Request): Promise<Response> {
-  const config = getConfig();
   const start = performance.now();
 
   const response = await proxyForwardToResponse(req, {
-    baseUrl: config.assistantRuntimeBaseUrl,
+    baseUrl: getAssistantRuntimeBaseUrl(),
     path: "/v1/admin/rollback-migrations",
     timeoutMs: MIGRATION_ROLLBACK_TIMEOUT_MS,
     fetchImpl,
@@ -52,6 +51,6 @@ export const ROUTES: RouteDefinition[] = [
     method: "post",
     auth: "edge-scoped",
     scope: "admin.write",
-    handler: (req) => handleMigrationRollback(req),
+    handler: handleMigrationRollback,
   },
 ];

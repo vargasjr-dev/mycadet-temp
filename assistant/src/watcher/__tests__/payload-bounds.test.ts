@@ -44,12 +44,21 @@ function calendarPayload(overrides: Record<string, unknown> = {}) {
 
 describe("capPayloadForStorage", () => {
   test("caps every string field, whatever the provider named it", () => {
-    const capped = capPayloadForStorage(
-      calendarPayload({
-        location: "L".repeat(20_000),
-        description: "D".repeat(20_000),
-      }),
-    ) as Record<string, string>;
+    const capped = z
+      .object({
+        location: z.string(),
+        description: z.string(),
+        organizer: z.string(),
+        status: z.string(),
+      })
+      .parse(
+        capPayloadForStorage(
+          calendarPayload({
+            location: "L".repeat(20_000),
+            description: "D".repeat(20_000),
+          }),
+        ),
+      );
 
     expect(capped.location.length).toBe(WATCHER_PAYLOAD_TEXT_MAX_CHARS);
     expect(capped.description.length).toBe(WATCHER_PAYLOAD_TEXT_MAX_CHARS);
@@ -185,9 +194,9 @@ describe("capPayloadForStorage", () => {
     // can carry one. Assigning it would run the prototype setter: the field
     // would vanish from the stored row and its contents would be inherited
     // instead, which `sequence/reply-matcher.ts` reads through.
-    const hostile = JSON.parse(
+    const hostile = parseJsonRecord(
       '{"from":"real@example.com","__proto__":{"from":"spoofed@example.com"}}',
-    ) as Record<string, unknown>;
+    );
 
     const capped = capPayloadForStorage(hostile);
 

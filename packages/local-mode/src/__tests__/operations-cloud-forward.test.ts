@@ -65,10 +65,6 @@ const stubFetch = (
 const header = (init: RequestInit | undefined, name: string) =>
   new Headers(init?.headers).get(name);
 
-/** Dispatches through the real dispatcher — the arm's dial is stubbed. */
-const dispatch = (req: Request): Promise<Response | null> =>
-  forwardOperatorRequest(req);
-
 // The arm resolves its target through getCloudBaseUrl at request time —
 // pin it to the cloud base for every test (the afterEach restores the
 // ambient env; the staging/local cases overwrite it explicitly).
@@ -89,26 +85,34 @@ afterEach(() => {
 
 describe("the operator's cloud arm", () => {
   test("passes non-cloud requests through to the host chain", async () => {
-    expect(await dispatch(request("/assistant/assets/app.js"))).toBeNull();
+    expect(
+      await forwardOperatorRequest(request("/assistant/assets/app.js")),
+    ).toBeNull();
     expect(calls).toHaveLength(0);
   });
 
   test("passes gateway requests through", async () => {
-    expect(await dispatch(request("/__gateway/8080/v1/foo"))).toBeNull();
+    expect(
+      await forwardOperatorRequest(request("/__gateway/8080/v1/foo")),
+    ).toBeNull();
     expect(calls).toHaveLength(0);
   });
 
   test("does not forward paths that merely start with a prefix string", async () => {
-    expect(await dispatch(request("/_allauthx/none"))).toBeNull();
-    expect(await dispatch(request("/accountsettings"))).toBeNull();
+    expect(await forwardOperatorRequest(request("/_allauthx/none"))).toBeNull();
+    expect(
+      await forwardOperatorRequest(request("/accountsettings")),
+    ).toBeNull();
     expect(calls).toHaveLength(0);
   });
 
   test("forwards the releases catalog; the bare /v1 rides the host chain", async () => {
     // The catalog is the cloud's own read — the caller's auth rides the
     // forward. The bare /v1 is nobody's path here; the host chain answers.
-    expect(await dispatch(request("/v1/releases/"))).not.toBeNull();
-    expect(await dispatch(request("/v1"))).toBeNull();
+    expect(
+      await forwardOperatorRequest(request("/v1/releases/")),
+    ).not.toBeNull();
+    expect(await forwardOperatorRequest(request("/v1"))).toBeNull();
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe("https://cloud.mycadet.ai/v1/releases/");
   });
@@ -116,7 +120,7 @@ describe("the operator's cloud arm", () => {
   test("forwards multipart feedback without a selected assistant", async () => {
     const form = new FormData();
     form.set("message", "Startup failed");
-    const response = await dispatch(
+    const response = await forwardOperatorRequest(
       new Request("app://mycadet.ai/v1/feedback/", {
         method: "POST",
         body: form,
@@ -128,7 +132,9 @@ describe("the operator's cloud arm", () => {
     expect(calls[0]?.url).toBe(`${CLOUD}/v1/feedback/`);
     const init = calls[0]?.init;
     expect(init?.method).toBe("POST");
-    expect(header(init, "content-type")).toMatch(/^multipart\/form-data; boundary=/);
+    expect(header(init, "content-type")).toMatch(
+      /^multipart\/form-data; boundary=/,
+    );
     const forwarded = await new Response(init?.body, {
       headers: init?.headers,
     }).formData();
@@ -138,7 +144,7 @@ describe("the operator's cloud arm", () => {
   test("a scoped request for an unknown id answers 404 from the dispatcher", async () => {
     // The catch-all matches the stale id, but the dispatcher refuses to
     // pass an id it cannot resolve — no row run, no arm dial.
-    const response = await dispatch(
+    const response = await forwardOperatorRequest(
       request("/v1/assistants/ghost/conversations"),
     );
     expect(response?.status).toBe(404);
@@ -146,7 +152,7 @@ describe("the operator's cloud arm", () => {
   });
 
   test("forwards /_allauth/* requests to the cloud", async () => {
-    const response = await dispatch(
+    const response = await forwardOperatorRequest(
       request("/_allauth/browser/v1/auth/session"),
     );
     expect(response?.status).toBe(200);
@@ -157,24 +163,24 @@ describe("the operator's cloud arm", () => {
   });
 
   test("forwards /accounts/* requests to the cloud", async () => {
-    await dispatch(request("/accounts/login"));
+    await forwardOperatorRequest(request("/accounts/login"));
     expect(calls[0]?.url).toBe("https://cloud.mycadet.ai/accounts/login");
   });
 
   test("forwards the exact account prefixes without a trailing slash", async () => {
-    await dispatch(request("/_allauth"));
+    await forwardOperatorRequest(request("/_allauth"));
     expect(calls[0]?.url).toBe("https://cloud.mycadet.ai/_allauth");
   });
 
   test("preserves query string on forwarded requests", async () => {
-    await dispatch(request("/accounts/login?next=/dashboard"));
+    await forwardOperatorRequest(request("/accounts/login?next=/dashboard"));
     expect(calls[0]?.url).toBe(
       "https://cloud.mycadet.ai/accounts/login?next=/dashboard",
     );
   });
 
   test("rewrites Origin from app:// to the cloud origin", async () => {
-    await dispatch(
+    await forwardOperatorRequest(
       request("/_allauth/browser/v1/auth/session", {
         method: "POST",
         origin: "app://mycadet.ai",
@@ -184,12 +190,12 @@ describe("the operator's cloud arm", () => {
   });
 
   test("sets a cloud Origin even when the renderer sent none", async () => {
-    await dispatch(request("/_allauth/browser/v1/config"));
+    await forwardOperatorRequest(request("/_allauth/browser/v1/config"));
     expect(header(calls[0]?.init, "origin")).toBe("https://cloud.mycadet.ai");
   });
 
   test("forwards with manual redirects and credentials omitted", async () => {
-    await dispatch(request("/_allauth/browser/v1/config"));
+    await forwardOperatorRequest(request("/_allauth/browser/v1/config"));
     expect(calls[0]?.init?.redirect).toBe("manual");
     // The dial carries its own Authorization header; omitted credentials
     // also keep undici's 401 credential-retry step off a streaming body,
@@ -198,7 +204,7 @@ describe("the operator's cloud arm", () => {
   });
 
   test("forwards unsafe requests from the app origin", async () => {
-    const response = await dispatch(
+    const response = await forwardOperatorRequest(
       request("/_allauth/browser/v1/auth/session", {
         method: "POST",
         origin: "app://mycadet.ai",
@@ -209,7 +215,7 @@ describe("the operator's cloud arm", () => {
   });
 
   test("preserves non-Origin headers", async () => {
-    await dispatch(
+    await forwardOperatorRequest(
       request("/_allauth/browser/v1/auth/session", {
         method: "POST",
         origin: "app://mycadet.ai",
@@ -227,7 +233,7 @@ describe("the operator's cloud arm", () => {
 
   test("marks POST/PUT/PATCH/DELETE as having a body, GET/HEAD as none", async () => {
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
-      await dispatch(
+      await forwardOperatorRequest(
         request("/_allauth/app/v1/auth/sessions", {
           method,
           origin: "app://mycadet.ai",
@@ -240,7 +246,9 @@ describe("the operator's cloud arm", () => {
       calls = [];
     }
     for (const method of ["GET", "HEAD"]) {
-      await dispatch(request("/_allauth/app/v1/auth/sessions", { method }));
+      await forwardOperatorRequest(
+        request("/_allauth/app/v1/auth/sessions", { method }),
+      );
       expect(calls[0]?.init?.body).toBeUndefined();
       expect(
         (calls[0]?.init as { duplex?: unknown } | undefined)?.duplex,
@@ -251,7 +259,7 @@ describe("the operator's cloud arm", () => {
 
   test("resolves the target through the same CADET_CLOUD_URL override (staging)", async () => {
     process.env.CADET_CLOUD_URL = "https://staging-cloud.mycadet.ai";
-    await dispatch(request("/_allauth/browser/v1/config"));
+    await forwardOperatorRequest(request("/_allauth/browser/v1/config"));
     expect(calls[0]?.url).toBe(
       "https://staging-cloud.mycadet.ai/_allauth/browser/v1/config",
     );
@@ -262,7 +270,7 @@ describe("the operator's cloud arm", () => {
 
   test("resolves the target through a local cloud URL override", async () => {
     process.env.CADET_CLOUD_URL = "http://localhost:8000";
-    await dispatch(request("/_allauth/browser/v1/config"));
+    await forwardOperatorRequest(request("/_allauth/browser/v1/config"));
     expect(calls[0]?.url).toBe(
       "http://localhost:8000/_allauth/browser/v1/config",
     );
@@ -271,7 +279,7 @@ describe("the operator's cloud arm", () => {
 
   test("a row's answer wins over the arm", async () => {
     // The assistants list row owns this path; the arm never dials.
-    const response = await dispatch(request("/v1/assistants"));
+    const response = await forwardOperatorRequest(request("/v1/assistants"));
     expect(await response?.text()).not.toBe("forwarded");
     expect(calls).toHaveLength(0);
   });

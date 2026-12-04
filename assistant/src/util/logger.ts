@@ -18,8 +18,26 @@ import {
 import { LOG_LEVELS } from "../config/schemas/logging.js";
 import { getLogsDir } from "./layout.js";
 import { logSerializers } from "./log-redact.js";
+import { getObjectProperty } from "./object.js";
 
 const loadModule = createRequire(import.meta.url);
+
+type PinoModule = typeof import("pino");
+type PinoFactory = PinoModule["pino"] &
+  Pick<PinoModule, "destination" | "multistream">;
+type PrettyFactory = typeof import("pino-pretty");
+
+function isPinoFactory(value: unknown): value is PinoFactory {
+  return (
+    typeof value === "function" &&
+    typeof getObjectProperty(value, "destination") === "function" &&
+    typeof getObjectProperty(value, "multistream") === "function"
+  );
+}
+
+function isPrettyFactory(value: unknown): value is PrettyFactory {
+  return typeof value === "function";
+}
 let bundledPino: typeof import("pino") | undefined;
 let bundledPinoPretty: typeof import("pino-pretty") | undefined;
 
@@ -36,20 +54,28 @@ export function setBundledLoggerModules(
  * never log skip its ~17 MiB graph. The `.default ?? mod` unwrap handles both
  * the real dual-export and ESM-shaped test mocks.
  */
-function loadPino(): typeof import("pino") {
+function loadPino(): PinoFactory {
   if (bundledPino) {
     return bundledPino;
   }
-  const mod = loadModule("pino") as { default?: unknown };
-  return (mod.default ?? mod) as typeof import("pino");
+  const raw: unknown = loadModule("pino");
+  const mod = getObjectProperty(raw, "default") ?? raw;
+  if (!isPinoFactory(mod)) {
+    throw new TypeError("Invalid pino module");
+  }
+  return mod;
 }
 
-function loadPinoPretty(): typeof import("pino-pretty") {
+function loadPinoPretty(): PrettyFactory {
   if (bundledPinoPretty) {
     return bundledPinoPretty;
   }
-  const mod = loadModule("pino-pretty") as { default?: unknown };
-  return (mod.default ?? mod) as typeof import("pino-pretty");
+  const raw: unknown = loadModule("pino-pretty");
+  const mod = getObjectProperty(raw, "default") ?? raw;
+  if (!isPrettyFactory(mod)) {
+    throw new TypeError("Invalid pino-pretty module");
+  }
+  return mod;
 }
 
 /** Common pino-pretty options that inline [module] into the message prefix. */
@@ -379,7 +405,7 @@ export function getLogger(name: string): Logger {
       return val;
     },
   };
-  return new Proxy({} as Logger, handler);
+  return new Proxy(Object.create(null), handler);
 }
 
 /**

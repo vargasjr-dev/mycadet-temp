@@ -637,10 +637,7 @@ function replaySubscriberFor(
  * headers, mirroring the SSE replay path, so targeted events do not leak
  * outside their delivery set.
  */
-function handleEventsTail({
-  queryParams,
-  headers,
-}: RouteHandlerArgs): Record<string, unknown> {
+function handleEventsTail({ queryParams, headers }: RouteHandlerArgs) {
   const conversationId = queryParams?.conversationId?.trim();
   if (!conversationId) {
     throw new BadRequestError("conversationId query parameter is required");
@@ -701,7 +698,7 @@ const EmitEventBodySchema = z.object({
   kind: z.enum(["contacts_changed"]),
 });
 
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
     operationId: "emit_event",
     endpoint: "events/emit",
@@ -757,7 +754,7 @@ export const ROUTES: RouteDefinition[] = [
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
     },
-    handler: (args) => handleSubscribeAssistantEvents(args),
+    handler: handleSubscribeAssistantEvents,
   },
   {
     operationId: "events_tail_get",
@@ -806,6 +803,6 @@ export const ROUTES: RouteDefinition[] = [
           "Seq of the last returned event (or fromSeq when the tail is empty but contiguous). Null when complete is false.",
         ),
     }),
-    handler: (args) => handleEventsTail(args),
+    handler: handleEventsTail,
   },
-];
+] as const satisfies RouteDefinition[];

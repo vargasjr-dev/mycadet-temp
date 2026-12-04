@@ -60,7 +60,8 @@ export interface TokenClaims {
   iss: "cadet-auth";
   aud: TokenAudience;
   sub: string;
-  scope_profile: ScopeProfile;
+  // Forwarded identity keys are untrusted strings until resolved against the registry.
+  scope_profile: string;
   exp: number;
   policy_epoch: number;
   iat?: number;
@@ -77,7 +78,7 @@ export interface AuthContext {
   assistantId: string;
   actorPrincipalId?: string;
   conversationId?: string;
-  scopeProfile: ScopeProfile;
+  scopeProfile: string;
   scopes: ReadonlySet<Scope>;
   policyEpoch: number;
 }

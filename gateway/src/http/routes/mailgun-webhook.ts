@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Logger } from "pino";
-import { getConfig } from "../../config.js";
+import { MAX_WEBHOOK_PAYLOAD_BYTES } from "../../constants.js";
 import { getCredentials } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 import {
@@ -280,123 +280,116 @@ export function resetForTests(): void {
 /** The `/webhooks/mailgun` provider callback. Reads the config and credential
  * singletons at request time — no factory, no injection. */
 export async function handleMailgunWebhook(req: Request): Promise<Response> {
-  const config = getConfig();
   const credentials = getCredentials();
   const dedupCache = getMailgunDedupCache();
 
   const traceId = req.headers.get("x-trace-id") ?? undefined;
-    const tlog = traceId ? log.child({ traceId }) : log;
+  const tlog = traceId ? log.child({ traceId }) : log;
 
-    if (req.method !== "POST") {
-      return Response.json({ error: "Method not allowed" }, { status: 405 });
-    }
+  if (req.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
 
-    // Cap body buffering before the (unauthenticated) signature check; a
-    // header-only guard is bypassable via chunked / absent Content-Length.
-    const bodyResult = await readLimitedBodyBytes(
-      req,
-      config.maxWebhookPayloadBytes,
+  // Cap body buffering before the (unauthenticated) signature check; a
+  // header-only guard is bypassable via chunked / absent Content-Length.
+  const bodyResult = await readLimitedBodyBytes(req, MAX_WEBHOOK_PAYLOAD_BYTES);
+  if (bodyResult.status === "too_large") {
+    tlog.warn("Mailgun webhook payload too large");
+    return Response.json({ error: "Payload too large" }, { status: 413 });
+  }
+  if (bodyResult.status === "unreadable") {
+    return Response.json({ error: "Failed to read body" }, { status: 400 });
+  }
+
+  // ── Parse body ──────────────────────────────────────────────────
+  // Mailgun inbound routes POST form-encoded data, not JSON.
+
+  const fields = await parseMailgunBody(
+    bodyResult.bytes,
+    req.headers.get("content-type") ?? "",
+  );
+  if (!fields) {
+    return Response.json({ error: "Failed to parse body" }, { status: 400 });
+  }
+
+  // ── Credential resolution ───────────────────────────────────────
+
+  const signingKey = await resolveCredentialWithRefresh(
+    credentials,
+    credentialKey("mailgun", "webhook_signing_key"),
+  );
+
+  if (!signingKey) {
+    tlog.warn("Mailgun webhook signing key not configured — rejecting request");
+    return Response.json(
+      { error: "Webhook signing key not configured" },
+      { status: 409 },
     );
-    if (bodyResult.status === "too_large") {
-      tlog.warn("Mailgun webhook payload too large");
-      return Response.json({ error: "Payload too large" }, { status: 413 });
-    }
-    if (bodyResult.status === "unreadable") {
-      return Response.json({ error: "Failed to read body" }, { status: 400 });
-    }
+  }
 
-    // ── Parse body ──────────────────────────────────────────────────
-    // Mailgun inbound routes POST form-encoded data, not JSON.
+  // ── Signature verification ──────────────────────────────────────
 
-    const fields = await parseMailgunBody(
-      bodyResult.bytes,
-      req.headers.get("content-type") ?? "",
-    );
-    if (!fields) {
-      return Response.json({ error: "Failed to parse body" }, { status: 400 });
-    }
+  const timestamp = fields["timestamp"] ?? "";
+  const token = fields["token"] ?? "";
+  const signature = fields["signature"] ?? "";
 
-    // ── Credential resolution ───────────────────────────────────────
+  const signatureValid = await verifySecretWithRefresh({
+    credentials: credentials,
+    key: credentialKey("mailgun", "webhook_signing_key"),
+    verify: (key) => verifyMailgunSignature(key, timestamp, token, signature),
+    log: tlog,
+    label: "Mailgun webhook signature",
+  });
 
-    const signingKey = await resolveCredentialWithRefresh(
-      credentials,
-      credentialKey("mailgun", "webhook_signing_key"),
-    );
+  if (!signatureValid) {
+    tlog.warn("Mailgun webhook signature verification failed");
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
 
-    if (!signingKey) {
-      tlog.warn(
-        "Mailgun webhook signing key not configured — rejecting request",
-      );
-      return Response.json(
-        { error: "Webhook signing key not configured" },
-        { status: 409 },
-      );
-    }
+  // ── Dedup by token ──────────────────────────────────────────────
+  // Mailgun's `token` field is unique per delivery — use it for dedup
+  // as recommended by their docs for replay attack prevention.
 
-    // ── Signature verification ──────────────────────────────────────
+  if (token && !dedupCache.reserve(token)) {
+    tlog.info({ token }, "Duplicate Mailgun webhook token, ignoring");
+    return Response.json({ ok: true });
+  }
 
-    const timestamp = fields["timestamp"] ?? "";
-    const token = fields["token"] ?? "";
-    const signature = fields["signature"] ?? "";
+  // ── Normalize ───────────────────────────────────────────────────
 
-    const signatureValid = await verifySecretWithRefresh({
-      credentials: credentials,
-      key: credentialKey("mailgun", "webhook_signing_key"),
-      verify: (key) => verifyMailgunSignature(key, timestamp, token, signature),
-      log: tlog,
-      label: "Mailgun webhook signature",
-    });
+  const cadetPayload = normalizeMailgunToCadetPayload(fields);
+  if (!cadetPayload) {
+    tlog.debug("Mailgun webhook missing required fields, acknowledging");
+    if (token) dedupCache.mark(token);
+    return Response.json({ ok: true });
+  }
 
-    if (!signatureValid) {
-      tlog.warn("Mailgun webhook signature verification failed");
-      return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
+  // ── Forward through the shared email pipeline ───────────────────
 
-    // ── Dedup by token ──────────────────────────────────────────────
-    // Mailgun's `token` field is unique per delivery — use it for dedup
-    // as recommended by their docs for replay attack prevention.
+  const apiKeyResult = await resolveEmailCredentialOrRelease({
+    credentials: credentials,
+    key: credentialKey("mailgun", "api_key"),
+    dedupCache,
+    dedupKey: token,
+    log: tlog,
+    label: "Mailgun",
+  });
+  if (!apiKeyResult.ok) {
+    return apiKeyResult.response;
+  }
+  const apiKey = apiKeyResult.value;
+  if (!apiKey) {
+    tlog.debug("Mailgun API key not configured — replies disabled");
+  }
 
-    if (token && !dedupCache.reserve(token)) {
-      tlog.info({ token }, "Duplicate Mailgun webhook token, ignoring");
-      return Response.json({ ok: true });
-    }
-
-    // ── Normalize ───────────────────────────────────────────────────
-
-    const cadetPayload = normalizeMailgunToCadetPayload(fields);
-    if (!cadetPayload) {
-      tlog.debug("Mailgun webhook missing required fields, acknowledging");
-      if (token) dedupCache.mark(token);
-      return Response.json({ ok: true });
-    }
-
-    // ── Forward through the shared email pipeline ───────────────────
-
-    const apiKeyResult = await resolveEmailCredentialOrRelease({
-      credentials: credentials,
-      key: credentialKey("mailgun", "api_key"),
-      dedupCache,
-      dedupKey: token,
-      log: tlog,
-      label: "Mailgun",
-    });
-    if (!apiKeyResult.ok) {
-      return apiKeyResult.response;
-    }
-    const apiKey = apiKeyResult.value;
-    if (!apiKey) {
-      tlog.debug("Mailgun API key not configured — replies disabled");
-    }
-
-    return runEmailInboundPipeline({
-      config,
-      log: tlog,
-      label: "Mailgun",
-      source: "mailgun",
-      dedupCache,
-      dedupKey: token,
-      cadetPayload,
-      traceId,
-      sendReply: apiKey ? buildMailgunReplySender(apiKey, tlog) : undefined,
-    });
+  return runEmailInboundPipeline({
+    log: tlog,
+    label: "Mailgun",
+    source: "mailgun",
+    dedupCache,
+    dedupKey: token,
+    cadetPayload,
+    traceId,
+    sendReply: apiKey ? buildMailgunReplySender(apiKey, tlog) : undefined,
+  });
 }

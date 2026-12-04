@@ -1,6 +1,5 @@
 import type { Logger } from "pino";
 import { buildEmailTransportMetadata } from "../channels/transport-hints.js";
-import type { GatewayConfig } from "../config.js";
 import type { CredentialCache } from "../credential-cache.js";
 import { resolveCredentialWithRefresh } from "../credential-refresh.js";
 import { recordDenialReplyIfAllowed } from "../db/denial-reply-rate-limiter.js";
@@ -34,7 +33,6 @@ export type EmailReplySender = (args: {
 }) => Promise<void>;
 
 export interface EmailInboundPipelineOptions {
-  config: GatewayConfig;
   log: Logger;
   /** Capitalized provider name used in log lines, e.g. "Mailgun". */
   label: string;
@@ -102,7 +100,6 @@ export async function runEmailInboundPipeline(
   opts: EmailInboundPipelineOptions,
 ): Promise<Response> {
   const {
-    config,
     log,
     label,
     source,
@@ -152,7 +149,6 @@ export async function runEmailInboundPipeline(
   );
 
   const routing = resolveAssistant(
-    config,
     gatewayEvent.message.conversationExternalId,
     senderAddress,
   );
@@ -176,7 +172,7 @@ export async function runEmailInboundPipeline(
     // Ingest inline base64 attachments into the assistant's attachment store
     // (stored in the conversation workspace) and forward the ids. A transient
     // upload failure throws into the catch below → 500 so the provider retries.
-    const ingested = await ingestEmailAttachments(config, attachments, log);
+    const ingested = await ingestEmailAttachments(attachments, log);
     const attachmentIds =
       ingested.attachmentIds.length > 0 ? ingested.attachmentIds : undefined;
     gatewayEvent.message.content = appendFailedEmailAttachmentNotice(
@@ -184,7 +180,7 @@ export async function runEmailInboundPipeline(
       ingested,
     );
 
-    const result = await handleInbound(config, gatewayEvent, {
+    const result = await handleInbound(gatewayEvent, {
       ...(attachmentIds ? { attachmentIds } : {}),
       transportMetadata: buildEmailTransportMetadata({
         senderAddress,

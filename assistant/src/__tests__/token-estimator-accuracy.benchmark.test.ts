@@ -8,6 +8,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
 import {
   estimatePromptTokens,
   estimateToolsTokens,
@@ -1182,8 +1184,12 @@ async function countTokensViaApi(
   const Anthropic = (await import("@anthropic-ai/sdk")).default;
   const client = new Anthropic({ apiKey: API_KEY });
 
-  // Convert our Message type to Anthropic's expected format
-  const anthropicMessages = messages.map((m) => ({
+  // Convert our Message type to Anthropic's expected format. Same contract
+  // as the provider's buildSentMessages: the wire carries no system role.
+  const wireMessages = messages.filter(
+    (m): m is Message & { role: "user" | "assistant" } => m.role !== "system",
+  );
+  const anthropicMessages = wireMessages.map((m) => ({
     role: m.role,
     content: m.content.map((block) => {
       switch (block.type) {
@@ -1208,7 +1214,7 @@ async function countTokensViaApi(
     }),
   }));
 
-  const params: Record<string, unknown> = {
+  const params: Parameters<typeof client.messages.countTokens>[0] = {
     model: MODEL,
     messages: anthropicMessages,
     system: systemPrompt,
@@ -1218,13 +1224,13 @@ async function countTokensViaApi(
     params.tools = tools.map((t) => ({
       name: t.name,
       description: t.description,
-      input_schema: t.input_schema,
+      input_schema: z
+        .looseObject({ type: z.literal("object") })
+        .parse(t.input_schema),
     }));
   }
 
-  const result = await client.messages.countTokens(
-    params as unknown as Parameters<typeof client.messages.countTokens>[0],
-  );
+  const result = await client.messages.countTokens(params);
   return { input_tokens: result.input_tokens };
 }
 

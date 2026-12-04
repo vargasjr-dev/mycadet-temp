@@ -9,7 +9,6 @@
 // Each partition is a separate LLM call. The LLM produces a MemoryDiff
 // (same format as extraction) that is applied to the graph.
 // ---------------------------------------------------------------------------
-
 import { getConfiguredProvider, safeStringSlice } from "@mycadet/plugin-api";
 
 import { AssistantConfig } from "../../../../../config/schema.js";
@@ -26,7 +25,7 @@ import {
   updateNode,
 } from "../../graph/store.js";
 import type { MemoryNode } from "../../graph/types.js";
-import { isCapabilityNode } from "../../graph/types.js";
+import { fidelitySchema, isCapabilityNode } from "../../graph/types.js";
 import { extractToolUse, userMessage } from "../../llm-helpers.js";
 import { getLogger } from "../../logging.js";
 import {
@@ -514,8 +513,9 @@ async function consolidateChunk(
     if (update.content) {
       changes.content = update.content;
     }
-    if (update.fidelity) {
-      changes.fidelity = update.fidelity as MemoryNode["fidelity"];
+    const fidelity = fidelitySchema.safeParse(update.fidelity);
+    if (fidelity.success) {
+      changes.fidelity = fidelity.data;
     }
     if (update.narrativeRole !== undefined) {
       changes.narrativeRole = update.narrativeRole || null;

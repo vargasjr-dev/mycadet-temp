@@ -174,9 +174,13 @@ function DesktopDownloadLink({ href, label }: { href: string; label: string }) {
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
 
   async function download(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+      return;
+    }
     event.preventDefault();
-    if (state === "loading") return;
+    if (state === "loading") {
+      return;
+    }
 
     setState("loading");
     try {
@@ -189,7 +193,9 @@ function DesktopDownloadLink({ href, label }: { href: string; label: string }) {
         // Older cloud deployments still answer with a direct redirect.
         window.location.assign(href);
       } else {
-        if (!response.ok) throw new Error("Installer unavailable");
+        if (!response.ok) {
+          throw new Error("Installer unavailable");
+        }
         const { url } = await response.json();
         if (typeof url !== "string" || !url.startsWith("https://github.com/")) {
           throw new Error("Invalid installer URL");

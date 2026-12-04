@@ -167,7 +167,7 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.read",
     scoped: true,
-    handler: () => handleUpgradePolicyGet(),
+    handler: handleUpgradePolicyGet,
   },
   {
     path: "/upgrade-policy",
@@ -181,6 +181,6 @@ export const ROUTES: RouteDefinition[] = [
     auth: "edge-scoped",
     scope: "settings.write",
     scoped: true,
-    handler: (req) => handleUpgradePolicyPut(req),
+    handler: handleUpgradePolicyPut,
   },
 ];

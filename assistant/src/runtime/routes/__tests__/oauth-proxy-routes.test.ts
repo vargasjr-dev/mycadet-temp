@@ -190,7 +190,6 @@ async function callProxy(params: {
     req,
     url,
     // The proxy handler never touches `server`.
-    server: undefined as never,
     authContext: buildAuthContext(params.subject ?? SUBJECT),
     params: {
       provider: decodeURIComponent(pieces[4]),
@@ -829,9 +828,7 @@ describe("transport guard", () => {
 
     // The gateway's IPC proxy reads this code as "retry over HTTP", so the
     // caller is served rather than hard-failed.
-    await expect(
-      Promise.resolve(ROUTES[0].handler(args)),
-    ).rejects.toMatchObject({
+    await expect(handleOAuthProxy("GET", args)).rejects.toMatchObject({
       statusCode: 421,
       code: "BINARY_UNSUPPORTED_OVER_IPC",
     });
@@ -847,11 +844,9 @@ describe("transport guard", () => {
       pathParams: { provider: "stripe_link" },
       headers: { "x-cadet-subject": SUBJECT },
       rawUrl: { pathname: "/v1/oauth/proxy/stripe_link/v1/me", search: "" },
-    } as unknown as RouteHandlerArgs;
+    };
 
-    await expect(
-      Promise.resolve(ROUTES[0].handler(args)),
-    ).rejects.toMatchObject({
+    await expect(handleOAuthProxy("GET", args)).rejects.toMatchObject({
       statusCode: 421,
       code: "BINARY_UNSUPPORTED_OVER_IPC",
     });

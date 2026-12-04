@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import * as realConfig from "../../config.js";
 import * as realCredentialCache from "../../credential-cache.js";
-import type { GatewayConfig } from "../../config.js";
-import { makeGatewayConfig } from "../../__tests__/helpers/gateway-config.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 
@@ -80,12 +77,6 @@ let activeCredentials: CredentialCache;
 // Partial overrides keep the rest of each real module intact for the
 // handler's other imports.
 
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getConfig: () => baseConfig,
-}));
-
-
 mock.module("../../credential-cache.js", () => ({
   ...realCredentialCache,
   getCredentials: () => activeCredentials,
@@ -96,15 +87,10 @@ mock.module("../../config-file-cache.js", () => ({
 }));
 
 const { handleWhatsAppWebhook } = await import("./whatsapp-webhook.js");
-const { getWhatsappDedupCache, resetForTests } = await import(
-  "../../whatsapp/dedup.js"
-);
+const { getWhatsappDedupCache, resetForTests } =
+  await import("../../whatsapp/dedup.js");
 
 activeCredentials = makeCaches().credentials;
-
-const baseConfig: GatewayConfig = makeGatewayConfig({
-  runtimeProxyRequireAuth: true,
-});
 
 /** Create mock caches for the WhatsApp webhook handler. */
 function makeCaches() {
@@ -207,24 +193,23 @@ describe("whatsapp-webhook", () => {
   it("force-refreshes app secret when initial cache read returns undefined, then proceeds normally", async () => {
     let callCount = 0;
     activeCredentials = {
-        get: async (key: string, opts?: { force?: boolean }) => {
-          if (key === credentialKey("whatsapp", "app_secret")) {
-            callCount++;
-            // First call (non-forced) returns undefined; second call (forced) returns a valid secret
-            if (callCount === 1 && !opts?.force) return undefined;
-            return "refreshed-app-secret";
-          }
-          if (key === credentialKey("whatsapp", "webhook_verify_token"))
-            return "verify-token";
-          if (key === credentialKey("whatsapp", "phone_number_id"))
-            return "test-phone-id";
-          if (key === credentialKey("whatsapp", "access_token"))
-            return "test-access-token";
-          return undefined;
-        },
-        invalidate: () => {},
-      } as unknown as CredentialCache;
-
+      get: async (key: string, opts?: { force?: boolean }) => {
+        if (key === credentialKey("whatsapp", "app_secret")) {
+          callCount++;
+          // First call (non-forced) returns undefined; second call (forced) returns a valid secret
+          if (callCount === 1 && !opts?.force) return undefined;
+          return "refreshed-app-secret";
+        }
+        if (key === credentialKey("whatsapp", "webhook_verify_token"))
+          return "verify-token";
+        if (key === credentialKey("whatsapp", "phone_number_id"))
+          return "test-phone-id";
+        if (key === credentialKey("whatsapp", "access_token"))
+          return "test-access-token";
+        return undefined;
+      },
+      invalidate: () => {},
+    } as unknown as CredentialCache;
 
     normalizeWhatsAppWebhookMock.mockImplementation(() => []);
 
@@ -242,20 +227,19 @@ describe("whatsapp-webhook", () => {
 
   it("returns 500 when force-refresh also returns undefined for app secret", async () => {
     activeCredentials = {
-        get: async (key: string) => {
-          // Always return undefined for app_secret — both normal and forced reads
-          if (key === credentialKey("whatsapp", "app_secret")) return undefined;
-          if (key === credentialKey("whatsapp", "webhook_verify_token"))
-            return "verify-token";
-          if (key === credentialKey("whatsapp", "phone_number_id"))
-            return "test-phone-id";
-          if (key === credentialKey("whatsapp", "access_token"))
-            return "test-access-token";
-          return undefined;
-        },
-        invalidate: () => {},
-      } as unknown as CredentialCache;
-
+      get: async (key: string) => {
+        // Always return undefined for app_secret — both normal and forced reads
+        if (key === credentialKey("whatsapp", "app_secret")) return undefined;
+        if (key === credentialKey("whatsapp", "webhook_verify_token"))
+          return "verify-token";
+        if (key === credentialKey("whatsapp", "phone_number_id"))
+          return "test-phone-id";
+        if (key === credentialKey("whatsapp", "access_token"))
+          return "test-access-token";
+        return undefined;
+      },
+      invalidate: () => {},
+    } as unknown as CredentialCache;
 
     const res = await handleWhatsAppWebhook(
       buildPostReq({ object: "whatsapp_business_account", entry: [] }),
@@ -292,7 +276,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("forwards normalized inbound WhatsApp messages to runtime with channel metadata", async () => {
-
     normalizeWhatsAppWebhookMock.mockImplementation(() => [
       {
         whatsappMessageId: "wamid-1",
@@ -328,9 +311,8 @@ describe("whatsapp-webhook", () => {
     expect(body.ok).toBe(true);
 
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [_cfg, event, options] = handleInboundMock.mock
+    const [event, options] = handleInboundMock.mock
       .calls[0] as unknown as [
-      GatewayConfig,
       Record<string, unknown>,
       Record<string, unknown>,
     ];
@@ -387,7 +369,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("downloads and uploads media attachments, passing attachmentIds to handleInbound", async () => {
-
     uploadAttachmentMock.mockImplementation(() =>
       Promise.resolve({ id: "att-img-1" }),
     );
@@ -434,7 +415,6 @@ describe("whatsapp-webhook", () => {
     expect(res.status).toBe(200);
     expect(downloadWhatsAppFileMock).toHaveBeenCalledTimes(1);
     expect(downloadWhatsAppFileMock).toHaveBeenCalledWith(
-      baseConfig,
       "media-id-123",
       16 * 1024 * 1024,
       expect.objectContaining({ mimeType: "image/jpeg" }),
@@ -443,8 +423,7 @@ describe("whatsapp-webhook", () => {
     expect(uploadAttachmentMock).toHaveBeenCalledTimes(1);
 
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];
@@ -452,7 +431,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("forwards media-only messages (no caption) when attachment upload succeeds", async () => {
-
     uploadAttachmentMock.mockImplementation(() =>
       Promise.resolve({ id: "att-img-2" }),
     );
@@ -498,8 +476,7 @@ describe("whatsapp-webhook", () => {
 
     expect(res.status).toBe(200);
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];
@@ -507,7 +484,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("skips validation errors for one attachment without dropping the message", async () => {
-
     let callCount = 0;
     uploadAttachmentMock.mockImplementation(() => {
       callCount++;
@@ -564,8 +540,7 @@ describe("whatsapp-webhook", () => {
 
     expect(res.status).toBe(200);
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];
@@ -573,7 +548,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("returns 500 on transient download failure so Meta retries", async () => {
-
     downloadWhatsAppFileMock.mockImplementation(() => {
       throw new Error("Network timeout");
     });
@@ -622,7 +596,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("skips non-retryable 4xx download errors and forwards message with empty attachments", async () => {
-
     downloadWhatsAppFileMock.mockImplementation(() => {
       throw new MockWhatsAppNonRetryableError(
         "WhatsApp downloadMedia failed with status 404: Not Found",
@@ -670,8 +643,7 @@ describe("whatsapp-webhook", () => {
 
     expect(res.status).toBe(200);
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];
@@ -682,7 +654,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("deduplicates messages with the same WhatsApp message ID", async () => {
-
     normalizeWhatsAppWebhookMock.mockImplementation(() => [
       {
         whatsappMessageId: "wamid-dedup-1",
@@ -725,7 +696,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("marks each message as read even for media-only messages", async () => {
-
     uploadAttachmentMock.mockImplementation(() =>
       Promise.resolve({ id: "att-read-1" }),
     );
@@ -777,7 +747,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("handles multiple attachments in a single message", async () => {
-
     let uploadCount = 0;
     uploadAttachmentMock.mockImplementation(() => {
       uploadCount++;
@@ -833,8 +802,7 @@ describe("whatsapp-webhook", () => {
     expect(downloadWhatsAppFileMock).toHaveBeenCalledTimes(2);
     expect(uploadAttachmentMock).toHaveBeenCalledTimes(2);
 
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];
@@ -842,7 +810,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("unreserves dedup cache on transient failure so retries can succeed", async () => {
-
     downloadWhatsAppFileMock.mockImplementation(() => {
       throw new Error("Transient network error");
     });
@@ -893,7 +860,6 @@ describe("whatsapp-webhook", () => {
   });
 
   it("skips oversized attachments without failing the message", async () => {
-
     normalizeWhatsAppWebhookMock.mockImplementation(() => [
       {
         whatsappMessageId: "wamid-oversize",
@@ -936,8 +902,7 @@ describe("whatsapp-webhook", () => {
     expect(res.status).toBe(200);
     expect(downloadWhatsAppFileMock).not.toHaveBeenCalled();
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [, , options] = handleInboundMock.mock.calls[0] as unknown as [
-      GatewayConfig,
+    const [, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       { attachmentIds?: string[] },
     ];

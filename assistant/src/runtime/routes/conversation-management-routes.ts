@@ -19,19 +19,10 @@
  * POST   /v1/conversations/:id/retry      — retry the last assistant turn
  * POST   /v1/conversations/reorder        — reorder / pin conversations
  */
-import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 
-import { touchConversation } from "../../daemon/conversation-evictor.js";
-import {
-  discardLastAssistantDisplayTurn,
-  extractUserPromptText,
-} from "../../daemon/conversation-history.js";
 import { findConversation } from "../../daemon/conversation-registry.js";
-import {
-  destroyActiveConversation,
-  getOrCreateConversation as getOrCreateConversationInstance,
-} from "../../daemon/conversation-store.js";
+import { destroyActiveConversation } from "../../daemon/conversation-store.js";
 import {
   cancelGeneration,
   clearAllConversations,
@@ -40,7 +31,6 @@ import {
   undoLastMessage,
 } from "../../daemon/handlers/conversations.js";
 import { normalizeConversationType } from "../../daemon/message-types/shared.js";
-import { bestEffortModeSessionTracking } from "../../daemon/mode-session-tracking.js";
 import { stripConversationIds } from "../../home/feed-writer.js";
 import {
   archiveConversation,
@@ -60,33 +50,20 @@ import {
   setConversationKeyIfAbsent,
 } from "../../persistence/conversation-key-store.js";
 import type { NonScheduledConversationType } from "../../persistence/conversation-types.js";
-import { isBackgroundEventMetadata } from "../../persistence/conversation-types.js";
-import { isEchoSuppressedUserMessage } from "../../persistence/conversation-types.js";
 import { enqueueMemoryJob } from "../../persistence/jobs-store.js";
 import { deleteSchedule, getSchedule } from "../../schedule/schedule-store.js";
 import { UserError } from "../../util/errors.js";
-import { safeParseRecord } from "../../util/json.js";
 import { getLogger } from "../../util/logger.js";
-import { broadcastMessage } from "../assistant-event-hub.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import { buildConversationDetailResponse } from "../services/conversation-serializer.js";
 import {
   publishConversationEnabledPluginsChanged,
   publishConversationListAndMetadataChanged,
   publishConversationListChanged,
-  publishConversationMessagesChanged,
   publishConversationTitleChanged,
 } from "../sync/resource-sync-events.js";
-import { resolveCadetActorTrustContext } from "./cadet-actor-trust.js";
 import { conversationSummarySchema } from "./conversation-list-routes.js";
-import {
-  BadRequestError,
-  ConflictError,
-  InternalError,
-  NotFoundError,
-  UnprocessableEntityError,
-} from "./errors.js";
+import { BadRequestError, InternalError, NotFoundError } from "./errors.js";
 import { setInferenceProfileSession } from "./inference-profile-session-handler.js";
 import { inferenceProfileSessionResponseSchema } from "./inference-profile-session-schema.js";
 import { parseBody } from "./parse-body.js";
@@ -540,163 +517,6 @@ async function handleUndoLastMessage({ pathParams = {} }: RouteHandlerArgs) {
   };
 }
 
-/**
- * Retry the last assistant turn: permanently discard the latest assistant
- * display turn, keep its anchoring user message, and re-run generation from
- * that message. Accepted with 202; the regenerated turn streams over SSE
- * exactly like a normal send (`assistant_activity_state` thinking →
- * text/tool deltas → `message_complete`), and the discarded rows reach other
- * clients through the `conversation:<id>:messages` sync invalidation.
- */
-async function handleRetryLastAssistantTurn({
-  pathParams = {},
-  headers,
-}: RouteHandlerArgs) {
-  const rawId = pathParams.id!;
-  const conversationId = resolveConversationId(rawId) ?? rawId;
-  // Gate on DB existence first: `getOrCreateConversationInstance` would
-  // otherwise create a fresh conversation and mask the not-found case.
-  if (!getConversation(conversationId)) {
-    throw new NotFoundError(`Conversation ${rawId} not found`);
-  }
-  const conversation = await getOrCreateConversationInstance(conversationId);
-  touchConversation(conversationId);
-
-  // Resolved before the busy gate so the awaits stay outside the
-  // check-then-claim window below, but bound only once the claim succeeds: a
-  // retry that loses the race is rejected, and a rejected request must not
-  // repoint the conversation's actor at its requester.
-  const actorPrincipalId = headers?.["x-cadet-actor-principal-id"];
-  const retryTrustContext = await resolveCadetActorTrustContext(
-    actorPrincipalId,
-    { healResetDrift: true },
-  );
-  const retrySourceActorPrincipalId =
-    await resolveActorPrincipalIdForLocalGuardian(actorPrincipalId);
-
-  // Synchronous check-then-claim (no await between them) so a concurrent
-  // request cannot slip past the busy gate. Everything through the tail
-  // deletion below is synchronous, so the claim can't be raced.
-  if (conversation.isProcessing()) {
-    throw new ConflictError(
-      "The assistant is currently responding — try again when it finishes",
-    );
-  }
-  conversation.setProcessing(true);
-
-  // Bind the requesting actor's trust for the turn we just claimed. A freshly
-  // hydrated conversation has no trust context, and `loadFromDb` under an
-  // unset context filters guardian-provenance history — the re-run would see
-  // an empty transcript.
-  conversation.setTrustContext(retryTrustContext);
-  conversation.currentTurnSourceActorPrincipalId = retrySourceActorPrincipalId;
-
-  const requestId = uuidv7();
-  const abortController = new AbortController();
-  let discarded: ReturnType<typeof discardLastAssistantDisplayTurn>;
-  try {
-    conversation.currentRequestId = requestId;
-    // runAgentLoop requires a live controller; it is also what Stop signals.
-    conversation.abortController = abortController;
-    discarded = discardLastAssistantDisplayTurn(conversationId);
-    if (!discarded) {
-      throw new UnprocessableEntityError("No user message to retry from");
-    }
-    bestEffortModeSessionTracking("conversation wait invalidation", () =>
-      conversation.modeSessions.invalidateAllStructuralWaits(),
-    );
-  } catch (err) {
-    if (conversation.abortController === abortController) {
-      conversation.abortController = null;
-    }
-    conversation.currentRequestId = undefined;
-    conversation.setProcessing(false);
-    throw err;
-  }
-
-  if (discarded.deletedMessageIds.length > 0) {
-    // Published without an origin client id: the initiating client must
-    // reconcile too — it discovers the discarded tail the same way other
-    // clients do.
-    publishConversationMessagesChanged(conversationId);
-  }
-
-  const anchor = discarded.anchor;
-  const anchorMetadata = anchor.metadata
-    ? safeParseRecord(anchor.metadata)
-    : undefined;
-  // A machine-signal anchor (wake trigger, subagent/ACP notification, hidden
-  // send) re-runs as a hidden turn so it stays out of the titler, mirroring
-  // how the original turn ran.
-  const isHiddenPrompt = isEchoSuppressedUserMessage(anchorMetadata);
-  // Reproduce the anchor's original permission mode so the re-run keeps the
-  // same approval semantics: a background-event wake records the interactivity
-  // it ran under (`backgroundEventInteractive`; see persistWakeTriggerMessage).
-  // Legacy anchors written before the field existed fall back to non-interactive
-  // — the conservative choice that keeps a retried scheduled turn from stalling
-  // on approvals the original never asked for.
-  const recordedInteractive = anchorMetadata?.backgroundEventInteractive;
-  const isInteractive =
-    typeof recordedInteractive === "boolean"
-      ? recordedInteractive
-      : !isBackgroundEventMetadata(anchorMetadata);
-  const contentText = extractUserPromptText(anchor.content);
-
-  // Fire-and-forget: return 202 immediately, stream the re-run over SSE. The
-  // loop's own teardown clears processing, publishes the metadata sync
-  // invalidation, and drains anything queued during the turn.
-  (async () => {
-    try {
-      conversation.emitActivityState("thinking", "message_dequeued", {
-        requestId,
-      });
-      // Unconditional resync of the in-memory history to the truncated DB
-      // state. `loadFromDb`'s tail-row rehydration leaves the anchor in
-      // exactly the "next turn re-injects fresh" shape the loop expects.
-      await conversation.loadFromDb();
-      await conversation.runAgentLoop(contentText, anchor.id, {
-        onEvent: broadcastMessage,
-        isUserMessage: true,
-        isInteractive,
-        // The re-run carries none of the anchor's original delivery
-        // orchestration: a channel anchor's reply is not posted back to
-        // Slack/Telegram (that is owned by the inbound event's
-        // `finalizeEventDelivery`) and a voice anchor's is not spoken over a
-        // session. The regenerated reply reaches SSE subscribers only, so the
-        // push is the user's only copy once they leave.
-        replyDeliveredInAppOnly: true,
-        ...(isHiddenPrompt ? { isHiddenPrompt: true } : {}),
-      });
-    } catch (err) {
-      log.error({ err, conversationId }, "Retry turn failed");
-      broadcastMessage({
-        type: "conversation_error",
-        conversationId,
-        code: "UNKNOWN",
-        userMessage: `Retry failed: ${err instanceof Error ? err.message : String(err)}`,
-        retryable: true,
-      });
-      // The loop's finally owns teardown once it starts; this guard covers
-      // a throw before that claim (e.g. loadFromDb). Identity-guarded: a
-      // newer turn may already own the controller field.
-      if (conversation.abortController === abortController) {
-        conversation.abortController = null;
-        conversation.setProcessing(false);
-        conversation.emitActivityState("idle", "error_terminal", {
-          requestId,
-        });
-      }
-    }
-  })();
-
-  return {
-    accepted: true as const,
-    conversationId,
-    userMessageId: anchor.id,
-    discardedCount: discarded.deletedMessageIds.length,
-  };
-}
-
 async function handleResolveMetaSlashCommand({
   pathParams = {},
   body = {},
@@ -1071,41 +891,6 @@ export const ROUTES: RouteDefinition[] = [
       conversationId: z.string(),
     }),
     handler: handleUndoLastMessage,
-  },
-  {
-    operationId: "retryLastAssistantTurn",
-    endpoint: "conversations/:id/retry",
-    method: "POST",
-    policy: {
-      requiredScopes: ["chat.write"],
-      allowedPrincipalTypes: ACTOR_PRINCIPALS,
-    },
-    summary: "Retry the last assistant turn",
-    description:
-      "Permanently discard the most recent assistant display turn (the assistant rows and " +
-      "tool-result rows after the last turn-starting user message), keep that user message, " +
-      "and re-run generation from it. Accepted immediately; the regenerated turn streams " +
-      "over SSE like a normal send.",
-    tags: ["conversations"],
-    pathParams: [{ name: "id", type: "uuid" }],
-    responseBody: z.object({
-      accepted: z.literal(true),
-      conversationId: z.string(),
-      userMessageId: z
-        .string()
-        .describe("The user message the turn is re-running from"),
-      discardedCount: z
-        .number()
-        .int()
-        .describe("Number of message rows discarded from the tail"),
-    }),
-    responseStatus: "202",
-    additionalResponses: {
-      "404": { description: "Conversation not found" },
-      "409": { description: "The assistant is currently responding" },
-      "422": { description: "No user message exists to retry from" },
-    },
-    handler: handleRetryLastAssistantTurn,
   },
   {
     operationId: "resolveConversationSlashCommand",

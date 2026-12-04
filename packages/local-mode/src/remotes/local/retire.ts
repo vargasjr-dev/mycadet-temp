@@ -9,7 +9,6 @@ import {
   getGatewayPidPath,
   getLocalInstanceDir,
 } from "./instance";
-import { loadAllAssistants } from "../../operations/lookup";
 import { getArchivePath, getMetadataPath } from "./archive";
 import { isLocalEntry } from "../../lockfile-contract";
 import type { LockfileAssistant } from "../../lockfile-contract";

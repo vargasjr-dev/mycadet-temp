@@ -387,13 +387,6 @@ export function buildRemoteWebIndexHtml(
   return `${script}${html}`;
 }
 
-/** Whether a TCP listener already holds `port` on the loopback. */
-async function isPortInUse(port: number): Promise<boolean> {
-  // The package's connect probe is the repo's one port-usage tracker —
-  // true means something is listening, so the port is taken.
-  return await probePort(port);
-}
-
 /**
  * The first free loopback port at or above `startPort`, scanning a short band,
  * or null when the whole band is busy.
@@ -403,7 +396,7 @@ export async function findAvailableServerPort(
   attempts = 20,
 ): Promise<number | null> {
   for (let port = startPort; port < startPort + attempts; port++) {
-    if (await isPortInUse(port)) {
+    if (await probePort(port)) {
       continue;
     }
     return port;

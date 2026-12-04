@@ -3,108 +3,19 @@ import { describe, expect, test } from "bun:test";
 import {
   applyHatchConfig,
   buildHatchConfigValues,
-  buildNestedConfig,
 } from "../remotes/local/hatch-config";
 
 describe("hatch-config", () => {
-  test("buildNestedConfig only converts dot-notation values", () => {
-    expect(
-      buildNestedConfig({
-        "llm.default.provider": "anthropic",
-        "llm.default.model": "claude-sonnet-4-6",
-      }),
-    ).toEqual({
-      llm: {
-        default: {
-          provider: "anthropic",
-          model: "claude-sonnet-4-6",
-        },
-      },
-    });
-  });
-
-  test("buildNestedConfig preserves nested fragments like profile overrides", () => {
-    expect(
-      buildNestedConfig({
-        "llm.activeProfile": "quality-optimized",
-        "llm.profiles.quality-optimized.provider": "anthropic",
-        "llm.profiles.quality-optimized.model": "claude-opus-4-7",
-        "llm.profiles.quality-optimized.maxTokens": "32000",
-      }),
-    ).toEqual({
-      llm: {
-        activeProfile: "quality-optimized",
-        profiles: {
-          "quality-optimized": {
-            provider: "anthropic",
-            model: "claude-opus-4-7",
-            maxTokens: "32000",
-          },
-        },
-      },
-    });
-  });
-
-  test("buildNestedConfig does not invent a mainAgent callSite for Anthropic defaults", () => {
-    expect(
-      buildNestedConfig({
-        "llm.default.provider": "anthropic",
-        "llm.default.model": "claude-opus-4-7",
-        "llm.callSites.mainAgent.model": "claude-haiku-4-5-20251001",
-      }),
-    ).toEqual({
-      llm: {
-        default: {
-          provider: "anthropic",
-          model: "claude-opus-4-7",
-        },
-        callSites: {
-          mainAgent: {
-            model: "claude-haiku-4-5-20251001",
-          },
-        },
-      },
-    });
-  });
-
-  test("buildHatchConfigValues adds the default hatch provider and the client's timezone when no config exists", () => {
-    expect(buildHatchConfigValues({}, "anthropic")).toEqual({
+  test("buildHatchConfigValues seeds the picked provider and the client's timezone", () => {
+    expect(buildHatchConfigValues("anthropic")).toEqual({
       "llm.default.provider": "anthropic",
-      "ui.detectedTimezone": Intl.DateTimeFormat().resolvedOptions().timeZone,
-    });
-  });
-
-  test("buildHatchConfigValues keeps an explicit ui.detectedTimezone", () => {
-    expect(
-      buildHatchConfigValues(
-        { "ui.detectedTimezone": "Asia/Tokyo" },
-        "anthropic",
-      ),
-    ).toEqual({
-      "llm.default.provider": "anthropic",
-      "ui.detectedTimezone": "Asia/Tokyo",
-    });
-  });
-
-  test("buildHatchConfigValues preserves explicit provider config", () => {
-    expect(
-      buildHatchConfigValues(
-        {
-          "llm.default.provider": "openai",
-          "llm.default.model": "gpt-5.4",
-        },
-        "anthropic",
-      ),
-    ).toEqual({
-      "llm.default.provider": "openai",
-      "llm.default.model": "gpt-5.4",
       "ui.detectedTimezone": Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
   });
 
   test("buildHatchConfigValues skips internal hatches without provider setup", () => {
-    expect(buildHatchConfigValues({}, undefined)).toEqual({});
-    expect(buildHatchConfigValues({}, null)).toEqual({});
+    expect(buildHatchConfigValues(undefined)).toEqual({});
+    expect(buildHatchConfigValues(null)).toEqual({});
   });
 
   test("applyHatchConfig sets each dotted path through the config API", async () => {

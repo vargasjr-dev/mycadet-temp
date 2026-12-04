@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { AssistantEventHub } from "../runtime/assistant-event-hub.js";
+import { isObjectRecord } from "../util/object.js";
 import { jsonObjectSchema } from "./helpers/json-object-schema.js";
 import { setConfig } from "./helpers/set-config.js";
 
@@ -43,12 +45,7 @@ const addMessageMock = mock(
 mock.module("../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,
-  addMessage: (
-    conversationId: string,
-    role: string,
-    content: string,
-    options?: { metadata?: Record<string, unknown> },
-  ) => addMessageMock(conversationId, role, content, options),
+  addMessage: addMessageMock,
   getMessages: () => [],
   provenanceFromTrustContext: () => undefined,
   setConversationOriginChannelIfUnset: () => {},
@@ -69,7 +66,7 @@ mock.module("../runtime/trust-context-resolver.js", () => ({
     sourceChannel: "cadet",
   }),
   withSourceChannel: (sourceChannel: unknown, ctx: unknown) => ({
-    ...(ctx as Record<string, unknown>),
+    ...(isObjectRecord(ctx) ? ctx : {}),
     sourceChannel,
   }),
 }));
@@ -101,10 +98,7 @@ mock.module("../runtime/guardian-reply-router.js", () => ({
 import type { AuthContext } from "../runtime/auth/types.js";
 import { handleSendMessage } from "../runtime/routes/conversation-routes.js";
 import { callHandler } from "./helpers/call-route-handler.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 
 const testAuthContext: AuthContext = {
   subject: "actor:self:test-user",
@@ -178,13 +172,12 @@ function makeSendMessageDeps() {
     setHostBrowserProxy: () => {},
     setHostCuProxy: () => {},
     addPreactivatedSkillId: () => {},
-    modeSessions: mockUnownedModeSessions(),
   });
 
   return {
     sendMessageDeps: {
       getOrCreateConversation: async () => session,
-      assistantEventHub: { publish: async () => {} } as any,
+      assistantEventHub: new AssistantEventHub(),
       resolveAttachments: () => [],
     },
   };

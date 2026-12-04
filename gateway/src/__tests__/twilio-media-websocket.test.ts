@@ -1,12 +1,7 @@
 import { describe, test, expect, mock, beforeEach, afterAll } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
-let testConfig = makeConfig();
-mock.module("../config.js", () => ({
-  getConfig: () => testConfig,
-}));
 
 const {
   closeTwilioMediaStream,
@@ -62,30 +57,6 @@ const WS_CLOSED = WebSocket.CLOSED; // 3
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  const merged: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
-    port: 7830,
-    runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    trustProxy: false,
-    ...overrides,
-  };
-  return merged;
-}
 
 /**
  * Lightweight fake that mimics a Bun ServerWebSocket for the media-stream handler.
@@ -229,8 +200,6 @@ describe("handleTwilioMediaWs", () => {
   });
 
   test("succeeds with path-based callSessionId and token", () => {
-    const config = makeConfig({});
-    testConfig = config;
     const req = new Request(
       `http://localhost:7830/webhooks/twilio/media-stream/sess-42/${TEST_TOKEN}`,
     );
@@ -257,13 +226,11 @@ describe("handleTwilioMediaWs", () => {
     expect(upgradeData.wsType).toBe("twilio-media-stream");
     expect(upgradeData.callSessionId).toBe("sess-42");
     expect(upgradeData.assistantRuntimeBaseUrl).toBe(
-      config.assistantRuntimeBaseUrl,
+      "http://127.0.0.1:7821",
     );
   });
 
   test("legacy: succeeds with query-based callSessionId and token", () => {
-    const config = makeConfig({});
-    testConfig = config;
     const req = new Request(
       `http://localhost:7830/webhooks/twilio/media-stream?callSessionId=sess-42&token=${TEST_TOKEN}`,
     );
@@ -286,8 +253,6 @@ describe("handleTwilioMediaWs", () => {
   });
 
   test("calls server.upgrade when Authorization header provides valid token", () => {
-    const config = makeConfig({});
-    testConfig = config;
     const req = new Request(
       "http://localhost:7830/webhooks/twilio/media-stream/sess-42",
       { headers: { authorization: `Bearer ${TEST_TOKEN}` } },
@@ -302,8 +267,6 @@ describe("handleTwilioMediaWs", () => {
   });
 
   test("returns 500 when server.upgrade fails", () => {
-    const config = makeConfig({});
-    testConfig = config;
     const req = new Request(
       `http://localhost:7830/webhooks/twilio/media-stream/sess-1/${TEST_TOKEN}`,
     );
@@ -333,8 +296,6 @@ describe("handleTwilioMediaWs", () => {
   });
 
   test("returns 401 when token is missing from legacy query request", () => {
-    const config = makeConfig({});
-    testConfig = config;
     const req = new Request(
       "http://localhost:7830/webhooks/twilio/media-stream?callSessionId=sess-1",
     );
@@ -407,8 +368,6 @@ describe("handleTwilioMediaWs", () => {
   });
 
   test("returns 401 when path-based token is invalid", () => {
-    const config = makeConfig({});
-    testConfig = config;
     const req = new Request(
       "http://localhost:7830/webhooks/twilio/media-stream/sess-1/wrong-token",
     );
@@ -457,7 +416,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -490,7 +449,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -508,7 +467,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -530,7 +489,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -549,7 +508,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -572,7 +531,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -597,7 +556,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -614,7 +573,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -631,7 +590,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -645,7 +604,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -662,7 +621,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 
@@ -681,7 +640,7 @@ describe("the twilio media stream websocket handlers", () => {
     const ws = createFakeDownstreamWs({
       wsType: "twilio-media-stream",
       callSessionId: "sess-1",
-      assistantRuntimeBaseUrl: "http://localhost:7821",
+      assistantRuntimeBaseUrl: "http://127.0.0.1:7821",
     });
     openTwilioMediaWebsocket(ws as never);
 

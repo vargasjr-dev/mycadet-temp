@@ -13,8 +13,10 @@ import {
   forwardedIdentityFromClaims,
 } from "../../auth/token-exchange.js";
 import { admitActorToken } from "../../auth/actor-token-revocation.js";
+import { getClientIp } from "../../util/get-client-ip.js";
 import type { TokenClaims } from "../../auth/types.js";
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import { isLoopbackAddress } from "../../util/is-loopback-address.js";
@@ -108,215 +110,210 @@ export async function handleRuntimeProxy(
   req: Request,
   clientIp?: string,
 ): Promise<Response> {
-  const config = getConfig();
-  {
-    const start = performance.now();
-    const url = new URL(req.url);
+  const start = performance.now();
+  const url = new URL(req.url);
 
-    // Block forwarding of /webhooks/* paths — these are gateway-only.
-    if (WEBHOOK_PATH_RE.test(url.pathname)) {
+  // Block forwarding of /webhooks/* paths — these are gateway-only.
+  if (WEBHOOK_PATH_RE.test(url.pathname)) {
+    log.warn(
+      { method: req.method, path: url.pathname },
+      "Blocked runtime proxy forwarding of webhook path",
+    );
+    return Response.json(
+      { error: "Not found", source: "gateway" },
+      { status: 404 },
+    );
+  }
+
+  req = withOAuthProxyGrantPath(req);
+  url.pathname = new URL(req.url).pathname;
+
+  // IPC fast-path: when the client sends X-Cadet-Proxy-Server: ipc and
+  // the route is in the schema cache, serve via IPC instead of HTTP.
+  // Auth is handled inside tryIpcProxy — it replicates the same JWT
+  // validation as the HTTP path below.
+  const ipcResponse = await tryIpcProxy(req);
+  if (ipcResponse) return ipcResponse;
+
+  // Validate the edge JWT (aud=cadet-gateway) when auth is required.
+  // On success, mint an exchange token (aud=cadet-daemon) for the runtime.
+  // When auth is not required (or OPTIONS), mint a service token instead —
+  // the gateway always authenticates itself to the daemon regardless of the
+  // client-facing auth setting.
+  //
+  let forwardedIdentity: ForwardedIdentity;
+  const authHeader = req.headers.get("authorization");
+
+  if (req.method !== "OPTIONS") {
+    // Cookie custody: a served-gateway browser holds no token in JS — its
+    // credential is the cadet_web_access cookie, and the edge middleware
+    // accepts it as the bearer's fallback (extractBearerToken). The proxy
+    // runs the same extraction: a bearer header still wins, the cookie
+    // stands in when the header is absent, and a malformed header is still
+    // a reject. Without the fallback every assistant-scoped route the
+    // catch-all serves 401s for the served web, forever (a fresh pairing
+    // cookie included).
+    const edgeJwt = extractBearerToken(req);
+    if (!edgeJwt) {
       log.warn(
         { method: req.method, path: url.pathname },
-        "Blocked runtime proxy forwarding of webhook path",
+        hasAuthorizationHeader(req)
+          ? "Runtime proxy auth rejected: malformed Authorization header"
+          : "Runtime proxy auth rejected: no Authorization header or access cookie",
       );
-      return Response.json(
-        { error: "Not found", source: "gateway" },
-        { status: 404 },
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const result = validateEdgeToken(edgeJwt);
+    if (!result.ok) {
+      log.warn(
+        { method: req.method, path: url.pathname, reason: result.reason },
+        "Runtime proxy auth rejected: edge token validation failed",
       );
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
-
-    req = withOAuthProxyGrantPath(req);
-    url.pathname = new URL(req.url).pathname;
-
-    // IPC fast-path: when the client sends X-Cadet-Proxy-Server: ipc and
-    // the route is in the schema cache, serve via IPC instead of HTTP.
-    // Auth is handled inside tryIpcProxy — it replicates the same JWT
-    // validation as the HTTP path below.
-    const ipcResponse = await tryIpcProxy(req, config);
-    if (ipcResponse) return ipcResponse;
-
-    // Validate the edge JWT (aud=cadet-gateway) when auth is required.
-    // On success, mint an exchange token (aud=cadet-daemon) for the runtime.
-    // When auth is not required (or OPTIONS), mint a service token instead —
-    // the gateway always authenticates itself to the daemon regardless of the
-    // client-facing auth setting.
-    //
-    let forwardedIdentity: ForwardedIdentity;
-    const authHeader = req.headers.get("authorization");
-
-    if (config.runtimeProxyRequireAuth && req.method !== "OPTIONS") {
-      // Cookie custody: a served-gateway browser holds no token in JS — its
-      // credential is the cadet_web_access cookie, and the edge middleware
-      // accepts it as the bearer's fallback (extractBearerToken). The proxy
-      // runs the same extraction: a bearer header still wins, the cookie
-      // stands in when the header is absent, and a malformed header is still
-      // a reject. Without the fallback every assistant-scoped route the
-      // catch-all serves 401s for the served web, forever (a fresh pairing
-      // cookie included).
-      const edgeJwt = extractBearerToken(req);
-      if (!edgeJwt) {
-        log.warn(
-          { method: req.method, path: url.pathname },
-          hasAuthorizationHeader(req)
-            ? "Runtime proxy auth rejected: malformed Authorization header"
-            : "Runtime proxy auth rejected: no Authorization header or access cookie",
-        );
-        return Response.json({ error: "Unauthorized" }, { status: 401 });
-      }
-      const result = validateEdgeToken(edgeJwt);
-      if (!result.ok) {
-        log.warn(
-          { method: req.method, path: url.pathname, reason: result.reason },
-          "Runtime proxy auth rejected: edge token validation failed",
-        );
-        return Response.json({ error: "Unauthorized" }, { status: 401 });
-      }
-      if (!admitActorToken(edgeJwt, result.claims).admitted) {
-        log.warn(
-          { method: req.method, path: url.pathname },
-          "Runtime proxy auth rejected: actor token revoked",
-        );
-        return Response.json({ error: "Unauthorized" }, { status: 401 });
-      }
-      forwardedIdentity = forwardedIdentityFromClaims(
-        result.claims,
-        result.claims.scope_profile,
+    if (!admitActorToken(edgeJwt, result.claims).admitted) {
+      log.warn(
+        { method: req.method, path: url.pathname },
+        "Runtime proxy auth rejected: actor token revoked",
       );
-    } else {
-      forwardedIdentity = unauthenticatedForwardedIdentity(authHeader);
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
-
-    // The daemon uses flat /v1/... paths. Rewrite any legacy
-    // /v1/assistants/:assistantId/... requests from clients to flat paths.
-    let upstreamPath = url.pathname;
-    const assistantScopedMatch = url.pathname.match(
-      /^\/v1\/assistants\/[^/]+\/(.+)$/,
+    forwardedIdentity = forwardedIdentityFromClaims(
+      result.claims,
+      result.claims.scope_profile,
     );
-    if (assistantScopedMatch) {
-      upstreamPath = `/v1/${assistantScopedMatch[1]}`;
-    }
+  } else {
+    forwardedIdentity = unauthenticatedForwardedIdentity(authHeader);
+  }
 
-    const upstream = buildUpstreamUrl(
-      config.assistantRuntimeBaseUrl,
-      upstreamPath,
-      url.search,
-    );
+  // The daemon uses flat /v1/... paths. Rewrite any legacy
+  // /v1/assistants/:assistantId/... requests from clients to flat paths.
+  let upstreamPath = url.pathname;
+  const assistantScopedMatch = url.pathname.match(
+    /^\/v1\/assistants\/[^/]+\/(.+)$/,
+  );
+  if (assistantScopedMatch) {
+    upstreamPath = `/v1/${assistantScopedMatch[1]}`;
+  }
 
-    const reqHeaders = prepareUpstreamHeaders(
-      new Headers(req.headers),
-      forwardedIdentity,
-    );
+  const upstream = buildUpstreamUrl(
+    getAssistantRuntimeBaseUrl(),
+    upstreamPath,
+    url.search,
+  );
 
-    // Inject the real client IP so the runtime can rate-limit per-user,
-    // overwriting any client-supplied value to prevent spoofing.
-    // Strip the header for loopback peers: the runtime rejects any request
-    // with x-forwarded-for in bare-metal mode, and forwarding 127.0.0.1
-    // conveys no useful information.
-    if (clientIp && !isLoopbackAddress(clientIp)) {
-      reqHeaders.set("x-forwarded-for", clientIp);
-    } else {
-      reqHeaders.delete("x-forwarded-for");
-    }
+  const reqHeaders = prepareUpstreamHeaders(
+    new Headers(req.headers),
+    forwardedIdentity,
+  );
 
-    // Use a manual AbortController so the timeout only covers the connection
-    // phase (waiting for response headers). Once headers arrive, the timeout is
-    // cleared so streaming responses (SSE, chunked) can run indefinitely.
-    const { controller, clear } = createTimeoutController(
-      config.runtimeTimeoutMs,
-    );
+  // Inject the real client IP so the runtime can rate-limit per-user,
+  // overwriting any client-supplied value to prevent spoofing.
+  // Strip the header for loopback peers: the runtime rejects any request
+  // with x-forwarded-for in bare-metal mode, and forwarding 127.0.0.1
+  // conveys no useful information.
+  if (clientIp && !isLoopbackAddress(clientIp)) {
+    reqHeaders.set("x-forwarded-for", clientIp);
+  } else {
+    reqHeaders.delete("x-forwarded-for");
+  }
 
-    // Buffer the request body instead of streaming req.body to avoid
-    // Content-Length mismatches when Bun re-sends a ReadableStream, which
-    // can cause the upstream to reject the request with a bare 400.
-    const hasBody = req.method !== "GET" && req.method !== "HEAD";
-    const bodyBuffer = hasBody ? await req.arrayBuffer() : null;
-    if (bodyBuffer !== null) {
-      reqHeaders.set("content-length", String(bodyBuffer.byteLength));
-    }
+  // Use a manual AbortController so the timeout only covers the connection
+  // phase (waiting for response headers). Once headers arrive, the timeout is
+  // cleared so streaming responses (SSE, chunked) can run indefinitely.
+  const { controller, clear } = createTimeoutController(getRuntimeTimeoutMs());
 
-    let response: Response;
-    try {
-      response = await fetchImpl(upstream, {
-        method: req.method,
-        headers: reqHeaders,
-        body: bodyBuffer,
-        signal: controller.signal,
-      });
-      clear();
-    } catch (err) {
-      clear();
-      const duration = Math.round(performance.now() - start);
-      if (isTimeoutError(err)) {
-        log.error(
-          {
-            method: req.method,
-            path: url.pathname,
-            duration,
-            timeoutMs: config.runtimeTimeoutMs,
-          },
-          "Upstream request timed out",
-        );
-        return Response.json({ error: "Gateway Timeout" }, { status: 504 });
-      }
-      log.error(
-        { err, method: req.method, path: url.pathname, duration },
-        "Upstream connection failed",
-      );
-      return Response.json({ error: "Bad Gateway" }, { status: 502 });
-    }
+  // Buffer the request body instead of streaming req.body to avoid
+  // Content-Length mismatches when Bun re-sends a ReadableStream, which
+  // can cause the upstream to reject the request with a bare 400.
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  const bodyBuffer = hasBody ? await req.arrayBuffer() : null;
+  if (bodyBuffer !== null) {
+    reqHeaders.set("content-length", String(bodyBuffer.byteLength));
+  }
 
-    const resHeaders = stripHopByHop(new Headers(response.headers));
+  let response: Response;
+  try {
+    response = await fetchImpl(upstream, {
+      method: req.method,
+      headers: reqHeaders,
+      body: bodyBuffer,
+      signal: controller.signal,
+    });
+    clear();
+  } catch (err) {
+    clear();
     const duration = Math.round(performance.now() - start);
-
-    if (response.status >= 400) {
-      // Buffer the bytes rather than decoding to text: an error body that is
-      // not valid UTF-8, such as one the OAuth passthrough carries verbatim
-      // from a provider, has to reach the client unchanged. Only the byte
-      // count is logged: bodies here are written by the daemon or by a third
-      // party, carry other people's data, and the log serializers redact only
-      // `err`/`req`/`res`.
-      const bodyBytes = new Uint8Array(await response.arrayBuffer());
-      // Both headers describe a framing this hop redoes around the buffer,
-      // except on a HEAD: there they describe the entity upstream is
-      // reporting on, which is the whole of what a HEAD answers, and the
-      // empty buffer is not that entity.
-      const head = req.method === "HEAD";
-      if (!head) {
-        resHeaders.set("content-length", String(bodyBytes.byteLength));
-        resHeaders.delete("content-encoding");
-      }
-      const level = response.status >= 500 ? "error" : "warn";
-      log[level](
+    if (isTimeoutError(err)) {
+      log.error(
         {
           method: req.method,
           path: url.pathname,
-          status: response.status,
           duration,
-          bodyBytes: bodyBytes.byteLength,
+          timeoutMs: getRuntimeTimeoutMs(),
         },
-        "Upstream returned error",
+        "Upstream request timed out",
       );
-      return new Response(head ? null : bodyBytes, {
-        status: response.status,
-        headers: resHeaders,
-      });
+      return Response.json({ error: "Gateway Timeout" }, { status: 504 });
     }
+    log.error(
+      { err, method: req.method, path: url.pathname, duration },
+      "Upstream connection failed",
+    );
+    return Response.json({ error: "Bad Gateway" }, { status: 502 });
+  }
 
-    log.info(
+  const resHeaders = stripHopByHop(new Headers(response.headers));
+  const duration = Math.round(performance.now() - start);
+
+  if (response.status >= 400) {
+    // Buffer the bytes rather than decoding to text: an error body that is
+    // not valid UTF-8, such as one the OAuth passthrough carries verbatim
+    // from a provider, has to reach the client unchanged. Only the byte
+    // count is logged: bodies here are written by the daemon or by a third
+    // party, carry other people's data, and the log serializers redact only
+    // `err`/`req`/`res`.
+    const bodyBytes = new Uint8Array(await response.arrayBuffer());
+    // Both headers describe a framing this hop redoes around the buffer,
+    // except on a HEAD: there they describe the entity upstream is
+    // reporting on, which is the whole of what a HEAD answers, and the
+    // empty buffer is not that entity.
+    const head = req.method === "HEAD";
+    if (!head) {
+      resHeaders.set("content-length", String(bodyBytes.byteLength));
+      resHeaders.delete("content-encoding");
+    }
+    const level = response.status >= 500 ? "error" : "warn";
+    log[level](
       {
         method: req.method,
         path: url.pathname,
         status: response.status,
         duration,
+        bodyBytes: bodyBytes.byteLength,
       },
-      "Proxy request completed",
+      "Upstream returned error",
     );
-
-    return new Response(response.body, {
+    return new Response(head ? null : bodyBytes, {
       status: response.status,
       headers: resHeaders,
     });
   }
+
+  log.info(
+    {
+      method: req.method,
+      path: url.pathname,
+      status: response.status,
+      duration,
+    },
+    "Proxy request completed",
+  );
+
+  return new Response(response.body, {
+    status: response.status,
+    headers: resHeaders,
+  });
 }
 
 export const ROUTES: RouteDefinition[] = [
@@ -326,7 +323,7 @@ export const ROUTES: RouteDefinition[] = [
     // POST — sends, steering, deletes — and this row is their only route).
     path: /^\//,
     auth: "track-failures",
-    handler: (req, _params, getClientIp) =>
-      handleRuntimeProxy(req, getClientIp()),
+    handler: (req, _params, server) =>
+      handleRuntimeProxy(req, getClientIp(req, server)),
   },
 ];

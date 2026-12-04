@@ -59,6 +59,14 @@ afterEach(async () => {
   credentialMetadataList = [];
 });
 
+function listeningPort(server: http.Server): number {
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected the test server to be listening on a TCP port");
+  }
+  return address.port;
+}
+
 function makeTemplate(
   hostPattern: string,
   headerName = "Authorization",
@@ -141,7 +149,7 @@ describe("policyCallback credential injection", () => {
       res.end("ok");
     });
     await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
-    const echoPort = (echo.address() as { port: number }).port;
+    const echoPort = listeningPort(echo);
 
     try {
       const tpl = makeTemplate("127.0.0.1", "Authorization", "Key ");
@@ -182,7 +190,7 @@ describe("policyCallback credential injection", () => {
       res.end("ok");
     });
     await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
-    const echoPort = (echo.address() as { port: number }).port;
+    const echoPort = listeningPort(echo);
 
     try {
       const tpl = makeTemplate("127.0.0.1", "Authorization", "Bearer ");
@@ -222,7 +230,7 @@ describe("policyCallback credential injection", () => {
       res.end("ok");
     });
     await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
-    const echoPort = (echo.address() as { port: number }).port;
+    const echoPort = listeningPort(echo);
 
     try {
       const tpl = makeTemplate("127.0.0.1");
@@ -260,7 +268,7 @@ describe("policyCallback credential injection", () => {
       res.end("ok");
     });
     await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
-    const echoPort = (echo.address() as { port: number }).port;
+    const echoPort = listeningPort(echo);
 
     try {
       const tpl = makeTemplate("127.0.0.1");
@@ -457,7 +465,7 @@ describe("composeWith injection", () => {
       res.end("ok");
     });
     await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
-    const echoPort = (echo.address() as { port: number }).port;
+    const echoPort = listeningPort(echo);
 
     try {
       const tpl: CredentialInjectionTemplate = {
@@ -518,7 +526,7 @@ describe("composeWith injection", () => {
       res.end("ok");
     });
     await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
-    const echoPort = (echo.address() as { port: number }).port;
+    const echoPort = listeningPort(echo);
 
     try {
       const tpl: CredentialInjectionTemplate = {
@@ -571,7 +579,7 @@ describe("composeWith injection", () => {
       res.end("ok");
     });
     await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
-    const echoPort = (echo.address() as { port: number }).port;
+    const echoPort = listeningPort(echo);
 
     try {
       const tpl: CredentialInjectionTemplate = {
@@ -614,7 +622,7 @@ describe("composeWith injection", () => {
       res.end("ok");
     });
     await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
-    const echoPort = (echo.address() as { port: number }).port;
+    const echoPort = listeningPort(echo);
 
     try {
       const tpl: CredentialInjectionTemplate = {
@@ -675,7 +683,7 @@ describe("composeWith injection", () => {
       res.end("ok");
     });
     await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
-    const echoPort = (echo.address() as { port: number }).port;
+    const echoPort = listeningPort(echo);
 
     try {
       const tpl: CredentialInjectionTemplate = {

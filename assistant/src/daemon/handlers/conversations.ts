@@ -6,7 +6,7 @@ import {
   getConversation,
 } from "../../persistence/conversation-crud.js";
 import { resolveConversationId } from "../../persistence/conversation-key-store.js";
-import { isSuppressedQueuedMessage } from "../../persistence/conversation-types.js";
+import { isEchoSuppressedUserMessage } from "../../persistence/conversation-types.js";
 import { broadcastMessage } from "../../runtime/assistant-event-hub.js";
 import { resolveCapabilities } from "../../runtime/capabilities.js";
 import * as pendingInteractions from "../../runtime/pending-interactions.js";
@@ -296,7 +296,7 @@ function mayActOnQueuedMessage(
  * and the only signal that closes out a queued row that never runs: without it
  * a client that didn't originate the delete leaves the pending indicator up
  * forever, since no `message_dequeued` is ever coming. Rows with no
- * client-visible queued counterpart ({@link isSuppressedQueuedMessage} —
+ * client-visible queued counterpart ({@link isEchoSuppressedUserMessage} —
  * hidden sends and daemon-injected subagent/ACP/wake notifications) are
  * suppressed for the same reason they get no ack: they have no client row to
  * close.
@@ -358,7 +358,7 @@ function consumeQueuedMessage(
   queued: QueuedMessage,
 ): void {
   conversation.removeQueuedMessage(queued.requestId);
-  if (!isSuppressedQueuedMessage(queued.metadata)) {
+  if (!isEchoSuppressedUserMessage(queued.metadata)) {
     queued.onEvent({
       type: "message_queued_deleted",
       conversationId,
@@ -533,7 +533,7 @@ export function answerParkedQuestionWithEnqueuedMessage(
   if (
     queued.isInteractive === false ||
     queued.metadata?.automated === true ||
-    isSuppressedQueuedMessage(queued.metadata)
+    isEchoSuppressedUserMessage(queued.metadata)
   ) {
     return false;
   }

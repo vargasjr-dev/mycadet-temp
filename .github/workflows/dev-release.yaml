@@ -34,7 +34,26 @@ env:
   CREDENTIAL_EXECUTOR_IMAGE_NAME: mycadet-credential-executor-dev
 
 jobs:
+  # Only dvargasfuertes may kick off a dev release by hand. The 2am Eastern
+  # schedule fires as github-actions[bot] and passes through untouched; any
+  # other workflow_dispatch actor — a human collaborator, a bot token, an
+  # agent — fails here before a single build or publish leg can start. Every
+  # root job needs this job, so the failure cascades through the whole graph
+  # (the publish legs' !cancelled() ifs all require needs.*.result ==
+  # 'success', which a skipped need never satisfies).
+  authorize-dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Authorize the dispatch actor
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.actor }}" != "dvargasfuertes" ]; then
+            echo "::error::Dev releases may only be dispatched by dvargasfuertes (actor: ${{ github.actor }})"
+            exit 1
+          fi
+
   compute-version:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
@@ -60,6 +79,7 @@ jobs:
   # ── CI Checks (gate image builds) ───────────────────────────────────────
 
   ci-assistant-lint:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -85,6 +105,7 @@ jobs:
         working-directory: assistant
 
   ci-assistant-types:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -112,6 +133,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
 
   ci-assistant-tests:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -145,6 +167,7 @@ jobs:
           TEST_SHARD: "${{ matrix.shard }}/8"
 
   ci-gateway:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -171,6 +194,7 @@ jobs:
         working-directory: gateway
 
   ci-credential-executor:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -193,6 +217,7 @@ jobs:
         working-directory: credential-executor
 
   ci-local-mode:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -215,6 +240,7 @@ jobs:
         working-directory: packages/local-mode
 
   ci-cli:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -240,6 +266,7 @@ jobs:
         working-directory: cli
 
   ci-web-lint:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -262,6 +289,7 @@ jobs:
         working-directory: clients/web
 
   ci-web-types:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -286,6 +314,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
 
   ci-web-tests:
+    needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -326,7 +355,7 @@ jobs:
   # being released is not on npm yet, so this check validates the image
   # recipe; the release's own bits are validated by the ci-* family.
   ci-remote-images:
-    needs: [compute-version]
+    needs: [authorize-dispatch, compute-version]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

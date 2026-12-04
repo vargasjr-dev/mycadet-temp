@@ -12,7 +12,6 @@
  * these tests observe has to come from the client deciding for itself.
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { makeGatewayConfig } from "./helpers/gateway-config.js";
 import type { NormalizedSlackEvent } from "../slack/message-schemas.js";
 import {
   DEFAULT_PONG_DEADLINE_MS,
@@ -159,7 +158,8 @@ class FakeSocket implements SlackSocketLike {
   }
 }
 
-function makeConfig(): SlackSocketModeConfig {
+/** The socket-mode client's own config — unrelated to gateway env config. */
+function makeSocketModeConfig(): SlackSocketModeConfig {
   return {
     appToken: "xapp-test",
     botToken: "xoxb-test",
@@ -169,7 +169,6 @@ function makeConfig(): SlackSocketModeConfig {
     botUsername: "assistant",
     botId: "BBOT",
     teamName: "Example Team",
-    gatewayConfig: makeGatewayConfig(),
     threadMode: "mention_then_thread",
   };
 }
@@ -184,7 +183,7 @@ async function startClient(
 ) {
   const clock = new FakeClock();
   const sockets: FakeSocket[] = [];
-  const client = new SlackSocketModeClient(makeConfig(), onEvent, {
+  const client = new SlackSocketModeClient(makeSocketModeConfig(), onEvent, {
     createSocket: () => {
       const socket = new FakeSocket();
       sockets.push(socket);

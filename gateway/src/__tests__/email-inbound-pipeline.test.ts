@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import type { Logger } from "pino";
-import type { GatewayConfig } from "../config.js";
 import { StringDedupCache } from "../dedup-cache.js";
 import type { CadetEmailPayload } from "../email/normalize.js";
 
@@ -37,11 +36,6 @@ mock.module("../runtime/client.js", () => ({
   resetConversation: mock(() => Promise.resolve()),
 }));
 
-const attachmentConfig = {
-  maxAttachmentBytes: { email: 25 * 1024 * 1024, default: 100 * 1024 * 1024 },
-  maxAttachmentConcurrency: 3,
-} as unknown as GatewayConfig;
-
 const { runEmailInboundPipeline } =
   await import("../email/inbound-pipeline.js");
 
@@ -51,8 +45,6 @@ const silentLog = {
   debug: () => {},
   error: () => {},
 } as unknown as Logger;
-
-const config = {} as GatewayConfig;
 
 const payload: CadetEmailPayload = {
   from: "alice@example.com",
@@ -68,7 +60,6 @@ function pipelineOpts(
   overrides?: Partial<Parameters<typeof runEmailInboundPipeline>[0]>,
 ) {
   return {
-    config,
     log: silentLog,
     label: "Mailgun",
     source: "mailgun",
@@ -111,7 +102,7 @@ describe("runEmailInboundPipeline", () => {
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
     const forwardOptions = (
       handleInboundMock.mock.calls[0] as unknown[]
-    )[2] as {
+    )[1] as {
       sourceMetadata: Record<string, unknown>;
     };
     expect(forwardOptions.sourceMetadata.emailProvider).toBe("mailgun");
@@ -262,7 +253,6 @@ describe("runEmailInboundPipeline", () => {
   it("uploads inline attachments and forwards their ids", async () => {
     const response = await runEmailInboundPipeline(
       pipelineOpts({
-        config: attachmentConfig,
         cadetPayload: {
           ...payload,
           attachments: [
@@ -280,7 +270,7 @@ describe("runEmailInboundPipeline", () => {
     expect(uploadAttachmentMock).toHaveBeenCalledTimes(1);
     const forwardOptions = (
       handleInboundMock.mock.calls[0] as unknown[]
-    )[2] as { attachmentIds?: string[] };
+    )[1] as { attachmentIds?: string[] };
     expect(forwardOptions.attachmentIds).toEqual(["att-1"]);
   });
 
@@ -292,7 +282,6 @@ describe("runEmailInboundPipeline", () => {
     dedupCache.reserve("key-1");
     const response = await runEmailInboundPipeline(
       pipelineOpts({
-        config: attachmentConfig,
         dedupCache,
         cadetPayload: {
           ...payload,

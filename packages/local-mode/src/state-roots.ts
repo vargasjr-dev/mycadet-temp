@@ -17,7 +17,6 @@ export type StateRoot = (typeof STATE_ROOTS)[number];
  * file hygiene belongs to the harness side, not this layer.
  */
 export function persistent(
-  path: string,
   stat: import("node:fs").Stats | tar.ReadEntry,
 ): boolean {
   return "isFile" in stat
@@ -26,11 +25,14 @@ export function persistent(
 }
 
 /** Remove non-regular entries (sockets, fifos) a docker-cp tar may carry. */
-export async function pruneTransient(root: string, relative = ""): Promise<void> {
+export async function pruneTransient(
+  root: string,
+  relative = "",
+): Promise<void> {
   for (const name of await readdir(join(root, relative))) {
     const path = posix.join(relative, name);
     const stat = await lstat(join(root, path));
-    if (!persistent(path, stat))
+    if (!persistent(stat))
       await rm(join(root, path), { recursive: true, force: true });
     else if (stat.isDirectory()) await pruneTransient(root, path);
   }

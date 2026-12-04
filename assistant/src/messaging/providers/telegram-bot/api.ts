@@ -7,6 +7,8 @@
  * identical.
  */
 
+import { z } from "zod";
+
 import { credentialKey } from "../../../security/credential-key.js";
 import { getSecureKeyResultAsync } from "../../../security/secure-keys.js";
 import { BackendUnavailableError, ConfigError } from "../../../util/errors.js";
@@ -65,29 +67,27 @@ function redactBotTokens(value: string): string {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-interface TelegramApiResponse<T> {
-  ok: boolean;
-  result?: T;
-  description?: string;
-  parameters?: { retry_after?: number };
-}
+const telegramEnvelopeSchema = z.object({
+  ok: z.boolean().optional(),
+  result: z.unknown(),
+  description: z.string().optional(),
+  parameters: z.object({ retry_after: z.number().optional() }).optional(),
+});
 
-/** The Bot API envelope, or undefined when the body is not JSON. */
-function parseTelegramBody<T>(
-  body: string,
-): TelegramApiResponse<T> | undefined {
+/** The Bot API envelope, or undefined when the JSON cannot be decoded. */
+function parseTelegramBody(body: string) {
   try {
-    return JSON.parse(body) as TelegramApiResponse<T>;
+    return telegramEnvelopeSchema.parse(JSON.parse(body));
   } catch {
     return undefined;
   }
 }
 
-function telegramCall<T>(
+function telegramCall(
   method: string,
   doFetch: () => Promise<Response>,
-): Promise<T> {
-  return retryableCall<T>({
+): Promise<unknown> {
+  return retryableCall<unknown>({
     provider: "Telegram",
     operation: method,
     maxRetries: TELEGRAM_DEFAULT_MAX_RETRIES,
@@ -96,15 +96,15 @@ function telegramCall<T>(
     doFetch,
     // Telegram errors can echo the bot token, which is in the request URL.
     redact: redactBotTokens,
-    detailFrom: (body) => parseTelegramBody<T>(body)?.description,
+    detailFrom: (body) => parseTelegramBody(body)?.description,
     retryAfterFrom: (_response, body) => {
-      const retryAfter = parseTelegramBody<T>(body)?.parameters?.retry_after;
+      const retryAfter = parseTelegramBody(body)?.parameters?.retry_after;
       return retryAfter != null ? String(retryAfter) : null;
     },
     nonRetryableError: ({ message, detail }) =>
       new TelegramNonRetryableError(message, detail),
     decode: (body, response) => {
-      const data = parseTelegramBody<T>(body);
+      const data = parseTelegramBody(body);
       if (!data) {
         throw new Error(
           body
@@ -152,22 +152,15 @@ async function resolveBotToken(): Promise<string> {
 // Public API
 // ---------------------------------------------------------------------------
 
-export interface TelegramMessage {
-  message_id: number;
-  chat: { id: number };
-  date: number;
-  text?: string;
-}
-
 /**
  * Call a Telegram Bot API method with a JSON body.
  */
-export async function callTelegramBotApi<T>(
+export async function callTelegramBotApi(
   method: string,
   body: Record<string, unknown>,
-): Promise<T> {
+): Promise<unknown> {
   const botToken = await resolveBotToken();
-  return telegramCall<T>(method, () =>
+  return telegramCall(method, () =>
     fetch(`${TELEGRAM_API_BASE}/bot${botToken}/${method}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -180,12 +173,12 @@ export async function callTelegramBotApi<T>(
 /**
  * Call a Telegram Bot API method with a multipart/form-data body.
  */
-export async function callTelegramBotApiMultipart<T>(
+export async function callTelegramBotApiMultipart(
   method: string,
   form: FormData,
-): Promise<T> {
+): Promise<unknown> {
   const botToken = await resolveBotToken();
-  return telegramCall<T>(method, () =>
+  return telegramCall(method, () =>
     fetch(`${TELEGRAM_API_BASE}/bot${botToken}/${method}`, {
       method: "POST",
       body: form,

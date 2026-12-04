@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 import type {
@@ -22,7 +23,7 @@ import {
 } from "../plugins/plugin-execution-context.js";
 import { TokenExpiredError } from "../security/token-manager.js";
 import { PermissionDeniedError, ToolError } from "../util/errors.js";
-import { pathExists, safeStatSync } from "../util/fs.js";
+import { safeStatSync } from "../util/fs.js";
 import { truncateForLog } from "../util/logger.js";
 import { runInToolProcessContext } from "../util/tool-process-context.js";
 import {
@@ -529,7 +530,7 @@ async function computePreviewDiff(
         return undefined;
       }
       const filePath = pathCheck.resolved;
-      const isNewFile = !pathExists(filePath);
+      const isNewFile = !existsSync(filePath);
       if (!isNewFile) {
         const stat = safeStatSync(filePath);
         if (!stat || stat.size > MAX_FILE_SIZE_BYTES) {

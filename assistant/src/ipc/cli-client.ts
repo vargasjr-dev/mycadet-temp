@@ -22,9 +22,9 @@ const log = getLogger("cli-ipc-client");
 // Types (mirror cli-server.ts protocol)
 // ---------------------------------------------------------------------------
 
-type IpcResponse = {
+type IpcResponse<T = unknown> = {
   id: string;
-  result?: unknown;
+  result?: T;
   error?: string;
   /** HTTP-style status code mirrored from `RouteError.statusCode`. */
   statusCode?: number;
@@ -160,12 +160,12 @@ export async function cliIpcCall<T = unknown>(
       { once: true },
     );
 
-    const reader = new IpcFrameReader(
+    const reader = new IpcFrameReader<T>(
       (envelope) => {
         if (envelope.id !== reqId) {
           return;
         }
-        const msg: IpcResponse = envelope;
+        const msg: IpcResponse<T> = envelope;
         if (msg.error) {
           finish({
             ok: false,
@@ -175,7 +175,7 @@ export async function cliIpcCall<T = unknown>(
             ...(msg.errorDetails != null && { errorDetails: msg.errorDetails }),
           });
         } else {
-          finish({ ok: true, result: msg.result as T });
+          finish({ ok: true, result: msg.result });
         }
       },
       (err) => finish({ ok: false, error: err.message }),

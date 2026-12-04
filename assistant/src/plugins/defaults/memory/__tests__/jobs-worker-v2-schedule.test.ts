@@ -124,7 +124,9 @@ function backdateBuffer(mtimeMs: number): void {
   utimesSync(join(tmpWorkspace, "memory", "buffer.md"), when, when);
 }
 
-function countPendingJobs(type: string): number {
+function countPendingJobs(
+  type: (typeof memoryJobs.$inferSelect)["type"],
+): number {
   return getMemoryDb()!
     .select()
     .from(memoryJobs)

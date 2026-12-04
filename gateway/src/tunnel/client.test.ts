@@ -9,7 +9,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { GatewayConfig } from "../config.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
 import type { CredentialCache } from "../credential-cache.js";
 import { credentialKey } from "../credential-key.js";
@@ -153,29 +152,6 @@ function makeManualTimerApi(delays: number[], callbacks: Array<() => void>) {
       return fn;
     },
     clearTimeout: () => {},
-  };
-}
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    logFile: { dir: join(workspaceDir, "logs"), retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 1,
-      slack: 1,
-      whatsapp: 1,
-      default: 1,
-    },
-    maxAttachmentConcurrency: 1,
-    maxWebhookPayloadBytes: 1,
-    port: 7830,
-    routingEntries: [],
-    runtimeInitialBackoffMs: 1,
-    runtimeMaxRetries: 0,
-    runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 1,
-    trustProxy: false,
-    ...overrides,
   };
 }
 
@@ -336,7 +312,7 @@ describe("TunnelClient", () => {
     // The client always constructs now — the shutdown list wants a uniform
     // stop — but with no base URL it is inert: start opens no socket and
     // schedules no reconnect, and getStatus answers an idle client.
-    const client = createTunnelClient(makeConfig(), {
+    const client = createTunnelClient({
       credentials: makeCredentials({}),
       configFile: makeConfigFileCache({ count: 0 }),
     });
@@ -849,9 +825,6 @@ describe("TunnelClient", () => {
         publicBaseUrl: "https://ngrok.example.test",
         otherIngressSetting: "keep-me",
       },
-      gateway: {
-        runtimeProxyRequireAuth: false,
-      },
     });
     const client = makeClient({ sockets });
 
@@ -870,9 +843,6 @@ describe("TunnelClient", () => {
         otherIngressSetting: "keep-me",
         publicBaseUrl: "https://tunnel-public.example.test/",
         publicBaseUrlManagedBy: "tunnel",
-      },
-      gateway: {
-        runtimeProxyRequireAuth: false,
       },
     });
   });
@@ -1051,7 +1021,7 @@ describe("TunnelClient", () => {
     });
     expect(invalidations.count).toBe(2);
 
-    const freshClient = createTunnelClient(makeConfig(), {
+    const freshClient = createTunnelClient({
       credentials: makeCredentials({}),
       configFile: makeConfigFileCache(invalidations),
     });
@@ -1110,7 +1080,7 @@ describe("TunnelClient", () => {
       },
     });
 
-    const managedClient = createTunnelClient(makeConfig(), {
+    const managedClient = createTunnelClient({
       credentials: makeCredentials({}),
       configFile: makeConfigFileCache(invalidations),
     });
@@ -1138,7 +1108,7 @@ describe("TunnelClient", () => {
       },
     });
 
-    const manualClient = createTunnelClient(makeConfig(), {
+    const manualClient = createTunnelClient({
       credentials: makeCredentials({}),
       configFile: makeConfigFileCache(invalidations),
     });

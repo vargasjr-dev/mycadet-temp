@@ -6,7 +6,13 @@
  * rendering deps (`ChatMarkdownMessage`, `MessageHoverActions`, `ToolCallChip`,
  * `surfaces`, `ChatAttachments`) so the real `TranscriptRow` runs and
  * produces queryable text content. We deliberately do NOT mock
- * `./TranscriptRow` — `mock.module()` is process-global in bun:test and
+ * `./TranscriptRow` — `// The Inspect-availability gate reads live daemon config over react-query;
+// this suite pins the row's render order, not the gate, so hold the door open.
+mock.module("@/domains/chat/inspector/use-inspect-available", () => ({
+  useInspectAvailable: () => true,
+}));
+
+mock.module()` is process-global in bun:test and
  * stubbing TranscriptRow at the module level here leaks into other test
  * files (e.g. `Transcript.test.tsx`) that still need the real component.
  *
@@ -50,6 +56,7 @@ mock.module(
 // ---------------------------------------------------------------------------
 
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type { DisplayMessage } from "@/domains/chat/types/types";
 import type {
@@ -57,7 +64,8 @@ import type {
   TranscriptItem,
 } from "@/domains/chat/transcript/types";
 
-import { LatestTurnRow } from "@/domains/chat/transcript/latest-turn-row";
+const { LatestTurnRow } =
+  await import("@/domains/chat/transcript/latest-turn-row");
 
 import { textBody } from "@/domains/chat/utils/message-test-helpers";
 function userMessageItem(id: string, content: string): MessageItem {
@@ -80,6 +88,15 @@ function assistantMessageItem(id: string, content: string): MessageItem {
 
 const noop = () => {};
 
+// The row tree reads daemon config and attachment blobs over react-query;
+// these tests pin markup structure, so serve the queries a quiet client.
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false } },
+});
+const withQueryClient = (children: React.ReactNode) => (
+  <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+);
+
 const sharedProps = {
   onSurfaceAction: noop,
   onSecretSubmit: noop,
@@ -94,11 +111,13 @@ describe("LatestTurnRow render order", () => {
       assistantMessageItem("a2", "SECOND_RESPONSE"),
     ];
     const html = renderToStaticMarkup(
-      <LatestTurnRow
-        anchorMessage={anchor}
-        responseItems={responseItems}
-        {...sharedProps}
-      />,
+      withQueryClient(
+        <LatestTurnRow
+          anchorMessage={anchor}
+          responseItems={responseItems}
+          {...sharedProps}
+        />,
+      ),
     );
 
     const anchorIdx = html.indexOf("ANCHOR_CONTENT");
@@ -116,11 +135,13 @@ describe("LatestTurnRow render order", () => {
   test("no avatar slot / latest-edge sentinel rendered (both live in Transcript)", () => {
     const anchor = userMessageItem("u1", "hello");
     const html = renderToStaticMarkup(
-      <LatestTurnRow
-        anchorMessage={anchor}
-        responseItems={[]}
-        {...sharedProps}
-      />,
+      withQueryClient(
+        <LatestTurnRow
+          anchorMessage={anchor}
+          responseItems={[]}
+          {...sharedProps}
+        />,
+      ),
     );
     expect(html).not.toContain('data-latest-assistant-avatar="true"');
     expect(html).not.toContain('data-latest-edge="true"');
@@ -129,11 +150,13 @@ describe("LatestTurnRow render order", () => {
   test("data-latest-turn marker stays on the root", () => {
     const anchor = userMessageItem("u1", "hello");
     const html = renderToStaticMarkup(
-      <LatestTurnRow
-        anchorMessage={anchor}
-        responseItems={[]}
-        {...sharedProps}
-      />,
+      withQueryClient(
+        <LatestTurnRow
+          anchorMessage={anchor}
+          responseItems={[]}
+          {...sharedProps}
+        />,
+      ),
     );
     expect(html).toContain('data-latest-turn="true"');
   });

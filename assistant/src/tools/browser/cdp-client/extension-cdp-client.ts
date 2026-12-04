@@ -1,9 +1,12 @@
+import { z } from "zod";
+
 import type { HostBrowserProxy } from "../../../daemon/host-browser-proxy.js";
 import { getLogger } from "../../../util/logger.js";
 import { safeStringSlice } from "../../../util/unicode.js";
 import type { CdpErrorCode } from "./errors.js";
 import { CdpError } from "./errors.js";
 import type { CdpClientKind, ScopedCdpClient, TabInfo } from "./types.js";
+import { tabInfoSchema } from "./types.js";
 
 const log = getLogger("extension-cdp-client");
 
@@ -60,11 +63,11 @@ export class ExtensionCdpClient implements ScopedCdpClient {
     private readonly targetClientId?: string,
   ) {}
 
-  async send<T = unknown>(
+  async send(
     method: string,
     params?: Record<string, unknown>,
     signal?: AbortSignal,
-  ): Promise<T> {
+  ): Promise<unknown> {
     if (this.disposed) {
       throw new CdpError("disposed", "ExtensionCdpClient already disposed", {
         cdpMethod: method,
@@ -174,7 +177,7 @@ export class ExtensionCdpClient implements ScopedCdpClient {
       );
     }
 
-    return parsed as T;
+    return parsed;
   }
 
   dispose(): void {
@@ -200,8 +203,10 @@ export class ExtensionCdpClient implements ScopedCdpClient {
 
   /** List all open browser tabs via `Cadet.listTabs`. */
   async listTabs(): Promise<TabInfo[]> {
-    const result = await this.send<{ tabs: TabInfo[] }>("Cadet.listTabs", {});
-    return Array.isArray(result?.tabs) ? result.tabs : [];
+    const result = z
+      .looseObject({ tabs: z.array(tabInfoSchema) })
+      .safeParse(await this.send("Cadet.listTabs", {}));
+    return result.success ? result.data.tabs : [];
   }
 
   /** Select (activate) an existing tab via `Cadet.selectTab`. */
@@ -212,7 +217,15 @@ export class ExtensionCdpClient implements ScopedCdpClient {
     title?: string;
     clientId?: string;
   }> {
-    return this.send("Cadet.selectTab", { tabId });
+    return z
+      .looseObject({
+        tabId: z.number().optional(),
+        windowId: z.number().optional(),
+        url: z.string().optional(),
+        title: z.string().optional(),
+        clientId: z.string().optional(),
+      })
+      .parse(await this.send("Cadet.selectTab", { tabId }));
   }
 
   /** Close a browser tab via `Cadet.closeTab`. */
@@ -221,7 +234,13 @@ export class ExtensionCdpClient implements ScopedCdpClient {
     tabId: number;
     clientId?: string;
   }> {
-    return this.send("Cadet.closeTab", { tabId });
+    return z
+      .looseObject({
+        closed: z.boolean(),
+        tabId: z.number(),
+        clientId: z.string().optional(),
+      })
+      .parse(await this.send("Cadet.closeTab", { tabId }));
   }
 }
 

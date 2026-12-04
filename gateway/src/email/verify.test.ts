@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, it, expect } from "bun:test";
-import { verifyEmailWebhookSignature } from "./verify.js";
+import { verifyCadetSignature } from "../http/cadet-signature.js";
 
 const SECRET = "test-webhook-secret-1234";
 
@@ -10,40 +10,40 @@ function computeSignature(body: string, secret: string): string {
   );
 }
 
-describe("verifyEmailWebhookSignature", () => {
+describe("verifyCadetSignature", () => {
   const body = '{"from":"sender@example.com","to":"bot@mycadet.bot"}';
 
   it("accepts a valid HMAC signature", () => {
     const headers = new Headers({
       "cadet-signature": computeSignature(body, SECRET),
     });
-    expect(verifyEmailWebhookSignature(headers, body, SECRET)).toBe(true);
+    expect(verifyCadetSignature(headers, body, SECRET)).toBe(true);
   });
 
   it("rejects a wrong secret", () => {
     const headers = new Headers({
       "cadet-signature": computeSignature(body, "wrong-secret"),
     });
-    expect(verifyEmailWebhookSignature(headers, body, SECRET)).toBe(false);
+    expect(verifyCadetSignature(headers, body, SECRET)).toBe(false);
   });
 
   it("rejects when header is missing", () => {
     const headers = new Headers();
-    expect(verifyEmailWebhookSignature(headers, body, SECRET)).toBe(false);
+    expect(verifyCadetSignature(headers, body, SECRET)).toBe(false);
   });
 
   it("rejects when secret is empty", () => {
     const headers = new Headers({
       "cadet-signature": computeSignature(body, SECRET),
     });
-    expect(verifyEmailWebhookSignature(headers, body, "")).toBe(false);
+    expect(verifyCadetSignature(headers, body, "")).toBe(false);
   });
 
   it("rejects when header value is empty", () => {
     const headers = new Headers({
       "cadet-signature": "",
     });
-    expect(verifyEmailWebhookSignature(headers, body, SECRET)).toBe(false);
+    expect(verifyCadetSignature(headers, body, SECRET)).toBe(false);
   });
 
   it("rejects a signature without sha256= prefix", () => {
@@ -53,16 +53,14 @@ describe("verifyEmailWebhookSignature", () => {
     const headers = new Headers({
       "cadet-signature": digest,
     });
-    expect(verifyEmailWebhookSignature(headers, body, SECRET)).toBe(false);
+    expect(verifyCadetSignature(headers, body, SECRET)).toBe(false);
   });
 
   it("rejects when body has been tampered with", () => {
     const headers = new Headers({
       "cadet-signature": computeSignature(body, SECRET),
     });
-    expect(verifyEmailWebhookSignature(headers, "tampered body", SECRET)).toBe(
-      false,
-    );
+    expect(verifyCadetSignature(headers, "tampered body", SECRET)).toBe(false);
   });
 
   it("produces different signatures for different bodies", () => {
@@ -71,15 +69,15 @@ describe("verifyEmailWebhookSignature", () => {
     expect(sig1).not.toBe(sig2);
 
     const headers1 = new Headers({ "cadet-signature": sig1 });
-    expect(verifyEmailWebhookSignature(headers1, "body-a", SECRET)).toBe(true);
-    expect(verifyEmailWebhookSignature(headers1, "body-b", SECRET)).toBe(false);
+    expect(verifyCadetSignature(headers1, "body-a", SECRET)).toBe(true);
+    expect(verifyCadetSignature(headers1, "body-b", SECRET)).toBe(false);
   });
 
   it("rejects a truncated hex digest", () => {
     const headers = new Headers({
       "cadet-signature": "sha256=abcd1234",
     });
-    expect(verifyEmailWebhookSignature(headers, body, SECRET)).toBe(false);
+    expect(verifyCadetSignature(headers, body, SECRET)).toBe(false);
   });
 
   it("rejects non-ASCII hex values without throwing (Buffer byte length divergence)", () => {
@@ -91,6 +89,6 @@ describe("verifyEmailWebhookSignature", () => {
       "cadet-signature": `sha256=${nonAsciiHex}`,
     });
     // Must return false cleanly — not throw
-    expect(verifyEmailWebhookSignature(headers, body, SECRET)).toBe(false);
+    expect(verifyCadetSignature(headers, body, SECRET)).toBe(false);
   });
 });

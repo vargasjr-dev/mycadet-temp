@@ -19,7 +19,7 @@ import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import {
-  getCatalogProvider,
+  getProviderDefinition,
   listCatalogProviderIds,
   listCatalogProviders,
 } from "../provider-catalog.js";
@@ -145,7 +145,7 @@ describe("TTS provider catalog / client artifact consistency", () => {
     const violations: string[] = [];
     for (const clientEntry of clientCatalog.providers) {
       try {
-        const assistantEntry = getCatalogProvider(clientEntry.id);
+        const assistantEntry = getProviderDefinition(clientEntry.id);
         if (clientEntry.displayName !== assistantEntry.displayName) {
           violations.push(
             `"${clientEntry.id}": client="${clientEntry.displayName}" vs assistant="${assistantEntry.displayName}"`,
@@ -173,7 +173,7 @@ describe("TTS provider catalog / client artifact consistency", () => {
     const violations: string[] = [];
     for (const clientEntry of clientCatalog.providers) {
       try {
-        const assistantEntry = getCatalogProvider(clientEntry.id);
+        const assistantEntry = getProviderDefinition(clientEntry.id);
         if (clientEntry.subtitle !== assistantEntry.subtitle) {
           violations.push(
             `"${clientEntry.id}": client="${clientEntry.subtitle}" vs assistant="${assistantEntry.subtitle}"`,
@@ -195,7 +195,7 @@ describe("TTS provider catalog / client artifact consistency", () => {
     const violations: string[] = [];
     for (const clientEntry of clientCatalog.providers) {
       try {
-        const assistantEntry = getCatalogProvider(clientEntry.id);
+        const assistantEntry = getProviderDefinition(clientEntry.id);
         if (
           clientEntry.supportsVoiceSelection !==
           assistantEntry.supportsVoiceSelection
@@ -220,7 +220,7 @@ describe("TTS provider catalog / client artifact consistency", () => {
     const violations: string[] = [];
     for (const clientEntry of clientCatalog.providers) {
       try {
-        const assistantEntry = getCatalogProvider(clientEntry.id);
+        const assistantEntry = getProviderDefinition(clientEntry.id);
         const cg = clientEntry.credentialsGuide;
         const ag = assistantEntry.credentialsGuide;
         if (cg && ag) {

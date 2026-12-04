@@ -82,12 +82,12 @@ function seedRow(id: string, parentConversationId: string): void {
   upsertSubagentRecord(rec);
 }
 
-function deleteConversationViaRoute(id: string): Promise<unknown> {
+async function deleteConversationViaRoute(id: string): Promise<unknown> {
   return deleteRoute.handler({
     pathParams: { id },
     body: {},
     headers: {},
-  }) as Promise<unknown>;
+  });
 }
 
 describe("DELETE /conversations/:id - subagent row purge order", () => {

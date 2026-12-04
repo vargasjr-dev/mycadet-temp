@@ -16,7 +16,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/bun-sqlite";
-import type { GatewayConfig } from "../config.js";
 import { SlackStore } from "../db/slack-store.js";
 import * as schema from "../db/schema.js";
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
@@ -61,7 +60,7 @@ mock.module("../runtime/client.js", () => ({
     }
   },
   forwardToRuntime: mock(
-    async (_config: GatewayConfig, payload: RuntimeInboundPayload) => {
+    async (payload: RuntimeInboundPayload) => {
       runtimePayloads.push(payload);
       return { accepted: true, duplicate: false, eventId: "runtime-event-1" };
     },
@@ -112,30 +111,6 @@ const OUR_BOT_ID = "B0000000SELF";
 const OTHER_BOT_ID = "B0000000OTHR";
 
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1_000;
-
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    maxWebhookPayloadBytes: 1024 * 1024,
-    port: 7830,
-    // Intentionally empty: no conversation_id entry for CHANNEL, so
-    // `isChannelSubscribed` cannot mask the arming behaviour under test.
-    routingEntries: [],
-    runtimeInitialBackoffMs: 500,
-    runtimeMaxRetries: 2,
-    runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
-    trustProxy: false,
-  };
-}
 
 function createSlackStore(): { rawDb: Database; store: SlackStore } {
   const rawDb = new Database(":memory:");
@@ -217,7 +192,6 @@ function createHarness(
     botId: OUR_BOT_ID,
     botUsername: "assistant",
     teamName: "Example Team",
-    gatewayConfig: makeConfig(),
     threadMode: "mention_then_thread",
     ...overrides,
   };

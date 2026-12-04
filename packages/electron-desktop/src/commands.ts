@@ -4,10 +4,10 @@ import { DEFAULT_ACCELERATORS, type CadetCommand } from "@mycadet/ipc-contract";
 
 import {
   closeCommandPaletteWindow,
-  dispatchToMainWindow,
   isCommandPaletteWindowFocused,
   openCommandPaletteWindow,
 } from "./command-palette-window";
+import { dispatchToMain } from "./main-window";
 import { onSettingChange, readSetting, writeSetting } from "./settings";
 
 export type CadetCommandKind = CadetCommand["kind"];
@@ -137,7 +137,7 @@ export const dispatchToFocused = (command: CadetCommand): void => {
     return;
   }
   if (isCommandPaletteWindowFocused()) {
-    dispatchToMainWindow(command);
+    dispatchToMain(command);
     return;
   }
   const target =

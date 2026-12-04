@@ -14,7 +14,7 @@ import {
   pairingCancel,
   pairingPoll,
   pairingStart,
-  saveLockfileAssistant,
+  registerImportedPairing,
 } from "@mycadet/local-mode";
 import { isRetryablePairingReason } from "@mycadet/service-contracts/remote-web-pairing";
 
@@ -88,29 +88,6 @@ function reportImported(result: {
       ? "Note: the assistant issued an access-only token, so this connection will expire. Run `cadet connect import` again with a fresh pairing link when it does."
       : "Note: this connection includes a refresh credential, so it can renew itself. Re-pair only if it's revoked or the refresh credential expires.",
   );
-}
-
-/**
- * The import's registration step. Pairing never defines or saves a lockfile
- * entry — imports create entries; pairs pair with a defined one — so this
- * command defines the entry from the exchange's identity facts (the canonical
- * custom encoding every reader derives from) and saves it through the owning
- * layer. The pre-check refused a colliding id before the exchange spent its
- * one-time code.
- */
-function registerImportedPairing(result: {
-  assistantId: string;
-  name: string;
-  gatewayUrl: string;
-}): void {
-  const gateway = new URL(result.gatewayUrl);
-  saveLockfileAssistant({
-    assistantId: result.assistantId,
-    name: result.name,
-    cloud: "custom",
-    ipAddress: gateway.hostname,
-    port: Number(gateway.port) || (gateway.protocol === "https:" ? 443 : 80),
-  });
 }
 
 export async function connectImport(): Promise<void> {
@@ -243,7 +220,13 @@ export async function connectImport(): Promise<void> {
       consecutiveFailures = 0;
 
       if (result.status === "imported") {
-        registerImportedPairing(result);
+        const registered = registerImportedPairing(result);
+        if (!registered.ok) {
+          console.error(
+            formatImportFailure(registered.status, registered.error),
+          );
+          process.exit(1);
+        }
         reportImported(result);
         return;
       }

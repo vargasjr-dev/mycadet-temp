@@ -3,8 +3,12 @@ import { describe, expect, test } from "bun:test";
 import type { ToolContext } from "../types.js";
 import { requestSystemPermissionTool } from "./request-permission.js";
 
-const ctx = (clientOs?: string): ToolContext =>
-  ({ conversationId: "c", workingDir: "/", clientOs }) as ToolContext;
+const ctx = (clientOs?: ToolContext["clientOs"]): ToolContext => ({
+  conversationId: "c",
+  workingDir: "/",
+  trustClass: "guardian",
+  clientOs,
+});
 
 describe("request_system_permission", () => {
   test("uses Windows Settings URIs for Windows clients", async () => {

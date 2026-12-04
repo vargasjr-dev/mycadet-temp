@@ -40,6 +40,7 @@ import { useTranslation } from "@/i18n";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { NATIVE_MOBILE_BARE_ICON_BUTTON } from "@/domains/chat/utils/native-mobile-button-constants";
 import type { Conversation } from "@/types/conversation-types";
+import { useInspectAvailable } from "@/domains/chat/inspector/use-inspect-available";
 import { Button, cn, SideMenu, toast } from "@mycadet/design-library";
 
 export interface AssistantSideMenuProps extends UseSidebarStateParams {
@@ -208,7 +209,7 @@ function SearchButton() {
  *       in Chats instead, so which section a conversation appears in changes
  *       but whether it appears does not
  *   Footer
- *     • caller-provided action (PreferencesMenu)
+ *     • caller-provided action (SidebarFooterActions)
  *
  * This component does **not** know that order. `useSidebarState` hands it one
  * flat `sections` array already sorted by the user's stored preference, and
@@ -275,6 +276,10 @@ export function AssistantSideMenu({
     conversations,
     conversationGroups,
   });
+
+  // Per-row Inspect menu items hide while llm request logging is off —
+  // nothing is being recorded to inspect.
+  const inspectAvailable = useInspectAvailable();
 
   const isCollapsedRail = collapsed && variant === "rail";
   /* Mirrors `SideMenu`'s own condition for mounting the resize handle. */
@@ -410,7 +415,7 @@ export function AssistantSideMenu({
     onMarkUnread: onMarkConversationUnread,
     onOpenInNewWindow,
     onShareFeedback,
-    onInspect,
+    onInspect: inspectAvailable ? onInspect : undefined,
     conversationGroups,
     onMoveToGroup,
     onCreateGroupInto,

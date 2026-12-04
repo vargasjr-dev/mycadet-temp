@@ -9,6 +9,8 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { asConversation } from "./helpers/mock-conversation.js";
+
 process.env.DISABLE_HTTP_AUTH = "true";
 
 import { ConfirmationResponse } from "../daemon/message-types/messages.js";
@@ -62,9 +64,9 @@ describe("handleConfirmationResponse guardian status sync", () => {
     const conversationObj = {
       hasPendingConfirmation: (requestId: string) =>
         requestId === "req-confirm-allow",
-      handleConfirmationResponse: mock(() => {}),
+      handleConfirmationResponse: mock((..._args: unknown[]) => {}),
     };
-    setConversation("conv-1", conversationObj as any);
+    setConversation("conv-1", asConversation(conversationObj));
 
     const msg: ConfirmationResponse = {
       type: "confirmation_response",
@@ -77,9 +79,7 @@ describe("handleConfirmationResponse guardian status sync", () => {
     expect(conversationObj).toMatchObject({
       handleConfirmationResponse: { mock: { calls: { length: 1 } } },
     });
-    expect(
-      (conversationObj.handleConfirmationResponse as any).mock.calls[0],
-    ).toEqual([
+    expect(conversationObj.handleConfirmationResponse.mock.calls[0]).toEqual([
       "req-confirm-allow",
       "allow",
       {

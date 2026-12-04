@@ -32,7 +32,6 @@ import type {
   CompanionSurfaceCardGrowth,
   CompanionSurfaceGrowth,
   CompanionSurfacePhase,
-  CompanionSurfaceSpotlight,
 } from "@/components/companion-surface";
 
 /**
@@ -129,25 +128,6 @@ const INTRO_COPY_KEYS = {
 >;
 
 /**
- * Which control on the pill the beat is about, drawn as though the pointer were
- * on it: its name and its key are revealed and the rest of the bar dims, so the
- * sentence on the card has the one thing it names lit beside it.
- *
- * One beat, one control, which is why each of the call's three has a beat. The
- * rest have none: `idle` and `meet` are the surface itself, and the Talk beats
- * and the closing offer point at the creature by walking it into the card
- * instead.
- *
- * Which beats those are is {@link companionIntroCallControlFor}'s to say, so
- * the button lit on the bar, the key armed on the keyboard and the chip drawn
- * on the card are one answer read three times. This is that answer under the
- * name the surface reads it by.
- */
-export const introSpotlight = (
-  beat: CompanionIntroBeat | null,
-): CompanionSurfaceSpotlight | undefined => companionIntroCallControlFor(beat);
-
-/**
  * The session the `call` beat draws the pill around: a call that is not
  * happening.
  *
@@ -236,7 +216,7 @@ const BEAT_CONTROLS = {
 export const introPhase = (
   beat: CompanionIntroBeat | null,
 ): CompanionSurfacePhase | null =>
-  introSpotlight(beat) === undefined ? null : "call";
+  companionIntroCallControlFor(beat) === undefined ? null : "call";
 
 /**
  * The session the call's beats draw the pill around, and how much of one each
@@ -256,7 +236,7 @@ export const introDemoState = (
   beat: CompanionIntroBeat | null,
   label: string,
 ): { call: VoiceActivityState; sharing: boolean } | null =>
-  introSpotlight(beat) === undefined
+  companionIntroCallControlFor(beat) === undefined
     ? null
     : { call: introDemoCall(label), sharing: beat !== "share" };
 
@@ -485,7 +465,7 @@ export function CompanionIntro({
   // creature with nothing between them is what made them look stranded up the
   // canvas, reserving room for a beat three presses away.
   const stepOff =
-    cardGrowth === "down" || introSpotlight(beat) === undefined
+    cardGrowth === "down" || companionIntroCallControlFor(beat) === undefined
       ? inUnits(introStepOff(cardGrowth))
       : inUnits(avatarHalf + gap) +
         COMPANION_PERCH_HOP +

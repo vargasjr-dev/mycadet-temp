@@ -261,7 +261,7 @@ function buildParams(overrides: {
       ...(overrides.trustVerdict
         ? { trustVerdict: overrides.trustVerdict }
         : {}),
-    } as never,
+    },
   };
 }
 

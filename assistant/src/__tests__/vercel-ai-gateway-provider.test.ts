@@ -2,16 +2,14 @@ import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 
 import type { AnthropicProvider } from "../providers/anthropic/client.js";
-import type { Message, SendMessageOptions } from "../providers/types.js";
+import type { Message } from "../providers/types.js";
 import { ContextOverflowError } from "../providers/types.js";
 import { VercelAIGatewayProvider } from "../providers/vercel-ai-gateway/client.js";
 import { ProviderError } from "../util/errors.js";
 
 /** Expose the protected `buildExtraCreateParams` hook for assertion. */
 class ProbeVercelAIGatewayProvider extends VercelAIGatewayProvider {
-  public probeExtras(options?: SendMessageOptions): Record<string, unknown> {
-    return this.buildExtraCreateParams(options);
-  }
+  probeExtras = this.buildExtraCreateParams.bind(this);
 }
 
 /** Swap the inner OpenAI client for a stub that captures the final wire params. */

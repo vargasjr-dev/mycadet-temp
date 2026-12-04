@@ -112,7 +112,6 @@ export interface UseStreamEventHandlerParams {
 
   // --- UI surfaces ---
   setAssetsRefreshKey: Dispatch<SetStateAction<number>>;
-  observeLiveModeSession?: (sessionId: string) => void;
 }
 
 interface UseStreamEventHandlerReturn {
@@ -150,7 +149,6 @@ export function useStreamEventHandler(
     cancelReconciliation,
     startReconciliationLoop,
     setAssetsRefreshKey,
-    observeLiveModeSession,
   } = params;
 
   // --- Refs owned by this hook (only used inside handleStreamEvent) ---
@@ -213,10 +211,6 @@ export function useStreamEventHandler(
           });
           return;
         }
-      }
-
-      if ("modeSession" in event && event.modeSession) {
-        observeLiveModeSession?.(event.modeSession.id);
       }
 
       // Snapshot store state once per event for the context object.
@@ -359,6 +353,14 @@ export function useStreamEventHandler(
         // it will produce. The placeholder marker folds onto the assistant row
         // in the rolling-snapshot reducer; there is no turn state to move.
         case "ui_surface_pending":
+          break;
+        // A photo or sight frame persisted out-of-band announced itself. It
+        // renders nothing here: the paired `sync_changed` invalidation drives
+        // the refetch that materializes the row (photos as their own turn,
+        // sight frames folded into the following user message), and the
+        // voice room's receipt strip is confirmed by the voice protocol, not
+        // by this stream.
+        case "standalone_image_persisted":
           break;
         case "ui_surface_update":
           handleUISurfaceUpdate(event, ctx);
@@ -615,7 +617,6 @@ export function useStreamEventHandler(
       startReconciliationLoop,
       queryClient,
       setAssetsRefreshKey,
-      observeLiveModeSession,
     ],
   );
 

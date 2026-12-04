@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import type {
-  memoryGraphEdges,
+import {
+  type memoryGraphEdges,
   memoryGraphNodes,
-  memoryGraphTriggers,
+  type memoryGraphTriggers,
 } from "../../../../persistence/schema/memory-graph.js";
 
 // ---------------------------------------------------------------------------
@@ -24,7 +24,8 @@ export const memoryTypeSchema = z.enum([
 export type MemoryType = z.infer<typeof memoryTypeSchema>;
 
 /** How detailed the memory is — degrades over time via consolidation. */
-export type Fidelity = typeof memoryGraphNodes.$inferSelect.fidelity;
+export const fidelitySchema = z.enum(memoryGraphNodes.fidelity.enumValues);
+export type Fidelity = z.infer<typeof fidelitySchema>;
 
 /** Shape of emotional intensity decay over time. */
 export type DecayCurve =

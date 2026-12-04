@@ -187,4 +187,55 @@ final class SameOriginAPIHandlerTests: XCTestCase {
         // cookie can ride the plain-http transport that set it.
         XCTAssertTrue(cookie.isSecure)
     }
+
+    // ── isForwardedPath — what leaves the shell's origin ───────────────────
+
+    func testForwardsTheBundleMountAndItsAssetBase() throws {
+        // The frame's document (AssistantFrame mounts the web bundle at
+        // `/web`), a deeper frame route, and the web build's hashed assets
+        // (its vite base) all ride the forward.
+        XCTAssertTrue(SameOriginAPIHandler.isForwardedPath("/web/assistant"))
+        XCTAssertTrue(
+            SameOriginAPIHandler.isForwardedPath("/web/assistant/settings")
+        )
+        XCTAssertTrue(
+            SameOriginAPIHandler.isForwardedPath("/assistant/assets/index-Cj2dR9xh.js")
+        )
+        // The API arm predates the bundle mount and keeps matching.
+        XCTAssertTrue(SameOriginAPIHandler.isForwardedPath("/v1/assistants/"))
+    }
+
+    func testKeepsTheShellOwnRoutesLocal() throws {
+        // The shell's own document routes answer from the baked bundle: the
+        // standalone router lives at `/assistant` on this very origin, one
+        // segment shallower than the web bundle's asset base, and its own
+        // assets sit at `/assets/*`. Forwarding either would empty the
+        // shell out from under itself.
+        XCTAssertFalse(SameOriginAPIHandler.isForwardedPath("/assistant"))
+        XCTAssertFalse(
+            SameOriginAPIHandler.isForwardedPath("/assistant/onboarding/research")
+        )
+        XCTAssertFalse(SameOriginAPIHandler.isForwardedPath("/assets/index-abc.js"))
+        XCTAssertFalse(SameOriginAPIHandler.isForwardedPath("/"))
+        // Prefix-boundary pins: a sibling segment never rides the mount.
+        XCTAssertFalse(SameOriginAPIHandler.isForwardedPath("/website"))
+        XCTAssertFalse(
+            SameOriginAPIHandler.isForwardedPath("/assistant/assets-old/x.js")
+        )
+    }
+
+    func testReanchorsTheFrameDocumentOntoTheBase() throws {
+        var request = URLRequest(
+            url: URL(string: "capacitor://localhost/web/assistant")!
+        )
+        request.httpMethod = "GET"
+        let forwarded = try XCTUnwrap(
+            SameOriginAPIHandler.forwardedRequest(for: request, to: base)
+        )
+        XCTAssertEqual(
+            forwarded.url?.absoluteString,
+            "http://localhost:7840/web/assistant"
+        )
+        XCTAssertEqual(forwarded.httpMethod, "GET")
+    }
 }

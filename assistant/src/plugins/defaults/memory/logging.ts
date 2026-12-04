@@ -12,6 +12,7 @@
  */
 import { getLogger as getHostLogger } from "../../../util/logger.js";
 
+// eslint-disable-next-line @mycadet/no-redundant-wrappers -- The plugin import boundary permits host logging only here.
 export function getLogger(name: string) {
   return getHostLogger(name);
 }

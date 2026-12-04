@@ -12,6 +12,7 @@ import {
   getOpenInChannelLabel,
 } from "@/utils/channel-presentation";
 import { useConversationMenuShortcuts } from "@/domains/chat/hooks/use-conversation-menu-shortcuts";
+import { useInspectAvailable } from "@/domains/chat/inspector/use-inspect-available";
 import type { Conversation } from "@/types/conversation-types";
 import { useDisplayConversationTitle } from "@/utils/conversation-title";
 
@@ -49,6 +50,7 @@ export function ChatConversationHeader({
   const { t } = useTranslation("chat");
   const doneLabels = useConversationDoneLabels();
   const displayTitle = useDisplayConversationTitle();
+  const inspectAvailable = useInspectAvailable();
   if (!activeConversation) {
     if (!assistantId) {
       return null;
@@ -119,7 +121,9 @@ export function ChatConversationHeader({
           : undefined
       }
       onInspect={
-        headerSupplements?.onInspect && activeConversation.conversationId
+        headerSupplements?.onInspect &&
+        inspectAvailable &&
+        activeConversation.conversationId
           ? () => headerSupplements.onInspect!(activeConversation)
           : undefined
       }

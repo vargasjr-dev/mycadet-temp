@@ -141,13 +141,6 @@ export interface TurnContext {
   /** Human-readable interface label (e.g. "cadet", "telegram"). */
   readonly interfaceName?: string;
   /**
-   * Client OS surface, reported independently of the transport interface.
-   * Rendered as the `client_os:` line so the model knows the cloud even
-   * though browser, mobile, and desktop apps share one `"web"`
-   * transport interface.
-   */
-  readonly clientOs?: string;
-  /**
    * The app the client has open on screen, resolved from the id the client
    * reports with each message. Rendered as the `visible_app:` line so the
    * assistant can resolve "the app" to what the user is looking at instead of

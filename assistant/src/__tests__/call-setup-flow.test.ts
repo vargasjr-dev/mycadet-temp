@@ -198,10 +198,7 @@ describe("CallSetupFlow", () => {
       const { flow, results } = createFlow();
 
       await expect(
-        flow.start(
-          { action: "not_a_real_action" } as unknown as SetupOutcome,
-          makeResolved("unknown"),
-        ),
+        flow.start({ action: "not_a_real_action" }, makeResolved("unknown")),
       ).rejects.toBeInstanceOf(UnsupportedSetupFlowError);
 
       expect(flow.getState()).toBe("idle");

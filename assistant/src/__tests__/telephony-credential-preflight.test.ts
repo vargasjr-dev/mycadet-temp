@@ -191,7 +191,7 @@ describe("resolveTelephonyCredentialReadiness", () => {
     const readiness = await resolveTelephonyCredentialReadiness();
     expect(readiness).toEqual({ status: "ready" });
     // The scan excludes the configured provider.
-    expect(fallbackScanCalls).toEqual(["compressed-only" as TtsProviderId]);
+    expect<readonly unknown[]>(fallbackScanCalls).toEqual(["compressed-only"]);
   });
 
   test("TTS not-playable with no fallback → not-ready with a tts entry naming the provider", async () => {

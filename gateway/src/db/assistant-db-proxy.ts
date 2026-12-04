@@ -8,8 +8,7 @@
  * only through this route.
  *
  * No runtime feature may use this surface. The caller allowlist — this
- * module plus `db/data-migrations/` — is enforced by
- * `__tests__/db-proxy-allowlist.test.ts`.
+ * module plus `db/data-migrations/` — is a documented invariant.
  */
 
 import { ipcCallAssistant } from "../ipc/assistant-client.js";

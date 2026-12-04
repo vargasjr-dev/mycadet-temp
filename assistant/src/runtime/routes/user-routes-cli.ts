@@ -10,8 +10,6 @@ import { join, relative } from "node:path";
 
 import { z } from "zod";
 
-import { getConfig } from "../../config/loader.js";
-import { getPublicBaseUrl } from "../../inbound/public-ingress-urls.js";
 import { getWorkspaceDir, getWorkspaceRoutesDir } from "../../util/layout.js";
 import { isObjectRecord } from "../../util/object.js";
 import { LOCAL_PRINCIPALS } from "../auth/route-policy.js";
@@ -148,15 +146,6 @@ async function discoverRoutes(routesDir: string): Promise<DiscoveredRoute[]> {
   return routes.sort((a, b) => a.routePath.localeCompare(b.routePath));
 }
 
-function tryGetPublicBaseUrl(): string | null {
-  try {
-    const config = getConfig();
-    return getPublicBaseUrl(config);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Strip a leading `/x/` (or `x/`) and surrounding slashes from a route path so
  * `routes inspect` accepts both the bare sub-path (`ping`) and the `/x/`-prefixed
@@ -170,7 +159,6 @@ function normalizeInspectPath(input: string): string {
 // ── Handlers ────────────────────────────────────────────────────────
 
 async function handleUserRoutesList() {
-  const publicBase = tryGetPublicBaseUrl();
   const workspaceDir = getWorkspaceDir();
 
   const toEntry = (xPath: string, r: DiscoveredRoute) => ({
@@ -178,7 +166,6 @@ async function handleUserRoutesList() {
     methods: r.methods,
     description: r.description ?? null,
     filePath: relative(workspaceDir, r.filePath),
-    publicUrl: publicBase ? `${publicBase}/x/${xPath}` : null,
   });
 
   const routes: ReturnType<typeof toEntry>[] = [];
@@ -227,8 +214,6 @@ async function handleUserRoutesInspect({ body = {} }: RouteHandlerArgs) {
 
   const stat = statSync(filePath);
   const { methods, description } = await inspectModule(filePath);
-  const publicBase = tryGetPublicBaseUrl();
-  const publicUrl = publicBase ? `${publicBase}/x/${routePath}` : null;
 
   return {
     ok: true,
@@ -237,7 +222,6 @@ async function handleUserRoutesInspect({ body = {} }: RouteHandlerArgs) {
       methods,
       description: description ?? null,
       filePath: relative(getWorkspaceDir(), filePath),
-      publicUrl,
       fileSize: stat.size,
       modifiedAt: stat.mtime.toISOString(),
     },
@@ -246,9 +230,9 @@ async function handleUserRoutesInspect({ body = {} }: RouteHandlerArgs) {
 
 // ── Route definitions ───────────────────────────────────────────────
 
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
-    operationId: "user_routes_list",
+    operationId: "user_routes_list" as const,
     method: "GET",
     policy: {
       requiredScopes: ["settings.read"],
@@ -258,11 +242,11 @@ export const ROUTES: RouteDefinition[] = [
     handler: handleUserRoutesList,
     summary: "List user-defined route handlers",
     description:
-      "Scan workspace routes directory for handler files and return discovered routes with methods and public URLs.",
+      "Scan workspace routes directory for handler files and return discovered routes with methods.",
     tags: ["user-routes"],
   },
   {
-    operationId: "user_routes_inspect",
+    operationId: "user_routes_inspect" as const,
     method: "POST",
     policy: {
       requiredScopes: ["settings.read"],
@@ -272,8 +256,8 @@ export const ROUTES: RouteDefinition[] = [
     handler: handleUserRoutesInspect,
     summary: "Inspect a user-defined route handler",
     description:
-      "Load a specific handler file and return its exported methods, description, file path, public URL, and metadata.",
+      "Load a specific handler file and return its exported methods, description, file path, and metadata.",
     tags: ["user-routes"],
     requestBody: InspectParams,
   },
-];
+] satisfies RouteDefinition[];

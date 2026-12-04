@@ -2,9 +2,7 @@ import type { OutgoingHttpHeaders } from "node:http";
 
 import { normalizeHttpPublicBaseUrl } from "@mycadet/service-contracts/ingress";
 
-import { getGatewayInternalBaseUrl } from "../config.js";
-import type { GatewayConfig } from "../config.js";
-import { getConfig } from "../config.js";
+import { getGatewayInternalBaseUrl, getTunnelBaseUrl } from "../config.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
 import { getConfigFileCache } from "../config-file-cache.js";
 import type { CredentialCache } from "../credential-cache.js";
@@ -787,14 +785,13 @@ export class TunnelClient {
 }
 
 export function createTunnelClient(
-  config: GatewayConfig,
   deps: {
     credentials: CredentialCache;
     configFile: ConfigFileCache;
   },
 ): TunnelClient {
   return new TunnelClient({
-    tunnelBaseUrl: config.tunnelBaseUrl,
+    tunnelBaseUrl: getTunnelBaseUrl(),
     gatewayLoopbackBaseUrl: getGatewayInternalBaseUrl(),
     credentials: deps.credentials,
     configFile: deps.configFile,
@@ -951,7 +948,7 @@ let cachedTunnelClient: TunnelClient | null = null;
  */
 export function getTunnelClient(): TunnelClient {
   if (!cachedTunnelClient) {
-    return (cachedTunnelClient = createTunnelClient(getConfig(), {
+    return (cachedTunnelClient = createTunnelClient({
       credentials: getCredentials(),
       configFile: getConfigFileCache(),
     }));

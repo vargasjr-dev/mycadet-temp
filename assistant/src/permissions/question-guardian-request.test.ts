@@ -44,18 +44,15 @@ const actualGatewayGuardianRequests =
   await import("../channels/gateway-guardian-requests.js");
 mock.module("../channels/gateway-guardian-requests.js", () => ({
   ...actualGatewayGuardianRequests,
-  createGuardianRequest: (params: Record<string, unknown>) =>
-    createGuardianRequestMock(params),
-  expireGuardianRequest: (id: string) => expireGuardianRequestMock(id),
+  createGuardianRequest: createGuardianRequestMock,
+  expireGuardianRequest: expireGuardianRequestMock,
   getGuardianRequestOrNull: (_id: string) => Promise.resolve(rowAfterExpire),
 }));
 mock.module("../approvals/guardian-card-withdrawal.js", () => ({
-  withdrawGuardianRequestCards: (params: Record<string, unknown>) =>
-    withdrawCardsMock(params),
+  withdrawGuardianRequestCards: withdrawCardsMock,
 }));
 mock.module("../runtime/question-request-guardian-bridge.js", () => ({
-  bridgeQuestionRequestToGuardian: (params: Record<string, unknown>) =>
-    bridgeMock(params),
+  bridgeQuestionRequestToGuardian: bridgeMock,
 }));
 mock.module("../runtime/pending-interactions.js", () => ({
   get: (_id: string) => pendingInteraction,

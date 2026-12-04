@@ -17,7 +17,7 @@ import {
 import { getCliLogger } from "../../util/logger.js";
 import { guessMimeType } from "../../util/mime-type.js";
 import { readStdinSync } from "../../util/read-stdin.js";
-import { resolveBundledCliModule } from "../bundled-modules.js";
+import { readCliDomains, resolveBundledCliModule } from "../bundled-modules.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
 import { registerCommand } from "../lib/register-command.js";
 import { shouldOutputJson, writeOutput } from "../output.js";
@@ -56,15 +56,26 @@ function handleEmailIpcError(
 }
 
 /**
+ * Handle a thrown error from directly-invoked email logic (no IPC hop).
+ * Same exit-code mapping as {@link handleEmailIpcError}: a null status
+ * (non-route error) → 10, >=500 → 3, >=400 → 2, else 1. In --json mode,
+ * writes a `{"error": "..."}` envelope to stdout so callers can parse it.
+ */
+async function handleEmailError(err: unknown, cmd: Command): Promise<void> {
+  const { RouteError } = await import("../../runtime/routes/errors.js");
+  const statusCode = err instanceof RouteError ? err.statusCode : undefined;
+  const message = err instanceof Error ? err.message : "Unknown error";
+  handleEmailIpcError({ ok: false, error: message, statusCode }, cmd);
+}
+
+/**
  * Loaded lazily because config/env pulls the full config-loader graph. Sync
  * require rather than import(): commander invokes help-text callbacks
  * synchronously, so there is no place to await a module load.
  */
 function assistantDomain(): string {
-  const { getAssistantDomain } = resolveBundledCliModule(
-    "configEnv",
-    () =>
-      loadModule("../../config/env.js") as typeof import("../../config/env.js"),
+  const { getAssistantDomain } = resolveBundledCliModule("configEnv", () =>
+    readCliDomains(loadModule("../../config/env.js")),
   );
   return getAssistantDomain();
 }
@@ -180,7 +191,7 @@ Examples:
           "after",
           () => `
 Shows the email address registered for this assistant along with
-current usage and quota information from the cloud.
+current usage.
 
 Examples:
   $ assistant email status
@@ -190,45 +201,43 @@ Examples:
   Sent:     12 / 100 (daily)
   Received: 5 (today)
   Monthly:  42 sent, 18 received
+  Provider: cadet
 
   $ assistant email status --json
-  {"address":"hi@mybot.${assistantDomain()}","status":"active","created_at":"2026-04-15T...","usage":{...}}`,
+  {"provider":"cadet","address":"hi@mybot.${assistantDomain()}","status":"active","created_at":"2026-04-15T...","usage":{...}}`,
         )
         .action(async (_opts: unknown, cmd: Command) => {
-          const r = await cliIpcCall<{
-            address: string;
-            status: string;
-            created_at: string;
-            usage: {
-              sent_today: number;
-              daily_limit: number;
-              received_today: number;
-              sent_this_month: number;
-              received_this_month: number;
-            };
-          }>("email_status", {});
-          if (!r.ok) {
-            return handleEmailIpcError(
-              { ok: false, error: r.error, statusCode: r.statusCode },
-              cmd,
-            );
-          }
-          const statusData = r.result!;
-          if (shouldOutputJson(cmd)) {
-            writeOutput(cmd, statusData);
-          } else {
-            log.info(`Address:  ${statusData.address}`);
-            log.info(`Status:   ${statusData.status}`);
-            log.info(`Since:    ${statusData.created_at.split("T")[0]}`);
-            if (statusData.usage) {
-              log.info(
-                `Sent:     ${statusData.usage.sent_today} / ${statusData.usage.daily_limit} (daily)`,
-              );
-              log.info(`Received: ${statusData.usage.received_today} (today)`);
-              log.info(
-                `Monthly:  ${statusData.usage.sent_this_month} sent, ${statusData.usage.received_this_month} received`,
-              );
+          // Invoked directly — no IPC hop. The status logic lives in
+          // email/cloud.ts beside the cloud client it drives.
+          const { getEmailStatus } = await import("../../email/cloud.js");
+          try {
+            const statusData = await getEmailStatus();
+            if (shouldOutputJson(cmd)) {
+              writeOutput(cmd, statusData);
+            } else if (statusData.provider === "cadet") {
+              log.info(`Address:  ${statusData.address}`);
+              log.info(`Status:   ${statusData.status}`);
+              if (statusData.created_at) {
+                log.info(`Since:    ${statusData.created_at.split("T")[0]}`);
+              }
+              if (statusData.usage) {
+                log.info(
+                  `Sent:     ${statusData.usage.sent_today} / ${statusData.usage.daily_limit} (daily)`,
+                );
+                log.info(
+                  `Received: ${statusData.usage.received_today} (today)`,
+                );
+                log.info(
+                  `Monthly:  ${statusData.usage.sent_this_month} sent, ${statusData.usage.received_this_month} received`,
+                );
+              }
+              log.info(`Provider: cadet`);
+            } else {
+              log.info(`Provider: ${statusData.provider}`);
+              log.info(`Status:    ${statusData.status}`);
             }
+          } catch (err) {
+            await handleEmailError(err, cmd);
           }
         });
 

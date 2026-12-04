@@ -9,5 +9,13 @@ export const metadata = createMetadata({
 });
 
 export default function RoadmapPage() {
-  return <RoadmapContent />;
+  // The marketing shell has no docs-shell ancestor, so the docs reading
+  // width (.docs-shell .docs-main) doesn't apply — mirror the docs layout's
+  // centered content row here: same 1280px band, padding, and content+TOC
+  // flex, with the reading column capped in marketing.css.
+  return (
+    <div className="mx-auto flex w-full max-w-[1280px] items-start gap-6 px-4 py-6 md:px-10 md:pb-10 md:pt-5">
+      <RoadmapContent />
+    </div>
+  );
 }

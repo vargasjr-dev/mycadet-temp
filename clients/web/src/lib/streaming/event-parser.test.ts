@@ -1930,22 +1930,16 @@ describe("parseAssistantEvent", () => {
   });
 
   describe("user_message_echo", () => {
-    test("accepts a marked camera frame echo", () => {
-      const data = {
-        type: "user_message_echo",
-        text: "(camera frame)",
-        messageId: "frame-1",
-        cameraFrame: true,
-      } satisfies AssistantEvent;
-      expect(parseEvent(data)).toEqual(data);
-    });
-
-    test("rejects a false camera frame marker", () => {
+    test("rejects an unknown cameraFrame field (stale-daemon marker)", () => {
+      // A daemon older than the marker's removal still tags frame echoes;
+      // the strict schema drops the whole echo and the client recovers the
+      // row through the following sync_changed invalidation.
       expect(
         parseEvent({
           type: "user_message_echo",
           text: "(camera frame)",
-          cameraFrame: false,
+          messageId: "frame-1",
+          cameraFrame: true,
         }).type,
       ).toBe("unknown");
     });

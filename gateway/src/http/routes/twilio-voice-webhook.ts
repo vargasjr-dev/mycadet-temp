@@ -1,5 +1,4 @@
 import { LOCAL_ASSISTANT_ID } from "../../assistant-id.js";
-import { getConfig } from "../../config.js";
 import { getConfigFileCache } from "../../config-file-cache.js";
 import { getCredentials } from "../../credential-cache.js";
 import { getLogger } from "../../logger.js";
@@ -43,12 +42,11 @@ function escapeXml(str: string): string {
 export async function handleTwilioVoiceWebhook(
   req: Request,
 ): Promise<Response> {
-  const config = getConfig();
   const caches = {
     credentials: getCredentials(),
     configFile: getConfigFileCache(),
   };
-  const validation = await validateTwilioWebhookRequest(req, config, caches);
+  const validation = await validateTwilioWebhookRequest(req, caches);
   if (validation instanceof Response) return validation;
 
   const { params } = validation;
@@ -77,7 +75,7 @@ export async function handleTwilioVoiceWebhook(
     }
 
     const phoneRouting = params.To
-      ? resolveAssistantByPhoneNumber(config, params.To, caches.configFile)
+      ? resolveAssistantByPhoneNumber(params.To, caches.configFile)
       : undefined;
 
     if (phoneRouting && "assistantId" in phoneRouting) {
@@ -89,11 +87,7 @@ export async function handleTwilioVoiceWebhook(
     } else {
       // Phone-number lookup missed — fall through to standard routing
       // instead of silently forwarding with no assistant ID.
-      const fallbackRouting = resolveAssistant(
-        config,
-        params.From,
-        params.From,
-      );
+      const fallbackRouting = resolveAssistant(params.From, params.From);
 
       if (isRejection(fallbackRouting)) {
         // The only rejection resolveAssistant produces is a missing
@@ -207,11 +201,9 @@ export async function handleTwilioVoiceWebhook(
   try {
     const platformCloudId = await resolveCloudAssistantId();
     const runtimeResponse = await forwardTwilioVoiceWebhook(
-      config,
       params,
       req.url,
       resolvePublicBaseWssUrl(
-        config,
         caches.configFile,
         platformCloudId,
         validation.validatedCandidateUrl,

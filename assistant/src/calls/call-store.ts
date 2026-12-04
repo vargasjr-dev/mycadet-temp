@@ -10,7 +10,6 @@ import {
   callSessions,
 } from "../persistence/schema/index.js";
 import { getLogger } from "../util/logger.js";
-import { cast, createRowMapper } from "../util/row-mapper.js";
 import { syncActiveCallLeaseFromSession } from "./active-call-lease.js";
 import { validateTransition } from "./call-state-machine.js";
 import type {
@@ -24,59 +23,9 @@ const log = getLogger("call-store");
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
-const parseCallSession = createRowMapper<
-  typeof callSessions.$inferSelect,
-  CallSession
->({
-  id: "id",
-  conversationId: "conversationId",
-  provider: "provider",
-  providerCallSid: "providerCallSid",
-  fromNumber: "fromNumber",
-  toNumber: "toNumber",
-  task: "task",
-  status: { from: "status", transform: cast<CallSession["status"]>() },
-  callMode: { from: "callMode", transform: cast<CallSession["callMode"]>() },
-  verificationSessionId: "verificationSessionId",
-  inviteFriendName: "inviteFriendName",
-  inviteGuardianName: "inviteGuardianName",
-  callerIdentityMode: "callerIdentityMode",
-  callerIdentitySource: "callerIdentitySource",
-  skipDisclosure: {
-    from: "skipDisclosure",
-    transform: (v: unknown) => v === 1,
-  },
-  initiatedFromConversationId: "initiatedFromConversationId",
-  startedAt: "startedAt",
-  endedAt: "endedAt",
-  lastError: "lastError",
-  createdAt: "createdAt",
-  updatedAt: "updatedAt",
-});
-
-const parseCallEvent = createRowMapper<
-  typeof callEvents.$inferSelect,
-  CallEvent
->({
-  id: "id",
-  callSessionId: "callSessionId",
-  eventType: { from: "eventType", transform: cast<CallEvent["eventType"]>() },
-  payloadJson: "payloadJson",
-  createdAt: "createdAt",
-});
-
-const parsePendingQuestion = createRowMapper<
-  typeof callPendingQuestions.$inferSelect,
-  CallPendingQuestion
->({
-  id: "id",
-  callSessionId: "callSessionId",
-  questionText: "questionText",
-  status: { from: "status", transform: cast<CallPendingQuestion["status"]>() },
-  askedAt: "askedAt",
-  answeredAt: "answeredAt",
-  answerText: "answerText",
-});
+function parseCallSession(row: typeof callSessions.$inferSelect): CallSession {
+  return { ...row, skipDisclosure: row.skipDisclosure === 1 };
+}
 
 // ── Call Sessions ────────────────────────────────────────────────────
 
@@ -293,7 +242,7 @@ export function getCallEvents(callSessionId: string): CallEvent[] {
     .where(eq(callEvents.callSessionId, callSessionId))
     .orderBy(callEvents.createdAt)
     .all();
-  return rows.map(parseCallEvent);
+  return rows;
 }
 
 // ── Pending Questions ────────────────────────────────────────────────
@@ -336,7 +285,7 @@ export function getPendingQuestion(
   if (!row) {
     return null;
   }
-  return parsePendingQuestion(row);
+  return row;
 }
 
 export function answerPendingQuestion(id: string, answerText: string): void {

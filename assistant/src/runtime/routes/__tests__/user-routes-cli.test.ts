@@ -13,25 +13,22 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { setIngressPublicBaseUrl } from "../../../config/env.js";
+import { setDbReady } from "../../../daemon/daemon-readiness.js";
 import {
   getWorkspacePluginsDir,
   getWorkspaceRoutesDir,
 } from "../../../util/layout.js";
+import { RuntimeHttpServer } from "../../http-server.js";
 import { BadRequestError } from "../errors.js";
-import type { RouteHandlerArgs } from "../types.js";
 import { ROUTES } from "../user-routes-cli.js";
 
-interface RouteEntry {
-  routePath: string;
-  methods: string[];
-  filePath: string;
-}
-
-const listHandler = ROUTES.find((r) => r.operationId === "user_routes_list")!
-  .handler as () => Promise<{ ok: true; routes: RouteEntry[] }>;
+const listHandler = ROUTES.find(
+  (r) => r.operationId === "user_routes_list",
+)!.handler;
 const inspectHandler = ROUTES.find(
   (r) => r.operationId === "user_routes_inspect",
-)!.handler as (args: RouteHandlerArgs) => Promise<{ route: RouteEntry }>;
+)!.handler;
 
 const GET_HANDLER = `export async function GET() { return Response.json({ ok: true }); }\n`;
 
@@ -191,5 +188,55 @@ describe("routes inspect", () => {
 
   test("rejects a body missing path with BadRequestError", async () => {
     await expect(inspectHandler({ body: {} })).rejects.toThrow(BadRequestError);
+  });
+});
+
+describe("public URL", () => {
+  let server: RuntimeHttpServer;
+
+  beforeEach(async () => {
+    setDbReady(true);
+    server = new RuntimeHttpServer({ port: 0 });
+    await server.start();
+    setIngressPublicBaseUrl(`http://127.0.0.1:${server.actualPort}`);
+  });
+
+  afterEach(async () => {
+    setIngressPublicBaseUrl(undefined);
+    await server.stop();
+  });
+
+  test("both spellings of the namespace serve the route", async () => {
+    writeWorkspaceRoute("ping.ts");
+    const origin = `http://127.0.0.1:${server.actualPort}`;
+    const headers = {
+      "x-cadet-subject": "actor:self:test-principal",
+      "x-cadet-principal-type": "actor",
+      "x-cadet-scope-profile": "actor_client_v1",
+    };
+
+    // The canonical /v1/ spelling and the bare namespace spelling serve
+    // identically, trailing slash or not — the bare form is what clients
+    // and docs naturally write, and list/inspect report it as routePath.
+    for (const path of ["/x/ping", "/x/ping/", "/v1/x/ping", "/v1/x/ping/"]) {
+      const res = await fetch(`${origin}${path}`, { headers });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+    }
+  });
+
+  test("a bare path that names no route 404s naturally", async () => {
+    writeWorkspaceRoute("ping.ts");
+    const origin = `http://127.0.0.1:${server.actualPort}`;
+    const headers = {
+      "x-cadet-subject": "actor:self:test-principal",
+      "x-cadet-principal-type": "actor",
+      "x-cadet-scope-profile": "actor_client_v1",
+    };
+
+    // Bare paths match the route table under their own name; this one names
+    // nothing, so it 404s in the matcher rather than being refused up front.
+    const res = await fetch(`${origin}/user-routes-cli-probe`, { headers });
+    expect(res.status).toBe(404);
   });
 });

@@ -30,7 +30,7 @@ if (!tailRoute) {
 }
 
 interface TailResponse {
-  events: AssistantEventEnvelope[];
+  events: readonly AssistantEventEnvelope[];
   complete: boolean;
   frontier: number | null;
 }
@@ -42,7 +42,7 @@ function callTail(
   return tailRoute!.handler({
     queryParams: query,
     headers,
-  }) as TailResponse;
+  });
 }
 
 function mkEvent(

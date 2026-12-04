@@ -9,7 +9,7 @@ import {
   isAuthUrl,
 } from "../auth-detector.js";
 import { CdpError } from "../cdp-client/errors.js";
-import type { CdpClient } from "../cdp-client/types.js";
+import type { CdpCommandSender } from "../cdp-client/types.js";
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -26,20 +26,18 @@ function fakeCdp(opts: {
   domResult?: unknown;
   captchaResult?: boolean;
   throwOn?: (expression: string) => boolean;
-}): CdpClient {
+}): CdpCommandSender {
   return {
-    async send<T>(
+    async send(
       method: string,
       params?: Record<string, unknown>,
-    ): Promise<T> {
+    ): Promise<unknown> {
       if (method !== "Runtime.evaluate") {
         throw new Error(
           `unexpected CDP method in auth-detector test: ${method}`,
         );
       }
-      const expression = String(
-        (params as Record<string, unknown>)?.["expression"] ?? "",
-      );
+      const expression = String(params?.["expression"] ?? "");
       if (opts.throwOn?.(expression)) {
         throw new CdpError("cdp_error", "synthetic failure", {
           cdpMethod: method,
@@ -47,16 +45,15 @@ function fakeCdp(opts: {
         });
       }
       if (expression === "document.location.href") {
-        return { result: { value: opts.urlValue } } as T;
+        return { result: { value: opts.urlValue } };
       }
       // CAPTCHA detector expression starts with "(() => {\n  // Cloudflare"
       if (/just a moment/.test(expression)) {
-        return { result: { value: opts.captchaResult === true } } as T;
+        return { result: { value: opts.captchaResult === true } };
       }
       // Anything else is treated as the auth-detector DOM IIFE.
-      return { result: { value: opts.domResult ?? null } } as T;
+      return { result: { value: opts.domResult ?? null } };
     },
-    dispose() {},
   };
 }
 

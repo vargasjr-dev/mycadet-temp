@@ -18,6 +18,7 @@ import { credentialKey } from "../../../security/credential-key.js";
 import { getSecureKeyResultAsync } from "../../../security/secure-keys.js";
 import { BackendUnavailableError, ConfigError } from "../../../util/errors.js";
 import { getLogger } from "../../../util/logger.js";
+import { getObjectProperty } from "../../../util/object.js";
 import { retryableCall } from "../retry-policy.js";
 
 const log = getLogger("discord-api");
@@ -108,14 +109,14 @@ function retryAfterFrom(_response: Response, body: string): string | null {
 /**
  * Run a Discord REST call with retries.
  *
- * `T | undefined` because an endpoint may answer 204 with no body; callers
+ * An endpoint may answer 204 with no body; callers
  * that need a response shape assert on it themselves.
  */
-function discordCall<T>(
+function discordCall(
   route: string,
   doFetch: () => Promise<Response>,
-): Promise<T | undefined> {
-  return retryableCall<T | undefined>({
+): Promise<unknown> {
+  return retryableCall<unknown>({
     provider: "Discord",
     operation: route,
     maxRetries: DISCORD_DEFAULT_MAX_RETRIES,
@@ -127,12 +128,12 @@ function discordCall<T>(
     retryAfterFrom,
     nonRetryableError: ({ status, message }) =>
       new DiscordNonRetryableError(status, message),
-    decode: (body) => {
+    decode: (body): unknown => {
       if (!body) {
         return undefined;
       }
       try {
-        return JSON.parse(body) as T;
+        return JSON.parse(body);
       } catch {
         throw new Error(
           `Discord ${route} returned an unparseable response body`,
@@ -148,7 +149,7 @@ function discordCall<T>(
  * Retryable: 429 (rate limited) and 5xx, plus transport failures. Everything
  * else surfaces as {@link DiscordNonRetryableError}.
  *
- * `T | undefined` because an endpoint may answer 204 with no body; callers
+ * An endpoint may answer 204 with no body; callers
  * that need a response shape assert on it themselves.
  */
 
@@ -176,16 +177,6 @@ async function resolveBotToken(): Promise<string> {
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
-
-/** The subset of Discord's message object that delivery reads back. */
-export interface DiscordMessage {
-  id: string;
-}
-
-/** The subset of Discord's channel object that DM resolution reads back. */
-interface DiscordChannel {
-  id: string;
-}
 
 /**
  * Resolved DM channels, keyed by recipient user snowflake.
@@ -236,12 +227,11 @@ export function openDiscordDmChannel(recipientUserId: string): Promise<string> {
   }
 
   const open = (async (): Promise<string> => {
-    const channel = await callDiscordApi<DiscordChannel>(
-      "POST",
-      "/users/@me/channels",
-      { recipient_id: recipientUserId },
-    );
-    if (typeof channel?.id !== "string" || channel.id.length === 0) {
+    const channel = await callDiscordApi("POST", "/users/@me/channels", {
+      recipient_id: recipientUserId,
+    });
+    const id = getObjectProperty(channel, "id");
+    if (typeof id !== "string" || id.length === 0) {
       throw new Error(
         "Discord create-DM returned no channel id for the recipient",
       );
@@ -253,9 +243,9 @@ export function openDiscordDmChannel(recipientUserId: string): Promise<string> {
         dmChannelIds.delete(oldest.value);
       }
     }
-    dmChannelIds.set(recipientUserId, channel.id);
+    dmChannelIds.set(recipientUserId, id);
     log.debug({ recipientUserId }, "Opened Discord DM channel");
-    return channel.id;
+    return id;
   })().finally(() => {
     // Cleared on failure too, so a transient error does not pin every later
     // caller to the same rejected promise.
@@ -273,13 +263,13 @@ export function resetDiscordDmChannelCache(): void {
 }
 
 /** Call a Discord REST route with a JSON body. */
-export async function callDiscordApi<T>(
+export async function callDiscordApi(
   method: "POST" | "PATCH" | "PUT" | "DELETE",
   route: string,
   body?: Record<string, unknown>,
-): Promise<T | undefined> {
+): Promise<unknown> {
   const botToken = await resolveBotToken();
-  return discordCall<T>(route, () =>
+  return discordCall(route, () =>
     fetch(`${DISCORD_API_BASE_URL}${route}`, {
       method,
       headers: {
@@ -299,12 +289,12 @@ export async function callDiscordApi<T>(
  * Discord's documented upload shape: files ride as `files[n]` parts and the
  * JSON body moves to a `payload_json` part.
  */
-export async function callDiscordApiMultipart<T>(
+export async function callDiscordApiMultipart(
   route: string,
   form: FormData,
-): Promise<T | undefined> {
+): Promise<unknown> {
   const botToken = await resolveBotToken();
-  return discordCall<T>(route, () =>
+  return discordCall(route, () =>
     fetch(`${DISCORD_API_BASE_URL}${route}`, {
       method: "POST",
       headers: {

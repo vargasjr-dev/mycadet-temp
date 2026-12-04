@@ -172,11 +172,13 @@ function missingScopesForConnection(
     return [];
   }
   return missingScopesForStoredToken(
-    parseJsonSafe<string[]>(providerRow.defaultScopes ?? "[]") ?? [],
-    parseJsonSafe<Record<string, string>>(providerRow.authorizeParams ?? "") ??
-      undefined,
+    parseJsonSafe(providerRow.defaultScopes ?? "[]", z.array(z.string())) ?? [],
+    parseJsonSafe(
+      providerRow.authorizeParams ?? "",
+      z.record(z.string(), z.string()),
+    ) ?? undefined,
     providerRow.scopeSeparator,
-    parseJsonSafe<string[]>(row.grantedScopes ?? "[]") ?? [],
+    parseJsonSafe(row.grantedScopes ?? "[]", z.array(z.string())) ?? [],
   );
 }
 

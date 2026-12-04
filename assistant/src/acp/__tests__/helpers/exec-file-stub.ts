@@ -87,8 +87,7 @@ export function installExecFileStub(): ExecFileStubHandle {
         }
         callback(null, script.stdout ?? "", "");
       });
-      // Return value is not used by execFileWithTimeout.
-      return {} as ReturnType<typeof realChildProcess.execFile>;
+      return new realChildProcess.ChildProcess();
     },
   );
 

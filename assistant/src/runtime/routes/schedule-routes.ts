@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import { validateInferenceProfileKey } from "../../config/inference-profile-validation.js";
 import { getOrCreateConversation } from "../../daemon/conversation-store.js";
 import { INTERNAL_GUARDIAN_TRUST_CONTEXT } from "../../daemon/trust-context.js";
 import { bootstrapConversation } from "../../persistence/conversation-bootstrap.js";
@@ -21,7 +22,6 @@ import {
 } from "../../persistence/llm-usage-store.js";
 import { isPluginDisabled } from "../../plugins/disabled-state.js";
 import { isDeferSchedule } from "../../schedule/defer-provenance.js";
-import { validateScheduleInferenceProfile } from "../../schedule/inference-profile.js";
 import { pluginScheduleSourceAvailable } from "../../schedule/plugin-schedule-availability.js";
 import {
   describeRRuleExpression,
@@ -469,7 +469,7 @@ async function handleReassignScheduleInferenceProfile(
   }
   // `to` must name a configured profile; `from` deliberately is not validated
   // so an already-deleted profile's leftover pins can still be swept up.
-  const profileError = validateScheduleInferenceProfile(to);
+  const profileError = validateInferenceProfileKey(to);
   if (profileError) {
     throw new BadRequestError(profileError);
   }
@@ -527,7 +527,7 @@ async function handleCreateSchedule(body: Record<string, unknown>) {
     if (typeof inferenceProfile !== "string") {
       throw new BadRequestError("inferenceProfile must be a string or null");
     }
-    const profileError = validateScheduleInferenceProfile(inferenceProfile);
+    const profileError = validateInferenceProfileKey(inferenceProfile);
     if (profileError) {
       throw new BadRequestError(profileError);
     }
@@ -868,7 +868,7 @@ async function handleUpdateSchedule(
       throw new BadRequestError("inferenceProfile must be a string or null");
     }
     if (typeof inferenceProfile === "string") {
-      const profileError = validateScheduleInferenceProfile(inferenceProfile);
+      const profileError = validateInferenceProfileKey(inferenceProfile);
       if (profileError) {
         throw new BadRequestError(profileError);
       }

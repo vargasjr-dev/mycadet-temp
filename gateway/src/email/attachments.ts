@@ -1,5 +1,4 @@
 import type { Logger } from "pino";
-import type { GatewayConfig } from "../config.js";
 import {
   AttachmentValidationError,
   uploadAttachment,
@@ -41,7 +40,6 @@ function estimateBase64Bytes(base64: string): number {
  * shared ingest, so a fix there is a fix here.
  */
 export async function ingestEmailAttachments(
-  config: GatewayConfig,
   attachments: EmailAttachment[] | undefined,
   log: Logger,
 ): Promise<EmailAttachmentIngestResult> {
@@ -65,7 +63,7 @@ export async function ingestEmailAttachments(
     return reference;
   });
 
-  return ingestAttachments(config, "email", references, log, {
+  return ingestAttachments("email", references, log, {
     download: async (reference) => {
       const att = source.get(reference);
       if (!att) {
@@ -77,7 +75,7 @@ export async function ingestEmailAttachments(
         data: att.content,
       };
     },
-    upload: (downloaded) => uploadAttachment(config, downloaded),
+    upload: uploadAttachment,
     failurePolicy: {
       mode: "rethrow-unless-skippable",
       // A rejected type or extension skips that one attachment; anything else

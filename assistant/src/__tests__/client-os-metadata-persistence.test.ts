@@ -12,7 +12,7 @@
  * Mirrors the mock harness of `dm-persistence.test.ts` and exercises
  * `persistQueuedMessageBody` directly with a captured `addMessage`.
  */
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   ensureConversationExists,
@@ -158,42 +158,6 @@ describe("client OS surface metadata persistence", () => {
       os: "ios",
       browser_family: "safari",
     });
-  });
-
-  test("strips caller ownership and tracks only the inserted structural row", async () => {
-    const acceptTurn = mock(() => ({
-      id: "session-123",
-      mode: "browser" as const,
-    }));
-    const trackPersistedRow = mock(() => {});
-    const ctx = Object.assign(createWebTurnContext("web"), {
-      modeSessions: { acceptTurn, trackPersistedRow },
-    });
-    await persistQueuedMessageBody(ctx, {
-      content: "continue",
-      requestId: "req-structural",
-      activeSurfaceId: "surface-123",
-      metadata: {
-        modeSession: { id: "spoofed", mode: "computer_use" },
-      },
-    });
-
-    expect(lastUserMetadata().modeSession).toBeUndefined();
-    expect(acceptTurn).toHaveBeenCalledWith("req-structural", {
-      kind: "surface",
-      responseId: "surface-123",
-    });
-    // The tracked row must be the row that actually landed in SQLite.
-    const persistedRow = getMessages(conversationId).at(-1)!;
-    expect(trackPersistedRow).toHaveBeenCalledWith(
-      "req-structural",
-      persistedRow.id,
-      persistedRow.createdAt,
-      {
-        publishMessagesChanged: true,
-        startsDisplayBoundary: false,
-      },
-    );
   });
 });
 

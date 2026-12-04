@@ -6,8 +6,6 @@ import type {
   ConversationContentBlock,
   ConversationMessage,
   ConversationMessageSurface,
-  ModeSession,
-  ModeSessionActivity,
 } from "@mycadet/assistant-api";
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import { isToolCallCompleted } from "@/domains/chat/utils/tool-call-status";
@@ -81,10 +79,6 @@ export interface DisplayMessage {
    * these as aliases so a live SSE row can merge into its collapsed history row.
    */
   mergedMessageIds?: string[];
-  /** Canonical recorded mode-session ownership for this display row. */
-  modeSession?: ModeSession;
-  /** Preserved activity bounds across same-owner history consolidation. */
-  modeSessionActivity?: ModeSessionActivity;
   /**
    * Client-generated correlation nonce, carried from the wire
    * `ConversationMessage["clientMessageId"]`. The originating client mints it
@@ -166,9 +160,9 @@ export interface DisplayMessage {
    *  Mirrors `ConversationMessage["noResponse"]`; renders as a quiet marker
    *  and counts as the turn's reply. */
   isNoResponse?: boolean;
-  /** Standalone ambient camera frame, identified by the wire `cameraFrame`
-   *  marker. The transcript folds frame runs into the following user row;
-   *  never inferred from text. */
+  /** Standalone ambient camera frame, mirrored from the persisted row's
+   *  `ConversationMessage["cameraFrame"]`. The transcript folds frame runs
+   *  into the following user row; never inferred from text. */
   isCameraFrame?: boolean;
   /** Reaction row, either direction; renders as a reaction line, never the
    *  stored sentinel text. */

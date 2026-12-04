@@ -57,8 +57,7 @@ const downloadSlackFileMock = mock(
 );
 
 mock.module("../messaging/providers/slack/download.js", () => ({
-  downloadSlackFile: (file: unknown, token: string) =>
-    downloadSlackFileMock(file, token),
+  downloadSlackFile: downloadSlackFileMock,
 }));
 
 mock.module("../messaging/providers/slack/adapter.js", () => ({

@@ -16,14 +16,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { Socket } from "node:net";
 import { homedir, platform } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { getLocalSourceRoot } from "../../source-root";
 
 import {
-  isNamedPipePath,
   removeIpcEndpointFile,
   resolveIpcEndpoint,
 } from "@mycadet/ipc-server-utils";
@@ -587,10 +585,6 @@ function resolveDaemonMainPath(assistantIndex: string): string {
  * guardian bootstrap secret). Not a signing key — the gateway owns the
  * signing key end-to-end; the CLI never touches it.
  */
-type DaemonStartOptions = {
-  requireReady?: boolean;
-};
-
 /**
  * Directory that holds the local CES Unix socket (`ces.sock`).
  *
@@ -747,8 +741,6 @@ const STARTING_SENTINEL_POLL_MS = 250;
 async function startDaemonFromSource(
   assistantIndex: string,
   entry: LocalAssistant,
-  daemonPort: number,
-  options?: DaemonStartOptions,
 ): Promise<DaemonSpawn | null> {
   const daemonMainPath = resolveDaemonMainPath(assistantIndex);
 
@@ -814,8 +806,6 @@ async function startDaemonFromSource(
 async function startDaemonWatchFromSource(
   assistantIndex: string,
   entry: LocalAssistant,
-  daemonPort: number,
-  options?: DaemonStartOptions,
 ): Promise<DaemonSpawn | null> {
   const mainPath = resolveDaemonMainPath(assistantIndex);
   if (!existsSync(mainPath)) {
@@ -1291,11 +1281,7 @@ export function isGatewayWatchModeAvailable(): boolean {
 export async function startLocalDaemon(
   watch: boolean = false,
   entry: LocalAssistant,
-  options?: DaemonStartOptions,
 ): Promise<void> {
-  const daemonPort =
-    entry.daemonPort ?? Number(process.env.RUNTIME_HTTP_PORT || "7821");
-
   // The assistant daemon always runs from source through bun: the packaged
   // runtime ships assistant source beside the bundled bun, and dev/bunx
   // installs resolve it from the source tree or node_modules.
@@ -1309,13 +1295,8 @@ export async function startLocalDaemon(
   }
   startupLog("🔨 Starting local assistant...");
   const sourceSpawn = watch
-    ? await startDaemonWatchFromSource(
-        assistantIndex,
-        entry,
-        daemonPort,
-        options,
-      )
-    : await startDaemonFromSource(assistantIndex, entry, daemonPort, options);
+    ? await startDaemonWatchFromSource(assistantIndex, entry)
+    : await startDaemonFromSource(assistantIndex, entry);
   void sourceSpawn;
   // Spawn and return — readiness is the gateway's responsibility: its
   // process gates its own traffic on the daemon's migrations.

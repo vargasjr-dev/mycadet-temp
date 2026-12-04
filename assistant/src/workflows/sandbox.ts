@@ -26,6 +26,7 @@ import {
   type QuickJSHandle,
 } from "quickjs-emscripten";
 
+import { getObjectProperty } from "../util/object.js";
 import { deterministicStringify } from "./deterministic-stringify.js";
 
 const DEFAULT_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
@@ -249,7 +250,7 @@ export function createWorkflowSandbox(
         runnerSource = transpiler.transformSync(buildRunner(scriptSource));
       } catch (e) {
         throw new WorkflowScriptError(
-          `Failed to transpile workflow script: ${(e as Error).message}`,
+          `Failed to transpile workflow script: ${e instanceof Error ? e.message : String(e)}`,
         );
       }
 
@@ -336,7 +337,12 @@ function installNativeBridge(
         // bootstrap globals), but surface as a VM exception if it ever is.
         throw new Error(`Unknown host function: ${name}`);
       }
-      const parsedArgs = JSON.parse(argsJson) as unknown[];
+      const parsedArgs: unknown = JSON.parse(argsJson);
+      if (!Array.isArray(parsedArgs)) {
+        throw new WorkflowScriptError(
+          "Workflow host call arguments must be an array.",
+        );
+      }
       // A host throw/rejection propagates as a VM exception the script can
       // catch, or — if uncaught — as a WorkflowScriptError to the caller.
       const startedAtMs = Date.now();
@@ -394,10 +400,9 @@ function seedArgs(vm: QuickJSAsyncContext, args: unknown): void {
  */
 function unwrapOrThrow(
   vm: QuickJSAsyncContext,
-  result: { error: QuickJSHandle } | { value: QuickJSHandle } | QuickJSHandle,
+  result: Awaited<ReturnType<QuickJSAsyncContext["evalCodeAsync"]>>,
 ): QuickJSHandle {
-  // evalCode / evalCodeAsync return a SuccessOrFail; a bare handle is success.
-  if (result && typeof result === "object" && "error" in result) {
+  if (result.error) {
     const errorHandle = result.error;
     try {
       throw vmErrorToTyped(vm, errorHandle);
@@ -405,32 +410,31 @@ function unwrapOrThrow(
       errorHandle.dispose();
     }
   }
-  if (result && typeof result === "object" && "value" in result) {
-    return (result as { value: QuickJSHandle }).value;
-  }
-  return result as QuickJSHandle;
+  return result.value;
 }
 
 function vmErrorToTyped(
   vm: QuickJSAsyncContext,
   errorHandle: QuickJSHandle,
 ): Error {
-  const dumped = vm.dump(errorHandle) as
-    | { name?: string; message?: string; stack?: string }
-    | string
-    | undefined;
+  const dumped: unknown = vm.dump(errorHandle);
 
   if (typeof dumped === "string") {
     return new WorkflowScriptError(dumped);
   }
-  const name = dumped?.name;
-  const message = dumped?.message ?? "Workflow script error";
-  const stack = dumped?.stack;
+  const name = getObjectProperty(dumped, "name");
+  const messageValue = getObjectProperty(dumped, "message");
+  const message =
+    typeof messageValue === "string" ? messageValue : "Workflow script error";
+  const stack = getObjectProperty(dumped, "stack");
 
   if (name === "WorkflowDeterminismError") {
     return new WorkflowDeterminismError(message);
   }
-  return new WorkflowScriptError(message, stack);
+  return new WorkflowScriptError(
+    message,
+    typeof stack === "string" ? stack : undefined,
+  );
 }
 
 function rethrowResourceErrorIfAborted(

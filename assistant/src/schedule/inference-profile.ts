@@ -1,4 +1,3 @@
-import { validateInferenceProfileKey } from "../config/inference-profile-validation.js";
 import { resolveDefaultProfileKey } from "../config/llm-resolver.js";
 import { getConfig } from "../config/loader.js";
 import {
@@ -16,12 +15,6 @@ import {
  * missing `overrideProfile` reference and falls through to the defaults, so
  * the schedule keeps firing on the call site's own model selection.
  */
-export function validateScheduleInferenceProfile(
-  profile: string,
-): string | null {
-  return validateInferenceProfileKey(profile);
-}
-
 /**
  * The inference-profile key a schedule is pinned to when its creator names
  * none, and the key a `null` update re-snapshots to.

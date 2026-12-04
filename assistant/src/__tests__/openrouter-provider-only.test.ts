@@ -5,14 +5,11 @@ import {
   OpenRouterProvider,
   withOpenRouterBodyExtras,
 } from "../providers/openrouter/client.js";
-import type { SendMessageOptions } from "../providers/types.js";
 import { getObjectProperty } from "../util/object.js";
 
 /** Expose the protected `buildExtraCreateParams` hook for assertion. */
 class ProbeOpenRouterProvider extends OpenRouterProvider {
-  public probeExtras(options?: SendMessageOptions): Record<string, unknown> {
-    return this.buildExtraCreateParams(options);
-  }
+  probeExtras = this.buildExtraCreateParams.bind(this);
 }
 
 describe("OpenRouter provider.only plumbing", () => {

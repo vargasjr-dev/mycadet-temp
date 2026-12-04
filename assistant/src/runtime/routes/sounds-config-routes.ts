@@ -145,10 +145,6 @@ function displayLabel(filename: string): string {
 // Handlers
 // ---------------------------------------------------------------------------
 
-function handleGetSoundsConfig() {
-  return readConfig();
-}
-
 function handlePutSoundsConfig({ body }: RouteHandlerArgs) {
   if (!body) {
     throw new BadRequestError("Request body is required");
@@ -212,7 +208,7 @@ export const ROUTES: RouteDefinition[] = [
       "Return the sounds configuration from data/sounds/config.json, normalised with defaults.",
     tags: ["sounds"],
     responseBody: soundsConfigSchema,
-    handler: handleGetSoundsConfig,
+    handler: readConfig,
   },
   {
     operationId: "sounds_config_put",

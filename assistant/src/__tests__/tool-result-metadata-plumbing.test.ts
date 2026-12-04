@@ -34,10 +34,7 @@ import {
   handleToolResult,
   handleToolUse,
 } from "../daemon/conversation-agent-loop-handlers.js";
-import {
-  asConversation,
-  mockUnownedModeSessions,
-} from "./helpers/mock-conversation.js";
+import { asConversation } from "./helpers/mock-conversation.js";
 
 type ToolResultEvent = Extract<AssistantEvent, { type: "tool_result" }>;
 
@@ -59,7 +56,6 @@ function createCollectorDeps(): {
       emitActivityState: () => {},
       markWorkspaceTopLevelDirty: () => {},
       currentTurnSurfaces: [],
-      modeSessions: mockUnownedModeSessions(),
     }),
     onEvent: (msg: AssistantEvent) => events.push(msg),
     reqId: "req-meta",

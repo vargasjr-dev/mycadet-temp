@@ -27,15 +27,10 @@ import { eq } from "drizzle-orm";
 
 let triggerHandlerCalls = 0;
 
-mock.module("../graph/graph-search.js", () => ({
-  embedGraphNodeDirect: async () => {},
-  embedGraphNodeJob: async (): Promise<void> => {},
-  enqueueGraphNodeEmbed: () => {},
-  embedGraphTriggerJob: async (): Promise<void> => {
-    triggerHandlerCalls += 1;
-  },
-  enqueueGraphTriggerEmbed: () => {},
-}));
+// The real `graph/graph-search.js` module is fine to import here (the lanes
+// test evaluates it too); the handlers this test instruments are replaced
+// directly in the worker registry in `beforeAll` — no `mock.module`, which a
+// static dispatch table would freeze out.
 
 // `searchGraphNodes` lives in the v1 tier, and the handler-registration import
 // graph still reaches it (`job-handlers.js` → `v1/graph/extraction-job.js` →
@@ -62,11 +57,17 @@ import { _resetQdrantBreaker } from "../../../../persistence/embeddings/qdrant-c
 import { enqueueMemoryJob } from "../../../../persistence/jobs-store.js";
 import { memoryJobs } from "../../../../persistence/schema/index.js";
 import { registerMemoryPluginJobHandlers } from "../job-handler-registration.js";
-import { runMemoryJobsOnce } from "../jobs-worker.js";
+import { registerJobHandler, runMemoryJobsOnce } from "../jobs-worker.js";
 
 describe("graph_trigger_embed under memory v2", () => {
   beforeAll(async () => {
     registerMemoryPluginJobHandlers();
+    // Recorder + defensive no-op, registered straight into the worker
+    // registry (later registrations overwrite earlier ones).
+    registerJobHandler("graph_trigger_embed", async () => {
+      triggerHandlerCalls += 1;
+    });
+    registerJobHandler("embed_graph_node", async () => {});
     await initializeDb();
   });
 
@@ -100,5 +101,14 @@ describe("graph_trigger_embed under memory v2", () => {
       .where(eq(memoryJobs.id, jobId))
       .all();
     expect(rows[0]?.status).toBe("completed");
+  });
+
+  test("the dispatch table wires graph_trigger_embed to the substrate trigger embedder", async () => {
+    const { memoryJobHandlers } = await import("../job-handlers.js");
+    const graphSearch = await import("../graph/graph-search.js");
+    const entry = memoryJobHandlers.find(
+      (candidate) => candidate.type === "graph_trigger_embed",
+    );
+    expect(entry?.handler).toBe(graphSearch.embedGraphTriggerJob);
   });
 });

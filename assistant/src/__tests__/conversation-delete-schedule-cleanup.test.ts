@@ -14,8 +14,6 @@ mock.module("../daemon/handlers/conversations.js", () => ({
   undoLastMessage: async () => null,
 }));
 
-import type { Database } from "bun:sqlite";
-
 import {
   createConversation,
   getConversation,
@@ -31,25 +29,21 @@ import { createSchedule, getSchedule } from "../schedule/schedule-store.js";
 
 await initializeDb();
 
-function getRawDb(): Database {
-  return getSqlite();
-}
-
 const deleteRoute = ROUTES.find((r) => r.operationId === "deleteConversation")!;
 
 describe("DELETE /conversations/:id — schedule cleanup", () => {
   beforeEach(() => {
-    getRawDb().run("DELETE FROM cron_runs");
-    getRawDb().run("DELETE FROM cron_jobs");
+    getSqlite().run("DELETE FROM cron_runs");
+    getSqlite().run("DELETE FROM cron_jobs");
     getMemorySqlite()!.run("DELETE FROM memory_graph_nodes");
     getMemorySqlite()!.run("DELETE FROM memory_segments");
     getMemorySqlite()!.run("DELETE FROM memory_summaries");
     getMemorySqlite()!.run("DELETE FROM memory_embeddings");
     getMemorySqlite()!.run("DELETE FROM memory_jobs");
-    getRawDb().run("DELETE FROM tool_invocations");
+    getSqlite().run("DELETE FROM tool_invocations");
     getLogsSqlite()!.run("DELETE FROM llm_request_logs");
-    getRawDb().run("DELETE FROM messages");
-    getRawDb().run("DELETE FROM conversations");
+    getSqlite().run("DELETE FROM messages");
+    getSqlite().run("DELETE FROM conversations");
   });
 
   test("deleting a conversation with a scheduleJobId removes the schedule", async () => {
@@ -108,14 +102,14 @@ describe("DELETE /conversations/:id — schedule cleanup", () => {
     });
 
     const now = Date.now();
-    getRawDb()
+    getSqlite()
       .query(
         `INSERT INTO cron_runs (id, job_id, conversation_id, status, started_at, created_at)
          VALUES ('run-1', ?, ?, 'ok', ?, ?)`,
       )
       .run(schedule.id, conv.id, now, now);
 
-    const runBefore = getRawDb()
+    const runBefore = getSqlite()
       .query("SELECT * FROM cron_runs WHERE id = 'run-1'")
       .get();
     expect(runBefore).not.toBeNull();
@@ -127,7 +121,7 @@ describe("DELETE /conversations/:id — schedule cleanup", () => {
     });
 
     expect(getSchedule(schedule.id)).toBeNull();
-    const runAfter = getRawDb()
+    const runAfter = getSqlite()
       .query("SELECT * FROM cron_runs WHERE id = 'run-1'")
       .get();
     expect(runAfter).toBeNull();

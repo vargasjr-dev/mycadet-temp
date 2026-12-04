@@ -417,7 +417,7 @@ describe("applyGuardianDecision", () => {
 
     const result = await applyGuardianDecision({
       requestId: req.id,
-      action: "bogus_action" as any,
+      action: "bogus_action",
       actorContext: guardianActor(),
     });
 
@@ -447,7 +447,6 @@ describe("applyGuardianDecision", () => {
 
     const result = await applyGuardianDecision({
       requestId: req.id,
-      // @ts-expect-error - approve_always is no longer a valid action
       action: "approve_always",
       actorContext: guardianActor(),
     });
@@ -472,7 +471,6 @@ describe("applyGuardianDecision", () => {
 
     const result = await applyGuardianDecision({
       requestId: req.id,
-      // @ts-expect-error - approve_10m is no longer a valid action
       action: "approve_10m",
       actorContext: guardianActor(),
     });
@@ -497,7 +495,6 @@ describe("applyGuardianDecision", () => {
 
     const result = await applyGuardianDecision({
       requestId: req.id,
-      // @ts-expect-error - approve_conversation is no longer a valid action
       action: "approve_conversation",
       actorContext: guardianActor(),
     });

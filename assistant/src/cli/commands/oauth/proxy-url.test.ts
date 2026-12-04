@@ -63,13 +63,12 @@ async function runProxyUrl(args: string[]): Promise<{
   const errChunks: string[] = [];
   const originalWrite = process.stdout.write;
   const originalErrorWrite = process.stderr.write;
-  const collect = (into: string[]) =>
-    ((chunk: string | Uint8Array) => {
-      into.push(
-        typeof chunk === "string" ? chunk : Buffer.from(chunk).toString(),
-      );
-      return true;
-    }) as typeof process.stdout.write;
+  const collect = (into: string[]) => (chunk: string | Uint8Array) => {
+    into.push(
+      typeof chunk === "string" ? chunk : Buffer.from(chunk).toString(),
+    );
+    return true;
+  };
   process.stdout.write = collect(chunks);
   process.stderr.write = collect(errChunks);
 

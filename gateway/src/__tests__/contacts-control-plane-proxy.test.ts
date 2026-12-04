@@ -9,7 +9,6 @@ import {
   afterAll,
 } from "bun:test";
 import { hashInviteCode, hashInviteToken } from "@mycadet/gateway-client";
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
@@ -420,30 +419,6 @@ afterAll(() => {
   resetGatewayDb();
 });
 
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  const merged: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
-    port: 7830,
-    runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    trustProxy: false,
-    ...overrides,
-  };
-  return merged;
-}
-
 afterEach(() => {
   fetchMock = mock(async () => new Response());
   assistantDbQueryMock = mock(async () => []);
@@ -490,7 +465,7 @@ describe("contacts control-plane proxy", () => {
       });
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
 
     // Use ?query= to force proxy fallback (list is now gateway-native for
     // non-search queries).
@@ -507,14 +482,14 @@ describe("contacts control-plane proxy", () => {
     );
 
     expect(captured).toEqual([
-      "http://localhost:7821/v1/contacts?limit=10&query=alice",
-      "http://localhost:7821/v1/contacts/ct_1",
+      "http://127.0.0.1:7821/v1/contacts?limit=10&query=alice",
+      "http://127.0.0.1:7821/v1/contacts/ct_1",
     ]);
   });
 
   test("invite handlers never proxy to the runtime", async () => {
     // All five invite handlers are gateway-native; none should call fetch.
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
 
     await handler.handleListInvites(
       new Request("http://localhost:7830/v1/contacts/invites?status=active"),
@@ -554,7 +529,7 @@ describe("contacts control-plane proxy", () => {
       throw new Error("Connection refused");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     // Use ?query= to force proxy fallback path (list is gateway-native otherwise).
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=test"),
@@ -576,7 +551,7 @@ describe("contacts control-plane proxy", () => {
       });
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=test"),
     );
@@ -599,7 +574,7 @@ describe("contacts control-plane proxy", () => {
       });
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=test"),
     );
@@ -613,7 +588,7 @@ describe("contacts control-plane proxy", () => {
 
 describe("handleUpsertContact (gateway-native)", () => {
   test("returns 400 when displayName is missing", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -629,7 +604,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test("returns 400 for invalid contactType", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -650,7 +625,7 @@ describe("handleUpsertContact (gateway-native)", () => {
       throw new ReservedChannelTypeError("cadet-shared");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -679,7 +654,7 @@ describe("handleUpsertContact (gateway-native)", () => {
       created: true,
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -718,7 +693,7 @@ describe("handleUpsertContact (gateway-native)", () => {
       created: false,
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const upsert = (channel: Record<string, unknown>) =>
       handler.handleUpsertContact(
         new Request("http://localhost:7830/v1/contacts", {
@@ -762,7 +737,7 @@ describe("handleUpsertContact (gateway-native)", () => {
       created: false,
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -790,7 +765,7 @@ describe("handleUpsertContact (gateway-native)", () => {
       created: false,
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -811,7 +786,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test("returns 400 for an invalid autoApproveThreshold", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -841,7 +816,7 @@ describe("handleUpsertContact (gateway-native)", () => {
       created: false,
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -868,7 +843,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test("returns 400 when body is invalid JSON", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -883,7 +858,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test("returns 400 when channel.type is missing", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -902,7 +877,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test("returns 400 when channel.address is missing", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -921,7 +896,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test("returns 400 when channel.address is empty/whitespace", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -940,7 +915,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test('rejects a channel carrying policy "escalate" with a 400', async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -961,7 +936,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test("rejects unsupported species (e.g. openclaw)", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -981,7 +956,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test("rejects cadet metadata missing assistantId", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -1004,7 +979,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test("rejects cadet metadata missing gatewayUrl", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -1027,7 +1002,7 @@ describe("handleUpsertContact (gateway-native)", () => {
   });
 
   test("accepts cadet assistant with full metadata", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpsertContact(
       new Request("http://localhost:7830/v1/contacts", {
         method: "POST",
@@ -1069,7 +1044,7 @@ describe("handleListContacts (gateway-native)", () => {
     ];
     contactStoreListMock = mock(async () => mockContacts);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts"),
     );
@@ -1095,7 +1070,7 @@ describe("handleListContacts (gateway-native)", () => {
         }),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?contactType=human"),
     );
@@ -1112,7 +1087,7 @@ describe("handleListContacts (gateway-native)", () => {
         }),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=alice"),
     );
@@ -1129,7 +1104,7 @@ describe("handleListContacts (gateway-native)", () => {
         }),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     await handler.handleListContacts(
       new Request(
         "http://localhost:7830/v1/contacts?channelAddress=alice@example.com",
@@ -1141,7 +1116,7 @@ describe("handleListContacts (gateway-native)", () => {
   });
 
   test("returns 400 for invalid contactType", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?contactType=robot"),
     );
@@ -1164,7 +1139,7 @@ describe("handleListContacts (gateway-native)", () => {
         }),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts"),
     );
@@ -1202,7 +1177,7 @@ describe("handleListContacts (gateway-native)", () => {
     };
     contactStoreListMock = mock(async () => [mockContact]);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts"),
     );
@@ -1229,7 +1204,7 @@ describe("guardian label overlay (gateway-native reads)", () => {
       method === "resolve_guardian_label" ? { label: "Preferred Name" } : {},
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts"),
     );
@@ -1251,7 +1226,7 @@ describe("guardian label overlay (gateway-native reads)", () => {
       throw new Error("daemon unreachable");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts"),
     );
@@ -1267,7 +1242,7 @@ describe("guardian label overlay (gateway-native reads)", () => {
       { ...DEFAULT_MOCK_CONTACT, id: "ct_friend", displayName: "Friend" },
     ]);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts"),
     );
@@ -1279,7 +1254,7 @@ describe("guardian label overlay (gateway-native reads)", () => {
     contactStoreListMock = mock(async () => [GUARDIAN_CONTACT]);
     ipcCallAssistantMock = mock(async () => ({ label: "Preferred Name" }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts"),
     );
@@ -1296,7 +1271,7 @@ describe("guardian label overlay (gateway-native reads)", () => {
     contactStoreGetMock = mock(async () => GUARDIAN_CONTACT);
     ipcCallAssistantMock = mock(async () => ({ label: "Preferred Name" }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleGetContact(
       new Request("http://localhost:7830/v1/contacts/ct_guardian"),
       "ct_guardian",
@@ -1329,7 +1304,7 @@ describe("guardian label overlay (gateway-native reads)", () => {
 
     jest.useFakeTimers();
     try {
-      const handler = createContactsControlPlaneProxyHandler(makeConfig());
+      const handler = createContactsControlPlaneProxyHandler();
       const resPromise = handler.handleListContacts(
         new Request("http://localhost:7830/v1/contacts"),
       );
@@ -1371,7 +1346,7 @@ describe("guardian label overlay (gateway-native reads)", () => {
         }),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const first = handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts"),
     );
@@ -1392,12 +1367,8 @@ describe("guardian label overlay (gateway-native reads)", () => {
     contactStoreListMock = mock(async () => [GUARDIAN_CONTACT]);
     ipcCallAssistantMock = mock(async () => ({ label: "Preferred Name" }));
 
-    await createContactsControlPlaneProxyHandler(
-      makeConfig(),
-    ).handleListContacts(new Request("http://localhost:7830/v1/contacts"));
-    await createContactsControlPlaneProxyHandler(
-      makeConfig(),
-    ).handleListContacts(new Request("http://localhost:7830/v1/contacts"));
+    await createContactsControlPlaneProxyHandler().handleListContacts(new Request("http://localhost:7830/v1/contacts"));
+    await createContactsControlPlaneProxyHandler().handleListContacts(new Request("http://localhost:7830/v1/contacts"));
 
     expect(ipcCallAssistantMock).toHaveBeenCalledTimes(2);
   });
@@ -1408,7 +1379,7 @@ describe("guardian label overlay (gateway-native reads)", () => {
       throw new Error("daemon unreachable");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleGetContact(
       new Request("http://localhost:7830/v1/contacts/ct_guardian"),
       "ct_guardian",
@@ -1501,7 +1472,7 @@ describe("handleListContacts ACL overlay (filtered/search path)", () => {
         ]),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=alice"),
     );
@@ -1549,7 +1520,7 @@ describe("handleListContacts ACL overlay (filtered/search path)", () => {
         ]),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=alice"),
     );
@@ -1615,7 +1586,7 @@ describe("handleListContacts ACL overlay (filtered/search path)", () => {
         ]),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=alice"),
     );
@@ -1672,7 +1643,7 @@ describe("handleListContacts ACL overlay (filtered/search path)", () => {
         ]),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=alice"),
     );
@@ -1695,7 +1666,7 @@ describe("handleListContacts ACL overlay (filtered/search path)", () => {
       throw new Error("gateway DB unavailable");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=alice"),
     );
@@ -1751,7 +1722,7 @@ describe("handleListContacts ACL overlay (filtered/search path)", () => {
         ]),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=team"),
     );
@@ -1774,7 +1745,7 @@ describe("handleListContacts ACL overlay (filtered/search path)", () => {
       { ...DEFAULT_MOCK_CONTACT, id: "c1", displayName: "Alice" },
     ]);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts"),
     );
@@ -1795,7 +1766,7 @@ describe("handleListContacts ACL overlay (filtered/search path)", () => {
         }),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=alice"),
     );
@@ -1851,7 +1822,7 @@ describe("handleListContacts ACL overlay (filtered/search path)", () => {
         ]),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListContacts(
       new Request("http://localhost:7830/v1/contacts?query=alice"),
     );
@@ -1873,7 +1844,7 @@ describe("handleGetContact (gateway-native)", () => {
     };
     contactStoreGetMock = mock(async () => mockContact);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleGetContact(
       new Request("http://localhost:7830/v1/contacts/c1"),
       "c1",
@@ -1891,7 +1862,7 @@ describe("handleGetContact (gateway-native)", () => {
   test("returns 404 when contact not found", async () => {
     contactStoreGetMock = mock(async () => null);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleGetContact(
       new Request("http://localhost:7830/v1/contacts/nope"),
       "nope",
@@ -1914,7 +1885,7 @@ describe("handleGetContact (gateway-native)", () => {
     };
     contactStoreGetMock = mock(async () => mockContact);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleGetContact(
       new Request("http://localhost:7830/v1/contacts/c1"),
       "c1",
@@ -1937,7 +1908,7 @@ describe("handleGetContact (gateway-native)", () => {
     };
     contactStoreGetMock = mock(async () => mockContact);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleGetContact(
       new Request("http://localhost:7830/v1/contacts/c1"),
       "c1",
@@ -1959,7 +1930,7 @@ describe("handleGetContact (gateway-native)", () => {
         ),
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleGetContact(
       new Request("http://localhost:7830/v1/contacts/c1"),
       "c1",
@@ -1988,7 +1959,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
       id: "ct_mock",
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/ch_1", {
         method: "PATCH",
@@ -2020,7 +1991,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
     }));
     contactStoreGetMock = mock(async () => DEFAULT_MOCK_CONTACT);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/ch_1", {
         method: "PATCH",
@@ -2035,7 +2006,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
   });
 
   test("returns 400 for invalid status", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/ch_1", {
         method: "PATCH",
@@ -2053,7 +2024,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
   });
 
   test("returns 400 for invalid policy", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/ch_1", {
         method: "PATCH",
@@ -2070,7 +2041,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
   });
 
   test('rejects policy "escalate" with a 400', async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/ch_1", {
         method: "PATCH",
@@ -2088,7 +2059,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
   });
 
   test("returns 400 when neither status nor policy provided", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/ch_1", {
         method: "PATCH",
@@ -2104,7 +2075,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
   });
 
   test("returns 400 for invalid JSON body", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/ch_1", {
         method: "PATCH",
@@ -2122,7 +2093,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
   test("returns 404 when channel not found", async () => {
     contactStoreUpdateChannelMock = mock(() => null);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/nope", {
         method: "PATCH",
@@ -2143,7 +2114,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
       throw new CannotRevokeBlockedError("ch_1");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/ch_1", {
         method: "PATCH",
@@ -2165,7 +2136,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
       throw new Error("gateway DB unavailable");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/ch_1", {
         method: "PATCH",
@@ -2196,7 +2167,7 @@ describe("handleUpdateContactChannel (gateway-native)", () => {
       id: "ct_mock",
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleUpdateContactChannel(
       new Request("http://localhost:7830/v1/contact-channels/asst-side-id", {
         method: "PATCH",
@@ -2219,7 +2190,7 @@ describe("handleMergeContacts (gateway-native)", () => {
       mirrored: true,
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleMergeContacts(
       new Request("http://localhost:7830/v1/contacts/merge", {
         method: "POST",
@@ -2239,7 +2210,7 @@ describe("handleMergeContacts (gateway-native)", () => {
   });
 
   test("returns 400 when keepId is missing", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleMergeContacts(
       new Request("http://localhost:7830/v1/contacts/merge", {
         method: "POST",
@@ -2256,7 +2227,7 @@ describe("handleMergeContacts (gateway-native)", () => {
   });
 
   test("returns 400 when mergeId is missing", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleMergeContacts(
       new Request("http://localhost:7830/v1/contacts/merge", {
         method: "POST",
@@ -2275,7 +2246,7 @@ describe("handleMergeContacts (gateway-native)", () => {
       throw new MergeContactsError("Cannot merge a contact with itself");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleMergeContacts(
       new Request("http://localhost:7830/v1/contacts/merge", {
         method: "POST",
@@ -2297,7 +2268,7 @@ describe("handleMergeContacts (gateway-native)", () => {
       throw new MergeContactsError('Contact "ct_x" not found');
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleMergeContacts(
       new Request("http://localhost:7830/v1/contacts/merge", {
         method: "POST",
@@ -2312,7 +2283,7 @@ describe("handleMergeContacts (gateway-native)", () => {
   });
 
   test("returns 400 for invalid JSON body", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleMergeContacts(
       new Request("http://localhost:7830/v1/contacts/merge", {
         method: "POST",
@@ -2331,7 +2302,7 @@ describe("handleMergeContacts (gateway-native)", () => {
       throw new Error("gateway DB unavailable");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleMergeContacts(
       new Request("http://localhost:7830/v1/contacts/merge", {
         method: "POST",
@@ -2352,7 +2323,7 @@ describe("handleMergeContacts (gateway-native)", () => {
       mirrored: true,
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleMergeContacts(
       new Request("http://localhost:7830/v1/contacts/merge", {
         method: "POST",
@@ -2378,7 +2349,7 @@ test("returns 400 when merging away a guardian contact", async () => {
     );
   });
 
-  const handler = createContactsControlPlaneProxyHandler(makeConfig());
+  const handler = createContactsControlPlaneProxyHandler();
   const res = await handler.handleMergeContacts(
     new Request("http://localhost:7830/v1/contacts/merge", {
       method: "POST",
@@ -2420,7 +2391,7 @@ describe("handleDeleteContact (gateway-native)", () => {
     // not fall back to the assistant role, which would default to contact.
     assistantDbQueryMock = mock(async () => []);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleDeleteContact("ct_guardian");
 
     expect(res.status).toBe(403);
@@ -2434,7 +2405,7 @@ describe("handleDeleteContact (gateway-native)", () => {
   test("deletes a non-guardian contact from both DBs", async () => {
     seedGatewayContact("ct_regular", "contact");
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleDeleteContact("ct_regular");
 
     expect(res.status).toBe(204);
@@ -2454,7 +2425,7 @@ describe("handleDeleteContact (gateway-native)", () => {
       method === "contact_mirror_probe" ? { exists: true } : {},
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleDeleteContact("ct_orphan");
 
     expect(res.status).toBe(204);
@@ -2470,7 +2441,7 @@ describe("handleDeleteContact (gateway-native)", () => {
     // Absent from the gateway DB (not seeded) and from the assistant mirror.
     assistantDbQueryMock = mock(async () => []);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleDeleteContact("ct_missing");
 
     expect(res.status).toBe(404);
@@ -2496,7 +2467,7 @@ describe("handleDeleteContact (gateway-native)", () => {
       return {};
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleDeleteContact("ct_mirror_down");
 
     expect(res.status).toBe(204);
@@ -2510,7 +2481,7 @@ describe("handleCreateInvite (gateway-native mint)", () => {
   test("mints token + 6-digit code natively for non-voice invites; only hashes reach the store", async () => {
     contactStoreCreateInviteMock = makeEchoCreateInviteMock();
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost:7830/v1/contacts/invites", {
         method: "POST",
@@ -2584,7 +2555,7 @@ describe("handleCreateInvite (gateway-native mint)", () => {
       },
     );
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost:7830/v1/contacts/invites", {
         method: "POST",
@@ -2630,7 +2601,7 @@ describe("handleCreateInvite (gateway-native mint)", () => {
       return {};
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost:7830/v1/contacts/invites", {
         method: "POST",
@@ -2658,7 +2629,7 @@ describe("handleCreateInvite (gateway-native mint)", () => {
     }));
     contactStoreCreateInviteMock = makeEchoCreateInviteMock();
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost:7830/v1/contacts/invites", {
         method: "POST",
@@ -2703,7 +2674,7 @@ describe("handleCreateInvite (gateway-native mint)", () => {
   });
 
   test("returns 400 when expectedExternalUserId is missing for phone invites", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost:7830/v1/contacts/invites", {
         method: "POST",
@@ -2718,7 +2689,7 @@ describe("handleCreateInvite (gateway-native mint)", () => {
   });
 
   test("returns 400 for a non-E.164 expectedExternalUserId", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost:7830/v1/contacts/invites", {
         method: "POST",
@@ -2737,7 +2708,7 @@ describe("handleCreateInvite (gateway-native mint)", () => {
   });
 
   test("returns 400 for invalid JSON body", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost:7830/v1/contacts/invites", {
         method: "POST",
@@ -2752,7 +2723,7 @@ describe("handleCreateInvite (gateway-native mint)", () => {
   });
 
   test("returns 400 when sourceChannel is missing", async () => {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost:7830/v1/contacts/invites", {
         method: "POST",
@@ -2769,7 +2740,7 @@ describe("handleCreateInvite (gateway-native mint)", () => {
   test("returns 404 when contact does not exist", async () => {
     contactStoreGetContactMock = mock(() => undefined);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost:7830/v1/contacts/invites", {
         method: "POST",
@@ -2792,7 +2763,7 @@ describe("handleCreateInvite (gateway-native mint)", () => {
       throw new Error("gateway DB unavailable");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleCreateInvite(
       new Request("http://localhost:7830/v1/contacts/invites", {
         method: "POST",
@@ -2821,7 +2792,7 @@ describe("handleListInvites (gateway-native)", () => {
       },
     ]);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListInvites(
       new Request("http://localhost:7830/v1/contacts/invites?status=active"),
     );
@@ -2858,7 +2829,7 @@ describe("handleListInvites (gateway-native)", () => {
       },
     ]);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListInvites(
       new Request("http://localhost:7830/v1/contacts/invites"),
     );
@@ -2884,7 +2855,7 @@ describe("handleListInvites (gateway-native)", () => {
       throw new Error("assistant DB down");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListInvites(
       new Request("http://localhost:7830/v1/contacts/invites"),
     );
@@ -2903,7 +2874,7 @@ describe("handleListInvites (gateway-native)", () => {
       throw new Error("gateway DB unavailable");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleListInvites(
       new Request("http://localhost:7830/v1/contacts/invites"),
     );
@@ -2920,7 +2891,7 @@ describe("handleRevokeInvite (gateway-native)", () => {
       status: "revoked",
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleRevokeInvite(
       new Request("http://localhost:7830/v1/contacts/invites/inv_1", {
         method: "DELETE",
@@ -2955,7 +2926,7 @@ describe("handleRevokeInvite (gateway-native)", () => {
       expectedExternalUserId: "+15551234567",
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleRevokeInvite(
       new Request("http://localhost:7830/v1/contacts/invites/inv_backfilled", {
         method: "DELETE",
@@ -2987,7 +2958,7 @@ describe("handleRevokeInvite (gateway-native)", () => {
       status: "redeemed",
     }));
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleRevokeInvite(
       new Request("http://localhost:7830/v1/contacts/invites/inv_1", {
         method: "DELETE",
@@ -3005,7 +2976,7 @@ describe("handleRevokeInvite (gateway-native)", () => {
   test("returns 404 when the invite id is unknown (no assistant DB fallback)", async () => {
     contactStoreRevokeInviteMock = mock(() => null);
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleRevokeInvite(
       new Request("http://localhost:7830/v1/contacts/invites/nope", {
         method: "DELETE",
@@ -3024,7 +2995,7 @@ describe("handleRevokeInvite (gateway-native)", () => {
       throw new Error("gateway DB unavailable");
     });
 
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     const res = await handler.handleRevokeInvite(
       new Request("http://localhost:7830/v1/contacts/invites/inv_1", {
         method: "DELETE",
@@ -3042,7 +3013,7 @@ describe("handleRedeemInvite (gateway-native)", () => {
   // relay, no gateway-side re-claim (the engine claims internally).
 
   function redeem(body: unknown) {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     return handler.handleRedeemInvite(
       new Request("http://localhost:7830/v1/contacts/invites/redeem", {
         method: "POST",
@@ -3242,7 +3213,7 @@ describe("handleCallInvite (gateway-native)", () => {
   };
 
   function callInvite() {
-    const handler = createContactsControlPlaneProxyHandler(makeConfig());
+    const handler = createContactsControlPlaneProxyHandler();
     return handler.handleCallInvite(
       new Request("http://localhost:7830/v1/contacts/invites/inv_1/call", {
         method: "POST",

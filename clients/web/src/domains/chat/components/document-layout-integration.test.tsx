@@ -39,6 +39,7 @@ import type * as Progress from "./progress-stack";
 import type * as ChatInfo from "./chat-info-panel";
 import type * as Surfaces from "../api/surfaces";
 import { useOpenDocumentFromChat } from "../hooks/use-open-app-from-chat";
+import { _resetPendingDocumentSavesForTest } from "../api/document-save";
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
 import { useComposerSubmit } from "../hooks/use-composer-submit";
 import { useComposerStore } from "../composer-store";
@@ -272,6 +273,7 @@ const viewer = useViewerStore.getState();
 let queryClient: QueryClient;
 
 beforeEach(() => {
+  _resetPendingDocumentSavesForTest();
   send.mockClear();
   sentDocument = undefined;
   startVoice.mockClear();
@@ -979,7 +981,12 @@ describe("document session chat handoff", () => {
         }
       });
       if (outcome === "failed") {
-        await screen.findByTestId("preparation-error");
+        // The error status is set the moment the write fails (probed:
+        // isCurrent=true, status flips synchronously) — under a saturated
+        // CI shard the re-render misses the 1s default, so use a real
+        // budget. Every other findBy in this file stays at the default:
+        // negative-assertion tests rely on fast misses.
+        await screen.findByTestId("preparation-error", {}, { timeout: 10_000 });
       }
       expect(send).not.toHaveBeenCalled();
       expect(startVoice).not.toHaveBeenCalled();

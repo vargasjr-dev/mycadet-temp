@@ -21,7 +21,6 @@
  */
 
 import {
-  type CreateGuardianRequestDeliveryIpcParams,
   type CreateGuardianRequestIpcParams,
   type CreateOutboundSessionIpcResponse,
   type DecideGuardianRequestIpcParams,
@@ -29,7 +28,6 @@ import {
   deriveGuardianRequestSourceType,
   type ExpireInteractionBoundIpcResponse,
   type GuardianRequestAclOutcome,
-  type GuardianRequestDeliveryWire,
   type GuardianRequestPatch,
   type GuardianRequestWire,
   type ListGuardianRequestsIpcParams,
@@ -41,7 +39,6 @@ import { getGatewayDb } from "../db/connection.js";
 import { ContactStore } from "../db/contact-store.js";
 import type { GuardianRequest } from "../db/guardian-request-store.js";
 import {
-  createDelivery,
   createGuardianRequest as storeCreateGuardianRequest,
   expireAllPendingInteractionBound,
   expireGuardianRequest as storeExpireGuardianRequest,
@@ -49,9 +46,6 @@ import {
   getGuardianRequest as storeGetGuardianRequest,
   getGuardianRequestByCode as storeGetGuardianRequestByCode,
   getPendingByCallSessionId,
-  isRequestInConversationScope,
-  listDeliveries,
-  listDeliveriesByChat,
   listGuardianRequests as storeListGuardianRequests,
   listPendingByConversationScope,
   listPendingByDestinationChat,
@@ -152,30 +146,11 @@ export function listExpiredPendingRequests(
 // Deliveries
 // ---------------------------------------------------------------------------
 
-export function createGuardianRequestDelivery(
-  params: CreateGuardianRequestDeliveryIpcParams,
-): GuardianRequestDeliveryWire {
-  return createDelivery(params);
-}
-
 export function updateGuardianRequestDelivery(
   id: string,
   patch: UpdateGuardianRequestDeliveryIpcParams["patch"],
 ): void {
   updateDelivery(id, patch);
-}
-
-export function listGuardianRequestDeliveries(
-  requestId: string,
-): GuardianRequestDeliveryWire[] {
-  return listDeliveries(requestId);
-}
-
-export function listGuardianRequestDeliveriesByChat(
-  channel: string,
-  chatId: string,
-): GuardianRequestDeliveryWire[] {
-  return listDeliveriesByChat(channel, chatId);
 }
 
 // ---------------------------------------------------------------------------
@@ -210,13 +185,6 @@ export function listPendingRequestsByScope(
   return listPendingByConversationScope(conversationId, channel).map(
     toGuardianRequestWire,
   );
-}
-
-export function isGuardianRequestInScope(
-  requestId: string,
-  conversationId: string,
-): boolean {
-  return isRequestInConversationScope(requestId, conversationId);
 }
 
 export function getPendingRequestByCallSession(

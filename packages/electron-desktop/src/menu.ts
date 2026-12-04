@@ -46,7 +46,6 @@ import {
   runUninstallCliCommandFlow,
 } from "./cli-path-flow";
 import { getCliPathInstallState } from "./cli-path-installer";
-import { runInstallCliCommandFlow as runLauncherCliInstallFlow } from "./win32-cli/cli-path-flow";
 
 /** Builds one command row: the accelerator flavor + the focused-window
  * dispatch (which owns the palette-aware routing). */
@@ -143,11 +142,9 @@ export const viewMenuItems = (
   { role: "togglefullscreen" },
 ];
 
-/** The Windows/Linux install row: a direct click, not a command dispatch. */
-const installCliRow = (installCli: (() => void) | undefined) => ({
+const installCliRow = () => ({
   label: "Install cadet Command...",
-  enabled: installCli !== undefined,
-  click: installCli,
+  click: runWrapperCliInstallFlow,
 });
 
 /**
@@ -178,10 +175,7 @@ const fileMenu = (): MenuItemConstructorOptions => {
   return {
     id: "file",
     label: "File",
-    submenu: [
-      ...conversationFileMenuItems(item),
-      ...sessionFileTail(item, installCliAction()),
-    ],
+    submenu: [...conversationFileMenuItems(item), ...sessionFileTail(item)],
   };
 };
 
@@ -251,10 +245,9 @@ export const helpMenu = (): MenuItemConstructorOptions => {
 /** The File menu's session tail: settings, the install row, login state, quit. */
 const sessionFileTail = (
   item: MenuCommandItem,
-  installCli: (() => void) | undefined,
 ): MenuItemConstructorOptions[] => [
   item("Settings...", { kind: "openSettings" }, !readOnboardingActive()),
-  ...(app.isPackaged ? [installCliRow(installCli)] : []),
+  ...(app.isPackaged ? [installCliRow()] : []),
   separator(),
   hasCloudSession
     ? item("Log Out", { kind: "logout" })
@@ -264,7 +257,14 @@ const sessionFileTail = (
 ];
 
 let hasCloudSession = false;
-let applyFn: () => void = () => {};
+
+/**
+ * Rebuilds and installs the application menu from the template — the one
+ * re-render path every menu state change funnels through.
+ */
+const applyMenu = (): void => {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(buildDesktopMenu()));
+};
 
 /**
  * The menu's Log In/Log Out toggle is this process's fact: it reads the
@@ -275,33 +275,23 @@ export function setDesktopHasCloudSession(): void {
   const has = getSessionToken() !== null;
   if (hasCloudSession === has) return;
   hasCloudSession = has;
-  applyFn();
+  applyMenu();
 }
-
-/** Read per call so tests can stamp the platform. */
-const isDarwin = (): boolean => process.platform === "darwin";
 
 // Null until the first detection completes; the menu shows the Install item
 // in the meantime (the install flow is safe to run from any state).
 let cliPathState: CliPathMenuState | null = null;
 
 /**
- * Re-runs the CLI wrapper detection and rebuilds the menu. Kick off after
- * startup provisioning so a version bump rewrites the rows without waiting
- * for the next menu-triggering event.
+ * Re-runs the CLI wrapper detection and rebuilds the menu.
  */
 export const refreshDesktopMenuCliPath = async (): Promise<void> => {
-  // Only the wrapper family (macOS + Linux) drives the menu rows from a
-  // detected state, and only packaged builds manage the shared wrapper.
-  if (!isDarwin() && process.platform !== "linux") return;
-  if (app.isPackaged) {
-    try {
-      cliPathState = await getCliPathInstallState();
-    } catch {
-      cliPathState = null;
-    }
+  try {
+    cliPathState = await getCliPathInstallState();
+  } catch {
+    cliPathState = null;
   }
-  applyFn();
+  applyMenu();
 };
 
 const cliPathFlowItem = (
@@ -313,19 +303,16 @@ const cliPathFlowItem = (
   click: async () => {
     const flowDone = flow();
     // Re-render immediately so the item is disabled while the flow runs.
-    applyFn();
+    applyMenu();
     await flowDone;
     await refreshDesktopMenuCliPath();
   },
 });
 
 const cliPathItems = (): MenuItemConstructorOptions[] => {
-  // Only packaged builds manage the shared ~/.local/bin/cadet wrapper.
-  if (!app.isPackaged) return [];
-  const cliState = cliPathState;
-  if (cliState?.kind === "installed" || cliState?.kind === "shadowed") {
+  if (cliPathState?.kind === "installed" || cliPathState?.kind === "shadowed") {
     return [
-      ...(cliState.kind === "shadowed"
+      ...(cliPathState.kind === "shadowed"
         ? [
             {
               label: "⚠ cadet is shadowed by another install",
@@ -335,7 +322,7 @@ const cliPathItems = (): MenuItemConstructorOptions[] => {
         : []),
       // Wrapper exists but the CLI runtime never provisioned; the install
       // flow is idempotent, so re-running it doubles as repair.
-      ...(!cliState.runtimeReady
+      ...(!cliPathState.runtimeReady
         ? [
             cliPathFlowItem(
               "Repair cadet Command\u2026",
@@ -353,7 +340,6 @@ const cliPathItems = (): MenuItemConstructorOptions[] => {
 
 /** The app menu — About, updates, Settings, CLI rows, session, roles. */
 const appMenu = (): MenuItemConstructorOptions => {
-  const isDev = !app.isPackaged;
   const cliItems = cliPathItems();
 
   return {
@@ -365,16 +351,10 @@ const appMenu = (): MenuItemConstructorOptions => {
           openAboutWindow();
         },
       },
-      ...(!isDev
-        ? [
-            {
-              label: "Check for Updates\u2026",
-              click: () => {
-                checkForUpdates();
-              },
-            },
-          ]
-        : []),
+      {
+        label: "Check for Updates\u2026",
+        click: checkForUpdates,
+      },
       { type: "separator" },
       {
         label: "Settings\u2026",
@@ -406,20 +386,6 @@ const appMenu = (): MenuItemConstructorOptions => {
   };
 };
 
-/** The File tail's install row: this process's CLI family's flow. */
-const installCliAction = (): (() => void) | undefined => {
-  if (!app.isPackaged || isDarwin()) {
-    return undefined;
-  }
-  return process.platform === "win32"
-    ? () => {
-        void runLauncherCliInstallFlow();
-      }
-    : () => {
-        void runWrapperCliInstallFlow();
-      };
-};
-
 /**
  * The desktop menu template — the darwin app menu prepended on macOS.
  */
@@ -436,10 +402,6 @@ export const buildDesktopMenu = (): MenuItemConstructorOptions[] => {
 
 /** Installs the desktop menu, popup IPC included. */
 export const installDesktopMenu = (): void => {
-  const apply = (): void => {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(buildDesktopMenu()));
-  };
-  applyFn = apply;
   // The main window hides the native frame (`titleBarStyle: "hidden"`), which
   // hides the OS menu bar with it. The renderer draws the top-level titles in
   // its title bar (localizing them by id) and pops the real native submenus
@@ -475,9 +437,9 @@ export const installDesktopMenu = (): void => {
       });
     },
   );
-  onHotkeyOverridesChange(apply);
-  onOnboardingChange(apply);
-  onCompanionHiddenChange(apply);
+  onHotkeyOverridesChange(applyMenu);
+  onOnboardingChange(applyMenu);
+  onCompanionHiddenChange(applyMenu);
   // The session toggle is the menu's own fact: read once now, then re-read
   // on every token change the store announces.
   setDesktopHasCloudSession();
@@ -485,5 +447,5 @@ export const installDesktopMenu = (): void => {
     setDesktopHasCloudSession();
   });
   void refreshDesktopMenuCliPath();
-  apply();
+  applyMenu();
 };

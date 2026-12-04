@@ -29,7 +29,7 @@ const GEMINI_KEY = credentialKey("gemini", "api_key");
 mock.module("pino", () => {
   function createLogger() {
     return {
-      child: () => createLogger(),
+      child: createLogger,
       debug: () => {},
       info: (payload: unknown, message: string) => {
         logInfoCalls.push([payload, message]);
@@ -76,10 +76,6 @@ import { generateAvatarImage } from "../tools/system/avatar-generator.js";
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function executeAvatar(description: string) {
-  return generateAvatarImage(description);
-}
 
 /** Standard successful Gemini generateContent response. */
 function geminiContentResponse() {
@@ -136,7 +132,7 @@ describe("avatar E2E integration", () => {
   // -----------------------------------------------------------------------
 
   test("local Gemini success — returns PNG bytes and success message", async () => {
-    const result = await executeAvatar("a friendly robot");
+    const result = await generateAvatarImage("a friendly robot");
 
     // Verify success message
     expect(result.isError).toBe(false);
@@ -159,7 +155,7 @@ describe("avatar E2E integration", () => {
   test("no Gemini key — error surfaced", async () => {
     secureKeys.delete(GEMINI_KEY);
 
-    const result = await executeAvatar("a whimsical owl");
+    const result = await generateAvatarImage("a whimsical owl");
 
     expect(result.isError).toBe(true);
     expect(result.content).toContain("failed");
@@ -180,7 +176,7 @@ describe("avatar E2E integration", () => {
       ],
     };
 
-    const result = await executeAvatar("a cat");
+    const result = await generateAvatarImage("a cat");
 
     expect(result.isError).toBe(true);
     expect(result.content).toContain("failed");

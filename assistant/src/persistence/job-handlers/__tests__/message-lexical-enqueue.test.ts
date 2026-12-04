@@ -74,7 +74,7 @@ function setMemoryEnabled(enabled: boolean): void {
   invalidateConfigCache();
 }
 
-function jobCount(type: string): number {
+function jobCount(type: (typeof memoryJobs.$inferSelect)["type"]): number {
   return getMemoryDb()!
     .select({ id: memoryJobs.id })
     .from(memoryJobs)

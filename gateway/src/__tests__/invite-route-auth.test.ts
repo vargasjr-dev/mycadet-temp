@@ -33,14 +33,15 @@ mock.module("../auth/token-exchange.js", () => ({
   validateEdgeToken: (token: string) => mockValidateEdgeToken(token),
 }));
 
-const { dispatchRoute } = await import("../http/router.js");
-
-// ---------------------------------------------------------------------------
-// Registration pinning — the route table index.ts spreads
-// ---------------------------------------------------------------------------
-
+// The helper BEFORE the router: the helper installs its marker mocks and
+// only then pulls the router (whose route-barrel import evaluates the contact
+// route table — the tables capture handler references at evaluation time, so
+// a router import first would freeze the real handlers in ahead of the
+// mocks).
 const { buildMarkedContactRoutes, markedHandlerName } =
   await import("./helpers/contact-route-table.js");
+
+const { dispatchRoute } = await import("../http/router.js");
 
 describe("invite route registrations (contact route table)", () => {
   test("all five invite routes use edge-scoped auth with the original runtime scopes", async () => {
@@ -74,8 +75,6 @@ describe("invite route registrations (contact route table)", () => {
 const UI_PAGE_TOKEN = "tok-ui-page"; // ui_page_v1 → settings.read only
 const ACTOR_TOKEN = "tok-actor"; // actor_client_v1 → settings.read + write
 
-let nextIp = 0;
-
 /**
  * Dispatch through the real route table. Each dial gets its own client IP so
  * the shared auth rate limiter never ties suites together.
@@ -90,8 +89,7 @@ async function dispatch(
     method,
     headers: { authorization: `Bearer ${token}` },
   });
-  const ip = `203.0.113.${++nextIp}`;
-  return dispatchRoute(req, url, () => ip, { requestIP: () => null } as never);
+  return dispatchRoute(req, url, { requestIP: () => null } as never);
 }
 
 const WRITE_ROUTES: Array<[string, string]> = [

@@ -30,7 +30,7 @@ import {
 } from "@/domains/settings/ai/codex-subscription-models";
 import {
   connectionServesProvider,
-  useSelectableInferenceProviders,
+  selectableInferenceProvidersForAssistant,
 } from "@/domains/settings/ai/provider-availability";
 
 // ---------------------------------------------------------------------------
@@ -93,7 +93,8 @@ export function CallSiteOverrideRow({
   })();
 
   const isCustom = profileVal === CUSTOM_SENTINEL;
-  const selectableInferenceProviders = useSelectableInferenceProviders();
+  const selectableInferenceProviders =
+    selectableInferenceProvidersForAssistant();
   // The chatgpt identity joins the picker when the workspace holds the
   // subscription row (provider "chatgpt"; only daemons that understand the
   // identity return that shape). Migration 144 also writes chatgpt drafts,

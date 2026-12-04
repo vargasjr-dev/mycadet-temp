@@ -29,6 +29,12 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
   documentsByIdGet: async () => ({ data: undefined }),
 }));
 
+// The Inspect-availability gate reads live daemon config over react-query;
+// these tests pin the handler threading, not the gate, so hold the door open.
+mock.module("@/domains/chat/inspector/use-inspect-available", () => ({
+  useInspectAvailable: () => true,
+}));
+
 mock.module(
   "@/domains/chat/components/chat-attachments/message-attachments",
   () => ({

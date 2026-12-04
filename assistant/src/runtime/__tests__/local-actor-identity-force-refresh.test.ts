@@ -40,9 +40,14 @@ afterAll(() => {
   mock.restore();
 });
 
-/** Minimal guardian row: only `principalId` is read here. */
 function guardian(principalId: string): GuardianDelivery {
-  return { principalId } as unknown as GuardianDelivery;
+  return {
+    principalId,
+    channelType: "cadet",
+    contactId: "guardian-contact",
+    address: "guardian",
+    status: "active",
+  };
 }
 
 describe("local guardian principal lookup — cache bypass", () => {

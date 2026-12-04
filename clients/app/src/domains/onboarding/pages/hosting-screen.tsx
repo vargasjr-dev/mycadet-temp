@@ -1,4 +1,11 @@
-import { ArrowLeft, Check, Cloud, Container, Laptop } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Cloud,
+  Container,
+  Laptop,
+  Network,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
@@ -43,6 +50,13 @@ const HOSTING_OPTIONS: HostingOption[] = [
       "Runs in a Docker container on your machine — an isolated environment with its own filesystem.",
     icon: <Container className="h-5 w-5 shrink-0" />,
   },
+  {
+    mode: "custom",
+    label: "Connect to existing",
+    subtitle:
+      "Pair with an assistant already running on another machine — no install, nothing new to provision.",
+    icon: <Network className="h-5 w-5 shrink-0" />,
+  },
 ];
 
 /**
@@ -68,6 +82,12 @@ export function HostingScreen() {
     : HOSTING_OPTIONS.filter((opt) => opt.mode !== "cloud");
 
   const onContinue = () => {
+    if (selected === "custom") {
+      // No provisioning follows: the pairing walk runs its own screen and
+      // hands off to the assistant page on its own.
+      void navigate(routes.account.onboarding.connect, SETUP_NAVIGATE);
+      return;
+    }
     if (selected === "cloud") {
       // Cloud is managed: drop any provider key staged from a prior
       // Local/Docker visit so it can't leak into a later local hatch.

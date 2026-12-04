@@ -6,7 +6,7 @@ import {
   type GatewayLogLevelName,
 } from "@mycadet/gateway-client/gateway-ipc-contracts";
 
-import { getConfig } from "../../config.js";
+import { getGatewayLogDir } from "../../paths.js";
 import {
   getLogger,
   LOG_FILE_JSON_PATTERN,
@@ -54,14 +54,12 @@ export function tailGatewayLogs(
   const n = Math.max(1, Math.min(1000, Number.isNaN(nRaw) ? 10 : nRaw));
   const minLevel = LEVEL_MAP[params.level ?? "info"];
   const moduleFilter = params.module;
-  const config = getConfig();
+  const dir = getGatewayLogDir();
 
   try {
-    if (!config.logFile.dir || !existsSync(config.logFile.dir)) {
+    if (!existsSync(dir)) {
       return { lines: [], truncated: false };
     }
-
-    const dir = config.logFile.dir;
 
     const files = readdirSync(dir)
       .filter((f) => TAIL_PATTERNS.some((p) => p.test(f)))
@@ -131,6 +129,6 @@ export const ROUTES: RouteDefinition[] = [
     path: "/logs/tail",
     method: "get",
     auth: "edge",
-    handler: (req) => handleLogTail(req),
+    handler: handleLogTail,
   },
 ];

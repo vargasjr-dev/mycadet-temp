@@ -31,7 +31,7 @@ const actualCatalogInstall = await import("../skills/catalog-install.js");
 const mockAutoInstall = mock((_skillId: string) => Promise.resolve(false));
 mock.module("../skills/catalog-install.js", () => ({
   ...actualCatalogInstall,
-  autoInstallFromCatalog: (skillId: string) => mockAutoInstall(skillId),
+  autoInstallFromCatalog: mockAutoInstall,
   resolveCatalog: (_skillId?: string) => Promise.resolve([]),
 }));
 

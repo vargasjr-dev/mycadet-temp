@@ -1,6 +1,5 @@
+import { catalogModelSupportsText } from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
-
-import { catalogModelSupportsText } from "../providers/model-catalog.js";
 
 const ProfileReferenceSchema = z
   .object({

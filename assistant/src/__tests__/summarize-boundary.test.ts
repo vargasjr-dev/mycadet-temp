@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
 import { resolveSummarizeBoundary } from "../daemon/summarize-boundary.js";
-import type { MessageRow } from "../persistence/conversation-crud.js";
+import type {
+  MessageRole,
+  MessageRow,
+} from "../persistence/conversation-crud.js";
 import { resolveMessageContentBlocks } from "../persistence/message-content-file.js";
 import { UserError } from "../util/errors.js";
 
-function row(id: string, role: string, content: string): MessageRow {
+function row(id: string, role: MessageRole, content: string): MessageRow {
   return {
     id,
     conversationId: "conv-xyz",

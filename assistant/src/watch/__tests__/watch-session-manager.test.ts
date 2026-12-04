@@ -150,9 +150,7 @@ describe("watch session manager", () => {
   test("fails closed without an actor principal to observe for", () => {
     const { manager, calls } = newManager();
 
-    const result = manager.start({
-      sourceActorPrincipalId: undefined as unknown as string,
-    });
+    const result = manager.start({});
 
     expect(result.status).toBe("failed");
     expect(manager.isActive()).toBe(false);

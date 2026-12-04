@@ -73,34 +73,6 @@
     "navigate": "Навигация",
     "terminal": "Выполнение команды"
   },
-  "sessionGroupRow": {
-    "waiting": "Ожидание",
-    "mode": {
-      "computerUse": "Сеанс работы с компьютером",
-      "browser": "Сеанс браузера",
-      "liveVision": "Сеанс видеопросмотра",
-      "ambient": "Фоновый сеанс"
-    },
-    "durationSeconds": "{count, plural, one {# сек} few {# сек} many {# сек} other {# сек}}",
-    "durationMinutes": "{count, plural, one {# мин} few {# мин} many {# мин} other {# мин}}",
-    "working": "Работаю",
-    "workingWithDuration": "Работаю · {duration}",
-    "waitingWithDuration": "Ожидание · {duration}",
-    "finishing": "Завершение",
-    "finishingWithDuration": "Завершение · {duration}",
-    "completedWithDurationAndEnd": "{duration} · Завершено в {endTime}",
-    "completedWithDuration": "{duration}",
-    "completedWithEnd": "Завершено в {endTime}",
-    "interrupted": "Прервано",
-    "interruptedWithDurationAndEnd": "Прервано · {duration} · Завершено в {endTime}",
-    "interruptedWithDurationAndLastActivity": "Прервано · {duration} · Последняя активность в {lastActivityTime}",
-    "interruptedWithLastActivity": "Прервано · Последняя активность в {lastActivityTime}",
-    "interruptedWithEnd": "Прервано · Завершено в {endTime}",
-    "disconnected": "Соединение потеряно",
-    "disconnectedWithDurationAndLastActivity": "Соединение потеряно · {duration} · Последняя активность в {lastActivityTime}",
-    "disconnectedWithLastActivity": "Соединение потеряно · Последняя активность в {lastActivityTime}",
-    "timingUnavailable": "Данные о времени недоступны"
-  },
   "assistantDesktop": {
     "fitView": "Вписать",
     "panView": "Обзор",
@@ -397,7 +369,6 @@
     "openInSlack": "Открыть в Slack",
     "playFailed": "Не удалось прочитать это сообщение.",
     "readAloud": "Прочитать вслух",
-    "retry": "Повторить",
     "stop": "Остановить",
     "inspect": "Просмотр"
   },
@@ -502,10 +473,7 @@
   "useConversationLoader": {
     "authFailed": "Не удалось аутентифицировать пользователя."
   },
-  "useConversationSecondaryActions": {
-    "assistantBusy": "Ассистент занят. Повтор, когда закончит отвечать.",
-    "retryFailed": "Не удалось повторить ответ"
-  },
+  "useConversationSecondaryActions": {},
   "useSendMessage": {
     "commandFailed": "Не удалось выполнить эту команду. Повторите попытку."
   },
@@ -718,13 +686,13 @@
     "title": "Вложения и настройки",
     "close": "Закрыть настройки",
     "back": "Назад",
-    "allModes": "Все модели · {count}",
-    "newMode": "Создать",
+    "allModelProfiles": "Все модели · {count}",
+    "newModelProfile": "Создать",
     "builtIn": "Встроенные",
     "yours": "Пользовательские",
-    "noModes": "Нет доступных моделей.",
+    "noModelProfiles": "Нет доступных моделей.",
     "autonomyTitle": "Автономность",
-    "modeTitle": "Модель",
+    "modelProfileTitle": "Модель",
     "loading": "Загрузка",
     "more": "Ещё ({count})",
     "customHint": "Свой режим · {model}",
@@ -754,7 +722,7 @@
         "hint": "Одобряет в пределах разрешённого доступа."
       }
     },
-    "modes": {
+    "modelProfiles": {
       "auto": {
         "hint": "Выбирает модель для каждой задачи."
       },

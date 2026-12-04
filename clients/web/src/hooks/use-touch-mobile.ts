@@ -31,6 +31,7 @@ import {
 export const TOUCH_MOBILE_MEDIA_QUERY = TOUCH_SURFACE_MEDIA_QUERY;
 
 /** @deprecated See {@link TOUCH_MOBILE_MEDIA_QUERY}. */
+// eslint-disable-next-line @mycadet/no-redundant-wrappers -- Keep the deprecated hook as an isolated mock seam until callers migrate.
 export function useTouchMobile(): boolean {
   return useTouchSurface();
 }

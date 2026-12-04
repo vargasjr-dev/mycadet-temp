@@ -5,12 +5,13 @@
  * environment variable fallbacks, and cloud proxy availability.
  */
 
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import {
   getProviderKeyAsync,
   getSecureKeyResultAsync,
 } from "../security/secure-keys.js";
 import { managedFallbackEnabledFor } from "./cloud-proxy/context.js";
-import { PROVIDER_CATALOG } from "./model-catalog.js";
 import { API_KEY_PROVIDERS } from "./provider-secret-catalog.js";
 
 /**

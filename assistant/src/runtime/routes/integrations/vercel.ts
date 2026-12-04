@@ -85,7 +85,7 @@ export const ROUTES: RouteDefinition[] = [
     description: "Check if a Vercel API token is stored.",
     tags: ["integrations"],
     responseBody: vercelConfigResponseSchema,
-    handler: () => handleGetVercelConfig(),
+    handler: handleGetVercelConfig,
   },
   {
     operationId: "integrations_vercel_config_post",
@@ -118,6 +118,6 @@ export const ROUTES: RouteDefinition[] = [
     description: "Delete the stored Vercel API token.",
     tags: ["integrations"],
     responseBody: vercelConfigResponseSchema,
-    handler: () => handleDeleteVercelConfig(),
+    handler: handleDeleteVercelConfig,
   },
 ];

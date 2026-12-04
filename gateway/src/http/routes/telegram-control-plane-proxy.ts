@@ -7,7 +7,8 @@
 
 import { proxyForward } from "@mycadet/assistant-client";
 
-import { getConfig } from "../../config.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
+import { getRuntimeTimeoutMs } from "../../config.js";
 import { fetchImpl } from "../../fetch.js";
 import { getLogger } from "../../logger.js";
 import type { RouteDefinition } from "./types.js";
@@ -19,13 +20,12 @@ async function forward(
   upstreamPath: string,
   upstreamSearch?: string,
 ): Promise<Response> {
-  const config = getConfig();
   const start = performance.now();
   const result = await proxyForward(req, {
-    baseUrl: config.assistantRuntimeBaseUrl,
+    baseUrl: getAssistantRuntimeBaseUrl(),
     path: upstreamPath,
     search: upstreamSearch,
-    timeoutMs: config.runtimeTimeoutMs,
+    timeoutMs: getRuntimeTimeoutMs(),
     fetchImpl,
   });
 
@@ -81,30 +81,30 @@ export const ROUTES: RouteDefinition[] = [
     path: "/integrations/telegram/config",
     method: "get",
     auth: "edge",
-    handler: (req) => handleGetTelegramConfig(req),
+    handler: handleGetTelegramConfig,
   },
   {
     path: "/integrations/telegram/config",
     method: "post",
     auth: "edge",
-    handler: (req) => handleSetTelegramConfig(req),
+    handler: handleSetTelegramConfig,
   },
   {
     path: "/integrations/telegram/config",
     method: "delete",
     auth: "edge",
-    handler: (req) => handleClearTelegramConfig(req),
+    handler: handleClearTelegramConfig,
   },
   {
     path: "/integrations/telegram/commands",
     method: "post",
     auth: "edge",
-    handler: (req) => handleSetTelegramCommands(req),
+    handler: handleSetTelegramCommands,
   },
   {
     path: "/integrations/telegram/setup",
     method: "post",
     auth: "edge",
-    handler: (req) => handleSetupTelegram(req),
+    handler: handleSetupTelegram,
   },
 ];

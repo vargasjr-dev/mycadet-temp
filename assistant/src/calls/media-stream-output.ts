@@ -359,8 +359,8 @@ export class MediaStreamOutput implements CallTransport {
    * a resolver that consults the STT session's detected dominant
    * language.
    */
-  private resolveSynthesisLanguage: () => string | undefined = () =>
-    resolveTelephonySynthesisLanguage();
+  private resolveSynthesisLanguage: () => string | undefined =
+    resolveTelephonySynthesisLanguage;
 
   /** Incremented per end-of-turn mark enqueued. */
   private enqueuedEndOfTurnSeq = 0;

@@ -157,7 +157,7 @@ export interface WatchSessionStartOptions {
    * binding every `HostCuProxy` caller carries. `observeHostScreen` matches
    * the target desktop client against it and fails closed without one.
    */
-  readonly sourceActorPrincipalId: string;
+  readonly sourceActorPrincipalId?: string;
   /**
    * Adopt an existing conversation instead of minting one. The row must
    * already exist.

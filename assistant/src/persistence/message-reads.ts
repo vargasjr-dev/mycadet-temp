@@ -24,7 +24,7 @@
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 
 import { type DrizzleDb, getDb } from "./db-connection.js";
-import { messages } from "./schema/index.js";
+import { type MessageRole, messages } from "./schema/index.js";
 
 /** `(id, createdAt)` of a message, the shape cursor and watermark logic needs. */
 export interface MessageRef {
@@ -137,7 +137,7 @@ export function latestUserMessageRawContent(
  */
 export function countMessagesByRoleForConversations(
   conversationIds: string[],
-  role: string,
+  role: MessageRole,
   opts?: { db?: MessageReadHandle },
 ): Map<string, { count: number; lastAt: number }> {
   if (conversationIds.length === 0) {

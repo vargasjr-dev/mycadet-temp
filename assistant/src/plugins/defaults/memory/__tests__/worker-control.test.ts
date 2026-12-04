@@ -54,22 +54,6 @@ function stubProcessKill(
   };
 }
 
-/**
- * Install a stub `Bun.spawn`. The `onSpawn` callback receives the resolved PID
- * path so a test can simulate the worker writing its PID file (now or later),
- * and returns the fake child handle.
- */
-function stubBunSpawn(
-  makeChild: () => {
-    unref: () => void;
-    kill: () => void;
-    pid: number;
-    exited?: Promise<unknown>;
-  },
-): () => void {
-  return overrideWorkerSpawnForTesting(makeChild);
-}
-
 /** A promise that never resolves — stands in for a still-alive child. */
 function neverExits(): Promise<unknown> {
   return new Promise(() => {});
@@ -90,7 +74,7 @@ beforeEach(() => {
 
 describe("spawnMemoryWorkerProcess", () => {
   test("returns the PID when the worker writes its file immediately", async () => {
-    const restore = stubBunSpawn(() => {
+    const restore = overrideWorkerSpawnForTesting(() => {
       writeFileSync(pidPath, "4242");
       return {
         unref: () => {},
@@ -111,7 +95,7 @@ describe("spawnMemoryWorkerProcess", () => {
   });
 
   test("succeeds when the worker writes its PID file slightly late", async () => {
-    const restore = stubBunSpawn(() => {
+    const restore = overrideWorkerSpawnForTesting(() => {
       // Worker takes ~120ms to come up — would have failed under the old 1s/10x
       // loop's tight window only if shorter; here we prove the wait spans it.
       setTimeout(() => writeFileSync(pidPath, "777"), 120);
@@ -135,7 +119,7 @@ describe("spawnMemoryWorkerProcess", () => {
 
   test("fails fast when the child exits during startup", async () => {
     let killed = false;
-    const restore = stubBunSpawn(() => ({
+    const restore = overrideWorkerSpawnForTesting(() => ({
       unref: () => {},
       kill: () => {
         killed = true;
@@ -162,7 +146,7 @@ describe("spawnMemoryWorkerProcess", () => {
 
   test("terminates a still-alive child on timeout when terminateOnTimeout is set", async () => {
     let killed = false;
-    const restore = stubBunSpawn(() => ({
+    const restore = overrideWorkerSpawnForTesting(() => ({
       unref: () => {},
       kill: () => {
         killed = true;
@@ -186,7 +170,7 @@ describe("spawnMemoryWorkerProcess", () => {
 
   test("does not terminate the child on timeout when terminateOnTimeout is false", async () => {
     let killed = false;
-    const restore = stubBunSpawn(() => ({
+    const restore = overrideWorkerSpawnForTesting(() => ({
       unref: () => {},
       kill: () => {
         killed = true;
@@ -211,7 +195,7 @@ describe("spawnMemoryWorkerProcess", () => {
   test("spawns when the PID file names an unrelated live process", async () => {
     writeFileSync(pidPath, String(process.pid));
     let spawned = false;
-    const restore = stubBunSpawn(() => {
+    const restore = overrideWorkerSpawnForTesting(() => {
       spawned = true;
       writeFileSync(pidPath, "4242");
       return {

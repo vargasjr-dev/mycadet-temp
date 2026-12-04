@@ -2,11 +2,11 @@ import path from "node:path";
 
 import { appendFileSync } from "node:fs";
 
-import { readRuntimeManifest } from "@mycadet/electron-desktop";
+import { readRuntimeManifest } from "./cli/cli-installer";
 import {
   resolveCliLauncherPaths,
   uninstallCliLauncher,
-} from "@mycadet/electron-desktop";
+} from "./cli/cli-launcher";
 
 export function uninstallPackagedCli(
   execPath: string,

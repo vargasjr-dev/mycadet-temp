@@ -45,7 +45,7 @@ import {
   validationErrorMessage,
   warnOnFailedEndpointCheck,
 } from "@/domains/settings/ai/provider-editor-constants";
-import { useSelectableConnectionProviders } from "@/domains/settings/ai/provider-availability";
+import { selectableConnectionProvidersForAssistant } from "@/domains/settings/ai/provider-availability";
 import { secretPlaceholder } from "@/domains/settings/ai/secret-placeholder";
 import { useProviderCredentialsList } from "@/domains/settings/ai/use-provider-credentials-list";
 
@@ -110,7 +110,8 @@ export function ProviderCreateForm({
   actionsSlot,
 }: ProviderCreateFormProps) {
   const { t } = useTranslation("settings");
-  const selectableConnectionProviders = useSelectableConnectionProviders();
+  const selectableConnectionProviders =
+    selectableConnectionProvidersForAssistant();
   // A provider this assistant cannot reach is offered as a disabled row, so
   // the seed and the empty-picker fallback both land on one it can.
   const initialProvider: ConnectionProvider =

@@ -137,7 +137,7 @@ describe("sandbox containment — realm-escape attempts", () => {
   test("prototype pollution does not surface on the host side", async () => {
     // Pollute Object.prototype inside the VM; assert the host's Object is clean.
     await sandbox().run(`Object.prototype.__pwned = "yes"; return 1;`, null);
-    expect(({} as Record<string, unknown>).__pwned).toBeUndefined();
+    expect(Reflect.has({}, "__pwned")).toBe(false);
   });
 
   test("a second run does not see the first run's prototype pollution", async () => {
@@ -160,7 +160,8 @@ describe("sandbox containment — determinism bans", () => {
       caught = e;
     }
     expect(caught).toBeInstanceOf(WorkflowDeterminismError);
-    expect((caught as Error).message).toMatch(/args/i);
+    assert(caught instanceof Error);
+    expect(caught.message).toMatch(/args/i);
   });
 
   test("Math.random() throws WorkflowDeterminismError", async () => {
@@ -208,7 +209,8 @@ describe("sandbox containment — resource guards", () => {
       hostFunctions: {
         slow: async (n: unknown) => {
           await new Promise((r) => setTimeout(r, 250));
-          return (n as number) + 1;
+          assert(typeof n === "number");
+          return n + 1;
         },
       },
       interruptDeadlineMs: 400,
@@ -320,7 +322,8 @@ describe("sandbox containment — host failures are contained", () => {
       caught = e;
     }
     expect(caught).toBeInstanceOf(WorkflowScriptError);
-    expect((caught as Error).message).toContain("boom from host");
+    assert(caught instanceof Error);
+    expect(caught.message).toContain("boom from host");
   });
 
   test("a script can catch a throwing host function itself", async () => {

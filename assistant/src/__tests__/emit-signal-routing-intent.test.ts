@@ -108,7 +108,7 @@ mock.module("../cloud/client.js", () => ({
       return null;
     }
   },
-  isCloudClientConfigured: () => isCloudClientConfiguredMock(),
+  isCloudClientConfigured: isCloudClientConfiguredMock,
 }));
 
 import {

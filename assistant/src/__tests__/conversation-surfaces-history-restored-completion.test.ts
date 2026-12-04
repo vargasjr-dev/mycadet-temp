@@ -114,7 +114,6 @@ const { asConversation } = await import("./helpers/mock-conversation.js");
 
 import { SurfaceType } from "../api/surfaces.js";
 import type { Conversation } from "../daemon/conversation.js";
-import type { SurfaceStateEntry } from "../daemon/conversation-surface-state.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 
 const CONVERSATION_ID = "conv-history-restored-1";
@@ -804,7 +803,7 @@ describe("completion summary sourcing", () => {
     // labels must survive a persisted read that only resolves the type.
     ctx.surfaceState.set(surfaceId, {
       data: { message: "Delete it?", confirmLabel: "Delete forever" },
-    } as unknown as SurfaceStateEntry);
+    });
 
     await handleSurfaceAction(ctx, surfaceId, "confirm", {});
 

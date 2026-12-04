@@ -109,7 +109,7 @@ describe("resolveModelFirstOptions", () => {
     );
     expect(keyed?.setup).toBe("api-key");
 
-    const local = optionFor([], "Llama 3.2").candidates.find(
+    const local = optionFor([], "Qwen3 4B").candidates.find(
       (candidate) => candidate.provider === "ollama",
     );
     expect(local?.setup).toBe("set-up");

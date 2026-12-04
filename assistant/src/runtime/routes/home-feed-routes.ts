@@ -35,7 +35,7 @@ import {
   readHomeFeed,
 } from "../../home/feed-writer.js";
 import { revalidateHomeContentInBackground } from "../../home/home-content-refresh.js";
-import { getPersonalizedGreeting } from "../../home/home-greeting.js";
+import { getCachedHomeGreeting } from "../../home/home-greeting-cache.js";
 import { getSuggestedPrompts } from "../../home/suggested-prompts.js";
 import {
   addMessage,
@@ -186,7 +186,7 @@ export async function handleGetHomeFeed({
   // returns immediately with cached/fallback copy.
   revalidateHomeContentInBackground();
 
-  const personalizedGreeting = getPersonalizedGreeting();
+  const personalizedGreeting = getCachedHomeGreeting();
   const suggestedPrompts = await getSuggestedPrompts();
 
   const contextBanner = {

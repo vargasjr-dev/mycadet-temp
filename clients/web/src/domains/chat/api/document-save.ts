@@ -80,6 +80,15 @@ export function trackDocumentSave(
   });
 }
 
+/** @internal Exported for test use only — a suite's next scenario must not
+ * inherit the previous scenario's failed-save drain: its retry re-saves the
+ * dead editor session's revision against the new scenario's write stub,
+ * which pends until the scenario drives it, deadlocking the document load
+ * before the read ever fires. */
+export function _resetPendingDocumentSavesForTest(): void {
+  pendingSaves.clear();
+}
+
 /** A remounted editor reads only after this document's local writes settle. */
 export async function waitForDocumentSaves(
   target: DocumentIdentity,

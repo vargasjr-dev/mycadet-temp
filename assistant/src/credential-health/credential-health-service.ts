@@ -22,8 +22,8 @@
  * is refreshed transparently before the ping fires — this prevents the
  * heartbeat from misreporting a refreshable connection as `"revoked"`.
  */
-
 import { isTokenExpired } from "@mycadet/credential-storage";
+import { z } from "zod";
 
 import { getCloudAssistantId } from "../config/env.js";
 import { getConnectionAccessTokenResult } from "../oauth/credential-token-resolver.js";
@@ -40,6 +40,7 @@ import {
   TokenExpiredError,
   withValidToken,
 } from "../security/token-manager.js";
+import { parseJsonSafe } from "../util/json.js";
 import { getLogger } from "../util/logger.js";
 
 const log = getLogger("credential-health");
@@ -80,17 +81,6 @@ export interface CredentialHealthReport {
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
-function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
-  if (!raw) {
-    return fallback;
-  }
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
 // ── Liveness ping ─────────────────────────────────────────────────────
 
 /** @internal Exposed for test injection. */
@@ -115,7 +105,7 @@ async function pingProvider(
   const method = pingMethod ?? "GET";
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
-    ...safeJsonParse<Record<string, string>>(pingHeaders, {}),
+    ...(parseJsonSafe(pingHeaders, z.record(z.string(), z.string())) ?? {}),
   };
 
   const body =
@@ -292,13 +282,11 @@ async function checkConnection(
   // asking for user scopes as well stores the user token and records that
   // token's grant, so the bot request names scopes that grant can never hold.
   const missing = missingScopesForStoredToken(
-    safeJsonParse<string[]>(defaultScopesRaw, []),
-    safeJsonParse<Record<string, string> | undefined>(
-      authorizeParamsRaw,
+    parseJsonSafe(defaultScopesRaw, z.array(z.string())) ?? [],
+    parseJsonSafe(authorizeParamsRaw, z.record(z.string(), z.string())) ??
       undefined,
-    ),
     scopeSeparator ?? undefined,
-    safeJsonParse<string[]>(grantedScopesRaw, []),
+    parseJsonSafe(grantedScopesRaw, z.array(z.string())) ?? [],
   );
   if (missing.length > 0) {
     return {

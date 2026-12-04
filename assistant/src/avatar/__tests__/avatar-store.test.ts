@@ -40,6 +40,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { z } from "zod";
+
 /** The origin id handed to the fan-out, one entry per announced change. */
 const publishedOrigins: Array<string | undefined> = [];
 mock.module("../../runtime/sync/resource-sync-events.js", () => ({
@@ -74,13 +76,14 @@ const RED_PNG = Buffer.from(
   "base64",
 );
 
-interface ManifestShape {
-  kind: string;
-  traits: Record<string, unknown> | null;
-  source: string | null;
-  image: { updatedAt: string; etag: string } | null;
-  accent: { hex: string; source: string } | null;
-}
+const manifestSchema = z.looseObject({
+  kind: z.string(),
+  traits: z.record(z.string(), z.unknown()).nullable(),
+  source: z.string().nullable(),
+  image: z.looseObject({ updatedAt: z.string(), etag: z.string() }).nullable(),
+  accent: z.looseObject({ hex: z.string(), source: z.string() }).nullable(),
+});
+type ManifestShape = z.infer<typeof manifestSchema>;
 
 describe("avatar-store", () => {
   let workspaceDir: string;
@@ -116,7 +119,9 @@ describe("avatar-store", () => {
     if (!existsSync(manifestPath)) {
       return null;
     }
-    return JSON.parse(readFileSync(manifestPath, "utf-8")) as ManifestShape;
+    return manifestSchema.parse(
+      JSON.parse(readFileSync(manifestPath, "utf-8")),
+    );
   };
 
   describe("setCharacter", () => {

@@ -12,9 +12,10 @@
  * secrets stripped from its env and the registry pinned to the public npm
  * registry.
  */
-
 import { tmpdir } from "node:os";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+
+import { z } from "zod";
 
 import { installAcpConfigStub } from "./__tests__/helpers/acp-config-stub.js";
 import { installExecFileStub } from "./__tests__/helpers/exec-file-stub.js";
@@ -42,7 +43,12 @@ const {
 /** Latest call's execFile options ({ cwd, env, ... }). */
 function lastInstallOptions(): { cwd?: string; env?: NodeJS.ProcessEnv } {
   const call = execFileMock.mock.calls.at(-1)!;
-  return call[2] as { cwd?: string; env?: NodeJS.ProcessEnv };
+  return z
+    .looseObject({
+      cwd: z.string().optional(),
+      env: z.record(z.string(), z.string().optional()).optional(),
+    })
+    .parse(call[2]);
 }
 
 beforeEach(() => {

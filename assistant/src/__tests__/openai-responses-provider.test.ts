@@ -848,10 +848,8 @@ describe("OpenAIResponsesProvider", () => {
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await provider.sendMessage(
-      [{ role: "user", content: [{ type: "text", text: "Hi" }] }], // Cast through unknown — the test deliberately exercises the runtime
-      // guard against malformed values that would bypass the type system
-      // (e.g. arriving via the index signature on `SendMessageConfig`).
-      { config: { verbosity: "bogus" as unknown as "low" } },
+      [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      { config: { verbosity: "bogus" } },
     );
 
     expect(lastStreamParams!.text).toBeUndefined();

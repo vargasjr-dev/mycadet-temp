@@ -11,7 +11,6 @@ import {
 } from "../attachments/ingest.js";
 import { createConversationTaskQueue } from "../channels/conversation-queue.js";
 import { eventRefersToAnotherMessage } from "../channels/inbound-event.js";
-import { getConfig } from "../config.js";
 import { getCredentials } from "../credential-cache.js";
 import { getConfigFileCache } from "../config-file-cache.js";
 import { credentialKey } from "../credential-key.js";
@@ -71,7 +70,6 @@ async function start(
   }
   if (!botToken || !appToken) return;
 
-  const config = getConfig();
   const configFileCache = getConfigFileCache();
   const threadModeRaw = configFileCache.getString("slack", "threadMode");
   const threadMode =
@@ -80,7 +78,7 @@ async function start(
       : "mention_then_thread";
 
   client = createSlackSocketModeClient(
-    { appToken, botToken, gatewayConfig: config, threadMode },
+    { appToken, botToken, threadMode },
     (normalized) => {
       const { threadTs, channel } = normalized;
       const params = new URLSearchParams({ channel });
@@ -99,7 +97,6 @@ async function start(
       // Handle /new command — reset conversation before it reaches the runtime
       if (isNewCommand(normalized.event.message.content)) {
         handleNewCommand(
-          config,
           "slack",
           normalized.event.message.conversationExternalId,
           async (text) => {
@@ -191,7 +188,6 @@ async function start(
             }
 
             const result = await ingestAttachments(
-              config,
               "slack",
               eventAttachments,
               log,
@@ -207,7 +203,6 @@ async function start(
                 },
                 upload: (downloaded) =>
                   uploadAttachment(
-                    config,
                     { ...downloaded, trustedSource: isGuardianActor },
                     { skipCircuitBreaker: true },
                   ),
@@ -221,7 +216,7 @@ async function start(
             );
           }
 
-          await handleInbound(config, normalized.event, {
+          await handleInbound(normalized.event, {
             replyCallbackUrl,
             routingOverride: normalized.routing,
             ...(Object.keys(slackSourceMetadata).length > 0
@@ -241,7 +236,7 @@ async function start(
             { err, channel, threadTs },
             "Failed to process Slack event — delivering message without attachments",
           );
-          await handleInbound(config, normalized.event, {
+          await handleInbound(normalized.event, {
             replyCallbackUrl,
             routingOverride: normalized.routing,
             ...(Object.keys(slackSourceMetadata).length > 0

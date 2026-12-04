@@ -27,10 +27,8 @@ import {
   isToolCallCompleted,
   isToolCallRunning,
 } from "@/domains/chat/utils/tool-call-status";
-import {
-  messageText as text,
-  textBody as seg,
-} from "@/domains/chat/utils/message-test-helpers";
+import { messagePlainText as text } from "@/domains/chat/utils/message-plain-text";
+import { textBody as seg } from "@/domains/chat/utils/message-test-helpers";
 
 function makeAssistantMsg(
   overrides: Partial<DisplayMessage> = {},
@@ -524,27 +522,6 @@ describe("upsertToolCall", () => {
     input: {} as Record<string, unknown>,
     status: "running" as const,
   };
-
-  it("stamps the first owned tool boundary on an existing or new row", () => {
-    const modeSession = { mode: "browser" as const, id: "session-1" };
-    const existing = upsertToolCall(
-      [userMsg, makeAssistantMsg({ toolCalls: undefined })],
-      toolCall,
-      undefined,
-      undefined,
-      modeSession,
-    );
-    const created = upsertToolCall(
-      [userMsg],
-      toolCall,
-      "assistant-1",
-      undefined,
-      modeSession,
-    );
-
-    expect(existing.at(-1)?.modeSession).toEqual(modeSession);
-    expect(created.at(-1)?.modeSession).toEqual(modeSession);
-  });
 
   it("appends tool call to existing streaming assistant tail", () => {
     const msg = makeAssistantMsg({ toolCalls: undefined });
@@ -1121,61 +1098,19 @@ describe("applyToolResult — cross-message matching", () => {
 });
 
 describe("applyUserMessageEcho", () => {
-  it.each([undefined, "client-1"])(
-    "appends a camera frame without confirming an optimistic send with nonce %s",
-    (clientMessageId) => {
-      const optimistic: DisplayMessage = {
-        id: "optimistic-1",
-        role: "user",
-        isOptimistic: true,
-        clientMessageId,
-        queueStatus: "queued",
-        queuePosition: 1,
-        ...seg("My next question"),
-      };
-      const previous = [optimistic];
-
-      const result = applyUserMessageEcho(
-        previous,
-        {
-          text: "(camera frame)",
-          messageId: "frame-1",
-          cameraFrame: true,
-        },
-        1000,
-      );
-
-      expect(result).toHaveLength(2);
-      expect(result[0]).toBe(optimistic);
-      expect(result[1]).toMatchObject({
-        id: "frame-1",
-        role: "user",
-        isCameraFrame: true,
-        timestamp: 1000,
-      });
-      expect(optimistic).toMatchObject({
-        id: "optimistic-1",
-        isOptimistic: true,
-        queueStatus: "queued",
-        queuePosition: 1,
-      });
-    },
-  );
-
-  it("ignores a camera frame echo already represented by id or merged alias", () => {
-    const frame: DisplayMessage = {
-      id: "frame-1",
+  it("ignores an echo already represented by id or merged alias", () => {
+    const row: DisplayMessage = {
+      id: "user-1",
       role: "user",
-      isCameraFrame: true,
-      mergedMessageIds: ["frame-alias"],
+      mergedMessageIds: ["user-alias"],
+      ...seg("from another device"),
     };
-    const previous = [frame];
-    for (const messageId of ["frame-1", "frame-alias"]) {
+    const previous = [row];
+    for (const messageId of ["user-1", "user-alias"]) {
       expect(
         applyUserMessageEcho(previous, {
-          text: "(camera frame)",
+          text: "from another device",
           messageId,
-          cameraFrame: true,
         }),
       ).toBe(previous);
     }

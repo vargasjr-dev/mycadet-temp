@@ -2,25 +2,24 @@ import { isPlainObject } from "./object.js";
 /**
  * Parse JSON without throwing — returns null on failure.
  */
-export function parseJsonSafe<T = unknown>(text: string): T | null {
+export function parseJsonSafe(text: string | null | undefined): unknown;
+export function parseJsonSafe<T>(
+  text: string | null | undefined,
+  decoder: { parse(value: unknown): T },
+): T | null;
+export function parseJsonSafe(
+  text: string | null | undefined,
+  decoder?: { parse(value: unknown): unknown },
+): unknown {
+  if (text == null) {
+    return null;
+  }
   try {
-    return JSON.parse(text) as T;
+    const value: unknown = JSON.parse(text);
+    return decoder ? decoder.parse(value) : value;
   } catch {
     return null;
   }
-}
-
-/** Convert any object's Date-valued fields to ISO strings. */
-export function datesToISO<T extends Record<string, unknown>>(
-  obj: T,
-): { [K in keyof T]: T[K] extends Date ? string : T[K] } {
-  const result: Record<string, unknown> = { ...obj };
-  for (const [key, value] of Object.entries(result)) {
-    if (value instanceof Date) {
-      result[key] = value.toISOString();
-    }
-  }
-  return result as { [K in keyof T]: T[K] extends Date ? string : T[K] };
 }
 
 /** Parse a JSON object, rejecting other JSON values. */

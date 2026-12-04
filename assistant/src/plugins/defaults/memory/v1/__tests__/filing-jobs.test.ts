@@ -24,8 +24,7 @@ const runBackgroundJobMock = mock(
     ({ ok: true, conversationId: "conv-filing-test" }) as const,
 );
 mock.module("../../../../../runtime/background-job-runner.js", () => ({
-  runBackgroundJob: (opts: Record<string, unknown>) =>
-    runBackgroundJobMock(opts),
+  runBackgroundJob: runBackgroundJobMock,
 }));
 
 // Workspace pin must precede the handler import — `hasPkbBufferContent`

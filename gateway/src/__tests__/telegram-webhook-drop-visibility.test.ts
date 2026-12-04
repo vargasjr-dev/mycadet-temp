@@ -1,10 +1,16 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import * as realConfig from "../config.js";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 
-import type { GatewayConfig } from "../config.js";
 import type { CredentialCache } from "../credential-cache.js";
 import { credentialKey } from "../credential-key.js";
 import { LOG_FILE_JSON_PATTERN, initLogger } from "../logger.js";
@@ -47,11 +53,6 @@ mock.module("../fetch.js", () => ({
 // Config and credential singletons the plain handler reads at request time.
 const activeCredentials = makeCaches().credentials;
 
-mock.module("../config.js", () => ({
-  ...realConfig,
-  getConfig: () => activeConfig,
-}));
-
 mock.module("../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
 }));
@@ -73,8 +74,6 @@ const {
   resetDropLogForTests,
 } = await import("../http/routes/telegram-webhook.js");
 const { resetForTests } = await import("../telegram/dedup.js");
-
-const activeConfig = makeConfig();
 
 const SECRET = "test-webhook-secret";
 const GROUP_CHAT_ID = -1001234567890;
@@ -101,28 +100,6 @@ function readLogRecords(): Array<Record<string, unknown>> {
         .filter((line) => line.trim() !== "")
         .map((line) => JSON.parse(line) as Record<string, unknown>),
     );
-}
-
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
-    port: 7830,
-    runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    trustProxy: false,
-  };
 }
 
 function makeCaches() {
@@ -171,7 +148,6 @@ describe("telegram webhook: dropped updates are visible", () => {
     resetDropLogForTests();
   });
   test("an unaddressed group message is acknowledged and its drop is written at a level the streams keep", async () => {
-
     const res = await handleTelegramWebhook(webhookRequest(groupMessage(9001)));
 
     // Telegram must still see success, or it retries the update forever.

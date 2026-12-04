@@ -5,7 +5,7 @@
  * POST  /v1/channels/readiness/refresh  — invalidate cache and refresh readiness
  */
 
-import { CHANNEL_IDS } from "@mycadet/service-contracts/channels";
+import { CHANNEL_IDS, isChannelId } from "@mycadet/service-contracts/channels";
 import { z } from "zod";
 
 import { getReadinessService } from "../../daemon/handlers/config-channels.js";
@@ -30,7 +30,9 @@ async function enrichSnapshots(
   const adapterRegistry = getInviteAdapterRegistry();
   return Promise.all(
     snapshots.map(async (s) => {
-      const adapter = adapterRegistry.get(s.channel);
+      const adapter = isChannelId(s.channel)
+        ? adapterRegistry.get(s.channel)
+        : undefined;
       const channelHandle = adapter
         ? await resolveAdapterHandle(adapter)
         : undefined;

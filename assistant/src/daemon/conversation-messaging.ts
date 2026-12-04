@@ -59,7 +59,6 @@ import {
   syncMessageToDisk,
   updateMetaFile,
 } from "../persistence/conversation-disk-view.js";
-import { isSuppressedQueuedMessage } from "../persistence/conversation-types.js";
 import {
   isEchoSuppressedUserMessage,
   SIGHT_FRAME_ATTACHMENT_IDS_KEY,
@@ -73,7 +72,6 @@ import type { AuthContext } from "../runtime/auth/types.js";
 import { INTERRUPTED_TURN_NOTE_TEXT } from "../util/abort-reasons.js";
 import { getLogger } from "../util/logger.js";
 import { isObjectRecord } from "../util/object.js";
-import type { ConversationModeSessionCoordinator } from "./conversation-mode-session.js";
 import type {
   MessageQueue,
   TurnWorkOrigin,
@@ -82,7 +80,6 @@ import type { SlackInboundMessageMetadata } from "./handlers/shared.js";
 import { actorAuthorProvenance } from "./message-provenance.js";
 import type { ConversationTransportMetadata } from "./message-types/conversations.js";
 import { UserMessageAttachment } from "./message-types/shared.js";
-import { bestEffortModeSessionTracking } from "./mode-session-tracking.js";
 import {
   assembleUserContentBlocks,
   offloadLinkPlan,
@@ -240,10 +237,6 @@ export interface MessagingConversationContext {
   currentTurnWorkOrigins?: readonly TurnWorkOrigin[];
   currentRequestId?: string;
   currentActiveSurfaceId?: string;
-  readonly modeSessions?: Pick<
-    ConversationModeSessionCoordinator,
-    "acceptTurn" | "trackPersistedRow"
-  >;
   /** See {@link Conversation.currentTurnClientMessageId}. */
   currentTurnClientMessageId?: string;
   readonly queue: MessageQueue;
@@ -939,10 +932,10 @@ export function enqueueMessage(
   // `position` counts visible items only: both mirror the list-messages
   // queued-snapshot filter so a live ack and a cold reload render the same
   // row at the same position.
-  if (!isSuppressedQueuedMessage(metadata)) {
+  if (!isEchoSuppressedUserMessage(metadata)) {
     const position = ctx.queue
       .snapshot()
-      .filter((item) => !isSuppressedQueuedMessage(item.metadata)).length;
+      .filter((item) => !isEchoSuppressedUserMessage(item.metadata)).length;
     onEvent?.({
       type: "message_queued",
       conversationId: ctx.conversationId,
@@ -1031,8 +1024,6 @@ export interface PersistMessageOptions {
   requestClientOs?: string;
   /** Existing structural surface whose accepted action created this turn. */
   activeSurfaceId?: string;
-  /** Whether mode-session stamping publishes its own history invalidation. */
-  publishModeSessionChanges?: boolean;
   /**
    * Which of `attachments`, by the id the caller holds, arrived as ambient
    * camera frames rather than files the user picked. Stamps
@@ -1279,7 +1270,6 @@ export async function persistQueuedMessageBody(
       channelInbound: rawChannelInbound,
       scripted: rawScriptedFromMetadata,
       clientOsFromRequest: _rawClientOsFromRequest,
-      modeSession: _rawModeSession,
       ...metadataWithoutSlackInbound
     } = metadata ?? {};
     const slackMeta = buildSlackMetaForPersistence({
@@ -1490,26 +1480,6 @@ export async function persistQueuedMessageBody(
       discardAttemptAttachments(portedAttachmentIds);
       return { id: persistedUserMessage.id, deduplicated: true };
     }
-
-    const activeSurfaceId =
-      options.activeSurfaceId ?? ctx.currentActiveSurfaceId;
-    bestEffortModeSessionTracking("persist_user_message", () => {
-      ctx.modeSessions?.acceptTurn(
-        requestId,
-        activeSurfaceId
-          ? { kind: "surface", responseId: activeSurfaceId }
-          : undefined,
-      );
-      ctx.modeSessions?.trackPersistedRow(
-        requestId,
-        persistedUserMessage.id,
-        persistedUserMessage.createdAt,
-        {
-          startsDisplayBoundary: false,
-          publishMessagesChanged: options.publishModeSessionChanges ?? true,
-        },
-      );
-    });
 
     if (turnCtx) {
       setConversationOriginChannelIfUnset(

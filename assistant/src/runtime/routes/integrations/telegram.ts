@@ -95,7 +95,7 @@ export const ROUTES: RouteDefinition[] = [
     description: "Check current Telegram bot configuration status.",
     tags: ["integrations"],
     responseBody: TelegramConfigResultSchema,
-    handler: () => handleGetTelegramConfig(),
+    handler: handleGetTelegramConfig,
   },
   {
     operationId: "integrations_telegram_config_post",
@@ -126,7 +126,7 @@ export const ROUTES: RouteDefinition[] = [
     description: "Clear credentials and deregister webhook.",
     tags: ["integrations"],
     responseBody: TelegramConfigResultSchema,
-    handler: () => handleClearTelegramConfig(),
+    handler: handleClearTelegramConfig,
   },
   {
     operationId: "integrations_telegram_commands_post",

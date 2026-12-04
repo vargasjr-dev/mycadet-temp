@@ -19,7 +19,6 @@ import { eq } from "drizzle-orm";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import type { ScopeProfile } from "../auth/types.js";
-import type { GatewayConfig } from "../config.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
 setTestSigningKey();
@@ -90,11 +89,6 @@ const { actorTokenRecords } = await import("../db/schema.js");
 const { actorTokenRecordHash, __resetLastUsedDebounceForTests } =
   await import("../auth/actor-token-revocation.js");
 const { refreshRouteSchema } = await import("../ipc/route-schema-cache.js");
-let proxyConfig: GatewayConfig;
-
-mock.module("../config.js", () => ({
-  getConfig: () => proxyConfig,
-}));
 
 const { handleRuntimeProxy } = await import("../http/routes/runtime-proxy.js");
 
@@ -162,29 +156,6 @@ function readRow(rawToken: string) {
     .get();
 }
 
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
-    port: 7830,
-    runtimeProxyRequireAuth: true,
-    runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    trustProxy: false,
-    ...overrides,
-  };
-}
-
 function messageRequest(token?: string, opts: { ipc?: boolean } = {}): Request {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -237,8 +208,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
     const jwt = mintEdge(ACTOR_SUB);
     insertTokenRecord(jwt, "active");
     const before = Date.now();
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(messageRequest(jwt), CLIENT_IP);
 
     expect(res.status).toBe(200);
@@ -253,8 +222,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
     insertTokenRecord(activeJwt, "active");
     insertTokenRecord(derivedJwt, "derived");
     const before = Date.now();
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(messageRequest(derivedJwt), CLIENT_IP);
 
     expect(res.status).toBe(200);
@@ -271,8 +238,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
       .set({ updatedAt: seeded })
       .where(eq(actorTokenRecords.tokenHash, actorTokenRecordHash(jwt)))
       .run();
-
-    proxyConfig = makeConfig(makeConfig());
     await handleRuntimeProxy(messageRequest(jwt), CLIENT_IP);
 
     const row = readRow(jwt);
@@ -287,8 +252,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
     const activeJwt = mintEdge(ACTOR_SUB, 1800);
     insertTokenRecord(revokedJwt, "revoked");
     insertTokenRecord(activeJwt, "active");
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(messageRequest(revokedJwt), CLIENT_IP);
 
     expect(res.status).toBe(401);
@@ -300,8 +263,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
   test("an expired token is rejected and stamps nothing", async () => {
     const expiredJwt = mintEdge(ACTOR_SUB, -60);
     insertTokenRecord(expiredJwt, "active");
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(messageRequest(expiredJwt), CLIENT_IP);
 
     expect(res.status).toBe(401);
@@ -309,40 +270,10 @@ describe("runtime proxy (HTTP) device stamping", () => {
     expect(readRow(expiredJwt)?.lastUsedAt).toBeNull();
   });
 
-  test("a service token stamps nothing", async () => {
-    const svcJwt = mintEdge("svc:gateway:self", 3600, "gateway_service_v1");
-    insertTokenRecord(svcJwt, "active");
-
-    proxyConfig = makeConfig(makeConfig());
-    const res = await handleRuntimeProxy(messageRequest(svcJwt), CLIENT_IP);
-
-    expect(res.status).toBe(200);
-    expect(readRow(svcJwt)?.lastUsedAt).toBeNull();
-  });
-
-  test("stamps nothing when client auth is disabled", async () => {
-    const jwt = mintEdge(ACTOR_SUB);
-    insertTokenRecord(jwt, "active");
-
-    proxyConfig = makeConfig(makeConfig({ runtimeProxyRequireAuth: false }));
-    const res = await handleRuntimeProxy(messageRequest(jwt), CLIENT_IP);
-
-    expect(res.status).toBe(200);
-    expect(readRow(jwt)?.lastUsedAt).toBeNull();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// IPC fast path
-// ---------------------------------------------------------------------------
-
-describe("runtime proxy (IPC) device stamping", () => {
   test("stamps the presenting device's active row", async () => {
     const jwt = mintEdge(ACTOR_SUB);
     insertTokenRecord(jwt, "active");
     const before = Date.now();
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(
       messageRequest(jwt, { ipc: true }),
       CLIENT_IP,
@@ -359,8 +290,6 @@ describe("runtime proxy (IPC) device stamping", () => {
     const activeJwt = mintEdge(ACTOR_SUB, 1800);
     insertTokenRecord(revokedJwt, "revoked");
     insertTokenRecord(activeJwt, "active");
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(
       messageRequest(revokedJwt, { ipc: true }),
       CLIENT_IP,

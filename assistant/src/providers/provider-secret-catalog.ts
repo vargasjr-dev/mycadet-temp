@@ -23,8 +23,9 @@
  * maintaining their own inline arrays.
  */
 
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+
 import { listCatalogProviders } from "../tts/provider-catalog.js";
-import { PROVIDER_CATALOG } from "./model-catalog.js";
 import { BYOK_SEARCH_PROVIDERS } from "./search-provider-catalog.js";
 import { listCredentialProviderNames as listSttCredentialProviderNames } from "./speech-to-text/provider-catalog.js";
 

@@ -1,3 +1,8 @@
+import {
+  PROVIDER_CATALOG,
+  type ProviderCatalogEntry,
+} from "@mycadet/shared/providers/llm-catalog";
+
 import { resolveCallSiteConfig } from "../../config/llm-resolver.js";
 import {
   getConfig,
@@ -6,10 +11,6 @@ import {
 } from "../../config/loader.js";
 import { setServiceField } from "../../config/raw-config-utils.js";
 import { providerForImageModelPrefix } from "../../media/types.js";
-import {
-  PROVIDER_CATALOG,
-  type ProviderCatalogEntry,
-} from "../../providers/model-catalog.js";
 import { getConfiguredProviders } from "../../providers/provider-availability.js";
 import { getObjectProperty } from "../../util/object.js";
 import { CONFIG_RELOAD_DEBOUNCE_MS, log } from "./shared.js";

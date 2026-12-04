@@ -48,10 +48,13 @@ function captureSql<T>(run: () => T): { result: T; statements: string[] } {
   const statements: string[] = [];
   const original = sqlite.prepare.bind(sqlite);
   const patched = sqlite;
-  patched.prepare = ((sql: string, ...rest: unknown[]) => {
+  patched.prepare = <Row, Params extends SQLQueryBindings | SQLQueryBindings[]>(
+    sql: string,
+    params?: Params,
+  ) => {
     statements.push(sql);
-    return (original as (...args: unknown[]) => unknown)(sql, ...rest);
-  }) as typeof original;
+    return original<Row, Params>(sql, params);
+  };
   try {
     return { result: run(), statements };
   } finally {

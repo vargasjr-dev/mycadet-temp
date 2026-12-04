@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
+import type { MessageRole } from "../../../../persistence/conversation-crud.js";
 import {
   createConversation,
   type MessageRow,
@@ -79,7 +80,7 @@ const SCRIPTED_UNTAGGED_METADATA = JSON.stringify({
 
 let seq = 0;
 function insertRaw(opts: {
-  role: string;
+  role: MessageRole;
   content: string;
   createdAt: number;
   id?: string;
@@ -204,7 +205,7 @@ describe("hasQualifyingUserMessageAfter", () => {
 
 describe("messagesHaveUserActivity", () => {
   function row(
-    role: string,
+    role: MessageRole,
     content: MessageRow["content"],
   ): Pick<MessageRow, "role" | "content"> {
     return { role, content };

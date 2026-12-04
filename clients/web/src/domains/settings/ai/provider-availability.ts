@@ -14,10 +14,12 @@ import type {
   ProviderConnection,
 } from "@/generated/daemon/types.gen";
 
-/** Every provider the model catalog knows, in catalog order. */
-export const CATALOG_PROVIDERS = Object.keys(MODELS_BY_PROVIDER) as Array<
-  keyof typeof MODELS_BY_PROVIDER
->;
+/** Every provider the model catalog knows, in catalog order. The generated
+ * ConnectionProvider union covers the same daemon catalog plus the web-only
+ * chatgpt identity, so the cast only ever widens usage, never lies. */
+export const CATALOG_PROVIDERS = Object.keys(
+  MODELS_BY_PROVIDER,
+) as ConnectionProvider[];
 
 /**
  * Whether a connection (identified by its stored `provider`) can serve
@@ -50,23 +52,6 @@ export function selectableInferenceProvidersForAssistant(): Array<
 
 export function selectableConnectionProvidersForAssistant(): ConnectionProvider[] {
   return [...CONNECTION_PROVIDERS];
-}
-
-/**
- * Inference providers the active assistant can dispatch through. Picker
- * option lists offer the full catalog;
- * this narrower set is for choosing a default, which must land on a provider
- * the assistant can actually use.
- */
-export function useSelectableInferenceProviders(): Array<
-  (typeof INFERENCE_PROVIDERS)[number]
-> {
-  return selectableInferenceProvidersForAssistant();
-}
-
-/** Connection providers the active assistant can connect, for defaulting. */
-export function useSelectableConnectionProviders(): ConnectionProvider[] {
-  return selectableConnectionProvidersForAssistant();
 }
 
 /**

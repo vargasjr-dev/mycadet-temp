@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { supportsForcedToolChoiceWithThinking } from "@mycadet/shared/providers/llm-catalog";
 import OpenAI from "openai";
 import { z } from "zod";
 
@@ -22,7 +23,6 @@ import {
   mediaSourceByteLength,
   resolveMediaReferences,
 } from "../media-resolve.js";
-import { supportsForcedToolChoiceWithThinking } from "../model-catalog.js";
 import { PLACEHOLDER_EMPTY_TURN } from "../placeholder-sentinels.js";
 import { recordProviderRequestDiagnostics } from "../request-diagnostics.js";
 import { createStreamTimeout } from "../stream-timeout.js";
@@ -238,8 +238,7 @@ export interface OpenAIChatCompletionsProviderOptions {
 const log = getLogger("chat-completions");
 
 /** Wire-level reasoning_effort values. The OpenAI SDK type doesn't include
- *  `"max"`, but Fireworks accepts it for DeepSeek V4; the assignment to
- *  `params.reasoning_effort` casts through this union. */
+ *  `"max"`, but Fireworks accepts it for DeepSeek V4. */
 export type ReasoningEffortWire =
   | "none"
   | "low"
@@ -247,6 +246,15 @@ export type ReasoningEffortWire =
   | "high"
   | "xhigh"
   | "max";
+
+type ChatCompletionsWireParams = Omit<
+  OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
+  "reasoning_effort"
+> & {
+  reasoning_effort?:
+    | OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming["reasoning_effort"]
+    | "max";
+};
 
 const REASONING_EFFORT_RANK: Record<ReasoningEffortWire, number> = {
   none: 0,
@@ -783,7 +791,7 @@ type OpenAICompatRetryKind =
 
 function classifyOpenAICompatRetry(
   error: unknown,
-  params: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
+  params: ChatCompletionsWireParams,
   thoughtSignaturesByCallId: ReadonlyMap<string, string>,
 ): { kind: OpenAICompatRetryKind; message: string; apply: () => void } | null {
   if (isReasoningOptOutRejection(error, params)) {
@@ -902,7 +910,7 @@ const OPENAI_SUPPORTED_IMAGE_TYPES = new Set([
  * out on the wire.
  */
 function inspectableChatCompletionsRequest(
-  params: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
+  params: ChatCompletionsWireParams,
 ): unknown {
   if (!params.logit_bias) {
     return params;
@@ -1019,14 +1027,13 @@ export class OpenAIChatCompletionsProvider implements Provider {
         model_id: modelOverride ?? this.model,
       });
 
-      const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming =
-        {
-          model: modelOverride ?? this.model,
-          messages: openaiMessages,
-          stream: true as const,
-          stream_options: { include_usage: true },
-          ...this.buildExtraCreateParams(options),
-        };
+      const params: ChatCompletionsWireParams = {
+        model: modelOverride ?? this.model,
+        messages: openaiMessages,
+        stream: true as const,
+        stream_options: { include_usage: true },
+        ...this.buildExtraCreateParams(options),
+      };
 
       if (maxTokens) {
         params[this.resolveOutputTokenLimitField(modelOverride ?? this.model)] =
@@ -1073,8 +1080,7 @@ export class OpenAIChatCompletionsProvider implements Provider {
         const snapped = supported
           ? snapReasoningEffortToSupported(clamped, supported)
           : clamped;
-        params.reasoning_effort =
-          snapped as OpenAI.Chat.Completions.ChatCompletionCreateParams["reasoning_effort"];
+        params.reasoning_effort = snapped;
       }
 
       const offeredToolNames = new Set((tools ?? []).map((t) => t.name));
@@ -1279,7 +1285,14 @@ export class OpenAIChatCompletionsProvider implements Provider {
           // Snapshot after extra-body merge and any in-place compat retries
           // so inspector rows match the params that actually went on the wire.
           inspectableRequest = inspectableChatCompletionsRequest(params);
-          return this.client.chat.completions.create(params, {
+          const { reasoning_effort: effortOnWire, ...rest } = params;
+          const sdkParams =
+            effortOnWire === undefined || effortOnWire === "max"
+              ? rest
+              : { ...rest, reasoning_effort: effortOnWire };
+          return this.client.chat.completions.create(sdkParams, {
+            // Use the SDK's explicit request-body option for the Fireworks extension.
+            ...(effortOnWire === "max" ? { body: params } : {}),
             signal: timeoutSignal,
             ...(Object.keys(requestHeaders).length > 0
               ? { headers: requestHeaders }

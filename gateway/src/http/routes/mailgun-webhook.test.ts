@@ -1,6 +1,5 @@
 import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import type { GatewayConfig } from "../../config.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 
@@ -32,10 +31,6 @@ mock.module("../../runtime/client.js", () => ({
 
 // Config and credential singletons the plain handler reads at request time.
 let activeCredentials: CredentialCache;
-
-mock.module("../../config.js", () => ({
-  getConfig: () => config,
-}));
 
 mock.module("../../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
@@ -167,12 +162,6 @@ describe("normalizeMailgunToCadetPayload sender authentication", () => {
 // --- API-key resolution ----------------------------------------------------
 
 const SIGNING_KEY = "test-mailgun-signing-key";
-
-const config = {
-  maxWebhookPayloadBytes: 1024 * 1024,
-  maxAttachmentBytes: { email: 25 * 1024 * 1024, default: 100 * 1024 * 1024 },
-  maxAttachmentConcurrency: 3,
-} as unknown as GatewayConfig;
 
 function makeCaches(opts?: { apiKey?: string; apiKeyThrows?: boolean }) {
   const credentials = {

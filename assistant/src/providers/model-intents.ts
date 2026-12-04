@@ -1,4 +1,8 @@
-import { isModelInCatalog, PROVIDER_CATALOG } from "./model-catalog.js";
+import {
+  isModelInCatalog,
+  PROVIDER_CATALOG,
+} from "@mycadet/shared/providers/llm-catalog";
+
 import { isCodexSubscriptionModel } from "./openai/codex-models.js";
 import type { ModelIntent } from "./types.js";
 
@@ -43,11 +47,11 @@ const PROVIDER_MODEL_INTENTS: Record<string, Record<ModelIntent, string>> = {
     "vision-optimized": "gemini-3-flash-preview",
   },
   ollama: {
-    balanced: "llama3.2",
-    "cost-optimized": "llama3.2",
-    "latency-optimized": "llama3.2",
-    "quality-optimized": "llama3.2",
-    "vision-optimized": "llama3.2",
+    balanced: "qwen3:4b",
+    "cost-optimized": "phi4-mini",
+    "latency-optimized": "phi4-mini",
+    "quality-optimized": "qwen3:4b",
+    "vision-optimized": "gemma4:e2b",
   },
   fireworks: {
     balanced: "accounts/fireworks/models/minimax-m3",

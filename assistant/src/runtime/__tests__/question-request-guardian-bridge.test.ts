@@ -26,14 +26,11 @@ const recordDeliveriesMock = mock((_params: Record<string, unknown>) =>
 let binding: { guardianExternalUserId: string } | null = null;
 
 mock.module("../../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: (params: Record<string, unknown>) =>
-    emitSignalMock(params),
+  emitNotificationSignal: emitSignalMock,
 }));
 mock.module("../../notifications/guardian-delivery-recorder.js", () => ({
-  recordApprovalCardDelivery: (params: Record<string, unknown>) =>
-    recordCardDeliveryMock(params),
-  recordGuardianRequestDeliveries: (params: Record<string, unknown>) =>
-    recordDeliveriesMock(params),
+  recordApprovalCardDelivery: recordCardDeliveryMock,
+  recordGuardianRequestDeliveries: recordDeliveriesMock,
 }));
 mock.module("../channel-verification-service.js", () => ({
   getGuardianBinding: () => Promise.resolve(binding),

@@ -34,36 +34,7 @@ import { browserManager } from "../tools/browser/browser-manager.js";
 import { normalizeBrowserMode } from "../tools/browser/browser-mode.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import type { BrowserOperationContext as ToolContext } from "./types.js";
-import type { BrowserOperation } from "./types.js";
-
-export type BrowserOperationLifecycle = "action" | "terminal" | "status";
-
-const OPERATION_LIFECYCLE: Record<BrowserOperation, BrowserOperationLifecycle> =
-  {
-    navigate: "action",
-    snapshot: "action",
-    screenshot: "action",
-    close: "terminal",
-    attach: "action",
-    detach: "terminal",
-    click: "action",
-    type: "action",
-    press_key: "action",
-    scroll: "action",
-    select_option: "action",
-    hover: "action",
-    wait_for: "action",
-    extract: "action",
-    wait_for_download: "action",
-    fill_credential: "action",
-    status: "status",
-  };
-
-export function browserOperationLifecycle(
-  operation: BrowserOperation,
-): BrowserOperationLifecycle {
-  return OPERATION_LIFECYCLE[operation];
-}
+import { BROWSER_OPERATIONS, type BrowserOperation } from "./types.js";
 
 // ── Dispatch handlers ────────────────────────────────────────────────
 
@@ -165,18 +136,18 @@ const DISPATCH_HANDLERS: Record<BrowserOperation, OperationHandler> = {
  *   result (`isError: true`) rather than throwing.
  */
 export async function executeBrowserOperation(
-  operation: BrowserOperation,
+  operation: string,
   input: Record<string, unknown>,
   context: ToolContext,
 ): Promise<ToolExecutionResult> {
-  const handler = DISPATCH_HANDLERS[operation];
-  if (!handler) {
+  const knownOperation = BROWSER_OPERATIONS.find((name) => name === operation);
+  if (!knownOperation) {
     return {
       content: `Error: Unknown browser operation "${operation}".`,
       isError: true,
     };
   }
-  return handler(input, context);
+  return DISPATCH_HANDLERS[knownOperation](input, context);
 }
 
 // ── Command-oriented metadata ────────────────────────────────────────

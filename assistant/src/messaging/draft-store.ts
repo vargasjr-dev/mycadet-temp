@@ -6,12 +6,18 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { z } from "zod";
 
-import { ensureDir, pathExists } from "../util/fs.js";
+import { ensureDir } from "../util/fs.js";
 import { getWorkspaceDir } from "../util/layout.js";
 
 const draftSchema = z.looseObject({
@@ -93,7 +99,7 @@ export function listDrafts(platform: string): Draft[] {
 
 export function deleteDraft(platform: string, id: string): boolean {
   const path = getDraftPath(platform, id);
-  if (!pathExists(path)) {
+  if (!existsSync(path)) {
     return false;
   }
   unlinkSync(path);

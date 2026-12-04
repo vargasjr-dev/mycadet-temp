@@ -15,6 +15,8 @@
  * than the local source. Acceptable for the "internal use while we
  * finetune prompts" use case; revisit when mirror updates are added.
  */
+import { z } from "zod";
+
 import { resolveCloudAssistantIdOrNull } from "../config/cloud-identity.js";
 import type { LlmRequestLogsClickHouseConfig } from "../config/schemas/llm-request-logs.js";
 import { credentialKey } from "../security/credential-key.js";
@@ -48,49 +50,27 @@ async function readCredentialOrNull(
   return value ?? null;
 }
 
-/**
- * Wire-format row returned by ClickHouse for our query columns. Note
- * that `created_at` arrives as a string because Int64 is emitted as a
- * quoted string under the default `output_format_json_quote_64bit_integers=1`
- * setting; we coerce to `number` in `toLogRow`.
- */
-interface ClickHouseRow {
-  id: string;
-  conversation_id: string;
-  message_id: string;
-  provider: string;
-  request_payload: string;
-  response_payload: string;
-  created_at: string;
-  agent_loop_exit_reason: string;
-  /**
-   * Mirrors `llm_request_logs.call_site` from the SQLite source. Added
-   * to the CH `default.llm_request_logs` table via ALTER TABLE (matching
-   * the `agent_loop_exit_reason` precedent — see
-   * `memory/concepts/objects/clickhouse-mirror.md`).
-   *
-   * CH columns are `DEFAULT ''` rather than Nullable, so empty-string
-   * means "not set" — `toLogRow` maps that back to NULL on the JS side.
-   */
-  call_site: string;
-}
-
-/** Metadata-only wire row — `ClickHouseRow` without the payload columns. */
-type ClickHouseMetaRow = Omit<
-  ClickHouseRow,
-  "request_payload" | "response_payload"
->;
-
-/**
- * Wire row for the compaction-trail query: metadata plus the summarizer
- * response payload and a message count computed server-side. ClickHouse's
- * `JSONLength` returns 0 for missing/invalid paths; `exec` callers map the
- * `nullif(…, 0)` result, so the field arrives as `number | null`.
- */
-type ClickHouseCompactionRow = ClickHouseMetaRow & {
-  response_payload: string;
-  request_message_count: number | string | null;
-};
+// ClickHouse quotes Int64 by default, but the decoder also accepts numeric
+// timestamps from servers configured to emit JSON numbers.
+const metaRowSchema = z.object({
+  id: z.string(),
+  conversation_id: z.string(),
+  message_id: z.string(),
+  provider: z.string(),
+  created_at: z.union([z.string(), z.number()]),
+  agent_loop_exit_reason: z.string().default(""),
+  call_site: z.string().default(""),
+});
+const logRowSchema = metaRowSchema.extend({
+  request_payload: z.string(),
+  response_payload: z.string(),
+});
+const compactionRowSchema = metaRowSchema.extend({
+  response_payload: z.string(),
+  request_message_count: z.union([z.string(), z.number()]).nullable(),
+});
+type ClickHouseRow = z.infer<typeof logRowSchema>;
+type ClickHouseMetaRow = z.infer<typeof metaRowSchema>;
 
 /** Injectable fetch override for tests. Defaults to globalThis.fetch. */
 export type ClickHouseFetch = typeof fetch;
@@ -164,7 +144,7 @@ export class ClickHouseLlmRequestLogSource implements LlmRequestLogSource {
       ORDER BY created_at DESC
       LIMIT 1
       FORMAT JSONEachRow`;
-    const rows = await this.exec<ClickHouseRow>(sql, {
+    const rows = await this.exec(logRowSchema, sql, {
       assistant_id: aid,
       log_id: logId,
     });
@@ -187,7 +167,7 @@ export class ClickHouseLlmRequestLogSource implements LlmRequestLogSource {
       ORDER BY created_at DESC
       LIMIT 1
       FORMAT JSONEachRow`;
-    const rows = await this.exec<ClickHouseMetaRow>(sql, {
+    const rows = await this.exec(metaRowSchema, sql, {
       assistant_id: aid,
       log_id: logId,
     });
@@ -249,7 +229,7 @@ export class ClickHouseLlmRequestLogSource implements LlmRequestLogSource {
       ORDER BY created_at ASC, id ASC
       LIMIT 1 BY id
       FORMAT JSONEachRow`;
-    const rows = await this.exec<ClickHouseRow>(sql, {
+    const rows = await this.exec(logRowSchema, sql, {
       assistant_id: aid,
       conversation_id: conversationId,
     });
@@ -275,12 +255,16 @@ export class ClickHouseLlmRequestLogSource implements LlmRequestLogSource {
       ORDER BY created_at DESC, id DESC
       LIMIT 1
       FORMAT JSONEachRow`;
-    const rows = await this.exec<{ created_at: string }>(sql, {
-      assistant_id: aid,
-      conversation_id: conversationId,
-      call_site: "compactionAgent",
-      before_created_at: String(beforeCreatedAt),
-    });
+    const rows = await this.exec(
+      metaRowSchema.pick({ created_at: true }),
+      sql,
+      {
+        assistant_id: aid,
+        conversation_id: conversationId,
+        call_site: "compactionAgent",
+        before_created_at: String(beforeCreatedAt),
+      },
+    );
     return rows[0] ? Number(rows[0].created_at) : null;
   }
 
@@ -340,7 +324,7 @@ export class ClickHouseLlmRequestLogSource implements LlmRequestLogSource {
       ORDER BY created_at ASC, id ASC
       LIMIT 1 BY id
       FORMAT JSONEachRow`;
-    const rows = await this.exec<ClickHouseCompactionRow>(sql, params);
+    const rows = await this.exec(compactionRowSchema, sql, params);
     return rows.map((r) => ({
       ...this.toLogMetaRow(r),
       responsePayload: r.response_payload,
@@ -387,7 +371,7 @@ export class ClickHouseLlmRequestLogSource implements LlmRequestLogSource {
       ORDER BY created_at ASC, id ASC
       LIMIT 1 BY id
       FORMAT JSONEachRow`;
-    const rows = await this.exec<ClickHouseRow>(sql, params);
+    const rows = await this.exec(logRowSchema, sql, params);
     return rows.map((r) => this.toLogRow(r));
   }
 
@@ -399,6 +383,7 @@ export class ClickHouseLlmRequestLogSource implements LlmRequestLogSource {
   }
 
   private async exec<Row>(
+    schema: z.ZodType<Row>,
     sql: string,
     params: Record<string, string>,
   ): Promise<Row[]> {
@@ -455,7 +440,7 @@ export class ClickHouseLlmRequestLogSource implements LlmRequestLogSource {
         continue;
       }
       try {
-        rows.push(JSON.parse(trimmed) as Row);
+        rows.push(schema.parse(JSON.parse(trimmed)));
       } catch (err) {
         throw new Error(
           `Failed to parse ClickHouse JSONEachRow line: ${err instanceof Error ? err.message : String(err)}`,

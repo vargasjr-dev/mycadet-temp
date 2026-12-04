@@ -14,12 +14,6 @@ function createTestDb() {
   return drizzle(sqlite, { schema });
 }
 
-type TestDb = ReturnType<typeof createTestDb>;
-
-function getRawSqlite(db: TestDb): Database {
-  return getSqliteFrom(db);
-}
-
 function createLegacyCapabilityCardTables(raw: Database) {
   raw.exec(/*sql*/ `
     CREATE TABLE memory_checkpoints (
@@ -72,7 +66,7 @@ function createLegacyCapabilityCardTables(raw: Database) {
 describe("migrateDropCapabilityCardState", () => {
   test("removes legacy capability-card rows, jobs, checkpoints, and table", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
     const now = Date.now();
 
     createLegacyCapabilityCardTables(raw);
@@ -138,7 +132,7 @@ describe("migrateDropCapabilityCardState", () => {
 
   test("is idempotent when run more than once", () => {
     const db = createTestDb();
-    const raw = getRawSqlite(db);
+    const raw = getSqliteFrom(db);
     const now = Date.now();
 
     createLegacyCapabilityCardTables(raw);

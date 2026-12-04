@@ -103,7 +103,6 @@ import type { NotificationSignal } from "../notifications/signal.js";
 import type {
   ConversationAction,
   DestinationBindingContext,
-  NotificationChannel,
   RenderedChannelCopy,
 } from "../notifications/types.js";
 import type {
@@ -1092,14 +1091,8 @@ describe("pairDeliveryWithConversation", () => {
     const signal = makeSignal();
     const copy = makeCopy();
 
-    // voice has not_deliverable strategy — need to cast since voice is
-    // not a NotificationChannel (deliveryEnabled: false), but the function
-    // accepts NotificationChannel which is then cast internally to ChannelId.
-    const result = await pairDeliveryWithConversation(
-      signal,
-      "phone" as NotificationChannel,
-      copy,
-    );
+    // Voice has the not_deliverable strategy.
+    const result = await pairDeliveryWithConversation(signal, "phone", copy);
 
     expect(result.conversationId).toBeNull();
     expect(result.messageId).toBeNull();

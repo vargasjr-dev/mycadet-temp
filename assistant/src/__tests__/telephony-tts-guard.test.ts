@@ -98,7 +98,7 @@ const fakeCatalog: FakeCatalogEntry[] = [
   makeEntry("elevenlabs", "native-twilio", "pcm", true),
   makeEntry("fish-audio", "synthesized-play", "pcm", true),
   makeEntry("deepgram", "synthesized-play", "pcm", false),
-  makeEntry("compressed-only", "synthesized-play", "none", false),
+  makeEntry("xai", "synthesized-play", "none", false),
 ];
 
 // The catalog is also the adapter-resolution point (`getTtsProvider`), so the
@@ -115,9 +115,9 @@ mock.module("../tts/provider-catalog.js", () => ({
     guardMocksActive
       ? fakeCatalog.map((e) => e.id)
       : realProviderCatalogModule.listCatalogProviderIds(),
-  getCatalogProvider: (id: string) => {
+  getProviderDefinition: (id: string) => {
     if (!guardMocksActive) {
-      return realProviderCatalogModule.getCatalogProvider(id);
+      return realProviderCatalogModule.getProviderDefinition(id);
     }
     const entry = fakeCatalog.find((e) => e.id === id);
     if (!entry) {
@@ -139,19 +139,8 @@ mock.module("../tts/provider-catalog.js", () => ({
 
 // -- Mutable config ------------------------------------------------------------
 
-// Alias the loader's live cached config so each test's mutations write straight
-// through to what `getConfig()` returns. Some assigned provider ids
-// ("compressed-only") are fictional catalog entries the schema enum cannot
-// express, so mutating the cached object is the only way to drive them. No test
-// in this file writes the config file, so the mutations persist for the suite.
-const testConfig = getConfig() as unknown as {
-  services: {
-    tts: {
-      provider: string;
-      providers: Record<string, { referenceId?: string; format?: string }>;
-    };
-  };
-};
+// Use the schema-valid provider key whose fake catalog entry cannot play PCM.
+const testConfig = getConfig();
 
 // -- Mutable credential store --------------------------------------------------
 
@@ -317,13 +306,13 @@ describe("resolveTelephonyTtsCapability", () => {
   });
 
   test("provider with mediaStreamPlayback 'none' is not playable (unsupported-format)", async () => {
-    testConfig.services.tts.provider = "compressed-only";
-    storedKeys["compressed-only"] = "co-key";
+    testConfig.services.tts.provider = "xai";
+    storedKeys["xai"] = "co-key";
 
     const capability = await resolveTelephonyTtsCapability();
     expect(capability).toEqual({
       status: "not-playable",
-      providerId: "compressed-only",
+      providerId: "xai",
       reason: "unsupported-format",
     });
   });
@@ -358,9 +347,7 @@ describe("findPlayableTelephonyTtsFallback", () => {
     storedKeys["elevenlabs"] = "el-key";
     storedKeys["deepgram"] = "dg-key";
 
-    expect(await findPlayableTelephonyTtsFallback("compressed-only")).toBe(
-      "elevenlabs",
-    );
+    expect(await findPlayableTelephonyTtsFallback("xai")).toBe("elevenlabs");
   });
 
   test("skips fish-audio without a referenceId and picks the next playable provider", async () => {
@@ -378,7 +365,7 @@ describe("findPlayableTelephonyTtsFallback", () => {
   });
 
   test("returns null when no provider is playable and credentialed", async () => {
-    storedKeys["compressed-only"] = "co-key";
+    storedKeys["xai"] = "co-key";
 
     expect(await findPlayableTelephonyTtsFallback()).toBeNull();
   });
@@ -403,10 +390,10 @@ describe("resolveCallTtsProvider with requiresPcmAudio", () => {
   });
 
   test("falls back to a playable credentialed provider when the configured provider has an unsupported format", async () => {
-    testConfig.services.tts.provider = "compressed-only";
-    storedKeys["compressed-only"] = "co-key";
+    testConfig.services.tts.provider = "xai";
+    storedKeys["xai"] = "co-key";
     storedKeys["elevenlabs"] = "el-key";
-    registerStubProvider("compressed-only", async () => {
+    registerStubProvider("xai", async () => {
       throw new Error("should not be used");
     });
     registerStubProvider("elevenlabs", async () => {

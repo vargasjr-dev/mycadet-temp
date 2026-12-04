@@ -135,24 +135,36 @@ describe("computer_use_clear_marks", () => {
  * learn why. So the schema carries the same two shapes.
  */
 describe("the published mark schema", () => {
-  interface OneOfBranch {
-    required?: string[];
-  }
-  interface ItemSchema {
-    oneOf?: OneOfBranch[];
-    properties?: Record<string, unknown>;
-  }
-  const toolsJson = JSON.parse(
-    readFileSync(join(import.meta.dir, "..", "TOOLS.json"), "utf-8"),
-  ) as {
-    tools: {
-      name: string;
-      input_schema: { properties: { marks: { items: ItemSchema } } };
-    }[];
-  };
-  const item = toolsJson.tools.find(
+  const manifest = z
+    .object({
+      tools: z.array(z.object({ name: z.string(), input_schema: z.unknown() })),
+    })
+    .parse(
+      JSON.parse(
+        readFileSync(join(import.meta.dir, "..", "TOOLS.json"), "utf8"),
+      ),
+    );
+  const schema = manifest.tools.find(
     (tool) => tool.name === "computer_use_point_at",
-  )!.input_schema.properties.marks.items;
+  )?.input_schema;
+  const {
+    properties: {
+      marks: { items: item },
+    },
+  } = z
+    .object({
+      properties: z.object({
+        marks: z.object({
+          items: z.object({
+            oneOf: z
+              .array(z.object({ required: z.array(z.string()).optional() }))
+              .optional(),
+            properties: z.record(z.string(), z.unknown()).optional(),
+          }),
+        }),
+      }),
+    })
+    .parse(schema);
 
   /** `oneOf` as JSON Schema reads it: satisfied by exactly one branch. */
   const accepts = (mark: Record<string, unknown>): boolean => {

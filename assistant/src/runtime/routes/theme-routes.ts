@@ -7,11 +7,7 @@ import {
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import type { RouteDefinition } from "./types.js";
 
-function handleGetWorkspaceTheme() {
-  return readWorkspaceTheme();
-}
-
-export const ROUTES: RouteDefinition[] = [
+export const ROUTES = [
   {
     operationId: "workspace_theme_get",
     endpoint: "workspace/theme",
@@ -20,7 +16,7 @@ export const ROUTES: RouteDefinition[] = [
       requiredScopes: ["settings.read"],
       allowedPrincipalTypes: ACTOR_PRINCIPALS,
     },
-    handler: handleGetWorkspaceTheme,
+    handler: readWorkspaceTheme,
     summary: "Get workspace theme",
     description:
       "Return validated design-token overrides from the workspace ui/theme.json. " +
@@ -33,4 +29,4 @@ export const ROUTES: RouteDefinition[] = [
       issues: z.array(z.string()),
     }),
   },
-];
+] satisfies RouteDefinition[];

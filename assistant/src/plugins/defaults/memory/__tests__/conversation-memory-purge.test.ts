@@ -7,11 +7,10 @@
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import type { ConversationDeletedContext } from "@mycadet/plugin-api";
-
 import * as dbConnection from "../../../../persistence/db-connection.js";
 import { getMemorySqlite } from "../../../../persistence/db-connection.js";
 import { initializeDb } from "../../../../persistence/db-init.js";
+import { getLogger } from "../../../../util/logger.js";
 import {
   clearAllConversationMemoryTables,
   CONVERSATION_KEYED_MEMORY_TABLES,
@@ -31,7 +30,11 @@ ensureMemoryV3PluginSchema();
 
 async function runHook(conversationId: string): Promise<void> {
   const hook = conversationDeleted;
-  await hook({ conversationId } as ConversationDeletedContext);
+  await hook({
+    conversationId,
+    logger: getLogger("conversation-memory-purge-test"),
+    broadcast() {},
+  });
 }
 
 describe("conversation memory purge", () => {

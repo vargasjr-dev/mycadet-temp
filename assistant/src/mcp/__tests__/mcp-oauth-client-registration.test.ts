@@ -66,15 +66,22 @@ async function seedDiscovery(
   issuer: string,
   clientMetadataDocumentSupported?: boolean,
 ): Promise<void> {
+  // The stored discovery state parses through the SDK metadata schemas since
+  // the zod read landed — a bare `{issuer}` fails the union and silently
+  // disarms every stale-binding check below, so seed the full OAuth
+  // metadata the SDK's discovery would actually persist.
   await provider.saveDiscoveryState({
     authorizationServerUrl: issuer,
     authorizationServerMetadata: {
       issuer,
+      authorization_endpoint: `${issuer}/authorize`,
+      token_endpoint: `${issuer}/token`,
+      response_types_supported: ["code"],
       ...(clientMetadataDocumentSupported !== undefined && {
         client_id_metadata_document_supported: clientMetadataDocumentSupported,
       }),
     },
-  } as never);
+  });
 }
 
 /** Run one registration the way a completed flow would. */

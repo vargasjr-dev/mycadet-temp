@@ -62,25 +62,10 @@ mock.module("./adapter.js", () => ({
     displayName: "Slack",
     credentialService: "slack",
     capabilities: new Set(["threads"]),
-    resolveConnection: (account?: string) => resolveConnectionMock(account),
-    getHistory: (
-      connection: OAuthConnection | undefined,
-      conversationId: string,
-      options?: HistoryOptions,
-    ) => getHistoryMock(connection, conversationId, options),
-    getThreadReplies: (
-      connection: OAuthConnection | undefined,
-      conversationId: string,
-      threadId: string,
-      options?: HistoryOptions,
-    ) => getThreadRepliesMock(connection, conversationId, threadId, options),
-    getThreadRepliesPage: (
-      connection: OAuthConnection | undefined,
-      conversationId: string,
-      threadId: string,
-      options?: HistoryOptions,
-    ) =>
-      getThreadRepliesPageMock(connection, conversationId, threadId, options),
+    resolveConnection: resolveConnectionMock,
+    getHistory: getHistoryMock,
+    getThreadReplies: getThreadRepliesMock,
+    getThreadRepliesPage: getThreadRepliesPageMock,
     // Stub the rest of the MessagingProvider surface as no-ops; the backfill
     // helpers should never reach for these.
     testConnection: async () => {

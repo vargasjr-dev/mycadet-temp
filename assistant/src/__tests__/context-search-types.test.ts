@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  type RecallSource,
-  RecallSourceSchema,
-} from "../api/events/tool-result.js";
+import { RecallSourceSchema } from "../api/events/tool-result.js";
 import {
   DEFAULT_RECALL_MAX_RESULTS,
   normalizeRecallInput,
@@ -63,7 +60,7 @@ describe("normalizeRecallInput", () => {
     expect(() =>
       normalizeRecallInput({
         query: "deployment",
-        sources: ["memory", "calendar"] as RecallSource[],
+        sources: ["memory", "calendar"],
       }),
     ).toThrow("Unknown recall source: calendar");
 

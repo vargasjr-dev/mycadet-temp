@@ -1,5 +1,6 @@
 import type * as genai from "@google/genai";
 import { ApiError, GoogleGenAI, ThinkingLevel } from "@google/genai";
+import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
 
 import {
@@ -27,7 +28,6 @@ import {
   malformedToolCallError,
 } from "../malformed-tool-call.js";
 import { base64Source, resolveMediaReferences } from "../media-resolve.js";
-import { PROVIDER_CATALOG } from "../model-catalog.js";
 import { recordProviderRequestDiagnostics } from "../request-diagnostics.js";
 import { createStreamTimeout } from "../stream-timeout.js";
 import type {

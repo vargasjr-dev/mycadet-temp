@@ -28,7 +28,7 @@ import {
   ACP_SERVICE,
   assertAcpCredentialFormat,
 } from "../../acp/acp-credentials.js";
-import { invalidateEmailReadinessForByoCredential } from "../../email/byo-email-credential.js";
+import { invalidateEmailReadinessForCredentialChange } from "../../email/email-service.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { normalizeSecretValue } from "../../security/secret-normalize.js";
 import {
@@ -159,7 +159,7 @@ export async function storeCredentialValue(
     );
   }
 
-  await invalidateEmailReadinessForByoCredential(service);
+  await invalidateEmailReadinessForCredentialChange(service);
 
   return { credentialId: metadata.credentialId, service, field };
 }

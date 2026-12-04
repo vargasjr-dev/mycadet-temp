@@ -13,6 +13,8 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { z } from "zod";
+
 // ---------------------------------------------------------------------------
 // Programmable test state
 // ---------------------------------------------------------------------------
@@ -77,6 +79,10 @@ mock.module("../skills/skillssh-registry.js", () => ({
   findSkillDirInTree: async () => null,
   fetchSkillFromGitHub: async () => null,
   validateSkillSlug: () => {},
+  // `skillssh-files` binds these two at import time; without them the mock's
+  // replaced module surface is incomplete and the import itself fails.
+  githubContentsEntrySchema: z.object({}).loose(),
+  githubContentsListingSchema: z.array(z.object({}).loose()),
 }));
 
 mock.module("../skills/install-meta.js", () => ({

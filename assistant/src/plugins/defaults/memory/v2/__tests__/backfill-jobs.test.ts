@@ -14,7 +14,6 @@
  * Tests use temp workspaces (mkdtemp) — never `~/.cadet/`. Sample content
  * uses generic placeholders (Alice, Bob, user@example.com).
  */
-
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,6 +28,8 @@ import {
 } from "bun:test";
 
 import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
+import { AssistantConfigSchema } from "../../../../../config/schema.js";
+import type { MessageRole } from "../../../../../persistence/conversation-crud.js";
 
 // ---------------------------------------------------------------------------
 // Module-level mocks (registered before importing the module under test).
@@ -206,14 +207,9 @@ const { save: saveActivation, hydrate: hydrateActivation } =
 const { memoryV2ActivationRecomputeJob, memoryV2MigrateJob } =
   await import("../backfill-jobs.js");
 
-// `isAssistantFeatureFlagEnabled` ignores its `config` argument (resolution is
-// purely from the overrides + registry caches), and the activation pipeline
-// reads its tunables from `config.memory.v2.*`. Hand the handler a config
-// shaped just enough to satisfy both paths — materializing the full default
-// config would otherwise pull in heavy schemas that don't add value here.
-const TEST_CONFIG = { memory: SEEDED_MEMORY_CONFIG } as Parameters<
-  typeof memoryV2ActivationRecomputeJob
->[1];
+const TEST_CONFIG = AssistantConfigSchema.parse({
+  memory: SEEDED_MEMORY_CONFIG,
+});
 
 function makeJob(
   type: "memory_v2_migrate" | "memory_v2_activation_recompute",
@@ -318,7 +314,7 @@ describe("memoryV2ActivationRecomputeJob", () => {
   function seedConversation(
     id: string,
     options: {
-      role?: string;
+      role?: MessageRole;
       content?: string;
       conversationType?: string;
     } = {},

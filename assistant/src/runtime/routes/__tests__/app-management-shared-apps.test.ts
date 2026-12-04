@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
-  _listSharedAppsForTests,
-  _resolveSharedAppDirForTests,
+  listSharedApps,
+  resolveSharedAppDir,
 } from "../app-management-routes.js";
 
 let rootDir: string;
@@ -45,7 +45,7 @@ describe("shared app roots", () => {
     writeSharedApp(canonicalDir, "app-new", "New App");
     writeSharedApp(legacyDir, "app-legacy", "Legacy App");
 
-    const apps = _listSharedAppsForTests([canonicalDir, legacyDir]);
+    const apps = listSharedApps([canonicalDir, legacyDir]);
 
     expect(apps.map((app) => app.uuid)).toEqual(["app-new", "app-legacy"]);
   });
@@ -54,21 +54,21 @@ describe("shared app roots", () => {
     writeSharedApp(canonicalDir, "app-shared", "Canonical App");
     writeSharedApp(legacyDir, "app-shared", "Legacy App");
 
-    const apps = _listSharedAppsForTests([canonicalDir, legacyDir]);
+    const apps = listSharedApps([canonicalDir, legacyDir]);
 
     expect(apps).toHaveLength(1);
     expect(apps[0]?.name).toBe("Canonical App");
-    expect(
-      _resolveSharedAppDirForTests("app-shared", [canonicalDir, legacyDir]),
-    ).toBe(canonicalDir);
+    expect(resolveSharedAppDir("app-shared", [canonicalDir, legacyDir])).toBe(
+      canonicalDir,
+    );
   });
 
   test("resolves a legacy app when it is absent from the canonical root", () => {
     mkdirSync(canonicalDir, { recursive: true });
     writeSharedApp(legacyDir, "app-legacy", "Legacy App");
 
-    expect(
-      _resolveSharedAppDirForTests("app-legacy", [canonicalDir, legacyDir]),
-    ).toBe(legacyDir);
+    expect(resolveSharedAppDir("app-legacy", [canonicalDir, legacyDir])).toBe(
+      legacyDir,
+    );
   });
 });

@@ -22,5 +22,4 @@ export const SHARED_DESKTOP_INLINE_DEPS = [
   "@mycadet/electron-desktop",
   "@mycadet/ipc-contract",
   "@mycadet/local-mode",
-  "@mycadet/environments",
 ];

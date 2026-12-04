@@ -109,9 +109,7 @@ const CommentAnchorHighlightExtension = Extension.create<{
           },
         },
         props: {
-          decorations(state) {
-            return this.getState(state);
-          },
+          decorations: (state) => commentAnchorPluginKey.getState(state),
         },
       }),
     ];
@@ -173,9 +171,7 @@ const ActiveHighlightExtension = Extension.create<{
           },
         },
         props: {
-          decorations(state) {
-            return this.getState(state);
-          },
+          decorations: (state) => activeHighlightPluginKey.getState(state),
         },
       }),
     ];

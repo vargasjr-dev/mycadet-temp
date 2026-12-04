@@ -57,13 +57,13 @@ describe("foldContentDeltas", () => {
     // Timing stamps like _startedAt ride inside persisted thinking blocks;
     // the fold must round-trip them, not strip them as unknown keys.
     const stamped = {
-      type: "thinking",
+      type: "thinking" as const,
       thinking: "hmm",
       signature: "sig",
       _startedAt: 123,
     };
     const text = JSON.stringify({ i: 0, seq: 1, block: stamped });
-    expect(foldContentDeltas(text)).toEqual([stamped as ContentBlock]);
+    expect(foldContentDeltas(text)).toEqual([stamped]);
   });
 
   test("empty input folds to empty content", () => {
@@ -170,16 +170,24 @@ describe("resolveMessageContentBlocks", () => {
     expect(resolveMessageContentBlocks(JSON.stringify(blocks))).toEqual(blocks);
   });
 
-  test("passes typed blocks outside the union through untouched", () => {
-    // A persisted kind the union does not model still passes through: its
-    // renderer owns the shape, so repair must not rewrite it.
+  test("wraps typed blocks outside the union in a visible text block", () => {
+    // A persisted kind the union does not model must not pass silently as a
+    // type it isn't — it surfaces as a text block carrying its serialized
+    // payload, so an unmodeled kind is visible (and noisy) rather than
+    // laundered through the loader.
     const historical = [
       textBlock("kept as-is"),
       { type: "some_retired_block_kind", payload: 1 },
     ];
     expect<unknown[]>(
       resolveMessageContentBlocks(JSON.stringify(historical)),
-    ).toEqual(historical);
+    ).toEqual([
+      textBlock("kept as-is"),
+      {
+        type: "text",
+        text: JSON.stringify({ type: "some_retired_block_kind", payload: 1 }),
+      },
+    ]);
   });
 
   test("validates ui_surface blocks without entering the repair path", () => {

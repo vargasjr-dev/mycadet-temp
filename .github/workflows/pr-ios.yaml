@@ -93,6 +93,17 @@ jobs:
           CADET_ENVIRONMENT: dev
         run: bun run build:capacitor
 
+      - name: Install XcodeGen
+        if: steps.filters.outputs.ios_changed == 'true'
+        run: brew install xcodegen
+
+      # Generate before Capacitor sync — cap sync ios needs the generated
+      # App.xcodeproj (see release-ios.yaml).
+      - name: Generate Xcode project
+        if: steps.filters.outputs.ios_changed == 'true'
+        working-directory: clients/ios/App
+        run: xcodegen generate --spec project.yml
+
       - name: Capacitor sync
         if: steps.filters.outputs.ios_changed == 'true'
         working-directory: clients/ios
@@ -103,15 +114,6 @@ jobs:
           # resolves from it too.
           CADET_ENVIRONMENT: dev
         run: bunx cap sync ios
-
-      - name: Install XcodeGen
-        if: steps.filters.outputs.ios_changed == 'true'
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
-        if: steps.filters.outputs.ios_changed == 'true'
-        working-directory: clients/ios/App
-        run: xcodegen generate --spec project.yml
 
       - name: Select Xcode 26.2
         if: steps.filters.outputs.ios_changed == 'true'

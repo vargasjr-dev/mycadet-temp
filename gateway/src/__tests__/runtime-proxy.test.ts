@@ -1,5 +1,4 @@
 import { describe, test, expect, mock, afterEach } from "bun:test";
-import type { GatewayConfig } from "../config.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
@@ -18,37 +17,20 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-let proxyConfig: GatewayConfig;
-
-mock.module("../config.js", () => ({
-  getConfig: () => proxyConfig,
-}));
 
 const { handleRuntimeProxy } = await import("../http/routes/runtime-proxy.js");
+const { mintToken } = await import("../auth/token-service.js");
+const { CURRENT_POLICY_EPOCH } = await import("../auth/policy.js");
 
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  const merged: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    routingEntries: [],
-    port: 7830,
-    runtimeProxyRequireAuth: false,
-    runtimeTimeoutMs: 30000,
-    runtimeMaxRetries: 2,
-    runtimeInitialBackoffMs: 500,
-    maxWebhookPayloadBytes: 1048576,
-    logFile: { dir: undefined, retentionDays: 30 },
-    maxAttachmentBytes: {
-      telegram: 50 * 1024 * 1024,
-      slack: 100 * 1024 * 1024,
-      whatsapp: 16 * 1024 * 1024,
-      default: 50 * 1024 * 1024,
-    },
-    maxAttachmentConcurrency: 3,
-    trustProxy: false,
-    ...overrides,
-  };
-  return merged;
-}
+/** Client-facing proxy auth is always on: every request rides an edge JWT. */
+const TOKEN = mintToken({
+  aud: "cadet-gateway",
+  sub: "actor:test-assistant:test-user",
+  scope_profile: "actor_client_v1",
+  policy_epoch: CURRENT_POLICY_EPOCH,
+  ttlSeconds: 300,
+});
+const AUTH = { authorization: `Bearer ${TOKEN}` };
 
 afterEach(() => {
   fetchMock = mock(async () => new Response());
@@ -61,14 +43,13 @@ describe("runtime proxy handler", () => {
       captured.push({ url: String(input) });
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     });
-
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request(
       "http://localhost:7830/v1/assistants/test-assistant/channels/inbound",
+      { headers: AUTH },
     );
     await handleRuntimeProxy(req);
 
-    expect(captured[0].url).toBe("http://localhost:7821/v1/channels/inbound");
+    expect(captured[0].url).toBe("http://127.0.0.1:7821/v1/channels/inbound");
   });
 
   test("forwards request to upstream with correct path and query (legacy assistant-scoped rewrite)", async () => {
@@ -82,16 +63,15 @@ describe("runtime proxy handler", () => {
         });
       },
     );
-
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request(
       "http://localhost:7830/v1/assistants/test/health?foo=bar",
+      { headers: AUTH },
     );
     const res = await handleRuntimeProxy(req);
 
     expect(res.status).toBe(200);
     // Legacy /v1/assistants/test/health is rewritten to /v1/health
-    expect(captured[0].url).toBe("http://localhost:7821/v1/health?foo=bar");
+    expect(captured[0].url).toBe("http://127.0.0.1:7821/v1/health?foo=bar");
     expect(captured[0].method).toBe("GET");
     const body = await res.json();
     expect(body).toEqual({ ok: true });
@@ -108,12 +88,10 @@ describe("runtime proxy handler", () => {
         return new Response("ok", { status: 200 });
       },
     );
-
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/chat", {
       method: "POST",
       body: JSON.stringify({ message: "hello" }),
-      headers: { "content-type": "application/json" },
+      headers: { ...AUTH, "content-type": "application/json" },
     });
     const res = await handleRuntimeProxy(req);
 
@@ -125,9 +103,9 @@ describe("runtime proxy handler", () => {
     fetchMock = mock(async () => {
       return new Response("Not Found", { status: 404 });
     });
-
-    proxyConfig = makeConfig(makeConfig());
-    const req = new Request("http://localhost:7830/v1/nonexistent");
+    const req = new Request("http://localhost:7830/v1/nonexistent", {
+      headers: AUTH,
+    });
     const res = await handleRuntimeProxy(req);
 
     expect(res.status).toBe(404);
@@ -137,9 +115,9 @@ describe("runtime proxy handler", () => {
     fetchMock = mock(async () => {
       throw new Error("Connection refused");
     });
-
-    proxyConfig = makeConfig(makeConfig());
-    const req = new Request("http://localhost:7830/v1/health");
+    const req = new Request("http://localhost:7830/v1/health", {
+      headers: AUTH,
+    });
     const res = await handleRuntimeProxy(req);
 
     expect(res.status).toBe(502);
@@ -155,10 +133,9 @@ describe("runtime proxy handler", () => {
         return new Response("ok", { status: 200 });
       },
     );
-
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/health", {
       headers: {
+        ...AUTH,
         connection: "keep-alive",
         "keep-alive": "timeout=5",
         "transfer-encoding": "chunked",
@@ -185,9 +162,9 @@ describe("runtime proxy handler", () => {
         },
       });
     });
-
-    proxyConfig = makeConfig(makeConfig());
-    const req = new Request("http://localhost:7830/v1/health");
+    const req = new Request("http://localhost:7830/v1/health", {
+      headers: AUTH,
+    });
     const res = await handleRuntimeProxy(req);
 
     expect(res.headers.has("connection")).toBe(false);
@@ -204,9 +181,9 @@ describe("runtime proxy handler", () => {
     fetchMock = mock(async () => {
       throw timeoutError;
     });
-
-    proxyConfig = makeConfig(makeConfig({ runtimeTimeoutMs: 100 }));
-    const req = new Request("http://localhost:7830/v1/health");
+    const req = new Request("http://localhost:7830/v1/health", {
+      headers: AUTH,
+    });
     const res = await handleRuntimeProxy(req);
 
     expect(res.status).toBe(504);
@@ -222,16 +199,16 @@ describe("runtime proxy handler", () => {
         return new Response("ok", { status: 200 });
       },
     );
-
-    proxyConfig = makeConfig(makeConfig({ runtimeTimeoutMs: 5000 }));
-    const req = new Request("http://localhost:7830/v1/health");
+    const req = new Request("http://localhost:7830/v1/health", {
+      headers: AUTH,
+    });
     await handleRuntimeProxy(req);
 
     expect(capturedSignal).toBeDefined();
     expect(capturedSignal).toBeInstanceOf(AbortSignal);
   });
 
-  test("asserts the service identity without a bearer when auth is not required", async () => {
+  test("strips the client's bearer and asserts the caller's identity upstream", async () => {
     let capturedHeaders: Headers | undefined;
     fetchMock = mock(
       async (_input: string | URL | Request, init?: RequestInit) => {
@@ -239,39 +216,17 @@ describe("runtime proxy handler", () => {
         return new Response("ok", { status: 200 });
       },
     );
-
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/health", {
-      headers: { authorization: "Bearer upstream-token" },
+      headers: AUTH,
     });
     await handleRuntimeProxy(req);
 
-    // The daemon verifies no tokens — the gateway asserts its service
-    // identity in x-cadet-* headers, never a bearer.
+    // The caller's bearer never survives the hop: the daemon gets the
+    // asserted identity in x-cadet-* headers instead.
     expect(capturedHeaders!.get("authorization")).toBeNull();
-    expect(capturedHeaders!.get("x-cadet-subject")).toBe("svc:gateway:self");
-    expect(capturedHeaders!.get("x-cadet-scope-profile")).toBe(
-      "gateway_service_v1",
+    expect(capturedHeaders!.get("x-cadet-subject")).toBe(
+      "actor:self:test-user",
     );
-  });
-
-  test("strips the client's bearer and asserts the service identity upstream", async () => {
-    let capturedHeaders: Headers | undefined;
-    fetchMock = mock(
-      async (_input: string | URL | Request, init?: RequestInit) => {
-        capturedHeaders = init?.headers as unknown as Headers;
-        return new Response("ok", { status: 200 });
-      },
-    );
-
-    proxyConfig = makeConfig(makeConfig({}));
-    const req = new Request("http://localhost:7830/v1/health", {
-      headers: { authorization: "Bearer client-token" },
-    });
-    await handleRuntimeProxy(req);
-
-    expect(capturedHeaders!.get("authorization")).toBeNull();
-    expect(capturedHeaders!.get("x-cadet-subject")).toBe("svc:gateway:self");
   });
 
   test("truncates long upstream error bodies in logs", async () => {
@@ -279,9 +234,7 @@ describe("runtime proxy handler", () => {
     fetchMock = mock(async () => {
       return new Response(longBody, { status: 500 });
     });
-
-    proxyConfig = makeConfig(makeConfig());
-    const req = new Request("http://localhost:7830/v1/fail");
+    const req = new Request("http://localhost:7830/v1/fail", { headers: AUTH });
     const res = await handleRuntimeProxy(req);
 
     expect(res.status).toBe(500);
@@ -298,10 +251,8 @@ describe("runtime proxy handler", () => {
         return new Response("ok", { status: 200 });
       },
     );
-
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/health", {
-      headers: { host: "localhost:7830" },
+      headers: { ...AUTH, host: "localhost:7830" },
     });
     await handleRuntimeProxy(req);
 
@@ -317,11 +268,9 @@ describe("runtime proxy handler", () => {
         fetchCalls.push(String(input));
         return new Response("ok", { status: 200 });
       });
-
-      proxyConfig = makeConfig(makeConfig());
       const req = new Request("http://localhost:7830/webhooks/telegram", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { ...AUTH, "content-type": "application/json" },
         body: JSON.stringify({ update_id: 1 }),
       });
       const res = await handleRuntimeProxy(req);
@@ -339,9 +288,8 @@ describe("runtime proxy handler", () => {
         fetchCalls.push(String(input));
         return new Response("ok", { status: 200 });
       });
-
-      proxyConfig = makeConfig(makeConfig());
       const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
+        ...AUTH,
         method: "POST",
       });
       const res = await handleRuntimeProxy(req);
@@ -356,9 +304,9 @@ describe("runtime proxy handler", () => {
         fetchCalls.push(String(input));
         return new Response("ok", { status: 200 });
       });
-
-      proxyConfig = makeConfig(makeConfig());
-      const req = new Request("http://localhost:7830/webhooks/oauth/callback");
+      const req = new Request("http://localhost:7830/webhooks/oauth/callback", {
+        headers: AUTH,
+      });
       const res = await handleRuntimeProxy(req);
 
       expect(res.status).toBe(404);
@@ -371,13 +319,9 @@ describe("runtime proxy handler", () => {
         fetchCalls.push(String(input));
         return new Response("ok", { status: 200 });
       });
-
-      proxyConfig = makeConfig(makeConfig());
       const req = new Request(
         "http://localhost:7830/webhooks/any-future-channel",
-        {
-          method: "POST",
-        },
+        { ...AUTH, method: "POST" },
       );
       const res = await handleRuntimeProxy(req);
 
@@ -391,11 +335,9 @@ describe("runtime proxy handler", () => {
         fetchCalls.push(String(input));
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       });
-
-      proxyConfig = makeConfig(makeConfig());
       const req = new Request("http://localhost:7830/v1/channels/inbound", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { ...AUTH, "content-type": "application/json" },
         body: JSON.stringify({ message: "hello" }),
       });
       const res = await handleRuntimeProxy(req);
@@ -410,9 +352,9 @@ describe("runtime proxy handler", () => {
         fetchCalls.push(String(input));
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       });
-
-      proxyConfig = makeConfig(makeConfig());
-      const req = new Request("http://localhost:7830/v1/health");
+      const req = new Request("http://localhost:7830/v1/health", {
+        headers: AUTH,
+      });
       const res = await handleRuntimeProxy(req);
 
       expect(res.status).toBe(200);
@@ -434,13 +376,11 @@ describe("runtime proxy handler", () => {
           });
         },
       );
-
-      proxyConfig = makeConfig(makeConfig());
       const req = new Request(
         "http://localhost:7830/v1/assistants/my-assistant/stt/transcribe",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { ...AUTH, "content-type": "application/json" },
           body: JSON.stringify({ audio: "base64data" }),
         },
       );
@@ -448,7 +388,7 @@ describe("runtime proxy handler", () => {
 
       expect(res.status).toBe(200);
       expect(captured).toHaveLength(1);
-      expect(captured[0].url).toBe("http://localhost:7821/v1/stt/transcribe");
+      expect(captured[0].url).toBe("http://127.0.0.1:7821/v1/stt/transcribe");
       expect(captured[0].method).toBe("POST");
     });
 
@@ -476,13 +416,11 @@ describe("runtime proxy handler", () => {
           });
         },
       );
-
-      proxyConfig = makeConfig(makeConfig());
       const req = new Request(
         "http://localhost:7830/v1/assistants/test-asst/stt/transcribe",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { ...AUTH, "content-type": "application/json" },
           body: requestPayload,
         },
       );
@@ -517,11 +455,9 @@ describe("runtime proxy handler", () => {
           headers: { "content-type": "application/json" },
         });
       });
-
-      proxyConfig = makeConfig(makeConfig());
       const req = new Request("http://localhost:7830/v1/stt/transcribe", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { ...AUTH, "content-type": "application/json" },
         body: JSON.stringify({ audio: "data" }),
       });
       const res = await handleRuntimeProxy(req);

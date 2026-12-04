@@ -882,7 +882,8 @@ describe("SubagentManager run budgets", () => {
       type: "tool_use_start",
       toolName: "file_read",
       toolUseId,
-    } as unknown as AssistantEvent;
+      input: {},
+    };
   }
 
   beforeEach(() => {

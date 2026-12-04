@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { CesRpcMethod } from "@mycadet/service-contracts/credential-rpc";
+import {
+  type CesRpcContract,
+  CesRpcMethod,
+  CesRpcSchemas,
+} from "@mycadet/service-contracts/credential-rpc";
+import type { z } from "zod";
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -25,10 +30,19 @@ import { CesRpcCredentialBackend } from "../security/ces-rpc-credential-backend.
 // Helpers
 // ---------------------------------------------------------------------------
 
+const rpcSchemas: {
+  [M in CesRpcMethod]: { response: z.ZodType<CesRpcContract[M]["response"]> };
+} = CesRpcSchemas;
+
 function createMockClient(): CesClient {
   return {
     handshake: mock(async () => ({ accepted: true })),
-    call: callFn as CesClient["call"],
+    async call<M extends CesRpcMethod>(
+      method: M,
+      request: CesRpcContract[M]["request"],
+    ) {
+      return rpcSchemas[method].response.parse(await callFn(method, request));
+    },
     updateAssistantApiKey: mock(async () => ({ updated: true })),
     isReady: isReadyFn,
     close: mock(() => {}),

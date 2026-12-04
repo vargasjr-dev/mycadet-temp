@@ -282,13 +282,21 @@
     },
     "healthSection": "Estado",
     "healthHealthy": "Saludable",
-    "healthUnhealthy": "Con problemas — {{detail}}",
+    "healthUnhealthy": "Con problemas — {detail}",
     "healthChecking": "Comprobando el estado...",
     "healthUnknown": "Estado desconocido"
   },
+  "connectScreen": {
+    "title": "Conectar con un asistente existente",
+    "body": "Vincula este dispositivo con un asistente que ya funciona en otra máquina. Allí aprobarás el emparejamiento.",
+    "addressLabel": "Dirección del asistente",
+    "addressPlaceholder": "https://tu-asistente.ts.net",
+    "approveTitle": "Aprueba este emparejamiento en la máquina del asistente",
+    "waiting": "Esperando aprobación…"
+  },
   "vellumMigration": {
     "title": "Importar desde Vellum",
-    "body": "Moveremos {{count}} asistente(s) — unos {{size}} — de tu instalación de Vellum a Cadet.",
+    "body": "Moveremos {count} asistente(s) — unos {size} — de tu instalación de Vellum a Cadet.",
     "sleepNote": "Tus asistentes de Vellum se duermen mientras se mueven los datos y despiertan en Cadet al terminar.",
     "neverAgain": "No volver a preguntar",
     "begin": "Iniciar migración",

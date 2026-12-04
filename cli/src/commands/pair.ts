@@ -32,7 +32,9 @@ import {
 } from "@mycadet/service-contracts/remote-web-pairing";
 
 import {
+  assistantAsleepMessage,
   getAssistantDisplayName,
+  isAssistantAsleep,
   loopbackSafeFetch,
   pairCliStdoutToResult,
   pairDocker,
@@ -45,7 +47,7 @@ import { findAssistant } from "@mycadet/local-mode";
 
 import { appleContainerPair } from "@mycadet/local-mode";
 
-import { cloudPair } from "../lib/remotes/cloud.js";
+import { cloudGatewayCommand } from "@mycadet/local-mode";
 import { formatWebApproveFailure, parseGatewayErrorCode } from "../lib/pair.js";
 import { STALE_CLI_UPDATE_HINT } from "../lib/stale-cli-hint.js";
 import { RemoteWebPairingChallengeResponseSchema } from "@mycadet/service-contracts/remote-web-pairing";
@@ -162,8 +164,8 @@ async function gatewayPost(
  * wrapper around `gateway pairing mint` executed on the assistant's gateway:
  * each topology's own remote module owns its execution surface
  * (`pairLocal` through the gateway CLI invocation, `pairDocker` through
- * docker exec, `appleContainerPair` through the management socket,
- * `cloudPair` through the platform's terminal-session exec). Process
+ * docker exec, `appleContainerPair` through the management socket, cloud
+ * through the platform's terminal-session exec). Process
  * execution is the local-presence proof; the mint approves on the spot, so
  * the returned challenge is already paired-ready.
  */
@@ -188,9 +190,13 @@ async function mintPairingChallengeOrExit(
     } else if (isAppleContainerEntry(entry)) {
       stdout = await appleContainerPair(entry);
     } else {
-      stdout = await cloudPair(entry);
+      stdout = await cloudGatewayCommand(entry, ["pairing", "mint"]);
     }
   } catch (err) {
+    if (await isAssistantAsleep(entry)) {
+      console.error(`Error: ${assistantAsleepMessage(entry)}`);
+      process.exit(1);
+    }
     console.error(
       `Error: could not mint a pairing challenge on the gateway ` +
         `(${err instanceof Error ? err.message : String(err)}).`,

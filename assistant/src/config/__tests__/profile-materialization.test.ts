@@ -40,7 +40,7 @@ describe("completeCustomProfile", () => {
   test("clamps a filled maxTokens to the model's catalog output cap", () => {
     const completed = completeCustomProfile(fullDefault, {
       provider: "ollama",
-      model: "llama3.2",
+      model: "qwen3:4b",
     });
     expect(completed.maxTokens).toBe(4096);
   });
@@ -48,7 +48,7 @@ describe("completeCustomProfile", () => {
   test("clamps a filled maxTokens for an entry-name provider via its row's kind", () => {
     const completed = completeCustomProfile(fullDefault, {
       provider: "local-ollama",
-      model: "llama3.2",
+      model: "qwen3:4b",
     });
     expect(completed.maxTokens).toBe(4096);
   });

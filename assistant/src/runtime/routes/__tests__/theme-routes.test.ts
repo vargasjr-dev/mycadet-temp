@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type { WorkspaceThemeReadResult } from "../../../theme/workspace-theme.js";
 import { ROUTES } from "../theme-routes.js";
 
 function getThemeHandler() {
@@ -13,7 +12,7 @@ function getThemeHandler() {
   }
   expect(route.endpoint).toBe("workspace/theme");
   expect(route.method).toBe("GET");
-  return route.handler as () => WorkspaceThemeReadResult;
+  return route.handler;
 }
 
 describe("GET /workspace/theme", () => {

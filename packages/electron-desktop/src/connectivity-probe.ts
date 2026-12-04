@@ -78,7 +78,6 @@ function stopProbing(): void {
 export function installConnectivityProbe(): () => Promise<void> {
   // Returns the probe's promise so the manual-retry IPC handler can await
   // completion before reporting the post-probe state back to the renderer.
-  const runProbe = () => runProbeOnce();
 
   powerMonitor.on("suspend", stopProbing);
   powerMonitor.on("resume", () => startProbing());
@@ -96,5 +95,5 @@ export function installConnectivityProbe(): () => Promise<void> {
   });
 
   startProbing();
-  return runProbe;
+  return runProbeOnce;
 }

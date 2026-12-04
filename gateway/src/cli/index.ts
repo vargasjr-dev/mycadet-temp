@@ -9,8 +9,7 @@
  * their callers parse it.
  */
 
-import { initGatewayDb } from "../db/connection.js";
-import { initSigningKey } from "../auth/token-service.js";
+import { initGatewayFileSystem } from "../gateway-file-system.js";
 
 import { buildGatewayCliProgram } from "./program.js";
 
@@ -22,12 +21,11 @@ process.env["GATEWAY_LOG_SILENT"] = "1";
 
 const program = buildGatewayCliProgram();
 
-// The database and signing key initialize only when an action actually
-// runs — `gateway --help`, usage on a bare invocation, and parse errors
-// all skip it, so help works on machines with no gateway state.
+// The filesystem-owned state (signing key, DB) initializes only when an
+// action actually runs — `gateway --help`, usage on a bare invocation, and
+// parse errors all skip it, so help works on machines with no gateway state.
 program.hook("preAction", async () => {
-  await initGatewayDb({ migrate: false });
-  initSigningKey();
+  await initGatewayFileSystem({ migrate: false });
 });
 
 await program.parseAsync(process.argv);
