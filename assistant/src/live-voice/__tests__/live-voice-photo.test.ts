@@ -266,9 +266,9 @@ function watchAnnouncements(conversationId: string) {
       published.filter(
         (e) =>
           e.type === "sync_changed" &&
-          (e as { tags?: string[] }).tags?.includes(
-            conversationMessagesSyncTag(conversationId),
-          ),
+          "tags" in e &&
+          Array.isArray(e.tags) &&
+          e.tags.includes(conversationMessagesSyncTag(conversationId)),
       ),
     dispose: () => subscription.dispose(),
   };
