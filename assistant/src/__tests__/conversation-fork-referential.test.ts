@@ -217,7 +217,7 @@ describe("referential forking", () => {
     expect(countMessagesAfter(fork.id, sourceRows[1]!.id)).toBe(3);
   });
 
-  test("pagination returns the inherited rows", async () => {
+  test("pagination returns the inherited rows in whole turns", async () => {
     const source = await seedSource("Launch");
     const fork = await forkConversationForRetrospective({
       conversationId: source.id,
@@ -226,11 +226,17 @@ describe("referential forking", () => {
     const unlimited = getMessagesPaginated(fork.id, undefined);
     expect(textOf(unlimited.messages)).toHaveLength(4);
 
+    // The limit counts display turns now: the inherited window is two
+    // u→a turns, so a limit of 2 returns the whole window.
     const page = getMessagesPaginated(fork.id, 2);
-    expect(page.messages).toHaveLength(2);
-    expect(page.hasMore).toBe(true);
-    // Newest-first paging, so the page holds the tail of the inherited window.
+    expect(page.messages).toHaveLength(4);
+    expect(page.hasMore).toBe(false);
     expect(textOf(page.messages)).toContain("updated");
+
+    // One turn is the inherited tail plus nothing more.
+    const one = getMessagesPaginated(fork.id, 1);
+    expect(textOf(one.messages)).toEqual(["tweak the timeline", "updated"]);
+    expect(one.hasMore).toBe(true);
   });
 
   test("deleting the source orphans the fork instead of blocking or cascading", async () => {

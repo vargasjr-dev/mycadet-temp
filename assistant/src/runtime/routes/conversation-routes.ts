@@ -44,10 +44,7 @@ import {
 import { getConversationProfilesForProvider } from "../../config/default-profile-catalog.js";
 import { isHttpAuthDisabled } from "../../config/env.js";
 import { getConfig } from "../../config/loader.js";
-import {
-  consolidateMessageRows,
-  isDisplayTurnStart,
-} from "../../conversations/message-consolidation.js";
+import { consolidateMessageRows } from "../../conversations/message-consolidation.js";
 import { resolveTurnCommitWaitMs } from "../../daemon/abort-watchdog.js";
 import { createApprovalConversationGenerator } from "../../daemon/approval-generators.js";
 import type { Conversation } from "../../daemon/conversation.js";
@@ -126,7 +123,6 @@ import {
   getMessagesPaginated,
   hasMessages,
   isConversationProcessing,
-  isProviderErrorMetadata,
   type MessageRow,
   parseMessageMetadata,
   recordConversationPersistedSeq,
@@ -138,6 +134,7 @@ import {
   recordStandardConversationCreated,
 } from "../../persistence/conversation-key-store.js";
 import { searchConversations } from "../../persistence/conversation-queries.js";
+import { isProviderErrorMetadata } from "../../persistence/conversation-types.js";
 import { isBackgroundEventMetadata } from "../../persistence/conversation-types.js";
 import { isHiddenMessageMetadata } from "../../persistence/conversation-types.js";
 import { isEchoSuppressedUserMessage } from "../../persistence/conversation-types.js";
@@ -1014,13 +1011,6 @@ export async function handleListMessages({
       limit,
       beforeTimestamp,
       visibleFilter,
-      // The history API paginates in display TURNS, not raw rows: a
-      // `limit` of 50 always opens on 50 whole user→response turns instead
-      // of 50 rows that may all belong to one agentic run and collapse
-      // into a single transcript bubble on refresh. `isDisplayTurnStart`
-      // is the consolidation module's own boundary rule, so the API counts
-      // exactly the units the transcript renders.
-      { isTurnStart: isDisplayTurnStart },
     );
     rawMessages = result.messages;
     hasMore = result.hasMore;

@@ -24,8 +24,6 @@ function resetTables(): void {
   getDb().run("DELETE FROM conversations");
 }
 
-const TURN_OPTS = { isTurnStart: isDisplayTurnStart };
-
 async function seedRunConversation(): Promise<{ id: string }> {
   // Chronological rows, three display turns:
   //   T1: u1 → a1, tool-result user row, a2   (one agentic run, 4 rows)
@@ -66,7 +64,7 @@ describe("turn-based getMessagesPaginated", () => {
   test("limit counts turns and the page always opens on a turn start", async () => {
     const { id } = await seedRunConversation();
 
-    const page = getMessagesPaginated(id, 2, undefined, undefined, TURN_OPTS);
+    const page = getMessagesPaginated(id, 2);
     // The newest 2 turns are T3 (u3, a4, a5) and T2 (u2, a3) — 5 rows, not
     // 2, and the first row is a real user message.
     expect(textOf(page.messages)).toEqual(["u2", "a3", "u3", "a4", "a5"]);
@@ -78,7 +76,7 @@ describe("turn-based getMessagesPaginated", () => {
     const { id } = await seedRunConversation();
 
     // limit=1 turn: the newest turn T3 in full, nothing from T2.
-    const page = getMessagesPaginated(id, 1, undefined, undefined, TURN_OPTS);
+    const page = getMessagesPaginated(id, 1);
     expect(textOf(page.messages)).toEqual(["u3", "a4", "a5"]);
     expect(page.hasMore).toBe(true);
   });
@@ -86,23 +84,17 @@ describe("turn-based getMessagesPaginated", () => {
   test("the whole conversation comes back when turns are fewer than the limit", async () => {
     const { id } = await seedRunConversation();
 
-    const page = getMessagesPaginated(id, 50, undefined, undefined, TURN_OPTS);
+    const page = getMessagesPaginated(id, 50);
     expect(textOf(page.messages)).toHaveLength(9);
     expect(page.hasMore).toBe(false);
   });
 
   test("older pages continue from the kept page's oldest turn", async () => {
     const { id } = await seedRunConversation();
-    const first = getMessagesPaginated(id, 2, undefined, undefined, TURN_OPTS);
+    const first = getMessagesPaginated(id, 2);
     expect(first.hasMore).toBe(true);
 
-    const second = getMessagesPaginated(
-      id,
-      2,
-      first.messages[0]!.createdAt,
-      undefined,
-      TURN_OPTS,
-    );
+    const second = getMessagesPaginated(id, 2, first.messages[0]!.createdAt);
     // Everything older than u2 is T1 in full — the tool-result row included.
     expect(textOf(second.messages)).toEqual(["u1", "a1", "tr1", "a2"]);
     expect(second.messages[0]!.role).toBe("user");
@@ -114,20 +106,25 @@ describe("turn-based getMessagesPaginated", () => {
 
     // A 3-row budget stops mid-T2 (a3 is its second row): the page trims to
     // T3 in full and keeps hasMore so the client can drain the rest.
-    const page = getMessagesPaginated(id, 50, undefined, undefined, {
-      ...TURN_OPTS,
-      rowBudget: 3,
-    });
-    expect(textOf(page.messages)).toEqual(["u3", "a4", "a5"]);
-    expect(page.hasMore).toBe(true);
+    const { _setPaginationRowBudgetForTesting } =
+      await import("./persistence/conversation-crud.js");
+    _setPaginationRowBudgetForTesting(3);
+    try {
+      const page = getMessagesPaginated(id, 50);
+      expect(textOf(page.messages)).toEqual(["u3", "a4", "a5"]);
+      expect(page.hasMore).toBe(true);
+    } finally {
+      _setPaginationRowBudgetForTesting(undefined);
+    }
   });
 
-  test("row-mode callers without the turn option keep the old contract", async () => {
+  test("limit is rows-free: a 3-row turn survives a limit of 2", async () => {
     const { id } = await seedRunConversation();
 
+    // T3 spans three rows (u3, a4, a5) — a "2" cannot cut it mid-run: the
+    // page holds T3 whole plus the older T2.
     const page = getMessagesPaginated(id, 2);
-    expect(page.messages).toHaveLength(2);
-    expect(textOf(page.messages)).toEqual(["a4", "a5"]);
+    expect(textOf(page.messages)).toEqual(["u2", "a3", "u3", "a4", "a5"]);
     expect(page.hasMore).toBe(true);
   });
 });

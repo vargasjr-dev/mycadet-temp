@@ -10,13 +10,13 @@ import {
   getConversation,
   getMessageById,
   getRecentConversationMessages,
-  isStandaloneAssistantMessage,
   type MessageRow,
   parseMessageMetadata,
 } from "../persistence/conversation-crud.js";
 import { isReplaceableTitle } from "../persistence/conversation-title-placeholders.js";
 import {
   isEchoSuppressedUserMessage,
+  isStandaloneAssistantMessage,
   resolveConversationKind,
 } from "../persistence/conversation-types.js";
 import { getSubagentRecordById } from "../persistence/subagent-store.js";

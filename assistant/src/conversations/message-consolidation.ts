@@ -32,7 +32,7 @@
  */
 
 import type { MessageRow } from "../persistence/conversation-crud.js";
-import { isStandaloneAssistantMessage } from "../persistence/conversation-crud.js";
+import { isStandaloneAssistantMessage } from "../persistence/conversation-types.js";
 import type { ContentBlock } from "../providers/types.js";
 import { getLogger } from "../util/logger.js";
 
