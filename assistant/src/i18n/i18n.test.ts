@@ -11,7 +11,7 @@ import {
   resolveStoredMessageText,
   SUPPORTED_LOCALES,
   t,
-} from "../index.js";
+} from "./index.js";
 
 describe("negotiateLocale", () => {
   test("matches a full shipped tag", () => {

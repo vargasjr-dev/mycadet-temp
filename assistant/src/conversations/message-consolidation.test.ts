@@ -5,15 +5,15 @@ import { z } from "zod";
 import type {
   MessageRole,
   MessageRow,
-} from "../../persistence/conversation-crud.js";
-import { resolveMessageContentBlocks } from "../../persistence/message-content-file.js";
+} from "../persistence/conversation-crud.js";
+import { resolveMessageContentBlocks } from "../persistence/message-content-file.js";
 import {
   consolidateMessageRows,
   findDisplayTurnEndIndex,
   isToolResultOnlyUserMessage,
   mergeConsecutiveAssistantMessages,
   mergeToolResultsIntoAssistantMessages,
-} from "../message-consolidation.js";
+} from "./message-consolidation.js";
 
 const rowMetadata = JSON.stringify({ sentAt: 1735689600000 });
 

@@ -28,14 +28,14 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { evictModule } from "../../plugins/surface-import.js";
-import type { HookEntry } from "../../plugins/types.js";
-import { getWorkspacePluginsDir } from "../../util/layout.js";
+import { evictModule } from "../plugins/surface-import.js";
+import type { HookEntry } from "../plugins/types.js";
+import { getWorkspacePluginsDir } from "../util/layout.js";
 import {
   collectUserHookEntries,
   evictHooksForOwner,
   resetHookCacheForTests,
-} from "../hook-loader.js";
+} from "./hook-loader.js";
 
 const HOOK_NAME = "user-prompt-submit";
 

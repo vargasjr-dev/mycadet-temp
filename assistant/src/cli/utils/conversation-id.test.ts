@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { resolveConversationId } from "../conversation-id.js";
+import { resolveConversationId } from "./conversation-id.js";
 
 const FAILURE_HELP = "No conversation ID. Provide one explicitly.";
 

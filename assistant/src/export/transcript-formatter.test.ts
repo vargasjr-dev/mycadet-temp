@@ -2,8 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import type { MessageRole } from "../../persistence/conversation-crud.js";
-import type { ContentBlock } from "../../providers/types.js";
+import type { MessageRole } from "../persistence/conversation-crud.js";
+import type { ContentBlock } from "../providers/types.js";
 
 type TestMessage = {
   id: string;
@@ -82,7 +82,7 @@ const messageMetadataSchema = z.object({
     .optional(),
 });
 
-mock.module("../../persistence/conversation-crud.js", () => ({
+mock.module("../persistence/conversation-crud.js", () => ({
   getConversation: (_id: string) => null,
   getMessages: (id: string) =>
     id === "child-conv-1" ? childMessages : parentMessages,
@@ -101,16 +101,16 @@ mock.module("../../persistence/conversation-crud.js", () => ({
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
 }));
 
-mock.module("../../util/truncate.js", () => ({
+mock.module("../util/truncate.js", () => ({
   truncate: (s: string) => s,
 }));
 
-mock.module("../../daemon/date-context.js", () => ({
+mock.module("../daemon/date-context.js", () => ({
   formatLocalTimestamp: (_ts: number, _tz?: string) => "TIME",
 }));
 
 const { formatMessageSliceForTranscript } =
-  await import("../transcript-formatter.js");
+  await import("./transcript-formatter.js");
 
 describe("formatMessageSliceForTranscript subagent labels", () => {
   test("embedded subagent transcripts render with generic role labels even when parent display names are provided", () => {

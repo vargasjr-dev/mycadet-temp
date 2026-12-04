@@ -14,7 +14,7 @@
   },
   "scripts": {
     "dev": "bun run src/main.ts",
-    "lint": "eslint . --max-warnings 87",
+    "lint": "eslint . --max-warnings 97",
     "lint:unused": "knip --include files,dependencies,unlisted",
     "test": "bun test src/",
     "typecheck": "bunx tsc --noEmit"

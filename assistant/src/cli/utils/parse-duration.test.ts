@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { parseDuration } from "../parse-duration.js";
+import { parseDuration } from "./parse-duration.js";
 
 describe("parseDuration", () => {
   test('"30s" → 30', () => {

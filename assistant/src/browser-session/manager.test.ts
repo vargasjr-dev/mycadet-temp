@@ -7,7 +7,7 @@ import {
   type CdpResult,
   createExtensionBackend,
   createLocalBackend,
-} from "../index.js";
+} from "./index.js";
 
 interface MockBackendState {
   available: boolean;

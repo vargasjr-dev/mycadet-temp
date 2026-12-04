@@ -23,7 +23,7 @@ const runBackgroundJobMock = mock(
   async (_opts: Record<string, unknown>) =>
     ({ ok: true, conversationId: "conv-filing-test" }) as const,
 );
-mock.module("../../../../../runtime/background-job-runner.js", () => ({
+mock.module("../../../../runtime/background-job-runner.js", () => ({
   runBackgroundJob: runBackgroundJobMock,
 }));
 
@@ -47,9 +47,9 @@ afterAll(() => {
   rmSync(tmpWorkspace, { recursive: true, force: true });
 });
 
-const { pkbCompactionJob, pkbFilingJob } = await import("../filing-jobs.js");
+const { pkbCompactionJob, pkbFilingJob } = await import("./filing-jobs.js");
 
-import type { MemoryJob } from "../../../../../persistence/jobs-store.js";
+import type { MemoryJob } from "../../../../persistence/jobs-store.js";
 
 function makeJob(payload: Record<string, unknown> = {}): MemoryJob {
   return {

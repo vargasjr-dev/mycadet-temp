@@ -21,7 +21,7 @@ const captured: CapturedLog[] = [];
 // must be installed BEFORE `request-logger.ts` is loaded — otherwise the
 // real `getLogger()` is captured at module init. Dynamic-import the
 // module after the mock to enforce that ordering.
-mock.module("../../../util/logger.js", () => ({
+mock.module("../../util/logger.js", () => ({
   getLogger: () => ({
     info: (data: unknown) =>
       captured.push({ level: "info", status: extractStatus(data) }),
@@ -38,9 +38,9 @@ mock.module("../../../util/logger.js", () => ({
 const {
   _resetRequestLoggingCountersForTests,
   withRequestLogging,
-}: typeof import("../request-logger.js") = await import("../request-logger.js");
+}: typeof import("./request-logger.js") = await import("./request-logger.js");
 
-type RequestLogMetadata = import("../request-logger.js").RequestLogMetadata;
+type RequestLogMetadata = import("./request-logger.js").RequestLogMetadata;
 
 function extractStatus(data: unknown): number | undefined {
   if (data && typeof data === "object" && "status" in data) {

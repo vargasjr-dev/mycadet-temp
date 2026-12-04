@@ -2,9 +2,9 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
-import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 
 // ── Mutable mock state ────────────────────────────────────────────────
 
@@ -35,12 +35,12 @@ let emitFails = false;
 
 // ── Module mocks ──────────────────────────────────────────────────────
 
-mock.module("../../security/credential-key.js", () => ({
+mock.module("../security/credential-key.js", () => ({
   credentialKey: (service: string, field: string) =>
     `credential/${service}/${field}`,
 }));
 
-mock.module("../bot-username.js", () => ({
+mock.module("./bot-username.js", () => ({
   getTelegramBotUsername: () => "test_bot",
   getTelegramBotId: () => "123",
 }));
@@ -56,8 +56,8 @@ let registeredWebhookUrl: string | undefined =
 
 // Spread the real modules below: these are broad barrels shared with peer test
 // files, and replacing one wholesale drops the exports those files import.
-const actualLoader = await import("../../config/loader.js");
-mock.module("../../config/loader.js", () => ({
+const actualLoader = await import("../config/loader.js");
+mock.module("../config/loader.js", () => ({
   ...actualLoader,
   getConfig: () => ({
     telegram: { apiBaseUrl, registeredWebhookUrl },
@@ -66,15 +66,15 @@ mock.module("../../config/loader.js", () => ({
   loadRawConfig: () => ({ ingress: ingressConfig }),
 }));
 
-const actualEnvRegistry = await import("../../config/env-registry.js");
-mock.module("../../config/env-registry.js", () => ({
+const actualEnvRegistry = await import("../config/env-registry.js");
+mock.module("../config/env-registry.js", () => ({
   ...actualEnvRegistry,
   getIsCloud: () => isPlatform,
 }));
 
 const actualRegistration =
-  await import("../../inbound/cloud-callback-registration.js");
-mock.module("../../inbound/cloud-callback-registration.js", () => ({
+  await import("../inbound/cloud-callback-registration.js");
+mock.module("../inbound/cloud-callback-registration.js", () => ({
   ...actualRegistration,
   resolveCloudCallbackRegistrationContext: async () => ({
     isPlatform,
@@ -91,7 +91,7 @@ mock.module("../../inbound/cloud-callback-registration.js", () => ({
 // The mock reproduces that conditional rather than throwing unconditionally —
 // otherwise it would validate a contract the real function does not have, and
 // the caller's retry path could be dead in production while tests pass.
-mock.module("../../notifications/emit-signal.js", () => ({
+mock.module("../notifications/emit-signal.js", () => ({
   emitNotificationSignal: async (params: Record<string, unknown>) => {
     if (emitFails) {
       if (params.throwOnError) {
@@ -132,7 +132,7 @@ const {
   _resetTelegramWebhookHealthState,
   checkTelegramWebhookHealth,
   runTelegramWebhookHealthCheck,
-} = await import("../webhook-health.js");
+} = await import("./webhook-health.js");
 
 // ── Helpers ───────────────────────────────────────────────────────────
 

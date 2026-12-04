@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { getDb } from "../../persistence/db-connection.js";
-import { initializeDb } from "../../persistence/db-init.js";
+import { getDb } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
 import {
   resetSubagentAttributionCacheForTests,
   resolveSubagentAttribution,
-} from "../subagent-attribution.js";
+} from "./subagent-attribution.js";
 
 await initializeDb();
 

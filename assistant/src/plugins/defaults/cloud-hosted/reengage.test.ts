@@ -89,7 +89,7 @@ mock.module("@mycadet/plugin-api", () => ({
   },
 }));
 
-const { POST } = await import("../routes/reengage.js");
+const { POST } = await import("./routes/reengage.js");
 
 function postRequest(): Request {
   return new Request("http://plugin.internal/x/plugins/cloud-hosted/reengage", {

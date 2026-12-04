@@ -10,8 +10,8 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { redactWorkspaceEvidence } from "../agent-runner.js";
-import type { RecallEvidence } from "../types.js";
+import { redactWorkspaceEvidence } from "./agent-runner.js";
+import type { RecallEvidence } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Helpers

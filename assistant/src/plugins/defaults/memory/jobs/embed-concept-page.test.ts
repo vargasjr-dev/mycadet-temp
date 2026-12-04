@@ -41,7 +41,7 @@ const embedWithBackendCalls: Array<{
 }> = [];
 
 mock.module(
-  "../../../../../persistence/embeddings/embedding-backend.js",
+  "../../../../persistence/embeddings/embedding-backend.js",
   () => ({
     getMemoryBackendStatus: async () => ({
       enabled: true,
@@ -92,7 +92,7 @@ const upsertCalls: Array<{
 
 const deleteCalls: string[] = [];
 
-mock.module("../../substrate/qdrant.js", () => ({
+mock.module("../substrate/qdrant.js", () => ({
   upsertConceptPageEmbedding: async (params: {
     slug: string;
     dense: number[];
@@ -138,23 +138,23 @@ afterAll(() => {
 
 // Imports are deferred to after the env var is set so any internal use of
 // `getWorkspaceDir()` resolves to the tmpdir.
-const { DEFAULT_CONFIG } = await import("../../../../../config/defaults.js");
+const { DEFAULT_CONFIG } = await import("../../../../config/defaults.js");
 const { getMemoryDb } =
-  await import("../../../../../persistence/db-connection.js");
+  await import("../../../../persistence/db-connection.js");
 const { resetDbForTesting } =
-  await import("../../../../../__tests__/db-test-helpers.js");
-const { initializeDb } = await import("../../../../../persistence/db-init.js");
+  await import("../../../../__tests__/db-test-helpers.js");
+const { initializeDb } = await import("../../../../persistence/db-init.js");
 const { memoryEmbeddings, memoryJobs } =
-  await import("../../../../../persistence/schema/index.js");
+  await import("../../../../persistence/schema/index.js");
 const { claimMemoryJobs, enqueueMemoryJob } =
-  await import("../../../../../persistence/jobs-store.js");
-type MemoryJobMod = typeof import("../../../../../persistence/jobs-store.js");
+  await import("../../../../persistence/jobs-store.js");
+type MemoryJobMod = typeof import("../../../../persistence/jobs-store.js");
 type MemoryJob = ReturnType<MemoryJobMod["claimMemoryJobs"]>[number];
 const { embedConceptPageJob, enqueueEmbedConceptPageJob } =
-  await import("../embed-concept-page.js");
-const { writePage } = await import("../../substrate/page-store.js");
+  await import("./embed-concept-page.js");
+const { writePage } = await import("../substrate/page-store.js");
 const { _resetQdrantBreaker, isQdrantBreakerOpen, withQdrantBreaker } =
-  await import("../../../../../persistence/embeddings/qdrant-circuit-breaker.js");
+  await import("../../../../persistence/embeddings/qdrant-circuit-breaker.js");
 
 // Use a tiny vectorSize so the cache-dim check matches our stub vector.
 const TEST_CONFIG = {
