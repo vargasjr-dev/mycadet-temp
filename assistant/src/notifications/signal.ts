@@ -130,6 +130,11 @@ export const NOTIFICATION_SOURCE_EVENT_NAMES = [
       "Assistant finished replying to a user-initiated turn the user is no longer watching",
   },
   {
+    id: "usage.daily_spend_alert",
+    description:
+      "Today's estimated LLM spending passed the guardian's daily alert threshold",
+  },
+  {
     id: "telegram.webhook_health_alert",
     description:
       "Telegram webhook is not delivering (unregistered, or failing per getWebhookInfo)",
