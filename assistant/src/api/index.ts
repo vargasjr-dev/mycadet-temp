@@ -120,6 +120,7 @@ import { ServiceGroupUpdateStartingEventSchema } from "./events/service-group-up
 import { ShowCloudLoginEventSchema } from "./events/show-cloud-login.js";
 import { SkillStateChangedEventSchema } from "./events/skill-state-changed.js";
 import { SoundsConfigUpdatedEventSchema } from "./events/sounds-config-updated.js";
+import { StandaloneImagePersistedEventSchema } from "./events/standalone-image-persisted.js";
 import { SubagentEventEventSchema } from "./events/subagent-event.js";
 import { SubagentSpawnedEventSchema } from "./events/subagent-spawned.js";
 import { SubagentStatusChangedEventSchema } from "./events/subagent-status-changed.js";
@@ -607,6 +608,10 @@ export {
   SoundsConfigUpdatedEventSchema,
 } from "./events/sounds-config-updated.js";
 export {
+  type StandaloneImagePersistedEvent,
+  StandaloneImagePersistedEventSchema,
+} from "./events/standalone-image-persisted.js";
+export {
   type SubagentEventEvent,
   SubagentEventEventSchema,
   type SubagentInnerEvent,
@@ -1079,6 +1084,7 @@ export const AssistantEventSchema = z.discriminatedUnion("type", [
   ShowCloudLoginEventSchema,
   SkillStateChangedEventSchema,
   SoundsConfigUpdatedEventSchema,
+  StandaloneImagePersistedEventSchema,
   SubagentEventEventSchema,
   SubagentSpawnedEventSchema,
   SubagentStatusChangedEventSchema,

@@ -531,7 +531,6 @@ function announceDeferredImage(pending: PendingFrameReclaim): void {
   try {
     announcePersistedImage(
       pending.conversationId,
-      pending.content,
       pending.messageId,
       pending.kind,
     );
@@ -893,7 +892,7 @@ async function writeStandaloneImage(
       // of.
       conversation.markHistoryStaleForForeignScope(persistOptions.trustContext);
 
-      announcePersistedImage(conversationId, content, persisted.id, kind);
+      announcePersistedImage(conversationId, persisted.id, kind);
 
       return {
         ok: true,
@@ -941,7 +940,7 @@ async function writeStandaloneImage(
       // `ensureActorScopedHistory` reloads instead of reusing what it holds.
       findConversation(conversationId)?.markHistoryStale();
       try {
-        announcePersistedImage(conversationId, content, requestId, kind);
+        announcePersistedImage(conversationId, requestId, kind);
       } catch (announceErr) {
         log.warn(
           { err: announceErr, conversationId, messageId: requestId },
@@ -983,27 +982,25 @@ async function writeStandaloneImage(
  * No turn will announce it, so without this the image does not appear until
  * something else forces a refetch.
  *
- * Photos also carry a `user_message_echo`, which materializes the turn on
- * every connected client keyed by `messageId`. Sight frames skip the echo:
- * their rows are folded into the following user message, which a plain echo
- * can neither express nor stay out of the optimistic-send retirement path —
- * clients learn the frame from the `sync_changed` invalidation below, and
- * the refetch renders it from the authoritative row.
+ * Both kinds announce with `standalone_image_persisted`. No
+ * `user_message_echo`: standalone images are not turns, and a nonce-less
+ * echo would retire the client's most recent optimistic user send — an
+ * image landing while that client is typing would prematurely confirm a
+ * row that has not landed. The event renders nothing by itself; clients
+ * learn the row from the `sync_changed` invalidation below and the refetch
+ * renders it from the authoritative row.
  */
 function announcePersistedImage(
   conversationId: string,
-  text: string,
   messageId: string,
   kind: "photo" | "sight_frame",
 ): void {
-  if (kind === "photo") {
-    broadcastMessage({
-      type: "user_message_echo",
-      text,
-      conversationId,
-      messageId,
-    });
-  }
+  broadcastMessage({
+    type: "standalone_image_persisted",
+    conversationId,
+    messageId,
+    kind,
+  });
   recordConversationPersistedSeq(conversationId, getCurrentSeq());
   publishConversationMessagesChanged(conversationId);
 }

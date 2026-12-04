@@ -366,7 +366,7 @@ async function attachmentLinkedElsewhere(
 }
 
 describe("persistLiveVoicePhoto", () => {
-  test("persists and echoes the image with human-readable context", async () => {
+  test("persists the image and announces it without an echo", async () => {
     const conversation = createConversation("Live voice photo");
     const { provider } = createMockProvider([textResponse("")]);
     const activeConversation = new Conversation(
@@ -404,8 +404,11 @@ describe("persistLiveVoicePhoto", () => {
       expect(result.ok).toBe(true);
 
       await waitFor(
-        () => published.some((event) => event.type === "user_message_echo"),
-        { message: "Timed out waiting for live-voice photo echo" },
+        () =>
+          published.some(
+            (event) => event.type === "standalone_image_persisted",
+          ),
+        { message: "Timed out waiting for the photo announce" },
       );
 
       const [message] = getMessages(conversation.id);
@@ -417,13 +420,17 @@ describe("persistLiveVoicePhoto", () => {
       ]);
       expect(getAttachmentsForMessage(message.id)).toHaveLength(1);
       expect(
-        published.find((event) => event.type === "user_message_echo"),
+        published.find((event) => event.type === "standalone_image_persisted"),
       ).toMatchObject({
-        type: "user_message_echo",
-        text: "here's a photo:",
+        type: "standalone_image_persisted",
         conversationId: conversation.id,
         messageId: message.id,
+        kind: "photo",
       });
+      // The photo is not a turn: it must not echo.
+      expect(
+        published.some((event) => event.type === "user_message_echo"),
+      ).toBe(false);
     } finally {
       subscription.dispose();
       deleteConversation(conversation.id);
