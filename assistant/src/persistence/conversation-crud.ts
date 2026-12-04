@@ -3244,6 +3244,10 @@ interface PaginatedMessagesResult {
 
 const PAGINATION_CHUNK_MIN = 50;
 const PAGINATION_SCAN_CAP = 10_000;
+// Turn mode's payload bound: the walk collects whole turns until the turn
+// limit, but never more rows than the old row-clamp's worst case (500)
+// before trimming to the oldest complete turn.
+const PAGINATION_ROW_BUDGET = 500;
 
 // Test-only override for PAGINATION_SCAN_CAP so tests can exercise the
 // cap-truncation branch with a small cap instead of seeding >10k rows (which
@@ -3259,6 +3263,18 @@ export function getMessagesPaginated(
   limit: number | undefined,
   beforeTimestamp?: number,
   filter?: (row: MessageRow) => boolean,
+  turns?: {
+    /** Turn-boundary classifier (see `isDisplayTurnStart`): when provided,
+     * `limit` counts display TURNS instead of raw rows, and the walk always
+     * returns whole turns. */
+    isTurnStart: (
+      row: MessageRow,
+      olderNeighbor: MessageRow | undefined,
+    ) => boolean;
+    /** Hard cap on collected rows — the payload bound that keeps a
+     * turn-heavy limit from ballooning the response. */
+    rowBudget?: number;
+  },
 ): PaginatedMessagesResult {
   const db = getDb();
 
@@ -3292,6 +3308,25 @@ export function getMessagesPaginated(
   let cursorMessageId: string | undefined;
   const visible: MessageRow[] = [];
   const chunkSize = Math.max(limit + 1, PAGINATION_CHUNK_MIN);
+  // Turn mode: `limit` counts display turns, not rows. `turnStarts` holds
+  // the `visible` indices (newest-first) evaluated as turn boundaries — a
+  // row's status is only decidable once the row OLDER than it arrives, so
+  // each arrival evaluates its predecessor and the walk's final row is
+  // evaluated at the end.
+  const isTurnStart = turns?.isTurnStart;
+  const rowBudget = turns?.rowBudget ?? PAGINATION_ROW_BUDGET;
+  const turnStarts: number[] = [];
+  let turnLimitStop = false;
+  let rowBudgetStop = false;
+  const evaluateTurnStartAt = (
+    index: number,
+    olderNeighbor: MessageRow | undefined,
+  ): void => {
+    const row = visible[index];
+    if (row && isTurnStart && isTurnStart(row, olderNeighbor)) {
+      turnStarts.push(index);
+    }
+  };
   // Bound the work a single request can do when `filter` rejects nearly every
   // row — otherwise a pathological filter against a huge conversation would
   // tie up a connection for thousands of roundtrips.
@@ -3301,10 +3336,21 @@ export function getMessagesPaginated(
   // past the scanned window, so `hasMore` must stay true and we record the last
   // scanned position as a resume cursor (the visible page may be empty).
   let scanCapTruncated = false;
+  // True when the walk stopped because the DB ran out of rows (as opposed
+  // to a turn/budget stop) — only then is the oldest collected row's turn
+  // status decidable from "no older neighbor".
+  let exhausted = false;
   let lastScanned: { createdAt: number; id: string } | undefined;
   const scanCap = paginationScanCapOverride ?? PAGINATION_SCAN_CAP;
 
-  while (visible.length < limit + 1) {
+  while (true) {
+    if (isTurnStart) {
+      if (turnLimitStop || rowBudgetStop) {
+        break;
+      }
+    } else if (visible.length >= limit + 1) {
+      break;
+    }
     if (rowsScanned >= scanCap) {
       scanCapTruncated = true;
       break;
@@ -3332,20 +3378,36 @@ export function getMessagesPaginated(
       .map(parseMessage);
 
     if (chunk.length === 0) {
+      exhausted = true;
       break;
     }
     rowsScanned += chunk.length;
 
     for (const row of chunk) {
       if (!filter || filter(row)) {
+        if (isTurnStart && visible.length > 0) {
+          // The row being pushed is the older neighbor of the current
+          // oldest collected row — that's what decides its turn status.
+          evaluateTurnStartAt(visible.length - 1, row);
+        }
         visible.push(row);
-      }
-      if (visible.length >= limit + 1) {
-        break;
+        if (isTurnStart) {
+          if (turnStarts.length >= limit + 1) {
+            turnLimitStop = true;
+            break;
+          }
+          if (visible.length >= rowBudget) {
+            rowBudgetStop = true;
+            break;
+          }
+        } else if (visible.length >= limit + 1) {
+          break;
+        }
       }
     }
 
     if (chunk.length < chunkSize) {
+      exhausted = true;
       break;
     }
     const lastRow = chunk[chunk.length - 1];
@@ -3354,13 +3416,45 @@ export function getMessagesPaginated(
     cursorMessageId = lastRow.id;
   }
 
-  const filledPage = visible.length > limit;
-  // A cap-truncated stop means the DB may still hold older visible rows past
-  // the scanned window, so report `hasMore: true` to keep the client draining
-  // — returning `false` here is the stall this loop exists to prevent.
-  const hasMore = filledPage || scanCapTruncated;
-  if (filledPage) {
-    visible.splice(limit);
+  let hasMore: boolean;
+  if (isTurnStart) {
+    // The walk's oldest collected row only meets "no older neighbor" on
+    // exhaustion — a turn/budget stop leaves its status undecidable, and
+    // the trim below never needs it.
+    if (exhausted) {
+      evaluateTurnStartAt(visible.length - 1, undefined);
+    }
+    if (turnStarts.length >= limit + 1) {
+      // turnStarts[limit-1] is the oldest KEPT turn's start: keep it and
+      // everything newer (its turn's rows all sit newer in the newest-first
+      // array). turnStarts[limit] proves older turns exist.
+      hasMore = true;
+      visible.splice(turnStarts[limit - 1]! + 1);
+    } else if (rowBudgetStop) {
+      // Budget hit mid-run: trim the partial oldest turn. The oldest
+      // evaluated turn start bounds the page (its run's rows are all newer
+      // and kept); the dropped rows sit older than the kept page's oldest
+      // row, so the next older-page request — anchored there — refetches
+      // them.
+      hasMore = true;
+      const boundary = turnStarts[turnStarts.length - 1];
+      if (boundary !== undefined) {
+        visible.splice(boundary + 1);
+      }
+    } else {
+      // DB exhausted (or scan-cap truncated — the cap path keeps its
+      // partial page and resume cursor, matching the row-mode fallback).
+      hasMore = scanCapTruncated;
+    }
+  } else {
+    const filledPage = visible.length > limit;
+    // A cap-truncated stop means the DB may still hold older visible rows past
+    // the scanned window, so report `hasMore: true` to keep the client draining
+    // — returning `false` here is the stall this loop exists to prevent.
+    hasMore = filledPage || scanCapTruncated;
+    if (filledPage) {
+      visible.splice(limit);
+    }
   }
   visible.reverse();
 

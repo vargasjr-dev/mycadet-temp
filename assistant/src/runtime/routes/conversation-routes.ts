@@ -44,7 +44,10 @@ import {
 import { getConversationProfilesForProvider } from "../../config/default-profile-catalog.js";
 import { isHttpAuthDisabled } from "../../config/env.js";
 import { getConfig } from "../../config/loader.js";
-import { consolidateMessageRows } from "../../conversations/message-consolidation.js";
+import {
+  consolidateMessageRows,
+  isDisplayTurnStart,
+} from "../../conversations/message-consolidation.js";
 import { resolveTurnCommitWaitMs } from "../../daemon/abort-watchdog.js";
 import { createApprovalConversationGenerator } from "../../daemon/approval-generators.js";
 import type { Conversation } from "../../daemon/conversation.js";
@@ -958,7 +961,9 @@ export async function handleListMessages({
   const beforeTimestamp = beforeTimestampRaw
     ? Number(beforeTimestampRaw)
     : undefined;
-  // Clamp limit to 1-500 range
+  // Clamp limit to 1-500 range — the number of display TURNS a page spans
+  // (a turn = a user message through the end of its response run), not raw
+  // rows. A row budget inside the walk still bounds the payload.
   const limit = limitRaw
     ? Math.min(Math.max(Math.floor(Number(limitRaw)), 1), 500)
     : undefined;
@@ -1009,6 +1014,13 @@ export async function handleListMessages({
       limit,
       beforeTimestamp,
       visibleFilter,
+      // The history API paginates in display TURNS, not raw rows: a
+      // `limit` of 50 always opens on 50 whole user→response turns instead
+      // of 50 rows that may all belong to one agentic run and collapse
+      // into a single transcript bubble on refresh. `isDisplayTurnStart`
+      // is the consolidation module's own boundary rule, so the API counts
+      // exactly the units the transcript renders.
+      { isTurnStart: isDisplayTurnStart },
     );
     rawMessages = result.messages;
     hasMore = result.hasMore;

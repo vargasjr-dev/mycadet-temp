@@ -328,7 +328,7 @@ describe("handleListMessages page=latest", () => {
     expect(body.oldestMessageId).toBe("msg-1");
   });
 
-  test("page=latest&limit=50 with 120 seeded messages returns newest 50 chronologically", async () => {
+  test("page=latest&limit=50 with 120 seeded messages returns the newest 50 turns chronologically", async () => {
     const conv = createConversation();
     seedMessages(conv.id, 120);
 
@@ -338,13 +338,15 @@ describe("handleListMessages page=latest", () => {
       limit: "50",
     });
 
-    expect(body.messages).toHaveLength(50);
-    // newest 50 are ids 71..120 (1..120 seeded)
-    expect(body.messages[0].id).toBe("msg-71");
-    expect(body.messages[49].id).toBe("msg-120");
+    // 120 alternating rows = 60 user→assistant turns; limit counts TURNS,
+    // so the page spans 100 rows (turns 11..60) and always opens on a
+    // user message.
+    expect(body.messages).toHaveLength(100);
+    expect(body.messages[0].id).toBe("msg-21");
+    expect(body.messages[99].id).toBe("msg-120");
     expect(body.hasMore).toBe(true);
-    expect(body.oldestTimestamp).toBe(71);
-    expect(body.oldestMessageId).toBe("msg-71");
+    expect(body.oldestTimestamp).toBe(21);
+    expect(body.oldestMessageId).toBe("msg-21");
   });
 
   test("page=latest&limit=50 with 10 seeded messages returns all 10 with hasMore=false", async () => {
@@ -369,8 +371,10 @@ describe("handleListMessages page=latest", () => {
     const conv = createConversation();
     seedMessages(conv.id, 120);
 
-    // beforeTimestamp=100 + limit=50 should return msgs 50..99 (the 50 messages
-    // immediately older than ts=100), regardless of the page=latest signal.
+    // beforeTimestamp=100 + limit=50 should return every turn fully older
+    // than ts=100 — msg-1..msg-99 (the 50th turn's assistant reply, msg-100,
+    // sits AT the cursor and belongs to the newer page) — regardless of the
+    // page=latest signal.
     const combinedBody = await callList({
       conversationId: conv.id,
       page: "latest",
@@ -391,9 +395,9 @@ describe("handleListMessages page=latest", () => {
     expect(combinedBody.oldestTimestamp).toBe(beforeOnlyBody.oldestTimestamp);
     expect(combinedBody.oldestMessageId).toBe(beforeOnlyBody.oldestMessageId);
     // Sanity-check the older-page slice itself.
-    expect(combinedBody.messages).toHaveLength(50);
-    expect(combinedBody.messages[0].id).toBe("msg-50");
-    expect(combinedBody.messages[49].id).toBe("msg-99");
+    expect(combinedBody.messages).toHaveLength(99);
+    expect(combinedBody.messages[0].id).toBe("msg-1");
+    expect(combinedBody.messages[98].id).toBe("msg-99");
   });
 
   test("page=latest on empty conversation returns null pagination metadata", async () => {
