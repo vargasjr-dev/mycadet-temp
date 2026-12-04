@@ -11,10 +11,11 @@ export function classifySendFailure(
   detail: string | undefined,
 ): SendFailureClassification {
   if (status === 502) {
+    // The unreachable-assistant framing Vargas asked for: just say it —
+    // no "check that it's awake" instructions on top.
     return {
-      title: "Can't reach your assistant",
-      message:
-        "We couldn't reach your assistant just now. Check that it's awake and try again.",
+      title: "Failed to reach your assistant",
+      message: "Failed to reach your assistant.",
     };
   }
   if (status === 503) {
