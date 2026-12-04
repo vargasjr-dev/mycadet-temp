@@ -24,7 +24,7 @@ import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 
 import { AssistantSideMenu } from "@/domains/chat/components/assistant-side-menu";
-import { PreferencesMenu } from "@/domains/chat/components/preferences-menu";
+import { SidebarFooterActions } from "@/domains/chat/components/sidebar-footer-actions";
 import { useSidebarLayoutStore } from "@/domains/chat/sidebar-layout-store";
 import { saveViewMode } from "@/domains/chat/utils/sidebar-view-mode";
 import { appsGetQueryKey } from "@/generated/daemon/@tanstack/react-query.gen";
@@ -128,7 +128,7 @@ const shellDecorator: Decorator<InboxStoryArgs> = function ChatShell(
           onSelectConversation={() => {}}
           onOpenIntelligence={() => {}}
           onStartNewConversation={() => {}}
-          footerAction={<PreferencesMenu />}
+          footerAction={<SidebarFooterActions />}
         />
       </aside>
       <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

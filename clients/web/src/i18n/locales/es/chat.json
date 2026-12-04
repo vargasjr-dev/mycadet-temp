@@ -872,11 +872,6 @@
     "unpin": "Dejar de fijar",
     "unpinAria": "Dejar de fijar {name}"
   },
-  "preferencesMenu": {
-    "preferences": "Preferencias",
-    "settings": "Ajustes",
-    "shareFeedback": "Compartir comentarios"
-  },
   "previewError": {
     "cannotPreview": "No se puede previsualizar este archivo"
   },
@@ -1904,5 +1899,9 @@
     "noInputSchema": "Sin esquema de entrada: esta herramienta no acepta entrada estructurada.",
     "required": "obligatorio",
     "settings": "Configuración"
+  },
+  "sidebarFooterActions": {
+    "settings": "Ajustes",
+    "shareFeedback": "Compartir comentarios"
   }
 }

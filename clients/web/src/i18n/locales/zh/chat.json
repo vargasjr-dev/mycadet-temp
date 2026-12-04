@@ -870,11 +870,6 @@
     "unpin": "取消固定",
     "unpinAria": "取消固定 {name}"
   },
-  "preferencesMenu": {
-    "preferences": "偏好设置",
-    "settings": "设置",
-    "shareFeedback": "分享反馈"
-  },
   "previewError": {
     "cannotPreview": "无法预览此文件"
   },
@@ -1922,5 +1917,9 @@
     "noInputSchema": "无输入架构 - 此工具不接受结构化输入。",
     "required": "必填",
     "settings": "设置"
+  },
+  "sidebarFooterActions": {
+    "settings": "设置",
+    "shareFeedback": "分享反馈"
   }
 }

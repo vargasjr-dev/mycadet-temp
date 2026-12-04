@@ -870,11 +870,6 @@
     "unpin": "取消釘選",
     "unpinAria": "取消釘選 {name}"
   },
-  "preferencesMenu": {
-    "preferences": "偏好設定",
-    "settings": "設定",
-    "shareFeedback": "分享意見回饋"
-  },
   "previewError": {
     "cannotPreview": "無法預覽此檔案"
   },
@@ -1922,5 +1917,9 @@
     "noInputSchema": "無輸入結構描述 - 此工具不接受結構化輸入。",
     "required": "必填",
     "settings": "設定"
+  },
+  "sidebarFooterActions": {
+    "settings": "設定",
+    "shareFeedback": "分享意見回饋"
   }
 }

@@ -881,11 +881,6 @@
     "unpin": "Unpin",
     "unpinAria": "Unpin {name}"
   },
-  "preferencesMenu": {
-    "preferences": "Preferences",
-    "settings": "Settings",
-    "shareFeedback": "Share Feedback"
-  },
   "previewError": {
     "cannotPreview": "Can't preview this file"
   },
@@ -1927,5 +1922,9 @@
     "noInputSchema": "No input schema - this tool takes no structured input.",
     "required": "required",
     "settings": "Settings"
+  },
+  "sidebarFooterActions": {
+    "settings": "Settings",
+    "shareFeedback": "Share Feedback"
   }
 }

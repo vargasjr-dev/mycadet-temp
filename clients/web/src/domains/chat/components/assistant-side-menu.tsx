@@ -209,7 +209,7 @@ function SearchButton() {
  *       in Chats instead, so which section a conversation appears in changes
  *       but whether it appears does not
  *   Footer
- *     • caller-provided action (PreferencesMenu)
+ *     • caller-provided action (SidebarFooterActions)
  *
  * This component does **not** know that order. `useSidebarState` hands it one
  * flat `sections` array already sorted by the user's stored preference, and
