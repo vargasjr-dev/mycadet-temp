@@ -8,9 +8,6 @@ import {
   resolveSnapshot,
 } from "@/domains/chat/transcript/rolling-snapshot";
 import type { PaginatedHistoryResult } from "@/domains/chat/transcript/types";
-import { selectTranscriptMessages } from "@/domains/chat/transcript/select-transcript-messages";
-import type { DisplayMessage } from "@/domains/chat/types/types";
-import { textBody } from "@/domains/chat/utils/message-test-helpers";
 import type { AssistantEvent } from "@/types/event-types";
 import type {
   AnsweredQuestion,

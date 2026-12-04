@@ -23,6 +23,7 @@ import {
 } from "../../daemon/conversation-registry.js";
 import { applySightFrameRetention } from "../../daemon/conversation-runtime-assembly.js";
 import { destroyActiveConversation } from "../../daemon/conversation-store.js";
+import { conversationMessagesSyncTag } from "../../daemon/message-types/sync.js";
 import * as portOversized from "../../daemon/port-oversized-content.js";
 import * as attachmentsStore from "../../persistence/attachments-store.js";
 import {
@@ -48,7 +49,6 @@ import { attachments, conversations } from "../../persistence/schema/index.js";
 import * as slowSyncLog from "../../persistence/slow-sync-log.js";
 import { mediaBlockAttachmentId, type Message } from "../../providers/types.js";
 import { assistantEventHub } from "../../runtime/assistant-event-hub.js";
-import { conversationMessagesSyncTag } from "../../daemon/message-types/sync.js";
 import {
   _drainFrameReclaimRechecksForTests,
   _nextFrameReclaimRecheckDelayForTests,
