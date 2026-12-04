@@ -487,6 +487,9 @@ mock.module("./screen-recording-permission", () => ({
 }));
 
 mock.module("./permissions", () => ({
+  // The guarded mic read, stubbed to the same knob the electron mock answers
+  // so tests that flip `micStatus` keep steering every microphone read.
+  microphoneAccessStatus: () => micStatus,
   getPermissionsService: () => ({
     openSettings: async (kind: string) => {
       settingsOpened.push(`pane:${kind}`);
