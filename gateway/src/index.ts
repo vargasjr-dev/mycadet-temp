@@ -1,3 +1,4 @@
+import { type StopTask, type Task } from "@mycadet/shared/lifecycle";
 import { startConfigFileWatcher } from "./config-file-watcher.js";
 import { startCredentialWatcher } from "./credential-watcher.js";
 import { startPluginIngressWebhookRouteWatcher } from "./channels/plugin-webhook-route-sync.js";
@@ -18,8 +19,6 @@ process.title = "cadet-gateway";
 
 const log = getLogger("main");
 
-type StopTask = () => Promise<void> | void;
-
 async function main() {
   log.info("Starting Cadet Gateway...");
 
@@ -27,7 +26,7 @@ async function main() {
 
   const stopServer = await startServer();
 
-  const tasks: (() => StopTask | Promise<StopTask>)[] = [
+  const tasks: Task[] = [
     startLogRetentionSweep,
     startCredentialWatcher,
     startIpcServer,

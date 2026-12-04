@@ -10,6 +10,7 @@
     "./eslint/no-re-exports": "./eslint/no-re-exports.mjs",
     "./atomic-write": "./atomic-write.ts",
     "./fetch": "./fetch.ts",
+    "./lifecycle": "./lifecycle.ts",
     "./github-repository": "./github-repository.ts",
     "./providers/baseten": "./providers/baseten.ts",
     "./providers/llm-catalog": "./providers/llm-catalog.ts",
