@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import {
+  type DeepSanitizeResult,
   safeStringSlice,
   stripOrphanedSurrogates,
   stripOrphanedSurrogatesDeep,
@@ -14,6 +15,42 @@ const EMOJI = "\uD83C\uDF89";
 const HIGH = "\uD83C";
 const LOW = "\uDF89";
 const REPLACEMENT = "\uFFFD";
+
+/**
+ * The deep-walk result is discriminated on `changed`; these narrow the two
+ * arms the tests assert on, so a wrong-shape rebuild fails the test at the
+ * guard instead of on a property read.
+ */
+function expectRebuiltObject<T>(
+  result: DeepSanitizeResult<T>,
+): T & Record<string, unknown> {
+  if (!result.changed) {
+    throw new Error("expected the walk to rebuild the value");
+  }
+  const { value } = result;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("expected an object rebuild");
+  }
+  return value;
+}
+
+function expectRebuiltArray<T>(result: DeepSanitizeResult<T>): unknown[] {
+  if (!result.changed) {
+    throw new Error("expected the walk to rebuild the value");
+  }
+  const { value } = result;
+  if (!Array.isArray(value)) {
+    throw new Error("expected an array rebuild");
+  }
+  return value;
+}
+
+function expectUnchanged<T>(result: DeepSanitizeResult<T>): T {
+  if (result.changed) {
+    throw new Error("expected the walk to leave the value alone");
+  }
+  return result.value;
+}
 
 describe("safeStringSlice", () => {
   test("no-op when string has no surrogates", () => {
@@ -167,13 +204,12 @@ describe("stripOrphanedSurrogatesDeep", () => {
     const result = stripOrphanedSurrogatesDeep(input);
     expect(result.changed).toBe(true);
     expect(result.fixedStringCount).toBe(1);
-    const firstChild = z
-      .looseObject({ c: z.string() })
-      .parse(result.value.b[0]);
+    const value = expectRebuiltObject(result);
+    const firstChild = z.looseObject({ c: z.string() }).parse(value.b[0]);
     expect(firstChild.c).toBe(`bad${REPLACEMENT}`);
     // Clean siblings are preserved by value (structural equality).
-    expect(result.value.a).toBe("clean");
-    expect(result.value.b[1]).toBe("also clean");
+    expect(value.a).toBe("clean");
+    expect(value.b[1]).toBe("also clean");
   });
 
   test("skipKey leaves a property unscanned and uncopied", () => {
@@ -184,9 +220,10 @@ describe("stripOrphanedSurrogatesDeep", () => {
     });
     expect(result.changed).toBe(true);
     expect(result.fixedStringCount).toBe(1);
-    expect(result.value.text).toBe(`bad${REPLACEMENT}`);
+    const value = expectRebuiltObject(result);
+    expect(value.text).toBe(`bad${REPLACEMENT}`);
     // The skipped subtree is carried over by reference, orphan and all.
-    expect(result.value.payload).toBe(payload);
+    expect(value.payload).toBe(payload);
   });
 
   test("leaves non-plain objects untouched", () => {
@@ -197,7 +234,7 @@ describe("stripOrphanedSurrogatesDeep", () => {
     const result = stripOrphanedSurrogatesDeep({ inst });
     // We don't walk class instances — they pass through unchanged.
     expect(result.changed).toBe(false);
-    expect(result.value.inst).toBe(inst);
+    expect(expectUnchanged(result).inst).toBe(inst);
   });
 
   test("counts multiple fixed strings", () => {
@@ -224,11 +261,12 @@ describe("stripOrphanedSurrogatesDeep", () => {
     };
     const result = stripOrphanedSurrogatesDeep(input);
     expect(result.changed).toBe(false);
-    expect(result.value).toBe(input);
-    expect(result.value.b).toBe(innerObj);
-    expect(result.value.b.z).toBe(innerArr);
-    expect(result.value.c).toBe(input.c);
-    expect(result.value.c[0]).toBe(innerObj);
+    const value = expectUnchanged(result);
+    expect(value).toBe(input);
+    expect(value.b).toBe(innerObj);
+    expect(value.b.z).toBe(innerArr);
+    expect(value.c).toBe(input.c);
+    expect(value.c[0]).toBe(innerObj);
   });
 
   test("clean siblings alongside a dirty child reuse original references where possible", () => {
@@ -242,12 +280,13 @@ describe("stripOrphanedSurrogatesDeep", () => {
     };
     const result = stripOrphanedSurrogatesDeep(input);
     expect(result.changed).toBe(true);
-    expect(result.value).not.toBe(input);
-    expect(result.value.clean).toBe(cleanBranch);
-    expect(result.value.clean.deep).toBe(cleanBranch.deep);
-    expect(result.value.clean.deep.list).toBe(cleanBranch.deep.list);
-    expect(result.value.dirty).not.toBe(input.dirty);
-    expect(result.value.dirty.value).toBe(`bad${REPLACEMENT}`);
+    const value = expectRebuiltObject(result);
+    expect(value).not.toBe(input);
+    expect(value.clean).toBe(cleanBranch);
+    expect(value.clean.deep).toBe(cleanBranch.deep);
+    expect(value.clean.deep.list).toBe(cleanBranch.deep.list);
+    expect(value.dirty).not.toBe(input.dirty);
+    expect(value.dirty.value).toBe(`bad${REPLACEMENT}`);
   });
 
   test("array with a dirty tail preserves clean leading element references", () => {
@@ -255,9 +294,10 @@ describe("stripOrphanedSurrogatesDeep", () => {
     const input = [cleanItem, `bad${HIGH}`];
     const result = stripOrphanedSurrogatesDeep(input);
     expect(result.changed).toBe(true);
-    expect(result.value).not.toBe(input);
-    expect(result.value[0]).toBe(cleanItem);
-    expect(result.value[1]).toBe(`bad${REPLACEMENT}`);
+    const value = expectRebuiltArray(result);
+    expect(value).not.toBe(input);
+    expect(value[0]).toBe(cleanItem);
+    expect(value[1]).toBe(`bad${REPLACEMENT}`);
   });
 
   test("array subclass with hostile Symbol.species still clones safely", () => {
@@ -278,8 +318,10 @@ describe("stripOrphanedSurrogatesDeep", () => {
     input.push("clean", `bad${HIGH}`);
     const result = stripOrphanedSurrogatesDeep(input);
     expect(result.changed).toBe(true);
-    expect(Array.isArray(result.value)).toBe(true);
-    expect(result.value).toEqual(["clean", `bad${REPLACEMENT}`]);
+    // If the rebuild ever came back a non-Array (the Symbol.species trap),
+    // expectRebuiltArray throws instead of the walk crashing on push().
+    const value = expectRebuiltArray(result);
+    expect(value).toEqual(["clean", `bad${REPLACEMENT}`]);
   });
 
   test("rewritten output can be JSON-stringified end-to-end", () => {

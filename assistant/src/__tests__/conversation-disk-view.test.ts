@@ -397,7 +397,12 @@ describe("syncMessageToDisk", () => {
 
     const content = JSON.stringify([
       { type: "text", text: "Resizing image..." },
-      { type: "tool_use", name: "image_resize", input: { width: 800 } },
+      {
+        type: "tool_use",
+        id: "tu-1",
+        name: "image_resize",
+        input: { width: 800 },
+      },
     ]);
 
     const msg = await addMessage(conv.id, "assistant", content, {

@@ -4,6 +4,7 @@ import {
   type AssistantConfig,
   AssistantConfigSchema,
 } from "../../../../../config/schema.js";
+import type { MessageRole } from "../../../../../persistence/conversation-crud.js";
 import {
   getDb,
   getMemorySqlite,
@@ -52,7 +53,7 @@ function ensureConversation(id: string): void {
 function insertMessage(
   id: string,
   conversationId: string,
-  role: string,
+  role: MessageRole,
   text: string,
   createdAt: number,
 ): void {

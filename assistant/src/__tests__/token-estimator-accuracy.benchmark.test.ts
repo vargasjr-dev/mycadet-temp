@@ -1184,8 +1184,12 @@ async function countTokensViaApi(
   const Anthropic = (await import("@anthropic-ai/sdk")).default;
   const client = new Anthropic({ apiKey: API_KEY });
 
-  // Convert our Message type to Anthropic's expected format
-  const anthropicMessages = messages.map((m) => ({
+  // Convert our Message type to Anthropic's expected format. Same contract
+  // as the provider's buildSentMessages: the wire carries no system role.
+  const wireMessages = messages.filter(
+    (m): m is Message & { role: "user" | "assistant" } => m.role !== "system",
+  );
+  const anthropicMessages = wireMessages.map((m) => ({
     role: m.role,
     content: m.content.map((block) => {
       switch (block.type) {

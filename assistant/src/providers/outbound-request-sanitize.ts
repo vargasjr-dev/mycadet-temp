@@ -66,7 +66,15 @@ export function sanitizeOutboundRequest(
     sanitized.fixedStringCount,
     request.messages,
   );
-  return sanitized.value;
+  const { value } = sanitized;
+  // The walk of an object input rebuilds a plain object with the same keys;
+  // the string/array arms only occur for string/array inputs.
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(
+      `unreachable: sanitized outbound request rebuilt as ${typeof value}`,
+    );
+  }
+  return value;
 }
 
 function logOrphanedSurrogateWarning(

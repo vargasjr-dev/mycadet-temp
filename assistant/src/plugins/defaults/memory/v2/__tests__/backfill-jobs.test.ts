@@ -29,6 +29,7 @@ import {
 
 import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
 import { AssistantConfigSchema } from "../../../../../config/schema.js";
+import type { MessageRole } from "../../../../../persistence/conversation-crud.js";
 
 // ---------------------------------------------------------------------------
 // Module-level mocks (registered before importing the module under test).
@@ -313,7 +314,7 @@ describe("memoryV2ActivationRecomputeJob", () => {
   function seedConversation(
     id: string,
     options: {
-      role?: string;
+      role?: MessageRole;
       content?: string;
       conversationType?: string;
     } = {},

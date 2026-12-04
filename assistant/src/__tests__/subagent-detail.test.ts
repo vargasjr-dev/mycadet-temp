@@ -65,7 +65,10 @@ mock.module("../persistence/subagent-store.js", () => ({
   getSubagentRecordsByParent: () => [],
 }));
 
-import type { MessageRow } from "../persistence/conversation-crud.js";
+import type {
+  MessageRole,
+  MessageRow,
+} from "../persistence/conversation-crud.js";
 import { BadRequestError } from "../runtime/routes/errors.js";
 import {
   parseSubagentMessages,
@@ -73,7 +76,7 @@ import {
 } from "../runtime/routes/subagents-routes.js";
 
 let msgCounter = 0;
-function msg<T extends unknown[]>(role: string, content: T) {
+function msg<T extends unknown[]>(role: MessageRole, content: T) {
   msgCounter += 1;
   return {
     id: `msg-${msgCounter}`,

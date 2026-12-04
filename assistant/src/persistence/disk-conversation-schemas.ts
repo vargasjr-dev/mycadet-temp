@@ -16,7 +16,7 @@ export const diskConversationMetaSchema = z.object({
 });
 
 export const diskConversationMessageSchema = z.object({
-  role: z.string(),
+  role: z.enum(["user", "assistant", "system"]),
   ts: z.string().optional(),
   content: z.string().optional(),
   toolCalls: z

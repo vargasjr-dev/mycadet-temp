@@ -2100,7 +2100,23 @@ export class AnthropicProvider implements Provider {
     // Swap any persisted attachment references back to inline base64 before
     // serializing, so the block transforms below can read `source.data`.
     messages = await resolveMediaReferences(messages);
-    const formatted = messages
+    // The Anthropic wire has no system-role message (the system prompt
+    // travels in `params.system`), so a `system` row — skill-authored
+    // agent-context scaffolding the loader passes through — cannot be sent.
+    // Drop it loudly rather than remap or ship a 400.
+    const wireMessages = messages.filter(
+      (m): m is Message & { role: "user" | "assistant" } => {
+        if (m.role === "system") {
+          log.warn(
+            { role: m.role, blockCount: m.content.length },
+            "anthropic: dropping system-role message the wire cannot carry",
+          );
+          return false;
+        }
+        return true;
+      },
+    );
+    const formatted = wireMessages
       .map((m) => {
         // Track whether an unknown block was dropped during filtering
         let droppedUnknownBlock = false;

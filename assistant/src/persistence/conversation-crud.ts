@@ -823,13 +823,15 @@ export function parseConversation(
   };
 }
 
-/** Allowed values for the `role` column on `messages`. */
-export type MessageRole = "user" | "assistant" | "system";
+/** Allowed values for the `role` column on `messages`. Derived from the
+ * drizzle column's declared domain (`schema/conversations.ts`), which every
+ * insert path is typed against — the column never holds anything else. */
+export type MessageRole = (typeof messages.$inferSelect)["role"];
 
 export interface MessageRow {
   id: string;
   conversationId: string;
-  role: string;
+  role: MessageRole;
   /**
    * Typed content blocks, resolved at the row-fetch chokepoint by
    * `resolveMessageContentBlocks`: inline JSON parses, file-backed

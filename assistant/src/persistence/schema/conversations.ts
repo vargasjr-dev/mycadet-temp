@@ -142,6 +142,12 @@ export const conversations = sqliteTable(
   ],
 );
 
+/** Allowed values for the `role` column on `messages`: the displayable chat
+ * turns plus `system` — skill-authored agent-context scaffolding rows the
+ * load path passes through untouched. Every insert path is typed against
+ * this union, so the column never holds anything else. */
+export type MessageRole = "user" | "assistant" | "system";
+
 export const messages = sqliteTable(
   "messages",
   {
@@ -149,7 +155,7 @@ export const messages = sqliteTable(
     conversationId: text("conversation_id")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
-    role: text("role").notNull(),
+    role: text("role").$type<MessageRole>().notNull(),
     /**
      * Union of two JSON shapes: an inline `ContentBlock[]` (or a legacy
      * plain string), or `{ ref: "<workspace-relative path>" }` pointing at

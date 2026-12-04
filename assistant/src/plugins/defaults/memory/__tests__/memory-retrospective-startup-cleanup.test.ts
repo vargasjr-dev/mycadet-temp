@@ -10,6 +10,8 @@ import {
 
 import { z } from "zod";
 
+import type { MessageRole } from "../../../../persistence/conversation-crud.js";
+
 // ---------------------------------------------------------------------------
 // Mock state — reset between tests.
 // ---------------------------------------------------------------------------
@@ -27,7 +29,7 @@ type JobRow = {
   payload: string;
 };
 type MessageRow = {
-  role: string;
+  role: MessageRole;
   createdAt: number;
   metadata: string | null;
 };

@@ -24,13 +24,14 @@ import type { Socket } from "node:net";
 // Types
 // ---------------------------------------------------------------------------
 
-export interface IpcEnvelope {
+export interface IpcEnvelope<T = unknown> {
   id: string;
   // Request fields
   method?: string;
   params?: Record<string, unknown>;
-  // Response fields
-  result?: unknown;
+  // Response fields — the caller's declared protocol type for this reader:
+  // the peer serialized the route's result, the reader's T describes it.
+  result?: T;
   error?: string;
   // Shared — when headers["content-length"] is present, a binary frame follows.
   // When headers["transfer-encoding"] is "chunked", multiple binary frames
@@ -98,8 +99,8 @@ export function writeStreamEnd(socket: Socket): void {
 // ---------------------------------------------------------------------------
 
 /** Callback for complete messages (non-streaming). */
-export type OnMessageCallback = (
-  envelope: IpcEnvelope,
+export type OnMessageCallback<T = unknown> = (
+  envelope: IpcEnvelope<T>,
   binary: Uint8Array | undefined,
 ) => void;
 
@@ -120,9 +121,9 @@ export interface StreamCallbacks {
  * 3. Chunked: envelope with transfer-encoding: chunked → multiple binary
  *    frames terminated by a zero-length frame
  */
-export class IpcFrameReader {
+export class IpcFrameReader<T = unknown> {
   private buffer = Buffer.alloc(0);
-  private onMessage: OnMessageCallback;
+  private onMessage: OnMessageCallback<T>;
   private onError: (err: Error) => void;
   private streamCallbacks: StreamCallbacks | undefined;
 
@@ -135,14 +136,14 @@ export class IpcFrameReader {
     | "read-stream-chunk-length"
     | "read-stream-chunk" = "detect";
   private pendingLength = 0;
-  private pendingEnvelope: IpcEnvelope | null = null;
+  private pendingEnvelope: IpcEnvelope<T> | null = null;
   private expectBinary = false;
 
   /** Whether this connection uses the legacy newline-delimited protocol. */
   isLegacy = false;
 
   constructor(
-    onMessage: OnMessageCallback,
+    onMessage: OnMessageCallback<T>,
     onError?: (err: Error) => void,
     streamCallbacks?: StreamCallbacks,
   ) {
@@ -189,9 +190,9 @@ export class IpcFrameReader {
         const payload = this.buffer.subarray(0, this.pendingLength);
         this.buffer = this.buffer.subarray(this.pendingLength);
 
-        let envelope: IpcEnvelope;
+        let envelope: IpcEnvelope<T>;
         try {
-          envelope = JSON.parse(payload.toString("utf-8")) as IpcEnvelope;
+          envelope = JSON.parse(payload.toString("utf-8")) as IpcEnvelope<T>;
         } catch {
           this.onError(new Error("Invalid JSON in IPC frame"));
           this.state = "detect";
@@ -285,7 +286,7 @@ export class IpcFrameReader {
         continue;
       }
       try {
-        const envelope = JSON.parse(line) as IpcEnvelope;
+        const envelope = JSON.parse(line) as IpcEnvelope<T>;
         this.onMessage(envelope, undefined);
       } catch {
         this.onError(new Error("Invalid JSON in legacy IPC line"));

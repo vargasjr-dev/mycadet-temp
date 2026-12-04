@@ -145,16 +145,23 @@ export function stripOrphanedSurrogates(str: string): string {
 }
 
 /**
- * Result of a deep sanitization walk. If `changed` is false the caller should
- * use the original reference it passed in; `value` is only meaningful when
- * `changed` is true.
+ * Result of a deep sanitization walk, discriminated on `changed`. When
+ * nothing changed, `value` is the caller's own `T` back verbatim. When
+ * something changed, the walk rebuilt the tree — strings cleaned, arrays
+ * and plain objects reallocated — so `value` is the rebuild shape: a
+ * cleaned string, a fresh array, or a plain object carrying the caller's
+ * own `T` shape (`T & Record<string, unknown>` — same keys, structurally
+ * sanitized values). Callers on a changed path narrow with the runtime
+ * guards that match their input's kind.
  */
-export interface DeepSanitizeResult<T> {
-  value: T;
-  changed: boolean;
-  /** Count of string values that had at least one orphan replaced. */
-  fixedStringCount: number;
-}
+export type SanitizedValue<T> =
+  | string
+  | unknown[]
+  | (T & Record<string, unknown>);
+
+export type DeepSanitizeResult<T> =
+  | { value: T; changed: false; fixedStringCount: number }
+  | { value: SanitizedValue<T>; changed: true; fixedStringCount: number };
 
 export interface DeepSanitizeOptions {
   /**
@@ -180,7 +187,21 @@ export function stripOrphanedSurrogatesDeep<T>(
   let fixedStringCount = 0;
   const { skipKey } = options;
 
-  const walk = (value: unknown): { value: unknown; changed: boolean } => {
+  /**
+   * Parameterized over the value it walks: the unchanged arms hand the
+   * caller's own `W` back, and a rebuilt object keeps `W` (`Object.assign`
+   * onto a fresh target copies the shape), so the top-level call's `T`
+   * flows through both arms — what lets the public result drop the old
+   * `as T` recovery.
+   */
+  const walk = <W>(
+    value: W,
+  ):
+    | {
+        value: string | unknown[] | (W & Record<string, unknown>);
+        changed: true;
+      }
+    | { value: W; changed: false } => {
     if (typeof value === "string") {
       const cleaned = stripOrphanedSurrogates(value);
       if (cleaned !== value) {
@@ -195,13 +216,14 @@ export function stripOrphanedSurrogatesDeep<T>(
       for (let i = 0; i < value.length; i++) {
         const result = walk(value[i]);
         if (result.changed && next === null) {
-          next = [];
-          for (let j = 0; j < i; j++) {
-            next.push(value[j]);
-          }
+          // Array.from, not slice(): a subclass's Symbol.species could make
+          // slice() return a non-Array clone — Array.from constructs a plain
+          // Array regardless of the input's species. Shallow copy, so clean
+          // children keep their references.
+          next = Array.from(value);
         }
         if (next !== null) {
-          next.push(result.value);
+          next[i] = result.value;
         }
       }
       return next !== null
@@ -216,22 +238,21 @@ export function stripOrphanedSurrogatesDeep<T>(
       }
       const source = value;
       const keys = Object.keys(source);
-      let next: Record<string, unknown> | null = null;
+      let next: (W & Record<string, unknown>) | null = null;
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i]!;
         const result =
           skipKey?.(key, source) === true
-            ? { value: source[key], changed: false }
+            ? { value: source[key], changed: false as const }
             : walk(source[key]);
         if (result.changed && next === null) {
-          next = {};
-          for (let j = 0; j < i; j++) {
-            const priorKey = keys[j]!;
-            next[priorKey] = source[priorKey];
-          }
+          // Shallow copy onto a fresh plain object: clean children keep
+          // their references, and the rebuild keeps the caller's shape.
+          next = Object.assign({}, source);
         }
         if (next !== null) {
-          next[key] = result.value;
+          const slot: Record<string, unknown> = next;
+          slot[key] = result.value;
         }
       }
       return next !== null
@@ -243,16 +264,7 @@ export function stripOrphanedSurrogatesDeep<T>(
   };
 
   const result = walk(input);
-  return {
-    // The walk rebuilds containers with an identical shape (strings cleaned
-    // in place, arrays/objects reallocated only along the changed path), so
-    // a changed value is structurally the caller's T — but no runtime
-    // witness of T exists for TS to check, and the copy-on-write contract
-    // forbids returning the input reference when something changed. This is
-    // the one place the structure→T recovery happens.
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    value: result.value as T,
-    changed: result.changed,
-    fixedStringCount,
-  };
+  return result.changed
+    ? { value: result.value, changed: true, fixedStringCount }
+    : { value: result.value, changed: false, fixedStringCount };
 }

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
+import type { MessageRole } from "./conversation-crud.js";
 import { createConversation } from "./conversation-crud.js";
 import { getDb } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
@@ -20,7 +21,7 @@ await initializeDb();
 let seq = 0;
 function insertRow(opts: {
   conversationId: string;
-  role: string;
+  role: MessageRole;
   createdAt: number;
   content?: string;
   finalized?: 0 | 1;

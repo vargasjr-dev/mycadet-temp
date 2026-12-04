@@ -28,6 +28,7 @@ setHubPublishOverrideForTesting(async (event: unknown) => {
   publishCalls.push(event);
 });
 
+import type { MessageRole } from "../../../persistence/conversation-crud.js";
 import { getDb } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import {
@@ -82,7 +83,7 @@ function seedConversationAndMessage(opts: {
   messageId: string;
   conversationTitle?: string;
   messageContent?: string;
-  messageRole?: string;
+  messageRole?: MessageRole;
 }): void {
   const now = Date.now();
   const db = getDb();
