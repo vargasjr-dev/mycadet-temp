@@ -2297,10 +2297,12 @@ describe("startVoiceTurn camera-frame attachments", () => {
         screenSharing: true,
         actorPrincipalId: "user-123",
       });
-      expect(result.skillIdsDuringLoop).toContain("screen-annotation");
-      expect(result.promptDuringLoop).toContain("ID: screen-annotation");
+      expect(result.skillIdsDuringLoop).toContain("computer-use");
       expect(result.promptDuringLoop).toContain(
-        "Use the picture when names cannot identify the control.",
+        "The pointing contract is preloaded for this turn",
+      );
+      expect(result.promptDuringLoop).toContain(
+        "measured from the frame you were last shown",
       );
       expect(result.promptDuringLoop).toContain("computer_use_point_at");
       expect(result.promptDuringLoop).toContain("computer_use_clear_marks");
@@ -2337,7 +2339,9 @@ describe("startVoiceTurn camera-frame attachments", () => {
           total: 1,
         },
       });
-      expect(result.promptDuringLoop).toContain("ID: screen-annotation");
+      expect(result.promptDuringLoop).toContain(
+        "The pointing contract is preloaded for this turn",
+      );
       expect(result.promptDuringLoop).toContain("<shared_screen_controls>");
       expect(result.promptDuringLoop).toContain(
         '- "root_Filters" (button, top right, in "Toolbar")',
@@ -2358,7 +2362,9 @@ describe("startVoiceTurn camera-frame attachments", () => {
         screenSharing: true,
         actorPrincipalId: "user-123",
       });
-      expect(result.promptDuringLoop).toContain("ID: screen-annotation");
+      expect(result.promptDuringLoop).toContain(
+        "The pointing contract is preloaded for this turn",
+      );
       expect(result.promptDuringLoop).not.toContain("<shared_screen_controls>");
     });
 
@@ -2384,7 +2390,9 @@ describe("startVoiceTurn camera-frame attachments", () => {
           actorPrincipalId: "user-123",
           ...override,
         });
-        expect(result.promptDuringLoop).not.toContain("ID: screen-annotation");
+        expect(result.promptDuringLoop).not.toContain(
+          "The pointing contract is preloaded for this turn",
+        );
       },
     );
 
