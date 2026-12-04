@@ -70,9 +70,9 @@ import { backfillSlackInjectionTemplates } from "./handlers/config-slack-channel
 import { installAssistantCommand } from "./install-assistant-command.js";
 import {
   type InterruptedResumeTarget,
+  makeResumeTask,
   MAX_RESUME_ATTEMPTS,
   reconcileInterruptedConversations,
-  resumeInterruptedConversations,
 } from "./interrupted-turn-reconciler.js";
 import { startOrphanReaper } from "./orphan-reaper.js";
 import { runProfilerSweep } from "./profiler-run-store.js";
@@ -82,10 +82,7 @@ import {
   registerWatcherProviders,
 } from "./providers-setup.js";
 import { startResourcePressureGuardForLifecycle } from "./resource-pressure-guard-lifecycle.js";
-import {
-  installShutdownHandlers,
-  registerStopTasks,
-} from "./shutdown-handlers.js";
+import { installShutdownHandlers } from "./shutdown-handlers.js";
 import { broadcastDaemonStatus } from "./status.js";
 
 const log = getLogger("lifecycle");
@@ -122,8 +119,11 @@ export async function runDaemon(): Promise<void> {
   // inherits a large WAL can spend minutes inside `initializeDb()`, and
   // without handlers a SIGTERM in that window is the default hard kill.
   // Handlers run a minimal exit path until `setStartupComplete()` below
-  // switches them to the full graceful shutdown.
-  installShutdownHandlers();
+  // switches them to the full graceful shutdown. The task-stop array goes in
+  // by reference: the drain below appends each stop as its task starts, so a
+  // signal (or a middle task failing) unwinds exactly what started.
+  const shutdownTasks: StopTask[] = [];
+  installShutdownHandlers(shutdownTasks);
 
   ensureDataDir();
 
@@ -688,11 +688,19 @@ export async function runDaemon(): Promise<void> {
   // method and the shutdown handler drains them — the gateway entrypoint's
   // pattern (see gateway/src/index.ts). The heartbeat service is the first
   // task converted; the remaining start* calls above follow it.
-  const tasks: Task[] = [startHeartbeatService];
-  const shutdownTasks: StopTask[] = await Promise.all(
-    tasks.map((task) => task()),
+  const tasks: Task[] = [
+    startHeartbeatService,
+    // The resume task, colocated with the rest of the resume logic in the
+    // reconciler module. Kicked off last: the wakes run full agent-loop
+    // turns and need the providers and CES the sequence above just brought
+    // up.
+    makeResumeTask(conversationsToResume),
+  ];
+  await Promise.all(
+    tasks.map(async (task) => {
+      shutdownTasks.push(await task());
+    }),
   );
-  registerStopTasks(shutdownTasks);
 
   // The critical startup await-chain has completed and the daemon can serve
   // requests, so latch readiness before logging "Daemon started". Any fatal
@@ -702,26 +710,8 @@ export async function runDaemon(): Promise<void> {
   // early-exit mode to the full graceful shutdown.
   setStartupComplete();
 
-  // Resume conversations whose turn the previous process interrupted. Kicked
-  // off only now — the wakes run full agent-loop turns and need providers and
-  // CES, which the startup sequence above just brought up. Fire-and-forget:
-  // the resumes run sequentially in the background while the daemon serves
-  // requests; per-conversation failures are logged inside.
-  if (conversationsToResume.length > 0) {
-    log.info(
-      { count: conversationsToResume.length },
-      "Resuming conversations interrupted by the previous process",
-    );
-    // Fire-and-forget: the recovery promise was only awaited by the
-    // auto-archive worker's first sweep; nothing else consumes it.
-    void resumeInterruptedConversations(conversationsToResume);
-  }
-
   log.info(
-    {
-      durationMs: Date.now() - startupStartedAt,
-      pid: process.pid,
-    },
-    "Daemon started",
+    { durationMs: Date.now() - startupStartedAt },
+    "Assistant started",
   );
 }

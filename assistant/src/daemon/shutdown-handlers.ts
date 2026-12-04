@@ -35,19 +35,9 @@ import { stopResourcePressureGuardForLifecycle } from "./resource-pressure-guard
 
 const log = getLogger("lifecycle");
 
-// Stop methods returned by the daemon's startup tasks (the gateway
-// entrypoint's task pattern; see lifecycle.ts's task list). The shutdown
-// drain awaits each exactly once — a task that never started simply
-// contributes nothing.
-const registeredStopTasks: StopTask[] = [];
-
-/**
- * Collect the stop methods the daemon's started tasks returned, so the
- * graceful shutdown drains them.
- */
-export function registerStopTasks(stops: StopTask[]): void {
-  registeredStopTasks.push(...stops);
-}
+// The daemon's started task stops, appended live as lifecycle.ts starts each
+// task — by reference, so a signal mid-startup drains exactly what started.
+let shutdownTasks: StopTask[] = [];
 
 /**
  * Stop the daemon's background services and remove the PID file. Invoked on
@@ -106,7 +96,7 @@ async function shutdown(): Promise<void> {
   forceTimer.unref();
 
   // Drain the tasks' stop methods (heartbeat's is the first converted task).
-  for (const stopTask of registeredStopTasks) {
+  for (const stopTask of shutdownTasks) {
     await stopTask();
   }
 
@@ -295,7 +285,8 @@ function handleFatalError(err: unknown, message: string): void {
  * mode until `setStartupComplete()` marks the daemon ready; from then on
  * signals run the full graceful `shutdown()`.
  */
-export function installShutdownHandlers(): void {
+export function installShutdownHandlers(shutdownTasksRef: StopTask[]): void {
+  shutdownTasks = shutdownTasksRef;
   process.on("SIGTERM", () => {
     handleShutdownSignal(
       "SIGTERM",

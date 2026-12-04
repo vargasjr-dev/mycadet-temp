@@ -21,6 +21,8 @@
  * but left un-resumed.
  */
 
+import { type Task } from "@mycadet/shared/lifecycle";
+
 import {
   incrementProcessingResumeAttempts,
   listInterruptedConversations,
@@ -136,6 +138,28 @@ export function reconcileInterruptedConversations(
  * startup, and the wake machinery statically pulls in the agent-loop stack,
  * which must not join the lifecycle import graph (daemon ↔ runtime cycles).
  */
+/**
+ * The startup task form of the resume: returns the fire-and-forget kicker
+ * the lifecycle starts last (the wakes need the providers and CES the rest
+ * of startup brings up) and drainable shutdown ignores. Colocated here with
+ * the selection it consumes so the resume story reads in one place.
+ */
+export function makeResumeTask(targets: InterruptedResumeTarget[]): Task {
+  return () => {
+    if (targets.length > 0) {
+      log.info(
+        { count: targets.length },
+        "Resuming conversations interrupted by the previous process",
+      );
+      // Fire-and-forget: the recovery promise was only awaited by the
+      // auto-archive worker's first sweep; nothing else consumes it.
+      void resumeInterruptedConversations(targets);
+    }
+    // Nothing to drain — the wakes are fire-and-forget by design.
+    return () => {};
+  };
+}
+
 export async function resumeInterruptedConversations(
   targets: InterruptedResumeTarget[],
 ): Promise<void> {
