@@ -509,7 +509,11 @@
     "reactionRemovedSelf": "Убрал(а) реакцию {emoji}",
     "reactionAdded": "{name} отреагировал(а) {emoji}",
     "reactionRemoved": "{name} убрал(а) свою реакцию {emoji}",
-    "reactionSomeone": "Кто-то"
+    "reactionSomeone": "Кто-то",
+    "loadingEarlier": "Загрузка предыдущих сообщений…",
+    "loadEarlierFailed": "Не удалось загрузить предыдущие сообщения.",
+    "retry": "Повторить",
+    "startOfConversation": "Начало разговора"
   },
   "toolDetailPanel": {
     "output": "Вывод",

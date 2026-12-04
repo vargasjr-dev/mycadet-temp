@@ -29,7 +29,10 @@ import {
 } from "@/domains/chat/api/messages";
 import type { BackgroundTaskEntry } from "@/domains/chat/background-task-store";
 
-const DEFAULT_LATEST_LIMIT = 50;
+// The initial (latest) page is intentionally small — the transcript opens on
+// the most recent handful of messages and older history pages in on scroll-up
+// (DEFAULT_OLDER_LIMIT), keeping the first paint light.
+const DEFAULT_LATEST_LIMIT = 5;
 const DEFAULT_OLDER_LIMIT = 50;
 
 type HistoryQuery = NonNullable<MessagesGetData["query"]>;

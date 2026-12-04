@@ -1332,7 +1332,11 @@
     "reactionRemovedSelf": "已移除 {emoji} 回应",
     "reactionAdded": "{name} 用 {emoji} 回应",
     "reactionRemoved": "{name} 移除了 {emoji} 回应",
-    "reactionSomeone": "有人"
+    "reactionSomeone": "有人",
+    "loadingEarlier": "正在加载更早的消息…",
+    "loadEarlierFailed": "无法加载更早的消息。",
+    "retry": "重试",
+    "startOfConversation": "对话开头"
   },
   "watchRetroSurface": {
     "doneDiscarded": "未保存",

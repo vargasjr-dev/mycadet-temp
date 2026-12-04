@@ -130,6 +130,11 @@ export interface TranscriptProps {
     showScrollToLatest: boolean;
     shouldLoadOlder: boolean;
   };
+  /** Optional node rendered at the very top of the history list, above the
+   *  oldest loaded message — the scroll-up pagination's feedback surface
+   *  (loading / failed-retry / exhausted marker). Scrolled with the content.
+   *  The caller owns the state and the copy; omit for no row. */
+  olderHistoryState?: ReactNode;
 }
 
 export interface TranscriptHandle {
@@ -457,6 +462,11 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
            *  slot, pending prompts, ephemeral meta) carry no trailer, so
            *  the flag skips past them. With an anchor present the latest
            *  turn owns the flag instead (see `LatestTurnRow`). */}
+          {/* Older-history state row — the scroll-up fetch's feedback
+           *  surface (loading / failed retry / beginning marker), scrolled
+           *  with the content so it sits above the oldest loaded row and
+           *  leaves with it. */}
+          {rest.olderHistoryState}
           {grouped.history.map(renderGroupedHistoryItem)}
           {/* Latest-edge region: contains the latest-turn cluster and the
            *  assistant avatar. Two layout modes:

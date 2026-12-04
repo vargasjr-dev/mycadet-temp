@@ -94,7 +94,7 @@ describe("fetchLatestHistoryPage URL construction", () => {
     expect(url.searchParams.get("conversationId")).toBe("K");
     expect(url.searchParams.get("conversationKey")).toBeNull();
     expect(url.searchParams.get("page")).toBe("latest");
-    expect(url.searchParams.get("limit")).toBe("50");
+    expect(url.searchParams.get("limit")).toBe("5");
   });
 
   test("honours a custom limit", async () => {
@@ -109,6 +109,20 @@ describe("fetchLatestHistoryPage URL construction", () => {
 
     const url = new URL(captured[0]!.url, "http://localhost");
     expect(url.searchParams.get("limit")).toBe("25");
+  });
+
+  test("defaults the latest page to the last 5 messages", async () => {
+    nextResponse = makeJsonResponse({
+      messages: [],
+      hasMore: false,
+      oldestTimestamp: null,
+      oldestMessageId: null,
+    });
+
+    await fetchLatestHistoryPage("asst-1", "K");
+
+    const url = new URL(captured[0]!.url, "http://localhost");
+    expect(url.searchParams.get("limit")).toBe("5");
   });
 
 });

@@ -1344,7 +1344,11 @@
     "reactionRemovedSelf": "Removed the {emoji} reaction",
     "reactionAdded": "{name} reacted with {emoji}",
     "reactionRemoved": "{name} removed their {emoji} reaction",
-    "reactionSomeone": "Someone"
+    "reactionSomeone": "Someone",
+    "loadingEarlier": "Loading earlier messages…",
+    "loadEarlierFailed": "Couldn't load earlier messages.",
+    "retry": "Retry",
+    "startOfConversation": "Beginning of conversation"
   },
   "watchRetroSurface": {
     "back": "Back",

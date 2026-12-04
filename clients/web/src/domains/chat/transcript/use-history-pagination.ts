@@ -124,6 +124,8 @@ export interface HistoryPaginationResult {
   isError: boolean;
   /** The error, if any. */
   error: Error | null;
+  /** The most recent older-page fetch failed (loaded data stays available). */
+  isFetchNextPageError: boolean;
   /** Older pages are available for infinite scroll. */
   hasMore: boolean;
   /** A fetch for older pages is in progress. */
@@ -264,6 +266,9 @@ export function useHistoryPagination({
     isSuccess: query.isSuccess,
     isError: query.isError,
     error: query.error,
+    /** The most recent older-page fetch failed. Data already loaded stays
+     *  available; the top-of-transcript state row offers a retry. */
+    isFetchNextPageError: query.isFetchNextPageError,
     hasMore: query.hasNextPage ?? false,
     isFetchingOlderPages: query.isFetchingNextPage,
     isFetching: query.isFetching,
