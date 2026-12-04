@@ -259,6 +259,7 @@ describe("LiveVoiceSession STT", () => {
         conversationId: "conversation-123",
         turnDetection: "manual",
         textInput: true,
+        sightSessions: true,
       },
     ]);
   });
@@ -614,6 +615,7 @@ describe("LiveVoiceSession STT", () => {
         conversationId: "conversation-123",
         turnDetection: "server_vad",
         textInput: true,
+        sightSessions: true,
       },
     ]);
 
@@ -704,6 +706,7 @@ describe("LiveVoiceSession STT", () => {
         conversationId: "conversation-123",
         turnDetection: "manual",
         textInput: true,
+        sightSessions: true,
       },
       {
         type: "error",

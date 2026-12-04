@@ -69,13 +69,15 @@ export function appendEventToMessages(
   switch (event.type) {
     case "assistant_turn_start": {
       // Reserve the assistant row the turn's deltas will fill: merge the id
-      // into an assistant tail or open a fresh row, so a rebuilt history
-      // matches the live fold's shape.
-      const idx = messages.findLastIndex((m) => m.role === "assistant");
-      if (idx >= 0) {
-        const tail = messages[idx]!;
+      // into an assistant TAIL — only when the last message is assistant
+      // (a continuation of the turn in progress). A user row in between is
+      // a new turn: an interrupt-and-replace leaves the stopped reply's row
+      // behind, and the replacement must open its own row, not fold into
+      // the row the stop interrupted.
+      const tail = messages.at(-1);
+      if (tail?.role === "assistant") {
         const next = [...messages];
-        next[idx] = {
+        next[next.length - 1] = {
           ...tail,
           mergedMessageIds: tail.mergedMessageIds?.includes(event.messageId)
             ? tail.mergedMessageIds

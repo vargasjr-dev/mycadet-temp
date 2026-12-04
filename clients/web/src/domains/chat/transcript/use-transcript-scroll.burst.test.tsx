@@ -623,24 +623,17 @@ describe("useTranscriptScroll — load-older burst regression", () => {
     }
   });
 
-  test("reveals a regrouped saved anchor before applying prepend correction", () => {
+  test("applies the prepend correction when a saved anchor is present", () => {
     const scrollEl = createScrollElement({
       scrollTop: 100,
       scrollHeight: 1_800,
       clientHeight: 800,
     });
-    let revealCallback: (() => void) | undefined;
-    const reveals: string[] = [];
     const transcriptRef = {
       current: {
         scrollToLatest: () => {},
         getScrollElement: () => scrollEl,
         getRenderedMessageIds: () => ["m1"],
-        revealMessage: (messageId: string, onRevealed: () => void) => {
-          reveals.push(messageId);
-          revealCallback = onRevealed;
-          return true;
-        },
       },
     };
     const initialItems = [makeMessageItem("m1")];
@@ -689,10 +682,8 @@ describe("useTranscriptScroll — load-older burst regression", () => {
       onLoadOlder,
     });
 
-    expect(reveals).toEqual(["m1"]);
-    expect(scrollEl.scrollTop).toBe(100);
-    (scrollEl as unknown as { scrollHeight: number }).scrollHeight = 2_300;
-    act(() => revealCallback?.());
-    expect(scrollEl.scrollTop).toBe(600);
+    // No reveal step anymore (the session groups are gone): the prepend
+    // correction lands immediately — the saved top plus the height delta.
+    expect(scrollEl.scrollTop).toBe(400);
   });
 });

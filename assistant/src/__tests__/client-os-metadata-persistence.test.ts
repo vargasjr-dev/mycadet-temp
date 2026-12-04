@@ -160,18 +160,10 @@ describe("client OS surface metadata persistence", () => {
     });
   });
 
-  test("strips caller ownership and tracks only the inserted structural row", async () => {
-    const acceptTurn = mock(() => ({
-      id: "session-123",
-      mode: "browser" as const,
-    }));
-    const trackPersistedRow = mock(() => {});
-    const ctx = Object.assign(createWebTurnContext("web"), {
-      modeSessions: { acceptTurn, trackPersistedRow },
-    });
-    await persistQueuedMessageBody(ctx, {
+  test("a caller-supplied modeSession never persists (the machinery is gone)", async () => {
+    await persistQueuedMessageBody(createWebTurnContext("web"), {
       content: "continue",
-      requestId: "req-structural",
+      requestId: "req-spoofed",
       activeSurfaceId: "surface-123",
       metadata: {
         modeSession: { id: "spoofed", mode: "computer_use" },
@@ -179,21 +171,6 @@ describe("client OS surface metadata persistence", () => {
     });
 
     expect(lastUserMetadata().modeSession).toBeUndefined();
-    expect(acceptTurn).toHaveBeenCalledWith("req-structural", {
-      kind: "surface",
-      responseId: "surface-123",
-    });
-    // The tracked row must be the row that actually landed in SQLite.
-    const persistedRow = getMessages(conversationId).at(-1)!;
-    expect(trackPersistedRow).toHaveBeenCalledWith(
-      "req-structural",
-      persistedRow.id,
-      persistedRow.createdAt,
-      {
-        publishMessagesChanged: true,
-        startsDisplayBoundary: false,
-      },
-    );
   });
 });
 

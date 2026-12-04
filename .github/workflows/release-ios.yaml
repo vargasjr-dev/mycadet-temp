@@ -142,18 +142,22 @@ jobs:
           CADET_ENVIRONMENT: ${{ steps.config.outputs.cadet_env }}
         run: bun run build:capacitor
 
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # The project must exist before Capacitor sync: cap sync ios writes the
+      # SPM package manifest and needs App.xcodeproj to register it in — on a
+      # fresh checkout (the repo ships project.yml, not the generated project)
+      # it fails with ENOENT project.pbxproj otherwise.
+      - name: Generate Xcode project
+        working-directory: clients/ios/App
+        run: xcodegen generate --spec project.yml
+
       - name: Capacitor sync
         working-directory: clients/ios
         env:
           CADET_ENVIRONMENT: ${{ steps.config.outputs.cadet_env }}
         run: bunx cap sync ios
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
-        working-directory: clients/ios/App
-        run: xcodegen generate --spec project.yml
 
       - name: Select Xcode 26.2
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
