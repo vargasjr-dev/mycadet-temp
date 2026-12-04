@@ -42,11 +42,8 @@ async function main() {
 
   await initGatewayFileSystem();
 
-  const stopServer = await startServer();
-  // First thing started, so it is the last out of the stack.
-  shutdownTasks.push(stopServer);
-
   const tasks: Task[] = [
+    startServer,
     startLogRetentionSweep,
     startCredentialWatcher,
     startIpcServer,

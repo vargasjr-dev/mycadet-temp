@@ -630,10 +630,7 @@ export async function runDaemon(): Promise<void> {
 
   void startEmbeddingRuntimeManager();
 
-  const tasks: Task[] = [
-    startHeartbeatService,
-    startResumeConversations(config.conversations.resumeProcessingOnStartup),
-  ];
+  const tasks: Task[] = [startHeartbeatService, startResumeConversations];
   await Promise.all(
     tasks.map(async (task) => {
       shutdownTasks.push(await task());
