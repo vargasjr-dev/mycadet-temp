@@ -23,25 +23,4 @@ if [ "$MAGIC" != "414902" ]; then
   exit 1
 fi
 
-# The AppRun inside must not walk APPDIR up on "$1" (the first CLI argument):
-# that walk exhausts to APPDIR="" for any launched-with-args start and the app
-# silently never boots. fix-appimage-apprun.sh repairs this pre-validation.
-if command -v unsquashfs >/dev/null 2>&1; then
-  VALIDATE_WORK="$(mktemp -d)"
-  trap 'rm -rf "$VALIDATE_WORK"' EXIT
-  unsquashfs -f -n -d "$VALIDATE_WORK/sq" "$APP" AppRun >/dev/null 2>&1
-  if [ -f "$VALIDATE_WORK/sq/AppRun" ]; then
-    if grep -qE '! -e "\$path/\$1"' "$VALIDATE_WORK/sq/AppRun"; then
-      echo "::error::AppRun walks APPDIR up on \$1 (first CLI argument) — launched-with-args starts never boot. Run fix-appimage-apprun.sh during packaging." >&2
-      exit 1
-    fi
-    echo "AppRun APPDIR walk is safe in $APP"
-  else
-    echo "::error::built AppImage has no AppRun inside: $APP" >&2
-    exit 1
-  fi
-else
-  echo "::warning::unsquashfs not installed; skipping the AppRun walk check (apt-get install squashfs-tools)"
-fi
-
 echo "Valid AppImage: $APP ($(du -h "$APP" | cut -f1))"

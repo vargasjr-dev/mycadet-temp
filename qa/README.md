@@ -86,6 +86,30 @@ the sandbox runs ahead of the QA session itself.
 
 ## Session cheatsheet
 
+### QA-ing the desktop runtime: build locally, never install the dev channel
+
+Do not install the published dev runtime (`mycadet@<dev version>` from npm)
+inside a QA sandbox. A dev release is a train of concurrent publish jobs with
+`continue-on-error` legs: when a leg fails or is skipped, the meta package's
+dependency graph goes stale or half-published, and the "latest" install is a
+tainted artifact that no longer reflects main. That is what happened on
+Dev Release 185 (the assistant publish skipped, the meta still pointed at the
+12/1 graph) and it cost a day of chasing ghosts in the wrong code.
+
+The flow the sandbox expects instead: take the artifacts from latest main and
+build the client locally, from the repo checkout:
+
+```sh
+git -C /qa checkout <ref>        # usually the default branch
+cd /qa/clients/linux
+bun run pack --environment local # or: bun run dev for a live session
+```
+
+Everything that run needs (bun for the target arch, the icon toolchain, the
+web/app dists) is either in the image or on the volume. If a packaging bug
+reproduces from a local build, THEN it is real; if it only reproduces from a
+published dev channel install, suspect the publish train first.
+
 The image's `/qa` clone tracks the default branch; switch refs with an
 ordinary `git -C /qa checkout <ref>` inside the session. Installs use
 `--ignore-scripts` — the account ceiling is 4 GB of RAM and Electron's

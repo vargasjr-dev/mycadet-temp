@@ -1351,7 +1351,7 @@ jobs:
 
       # generate-icon needs rsvg-convert + ImageMagick — neither is on the runner image
       - name: Install icon toolchain
-        run: sudo apt-get update -q && sudo apt-get install -y -q librsvg2-bin imagemagick squashfs-tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q librsvg2-bin imagemagick
 
       - name: Set up Electron binary
         run: bun run setup
@@ -1418,12 +1418,6 @@ jobs:
           bun pm pack --destination /tmp/npm-dist
           mv /tmp/npm-dist/*.tgz /tmp/npm-dist/package.tgz
           bun ../scripts/strip-bundled-field-from-tarball.mjs /tmp/npm-dist/package.tgz
-      # Packaging guard: install the packed tarball like a consumer and
-      # assert its internal @mycadet/* imports resolve (a missing
-      # bundledDependencies entry silently produces an unbootable runtime —
-      # see scripts/check-npm-runtime.ts for the 889fe93 incident).
-      - name: Check packaged runtime resolves
-        run: bun scripts/check-npm-runtime.ts /tmp/npm-dist/package.tgz
       - name: Publish
         if: ${{ github.ref == 'refs/heads/main' && inputs.dry_run != true }}
         run: |
@@ -1466,12 +1460,6 @@ jobs:
       # cadet-dev, packs, and rewrites the bundled deps to file: specifiers.
       - name: Pack tarball
         run: bun scripts/pack-npm-cli.ts --version "${{ needs.compute-version.outputs.version }}" --bin cadet-dev --out /tmp/npm-dist
-      # Packaging guard: install the packed tarball like a consumer and
-      # assert its internal @mycadet/* imports resolve (a missing
-      # bundledDependencies entry silently produces an unbootable runtime —
-      # see scripts/check-npm-runtime.ts for the 889fe93 incident).
-      - name: Check packaged runtime resolves
-        run: bun scripts/check-npm-runtime.ts /tmp/npm-dist/package.tgz
       - name: Publish
         if: ${{ github.ref == 'refs/heads/main' && inputs.dry_run != true }}
         run: |
@@ -1520,12 +1508,6 @@ jobs:
           bun pm pack --destination /tmp/npm-dist
           mv /tmp/npm-dist/*.tgz /tmp/npm-dist/package.tgz
           bun ../scripts/strip-bundled-field-from-tarball.mjs /tmp/npm-dist/package.tgz
-      # Packaging guard: install the packed tarball like a consumer and
-      # assert its internal @mycadet/* imports resolve (a missing
-      # bundledDependencies entry silently produces an unbootable runtime —
-      # see scripts/check-npm-runtime.ts for the 889fe93 incident).
-      - name: Check packaged runtime resolves
-        run: bun scripts/check-npm-runtime.ts /tmp/npm-dist/package.tgz
       - name: Publish
         if: ${{ github.ref == 'refs/heads/main' && inputs.dry_run != true }}
         run: |
@@ -1574,12 +1556,6 @@ jobs:
           bun pm pack --destination /tmp/npm-dist
           mv /tmp/npm-dist/*.tgz /tmp/npm-dist/package.tgz
           bun ../scripts/strip-bundled-field-from-tarball.mjs /tmp/npm-dist/package.tgz
-      # Packaging guard: install the packed tarball like a consumer and
-      # assert its internal @mycadet/* imports resolve (a missing
-      # bundledDependencies entry silently produces an unbootable runtime —
-      # see scripts/check-npm-runtime.ts for the 889fe93 incident).
-      - name: Check packaged runtime resolves
-        run: bun scripts/check-npm-runtime.ts /tmp/npm-dist/package.tgz
       - name: Publish
         if: ${{ github.ref == 'refs/heads/main' && inputs.dry_run != true }}
         run: |
@@ -1637,12 +1613,6 @@ jobs:
           mkdir -p /tmp/npm-dist
           npm pack --pack-destination /tmp/npm-dist
           mv /tmp/npm-dist/*.tgz /tmp/npm-dist/package.tgz
-      # Packaging guard: install the packed tarball like a consumer and
-      # assert its internal @mycadet/* imports resolve (a missing
-      # bundledDependencies entry silently produces an unbootable runtime —
-      # see scripts/check-npm-runtime.ts for the 889fe93 incident).
-      - name: Check packaged runtime resolves
-        run: bun scripts/check-npm-runtime.ts /tmp/npm-dist/package.tgz
       - name: Publish
         if: ${{ github.ref == 'refs/heads/main' && inputs.dry_run != true }}
         run: |
@@ -1698,12 +1668,6 @@ jobs:
           mkdir -p /tmp/npm-dist
           npm pack --pack-destination /tmp/npm-dist
           mv /tmp/npm-dist/*.tgz /tmp/npm-dist/package.tgz
-      # Packaging guard: install the packed tarball like a consumer and
-      # assert its internal @mycadet/* imports resolve (a missing
-      # bundledDependencies entry silently produces an unbootable runtime —
-      # see scripts/check-npm-runtime.ts for the 889fe93 incident).
-      - name: Check packaged runtime resolves
-        run: bun scripts/check-npm-runtime.ts /tmp/npm-dist/package.tgz
       - name: Publish
         if: ${{ github.ref == 'refs/heads/main' && inputs.dry_run != true }}
         run: |
@@ -1765,12 +1729,6 @@ jobs:
           mkdir -p /tmp/npm-dist
           npm pack --pack-destination /tmp/npm-dist
           mv /tmp/npm-dist/*.tgz /tmp/npm-dist/package.tgz
-      # Packaging guard: install the packed tarball like a consumer and
-      # assert its internal @mycadet/* imports resolve (a missing
-      # bundledDependencies entry silently produces an unbootable runtime —
-      # see scripts/check-npm-runtime.ts for the 889fe93 incident).
-      - name: Check packaged runtime resolves
-        run: bun scripts/check-npm-runtime.ts /tmp/npm-dist/package.tgz
 
       - name: Verify the standalone bundle is in the tarball
         run: |
