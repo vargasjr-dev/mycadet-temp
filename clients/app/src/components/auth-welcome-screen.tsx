@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, useEffect, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { AccountShell } from "@app/components/account/account-shell";
 import { startAuthFlow } from "@app/lib/auth/auth-flow";
+import { markWelcomeSeen } from "@app/domains/onboarding/has-seen-welcome";
 import { PROVIDER_ID } from "@app/domains/account/provider";
 import { buildProviderCallbackUrl } from "@app/domains/account/provider-callback";
 import {
@@ -95,6 +96,16 @@ export function AuthWelcomeScreen({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const flowIdRef = useRef(0);
+
+  // This screen (shared by the welcome front door and the login page) is
+  // what makes a device "returning" for the shell's unauthenticated
+  // redirect: from here on, an expired session bounces to the pair page,
+  // not back through the first-visit welcome. Best-effort — a device
+  // without storage just sees welcome again next launch.
+  useEffect(() => {
+    markWelcomeSeen();
+  }, []);
+
   const login = async () => {
     const flowId = ++flowIdRef.current;
     setError(null);

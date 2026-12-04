@@ -23,7 +23,11 @@ concurrency:
 
 jobs:
   build-and-upload:
-    runs-on: macos-15
+    # The `xcode-27` image ships only Xcode 27.x (iOS 27.2 SDK): Apple's
+    # ITMS-90725 requires apps to be built with the iOS 27 SDK / Xcode 27+
+    # starting April 2027, and the archive uploaded to App Store Connect must
+    # carry the new SDK to stay uploadable past that date.
+    runs-on: xcode-27
     continue-on-error: ${{ inputs.tolerate_failure }}
     environment: ${{ inputs.environment }}
     timeout-minutes: 45
@@ -155,8 +159,8 @@ jobs:
           CADET_ENVIRONMENT: ${{ steps.config.outputs.cadet_env }}
         run: bunx cap sync ios
 
-      - name: Select Xcode 26.2
-        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
 
       - name: Import code-signing certificate
         env:

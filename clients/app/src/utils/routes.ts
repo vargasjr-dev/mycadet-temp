@@ -13,6 +13,9 @@ export const routes = {
     consent: "/account/consent",
     onboarding: {
       start: "/account/onboarding/start",
+      // The front door: the shell's first unauthenticated visit lands here
+      // (see `has-seen-welcome.ts` for the first-visit rule).
+      welcome: "/account/onboarding/welcome",
       hosting: "/account/onboarding/hosting",
       connect: "/account/onboarding/connect",
       apiKey: "/account/onboarding/api-key",

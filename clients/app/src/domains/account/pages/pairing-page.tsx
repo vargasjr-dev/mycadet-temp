@@ -287,17 +287,6 @@ export function PairingPage() {
           </p>
         ) : null}
 
-        {state.kind === "polling" ? (
-          <Button
-            variant="outlined"
-            fullWidth
-            className="mt-6"
-            onClick={handleCancel}
-          >
-            {t("pairingPage.cancel")}
-          </Button>
-        ) : null}
-
         {state.kind === "expired" ? (
           <Button
             variant="outlined"
@@ -310,6 +299,23 @@ export function PairingPage() {
             }}
           >
             {t("pairingPage.enterNewCode")}
+          </Button>
+        ) : null}
+
+        {/* The way out, in every state where leaving is safe: a user who
+        landed here with nothing to pair (no device code — the shell's
+        first-visit miss before the welcome front door, a QR they opened
+        out of curiosity) must not be stuck on a screen that assumes a
+        self-hosted host is printing pairing codes. Verifying is skipped:
+        it is a beat-long in-flight state, and approved navigates itself. */}
+        {state.kind !== "verifying" && state.kind !== "approved" ? (
+          <Button
+            variant="outlined"
+            fullWidth
+            className="mt-6"
+            onClick={handleCancel}
+          >
+            {t("pairingPage.cancel")}
           </Button>
         ) : null}
       </section>

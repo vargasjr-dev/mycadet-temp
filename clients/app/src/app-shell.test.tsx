@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { AppShell } from "@app/app-shell";
+import { markWelcomeSeen } from "@app/domains/onboarding/has-seen-welcome";
 import { changeLocale } from "@app/i18n";
 
 // The shell derives its origin from the page — same-origin by construction.
@@ -163,7 +164,23 @@ for (const [status, message] of [
   });
 }
 
-test("an unauthenticated session pairs at the app level", async () => {
+test("a first unauthenticated visit meets the welcome front door", async () => {
+  // No `cadet:onboarding:seenWelcome` flag in storage: this device has never
+  // seen the front door, so the pair page — which assumes a self-hosted host
+  // printing pairing codes — must not be the landing.
+  localStorage.clear();
+  respond(async () => new Response("{}", { status: 401 }));
+  render(<AppShell {...props()} />);
+  await waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith("/account/onboarding/welcome", {
+      replace: true,
+    }),
+  );
+  expect(screen.queryByTitle("Assistant")).toBeNull();
+});
+
+test("a returning device's unauthenticated session pairs at the app level", async () => {
+  markWelcomeSeen();
   respond(async () => new Response("{}", { status: 401 }));
   render(<AppShell {...props()} />);
   await waitFor(() =>

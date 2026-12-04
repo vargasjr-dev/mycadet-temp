@@ -19,10 +19,10 @@ jobs:
     name: Build
     # The runner and Xcode match `release-ios.yaml` so this check exercises
     # the same toolchain that produces TestFlight builds.
-    runs-on: macos-15
+    runs-on: xcode-27
     # The unsigned Xcode build is what needs the room here; the icon drift
-    # check rasterizes 54 icons in seconds. A `macos-15` runner is slow and
-    # variable enough that a tighter budget fails on time alone.
+    # check rasterizes 54 icons in seconds. The budget covers a cold brew
+    # install plus a full build on the shared image.
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -115,9 +115,9 @@ jobs:
           CADET_ENVIRONMENT: dev
         run: bunx cap sync ios
 
-      - name: Select Xcode 26.2
+      - name: Select Xcode 27.2
         if: steps.filters.outputs.ios_changed == 'true'
-        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
 
       - name: Unit tests
         if: steps.filters.outputs.ios_changed == 'true'

@@ -119,6 +119,56 @@ describe("PairingPage", () => {
     expect(exchangeRemoteWebPairingTokenMock).not.toHaveBeenCalled();
   });
 
+  test("offers a way out to the chooser when opened with nothing to pair", async () => {
+    render(
+      <MemoryRouter initialEntries={["/account/pair"]}>
+        <Routes>
+          <Route path="/account/pair" element={<PairingPage />} />
+          <Route
+            path="/account/select-assistant"
+            element={<div>the chooser</div>}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Pair a device")).not.toBeNull();
+    fireEvent.click(screen.getByText("Cancel"));
+
+    await waitFor(() => {
+      expect(screen.getByText("the chooser")).not.toBeNull();
+    });
+  });
+
+  test("the expired state keeps both the retry and the way out", async () => {
+    exchangeRemoteWebPairingTokenMock.mockImplementationOnce(async () => {
+      throw new MockRemoteWebPairingError(
+        401,
+        "Pairing token exchange failed: 401",
+      );
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/account/pair?deviceCode=device-1"]}>
+        <Routes>
+          <Route path="/account/pair" element={<PairingPage />} />
+          <Route
+            path="/account/select-assistant"
+            element={<div>the chooser</div>}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Pairing expired")).not.toBeNull();
+    expect(screen.getByText("Enter a new code")).not.toBeNull();
+    fireEvent.click(screen.getByText("Cancel"));
+
+    await waitFor(() => {
+      expect(screen.getByText("the chooser")).not.toBeNull();
+    });
+  });
+
   test("polls the exchange with an entered pairing code", async () => {
     render(
       <MemoryRouter initialEntries={["/account/pair"]}>
