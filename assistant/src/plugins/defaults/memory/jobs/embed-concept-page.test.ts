@@ -40,40 +40,37 @@ const embedWithBackendCalls: Array<{
   options: unknown;
 }> = [];
 
-mock.module(
-  "../../../../persistence/embeddings/embedding-backend.js",
-  () => ({
-    getMemoryBackendStatus: async () => ({
-      enabled: true,
-      degraded: false,
-      provider: "local",
-      model: "test-model",
-      reason: null,
-    }),
-    embedWithBackend: async (
-      _config: unknown,
-      inputs: unknown[],
-      options?: unknown,
-    ) => {
-      embedWithBackendCalls.push({ inputs, options });
-      // Return a dense vector matching the test config's vectorSize (4).
-      return {
-        provider: "local" as const,
-        model: "test-model",
-        vectors: inputs.map(() => [0.1, 0.2, 0.3, 0.4]),
-      };
-    },
-    generateSparseEmbedding: (text: string) => ({
-      indices: [text.length % 100],
-      values: [1],
-    }),
-    durableEmbeddingCacheExtras: () => [],
-    // Other exports from the real module — stubbed so adjacent imports
-    // (e.g. via transitive `db.ts` → `indexer.ts`) don't crash on missing
-    // names when the mock replaces the module wholesale.
-    selectedBackendSupportsMultimodal: async () => false,
+mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
+  getMemoryBackendStatus: async () => ({
+    enabled: true,
+    degraded: false,
+    provider: "local",
+    model: "test-model",
+    reason: null,
   }),
-);
+  embedWithBackend: async (
+    _config: unknown,
+    inputs: unknown[],
+    options?: unknown,
+  ) => {
+    embedWithBackendCalls.push({ inputs, options });
+    // Return a dense vector matching the test config's vectorSize (4).
+    return {
+      provider: "local" as const,
+      model: "test-model",
+      vectors: inputs.map(() => [0.1, 0.2, 0.3, 0.4]),
+    };
+  },
+  generateSparseEmbedding: (text: string) => ({
+    indices: [text.length % 100],
+    values: [1],
+  }),
+  durableEmbeddingCacheExtras: () => [],
+  // Other exports from the real module — stubbed so adjacent imports
+  // (e.g. via transitive `db.ts` → `indexer.ts`) don't crash on missing
+  // names when the mock replaces the module wholesale.
+  selectedBackendSupportsMultimodal: async () => false,
+}));
 
 // ── v2 qdrant stub ─────────────────────────────────────────────────
 // `embedConceptPageJob` upserts via `upsertConceptPageEmbedding` and deletes
