@@ -535,13 +535,9 @@ export async function fetchCloudPs(
 }
 
 /** The docker containers' readiness budget: image pulls and first-boot migrations ride the same deadline.
- * Overridable for slow environments (`CADET_DOCKER_READY_TIMEOUT_MS`, milliseconds) — CI runners
- * boot a freshly built image stack on cold caches, which can outgrow the default. */
-export const DOCKER_READY_TIMEOUT_MS = (() => {
-  const raw = process.env.CADET_DOCKER_READY_TIMEOUT_MS;
-  const parsed = raw === undefined ? Number.NaN : Number(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 5 * 60 * 1000;
-})();
+ * 10 minutes: CI cold-boots a freshly built image stack on cold caches, and a timeout there used to
+ * carry zero evidence — the hatch now dumps container log tails, but give slow boots room regardless. */
+export const DOCKER_READY_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
  * Poll the gateway's `/readyz` until the assistant answers ready, migrations

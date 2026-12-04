@@ -518,11 +518,6 @@ jobs:
 
       - name: Run the docker hatch integration suite
         working-directory: qa
-        env:
-          # Cold-cache CI boots the whole image stack fresh; give the
-          # ready-wait double the local default. The hatch dumps container
-          # log tails on timeout, so a real boot bug still self-reports.
-          CADET_DOCKER_READY_TIMEOUT_MS: "600000"
         run: bun test docker-hatch.test.ts
 
   push-assistant-image:
