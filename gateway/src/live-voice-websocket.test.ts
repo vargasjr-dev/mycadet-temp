@@ -1,0 +1,681 @@
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
+
+import type { LiveVoiceSocketData } from "./http/routes/live-voice-websocket.js";
+import { setTunnelBridgeAuthHeader } from "./tunnel/bridge-auth.js";
+import {
+  GUARDIAN_PRINCIPAL,
+  TUNNEL_USER_ID,
+  createFakeDownstreamWs,
+  makeFakeServer,
+  mintEdgeToken,
+  upgradedData,
+} from "./__tests__/runtime-stream-test-utils.js";
+
+// The live-voice upgrade pins actor tokens to the bound guardian. Mock the
+// binding lookup (set BEFORE importing the module under test) so the actor
+// path is testable without gateway DB state; the default binding matches
+// `mintEdgeToken`'s default principal.
+let mockFindCadetGuardian = mock(
+  async (): Promise<{ principalId: string } | null> => ({
+    principalId: GUARDIAN_PRINCIPAL,
+  }),
+);
+const realCloudIdentity = { ...(await import("./cloud-identity.js")) };
+mock.module("./auth/guardian-bootstrap.js", () => ({
+  findCadetGuardian: () => mockFindCadetGuardian(),
+}));
+
+// The cloud/tunnel path cross-checks the attested caller against the stored
+// `platform_user_id`. Default the credential to `TUNNEL_USER_ID` so the tunnel
+// success cases match; negative cases override this mock.
+let mockReadCredential = mock(
+  async (_key: string): Promise<string | undefined> => TUNNEL_USER_ID,
+);
+mock.module("./credential-reader.js", () => ({
+  readCredential: (key: string) => mockReadCredential(key),
+}));
+mock.module("./cloud-identity.js", () => ({
+  ...realCloudIdentity,
+  readStoredCloudUserId: async () => {
+    const userId = await mockReadCredential("cadet:platform_user_id");
+    return { userId, unreachable: false };
+  },
+}));
+
+const {
+  closeLiveVoiceWebsocket,
+  handleLiveVoiceWs,
+  messageLiveVoiceWebsocket,
+  openLiveVoiceWebsocket,
+} = await import("./http/routes/live-voice-websocket.js");
+
+const WS_CONNECTING = WebSocket.CONNECTING;
+const WS_OPEN = WebSocket.OPEN;
+const WS_CLOSED = WebSocket.CLOSED;
+
+function createFakeUpstreamWs() {
+  const listeners: Record<string, ((...args: unknown[]) => void)[]> = {};
+  const sent: unknown[] = [];
+  const closes: { code?: number; reason?: string }[] = [];
+  return {
+    readyState: WS_CONNECTING as number,
+    sent,
+    closes,
+    addEventListener: mock(
+      (event: string, cb: (...args: unknown[]) => void) => {
+        (listeners[event] ??= []).push(cb);
+      },
+    ),
+    send: mock((msg: unknown) => {
+      sent.push(msg);
+    }),
+    close: mock((code?: number, reason?: string) => {
+      closes.push({ code, reason });
+    }),
+    emit(event: string, detail: unknown = {}) {
+      for (const cb of listeners[event] ?? []) {
+        cb(detail);
+      }
+    },
+  };
+}
+
+// Reset both mocks to their success defaults — file-scoped so per-test
+// overrides never leak into later describes.
+beforeEach(() => {
+  mockFindCadetGuardian = mock(async () => ({
+    principalId: GUARDIAN_PRINCIPAL,
+  }));
+  mockReadCredential = mock(async () => TUNNEL_USER_ID);
+  // Per-test config overrides must not leak into later tests now the
+  // handlers read the module-level holder.
+});
+
+describe("handleLiveVoiceWs", () => {
+  const TEST_TOKEN = mintEdgeToken();
+
+  test("upgrades when token query parameter is a valid actor edge token", async () => {
+    const req = new Request(
+      `http://localhost:7830/v1/live-voice?token=${TEST_TOKEN}`,
+      { headers: { upgrade: "websocket" } },
+    );
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeUndefined();
+    expect(server.upgrade).toHaveBeenCalledTimes(1);
+
+    expect(server.upgrade).toHaveBeenCalledWith(req, expect.anything());
+    expect(upgradedData<LiveVoiceSocketData>(server)).toEqual({
+      wsType: "live-voice",
+      guardianPrincipalId: "test-user",
+    });
+  });
+
+  test("upgrades the assistant-scoped spelling of the route, discarding the id", async () => {
+    // The scoped data plane dials /v1/assistants/<id>/live-voice — the same
+    // verbatim shape every scoped forwarder carries. The mirror admits it
+    // and discards the id, like the route table's tunnel/status mirror.
+    const req = new Request(
+      `http://localhost:7830/v1/assistants/assistant-1/live-voice?token=${TEST_TOKEN}`,
+      { headers: { upgrade: "websocket" } },
+    );
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeUndefined();
+    expect(server.upgrade).toHaveBeenCalledTimes(1);
+    expect(upgradedData<LiveVoiceSocketData>(server)).toEqual({
+      wsType: "live-voice",
+      guardianPrincipalId: "test-user",
+    });
+  });
+
+  test("upgrades when Authorization header is a valid actor edge token", async () => {
+    const req = new Request("http://localhost:7830/v1/live-voice", {
+      headers: {
+        upgrade: "websocket",
+        authorization: `Bearer ${TEST_TOKEN}`,
+      },
+    });
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeUndefined();
+    expect(server.upgrade).toHaveBeenCalledTimes(1);
+  });
+
+  test("returns 401 when auth is required and no token is provided", async () => {
+    const req = new Request("http://localhost:7830/v1/live-voice", {
+      headers: { upgrade: "websocket" },
+    });
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("returns 401 when token is invalid", async () => {
+    const req = new Request(
+      "http://localhost:7830/v1/live-voice?token=bad-token",
+      { headers: { upgrade: "websocket" } },
+    );
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("returns 426 when upgrade header is not websocket", async () => {
+    const req = new Request(
+      `http://localhost:7830/v1/live-voice?token=${TEST_TOKEN}`,
+    );
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(426);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("returns 500 when Bun.serve upgrade fails", async () => {
+    const req = new Request(
+      `http://localhost:7830/v1/live-voice?token=${TEST_TOKEN}`,
+      { headers: { upgrade: "websocket" } },
+    );
+    const server = makeFakeServer(false);
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(500);
+  });
+
+  // Guardian pinning: live voice is a guardian-only surface (the daemon stamps
+  // each voice turn with the guardian's trust context on that basis), so a
+  // valid actor token whose principal is not the bound guardian must not
+  // upgrade.
+  test("returns 403 when the actor token is valid but not the bound guardian", async () => {
+    mockFindCadetGuardian = mock(async () => ({
+      principalId: "someone-else",
+    }));
+    const req = new Request(
+      `http://localhost:7830/v1/live-voice?token=${TEST_TOKEN}`,
+      { headers: { upgrade: "websocket" } },
+    );
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(403);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("returns 403 when no guardian binding exists", async () => {
+    mockFindCadetGuardian = mock(async () => null);
+    const req = new Request(
+      `http://localhost:7830/v1/live-voice?token=${TEST_TOKEN}`,
+      { headers: { upgrade: "websocket" } },
+    );
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(403);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("returns 503 when the guardian binding lookup fails", async () => {
+    mockFindCadetGuardian = mock(async () => {
+      throw new Error("gateway db unavailable");
+    });
+    const req = new Request(
+      `http://localhost:7830/v1/live-voice?token=${TEST_TOKEN}`,
+      { headers: { upgrade: "websocket" } },
+    );
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(503);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+});
+
+describe("createLiveVoiceWebsocketHandler — tunnel-attested managed auth", () => {
+  const TEST_TOKEN = mintEdgeToken();
+  // TUNNEL_USER_ID is declared at module scope (shared with the credential mock).
+  const TUNNEL_ORG_ID = "22222222-2222-2222-2222-222222222222";
+  const originalIsPlatform = process.env.IS_CLOUD;
+
+  function setPlatform(on: boolean) {
+    if (on) {
+      process.env.IS_CLOUD = "true";
+    } else {
+      delete process.env.IS_CLOUD;
+    }
+  }
+
+  function makeTunnelReq(
+    headers: Record<string, string> = {
+      "x-tunnel-user-id": TUNNEL_USER_ID,
+      "x-tunnel-org-id": TUNNEL_ORG_ID,
+      "x-tunnel-actor": "user",
+    },
+    opts: { bridgeAuth?: boolean } = {},
+  ) {
+    const requestHeaders = new Headers({ upgrade: "websocket", ...headers });
+    if (opts.bridgeAuth !== false) {
+      setTunnelBridgeAuthHeader(requestHeaders);
+    }
+    return new Request("http://localhost:7830/v1/live-voice", {
+      headers: requestHeaders,
+    });
+  }
+
+  afterEach(() => {
+    if (originalIsPlatform === undefined) {
+      delete process.env.IS_CLOUD;
+    } else {
+      process.env.IS_CLOUD = originalIsPlatform;
+    }
+  });
+
+  test("managed mode + valid X-Tunnel-* headers with bridge proof authorizes the upgrade", async () => {
+    setPlatform(true);
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(makeTunnelReq(), server);
+
+    expect(res).toBeUndefined();
+    expect(server.upgrade).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * Tunnel attests a cloud user, not an actor principal, so this path has
+   * no principal in the request at all. The binding supplies it, which is
+   * what lets the cloud deployment carry an identity downstream rather than
+   * leaving the daemon to resolve one of its own.
+   */
+  test("managed mode carries the bound guardian's principal on the socket", async () => {
+    setPlatform(true);
+    const server = makeFakeServer();
+    await handleLiveVoiceWs(makeTunnelReq(), server);
+
+    const call: unknown[] = (server.upgrade as ReturnType<typeof mock>).mock
+      .calls[0];
+    expect(
+      (call[1] as { data: LiveVoiceSocketData }).data.guardianPrincipalId,
+    ).toBe("test-user");
+  });
+
+  // Guardian pinning on the tunnel path: the attested caller must match the
+  // stored platform_user_id, or the daemon's guardian stamp would be unbacked.
+  test("managed mode + bridge proof but tunnel user is not the bound guardian is rejected", async () => {
+    setPlatform(true);
+    mockReadCredential = mock(
+      async () => "99999999-9999-9999-9999-999999999999",
+    );
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(makeTunnelReq(), server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(403);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("managed mode + bridge proof but no platform_user_id stored is rejected", async () => {
+    setPlatform(true);
+    mockReadCredential = mock(async () => undefined);
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(makeTunnelReq(), server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(403);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("managed mode + bridge proof but platform_user_id lookup fails returns 503", async () => {
+    setPlatform(true);
+    mockReadCredential = mock(async () => {
+      throw new Error("credential store unavailable");
+    });
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(makeTunnelReq(), server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(503);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("managed mode + spoofed X-Tunnel-* headers without bridge proof is rejected", async () => {
+    setPlatform(true);
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(
+      makeTunnelReq(undefined, { bridgeAuth: false }),
+      server,
+    );
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("managed mode without tunnel headers and without actor JWT is rejected", async () => {
+    setPlatform(true);
+    const req = new Request("http://localhost:7830/v1/live-voice", {
+      headers: { upgrade: "websocket" },
+    });
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("managed mode with X-Tunnel-Actor other than 'user' is rejected", async () => {
+    setPlatform(true);
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(
+      makeTunnelReq({
+        "x-tunnel-user-id": TUNNEL_USER_ID,
+        "x-tunnel-org-id": TUNNEL_ORG_ID,
+        "x-tunnel-actor": "service",
+      }),
+      server,
+    );
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("managed mode missing org id falls through and is rejected", async () => {
+    setPlatform(true);
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(
+      makeTunnelReq({
+        "x-tunnel-user-id": TUNNEL_USER_ID,
+        "x-tunnel-actor": "user",
+      }),
+      server,
+    );
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("a gateway with no tunnel does NOT trust X-Tunnel-* headers even with bridge proof", async () => {
+    setPlatform(false);
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(makeTunnelReq(), server);
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res!.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A locally hosted assistant reaches the mobile app through a tunnel
+   * with IS_CLOUD unset. The attestation arrives through the same bridge
+   * as on a cloud pod, so the tunnel, not the env var, is what admits it.
+   */
+  test("a locally hosted gateway with a tunnel trusts an attested caller with bridge proof", async () => {
+    setPlatform(false);
+    process.env.TUNNEL_BASE_URL = "https://tunnel.example.test";
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(makeTunnelReq(), server);
+
+    expect(res).toBeUndefined();
+    expect(server.upgrade).toHaveBeenCalledTimes(1);
+    const call: unknown[] = (server.upgrade as ReturnType<typeof mock>).mock
+      .calls[0];
+    expect(
+      (call[1] as { data: LiveVoiceSocketData }).data.guardianPrincipalId,
+    ).toBe("test-user");
+  });
+
+  test("a locally hosted gateway with a tunnel still ignores spoofed headers without bridge proof", async () => {
+    setPlatform(false);
+    process.env.TUNNEL_BASE_URL = "https://tunnel.example.test";
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(
+      makeTunnelReq(undefined, { bridgeAuth: false }),
+      server,
+    );
+
+    expect(res!.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("managed mode still accepts a valid actor edge JWT (no tunnel headers)", async () => {
+    setPlatform(true);
+    const req = new Request(
+      `http://localhost:7830/v1/live-voice?token=${TEST_TOKEN}`,
+      { headers: { upgrade: "websocket" } },
+    );
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(req, server);
+
+    expect(res).toBeUndefined();
+    expect(server.upgrade).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the live voice websocket handlers", () => {
+  const OriginalWebSocket = globalThis.WebSocket;
+  let fakeUpstream: ReturnType<typeof createFakeUpstreamWs>;
+  const makeLiveVoiceWs = () => {
+    return createFakeDownstreamWs<LiveVoiceSocketData>({
+      wsType: "live-voice",
+    });
+  };
+
+  beforeEach(() => {
+    fakeUpstream = createFakeUpstreamWs();
+    const MockWS = mock(() => fakeUpstream);
+    Object.assign(MockWS, {
+      CONNECTING: WS_CONNECTING,
+      OPEN: WS_OPEN,
+      CLOSING: 2,
+      CLOSED: WS_CLOSED,
+    });
+    globalThis.WebSocket = MockWS as unknown as typeof WebSocket;
+  });
+
+  afterAll(() => {
+    globalThis.WebSocket = OriginalWebSocket;
+  });
+
+  test("open targets the runtime live voice websocket with forwarded identity", async () => {
+    process.env.RUNTIME_HTTP_PORT = "7821";
+    const ws = makeLiveVoiceWs();
+
+    openLiveVoiceWebsocket(ws as never);
+
+    const MockWS = globalThis.WebSocket as unknown as ReturnType<typeof mock>;
+    const call: unknown[] = MockWS.mock.calls[0];
+    const parsed = new URL(call[0] as string);
+    expect(parsed.protocol).toBe("ws:");
+    expect(parsed.host).toBe("127.0.0.1:7821");
+    expect(parsed.pathname).toBe("/v1/live-voice");
+    expect(parsed.searchParams.has("token")).toBe(false);
+    const options = call[1] as { headers: Record<string, string> };
+    expect(options.headers["x-cadet-subject"]).toBe("svc:gateway:self");
+    expect(options.headers["x-cadet-principal-type"]).toBe("svc_gateway");
+  });
+
+  test("buffers downstream text and binary messages before upstream opens", async () => {
+    const ws = makeLiveVoiceWs();
+    const binaryFrame = new Uint8Array([1, 2, 3]);
+
+    openLiveVoiceWebsocket(ws as never);
+    messageLiveVoiceWebsocket(ws as never, '{"type":"start"}');
+    messageLiveVoiceWebsocket(ws as never, binaryFrame);
+
+    expect(ws.data.pendingMessages).toEqual(['{"type":"start"}', binaryFrame]);
+    expect(fakeUpstream.sent).toEqual([]);
+  });
+
+  test("flushes buffered messages on upstream open", async () => {
+    const ws = makeLiveVoiceWs();
+    const binaryFrame = new Uint8Array([4, 5, 6]);
+
+    openLiveVoiceWebsocket(ws as never);
+    messageLiveVoiceWebsocket(ws as never, '{"type":"start"}');
+    messageLiveVoiceWebsocket(ws as never, binaryFrame);
+
+    fakeUpstream.readyState = WS_OPEN;
+    fakeUpstream.emit("open");
+
+    expect(fakeUpstream.sent).toEqual(['{"type":"start"}', binaryFrame]);
+    expect(ws.data.pendingMessages).toBeUndefined();
+  });
+
+  test("forwards downstream binary audio frames without JSON conversion", async () => {
+    const ws = makeLiveVoiceWs();
+    const binaryFrame = new Uint8Array([9, 8, 7]);
+
+    openLiveVoiceWebsocket(ws as never);
+    fakeUpstream.readyState = WS_OPEN;
+    fakeUpstream.emit("open");
+    messageLiveVoiceWebsocket(ws as never, binaryFrame);
+
+    expect(fakeUpstream.sent).toEqual([binaryFrame]);
+    expect(fakeUpstream.sent[0]).toBe(binaryFrame);
+  });
+
+  test("forwards upstream text and binary frames to the downstream socket", async () => {
+    const ws = makeLiveVoiceWs();
+
+    openLiveVoiceWebsocket(ws as never);
+    fakeUpstream.emit("message", { data: '{"type":"ready"}' });
+    fakeUpstream.emit("message", { data: new Uint8Array([5, 6]).buffer });
+
+    expect(ws.sent[0]).toBe('{"type":"ready"}');
+    expect(ws.sent[1]).toBeInstanceOf(Uint8Array);
+    expect(Array.from(ws.sent[1] as Uint8Array)).toEqual([5, 6]);
+  });
+
+  test("closes downstream with 1008 on pending buffer overflow", async () => {
+    const ws = makeLiveVoiceWs();
+
+    openLiveVoiceWebsocket(ws as never);
+    for (let i = 0; i < 100; i++) {
+      messageLiveVoiceWebsocket(ws as never, `msg-${i}`);
+    }
+    messageLiveVoiceWebsocket(ws as never, "overflow");
+
+    expect(ws.closes).toEqual([{ code: 1008, reason: "Buffer overflow" }]);
+  });
+
+  test("downstream close clears pending messages and closes connecting upstream", async () => {
+    const ws = makeLiveVoiceWs();
+
+    openLiveVoiceWebsocket(ws as never);
+    messageLiveVoiceWebsocket(ws as never, "pending");
+    closeLiveVoiceWebsocket(ws as never, 1000, "client closed");
+
+    expect(ws.data.pendingMessages).toBeUndefined();
+    expect(fakeUpstream.closes).toEqual([
+      { code: 1000, reason: "client closed" },
+    ]);
+  });
+
+  test("upstream close and error events close the downstream socket", async () => {
+    const ws = makeLiveVoiceWs();
+
+    openLiveVoiceWebsocket(ws as never);
+    fakeUpstream.emit("close", { code: 1001, reason: "going away" });
+    fakeUpstream.emit("error", new Event("error"));
+
+    expect(ws.closes).toEqual([
+      { code: 1001, reason: "going away" },
+      { code: 1011, reason: "Upstream error" },
+    ]);
+  });
+});
+
+describe("createLiveVoiceWebsocketHandler — revocation", () => {
+  // These tests exercise the gateway DB, so set it up per-test. (The other
+  // suites run without a DB; the revocation check is fail-open when the DB is
+  // absent, so they upgrade as before.)
+  let testRoot: string;
+  let savedSecurityDir: string | undefined;
+
+  beforeEach(async () => {
+    const { mkdtempSync, mkdirSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    savedSecurityDir = process.env.GATEWAY_SECURITY_DIR;
+    testRoot = mkdtempSync(join(tmpdir(), "live-voice-revocation-"));
+    mkdirSync(join(testRoot, "protected"), { recursive: true });
+    process.env.GATEWAY_SECURITY_DIR = join(testRoot, "protected");
+    const { initGatewayDb } = await import("./db/connection.js");
+    await initGatewayDb();
+  });
+
+  afterEach(async () => {
+    const { resetGatewayDb } = await import("./db/connection.js");
+    resetGatewayDb();
+    if (savedSecurityDir === undefined) {
+      delete process.env.GATEWAY_SECURITY_DIR;
+    } else {
+      process.env.GATEWAY_SECURITY_DIR = savedSecurityDir;
+    }
+    const { rmSync } = await import("node:fs");
+    try {
+      rmSync(testRoot, { recursive: true, force: true });
+    } catch {
+      /* best effort */
+    }
+  });
+
+  test("returns 401 when the actor token has been revoked", async () => {
+    const { getGatewayDb } = await import("./db/connection.js");
+    const { actorTokenRecords } = await import("./db/schema.js");
+    const { createHash } = await import("node:crypto");
+
+    const jwt = mintEdgeToken();
+    const now = Date.now();
+    getGatewayDb()
+      .insert(actorTokenRecords)
+      .values({
+        id: "id-revoked",
+        tokenHash: createHash("sha256").update(jwt).digest("hex"),
+        guardianPrincipalId: "guardian-001",
+        hashedDeviceId: createHash("sha256").update("device").digest("hex"),
+        platform: "web",
+        status: "revoked",
+        issuedAt: now,
+        expiresAt: now + 300_000,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const server = makeFakeServer();
+    const res = await handleLiveVoiceWs(
+      new Request(`http://127.0.0.1:7830/v1/live-voice?token=${jwt}`, {
+        headers: { upgrade: "websocket" },
+      }),
+      server,
+    );
+
+    expect(res).not.toBeNull();
+    expect(res!.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,16 @@
+{
+  "version": 5,
+  "credentials": [
+    {
+      "credentialId": "id-ces-newer",
+      "service": "vercel",
+      "field": "api_token",
+      "allowedTools": [
+        "publish_page"
+      ],
+      "allowedDomains": [],
+      "createdAt": 1,
+      "updatedAt": 2
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import { baseEslintConfig } from "@mycadet/shared/eslint/base";
 const eslintConfig = defineConfig([
   ...baseEslintConfig(),
   {
-    files: ["src/__tests__/**"],
+    files: ["**/__tests__/**/*.ts", "**/*.test.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
     },
@@ -28,7 +28,7 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["src/__tests__/**"],
+    files: ["**/__tests__/**/*.ts", "**/*.test.ts"],
     rules: { "no-restricted-syntax": "off" },
   },
 ]);

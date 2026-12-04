@@ -1,0 +1,13 @@
+import { describe, expect, test } from "bun:test";
+
+import {
+  BASETEN_STATE_VOLUME_MOUNT_PATH,
+  BASETEN_STATE_VOLUME_NAME,
+} from "./remotes/baseten/hatch";
+
+describe("the state volume constants", () => {
+  test("the hatch's own volume name and mount", () => {
+    expect(BASETEN_STATE_VOLUME_NAME).toBe("cadet-state");
+    expect(BASETEN_STATE_VOLUME_MOUNT_PATH).toBe("/data");
+  });
+});

@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+
+import "./__tests__/test-preload.js";
+
+/**
+ * Pins P7 of the one-url plan against the real route table: the /v1 prefix
+ * is optional at the dispatch, so both spellings resolve to the same route.
+ */
+
+type FetchFn = (
+  input: string | URL | Request,
+  init?: RequestInit,
+) => Promise<Response>;
+
+let fetchMock: ReturnType<typeof mock<FetchFn>> = mock(
+  async () => new Response(null, { status: 200 }),
+);
+
+const actualFetch = await import("./fetch.js");
+mock.module("./fetch.js", () => ({
+  ...actualFetch,
+  fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
+}));
+
+const actualTokenExchange = await import("./auth/token-exchange.js");
+mock.module("./auth/token-exchange.js", () => ({
+  ...actualTokenExchange,
+  validateEdgeToken: () => ({
+    ok: true as const,
+    claims: { sub: "svc:client", scope_profile: "actor_client_v1" },
+  }),
+}));
+
+let capturedUrl: string | null = null;
+
+const { dispatchRoute } = await import("./http/router.js");
+
+afterEach(() => {
+  fetchMock = mock(async () => new Response(null, { status: 200 }));
+  capturedUrl = null;
+});
+
+function captureDials() {
+  fetchMock = mock(async (input) => {
+    capturedUrl = String(input);
+    return new Response(null, { status: 200 });
+  });
+}
+
+function serverStub() {
+  return { requestIP: () => null } as never;
+}
+
+async function dispatch(
+  method: string,
+  path: string,
+): Promise<Response | null> {
+  const url = new URL(`http://gateway.local${path}`);
+  const req = new Request(url, {
+    method,
+    headers: { authorization: "Bearer tok-edge" },
+  });
+  return dispatchRoute(req, url, serverStub());
+}
+
+describe("unversioned api routing (P7: the /v1 prefix is optional)", () => {
+  test("both spellings of a real route reach the same handler", async () => {
+    // GET /ps is a real edge-authed route; the auth mock lets it through and
+    // the handler dials the daemon's canonical /v1/ps either way.
+    captureDials();
+    for (const path of ["/ps", "/v1/ps"]) {
+      const res = await dispatch("GET", path);
+      expect(res?.status).toBe(200);
+      expect(capturedUrl).toBe("http://127.0.0.1:7821/v1/ps");
+      capturedUrl = null;
+    }
+  });
+
+  test("unknown paths fall through to the runtime-proxy catch-all, dial as sent", async () => {
+    captureDials();
+    for (const path of ["/not-a-segment", "/v1/not-a-segment"]) {
+      const res = await dispatch("GET", path);
+      expect(res?.status).toBe(200);
+      expect(capturedUrl).toBe(`http://127.0.0.1:7821${path}`);
+      capturedUrl = null;
+    }
+  });
+
+  test("the strip only removes one /v1 prefix", async () => {
+    captureDials();
+    // /v1/v1/ps strips once to /v1/ps, which no table route claims (route
+    // paths read unversioned), so the catch-all dials it exactly as sent.
+    const res = await dispatch("GET", "/v1/v1/ps");
+    expect(res?.status).toBe(200);
+    expect(capturedUrl).toBe("http://127.0.0.1:7821/v1/v1/ps");
+  });
+});

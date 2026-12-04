@@ -1,0 +1,345 @@
+/**
+ * Tests for the `requireEdgeGuardianAuth` middleware — both modes:
+ *
+ *  1. Platform-managed (DISABLE_HTTP_AUTH=true + IS_CLOUD=true): identity
+ *     asserted via `X-Cadet-User-Id` header cross-referenced against the
+ *     stored `cadet:platform_user_id` credential.
+ *  2. Default (laptop / docker / bare-metal): edge JWT validated, then
+ *     actor principal is matched against the bound cadet guardian.
+ */
+
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import "./__tests__/test-preload.js";
+import * as realCloudIdentity from "./cloud-identity.js";
+import * as realCredentialReader from "./credential-reader.js";
+
+// --- Mocks (set BEFORE importing the module under test) -------------------
+
+let mockReadCredential = mock(
+  async (_key: string): Promise<string | undefined> => undefined,
+);
+let mockPlatformUserIdUnreachable = false;
+// The middleware reads cloud identity via cloud-identity.js (cloud-user-id.ts
+// was a shim that no longer exists); loading the real cloud-identity pulls the
+// real credential-reader, so both mocks spread the real modules and override
+// only the seams under test.
+mock.module("./cloud-identity.js", () => ({
+  ...realCloudIdentity,
+  readStoredCloudUserId: async () => {
+    if (mockPlatformUserIdUnreachable) {
+      return { userId: undefined, unreachable: true };
+    }
+    const userId = await mockReadCredential("cadet:platform_user_id");
+    return { userId, unreachable: false };
+  },
+}));
+mock.module("./credential-reader.js", () => ({
+  ...realCredentialReader,
+  readCredential: (key: string) => mockReadCredential(key),
+}));
+
+let mockFindCadetGuardian = mock(
+  async (): Promise<{ principalId: string } | null> => null,
+);
+mock.module("./auth/guardian-bootstrap.js", () => ({
+  findCadetGuardian: () => mockFindCadetGuardian(),
+}));
+
+let mockValidateEdgeToken = mock(
+  (
+    _token: string,
+  ):
+    | { ok: true; claims: { sub: string; scope_profile: string } }
+    | { ok: false; reason: string } => ({
+    ok: false,
+    reason: "noop",
+  }),
+);
+mock.module("./auth/token-exchange.js", () => ({
+  validateEdgeToken: (token: string) => mockValidateEdgeToken(token),
+}));
+
+const { __resetAuthRateLimiterForTests } =
+  await import("./auth-rate-limiter.js");
+const { createAuthMiddleware } = await import("./http/middleware/auth.js");
+
+const PLATFORM_USER_ID = "user-abc-123";
+const GUARDIAN_PRINCIPAL = "actor-guardian-xyz";
+
+function makeMiddleware() {
+  __resetAuthRateLimiterForTests();
+  return createAuthMiddleware();
+}
+
+function makeLoopbackServer(address = "127.0.0.1") {
+  return {
+    requestIP: () => ({ address, port: 12345 }),
+  } as never;
+}
+
+function makeReq(headers: Record<string, string> = {}): Request {
+  return new Request("http://gateway.local/v1/contact-channels/abc/verify", {
+    method: "POST",
+    headers,
+  });
+}
+
+beforeEach(() => {
+  mockReadCredential = mock(async () => undefined);
+  mockPlatformUserIdUnreachable = false;
+  mockFindCadetGuardian = mock(async () => null);
+  mockValidateEdgeToken = mock(() => ({ ok: false, reason: "noop" }));
+});
+
+afterEach(() => {
+  delete process.env.DISABLE_HTTP_AUTH;
+  delete process.env.IS_CLOUD;
+});
+
+// =========================================================================
+// Platform-managed mode (DISABLE_HTTP_AUTH=true + IS_CLOUD=true)
+// =========================================================================
+
+describe("requireEdgeGuardianAuth — platform header mode", () => {
+  beforeEach(() => {
+    process.env.DISABLE_HTTP_AUTH = "true";
+    process.env.IS_CLOUD = "true";
+  });
+
+  test("returns 401 when X-Cadet-User-Id header is missing", async () => {
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(makeReq(), makeLoopbackServer());
+    expect(res?.status).toBe(401);
+  });
+
+  test("returns 503 when readCredential throws (transient cred-store outage)", async () => {
+    mockReadCredential = mock(async () => {
+      throw new Error("simulated lookup failure");
+    });
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
+    );
+    expect(res?.status).toBe(503);
+  });
+
+  test("returns 503 when platform_user_id vault is unreachable", async () => {
+    mockPlatformUserIdUnreachable = true;
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
+    );
+    expect(res?.status).toBe(503);
+  });
+
+  test("returns 403 when no platform_user_id is stored", async () => {
+    mockReadCredential = mock(async () => undefined);
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
+    );
+    expect(res?.status).toBe(403);
+  });
+
+  test("returns 403 when header does not match stored platform_user_id", async () => {
+    mockReadCredential = mock(async () => PLATFORM_USER_ID);
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ "x-cadet-user-id": "different-user" }),
+      makeLoopbackServer(),
+    );
+    expect(res?.status).toBe(403);
+  });
+
+  test("returns null (auth ok) when header matches stored platform_user_id", async () => {
+    mockReadCredential = mock(async () => PLATFORM_USER_ID);
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
+    );
+    expect(res).toBeNull();
+  });
+
+  test("uses platform header check before tokenless loopback fallback", async () => {
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(makeReq(), makeLoopbackServer());
+    expect(res?.status).toBe(401);
+    expect(mockReadCredential).not.toHaveBeenCalled();
+    expect(mockValidateEdgeToken).not.toHaveBeenCalled();
+    expect(mockFindCadetGuardian).not.toHaveBeenCalled();
+  });
+
+  test("uses platform header check when a cloud bearer is also forwarded", async () => {
+    mockReadCredential = mock(async () => PLATFORM_USER_ID);
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({
+        "x-cadet-user-id": PLATFORM_USER_ID,
+        authorization: "Bearer vak_platform_key",
+      }),
+      makeLoopbackServer(),
+    );
+    expect(res).toBeNull();
+    expect(mockValidateEdgeToken).not.toHaveBeenCalled();
+    expect(mockFindCadetGuardian).not.toHaveBeenCalled();
+  });
+
+  test("falls through to JWT mode when IS_CLOUD is false (rejects missing bearer token)", async () => {
+    // DISABLE_HTTP_AUTH=true but IS_CLOUD=false → should use JWT path, not
+    // platform header path. No JWT provided, so expect 401.
+    process.env.IS_CLOUD = "false";
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
+      makeLoopbackServer(),
+    );
+    expect(res?.status).toBe(401);
+  });
+});
+
+// =========================================================================
+// Default mode (JWT actor-principal == bound guardian)
+// =========================================================================
+
+describe("requireEdgeGuardianAuth — actor principal mode", () => {
+  test("rejects edge-forwarded loopback requests when Authorization header is absent", async () => {
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ "x-cadet-edge-forwarded": "1" }),
+      makeLoopbackServer(),
+    );
+    expect(res?.status).toBe(401);
+    expect(mockValidateEdgeToken).not.toHaveBeenCalled();
+    expect(mockFindCadetGuardian).not.toHaveBeenCalled();
+  });
+
+  test("returns 503 when findCadetGuardian throws (transient assistant DB outage)", async () => {
+    mockValidateEdgeToken = mock(() => ({
+      ok: true,
+      claims: {
+        sub: `actor:test-assistant:${GUARDIAN_PRINCIPAL}`,
+        scope_profile: "actor_client_v1",
+      },
+    }));
+    mockFindCadetGuardian = mock(async () => {
+      throw new Error("assistant DB IPC failed");
+    });
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ authorization: "Bearer fake-jwt" }),
+      makeLoopbackServer(),
+    );
+    expect(res?.status).toBe(503);
+  });
+
+  test("returns 403 when actor principal does not match the bound guardian", async () => {
+    mockValidateEdgeToken = mock(() => ({
+      ok: true,
+      claims: {
+        sub: `actor:test-assistant:some-other-actor`,
+        scope_profile: "actor_client_v1",
+      },
+    }));
+    mockFindCadetGuardian = mock(async () => ({
+      principalId: GUARDIAN_PRINCIPAL,
+    }));
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ authorization: "Bearer fake-jwt" }),
+      makeLoopbackServer(),
+    );
+    expect(res?.status).toBe(403);
+  });
+
+  test("returns null (auth ok) when actor principal matches the bound guardian", async () => {
+    mockValidateEdgeToken = mock(() => ({
+      ok: true,
+      claims: {
+        sub: `actor:test-assistant:${GUARDIAN_PRINCIPAL}`,
+        scope_profile: "actor_client_v1",
+      },
+    }));
+    mockFindCadetGuardian = mock(async () => ({
+      principalId: GUARDIAN_PRINCIPAL,
+    }));
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ authorization: "Bearer fake-jwt" }),
+      makeLoopbackServer(),
+    );
+    expect(res).toBeNull();
+  });
+});
+
+describe("browser access-cookie fallback (cookie custody)", () => {
+  /**
+   * The served web UI holds no credential in JS: its access token rides an
+   * HttpOnly cookie the gateway minted at pairing, and a bearer-less
+   * request authenticates through the same pipeline with the cookie
+   * standing in for the header.
+   */
+  test("a bearer-less request with a valid access cookie authenticates", async () => {
+    mockValidateEdgeToken = mock(() => ({
+      ok: true,
+      claims: {
+        sub: `actor:test-assistant:${GUARDIAN_PRINCIPAL}`,
+        scope_profile: "actor_client_v1",
+      },
+    }));
+    mockFindCadetGuardian = mock(async () => ({
+      principalId: GUARDIAN_PRINCIPAL,
+    }));
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const req = makeReq({ cookie: "cadet_web_access=fake-jwt" });
+    const res = await requireEdgeGuardianAuth(req, makeLoopbackServer());
+    expect(res).toBeNull();
+    expect(mockValidateEdgeToken).toHaveBeenCalledWith("fake-jwt");
+  });
+
+  test("a bearer header wins over the cookie", async () => {
+    mockValidateEdgeToken = mock(() => ({
+      ok: true,
+      claims: {
+        sub: `actor:test-assistant:${GUARDIAN_PRINCIPAL}`,
+        scope_profile: "actor_client_v1",
+      },
+    }));
+    mockFindCadetGuardian = mock(async () => ({
+      principalId: GUARDIAN_PRINCIPAL,
+    }));
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({
+        authorization: "Bearer header-jwt",
+        cookie: "cadet_web_access=cookie-jwt",
+      }),
+      makeLoopbackServer(),
+    );
+    expect(res).toBeNull();
+    expect(mockValidateEdgeToken).toHaveBeenCalledWith("header-jwt");
+  });
+
+  test("a garbage access cookie records an auth failure and 401s like a bad bearer", async () => {
+    mockValidateEdgeToken = mock(() => ({
+      ok: false,
+      reason: "token_validation_failed",
+    }));
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(
+      makeReq({ cookie: "cadet_web_access=garbage" }),
+      makeLoopbackServer(),
+    );
+    expect(res?.status).toBe(401);
+  });
+
+  test("no bearer and no cookie still 401s (missing authorization)", async () => {
+    const { requireEdgeGuardianAuth } = makeMiddleware();
+    const res = await requireEdgeGuardianAuth(makeReq(), makeLoopbackServer());
+    expect(res?.status).toBe(401);
+  });
+});

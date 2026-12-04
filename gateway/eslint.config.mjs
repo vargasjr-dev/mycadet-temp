@@ -12,7 +12,7 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["src/__tests__/**"],
+    files: ["**/__tests__/**/*.ts", "**/*.test.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
     },
