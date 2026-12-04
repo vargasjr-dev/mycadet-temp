@@ -13,9 +13,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { makeEntry } from "./helpers/lockfile-entry.js";
+import { makeEntry } from "../__tests__/helpers/lockfile-entry.js";
 
-import { machine } from "../commands/machine.js";
+import { machine } from "./machine.js";
 
 const testDir = mkdtempSync(join(tmpdir(), "cli-machine-command-test-"));
 const originalArgv = [...process.argv];
