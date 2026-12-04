@@ -405,7 +405,10 @@ export function getLogger(name: string): Logger {
       return val;
     },
   };
-  return new Proxy({} as Logger, handler);
+  // The target is inert by construction — the get trap serves every read
+  // from the freshly rebuilt child logger, never from the target — so a
+  // null-prototype stand-in needs no assertion to pose as a Logger.
+  return new Proxy(Object.create(null), handler);
 }
 
 /**

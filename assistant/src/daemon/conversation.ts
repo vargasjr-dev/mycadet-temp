@@ -118,6 +118,21 @@ import { getLogger } from "../util/logger.js";
 import { isObjectRecord } from "../util/object.js";
 import { withSqliteRetry } from "../util/sqlite-retry.js";
 import type { WorkspaceGitService } from "../workspace/git-service.js";
+
+/**
+ * The messages table's role column, read back for the in-memory history.
+ *
+ * The column permits `system` (skill-authored agent-context scaffolding —
+ * real rows that the load path passes through untouched so the loop and
+ * renderers keep seeing them), but {@link Message}'s role union models only
+ * the displayable chat turns. Every downstream use here compares the role
+ * against "user"/"assistant", so the scaffolding rows behave as they always
+ * did; this is the single boundary where the column's wider union meets
+ * the in-memory type, and it stays a pass-through, not a remap.
+ */ function chatRowRole(role: string): Message["role"] {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  return role as Message["role"];
+}
 import type { commitTurnChanges } from "../workspace/turn-commit.js";
 import { trackDaemonActivity, turnActivityLabel } from "./activity-trail.js";
 import type { AssistantAttachmentDraft } from "./assistant-attachments.js";
@@ -1449,7 +1464,7 @@ export class Conversation {
     };
     const parsedMessages: Message[] = slicedDbMessages.map((m, index, arr) => {
       const isPreStripped = index < preStrippedCount;
-      const role = m.role as "user" | "assistant";
+      const role = chatRowRole(m.role);
       let content: ContentBlock[] = m.content;
 
       content = reinjectAttachmentPathAnnotations(content, role, m.metadata);

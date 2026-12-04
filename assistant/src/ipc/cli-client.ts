@@ -175,6 +175,10 @@ export async function cliIpcCall<T = unknown>(
             ...(msg.errorDetails != null && { errorDetails: msg.errorDetails }),
           });
         } else {
+          // The daemon serializes the route's declared return type; the
+          // caller's T describes it. There is no runtime witness of T on
+          // this side of the socket — this is the deserialization seam.
+          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
           finish({ ok: true, result: msg.result as T });
         }
       },

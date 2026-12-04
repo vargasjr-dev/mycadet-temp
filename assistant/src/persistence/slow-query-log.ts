@@ -328,6 +328,10 @@ export function wrapSqliteForSlowQueryLogging(
       const cached = byLabel.get(cacheKey);
       if (cached) {
         // Each proxy preserves the native statement's result and bindings.
+        // The WeakMap serves every Row/Params instantiation from one shared
+        // cache, so the erased value type is restored here at the memo
+        // boundary — TS cannot express "the value typed like its key".
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         return cached as Statement<Row, Params>;
       }
     } else {

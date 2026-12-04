@@ -670,6 +670,11 @@ function makeWakeConversation(options: {
     ...(kickDrainQueue ? { kickDrainQueue } : {}),
   };
 
+  // The double implements the wake's read surface (~15 members of a
+  // 137-member class); completing it would stub the whole class, and
+  // segregating the wake's parameter into a structural view is the
+  // follow-up refactor. Until then the double needs the two-hop bridge.
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   return conversation as unknown as WakeConversation;
 }
 

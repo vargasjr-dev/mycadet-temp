@@ -244,6 +244,13 @@ export function stripOrphanedSurrogatesDeep<T>(
 
   const result = walk(input);
   return {
+    // The walk rebuilds containers with an identical shape (strings cleaned
+    // in place, arrays/objects reallocated only along the changed path), so
+    // a changed value is structurally the caller's T — but no runtime
+    // witness of T exists for TS to check, and the copy-on-write contract
+    // forbids returning the input reference when something changed. This is
+    // the one place the structure→T recovery happens.
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
     value: result.value as T,
     changed: result.changed,
     fixedStringCount,
