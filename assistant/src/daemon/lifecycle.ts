@@ -67,7 +67,6 @@ import { startDiskPressureGuardForLifecycle } from "./disk-pressure-guard-lifecy
 import { startEventLoopWatchdog } from "./event-loop-watchdog.js";
 import { initializePlugins } from "./external-plugins-bootstrap.js";
 import { backfillSlackInjectionTemplates } from "./handlers/config-slack-channel.js";
-import { installAssistantCommand } from "./install-assistant-command.js";
 import { startResumeConversations } from "./interrupted-turn-reconciler.js";
 import { startOrphanReaper } from "./orphan-reaper.js";
 import { runProfilerSweep } from "./profiler-run-store.js";
@@ -453,7 +452,7 @@ export async function runDaemon(): Promise<void> {
     );
   }
 
-  log.info("Daemon startup: loading config");
+  log.info("Assistant startup: loading config");
   const config = getConfig();
 
   // Seed module-level ingress state from the workspace config so that
@@ -623,26 +622,17 @@ export async function runDaemon(): Promise<void> {
 
   writePid(process.pid);
 
-  // Install the `assistant` CLI command idempotently on every daemon start.
-  // Best-effort and self-contained: every step swallows its own errors, so a
-  // failure never affects startup.
-  installAssistantCommand();
-
-  void startEmbeddingRuntimeManager();
-
-  const tasks: Task[] = [startHeartbeatService, startResumeConversations];
+  const tasks: Task[] = [
+    startHeartbeatService,
+    startResumeConversations,
+    startEmbeddingRuntimeManager,
+  ];
   await Promise.all(
     tasks.map(async (task) => {
       shutdownTasks.push(await task());
     }),
   );
 
-  // The critical startup await-chain has completed and the daemon can serve
-  // requests, so latch readiness before logging "Daemon started". Any fatal
-  // failure earlier in startup propagates out of runDaemon before this line,
-  // so the latch is never set on a failed start. The latch also switches the
-  // signal handlers installed at the top of startup from their minimal
-  // early-exit mode to the full graceful shutdown.
   setStartupComplete();
 
   log.info({ durationMs: Date.now() - startupStartedAt }, "Assistant started");
