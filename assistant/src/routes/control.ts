@@ -16,6 +16,8 @@
  * request respawns it.
  */
 
+import { type Task } from "@mycadet/shared/lifecycle";
+
 import { getConfigReadOnly } from "../config/loader.js";
 import { getProcPidPath } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
@@ -98,9 +100,14 @@ export function stopRouteHostWorkerProcess(): WorkerProcessStatus {
  * (a request lazily spawns it if the flag is flipped on at runtime). Runs
  * fire-and-forget: a spawn failure must never block boot.
  */
-export function startRouteHost(): void {
+/**
+ * The startup task: pre-warms the route host subprocess when
+ * `userRoutes.host.enabled` is set (no-op otherwise). Fire-and-forget — the
+ * spawn never blocks boot. Its stop SIGTERMs the host.
+ */
+export const startRouteHost: Task = () => {
   if (!isRouteHostEnabled()) {
-    return;
+    return () => {};
   }
   void spawnRouteHostWorkerProcess()
     .then((r) =>
@@ -110,7 +117,8 @@ export function startRouteHost(): void {
       ),
     )
     .catch((err) => log.warn({ err }, "Failed to start route host at boot"));
-}
+  return stopRouteHost;
+};
 
 /**
  * Daemon-lifecycle entry point: SIGTERM the route host if it is running. Keyed

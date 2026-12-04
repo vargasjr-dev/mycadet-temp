@@ -1,3 +1,5 @@
+import { broadcastLifecycleStatus } from "./status.js";
+
 // Module-level readiness state for the daemon, readable synchronously from any
 // request handler with no `await`. Detailed health reports this state, and
 // `/readyz` uses it to fail only when DB migrations fail.
@@ -132,6 +134,7 @@ export function getDbMigrationReadiness(): DbMigrationReadiness {
 // lifetime.
 export function setStartupComplete(): void {
   startupComplete = true;
+  broadcastLifecycleStatus();
 }
 
 export function isStartupComplete(): boolean {

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { type Task } from "@mycadet/shared/lifecycle";
+import { type StopTask } from "@mycadet/shared/lifecycle";
 
 import { getOllamaBaseUrlEnv } from "../../config/env.js";
 import { resolveCallSiteConfig } from "../../config/llm-resolver.js";
@@ -331,33 +331,29 @@ export function resetLocalEmbeddingFailureState(): void {
  * embed doesn't pay the download cost inline. A no-op when the runtime is
  * already installed. Failures are swallowed with a warning: local embeddings
  * fall back to cloud backends, so a failed download must never block or crash
- * daemon startup. Callers fire-and-forget; the returned promise settles when
- * the download finishes.
+ * daemon startup. The returned promise settles when the download finishes and
+ * carries the task's stop: the graceful embedding-worker teardown.
  */
-export const startEmbeddingRuntimeManager: Task = () => {
-  // Fire-and-forget: the download must never block startup, so the start
-  // kicks it off and returns the drain handle right away.
-  void (async () => {
-    try {
-      const runtimeManager = new EmbeddingRuntimeManager();
-      if (runtimeManager.isReady()) {
-        return;
-      }
-      log.info("Downloading embedding runtime in background...");
-      await runtimeManager.ensureInstalled();
-      // Reset the sticky local-backend failure flag so auto mode retries local
-      // embeddings without evicting a worker that may already be live.
-      resetLocalEmbeddingFailureState();
-      log.info("Embedding runtime download complete");
-    } catch (err) {
-      log.warn(
-        { err },
-        "Embedding runtime download failed — local embeddings will use cloud fallback",
-      );
+export async function startEmbeddingRuntimeManager(): Promise<StopTask> {
+  try {
+    const runtimeManager = new EmbeddingRuntimeManager();
+    if (runtimeManager.isReady()) {
+      return shutdownEmbeddingBackends;
     }
-  })();
+    log.info("Downloading embedding runtime in background...");
+    await runtimeManager.ensureInstalled();
+    // Reset the sticky local-backend failure flag so auto mode retries local
+    // embeddings without evicting a worker that may already be live.
+    resetLocalEmbeddingFailureState();
+    log.info("Embedding runtime download complete");
+  } catch (err) {
+    log.warn(
+      { err },
+      "Embedding runtime download failed — local embeddings will use cloud fallback",
+    );
+  }
   return shutdownEmbeddingBackends;
-};
+}
 
 function cacheKey(provider: string, model: string, extras?: string[]): string {
   if (extras && extras.length > 0) {
