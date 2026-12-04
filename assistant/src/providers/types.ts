@@ -166,7 +166,8 @@ export interface WebSearchToolResultContent {
 export interface UiSurfaceContent {
   type: "ui_surface";
   surfaceId: string;
-  surfaceType: string;
+  /** Absent when the persisted block carries no string type. */
+  surfaceType?: string;
   title?: string;
   data?: Record<string, unknown>;
   actions?: unknown[];

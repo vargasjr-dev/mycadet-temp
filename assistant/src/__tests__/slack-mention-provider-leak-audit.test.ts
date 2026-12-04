@@ -114,12 +114,19 @@ describe("provider serializer leak audit", () => {
     );
   });
 
-  test("unknown block types are dropped, not serialized", async () => {
+  test("unknown block types are repaired to visible text, never serialized as themselves", async () => {
+    const block = { type: "slack_mention_source", rawText: "<#C0123DEST>" };
     const restored = resolveInlineBlockArray([
-      { type: "slack_mention_source", rawText: "<#C0123DEST>" },
+      block,
       { type: "text", text: "visible text" },
     ]);
-    expect(restored[0]).toHaveProperty("type", "slack_mention_source");
+    // The unmodeled kind surfaces as visible content — a text block carrying
+    // its serialized payload — never as a type the union doesn't model.
+    const repaired = restored[0];
+    expect(repaired).toHaveProperty("type", "text");
+    expect(repaired?.type === "text" && JSON.parse(repaired.text)).toEqual(
+      block,
+    );
     const sent = await sendAndCapture(restored);
 
     const userMsg = sent.find((m) => m.role === "user");
@@ -127,9 +134,6 @@ describe("provider serializer leak audit", () => {
     expect(
       userMsg!.content.some((b) => b.type === "slack_mention_source"),
     ).toBe(false);
-    expect(JSON.stringify(lastStreamParams)).not.toContain(
-      "slack_mention_source",
-    );
     expect(
       userMsg!.content.some(
         (b) => b.type === "text" && b.text === "visible text",

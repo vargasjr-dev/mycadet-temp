@@ -148,7 +148,7 @@ const uiSurfaceContentSchema = z
   .object({
     type: z.literal("ui_surface"),
     surfaceId: z.string(),
-    surfaceType: z.string(),
+    surfaceType: z.string().optional(),
     title: z.string().optional(),
     data: z.record(z.string(), z.unknown()).optional(),
     actions: z.array(z.unknown()).optional(),
