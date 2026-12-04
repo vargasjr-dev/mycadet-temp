@@ -2,11 +2,6 @@ import { describe, test, expect, mock, afterEach } from "bun:test";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 type FetchFn = (
   input: string | URL | Request,
@@ -20,14 +15,6 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-let proxyConfig: GatewayConfig;
-
-mock.module("../config.js", () => ({
-  getRuntimeTimeoutMs: () => 30000,
-  getAssistantRuntimeBaseUrl: () => proxyConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => proxyConfig?.tunnelBaseUrl,
-      getGatewayPort: () => proxyConfig?.port ?? 7830,
-}));
 
 const { handleRuntimeProxy } = await import("../http/routes/runtime-proxy.js");
 
@@ -47,15 +34,6 @@ function mintEdgeToken(): string {
 
 const TOKEN = mintEdgeToken();
 
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  const merged: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  };
-  return merged;
-}
-
 afterEach(() => {
   fetchMock = mock(async () => new Response());
 });
@@ -72,7 +50,6 @@ function mockUpstream() {
 describe("runtime proxy auth enforcement", () => {
   test("auth required: rejects missing token with 401", async () => {
     mockUpstream();
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/health");
     const res = await handleRuntimeProxy(req);
 
@@ -83,7 +60,6 @@ describe("runtime proxy auth enforcement", () => {
 
   test("auth required: rejects invalid token with 401", async () => {
     mockUpstream();
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/health", {
       headers: { authorization: "Bearer wrong-token" },
     });
@@ -94,7 +70,6 @@ describe("runtime proxy auth enforcement", () => {
 
   test("auth required: accepts valid token and proxies", async () => {
     mockUpstream();
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/health", {
       headers: { authorization: `Bearer ${TOKEN}` },
     });
@@ -112,7 +87,6 @@ describe("runtime proxy auth enforcement", () => {
     // cookie fallback here the served web 401s forever, a fresh pairing
     // included.
     mockUpstream();
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/health", {
       headers: { cookie: `cadet_web_access=${encodeURIComponent(TOKEN)}` },
     });
@@ -134,8 +108,6 @@ describe("runtime proxy auth enforcement", () => {
         });
       },
     );
-
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/health", {
       headers: { cookie: `cadet_web_access=${encodeURIComponent(TOKEN)}` },
     });
@@ -149,7 +121,6 @@ describe("runtime proxy auth enforcement", () => {
 
   test("auth required: rejects a non-bearer authorization header with no cookie", async () => {
     mockUpstream();
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/health", {
       headers: { authorization: "Basic dXNlcjpwYXNz" },
     });
@@ -160,7 +131,6 @@ describe("runtime proxy auth enforcement", () => {
 
   test("OPTIONS request bypasses auth", async () => {
     mockUpstream();
-    proxyConfig = makeConfig(makeConfig());
     const req = new Request("http://localhost:7830/v1/health", {
       method: "OPTIONS",
     });
@@ -193,10 +163,7 @@ function mintProxyGrant(): string {
 }
 
 /** Run one proxied request and return the headers it sent upstream. */
-async function forwardedHeaders(
-  config: GatewayConfig,
-  init?: RequestInit,
-): Promise<Headers> {
+async function forwardedHeaders(init?: RequestInit): Promise<Headers> {
   let captured: Headers | undefined;
   fetchMock = mock(
     async (_input: string | URL | Request, requestInit?: RequestInit) => {
@@ -204,7 +171,6 @@ async function forwardedHeaders(
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     },
   );
-  proxyConfig = config;
   await handleRuntimeProxy(
     new Request("http://localhost:7830/v1/oauth/proxy/stripe_link/v1/me", init),
   );
@@ -231,7 +197,7 @@ function forwardedIdentity(headers: Headers): {
 
 describe("runtime proxy client auth", () => {
   test("exchanges a presented proxy grant with its subject and profile", async () => {
-    const headers = await forwardedHeaders(makeConfig(), {
+    const headers = await forwardedHeaders({
       headers: { authorization: `Bearer ${mintProxyGrant()}` },
     });
 
@@ -245,7 +211,7 @@ describe("runtime proxy client auth", () => {
     // The caller's bearer never survives the hop — the daemon gets the
     // verified identity asserted in x-cadet-* headers instead, so a broad
     // token confers no upstream scopes beyond what the gateway asserts.
-    const headers = await forwardedHeaders(makeConfig(), {
+    const headers = await forwardedHeaders({
       headers: { authorization: `Bearer ${TOKEN}` },
     });
 
@@ -290,7 +256,6 @@ async function forwardedUpstream(
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     },
   );
-  proxyConfig = makeConfig();
   const res = await handleRuntimeProxy(
     new Request(`http://localhost:7830${path}`, init),
   );
@@ -315,7 +280,7 @@ describe("runtime proxy OAuth grant path rewrite", () => {
     );
 
     expect(url).toBe(
-      "http://localhost:7821/v1/oauth/proxy/google/upload/gmail/v1/users/me/drafts?uploadType=media",
+      "http://127.0.0.1:7821/v1/oauth/proxy/google/upload/gmail/v1/users/me/drafts?uploadType=media",
     );
     const headers = init?.headers as Headers;
     expect(headers.get("content-type")).toBe("message/rfc822");
@@ -346,7 +311,7 @@ describe("runtime proxy OAuth grant path rewrite", () => {
     );
 
     expect(url).toBe(
-      "http://localhost:7821/v1/oauth/proxy/google/upload/gmail/v1/users/me/drafts?uploadType=multipart",
+      "http://127.0.0.1:7821/v1/oauth/proxy/google/upload/gmail/v1/users/me/drafts?uploadType=multipart",
     );
     const headers = init?.headers as Headers;
     expect(headers.get("content-type")).toBe(contentType);
@@ -363,7 +328,7 @@ describe("runtime proxy OAuth grant path rewrite", () => {
     );
 
     expect(url).toBe(
-      "http://localhost:7821/v1/oauth/proxy/google/gmail/v1/users/me/drafts",
+      "http://127.0.0.1:7821/v1/oauth/proxy/google/gmail/v1/users/me/drafts",
     );
   });
 
@@ -377,7 +342,7 @@ describe("runtime proxy OAuth grant path rewrite", () => {
     );
 
     expect(url).toBe(
-      "http://localhost:7821/v1/oauth/proxy/stripe_link/v1/charges",
+      "http://127.0.0.1:7821/v1/oauth/proxy/stripe_link/v1/charges",
     );
   });
 
@@ -390,7 +355,7 @@ describe("runtime proxy OAuth grant path rewrite", () => {
     );
 
     expect(url).toBe(
-      "http://localhost:7821/upload/gmail/v1/users/me/drafts?uploadType=media",
+      "http://127.0.0.1:7821/upload/gmail/v1/users/me/drafts?uploadType=media",
     );
   });
 });

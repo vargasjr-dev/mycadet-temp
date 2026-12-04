@@ -13,11 +13,6 @@
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { eq } from "drizzle-orm";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "../runtime/client.js";
 import type { GatewayInboundEvent } from "../channels/inbound-event.js";
@@ -130,13 +125,6 @@ function insertChannel(args: {
       createdAt: now,
     })
     .run();
-}
-
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-  } as unknown as GatewayConfig;
 }
 
 function makeEvent(

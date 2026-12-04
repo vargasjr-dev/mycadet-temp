@@ -2,11 +2,6 @@ import { describe, it, expect, mock, beforeEach } from "bun:test";
 import * as realConfig from "../../config.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 // --- Mocks ----------------------------------------------------------------
 
@@ -58,13 +53,6 @@ mock.module("../../telegram/download.js", () => ({
 // Config and credential singletons the plain handler reads at request time.
 let activeCredentials: CredentialCache;
 
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => baseConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => baseConfig?.tunnelBaseUrl,
-      getGatewayPort: () => baseConfig?.port ?? 7830,
-}));
-
 mock.module("../../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
 }));
@@ -77,8 +65,6 @@ const { handleTelegramWebhook } = await import("./telegram-webhook.js");
 const { resetForTests } = await import("../../telegram/dedup.js");
 
 // --- Helpers ---------------------------------------------------------------
-
-const baseConfig: GatewayConfig = { assistantRuntimeBaseUrl: "http://localhost:7821", port: 7830,  };
 
 function makeCallbackQueryBody(data: string, updateId = 200) {
   return JSON.stringify({

@@ -14,11 +14,6 @@ import "./test-preload.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 setTestSigningKey();
 initSigningKey();
@@ -49,22 +44,8 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-let proxyConfig: GatewayConfig;
 
 const actualConfig = await import("../config.js");
-mock.module("../config.js", () => ({
-  ...actualConfig,
-  getAssistantRuntimeBaseUrl: () => proxyConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => proxyConfig?.tunnelBaseUrl,
-      getGatewayPort: () => proxyConfig?.port ?? 7830,
-}));
-
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-  };
-}
 
 let capturedUrl: string | null = null;
 
@@ -103,22 +84,20 @@ describe("scoped contact writes fall through to the runtime proxy", () => {
   test.each(SCOPED_CONTACT_WRITES)(
     "%s %s → runtime-proxy catch-all, not the control plane",
     async (method, path) => {
-      proxyConfig = makeConfig();
       captureDials();
       const res = await dispatch(method, path);
       expect(res?.status).toBe(200);
       // The catch-all flattens assistant-scoped paths onto the daemon's
       // flat surface; a control-plane route would have answered here.
-      expect(capturedUrl).toContain("localhost:7821");
+      expect(capturedUrl).toContain("127.0.0.1:7821");
     },
   );
 
   test("daemon-only subpaths fall through to the runtime proxy", async () => {
-    proxyConfig = makeConfig();
     captureDials();
     for (const path of ["/v1/contacts/search", "/v1/contacts/prompt"]) {
       await dispatch("POST", path);
-      expect(capturedUrl).toContain("localhost:7821");
+      expect(capturedUrl).toContain("127.0.0.1:7821");
       capturedUrl = null;
     }
   });

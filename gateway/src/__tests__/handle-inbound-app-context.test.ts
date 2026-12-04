@@ -11,11 +11,6 @@
  * verification intercept so only the forwarding path is exercised.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "../runtime/client.js";
 import type { GatewayInboundEvent } from "../channels/inbound-event.js";
@@ -72,13 +67,6 @@ const APP_CONTEXT = {
     },
   ],
 };
-
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-  };
-}
 
 function makeSlackEvent(
   source: Record<string, unknown> = {},

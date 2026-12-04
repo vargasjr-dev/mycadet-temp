@@ -29,11 +29,6 @@ const {
   __resetLastUsedDebounceForTests,
 } = await import("../auth/actor-token-revocation.js");
 
-mock.module("../config.js", () => ({
-  getRuntimeTimeoutMs: () => 30000,
-  getAssistantRuntimeBaseUrl: () => "http://localhost:7821",
-}));
-
 const { handleRuntimeProxy } = await import("../http/routes/runtime-proxy.js");
 const { bustGuardianIntegrityCache } =
   await import("../auth/guardian-integrity.js");

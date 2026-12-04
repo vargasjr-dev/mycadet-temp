@@ -40,11 +40,6 @@ import type {
   HandleInboundOptions,
   InboundAdmission,
 } from "../../handlers/handle-inbound.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 /**
  * The gate reaches the ACL database and the trust resolver, neither of which a
@@ -75,13 +70,6 @@ mock.module("../../handlers/handle-inbound.js", () => ({
 // ingress-resolution singletons at request time; tests swap them per test.
 let activeResolve: () => PluginIngressResolution;
 let activeCredentials: CredentialCache;
-
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => CONFIG?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => CONFIG?.tunnelBaseUrl,
-      getGatewayPort: () => CONFIG?.port ?? 7830,
-}));
 
 mock.module("../../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
@@ -145,10 +133,6 @@ const ADMIT_GUARDIAN = {
   admissionPolicy: "trusted_contacts",
   displayName: undefined,
 } as unknown as InboundAdmission;
-
-const CONFIG = {
-  assistantRuntimeBaseUrl: "http://runtime.test:7821",
-} as GatewayConfig;
 
 const ROUTE: IngressRoute = {
   path: "realtime",
@@ -253,7 +237,7 @@ describe("approved routes", () => {
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(
-      "http://runtime.test:7821/v1/x/plugins/meeting-bot/realtime",
+      "http://127.0.0.1:7821/v1/x/plugins/meeting-bot/realtime",
     );
     expect(calls[0]!.method).toBe("POST");
     expect(calls[0]!.body).toBe('{"event":"joined"}');
@@ -287,7 +271,7 @@ describe("approved routes", () => {
 
     expect(res.status).toBe(200);
     expect(calls[0]!.url).toBe(
-      "http://runtime.test:7821/v1/x/plugins/meeting-bot/realtime",
+      "http://127.0.0.1:7821/v1/x/plugins/meeting-bot/realtime",
     );
   });
 });
@@ -1191,7 +1175,7 @@ describe("inbound delivery", () => {
 
     expect(forwards).toHaveLength(1);
     expect(forwards[0]!.url).toBe(
-      "http://runtime.test:7821/v1/x/plugins/meeting-bot/events",
+      "http://127.0.0.1:7821/v1/x/plugins/meeting-bot/events",
     );
     expect(JSON.parse(forwards[0]!.body)).toEqual(MESSAGE as never);
   });
@@ -1234,7 +1218,7 @@ describe("inbound delivery", () => {
     expect(res.status).toBe(200);
     expect(forwards).toHaveLength(1);
     expect(forwards[0]!.url).toBe(
-      `http://runtime.test:7821/v1/x/plugins/meeting-bot/${PLUGIN_ADMISSION_DENIED_NOTICE_PATH}`,
+      `http://127.0.0.1:7821/v1/x/plugins/meeting-bot/${PLUGIN_ADMISSION_DENIED_NOTICE_PATH}`,
     );
     expect(JSON.parse(forwards[0]!.body)).toEqual({
       reason: "admission_floor",

@@ -1,8 +1,3 @@
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 /**
  * Tests for one-time credential-collection links: the credential_requests
  * store lifecycle (atomic claim / redeem / rollback), the public peek/submit

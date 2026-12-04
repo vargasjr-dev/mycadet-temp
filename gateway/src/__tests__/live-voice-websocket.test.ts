@@ -14,7 +14,6 @@ import {
   GUARDIAN_PRINCIPAL,
   TUNNEL_USER_ID,
   createFakeDownstreamWs,
-  makeConfig,
   makeFakeServer,
   mintEdgeToken,
   upgradedData,
@@ -49,15 +48,6 @@ mock.module("../cloud-identity.js", () => ({
     const userId = await mockReadCredential("cadet:platform_user_id");
     return { userId, unreachable: false };
   },
-}));
-
-let testConfig = makeConfig();
-mock.module("../config.js", () => ({
-  getRuntimeTimeoutMs: () => 30000,
-  getAssistantRuntimeBaseUrl: () =>
-    testConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-  getTunnelBaseUrl: () => testConfig?.tunnelBaseUrl,
-  getGatewayPort: () => testConfig?.port ?? 7830,
 }));
 
 const {
@@ -107,15 +97,12 @@ beforeEach(() => {
   mockReadCredential = mock(async () => TUNNEL_USER_ID);
   // Per-test config overrides must not leak into later tests now the
   // handlers read the module-level holder.
-  testConfig = makeConfig();
 });
 
 describe("handleLiveVoiceWs", () => {
   const TEST_TOKEN = mintEdgeToken();
 
   test("upgrades when token query parameter is a valid actor edge token", async () => {
-    const config = makeConfig();
-    testConfig = config;
     const req = new Request(
       `http://localhost:7830/v1/live-voice?token=${TEST_TOKEN}`,
       { headers: { upgrade: "websocket" } },
@@ -137,8 +124,6 @@ describe("handleLiveVoiceWs", () => {
     // The scoped data plane dials /v1/assistants/<id>/live-voice — the same
     // verbatim shape every scoped forwarder carries. The mirror admits it
     // and discards the id, like the route table's tunnel/status mirror.
-    const config = makeConfig();
-    testConfig = config;
     const req = new Request(
       `http://localhost:7830/v1/assistants/assistant-1/live-voice?token=${TEST_TOKEN}`,
       { headers: { upgrade: "websocket" } },
@@ -449,7 +434,7 @@ describe("createLiveVoiceWebsocketHandler — tunnel-attested managed auth", () 
    */
   test("a locally hosted gateway with a tunnel trusts an attested caller with bridge proof", async () => {
     setPlatform(false);
-    testConfig = makeConfig({ tunnelBaseUrl: "https://tunnel.example.test" });
+    process.env.TUNNEL_BASE_URL = "https://tunnel.example.test";
     const server = makeFakeServer();
     const res = await handleLiveVoiceWs(makeTunnelReq(), server);
 
@@ -464,7 +449,7 @@ describe("createLiveVoiceWebsocketHandler — tunnel-attested managed auth", () 
 
   test("a locally hosted gateway with a tunnel still ignores spoofed headers without bridge proof", async () => {
     setPlatform(false);
-    testConfig = makeConfig({ tunnelBaseUrl: "https://tunnel.example.test" });
+    process.env.TUNNEL_BASE_URL = "https://tunnel.example.test";
     const server = makeFakeServer();
     const res = await handleLiveVoiceWs(
       makeTunnelReq(undefined, { bridgeAuth: false }),
@@ -492,8 +477,7 @@ describe("createLiveVoiceWebsocketHandler — tunnel-attested managed auth", () 
 describe("the live voice websocket handlers", () => {
   const OriginalWebSocket = globalThis.WebSocket;
   let fakeUpstream: ReturnType<typeof createFakeUpstreamWs>;
-  const makeLiveVoiceWs = (config = makeConfig()) => {
-    testConfig = config;
+  const makeLiveVoiceWs = () => {
     return createFakeDownstreamWs<LiveVoiceSocketData>({
       wsType: "live-voice",
     });
@@ -516,9 +500,8 @@ describe("the live voice websocket handlers", () => {
   });
 
   test("open targets the runtime live voice websocket with forwarded identity", async () => {
-    const ws = makeLiveVoiceWs(
-      makeConfig({ assistantRuntimeBaseUrl: "http://runtime.internal:7821" }),
-    );
+    process.env.RUNTIME_HTTP_PORT = "7821";
+    const ws = makeLiveVoiceWs();
 
     openLiveVoiceWebsocket(ws as never);
 
@@ -526,7 +509,7 @@ describe("the live voice websocket handlers", () => {
     const call: unknown[] = MockWS.mock.calls[0];
     const parsed = new URL(call[0] as string);
     expect(parsed.protocol).toBe("ws:");
-    expect(parsed.host).toBe("runtime.internal:7821");
+    expect(parsed.host).toBe("127.0.0.1:7821");
     expect(parsed.pathname).toBe("/v1/live-voice");
     expect(parsed.searchParams.has("token")).toBe(false);
     const options = call[1] as { headers: Record<string, string> };

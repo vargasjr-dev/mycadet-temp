@@ -10,11 +10,6 @@
  */
 import { describe, it, expect, mock, beforeEach } from "bun:test";
 import type { Logger } from "pino";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import type { HandleInboundOptions } from "../handlers/handle-inbound.js";
 import type { CadetEmailPayload } from "./normalize.js";
 

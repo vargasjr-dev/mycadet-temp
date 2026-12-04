@@ -1,9 +1,4 @@
 import { describe, test, expect, mock, afterEach } from "bun:test";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import type { CredentialCache } from "../credential-cache.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
 import { credentialKey } from "../credential-key.js";
@@ -22,14 +17,6 @@ mock.module("../fetch.js", () => ({
 
 const { downloadWhatsAppFile } = await import("../whatsapp/download.js");
 const { WhatsAppNonRetryableError } = await import("../whatsapp/api.js");
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  };
-}
 
 /** Create a mock ConfigFileCache with fast retries (0 retries for test speed). */
 function makeConfigFile(overrides?: { maxRetries?: number }): ConfigFileCache {
@@ -175,8 +162,6 @@ describe("downloadWhatsAppFile", () => {
 
       return new Response("unexpected", { status: 500 });
     });
-
-    const config = makeConfig();
     const result = await downloadWhatsAppFile(
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
@@ -446,7 +431,6 @@ describe("downloadWhatsAppFile", () => {
     });
 
     // Allow 1 retry
-    const config = makeConfig({});
     const result = await downloadWhatsAppFile(
       MEDIA_ID,
       MAX_ATTACHMENT_BYTES,
@@ -465,8 +449,6 @@ describe("downloadWhatsAppFile", () => {
         { status: 500 },
       );
     });
-
-    const config = makeConfig();
 
     await expect(
       downloadWhatsAppFile(
@@ -589,7 +571,6 @@ describe("downloadWhatsAppFile", () => {
   });
 
   test("throws when WhatsApp credentials are not configured", async () => {
-    const config = makeConfig({});
 
     await expect(
       downloadWhatsAppFile(MEDIA_ID, MAX_ATTACHMENT_BYTES),

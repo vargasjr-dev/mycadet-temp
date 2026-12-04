@@ -1,11 +1,6 @@
 import { describe, test, expect, mock, afterEach } from "bun:test";
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeAttachmentMeta } from "../runtime/client.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 
@@ -38,15 +33,6 @@ const fakeConfigFile = (publicBaseUrl?: string) =>
     getString: (_section: string, field: string) =>
       field === "publicBaseUrl" ? publicBaseUrl : undefined,
   }) as unknown as import("../config-file-cache.js").ConfigFileCache;
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  const merged: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  };
-  return merged;
-}
 
 const payload: RuntimeInboundPayload = {
   sourceChannel: "telegram",
@@ -89,8 +75,6 @@ describe("forwardToRuntime", () => {
     fetchMock = mock(
       async () => new Response(JSON.stringify(successBody), { status: 200 }),
     );
-
-    const config = makeConfig();
     const result = await forwardToRuntime(payload);
     expect(result.accepted).toBe(true);
     expect(result.eventId).toBe("evt-1");
@@ -117,8 +101,6 @@ describe("forwardToRuntime", () => {
 
   test("4xx error throws immediately without retry", async () => {
     fetchMock = mock(async () => new Response("Bad request", { status: 400 }));
-
-    const config = makeConfig();
     await expect(forwardToRuntime(payload)).rejects.toThrow(
       "Runtime returned 400",
     );
@@ -157,8 +139,6 @@ describe("forwardToRuntime", () => {
 
   test("5xx error exhausts retries and throws", async () => {
     fetchMock = mock(async () => new Response("Server error", { status: 500 }));
-
-    const config = makeConfig();
     await expect(forwardToRuntime(payload)).rejects.toThrow(
       "Runtime returned 500",
     );
@@ -168,8 +148,6 @@ describe("forwardToRuntime", () => {
     fetchMock = mock(
       async () => new Response(JSON.stringify(successBody), { status: 200 }),
     );
-
-    const config = makeConfig();
     const result = await forwardToRuntime(payload);
     const attachments = result.assistantMessage?.attachments ?? [];
     expect(attachments).toHaveLength(1);
@@ -184,8 +162,6 @@ describe("forwardToRuntime", () => {
     fetchMock = mock(
       async () => new Response(JSON.stringify(successBody), { status: 200 }),
     );
-
-    const config = makeConfig({});
     await forwardToRuntime(payload);
 
     const calledInit = fetchMock.mock.calls[0][1] as RequestInit;
@@ -198,8 +174,6 @@ describe("forwardToRuntime", () => {
     fetchMock = mock(
       async () => new Response(JSON.stringify(successBody), { status: 200 }),
     );
-
-    const config = makeConfig({});
     await forwardToRuntime(payload);
 
     const calledInit = fetchMock.mock.calls[0][1] as RequestInit;
@@ -215,7 +189,6 @@ describe("circuit breaker state transitions", () => {
 
   test("4xx errors do not trip the circuit breaker", async () => {
     fetchMock = mock(async () => new Response("Bad request", { status: 400 }));
-    const config = makeConfig();
 
     // Fire multiple 4xx errors — should never trip the breaker
     for (let i = 0; i < 10; i++) {
@@ -232,7 +205,6 @@ describe("circuit breaker state transitions", () => {
 
   test("consecutive 5xx errors trip the breaker after threshold", async () => {
     fetchMock = mock(async () => new Response("Server error", { status: 500 }));
-    const config = makeConfig();
 
     // Each forward that exhausts the (fixed) retries with 5xx increments
     // the failure counter once. Threshold is 5, so after 5 failed forwards
@@ -248,7 +220,6 @@ describe("circuit breaker state transitions", () => {
   }, 30000);
 
   test("successful call after failures resets the breaker", async () => {
-    const config = makeConfig();
 
     // Accumulate some failures (but below threshold)
     fetchMock = mock(async () => new Response("Server error", { status: 500 }));
@@ -386,8 +357,6 @@ describe("forwardTwilioStatusWebhook", () => {
 
   test("sends params to runtime internal status endpoint", async () => {
     fetchMock = mock(async () => new Response(null, { status: 200 }));
-
-    const config = makeConfig({});
     const params = { CallSid: "CA123", CallStatus: "completed" };
 
     const result = await forwardTwilioStatusWebhook(params);

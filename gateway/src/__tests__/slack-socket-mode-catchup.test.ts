@@ -2,11 +2,6 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { LOCAL_ASSISTANT_ID } from "../assistant-id.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import { SlackStore } from "../db/slack-store.js";
 import * as schema from "../db/schema.js";
 import type { NormalizedSlackEvent } from "../slack/message-schemas.js";
@@ -40,13 +35,6 @@ type CatchupHarness = {
   handleMessage(raw: string, originWs: WebSocket): void;
   replayMissedEvents(ownerWs: WebSocket): Promise<void>;
 };
-
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-  };
-}
 
 function createSlackStore(): { rawDb: Database; store: SlackStore } {
   const rawDb = new Database(":memory:");

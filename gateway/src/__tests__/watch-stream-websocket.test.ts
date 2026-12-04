@@ -3,7 +3,6 @@ import type { WatchStreamSocketData } from "../http/routes/watch-stream-websocke
 import {
   GUARDIAN_PRINCIPAL,
   createFakeDownstreamWs,
-  makeConfig,
   makeFakeServer,
   mintEdgeToken,
   mintServiceEdgeToken,
@@ -18,15 +17,6 @@ import {
 // here only so the route can be shown to wire it in.
 mock.module("../auth/guardian-bootstrap.js", () => ({
   findCadetGuardian: async () => ({ principalId: GUARDIAN_PRINCIPAL }),
-}));
-
-let testConfig = makeConfig();
-mock.module("../config.js", () => ({
-  getRuntimeTimeoutMs: () => 30000,
-  getAssistantRuntimeBaseUrl: () =>
-    testConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-  getTunnelBaseUrl: () => testConfig?.tunnelBaseUrl,
-  getGatewayPort: () => testConfig?.port ?? 7830,
 }));
 
 const {
@@ -212,7 +202,6 @@ describe("handleWatchStreamWs", () => {
   });
 
   test("refuses a non-guardian actor", async () => {
-    testConfig = makeConfig();
     const req = new Request(
       `http://localhost:7830/v1/watch/stream?token=${mintEdgeToken("someone-else")}&mimeType=audio/pcm`,
       { headers: { upgrade: "websocket" } },
@@ -258,9 +247,7 @@ describe("getWatchStreamWebsocketHandlers", () => {
   test("the capture target rides the upstream dial", async () => {
     const runtime = startFakeRuntime('{"type":"session_started"}');
     try {
-      testConfig = makeConfig({
-        assistantRuntimeBaseUrl: `http://127.0.0.1:${runtime.server.port}`,
-      });
+      process.env.RUNTIME_HTTP_PORT = String(runtime.server.port);
       const ws = createFakeDownstreamWs<WatchStreamSocketData>({
         wsType: "watch-stream",
         mimeType: "audio/pcm",
@@ -355,9 +342,7 @@ describe("a dropped downstream frame ends the watch session", () => {
   });
 
   const makeViewerWs = (sendStatus?: number) => {
-    testConfig = makeConfig({
-      assistantRuntimeBaseUrl: `http://127.0.0.1:${runtime.server.port}`,
-    });
+    process.env.RUNTIME_HTTP_PORT = String(runtime.server.port);
     return createFakeDownstreamWs<WatchStreamSocketData>(
       {
         wsType: "watch-stream",

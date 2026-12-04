@@ -4,11 +4,6 @@ import { createHmac } from "node:crypto";
 import type { CredentialCache } from "../credential-cache.js";
 import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 setTestSigningKey();
 initSigningKey();
@@ -46,11 +41,6 @@ mock.module("../logger.js", () => ({
 // Config and credential singletons the plain handler reads at request time.
 let activeCredentials: CredentialCache;
 
-mock.module("../config.js", () => ({
-  ...realConfig,
-  getConfig: makeConfig,
-}));
-
 mock.module("../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
 }));
@@ -74,14 +64,6 @@ const APP_SECRET = "test-whatsapp-app-secret";
 afterEach(() => {
   fetchMock = mock(async () => new Response());
 });
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  };
-}
 
 /**
  * Build a WhatsApp webhook payload that normalizes to an empty messages array

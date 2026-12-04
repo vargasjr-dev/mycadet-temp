@@ -4,11 +4,6 @@ import type { Logger } from "pino";
 import "../__tests__/test-preload.js";
 
 import type { DiscordInboundEvent } from "../channels/inbound-event.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 const seededContacts: Array<{
   externalUserId: string;
   externalChatId?: string;

@@ -16,11 +16,6 @@ import type { CredentialCache } from "../credential-cache.js";
 import { credentialKey } from "../credential-key.js";
 import { LOG_FILE_JSON_PATTERN, initLogger } from "../logger.js";
 import "./test-preload.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 /**
  * Asserts normalizer drops against a real gateway logger rather than a spy,
@@ -59,13 +54,6 @@ mock.module("../fetch.js", () => ({
 // Config and credential singletons the plain handler reads at request time.
 const activeCredentials = makeCaches().credentials;
 
-mock.module("../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => activeConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => activeConfig?.tunnelBaseUrl,
-      getGatewayPort: () => activeConfig?.port ?? 7830,
-}));
-
 mock.module("../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
 }));
@@ -87,8 +75,6 @@ const {
   resetDropLogForTests,
 } = await import("../http/routes/telegram-webhook.js");
 const { resetForTests } = await import("../telegram/dedup.js");
-
-const activeConfig = makeConfig();
 
 const SECRET = "test-webhook-secret";
 const GROUP_CHAT_ID = -1001234567890;
@@ -115,13 +101,6 @@ function readLogRecords(): Array<Record<string, unknown>> {
         .filter((line) => line.trim() !== "")
         .map((line) => JSON.parse(line) as Record<string, unknown>),
     );
-}
-
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-  };
 }
 
 function makeCaches() {

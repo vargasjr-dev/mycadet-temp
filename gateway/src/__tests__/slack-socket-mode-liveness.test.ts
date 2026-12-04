@@ -1,8 +1,3 @@
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 /**
  * Connection-lifecycle tests for the Slack Socket Mode client.
  *
@@ -163,7 +158,8 @@ class FakeSocket implements SlackSocketLike {
   }
 }
 
-function makeConfig(): SlackSocketModeConfig {
+/** The socket-mode client's own config — unrelated to gateway env config. */
+function makeSocketModeConfig(): SlackSocketModeConfig {
   return {
     appToken: "xapp-test",
     botToken: "xoxb-test",
@@ -187,7 +183,7 @@ async function startClient(
 ) {
   const clock = new FakeClock();
   const sockets: FakeSocket[] = [];
-  const client = new SlackSocketModeClient(makeConfig(), onEvent, {
+  const client = new SlackSocketModeClient(makeSocketModeConfig(), onEvent, {
     createSocket: () => {
       const socket = new FakeSocket();
       sockets.push(socket);

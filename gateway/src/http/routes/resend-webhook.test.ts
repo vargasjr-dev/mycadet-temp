@@ -5,12 +5,6 @@ import { credentialKey } from "../../credential-key.js";
 
 // --- Mocks ----------------------------------------------------------------
 
-import * as realConfig from "../../config.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 const handleInboundMock = mock(() =>
   Promise.resolve({ forwarded: true, rejected: false } as Record<
     string,
@@ -37,13 +31,6 @@ mock.module("../../runtime/client.js", () => ({
 
 // Config and credential singletons the plain handler reads at request time.
 let activeCredentials: CredentialCache;
-
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => config?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => config?.tunnelBaseUrl,
-      getGatewayPort: () => config?.port ?? 7830,
-}));
 
 mock.module("../../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
@@ -139,8 +126,6 @@ describe("normalizeResendToCadetPayload sender authentication", () => {
 // after the prefix and HMACs `${svix-id}.${svix-timestamp}.${rawBody}`.
 const SECRET_BYTES = Buffer.from("resend-webhook-secret-key-bytes");
 const WEBHOOK_SECRET = `whsec_${SECRET_BYTES.toString("base64")}`;
-
-const config = {} as unknown as GatewayConfig;
 
 function makeCaches(opts?: { apiKey?: string; apiKeyThrows?: boolean }) {
   const credentials = {

@@ -20,11 +20,6 @@ import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import type { ScopeProfile } from "../auth/types.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 setTestSigningKey();
 initSigningKey();
@@ -94,14 +89,6 @@ const { actorTokenRecords } = await import("../db/schema.js");
 const { actorTokenRecordHash, __resetLastUsedDebounceForTests } =
   await import("../auth/actor-token-revocation.js");
 const { refreshRouteSchema } = await import("../ipc/route-schema-cache.js");
-let proxyConfig: GatewayConfig;
-
-mock.module("../config.js", () => ({
-  getRuntimeTimeoutMs: () => 30000,
-  getAssistantRuntimeBaseUrl: () => proxyConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => proxyConfig?.tunnelBaseUrl,
-      getGatewayPort: () => proxyConfig?.port ?? 7830,
-}));
 
 const { handleRuntimeProxy } = await import("../http/routes/runtime-proxy.js");
 
@@ -169,14 +156,6 @@ function readRow(rawToken: string) {
     .get();
 }
 
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  };
-}
-
 function messageRequest(token?: string, opts: { ipc?: boolean } = {}): Request {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -229,8 +208,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
     const jwt = mintEdge(ACTOR_SUB);
     insertTokenRecord(jwt, "active");
     const before = Date.now();
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(messageRequest(jwt), CLIENT_IP);
 
     expect(res.status).toBe(200);
@@ -245,8 +222,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
     insertTokenRecord(activeJwt, "active");
     insertTokenRecord(derivedJwt, "derived");
     const before = Date.now();
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(messageRequest(derivedJwt), CLIENT_IP);
 
     expect(res.status).toBe(200);
@@ -263,8 +238,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
       .set({ updatedAt: seeded })
       .where(eq(actorTokenRecords.tokenHash, actorTokenRecordHash(jwt)))
       .run();
-
-    proxyConfig = makeConfig(makeConfig());
     await handleRuntimeProxy(messageRequest(jwt), CLIENT_IP);
 
     const row = readRow(jwt);
@@ -279,8 +252,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
     const activeJwt = mintEdge(ACTOR_SUB, 1800);
     insertTokenRecord(revokedJwt, "revoked");
     insertTokenRecord(activeJwt, "active");
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(messageRequest(revokedJwt), CLIENT_IP);
 
     expect(res.status).toBe(401);
@@ -292,8 +263,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
   test("an expired token is rejected and stamps nothing", async () => {
     const expiredJwt = mintEdge(ACTOR_SUB, -60);
     insertTokenRecord(expiredJwt, "active");
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(messageRequest(expiredJwt), CLIENT_IP);
 
     expect(res.status).toBe(401);
@@ -305,8 +274,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
     const jwt = mintEdge(ACTOR_SUB);
     insertTokenRecord(jwt, "active");
     const before = Date.now();
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(
       messageRequest(jwt, { ipc: true }),
       CLIENT_IP,
@@ -323,8 +290,6 @@ describe("runtime proxy (HTTP) device stamping", () => {
     const activeJwt = mintEdge(ACTOR_SUB, 1800);
     insertTokenRecord(revokedJwt, "revoked");
     insertTokenRecord(activeJwt, "active");
-
-    proxyConfig = makeConfig(makeConfig());
     const res = await handleRuntimeProxy(
       messageRequest(revokedJwt, { ipc: true }),
       CLIENT_IP,

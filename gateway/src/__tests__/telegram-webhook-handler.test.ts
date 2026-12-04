@@ -9,11 +9,6 @@ import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { testWorkspaceDir } from "./test-preload.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 setTestSigningKey();
 initSigningKey();
@@ -32,15 +27,7 @@ mock.module("../fetch.js", () => ({
 
 // Config and credential singletons the plain handler reads at request time;
 // tests swap them per test for isolation.
-let activeConfig: GatewayConfig;
 let activeCredentials: CredentialCache;
-
-mock.module("../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => activeConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => activeConfig?.tunnelBaseUrl,
-      getGatewayPort: () => activeConfig?.port ?? 7830,
-}));
 
 mock.module("../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
@@ -63,15 +50,6 @@ const {
   resetDropLogForTests,
 } = await import("../http/routes/telegram-webhook.js");
 const { resetForTests } = await import("../telegram/dedup.js");
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  const merged: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  };
-  return merged;
-}
 
 function makeTelegramPayload(text: string, updateId = 1001) {
   return {
@@ -130,7 +108,6 @@ beforeEach(async () => {
   resetForTests();
   resetBotIdentityForTests();
   resetDropLogForTests();
-  activeConfig = makeConfig();
   activeCredentials = makeCaches().credentials;
   // P3 admission policy cache is required by `handleInbound`; init fresh
   // per test so the cache state mirrors the freshly-reset gateway DB.
@@ -252,7 +229,6 @@ describe("telegram webhook handler: replyCallbackUrl", () => {
     const saved = process.env.GATEWAY_PORT;
     process.env.GATEWAY_PORT = "9000";
     try {
-      activeConfig = makeConfig({});
       installFetchMock();
 
       const payload = makeTelegramPayload("hello");
@@ -277,7 +253,6 @@ describe("telegram webhook handler: replyCallbackUrl", () => {
     const saved = process.env.GATEWAY_PORT;
     delete process.env.GATEWAY_PORT;
     try {
-      activeConfig = makeConfig({});
       installFetchMock();
 
       const payload = makeTelegramPayload("hello", 2001);
@@ -305,7 +280,6 @@ describe("telegram webhook handler: replyCallbackUrl", () => {
       }),
     );
     try {
-      activeConfig = makeConfig({});
       installFetchMock();
 
       const payload = makeTelegramPayload("hello ingress");
@@ -328,7 +302,6 @@ describe("telegram webhook handler: replyCallbackUrl", () => {
     const saved = process.env.GATEWAY_PORT;
     process.env.GATEWAY_PORT = "9000";
     try {
-      activeConfig = makeConfig({});
       installFetchMock();
 
       const base = makeTelegramPayload("hello topic", 2002);
@@ -354,7 +327,6 @@ describe("telegram webhook handler: replyCallbackUrl", () => {
 
 describe("telegram webhook handler: /new rejection", () => {
   test("/start with payload forwards command intent metadata, does not reset conversation, and suppresses ACK", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeTelegramPayload("/start deep-link-token", 2501);
@@ -385,7 +357,6 @@ describe("telegram webhook handler: /new rejection", () => {
   });
 
   test("bare /start (no payload) sends ACK and forwards to runtime", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeTelegramPayload("/start", 2503);
@@ -417,7 +388,6 @@ describe("telegram webhook handler: /new rejection", () => {
   test("/start on an unrouted chat forwards instead of sending a setup notice", async () => {
     // Regression: an unrouted chat used to hit the unmapped `reject` policy
     // and get a "not fully set up" notice instead of reaching the assistant.
-    activeConfig = makeConfig();
     installFetchMock();
 
     const payload = makeTelegramPayload("/start", 2502);
@@ -441,7 +411,6 @@ describe("telegram webhook handler: /new rejection", () => {
   });
 
   test("/new on an unrouted chat resets instead of sending a rejection notice", async () => {
-    activeConfig = makeConfig();
     installFetchMock();
 
     const payload = makeTelegramPayload("/new", 3001);
@@ -461,7 +430,6 @@ describe("telegram webhook handler: /new rejection", () => {
   });
 
   test("/new succeeds and sends confirmation when routing matches", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeTelegramPayload("/new", 4001);
@@ -501,8 +469,6 @@ describe("telegram webhook handler: in-flight dedup", () => {
     const firstBlocks = new Promise<void>((r) => {
       resolveFirst = r;
     });
-
-    activeConfig = makeConfig({});
 
     // Install a fetch mock where the runtime inbound call blocks on the first
     // invocation and responds immediately on subsequent ones.
@@ -576,7 +542,6 @@ describe("telegram webhook handler: in-flight dedup", () => {
   });
 
   test("failed processing unreserves, allowing retry to be processed normally", async () => {
-    activeConfig = makeConfig({});
 
     let callCount = 0;
     fetchMock = mock(
@@ -642,7 +607,6 @@ describe("telegram webhook handler: in-flight dedup", () => {
   });
 
   test("after successful processing, duplicates return cached success", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
     const payload = makeTelegramPayload("hello", 9003);
 
@@ -684,7 +648,6 @@ function makeCallbackQueryPayload(data: string, updateId = 7001) {
 
 describe("telegram webhook handler: callback_query forwarding", () => {
   test("forwards callback_query data to the runtime with callback metadata", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeCallbackQueryPayload("apr:run-abc:approve", 7001);
@@ -705,7 +668,6 @@ describe("telegram webhook handler: callback_query forwarding", () => {
   });
 
   test("acknowledges the callback query via answerCallbackQuery after forwarding", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeCallbackQueryPayload("apr:run-xyz:reject", 7002);
@@ -724,7 +686,6 @@ describe("telegram webhook handler: callback_query forwarding", () => {
   });
 
   test("does not call answerCallbackQuery for regular text messages", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeTelegramPayload("hello", 7003);
@@ -742,7 +703,6 @@ describe("telegram webhook handler: callback_query forwarding", () => {
   });
 
   test("regular text messages do not include callback metadata in runtime payload", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
 
     const payload = makeTelegramPayload("hello", 7004);
@@ -778,7 +738,6 @@ describe("telegram webhook handler: rooms", () => {
   }
 
   test("a supergroup message that mentions the bot is forwarded with the room facts", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
 
     const res = await handleTelegramWebhook(
@@ -799,7 +758,6 @@ describe("telegram webhook handler: rooms", () => {
   });
 
   test("the bot's identity is resolved once and reused across updates", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
 
     await handleTelegramWebhook(makeWebhookRequest(makeGroupPayload(5101)));
@@ -814,7 +772,6 @@ describe("telegram webhook handler: rooms", () => {
   test("a private-chat message never asks Telegram who the bot is", async () => {
     // Private chats are admitted without the identity, so a deployment that
     // only ever sees them makes no getMe call at all.
-    activeConfig = makeConfig({});
     installFetchMock();
 
     await handleTelegramWebhook(
@@ -830,7 +787,6 @@ describe("telegram webhook handler: rooms", () => {
   test("/new@bot in a supergroup resets the group conversation", async () => {
     // Telegram spells a group command `/new@username`; the route's parser
     // must see `/new`, or the reset silently becomes an ordinary message.
-    activeConfig = makeConfig({});
     installFetchMock();
 
     const res = await handleTelegramWebhook(
@@ -852,7 +808,6 @@ describe("telegram webhook handler: rooms", () => {
   });
 
   test("a supergroup message that does not address the bot never reaches the runtime", async () => {
-    activeConfig = makeConfig({});
     installFetchMock();
 
     const res = await handleTelegramWebhook(

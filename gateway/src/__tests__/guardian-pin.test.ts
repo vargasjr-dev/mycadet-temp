@@ -4,7 +4,6 @@ import { getLogger } from "../logger.js";
 import {
   GUARDIAN_PRINCIPAL,
   TUNNEL_USER_ID,
-  makeConfig,
   mintEdgeToken,
   mintServiceEdgeToken,
 } from "./runtime-stream-test-utils.js";
@@ -55,7 +54,7 @@ afterEach(() => {
  * treated as the owner. This is the only place a non-guardian can be refused.
  */
 describe("authorizeGuardianStream: the actor token path", () => {
-  const authorize = (token?: string, config = makeConfig()) =>
+  const authorize = (token?: string) =>
     authorizeGuardianStream(
       new Request(token ? `${STREAM_URL}?token=${token}` : STREAM_URL, {
         headers: { upgrade: "websocket" },

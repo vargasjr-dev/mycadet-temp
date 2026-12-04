@@ -9,11 +9,6 @@ import { initSigningKey } from "../auth/token-service.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 import { resetAdmissionPolicyCache } from "../risk/admission-policy-cache.js";
 import { initGatewayDb, resetGatewayDb } from "../db/connection.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 setTestSigningKey();
 initSigningKey();
@@ -56,16 +51,8 @@ mock.module("../logger.js", () => ({
 
 // Config, credential, and config-file singletons the plain handlers read at
 // request time; tests swap them per call for isolation.
-let activeConfig: GatewayConfig;
 let activeCredentials: CredentialCache;
 let activeConfigFile: ConfigFileCache;
-
-mock.module("../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => activeConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => activeConfig?.tunnelBaseUrl,
-      getGatewayPort: () => activeConfig?.port ?? 7830,
-}));
 
 mock.module("../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
@@ -84,7 +71,6 @@ const { handleTwilioStatusWebhook } =
 const AUTH_TOKEN = "test-twilio-auth-token";
 
 beforeEach(async () => {
-  activeConfig = makeConfig();
   activeCredentials = makeCaches().credentials;
   activeConfigFile = makeCaches().configFile;
   // The voice webhook resolves the phone admission floor; init the cache
@@ -155,15 +141,6 @@ function expectFailureDiagnosticLog(params: {
   const serializedLogs = JSON.stringify(logCalls);
   expect(serializedLogs).not.toContain(params.invalidSignature);
   expect(serializedLogs).not.toContain(AUTH_TOKEN);
-}
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  const merged: GatewayConfig = {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  };
-  return merged;
 }
 
 /** Create mock caches for Twilio webhook tests. */
@@ -377,7 +354,6 @@ describe("Twilio voice webhook", () => {
   });
 
   test("rejects oversized payload via Content-Length header", async () => {
-    activeConfig = makeConfig();
     const req = new Request("http://localhost:7830/webhooks/twilio/voice", {
       method: "POST",
       headers: {
@@ -392,7 +368,6 @@ describe("Twilio voice webhook", () => {
   });
 
   test("rejects oversized payload via actual body size", async () => {
-    activeConfig = makeConfig();
     const largeBody = "CallSid=" + "A".repeat(1024 * 1024);
     const url = "http://localhost:7830/webhooks/twilio/voice";
     const signature = computeSignature(
@@ -805,9 +780,7 @@ describe("Twilio webhook signature with canonical ingress base URL", () => {
         ),
     );
 
-    activeConfig = makeConfig({
-      tunnelBaseUrl: "https://staging-tunnel.mycadet.ai",
-    });
+    process.env.TUNNEL_BASE_URL = "https://staging-tunnel.mycadet.ai";
 
     const platformCallbackUrl =
       `https://staging-cloud.mycadet.ai/v1/gateway/callbacks/${assistantId}` +
@@ -914,8 +887,6 @@ describe("Twilio webhook force retry", () => {
         refreshCount++;
       },
     } as unknown as ConfigFileCache;
-
-    activeConfig = makeConfig();
     activeCredentials = credentials;
     activeConfigFile = configFile;
 
@@ -969,8 +940,6 @@ describe("Twilio webhook force retry", () => {
       getRecord: () => undefined,
       refreshNow: () => {},
     } as unknown as ConfigFileCache;
-
-    activeConfig = makeConfig();
     activeCredentials = credentials;
     activeConfigFile = configFile;
 
@@ -997,8 +966,6 @@ describe("Twilio webhook force retry", () => {
       getRecord: () => undefined,
       refreshNow: () => {},
     } as unknown as ConfigFileCache;
-
-    activeConfig = makeConfig();
     activeCredentials = credentials;
     activeConfigFile = configFile;
 

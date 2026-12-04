@@ -1,19 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { normalizeSlackReactionAdded } from "../slack/reaction-normalizer.js";
 import type { SlackReactionEvent } from "../slack/message-schemas.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  } as GatewayConfig;
-}
 
 function makeReactionEvent(
   overrides?: Partial<SlackReactionEvent>,
@@ -34,7 +21,6 @@ function makeReactionEvent(
 
 describe("normalizeSlackReactionAdded", () => {
   test("normalizes a reaction_added event with callbackData", () => {
-    const config = makeConfig({});
     const event = makeReactionEvent();
     const result = normalizeSlackReactionAdded(event, "ev-1");
 
@@ -51,7 +37,6 @@ describe("normalizeSlackReactionAdded", () => {
   });
 
   test("resolves a standard name to its character in the adapter, keeping the spelling everywhere it is load-bearing", () => {
-    const config = makeConfig({});
     const result = normalizeSlackReactionAdded(
       makeReactionEvent(),
       "ev-9",
@@ -66,7 +51,6 @@ describe("normalizeSlackReactionAdded", () => {
   });
 
   test("resolves a skin tone suffix to the toned character", () => {
-    const config = makeConfig({});
     const result = normalizeSlackReactionAdded(
       makeReactionEvent({ reaction: "thumbsup::skin-tone-3" }),
       "ev-10",
@@ -79,7 +63,6 @@ describe("normalizeSlackReactionAdded", () => {
   });
 
   test("a name outside Slack's standard list stays a shortcode in Slack's namespace", () => {
-    const config = makeConfig({});
     const result = normalizeSlackReactionAdded(
       makeReactionEvent({ reaction: "blob_wave" }),
       "ev-11",
@@ -92,7 +75,6 @@ describe("normalizeSlackReactionAdded", () => {
   });
 
   test("encodes emoji name in callbackData", () => {
-    const config = makeConfig({});
     const event = makeReactionEvent({ reaction: "white_check_mark" });
     const result = normalizeSlackReactionAdded(event, "ev-2");
 
@@ -105,7 +87,6 @@ describe("normalizeSlackReactionAdded", () => {
   // not by the normalizer. This test verifies the normalizer no longer
   // performs that check — it normalizes successfully regardless of user.
   test("does not filter reactions by bot user (handled upstream)", () => {
-    const config = makeConfig();
     const event = makeReactionEvent({ user: "BOT1" });
     const result = normalizeSlackReactionAdded(event, "ev-3");
 
@@ -114,7 +95,6 @@ describe("normalizeSlackReactionAdded", () => {
   });
 
   test("resolves unrouted DM channels to the local assistant", () => {
-    const config = makeConfig();
     const event = makeReactionEvent({
       item: { type: "message", channel: "D999", ts: "111.222" },
     });
@@ -127,7 +107,6 @@ describe("normalizeSlackReactionAdded", () => {
   test("resolves unrouted public channels to the local assistant", () => {
     // Previously dropped here because the unmapped policy rejected them. The
     // gateway now normalizes them and lets the admission floor decide.
-    const config = makeConfig();
     const event = makeReactionEvent({
       item: { type: "message", channel: "C999", ts: "111.222" },
     });
@@ -138,7 +117,6 @@ describe("normalizeSlackReactionAdded", () => {
   });
 
   test("generates unique externalMessageId including reaction name and user", () => {
-    const config = makeConfig({});
     const event = makeReactionEvent({ reaction: "alarm_clock" });
     const result = normalizeSlackReactionAdded(event, "ev-7");
 
@@ -149,7 +127,6 @@ describe("normalizeSlackReactionAdded", () => {
   });
 
   test("two users reacting same emoji produce different externalMessageIds", () => {
-    const config = makeConfig({});
     const event1 = makeReactionEvent({ user: "U001" });
     const event2 = makeReactionEvent({ user: "U002" });
     // One event id across both, so the reactor is the only thing that can

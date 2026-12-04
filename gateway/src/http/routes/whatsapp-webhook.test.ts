@@ -3,11 +3,6 @@ import * as realConfig from "../../config.js";
 import * as realCredentialCache from "../../credential-cache.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 const handleInboundMock = mock(() =>
   Promise.resolve({ forwarded: true, rejected: false }),
@@ -83,13 +78,6 @@ let activeCredentials: CredentialCache;
 // Partial overrides keep the rest of each real module intact for the
 // handler's other imports.
 
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => baseConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => baseConfig?.tunnelBaseUrl,
-      getGatewayPort: () => baseConfig?.port ?? 7830,
-}));
-
 mock.module("../../credential-cache.js", () => ({
   ...realCredentialCache,
   getCredentials: () => activeCredentials,
@@ -104,8 +92,6 @@ const { getWhatsappDedupCache, resetForTests } =
   await import("../../whatsapp/dedup.js");
 
 activeCredentials = makeCaches().credentials;
-
-const baseConfig: GatewayConfig = { assistantRuntimeBaseUrl: "http://localhost:7821", port: 7830,  };
 
 /** Create mock caches for the WhatsApp webhook handler. */
 function makeCaches() {

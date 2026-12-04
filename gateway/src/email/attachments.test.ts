@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import type { Logger } from "pino";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import type { EmailAttachment } from "./normalize.js";
 
 // --- Mocks ----------------------------------------------------------------
@@ -34,8 +29,6 @@ const silentLog = {
   debug: () => {},
   error: () => {},
 } as unknown as Logger;
-
-const config = {} as unknown as GatewayConfig;
 
 function att(overrides?: Partial<EmailAttachment>): EmailAttachment {
   return {

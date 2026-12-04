@@ -16,11 +16,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/bun-sqlite";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import { SlackStore } from "../db/slack-store.js";
 import * as schema from "../db/schema.js";
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
@@ -116,15 +111,6 @@ const OUR_BOT_ID = "B0000000SELF";
 const OTHER_BOT_ID = "B0000000OTHR";
 
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1_000;
-
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    // Intentionally empty: no conversation_id entry for CHANNEL, so
-    // `isChannelSubscribed` cannot mask the arming behaviour under test.
-  };
-}
 
 function createSlackStore(): { rawDb: Database; store: SlackStore } {
   const rawDb = new Database(":memory:");

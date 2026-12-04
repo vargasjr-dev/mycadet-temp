@@ -1,9 +1,4 @@
 import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "../runtime/client.js";
 
@@ -58,14 +53,6 @@ const { handleInbound } = await import("../handlers/handle-inbound.js");
 const { initGatewayDb, resetGatewayDb } = await import("../db/connection.js");
 const { resetAdmissionPolicyCache } =
   await import("../risk/admission-policy-cache.js");
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  } as GatewayConfig;
-}
 
 function makeEvent(
   overrides: Partial<SlackAppMentionEvent> = {},
@@ -419,8 +406,6 @@ describe("normalizeSlackAppMention with display name", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     });
-
-    const config = makeConfig();
     const event = makeEvent({ user: "U_WITH_NAME" });
 
     // First call: cache miss, fires background fetch, no display name yet
@@ -463,8 +448,6 @@ describe("normalizeSlackAppMention with display name", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     });
-
-    const config = makeConfig();
     const event = makeEvent({ user: "U_PREWARM" });
 
     // Pre-warm the cache with an explicit async call
@@ -500,8 +483,6 @@ describe("normalizeSlackAppMention with display name", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     });
-
-    const config = makeConfig();
     const event = makeEvent({ user: "U_WITH_TZ" });
     await resolveSlackUser("U_WITH_TZ", "xoxb-test");
 
@@ -544,8 +525,6 @@ describe("normalizeSlackAppMention with display name", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     });
-
-    const config = makeConfig();
     const event = makeEvent({
       text: "<@U123BOT> <@ULEO> please look",
     });
@@ -570,8 +549,6 @@ describe("normalizeSlackAppMention with display name", () => {
     fetchMock = mock(async () => {
       return new Response("", { status: 500 });
     });
-
-    const config = makeConfig();
     const event = makeEvent({
       text: "<@U123BOT> <@UFAIL> please look",
     });
@@ -593,7 +570,6 @@ describe("normalizeSlackAppMention with display name", () => {
   });
 
   test("omits displayName when bot token is not configured", () => {
-    const config = makeConfig();
     const event = makeEvent();
     const result = normalizeSlackAppMention(event, "evt-dn-2");
 
@@ -606,8 +582,6 @@ describe("normalizeSlackAppMention with display name", () => {
     fetchMock = mock(async () => {
       return new Response("", { status: 500 });
     });
-
-    const config = makeConfig();
     const event = makeEvent();
     const result = normalizeSlackAppMention(
       event,

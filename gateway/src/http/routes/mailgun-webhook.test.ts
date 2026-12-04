@@ -5,12 +5,6 @@ import { credentialKey } from "../../credential-key.js";
 
 // --- Mocks ----------------------------------------------------------------
 
-import * as realConfig from "../../config.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 const handleInboundMock = mock(() =>
   Promise.resolve({ forwarded: true, rejected: false } as Record<
     string,
@@ -37,13 +31,6 @@ mock.module("../../runtime/client.js", () => ({
 
 // Config and credential singletons the plain handler reads at request time.
 let activeCredentials: CredentialCache;
-
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => config?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => config?.tunnelBaseUrl,
-      getGatewayPort: () => config?.port ?? 7830,
-}));
 
 mock.module("../../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
@@ -175,8 +162,6 @@ describe("normalizeMailgunToCadetPayload sender authentication", () => {
 // --- API-key resolution ----------------------------------------------------
 
 const SIGNING_KEY = "test-mailgun-signing-key";
-
-const config = {} as unknown as GatewayConfig;
 
 function makeCaches(opts?: { apiKey?: string; apiKeyThrows?: boolean }) {
   const credentials = {

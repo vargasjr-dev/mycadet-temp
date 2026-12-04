@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import type { Logger } from "pino";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import { StringDedupCache } from "../dedup-cache.js";
 import type { CadetEmailPayload } from "../email/normalize.js";
 
@@ -41,8 +36,6 @@ mock.module("../runtime/client.js", () => ({
   resetConversation: mock(() => Promise.resolve()),
 }));
 
-const attachmentConfig = {} as unknown as GatewayConfig;
-
 const { runEmailInboundPipeline } =
   await import("../email/inbound-pipeline.js");
 
@@ -52,8 +45,6 @@ const silentLog = {
   debug: () => {},
   error: () => {},
 } as unknown as Logger;
-
-const config = {} as GatewayConfig;
 
 const payload: CadetEmailPayload = {
   from: "alice@example.com",

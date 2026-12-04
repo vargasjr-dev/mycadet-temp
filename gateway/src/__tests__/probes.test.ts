@@ -14,13 +14,6 @@ for (const [k, v] of Object.entries(env)) {
   process.env[k] = v;
 }
 
-mock.module("../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => undefined,
-      getGatewayPort: () => 7830,
-}));
-
 const { handleTelegramWebhook } = await import(
   "../http/routes/telegram-webhook.js"
 );

@@ -10,11 +10,6 @@
  * verification intercept so the test exercises only the admission gate.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "../runtime/client.js";
 import type { GatewayInboundEvent } from "../channels/inbound-event.js";
@@ -65,14 +60,6 @@ const { resetAdmissionPolicyCache } =
 const { handleInbound } = await import("../handlers/handle-inbound.js");
 
 let store: InstanceType<typeof AdmissionPolicyStore>;
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  } as GatewayConfig;
-}
 
 function makeEvent(
   overrides: Record<string, unknown> = {},

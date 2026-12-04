@@ -6,11 +6,6 @@ import { credentialKey } from "../../credential-key.js";
 // --- Mocks ----------------------------------------------------------------
 
 import * as realConfig from "../../config.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 type MockInboundResult = {
   forwarded: boolean;
   rejected: boolean;
@@ -47,15 +42,7 @@ mock.module("../../runtime/client.js", () => ({
 
 // Config and credential singletons the plain handler reads at request time.
 // Tests swap `activeConfig` / `activeCredentials` per test for isolation.
-let activeConfig: GatewayConfig;
 let activeCredentials: CredentialCache;
-
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => activeConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => activeConfig?.tunnelBaseUrl,
-      getGatewayPort: () => activeConfig?.port ?? 7830,
-}));
 
 mock.module("../../credential-cache.js", () => ({
   getCredentials: () => activeCredentials,
@@ -75,8 +62,6 @@ function computeSignature(body: string, secret: string): string {
     "sha256=" + createHmac("sha256", secret).update(body, "utf8").digest("hex")
   );
 }
-
-const baseConfig: GatewayConfig = { assistantRuntimeBaseUrl: "http://localhost:7821", port: 7830,  };
 
 function makeEmailPayload(overrides?: {
   from?: string;
@@ -135,8 +120,6 @@ function makeCaches(secret?: string) {
   } as unknown as CredentialCache;
   return { credentials };
 }
-
-activeConfig = baseConfig;
 activeCredentials = makeCaches().credentials;
 
 // --- Tests ----------------------------------------------------------------
@@ -144,7 +127,6 @@ activeCredentials = makeCaches().credentials;
 describe("email-webhook", () => {
   beforeEach(() => {
     resetForTests();
-    activeConfig = baseConfig;
     activeCredentials = makeCaches().credentials;
     handleInboundMock.mockClear();
     handleInboundMock.mockResolvedValue({ forwarded: true, rejected: false });

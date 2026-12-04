@@ -19,11 +19,6 @@
 import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { resolvePublicBaseWssUrl } from "../../runtime/client.js";
 
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import type { ConfigFileCache } from "../../config-file-cache.js";
 import * as realGatewayClient from "@mycadet/gateway-client";
 import * as realConfig from "../../config.js";
@@ -92,8 +87,6 @@ mock.module("../../risk/admission-policy-cache.js", () => ({
 
 // ── Test config ────────────────────────────────────────────────────────
 
-const baseConfig: GatewayConfig = { assistantRuntimeBaseUrl: "http://localhost:7821", port: 7830,  };
-
 function makeVoiceRequest(
   params: Record<string, string>,
   queryString = "",
@@ -129,13 +122,6 @@ function makeCachesWithPhoneNumbers(mapping?: Record<string, string>) {
 
 // Config and config-file singletons the plain handler reads at request time.
 let activeConfigFile: ConfigFileCache;
-
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => baseConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => baseConfig?.tunnelBaseUrl,
-      getGatewayPort: () => baseConfig?.port ?? 7830,
-}));
 
 mock.module("../../credential-cache.js", () => ({
   getCredentials: () => ({
@@ -346,7 +332,7 @@ describe("twilio voice webhook handler", () => {
 
 describe("resolvePublicBaseWssUrl", () => {
   afterEach(() => {
-    delete baseConfig.tunnelBaseUrl;
+    delete process.env.TUNNEL_BASE_URL;
   });
 
   test("returns undefined when neither tunnelBaseUrl nor configFile publicBaseUrl is set", () => {
@@ -354,7 +340,7 @@ describe("resolvePublicBaseWssUrl", () => {
   });
 
   test("uses tunnelBaseUrl + cloudAssistantId when both are present", () => {
-    baseConfig.tunnelBaseUrl = "https://dev-tunnel.mycadet.ai";
+    process.env.TUNNEL_BASE_URL = "https://dev-tunnel.mycadet.ai";
     const result = resolvePublicBaseWssUrl(
       undefined,
       "abc12345-0000-0000-0000-000000000000",
@@ -382,7 +368,7 @@ describe("resolvePublicBaseWssUrl", () => {
   });
 
   test("falls back to configFile publicBaseUrl when cloudAssistantId is missing", () => {
-    baseConfig.tunnelBaseUrl = "https://dev-tunnel.mycadet.ai";
+    process.env.TUNNEL_BASE_URL = "https://dev-tunnel.mycadet.ai";
     const mockConfigFile = {
       getString: (section: string, key: string) =>
         section === "ingress" && key === "publicBaseUrl"
@@ -396,7 +382,7 @@ describe("resolvePublicBaseWssUrl", () => {
   });
 
   test("uses assistant ID from validated platform callback URL with Tunnel", () => {
-    baseConfig.tunnelBaseUrl = "https://staging-tunnel.mycadet.ai";
+    process.env.TUNNEL_BASE_URL = "https://staging-tunnel.mycadet.ai";
     const result = resolvePublicBaseWssUrl(
       undefined,
       undefined,
@@ -408,7 +394,7 @@ describe("resolvePublicBaseWssUrl", () => {
   });
 
   test("prefers validated platform callback URL over stale configFile publicBaseUrl", () => {
-    baseConfig.tunnelBaseUrl = "https://staging-tunnel.mycadet.ai";
+    process.env.TUNNEL_BASE_URL = "https://staging-tunnel.mycadet.ai";
     const mockConfigFile = {
       getString: (section: string, key: string) =>
         section === "ingress" && key === "publicBaseUrl"
@@ -426,7 +412,7 @@ describe("resolvePublicBaseWssUrl", () => {
   });
 
   test("does not use a cloud callback URL as the websocket base", () => {
-    baseConfig.tunnelBaseUrl = "https://staging-tunnel.mycadet.ai";
+    process.env.TUNNEL_BASE_URL = "https://staging-tunnel.mycadet.ai";
     const mockConfigFile = {
       getString: (section: string, key: string) =>
         section === "ingress" && key === "publicBaseUrl"
@@ -440,7 +426,7 @@ describe("resolvePublicBaseWssUrl", () => {
   });
 
   test("strips trailing slash from tunnelBaseUrl before joining assistant ID", () => {
-    baseConfig.tunnelBaseUrl = "https://dev-tunnel.mycadet.ai/";
+    process.env.TUNNEL_BASE_URL = "https://dev-tunnel.mycadet.ai/";
     const result = resolvePublicBaseWssUrl(
       undefined,
       "abc12345-0000-0000-0000-000000000000",

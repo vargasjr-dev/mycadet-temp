@@ -1,9 +1,4 @@
 import { describe, it, expect, mock, beforeEach, afterEach } from "bun:test";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import type { CredentialCache } from "../credential-cache.js";
 import type { ConfigFileCache } from "../config-file-cache.js";
 import { credentialKey } from "../credential-key.js";
@@ -24,8 +19,6 @@ mock.module("../fetch.js", () => ({
 }));
 
 const { sendTelegramReply } = await import("./send.js");
-
-const baseConfig: GatewayConfig = { assistantRuntimeBaseUrl: "http://localhost:7821", port: 7830,  };
 
 /** Mock credential cache providing test bot token. */
 const testCreds: CredentialCache = {

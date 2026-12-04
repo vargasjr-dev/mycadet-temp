@@ -14,11 +14,6 @@ import "./test-preload.js";
 import { setTestSigningKey } from "./helpers/signing-key.js";
 import { initSigningKey, mintToken } from "../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../auth/policy.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 setTestSigningKey();
 initSigningKey();
@@ -44,25 +39,10 @@ mock.module("../fetch.js", () => ({
   fetchImpl: (...args: Parameters<FetchFn>) => fetchMock(...args),
 }));
 
-let proxyConfig: GatewayConfig;
 
 const actualConfig = await import("../config.js");
-mock.module("../config.js", () => ({
-  ...actualConfig,
-  getAssistantRuntimeBaseUrl: () => proxyConfig?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => proxyConfig?.tunnelBaseUrl,
-      getGatewayPort: () => proxyConfig?.port ?? 7830,
-}));
 
 const { dispatchRoute } = await import("../http/router.js");
-
-function makeConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    ...overrides,
-  };
-}
 
 let capturedUrl: string | null = null;
 
@@ -73,7 +53,6 @@ afterEach(() => {
 
 describe("the runtime-proxy catch-all serves every verb", () => {
   test("a POST the table doesn't mirror forwards to the daemon's flat path", async () => {
-    proxyConfig = makeConfig();
     fetchMock = mock(async (input) => {
       capturedUrl = String(input);
       return new Response(JSON.stringify({ ok: true }), {
@@ -102,11 +81,10 @@ describe("the runtime-proxy catch-all serves every verb", () => {
     // assistant-scoped spelling flattened onto the daemon's flat surface.
     expect(response).not.toBeNull();
     expect(response!.status).toBe(200);
-    expect(capturedUrl).toBe("http://localhost:7821/v1/messages");
+    expect(capturedUrl).toBe("http://127.0.0.1:7821/v1/messages");
   });
 
   test("a DELETE falls through the same way", async () => {
-    proxyConfig = makeConfig();
     fetchMock = mock(async (input) => {
       capturedUrl = String(input);
       return new Response(null, { status: 204 });
@@ -126,11 +104,10 @@ describe("the runtime-proxy catch-all serves every verb", () => {
 
     expect(response).not.toBeNull();
     expect(response!.status).toBe(204);
-    expect(capturedUrl).toBe("http://localhost:7821/v1/messages/queued/q-1");
+    expect(capturedUrl).toBe("http://127.0.0.1:7821/v1/messages/queued/q-1");
   });
 
   test("a GET keeps falling through (the spelling the web has always used)", async () => {
-    proxyConfig = makeConfig();
     fetchMock = mock(async (input) => {
       capturedUrl = String(input);
       return new Response(JSON.stringify({ messages: [] }), { status: 200 });
@@ -151,7 +128,7 @@ describe("the runtime-proxy catch-all serves every verb", () => {
     expect(response).not.toBeNull();
     expect(response!.status).toBe(200);
     expect(capturedUrl).toBe(
-      "http://localhost:7821/v1/messages?conversationId=conv-1",
+      "http://127.0.0.1:7821/v1/messages?conversationId=conv-1",
     );
   });
 });

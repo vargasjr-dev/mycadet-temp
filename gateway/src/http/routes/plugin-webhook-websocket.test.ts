@@ -10,18 +10,9 @@ import { signHandshakeUrl } from "../plugin-ingress-handshake.js";
 import { setTestSigningKey } from "../../__tests__/helpers/signing-key.js";
 import { IngressRoute } from "../../channels/plugin-ingress.js";
 import type { PluginWebhookSocketData } from "./plugin-webhook-websocket.js";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 
 setTestSigningKey();
 initSigningKey();
-
-const CONFIG = {
-  assistantRuntimeBaseUrl: "http://runtime.test:7821",
-} as GatewayConfig;
 
 // The upgrade handler reads its seams at call time; the tests swap them
 // through module-level holders. findServableRoute and the rest of the
@@ -36,12 +27,7 @@ mock.module("../../channels/plugin-ingress-approvals.js", () => ({
   resolveCachedPluginIngress: () => currentResolution(),
 }));
 const realConfig = await import("../../config.js");
-mock.module("../../config.js", () => ({
-  ...realConfig,
-  getAssistantRuntimeBaseUrl: () => CONFIG?.assistantRuntimeBaseUrl ?? "http://127.0.0.1:7821",
-      getTunnelBaseUrl: () => CONFIG?.tunnelBaseUrl,
-      getGatewayPort: () => CONFIG?.port ?? 7830,
-}));
+
 const realCredentialCache = await import("../../credential-cache.js");
 mock.module("../../credential-cache.js", () => ({
   ...realCredentialCache,

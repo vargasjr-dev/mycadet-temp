@@ -12,11 +12,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/bun-sqlite";
-type GatewayConfig = {
-  assistantRuntimeBaseUrl?: string;
-  tunnelBaseUrl?: string;
-  port?: number;
-};
 import { SlackStore } from "../db/slack-store.js";
 import * as schema from "../db/schema.js";
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
@@ -103,15 +98,6 @@ const CHANNEL = "C0000000CH1";
  * cannot fall back to an id prefix.
  */
 const MPIM = "C0000000MP1";
-
-function makeConfig(): GatewayConfig {
-  return {
-    assistantRuntimeBaseUrl: "http://localhost:7821",
-    port: 7830,
-    // Intentionally empty: neither CHANNEL nor MPIM is a subscribed
-    // conversation_id, so `isChannelSubscribed` cannot mask the fix.
-  };
-}
 
 function createSlackStore(): { rawDb: Database; store: SlackStore } {
   const rawDb = new Database(":memory:");
