@@ -125,9 +125,10 @@ async function uploadFrame(): Promise<string> {
   return attachment.id;
 }
 
-async function expectAnnouncement(
+/** A photo announces itself: the echo materializes the turn on every
+ *  client keyed by `messageId`, then the invalidation commits the seq. */
+async function expectPhotoAnnouncement(
   harness: ReturnType<typeof createHarness>,
-  cameraFrame: boolean,
 ): Promise<void> {
   await waitFor(() => harness.published.length >= 2);
   expect(harness.published.map(({ event }) => event.message.type)).toEqual([
@@ -142,37 +143,65 @@ async function expectAnnouncement(
   expect(echo.persistedIds).toEqual([rows[0].id]);
   expect(echo.event.seq).toBeNumber();
   expect(sync.persistedSeq).toBe(echo.event.seq!);
-  expect(message.text).toBe(cameraFrame ? "(camera frame)" : "here's a photo:");
-  if (cameraFrame) {
-    expect(message.cameraFrame).toBe(true);
-  } else {
-    expect(echo.event.message).not.toHaveProperty("cameraFrame");
-  }
+  expect(message.text).toBe("here's a photo:");
   expect(harness.startVoiceTurn).not.toHaveBeenCalled();
 }
 
-describe("standalone image echoes", () => {
-  test.each(["sight_frame", "attach_image"] as const)(
-    "%s emits one committed row before the history invalidation",
-    async (type) => {
-      const harness = createHarness();
-      try {
-        await harness.session.start();
-        const attachmentId = await uploadFrame();
-        await harness.session.handleClientFrame({ type, attachmentId });
-        await expectAnnouncement(harness, type === "sight_frame");
-      } finally {
-        await harness.dispose();
-      }
-    },
-  );
+/** A sight frame skips the echo: its row folds into the following user
+ *  message, which no echo can express — clients learn the frame from the
+ *  invalidation alone and render it from the refetched authoritative row. */
+async function expectFrameAnnouncement(
+  harness: ReturnType<typeof createHarness>,
+): Promise<void> {
+  await waitFor(() => harness.published.length >= 1);
+  expect(harness.published.map(({ event }) => event.message.type)).toEqual([
+    "sync_changed",
+  ]);
+  const [sync] = harness.published;
+  const rows = conversationCrud.getMessages(harness.conversationId);
+  expect(rows).toHaveLength(1);
+  expect(sync.persistedIds).toEqual([rows[0].id]);
+  expect(sync.persistedSeq).toBeNumber();
+  expect(harness.startVoiceTurn).not.toHaveBeenCalled();
+}
+
+describe("standalone image announcements", () => {
+  test("a photo emits one committed row, its echo, then the history invalidation", async () => {
+    const harness = createHarness();
+    try {
+      await harness.session.start();
+      const attachmentId = await uploadFrame();
+      await harness.session.handleClientFrame({
+        type: "attach_image",
+        attachmentId,
+      });
+      await expectPhotoAnnouncement(harness);
+    } finally {
+      await harness.dispose();
+    }
+  });
+
+  test("a sight frame announces through the history invalidation alone", async () => {
+    const harness = createHarness();
+    try {
+      await harness.session.start();
+      const attachmentId = await uploadFrame();
+      await harness.session.handleClientFrame({
+        type: "sight_frame",
+        attachmentId,
+      });
+      await expectFrameAnnouncement(harness);
+    } finally {
+      await harness.dispose();
+    }
+  });
 
   test.each([
     { kind: "sight_frame", deferred: false },
     { kind: "photo", deferred: false },
     { kind: "sight_frame", deferred: true },
   ] as const)(
-    "$kind preserves its echo marker when a committed write throws (deferred: $deferred)",
+    "$kind still announces when a committed write throws (deferred: $deferred)",
     async ({ kind, deferred }) => {
       const harness = createHarness();
       const realPersist = conversationMessaging.persistQueuedMessageBody;
@@ -215,7 +244,11 @@ describe("standalone image echoes", () => {
           _drainFrameReclaimRechecksForTests();
           expect(_pendingFrameReclaimCountForTests()).toBe(0);
         }
-        await expectAnnouncement(harness, kind === "sight_frame");
+        if (kind === "sight_frame") {
+          await expectFrameAnnouncement(harness);
+        } else {
+          await expectPhotoAnnouncement(harness);
+        }
       } finally {
         persist.mockRestore();
         read.mockRestore();
@@ -225,8 +258,12 @@ describe("standalone image echoes", () => {
     },
   );
 
-  test("the strict echo schema accepts only a true camera marker", () => {
-    const echo = { type: "user_message_echo", text: "(camera frame)" };
+  test("the strict echo schema rejects unknown fields (stale markers included)", () => {
+    const echo = { type: "user_message_echo", text: "hello" };
+    expect(
+      UserMessageEchoEventSchema.safeParse({ ...echo, cameraFrame: true })
+        .success,
+    ).toBe(false);
     expect(
       UserMessageEchoEventSchema.safeParse({ ...echo, cameraFrame: false })
         .success,

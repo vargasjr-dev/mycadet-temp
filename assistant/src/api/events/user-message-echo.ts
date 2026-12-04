@@ -15,11 +15,6 @@
  * 202 response. `requestId` correlates with `message_queued` /
  * `message_dequeued` for the same turn.
  *
- * `cameraFrame` is present only on standalone ambient camera-frame echoes,
- * before `sync_changed` refetches hydrate their images. Photos and spoken
- * turns omit it. Older strict parsers drop marked echoes and recover the
- * persisted rows through the following `sync_changed` invalidation.
- *
  * Canonical wire-contract source. Daemon code imports the type directly
  * from this file; external consumers import via `@mycadet/assistant-api`.
  */
@@ -34,7 +29,6 @@ export const UserMessageEchoEventSchema = z
     messageId: z.string().optional(),
     requestId: z.string().optional(),
     clientMessageId: z.string().optional(),
-    cameraFrame: z.literal(true).optional(),
   })
   .strict();
 

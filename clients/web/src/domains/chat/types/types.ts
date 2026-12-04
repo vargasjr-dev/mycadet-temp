@@ -160,9 +160,9 @@ export interface DisplayMessage {
    *  Mirrors `ConversationMessage["noResponse"]`; renders as a quiet marker
    *  and counts as the turn's reply. */
   isNoResponse?: boolean;
-  /** Standalone ambient camera frame, identified by the wire `cameraFrame`
-   *  marker. The transcript folds frame runs into the following user row;
-   *  never inferred from text. */
+  /** Standalone ambient camera frame, mirrored from the persisted row's
+   *  `ConversationMessage["cameraFrame"]`. The transcript folds frame runs
+   *  into the following user row; never inferred from text. */
   isCameraFrame?: boolean;
   /** Reaction row, either direction; renders as a reaction line, never the
    *  stored sentinel text. */

@@ -982,6 +982,13 @@ async function writeStandaloneImage(
  *
  * No turn will announce it, so without this the image does not appear until
  * something else forces a refetch.
+ *
+ * Photos also carry a `user_message_echo`, which materializes the turn on
+ * every connected client keyed by `messageId`. Sight frames skip the echo:
+ * their rows are folded into the following user message, which a plain echo
+ * can neither express nor stay out of the optimistic-send retirement path —
+ * clients learn the frame from the `sync_changed` invalidation below, and
+ * the refetch renders it from the authoritative row.
  */
 function announcePersistedImage(
   conversationId: string,
@@ -989,13 +996,14 @@ function announcePersistedImage(
   messageId: string,
   kind: "photo" | "sight_frame",
 ): void {
-  broadcastMessage({
-    type: "user_message_echo",
-    text,
-    conversationId,
-    messageId,
-    ...(kind === "sight_frame" ? { cameraFrame: true as const } : {}),
-  });
+  if (kind === "photo") {
+    broadcastMessage({
+      type: "user_message_echo",
+      text,
+      conversationId,
+      messageId,
+    });
+  }
   recordConversationPersistedSeq(conversationId, getCurrentSeq());
   publishConversationMessagesChanged(conversationId);
 }

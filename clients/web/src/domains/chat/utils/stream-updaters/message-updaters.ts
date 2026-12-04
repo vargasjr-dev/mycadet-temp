@@ -497,7 +497,6 @@ export function applyUserMessageEcho(
     text: string;
     messageId?: string;
     clientMessageId?: string;
-    cameraFrame?: true;
   },
   at: number = Date.now(),
 ): DisplayMessage[] {
@@ -514,10 +513,7 @@ export function applyUserMessageEcho(
     }
   }
 
-  // Ambient camera frames never confirm a typed send.
-  const optimisticIdx = event.cameraFrame
-    ? -1
-    : findOptimisticUserEchoIdx(prev, event.clientMessageId);
+  const optimisticIdx = findOptimisticUserEchoIdx(prev, event.clientMessageId);
   if (optimisticIdx !== -1) {
     if (serverId === undefined) {
       return prev;
@@ -538,13 +534,8 @@ export function applyUserMessageEcho(
     {
       id: serverId ?? crypto.randomUUID(),
       ...(serverId === undefined ? { isOptimistic: true } : {}),
-      // Only ordinary sends share the optimistic row's identity. Camera
-      // frames remain distinct in the transcript overlay and reseed prune.
-      ...(!event.cameraFrame && event.clientMessageId
-        ? { clientMessageId: event.clientMessageId }
-        : {}),
+      ...(event.clientMessageId ? { clientMessageId: event.clientMessageId } : {}),
       role: "user",
-      ...(event.cameraFrame ? { isCameraFrame: true } : {}),
       textSegments: [event.text],
       contentOrder: [{ type: "text", id: "0" }],
       contentBlocks: [{ type: "text", text: event.text }],
