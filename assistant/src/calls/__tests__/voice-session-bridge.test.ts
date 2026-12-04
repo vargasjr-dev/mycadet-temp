@@ -2392,8 +2392,8 @@ describe("desktop skill preactivation", () => {
     expect(result.promptDuringLoop).toContain(
       "draw a ring with tight x/y/width/height bounds",
     );
-    expect(result.promptDuringLoop).toContain("screen_point_at");
-    expect(result.promptDuringLoop).toContain("screen_clear_marks");
+    expect(result.promptDuringLoop).toContain("computer_use_point_at");
+    expect(result.promptDuringLoop).toContain("computer_use_clear_marks");
     expect(result.promptDuringLoop).toContain('"target"');
     expect(result.promptDuringLoop).toContain("skill_execute");
   });

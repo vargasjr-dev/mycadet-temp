@@ -797,7 +797,7 @@ describe("skill_load tool", () => {
       ),
     );
     const pointAt = manifest.tools.find(
-      (tool: { name: string }) => tool.name === "screen_point_at",
+      (tool: { name: string }) => tool.name === "computer_use_point_at",
     );
     expect(pointAt).toBeDefined();
     writeSkill(

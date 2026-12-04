@@ -10,12 +10,12 @@ import { formatDesktopAppRequired } from "../capability-offer.js";
 import type { ToolContext, ToolExecutionResult } from "../types.js";
 
 /**
- * The wire name the pointing tools forward under.
+ * The wire name the pointing tools ride.
  *
- * A `computer_use_` name because that prefix is what `surfaceProxyResolver`
- * routes to the connected desktop client, not because pointing is computer
- * use. It is named here rather than in a skill so the resolver can exempt
- * it from the computer-use step budget without importing a bundled skill.
+ * The point-at tool's model-facing name matches this exactly; clear marks is
+ * the same wire request carrying an empty `marks` array. The exemptions in
+ * the proxy and the surface bookkeeping key off this constant so they hold
+ * without importing a bundled skill.
  */
 export const POINT_AT_PROXY_TOOL = "computer_use_point_at";
 

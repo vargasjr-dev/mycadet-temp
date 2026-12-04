@@ -34,7 +34,7 @@ function recorder() {
 
 const MARK = { x: 0.1, y: 0.2, width: 0.3, height: 0.1, caption: "Press" };
 
-describe("screen_point_at", () => {
+describe("computer_use_point_at", () => {
   /**
    * The wire name is the route: `surfaceProxyResolver` forwards tools by the
    * `computer_use_` prefix to the connected desktop client, which answers this
@@ -79,7 +79,7 @@ describe("screen_point_at", () => {
   });
 });
 
-describe("screen_clear_marks", () => {
+describe("computer_use_clear_marks", () => {
   /** Nothing pointed at is the same request carrying nothing. */
   test("clears by sending no marks", async () => {
     const { calls, context } = recorder();
@@ -150,8 +150,9 @@ describe("the published mark schema", () => {
       input_schema: { properties: { marks: { items: ItemSchema } } };
     }[];
   };
-  const item = toolsJson.tools.find((tool) => tool.name === "screen_point_at")!
-    .input_schema.properties.marks.items;
+  const item = toolsJson.tools.find(
+    (tool) => tool.name === "computer_use_point_at",
+  )!.input_schema.properties.marks.items;
 
   /** `oneOf` as JSON Schema reads it: satisfied by exactly one branch. */
   const accepts = (mark: Record<string, unknown>): boolean => {

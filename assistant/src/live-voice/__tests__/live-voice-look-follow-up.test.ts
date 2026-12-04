@@ -300,7 +300,7 @@ describe("live-voice look follow-up", () => {
       expect(followUp?.routingUtterance).toBe(request);
       expect(followUp?.voiceControlPrompt).toContain(JSON.stringify(request));
       expect(followUp?.voiceControlPrompt).toContain(
-        "pointing tools (screen_point_at)",
+        "pointing tools (computer_use_point_at)",
       );
 
       harness.emitReply(1, "[1] I'll point out the new page button.");
@@ -311,7 +311,7 @@ describe("live-voice look follow-up", () => {
       expect(escalated?.routingUtterance).toBe(request);
       expect(escalated?.voiceControlPrompt).toContain(JSON.stringify(request));
       expect(escalated?.voiceControlPrompt).toContain(
-        "pointing tools (screen_point_at)",
+        "pointing tools (computer_use_point_at)",
       );
       await harness.reply(2, "The new page button is highlighted.");
     } finally {

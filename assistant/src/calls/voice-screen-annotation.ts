@@ -8,10 +8,10 @@ import type { ToolContext } from "../tools/types.js";
  * that points needs only this, not the desktop-driving guidance.
  */
 const VOICE_POINTING_CONTRACT = [
-  "Point at the user's shared screen with screen_point_at (marks down with screen_clear_marks). The marks point while you talk — they never click, type, or drive anything.",
+  "Point at the user's shared screen with computer_use_point_at (marks down with computer_use_clear_marks). The marks point while you talk — they never click, type, or drive anything.",
   '- Prefer an arrow by name: {"target": "color balance", "caption": "Click this"}. Use the control\'s own label; a failed lookup returns accessibility names that may differ from visible labels — retry with a returned name only when it identifies the intended control, and never invent internal names.',
   "- When names cannot identify it (region, ring request, ambiguous or failed lookup), draw a ring with tight x/y/width/height bounds — fractions 0 to 1 of the shared surface, the box of the thing itself, measured from the frame you were last shown. Get a fresh view first if anything has moved; marks measured before a share move are refused.",
-  '- One mark at a time: point, talk, then point at the next step. Captions are short imperatives ("Click Share"), 80 characters max — say the rest out loud. Take marks down with screen_clear_marks when the step is done or the conversation moves on.',
+  '- One mark at a time: point, talk, then point at the next step. Captions are short imperatives ("Click Share"), 80 characters max — say the rest out loud. Take marks down with computer_use_clear_marks when the step is done or the conversation moves on.',
 ].join("\n");
 
 export async function loadVoiceScreenAnnotation(
@@ -27,7 +27,7 @@ export async function loadVoiceScreenAnnotation(
     return null;
   }
   return [
-    "The user is sharing their screen. The pointing contract is preloaded for this turn; use screen_point_at through skill_execute when pointing at the shared screen.",
+    "The user is sharing their screen. The pointing contract is preloaded for this turn; use computer_use_point_at through skill_execute when pointing at the shared screen.",
     VOICE_POINTING_CONTRACT,
   ].join("\n\n");
 }

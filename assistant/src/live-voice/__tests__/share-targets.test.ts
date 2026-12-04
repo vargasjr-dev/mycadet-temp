@@ -151,7 +151,7 @@ describe("formatShareTargetsForPrompt", () => {
     const text = z.string().parse(block);
     const fenceStart = text.indexOf('<external_content source="web"');
     const fenceEnd = text.indexOf("</external_content>\n");
-    expect(fenceStart).toBeGreaterThan(text.indexOf("screen_point_at"));
+    expect(fenceStart).toBeGreaterThan(text.indexOf("computer_use_point_at"));
     expect(fenceEnd).toBeGreaterThan(fenceStart);
     expect(text.match(/<\/shared_screen_controls>/g)).toHaveLength(1);
     expect(text.match(/<\/external_content>/g)).toHaveLength(1);

@@ -127,52 +127,25 @@ observation does not focus the window or confine subsequent input to that app.
 
 ## Pointing at the user's screen
 
-`screen_point_at` draws a mark on the surface the user is sharing with the
-call; `screen_clear_marks` takes marks down. This is the opposite errand from
-the action tools above: nothing here clicks, types or drives anything — the
-marks are a way of pointing while you talk, for someone who wants to learn
-where a control is rather than have it operated for them. A mark is drawn
-clear of what it indicates and never takes the mouse, so what you point at
-stays visible and clickable the whole time.
+`computer_use_point_at` draws a mark on the surface the user is sharing with
+the call; `computer_use_clear_marks` takes marks down. Nothing here clicks,
+types or drives anything — the marks point while you talk, for someone who
+wants to learn where a control is rather than have it operated for them.
+Marks require a screen share; with nothing shared, ask them to share first.
 
-Marks require a screen share. With nothing shared there is nowhere to draw,
-and `screen_point_at` fails saying so — ask them to share their screen, then
-point.
-
-**Prefer naming the thing for an arrow.**
-`{"target": "color balance", "caption": "Click this"}`. The name is looked up
-on the surface itself, which knows where its controls actually are. Give the
-control's own label, written the way the label is written — casing, spacing
-and punctuation are forgiven, nothing beyond that is, so "the stabilization
-button" finds nothing. You are answered with what was drawn and the
-accessibility name it resolved to. Some apps expose internal names such as
-`ToolbarExportControl` instead of the visible label; when a returned name
-identifies the intended control in the shared image, use that exact name as
-`target` and the visible label in the caption and speech. Do not invent an
-internal name or cycle through unclear candidates.
-
-**Use bounds when names cannot identify the control.** If the intended control
-is clearly visible in a fresh image of the shared surface, retry in the same
-turn with tight `x`/`y`/`width`/`height` bounds — also for regions, explicit
-circle or ring requests, or when a name matches several controls. Bounds are
-fractions of the shared surface, `0` to `1`, the box of the thing itself,
-measured against **the picture of that surface you were last shown** — the
-ring is drawn around them, so a box tight on a button reads as a ring around
-it. If the user has scrolled, moved a window or changed the layout since that
-frame, get a fresh view before measuring; do not invent coordinates. Moving
-the share is the one kind of drift that is caught for you: marks measured
-before the move are refused rather than drawn — wait for a frame of the new
-one and point again. A failed name lookup draws nothing; it does not require
-the user to ask again before you can draw a ring on a clearly visible control.
-
-**How to point.** One thing at a time: point at the current step, talk, then
-point at the next one — four marks is a diagram nobody knows where to start.
-Captions are imperatives, not explanations ("Click Share"), capped at 80
-characters because they are drawn over the user's own work in a window they
-cannot scroll or dismiss; whatever else needs saying, say out loud. A mark
-with no words is a riddle — say it as well as draw it, so the user can check
-the mark against the intended control. Take marks down when they stop being
-true: call `screen_clear_marks` when the step is done, the user has moved on,
-or the conversation has left the screen behind. Marks come down on their own
-when the share ends or moves, but a mark left standing over a finished step
-is one the user has to work out is stale.
+- **Prefer an arrow by name**: `{"target": "color balance", "caption": "Click
+  Share"}`. Use the control's own label as written. A failed lookup returns
+  accessibility names that may differ from visible labels; retry with a
+  returned name only when it identifies the intended control, and never
+  invent internal names like `ToolbarExportControl`.
+- **Draw a ring with bounds** when names cannot identify it: a region, a ring
+  request, or a failed or ambiguous lookup. Bounds are fractions of the
+  shared surface (`0`–`1`), the box of the thing itself, measured from the
+  frame you were last shown — get a fresh view first if anything has moved;
+  marks measured before a share move are refused.
+- **One mark at a time**: point, talk, point at the next step. Captions are
+  imperatives of at most 80 characters ("Click Share") — say the rest out
+  loud, since a mark with no words is a riddle.
+- **Clear when stale**: call `computer_use_clear_marks` when the step is done
+  or the conversation moves on; marks also come down on their own when the
+  share ends or moves.

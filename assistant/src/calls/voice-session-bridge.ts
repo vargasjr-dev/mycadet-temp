@@ -466,7 +466,7 @@ export interface VoiceTurnOptions {
   /**
    * The controls the shared surface offers to be pointed at, from the
    * client's newest read of its accessibility tree. Offered alongside the
-   * pointing instructions so the first `screen_point_at` names a
+   * pointing instructions so the first `computer_use_point_at` names a
    * control the lookup can resolve.
    */
   shareTargets?: ShareTargetSnapshot;

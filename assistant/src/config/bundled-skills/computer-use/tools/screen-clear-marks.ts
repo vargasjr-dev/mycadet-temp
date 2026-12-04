@@ -3,8 +3,9 @@
  *
  * Its own tool rather than an empty `marks` array on the pointing one,
  * because clearing is a thing the model decides to do rather than a shape of
- * argument it has to remember. On the wire it is the same request carrying
- * nothing, which is how the client says "nothing is being pointed at".
+ * argument it has to remember. On the wire it is the same
+ * `computer_use_point_at` request carrying nothing, which is how the client
+ * says "nothing is being pointed at".
  */
 
 import {

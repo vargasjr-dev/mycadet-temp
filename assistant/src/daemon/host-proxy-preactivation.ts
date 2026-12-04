@@ -77,19 +77,16 @@ export interface HostProxyAttachmentDecision {
  *    event hub for chrome-extension and its skill projection is governed by
  *    a different code path (`host-browser-proxy.ts`).
  */
+/**
+ * The one skill preactivation. Pointing (`computer_use_point_at`) rides the
+ * computer-use skill since the screen-annotation fold, so `host_cu_annotate`
+ * maps to no skill — it still gates attachment and routing, and its decision
+ * still logs via {@link HOST_PROXY_CAPABILITIES}.
+ */
 const HOST_PROXY_SKILL_PREACTIVATIONS: ReadonlyArray<{
   capability: HostProxyCapability;
   skillId: string;
-}> = [
-  { capability: "host_cu", skillId: "computer-use" },
-  // Pointing (`screen_point_at`/`screen_clear_marks`) rides the computer-use
-  // skill since the screen-annotation fold, so `host_cu_annotate` has no row
-  // here: it still gates proxy attachment and routing (`host-cu-target.ts`
-  // routes the pointing wire name to clients that advertised the capability)
-  // and its attachment decision still logs (it is in
-  // {@link HOST_PROXY_CAPABILITIES}), but there is no separate skill body to
-  // preload for it.
-];
+}> = [{ capability: "host_cu", skillId: "computer-use" }];
 
 /** Every host-proxy capability, logged per turn even when it maps to no skill. */
 const HOST_PROXY_CAPABILITIES: ReadonlyArray<HostProxyCapability> = [

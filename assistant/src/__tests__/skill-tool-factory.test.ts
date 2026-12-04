@@ -283,7 +283,7 @@ describe("createSkillTool — unknown parameter validation", () => {
         readFileSync(join(skillDir, "TOOLS.json"), "utf-8"),
       );
       const entry = manifest.tools.find(
-        (tool: SkillToolEntry) => tool.name === "screen_point_at",
+        (tool: SkillToolEntry) => tool.name === "computer_use_point_at",
       );
       const tool = createSkillTool(
         entry,

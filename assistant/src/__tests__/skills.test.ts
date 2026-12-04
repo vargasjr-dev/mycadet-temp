@@ -1072,8 +1072,8 @@ describe("bundled computer-use skill", () => {
       "computer_use_sequence",
       "computer_use_done",
       "computer_use_respond",
-      "screen_point_at",
-      "screen_clear_marks",
+      "computer_use_point_at",
+      "computer_use_clear_marks",
     ]);
   });
 });

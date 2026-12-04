@@ -514,7 +514,7 @@
       "execution_target": "host"
     },
     {
-      "name": "screen_point_at",
+      "name": "computer_use_point_at",
       "description": "Point at something on the screen the user is sharing with the call. Draws an arrow at a named control or a ring around measured bounds, with a short caption. Replaces whatever is currently drawn.\n\nPrefer target for an arrow, using the control label: \"color balance\", \"Send\", \"Search\". A failed lookup returns accessibility names that may differ from visible labels. Retry with a returned name only when it identifies the intended control; do not invent internal names.\n\nUse x/y/width/height for a region, an explicit request for a circle or ring, or a visual fallback when a named lookup fails. Measure tight bounds from a fresh image of the shared surface only when you can confidently identify the target. A failed accessibility lookup does not prevent drawing a clearly visible control. If the view is stale or the target is unclear, get a fresh view or ask the user to clarify; do not invent coordinates.\n\nRequires the user to be sharing their screen. If nothing is shared, ask them to share before pointing again. Confirm a mark only after the tool reports success.",
       "category": "computer-use",
       "risk": "low",
@@ -580,7 +580,7 @@
       "execution_target": "host"
     },
     {
-      "name": "screen_clear_marks",
+      "name": "computer_use_clear_marks",
       "description": "Take down whatever is drawn on the user's shared screen. Use it when the step is done, when the user has moved on, or when the conversation has left the screen behind. Marks come down on their own when the share ends or moves to another surface.",
       "category": "computer-use",
       "risk": "low",
