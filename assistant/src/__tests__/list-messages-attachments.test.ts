@@ -559,19 +559,24 @@ describe("handleListMessages pagination", () => {
     expect(body.hasMore).toBeUndefined();
   });
 
-  test("beforeTimestamp + limit → correct page with hasMore: true", async () => {
+  test("beforeTimestamp + limit → correct page of turns with hasMore: true", async () => {
     const conv = createConversation();
     const msgs = await insertMessages(conv.id, 10);
 
-    // Cursor is message[7]'s timestamp; limit=3 → should return messages [4,5,6]
+    // Cursor is message[7]'s timestamp; limit=3 counts TURNS — the rows
+    // older than the cursor hold turns {0,1} {2,3} {4,5} {6}, so the newest
+    // 3 turns span rows 2..6 and the oldest turn's start (msgs[2]) anchors
+    // the page.
     const args = createPaginatedArgs(conv.id, {
       beforeTimestamp: String(msgs[7].createdAt),
       limit: "3",
     });
     const body = await handleListMessages(args);
 
-    expect(body.messages).toHaveLength(3);
+    expect(body.messages).toHaveLength(5);
     expect(body.messages.map((m) => m.id)).toEqual([
+      msgs[2].id,
+      msgs[3].id,
       msgs[4].id,
       msgs[5].id,
       msgs[6].id,
@@ -615,17 +620,18 @@ describe("handleListMessages pagination", () => {
     const conv = createConversation();
     const msgs = await insertMessages(conv.id, 5);
 
-    // Fetch last 3 messages before a cursor past the end
+    // Fetch the last 3 turns before a cursor past the end — the conversation
+    // only holds 3 turns (5 rows), so everything comes back.
     const args = createPaginatedArgs(conv.id, {
       beforeTimestamp: String(msgs[4].createdAt + 1),
       limit: "3",
     });
     const body = await handleListMessages(args);
 
-    expect(body.messages).toHaveLength(3);
-    // Oldest returned message is msgs[2] (messages [2,3,4])
-    expect(body.oldestTimestamp).toBe(msgs[2].createdAt);
-    expect(body.oldestMessageId).toBe(msgs[2].id);
+    expect(body.messages).toHaveLength(5);
+    // Oldest returned message is msgs[0] — the first turn's user row.
+    expect(body.oldestTimestamp).toBe(msgs[0].createdAt);
+    expect(body.oldestMessageId).toBe(msgs[0].id);
   });
 
   test("empty / nonexistent conversation → empty messages, no pagination metadata", async () => {

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { channelForBotProvider } from "@mycadet/service-contracts/channels";
+import { type StopTask } from "@mycadet/shared/lifecycle";
 
 import { getConfig } from "../config/loader.js";
 import type { HeartbeatConfig } from "../config/schemas/heartbeat.js";
@@ -904,15 +905,16 @@ This is one of your first heartbeats. Your user hasn't heard from you yet and ma
  * Construct and start the heartbeat service singleton. start() self-gates on
  * `heartbeat.enabled` and logs its own status.
  */
-export function startHeartbeatService(): HeartbeatService {
+/**
+ * Start the daemon's heartbeat task. The returned stop method is the task's
+ * drain handle — the shutdown drain awaits it (see daemon/shutdown-handlers).
+ */
+export function startHeartbeatService(): StopTask {
   const service = new HeartbeatService();
   service.start();
-  return service;
-}
-
-/** Stop the heartbeat service singleton if one is running; no-op otherwise. */
-export async function stopHeartbeatService(): Promise<void> {
-  await HeartbeatService.getInstance()?.stop();
+  return async () => {
+    await service.stop();
+  };
 }
 
 function isDiskPressureBackgroundLocked(logKey: string): boolean {

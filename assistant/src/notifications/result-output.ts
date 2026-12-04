@@ -4,9 +4,9 @@ import {
   getMessageById,
   getMessagesAfter,
   getRecentConversationMessages,
-  isStandaloneAssistantMessage,
   type MessageRow,
 } from "../persistence/conversation-crud.js";
+import { isStandaloneAssistantMessage } from "../persistence/conversation-types.js";
 import { stringifyMessageContent } from "../persistence/message-content.js";
 import {
   decodeLiteralLineBreaks,

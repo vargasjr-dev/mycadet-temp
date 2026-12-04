@@ -9,8 +9,8 @@ import {
   createConversation,
   getConversation,
   getMessages,
-  PROVIDER_ERROR_MESSAGE_KIND,
 } from "../../persistence/conversation-crud.js";
+import { PROVIDER_ERROR_MESSAGE_KIND } from "../../persistence/conversation-types.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { toToolInputSchema } from "../../tools/shared/zod-tool-schema.js";
 import { watchRetroReportInputSchema } from "../../tools/watch/watch-retro-report.js";

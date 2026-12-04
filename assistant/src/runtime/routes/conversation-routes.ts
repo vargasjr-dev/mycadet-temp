@@ -123,7 +123,6 @@ import {
   getMessagesPaginated,
   hasMessages,
   isConversationProcessing,
-  isProviderErrorMetadata,
   type MessageRow,
   parseMessageMetadata,
   recordConversationPersistedSeq,
@@ -135,6 +134,7 @@ import {
   recordStandardConversationCreated,
 } from "../../persistence/conversation-key-store.js";
 import { searchConversations } from "../../persistence/conversation-queries.js";
+import { isProviderErrorMetadata } from "../../persistence/conversation-types.js";
 import { isBackgroundEventMetadata } from "../../persistence/conversation-types.js";
 import { isHiddenMessageMetadata } from "../../persistence/conversation-types.js";
 import { isEchoSuppressedUserMessage } from "../../persistence/conversation-types.js";
@@ -958,7 +958,9 @@ export async function handleListMessages({
   const beforeTimestamp = beforeTimestampRaw
     ? Number(beforeTimestampRaw)
     : undefined;
-  // Clamp limit to 1-500 range
+  // Clamp limit to 1-500 range — the number of display TURNS a page spans
+  // (a turn = a user message through the end of its response run), not raw
+  // rows. A row budget inside the walk still bounds the payload.
   const limit = limitRaw
     ? Math.min(Math.max(Math.floor(Number(limitRaw)), 1), 500)
     : undefined;

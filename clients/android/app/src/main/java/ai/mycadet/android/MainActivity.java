@@ -1,7 +1,9 @@
 package ai.mycadet.android;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.http.SslError;
 import android.os.Bundle;
 import android.os.Handler;
@@ -42,6 +44,17 @@ public class MainActivity extends BridgeActivity {
      * assistant. Mirrors the pairing page's cancel route.
      */
     private static final String CHOOSER_ROUTE_PATH = "select-assistant?noAutoSkip=1";
+
+    /**
+     * The route a first launch opens. A brand-new install has no session and
+     * no assistant, so the assistant entry only bounces an unauthenticated
+     * shell to the pair page — a dead end that assumes a self-hosted host
+     * printing pairing codes. The welcome front door is the real start.
+     */
+    private static final String FIRST_LAUNCH_ROUTE_PATH = "account/onboarding/welcome";
+
+    /** SharedPreferences key marking a launch that is not the first. */
+    private static final String HAS_LAUNCHED_KEY = "has_launched_before";
 
     private static ConnectDeepLink recreationConnect;
     private static String recreationRoutePath;
@@ -125,6 +138,10 @@ public class MainActivity extends BridgeActivity {
         NativeFailureGuard.run("Unable to deliver the Android app link", this::deliverPendingAppLink);
         NativeFailureGuard.run("Unable to deliver the Android connect launch", this::deliverPendingConnect);
         NativeFailureGuard.run("Unable to deliver the Android new chat launch", this::deliverPendingNewChat);
+        NativeFailureGuard.run(
+            "Unable to deliver the Android first launch welcome",
+            this::deliverFirstLaunchWelcome
+        );
         NativeFailureGuard.run("Unable to deliver the Android route launch", this::deliverPendingRoute);
     }
 
@@ -565,6 +582,38 @@ public class MainActivity extends BridgeActivity {
         String path = recreationRoutePath;
         recreationRoutePath = null;
         return path;
+    }
+
+    /**
+     * A first launch opens the welcome front door instead of the assistant
+     * entry: a brand-new install has no session and no assistant, so the
+     * entry only bounces an unauthenticated shell to the pair page. Deep
+     * links own the first paint when present, and a configured self-hosted
+     * origin keeps the entry (its gateway's account-route fallback is not a
+     * given), so this only loads on the baked cloud boot. The flag flips on
+     * the first read, so every later launch keeps the current boot.
+     */
+    private void deliverFirstLaunchWelcome() {
+        SharedPreferences preferences = getSharedPreferences(
+            SelfHostedServer.PREFERENCES_NAME,
+            Context.MODE_PRIVATE
+        );
+        boolean hasLaunched = preferences.getBoolean(HAS_LAUNCHED_KEY, false);
+        preferences.edit().putBoolean(HAS_LAUNCHED_KEY, true).apply();
+        if (
+            hasLaunched || effectiveServer != null || bridge == null
+                || bridge.getWebView() == null || bridge.getServerUrl() == null
+                || pendingConnect != null || pendingAppLink != null
+        ) {
+            return;
+        }
+        String route = SelfHostedServer.appRoute(
+            bridge.getServerUrl(),
+            FIRST_LAUNCH_ROUTE_PATH
+        );
+        if (route != null) {
+            bridge.getWebView().loadUrl(route);
+        }
     }
 
     private static synchronized void setRecreationRoutePath(String path) {

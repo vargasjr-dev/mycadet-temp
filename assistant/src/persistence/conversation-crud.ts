@@ -33,6 +33,7 @@ import {
 import type { InterfaceId } from "../channels/types.js";
 import { parseChannelId, parseInterfaceId } from "../channels/types.js";
 import { getConfig } from "../config/loader.js";
+import { isDisplayTurnStart } from "../conversations/message-consolidation.js";
 import { findDisplayTurnEndIndex } from "../conversations/message-consolidation.js";
 import { findConversation } from "../daemon/conversation-registry.js";
 import { conversationMetadataSyncTag } from "../daemon/message-types/sync.js";
@@ -42,7 +43,6 @@ import type {
   ConversationDeletedInputContext,
   MessageDeletedInputContext,
 } from "../hooks/types.js";
-import { readProviderMetadata } from "../messaging/read-provider-metadata.js";
 import { HOOKS } from "../plugin-api/constants.js";
 import { forkConversationMemory } from "../plugins/defaults/memory/fork-conversation-memory.js";
 import { indexMessageNow } from "../plugins/defaults/memory/indexer.js";
@@ -101,10 +101,9 @@ import {
   computerUseScreenshotAttachmentIdsFromMetadata,
   type ConversationCreateType,
   type ConversationOrigin,
+  isChannelDeletedMetadata,
   isHiddenMessageMetadata,
-  isNoResponseMetadata,
-  isReactionMessageMetadata,
-  isSystemCardMetadata,
+  isStandaloneAssistantMessage,
   messageMetadataIsAmbientSightKeep,
   PINNED_GROUP_ID,
   SIGHT_FRAME_ATTACHMENT_IDS_KEY,
@@ -546,79 +545,6 @@ export type MessageMetadata = z.infer<typeof messageMetadataSchema>;
  * marker does not pull in this module's DB graph, and are re-exported here
  * alongside the schema that carries them.
  */
-
-/**
- * `messageKind` value marking the synthetic assistant row the agent loop
- * persists when a turn terminates on the provider-error path (see the
- * `persistProviderErrorAsAssistantMessage` branch). The row's text stays in
- * LLM history like any assistant message; the marker (plus the
- * `providerErrorCode`/`providerErrorCategory` fields stamped next to it) lets
- * clients render the row as a themed notice instead of persona speech.
- */
-export const PROVIDER_ERROR_MESSAGE_KIND = "provider_error";
-
-/**
- * Shared predicate for the provider-error marker on assistant-message
- * metadata (see the `messageKind` field on {@link messageMetadataSchema}).
- * One definition so persistence stamping and wire projection cannot drift.
- */
-export function isProviderErrorMetadata(
-  metadata: Record<string, unknown> | null | undefined,
-): boolean {
-  return metadata?.messageKind === PROVIDER_ERROR_MESSAGE_KIND;
-}
-
-/**
- * True when an assistant row is a standalone display turn: a system card, a
- * provider-error notice, a deliberate-silence marker, a reaction, or a row
- * deleted on its channel. Standalone rows never merge with adjacent
- * assistant rows, and turn grouping closes on them, so display merging and
- * the turn resolver agree on boundaries. Takes the raw persisted `metadata`
- * JSON string; malformed JSON and non-assistant roles are never standalone.
- *
- * The web folds adjacent assistant rows again after pagination and reads the
- * same rule off the wire projection in its own `isStandaloneAssistantMessage`
- * (clients/web/src/domains/chat/utils/is-standalone-assistant-message.ts). A
- * kind added here without a matching flag and check there merges on the
- * client anyway.
- */
-export function isStandaloneAssistantMessage(
-  role: string,
-  metadata: string | null,
-): boolean {
-  if (role !== "assistant" || !metadata) {
-    return false;
-  }
-  try {
-    const parsed = recordParam(JSON.parse(metadata));
-    if (!parsed) {
-      return false;
-    }
-    return (
-      isSystemCardMetadata(parsed) ||
-      isProviderErrorMetadata(parsed) ||
-      isNoResponseMetadata(parsed) ||
-      isReactionMessageMetadata(parsed) ||
-      isChannelDeletedMetadata(metadata)
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
- * True when the row was deleted on its channel after it was stored. The
- * marker lives in the provider envelope rather than in `messageKind`, so a
- * merged run would take the anchor's envelope and either drop the deletion
- * or claim it over text that is still visible. The substring guard keeps the
- * envelope parse off rows that cannot carry it.
- */
-function isChannelDeletedMetadata(metadata: string): boolean {
-  return (
-    metadata.includes("deletedAt") &&
-    readProviderMetadata(metadata)?.deletedAt !== undefined
-  );
-}
 
 /**
  * Parse a persisted message's metadata JSON against {@link messageMetadataSchema}
@@ -3244,6 +3170,10 @@ interface PaginatedMessagesResult {
 
 const PAGINATION_CHUNK_MIN = 50;
 const PAGINATION_SCAN_CAP = 10_000;
+// Turn mode's payload bound: the walk collects whole turns until the turn
+// limit, but never more rows than the old row-clamp's worst case (500)
+// before trimming to the oldest complete turn.
+const PAGINATION_ROW_BUDGET = 500;
 
 // Test-only override for PAGINATION_SCAN_CAP so tests can exercise the
 // cap-truncation branch with a small cap instead of seeding >10k rows (which
@@ -3252,6 +3182,15 @@ const PAGINATION_SCAN_CAP = 10_000;
 let paginationScanCapOverride: number | undefined;
 export function _setPaginationScanCapForTesting(cap: number | undefined): void {
   paginationScanCapOverride = cap;
+}
+
+// Same seam for the turn mode's row budget — the payload bound tests shrink
+// to force the trim-to-oldest-complete-turn path.
+let paginationRowBudgetOverride: number | undefined;
+export function _setPaginationRowBudgetForTesting(
+  budget: number | undefined,
+): void {
+  paginationRowBudgetOverride = budget;
 }
 
 export function getMessagesPaginated(
@@ -3292,6 +3231,26 @@ export function getMessagesPaginated(
   let cursorMessageId: string | undefined;
   const visible: MessageRow[] = [];
   const chunkSize = Math.max(limit + 1, PAGINATION_CHUNK_MIN);
+  // Turn mode: `limit` counts display turns, not rows — the API's unit is
+  // what the transcript renders (see `isDisplayTurnStart`, the
+  // consolidation module's own boundary rule). `turnStarts` holds the
+  // `visible` indices (newest-first) evaluated as turn boundaries — a row's
+  // status is only decidable once the row OLDER than it arrives, so each
+  // arrival evaluates its predecessor and the walk's final row is evaluated
+  // at the end.
+  const rowBudget = paginationRowBudgetOverride ?? PAGINATION_ROW_BUDGET;
+  const turnStarts: number[] = [];
+  let turnLimitStop = false;
+  let rowBudgetStop = false;
+  const evaluateTurnStartAt = (
+    index: number,
+    olderNeighbor: MessageRow | undefined,
+  ): void => {
+    const row = visible[index];
+    if (row && isDisplayTurnStart(row, olderNeighbor)) {
+      turnStarts.push(index);
+    }
+  };
   // Bound the work a single request can do when `filter` rejects nearly every
   // row — otherwise a pathological filter against a huge conversation would
   // tie up a connection for thousands of roundtrips.
@@ -3301,10 +3260,17 @@ export function getMessagesPaginated(
   // past the scanned window, so `hasMore` must stay true and we record the last
   // scanned position as a resume cursor (the visible page may be empty).
   let scanCapTruncated = false;
+  // True when the walk stopped because the DB ran out of rows (as opposed
+  // to a turn/budget stop) — only then is the oldest collected row's turn
+  // status decidable from "no older neighbor".
+  let exhausted = false;
   let lastScanned: { createdAt: number; id: string } | undefined;
   const scanCap = paginationScanCapOverride ?? PAGINATION_SCAN_CAP;
 
-  while (visible.length < limit + 1) {
+  while (true) {
+    if (turnLimitStop || rowBudgetStop) {
+      break;
+    }
     if (rowsScanned >= scanCap) {
       scanCapTruncated = true;
       break;
@@ -3332,20 +3298,32 @@ export function getMessagesPaginated(
       .map(parseMessage);
 
     if (chunk.length === 0) {
+      exhausted = true;
       break;
     }
     rowsScanned += chunk.length;
 
     for (const row of chunk) {
       if (!filter || filter(row)) {
+        if (visible.length > 0) {
+          // The row being pushed is the older neighbor of the current
+          // oldest collected row — that's what decides its turn status.
+          evaluateTurnStartAt(visible.length - 1, row);
+        }
         visible.push(row);
-      }
-      if (visible.length >= limit + 1) {
-        break;
+        if (turnStarts.length >= limit + 1) {
+          turnLimitStop = true;
+          break;
+        }
+        if (visible.length >= rowBudget) {
+          rowBudgetStop = true;
+          break;
+        }
       }
     }
 
     if (chunk.length < chunkSize) {
+      exhausted = true;
       break;
     }
     const lastRow = chunk[chunk.length - 1];
@@ -3354,13 +3332,34 @@ export function getMessagesPaginated(
     cursorMessageId = lastRow.id;
   }
 
-  const filledPage = visible.length > limit;
-  // A cap-truncated stop means the DB may still hold older visible rows past
-  // the scanned window, so report `hasMore: true` to keep the client draining
-  // — returning `false` here is the stall this loop exists to prevent.
-  const hasMore = filledPage || scanCapTruncated;
-  if (filledPage) {
-    visible.splice(limit);
+  let hasMore: boolean;
+  // The walk's oldest collected row only meets "no older neighbor" on
+  // exhaustion — a turn/budget stop leaves its status undecidable, and
+  // the trim below never needs it.
+  if (exhausted) {
+    evaluateTurnStartAt(visible.length - 1, undefined);
+  }
+  if (turnStarts.length >= limit + 1) {
+    // turnStarts[limit-1] is the oldest KEPT turn's start: keep it and
+    // everything newer (its turn's rows all sit newer in the newest-first
+    // array). turnStarts[limit] proves older turns exist.
+    hasMore = true;
+    visible.splice(turnStarts[limit - 1]! + 1);
+  } else if (rowBudgetStop) {
+    // Budget hit mid-run: trim the partial oldest turn. The oldest
+    // evaluated turn start bounds the page (its run's rows are all newer
+    // and kept); the dropped rows sit older than the kept page's oldest
+    // row, so the next older-page request — anchored there — refetches
+    // them.
+    hasMore = true;
+    const boundary = turnStarts[turnStarts.length - 1];
+    if (boundary !== undefined) {
+      visible.splice(boundary + 1);
+    }
+  } else {
+    // DB exhausted (or scan-cap truncated — the cap path keeps its
+    // partial page and resume cursor, matching the row-mode fallback).
+    hasMore = scanCapTruncated;
   }
   visible.reverse();
 

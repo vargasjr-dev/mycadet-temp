@@ -21,8 +21,8 @@ import { ConversationMessageSchema } from "../api/responses/conversation-message
 import {
   addMessage,
   createConversation,
-  PROVIDER_ERROR_MESSAGE_KIND,
 } from "../persistence/conversation-crud.js";
+import { PROVIDER_ERROR_MESSAGE_KIND } from "../persistence/conversation-types.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { handleListMessages } from "../runtime/routes/conversation-routes.js";

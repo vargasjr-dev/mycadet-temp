@@ -994,6 +994,43 @@ export async function hatchDocker(
     };
   }
 }
+
+/** When the ready-wait gives up, the containers usually hold the reason in
+ * their own logs — a crash-looping entrypoint, a failed migration, a gateway
+ * that never bound its port. Dump the tails inline so a hatch that fails
+ * somewhere unreachable (CI, a support ticket) carries its own evidence
+ * instead of asking for a `docker logs` follow-up. */
+async function dumpContainerLogTails(
+  instanceName: string,
+  log: (msg: string) => void,
+): Promise<void> {
+  const names = dockerResourceNames(instanceName);
+  for (const container of [
+    names.gatewayContainer,
+    names.assistantContainer,
+    names.cesContainer,
+  ]) {
+    try {
+      const tail = await execOutput(
+        "docker",
+        ["logs", "--tail", "40", container],
+        {
+          timeoutMs: 15_000,
+        },
+      );
+      const trimmed = tail.trimEnd();
+      log(
+        `--- docker logs (tail) ${container} ${"-".repeat(Math.max(0, 50 - container.length))}`,
+      );
+      log(trimmed === "" ? "(no log output)" : trimmed);
+    } catch (error) {
+      log(
+        `--- docker logs (tail) ${container}: unavailable (${error instanceof Error ? error.message : String(error)})`,
+      );
+    }
+  }
+}
+
 /**
  * In detached mode, print instance details and return immediately.
  * Otherwise, poll the gateway health check until it responds, then
@@ -1054,6 +1091,7 @@ async function waitForGatewayAndLease(opts: {
       log,
     );
     if (detachedReadiness === "failed") {
+      await dumpContainerLogTails(instanceName, log);
       return {
         ready: false,
         guardianToken,
@@ -1061,6 +1099,7 @@ async function waitForGatewayAndLease(opts: {
       };
     }
     if (detachedReadiness === "timeout") {
+      await dumpContainerLogTails(instanceName, log);
       return { ready: false, guardianToken };
     }
 
@@ -1092,6 +1131,7 @@ async function waitForGatewayAndLease(opts: {
     } else {
       log(`   \u26a0\ufe0f  Timed out waiting for assistant to become ready.`);
     }
+    await dumpContainerLogTails(instanceName, log);
     log(`   The container is still running.`);
     log(`   Check logs with: docker logs -f ${containerName}`);
     log("");

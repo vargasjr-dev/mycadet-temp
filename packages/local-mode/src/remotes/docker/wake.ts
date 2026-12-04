@@ -70,9 +70,10 @@ export async function wakeDocker(
     if (platform() !== "linux") {
       await ensureDockerDaemonRunning();
     }
-    if (await containersDriftFromLockfile(entry)) {
+    const drift = await containersDriftFromLockfile(entry);
+    if (drift) {
       log(
-        `Containers for '${entry.assistantId}' don't match the lockfile's images — recreating...`,
+        `Containers for '${entry.assistantId}' don't match ${drift} — recreating...`,
       );
       await removeServiceContainers(entry);
       await recreateDockerContainers(entry, options);
@@ -130,13 +131,14 @@ export async function wakeDocker(
  * instead. Containers that don't exist are NOT drift: the no-such-container
  * wake path recreates them from the lockfile wholesale. A missing
  * containerInfo is also not drift — there is nothing to reconcile against
- * (legacy entries keep the plain-start behavior).
+ * (legacy entries keep the plain-start behavior). Returns what drifted, for
+ * the narration, or null.
  */
 async function containersDriftFromLockfile(
   entry: DockerAssistant,
-): Promise<boolean> {
+): Promise<string | null> {
   const { assistantImage, gatewayImage, cesImage } = entry.containerInfo ?? {};
-  if (!assistantImage || !gatewayImage || !cesImage) return false;
+  if (!assistantImage || !gatewayImage || !cesImage) return null;
   const res = dockerResourceNames(entry.assistantId);
   const expected: Record<ServiceName, string> = {
     assistant: assistantImage,
@@ -155,12 +157,12 @@ async function containersDriftFromLockfile(
         "{{.Config.Image}}",
         container,
       ]);
-      if (image.trim() !== expected[service]) return true;
+      if (image.trim() !== expected[service]) return "the lockfile's images";
     } catch {
       // An unreadable container image means drift cannot be judged — keep
       // the legacy plain-start behavior rather than guessing (a real docker
       // failure surfaces from the start below).
-      return false;
+      return null;
     }
   }
   // The machine memory policy is recreate-only state too: `docker start`
@@ -169,10 +171,11 @@ async function containersDriftFromLockfile(
   // mismatch — the wake recreates instead of restarting stale limits.
   const applied = await inspectAppliedMemory(res.assistantContainer);
   if (applied) {
-    if (applied.maxBytes !== entry.machine?.memory?.max) return true;
-    if (applied.highBytes !== entry.machine?.memory?.high) return true;
+    const policy = "the stored memory policy";
+    if (applied.maxBytes !== entry.machine?.memory?.max) return policy;
+    if (applied.highBytes !== entry.machine?.memory?.high) return policy;
   }
-  return false;
+  return null;
 }
 
 /** When the container started (ms), or null if it isn't running. */

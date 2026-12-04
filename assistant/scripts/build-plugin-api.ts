@@ -125,6 +125,95 @@ const contractPackageSchema = z.object({
   exports: z.record(z.string(), z.unknown()).optional(),
 });
 
+/** Emit `.d.ts` for a ROOT-SOURCE contract — a package that ships `.ts`
+ * entries at the package root with no `src/` tree and no `tsconfig.json`
+ * (`@mycadet/shared`: `./index.ts`, `./providers/llm-catalog.ts`, …). The
+ * exports map is the entry list; tsc emits each entry as a same-shaped
+ * sibling `.d.ts` under `dest` (subpaths keep their directory layout), and
+ * `writeContractManifest` points the overlay's `exports` at them. Entries
+ * whose target is not `.ts` (e.g. shared's `./eslint/*` `.mjs` shims) are
+ * skipped — they carry no types for API Extractor to inline. Returns true
+ * when `index.d.ts` was produced. */
+function emitRootSourceContract(pkgDir: string, dest: string): boolean {
+  let entries: string[];
+  try {
+    const manifest = contractPackageSchema.parse(
+      JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")),
+    );
+    entries = Object.entries(manifest.exports ?? {})
+      .filter(
+        (entry): entry is [string, string] =>
+          typeof entry[1] === "string" && entry[1].endsWith(".ts"),
+      )
+      .map(([, target]) => join(pkgDir, target));
+  } catch {
+    return false;
+  }
+  if (entries.length === 0) {
+    return false;
+  }
+  let tscError: unknown;
+  try {
+    execFileSync(
+      TSC,
+      [
+        "--emitDeclarationOnly",
+        "--declaration",
+        "--declarationMap",
+        "false",
+        "--sourceMap",
+        "false",
+        "--skipLibCheck",
+        // The sources are plain bun/node TS; pin the module settings instead
+        // of inheriting tsc's commonjs defaults, which reject `import.meta`.
+        "--module",
+        "esnext",
+        "--moduleResolution",
+        "bundler",
+        "--target",
+        "ES2022",
+        "--rootDir",
+        pkgDir,
+        "--outDir",
+        dest,
+        ...entries,
+      ],
+      { cwd: pkgDir, stdio: "pipe" },
+    );
+  } catch (error) {
+    // tsc exits nonzero on type errors but still emits (no noEmitOnError
+    // here) — e.g. shared's dev-utility entries reference the `Bun` global,
+    // which needs @types/bun resolution this bare invocation doesn't get.
+    // The overlay only needs declarations on disk for the subpaths the
+    // public surface actually imports, so judge success by output, not exit
+    // code — but surface the compiler output so real breakage is visible.
+    tscError = error;
+  }
+  if (existsSync(join(dest, "index.d.ts"))) {
+    if (tscError) {
+      const stderr =
+        tscError instanceof Error && "stderr" in tscError
+          ? String(tscError.stderr)
+          : "";
+      console.warn(
+        `[plugin-api] root-source contract emit for ${pkgDir} exited nonzero (declarations written):\n${stderr.slice(-1500)}`,
+      );
+    }
+    return true;
+  }
+  // Nothing emitted at all — resurfaces downstream as API Extractor
+  // ae-wrong-input-file-type on the package's source `.ts`, so surface the
+  // compiler output at the source.
+  const stderr =
+    tscError instanceof Error && "stderr" in tscError
+      ? String(tscError.stderr)
+      : "";
+  console.warn(
+    `[plugin-api] root-source contract emit failed for ${pkgDir}\n${stderr.slice(0, 2000)}`,
+  );
+  return false;
+}
+
 /** Write a `package.json` for an emitted contract whose `types`/`exports`
  * resolve to the `.d.ts` files (not the unpublished `src/*.ts`). API
  * Extractor resolves a `bundledPackage`'s entry through its real
@@ -195,13 +284,18 @@ function main(): void {
   const bundled: string[] = [];
   for (const name of readdirSync(cadetDir)) {
     const dir = join(cadetDir, name);
+    const dest = join(cadetOverlay, name);
+    if (!existsSync(join(dir, "src"))) {
+      // Root-source contract (no src/ tree): emit from the exports map.
+      if (emitRootSourceContract(dir, dest)) {
+        writeContractManifest(join(dir, "package.json"), dest);
+        bundled.push(`@mycadet/${name}`);
+      }
+      continue;
+    }
     if (!existsSync(join(dir, "tsconfig.json"))) {
       continue;
     }
-    if (!existsSync(join(dir, "src"))) {
-      continue;
-    }
-    const dest = join(cadetOverlay, name);
     if (emitContract(dir, dest)) {
       writeContractManifest(join(dir, "package.json"), dest);
       bundled.push(`@mycadet/${name}`);

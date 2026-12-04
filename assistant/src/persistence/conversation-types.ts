@@ -9,7 +9,9 @@
 import type { ChannelId } from "@mycadet/service-contracts/channels";
 
 import { parseChannelId } from "../channels/types.js";
+import { readProviderMetadata } from "../messaging/read-provider-metadata.js";
 import { parseJsonRecord } from "../util/json.js";
+import { recordParam } from "../util/wire-params.js";
 
 /**
  * Where a conversation came from, stated by whoever creates it.
@@ -192,6 +194,79 @@ export function isReactionMessageMetadata(
   metadata: Record<string, unknown> | null | undefined,
 ): boolean {
   return metadata?.messageKind === REACTION_MESSAGE_KIND;
+}
+
+/**
+ * `messageKind` value marking the synthetic assistant row the agent loop
+ * persists when a turn terminates on the provider-error path (see the
+ * `messageKind` field on {@link messageMetadataSchema}). The row's text stays
+ * in LLM history like any assistant message; the marker (plus the
+ * `providerErrorCode`/`providerErrorCategory` fields stamped next to it) lets
+ * clients render the row as a themed notice instead of persona speech.
+ */
+export const PROVIDER_ERROR_MESSAGE_KIND = "provider_error";
+
+/**
+ * Shared predicate for the provider-error marker on assistant-message
+ * metadata. One definition so persistence stamping and wire projection
+ * cannot drift.
+ */
+export function isProviderErrorMetadata(
+  metadata: Record<string, unknown> | null | undefined,
+): boolean {
+  return metadata?.messageKind === PROVIDER_ERROR_MESSAGE_KIND;
+}
+
+/**
+ * True when the row was deleted on its channel after it was stored. The
+ * marker lives in the provider envelope rather than in `messageKind`, so a
+ * merged run would take the anchor's envelope and either drop the deletion
+ * or claim it over text that is still visible. The substring guard keeps the
+ * envelope parse off rows that cannot carry it.
+ */
+export function isChannelDeletedMetadata(metadata: string): boolean {
+  return (
+    metadata.includes("deletedAt") &&
+    readProviderMetadata(metadata)?.deletedAt !== undefined
+  );
+}
+
+/**
+ * True when an assistant row is a standalone display turn: a system card, a
+ * provider-error notice, a deliberate-silence marker, a reaction, or a row
+ * deleted on its channel. Standalone rows never merge with adjacent
+ * assistant rows, and turn grouping closes on them, so display merging and
+ * the turn resolver agree on boundaries. Takes the raw persisted `metadata`
+ * JSON string; malformed JSON and non-assistant roles are never standalone.
+ *
+ * The web folds adjacent assistant rows again after pagination and reads the
+ * same rule off the wire projection in its own `isStandaloneAssistantMessage`
+ * (clients/web/src/domains/chat/utils/is-standalone-assistant-message.ts). A
+ * kind added here without a matching flag and check there merges on the
+ * client anyway.
+ */
+export function isStandaloneAssistantMessage(
+  role: string,
+  metadata: string | null,
+): boolean {
+  if (role !== "assistant" || !metadata) {
+    return false;
+  }
+  try {
+    const parsed = recordParam(JSON.parse(metadata));
+    if (!parsed) {
+      return false;
+    }
+    return (
+      isSystemCardMetadata(parsed) ||
+      isProviderErrorMetadata(parsed) ||
+      isNoResponseMetadata(parsed) ||
+      isReactionMessageMetadata(parsed) ||
+      isChannelDeletedMetadata(metadata)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**

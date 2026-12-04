@@ -1,3 +1,4 @@
+import { type StopTask, type Task } from "@mycadet/shared/lifecycle";
 import { config as dotenvConfig } from "dotenv";
 
 import { reconcileAppPins } from "../apps/app-pin-reconciler.js";
@@ -81,7 +82,10 @@ import {
   registerWatcherProviders,
 } from "./providers-setup.js";
 import { startResourcePressureGuardForLifecycle } from "./resource-pressure-guard-lifecycle.js";
-import { installShutdownHandlers } from "./shutdown-handlers.js";
+import {
+  installShutdownHandlers,
+  registerStopTasks,
+} from "./shutdown-handlers.js";
 import { broadcastDaemonStatus } from "./status.js";
 
 const log = getLogger("lifecycle");
@@ -680,7 +684,15 @@ export async function runDaemon(): Promise<void> {
 
   void startEmbeddingRuntimeManager();
 
-  startHeartbeatService();
+  // Start the drainable background tasks. Each start returns its own stop
+  // method and the shutdown handler drains them — the gateway entrypoint's
+  // pattern (see gateway/src/index.ts). The heartbeat service is the first
+  // task converted; the remaining start* calls above follow it.
+  const tasks: Task[] = [startHeartbeatService];
+  const shutdownTasks: StopTask[] = await Promise.all(
+    tasks.map((task) => task()),
+  );
+  registerStopTasks(shutdownTasks);
 
   // The critical startup await-chain has completed and the daemon can serve
   // requests, so latch readiness before logging "Daemon started". Any fatal
