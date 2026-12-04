@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import type { MessageRole,MessageRow } from "../../persistence/conversation-crud.js";
+import type {
+  MessageRole,
+  MessageRow,
+} from "../../persistence/conversation-crud.js";
 import { resolveMessageContentBlocks } from "../../persistence/message-content-file.js";
 import {
   consolidateMessageRows,
