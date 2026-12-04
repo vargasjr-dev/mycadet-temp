@@ -293,11 +293,11 @@ describe("wakeDocker — the docker wake leg", () => {
     expect(result).toEqual({ ok: true });
     expect(startedContainers()).toBe(3);
     expect(logSpy).toHaveBeenCalledWith(
-      "Containers for 'docker-1' don't match the lockfile's images — recreating...",
+      "Containers for 'docker-1' don't match the lockfile's images, recreating...",
     );
   });
 
-  test("a memory policy the container doesn't have yet recreates it and says so", async () => {
+  test("a memory policy the container doesn't have yet recreates it too", async () => {
     // `machine set memory.max` then `machine apply`: same images, but the
     // container was created unlimited, so the wake recreates it.
     inspectedMemory = "Memory=0 Reservation=0 Swap=0";
@@ -310,10 +310,7 @@ describe("wakeDocker — the docker wake leg", () => {
     expect(result).toEqual({ ok: true });
     expect(startedContainers()).toBe(3);
     expect(logSpy).toHaveBeenCalledWith(
-      "Containers for 'docker-1' don't match the stored memory policy — recreating...",
-    );
-    expect(logSpy).not.toHaveBeenCalledWith(
-      "Containers for 'docker-1' don't match the lockfile's images — recreating...",
+      "Containers for 'docker-1' don't match the lockfile's images, recreating...",
     );
   });
 
@@ -330,7 +327,7 @@ describe("wakeDocker — the docker wake leg", () => {
     expect(result).toEqual({ ok: true });
     expect(startedContainers()).toBe(3);
     expect(logSpy).not.toHaveBeenCalledWith(
-      "Containers for 'docker-1' don't match the lockfile's images — recreating...",
+      "Containers for 'docker-1' don't match the lockfile's images, recreating...",
     );
   });
 });

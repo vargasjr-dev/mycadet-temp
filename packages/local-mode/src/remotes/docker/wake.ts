@@ -70,10 +70,10 @@ export async function wakeDocker(
     if (platform() !== "linux") {
       await ensureDockerDaemonRunning();
     }
-    let drift: string | undefined;
-    if (await containersDriftFromLockfile(entry, (what) => (drift = what))) {
+    const drift = await containersDriftFromLockfile(entry);
+    if (drift) {
       log(
-        `Containers for '${entry.assistantId}' don't match ${drift ?? "the lockfile's images"} — recreating...`,
+        `Containers for '${entry.assistantId}' don't match the lockfile's images, recreating...`,
       );
       await removeServiceContainers(entry);
       await recreateDockerContainers(entry, options);
@@ -132,11 +132,10 @@ export async function wakeDocker(
  * wake path recreates them from the lockfile wholesale. A missing
  * containerInfo is also not drift — there is nothing to reconcile against
  * (legacy entries keep the plain-start behavior). Returns whether anything
- * drifted; `onDrift`, when given, receives what drifted, for the narration.
+ * drifted.
  */
 async function containersDriftFromLockfile(
   entry: DockerAssistant,
-  onDrift?: (what: string) => void,
 ): Promise<boolean> {
   const { assistantImage, gatewayImage, cesImage } = entry.containerInfo ?? {};
   if (!assistantImage || !gatewayImage || !cesImage) return false;
@@ -158,10 +157,7 @@ async function containersDriftFromLockfile(
         "{{.Config.Image}}",
         container,
       ]);
-      if (image.trim() !== expected[service]) {
-        onDrift?.("the lockfile's images");
-        return true;
-      }
+      if (image.trim() !== expected[service]) return true;
     } catch {
       // An unreadable container image means drift cannot be judged — keep
       // the legacy plain-start behavior rather than guessing (a real docker
@@ -175,14 +171,8 @@ async function containersDriftFromLockfile(
   // mismatch — the wake recreates instead of restarting stale limits.
   const applied = await inspectAppliedMemory(res.assistantContainer);
   if (applied) {
-    if (applied.maxBytes !== entry.machine?.memory?.max) {
-      onDrift?.("the stored memory policy");
-      return true;
-    }
-    if (applied.highBytes !== entry.machine?.memory?.high) {
-      onDrift?.("the stored memory policy");
-      return true;
-    }
+    if (applied.maxBytes !== entry.machine?.memory?.max) return true;
+    if (applied.highBytes !== entry.machine?.memory?.high) return true;
   }
   return false;
 }
