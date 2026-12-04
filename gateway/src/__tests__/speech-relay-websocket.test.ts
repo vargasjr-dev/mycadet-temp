@@ -180,6 +180,7 @@ describe("tunnel origin derivation", () => {
   test("an explicit TUNNEL_BASE_URL wins over CADET_CLOUD_URL", async () => {
     const server = makeFakeServer();
     process.env.CADET_CLOUD_URL = "https://staging-cloud.mycadet.ai";
+    process.env.TUNNEL_BASE_URL = "https://tunnel.test";
     testCredentials = makeKeyedCredentials({
       "credential/cadet/assistant_api_key": "vk-1",
     });
