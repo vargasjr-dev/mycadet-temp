@@ -16,7 +16,7 @@ const MANIFEST_SOURCE = readFileSync(
   "utf-8",
 );
 const READINESS_SOURCE = readFileSync(
-  join(import.meta.dir, "..", "runtime", "channel-readiness-service.ts"),
+  join(import.meta.dir, "runtime", "channel-readiness-service.ts"),
   "utf-8",
 );
 const WEB_HELPER_SOURCE = readFileSync(

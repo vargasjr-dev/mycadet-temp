@@ -17,7 +17,7 @@ import { describe, expect, it } from "bun:test";
  *      (null) and is never coerced to a present-but-empty "" (LUM-2665).
  */
 
-const srcDir = join(import.meta.dir, "..");
+const srcDir = import.meta.dir;
 
 describe("trust-context guards", () => {
   // -----------------------------------------------------------------------

@@ -508,7 +508,7 @@ describe("coordinate-system guards", () => {
 describe("the visual fragment reference examples pass the fragment guards", () => {
   const fixtureFile = join(
     import.meta.dir,
-    "fixtures/visual-fragment-examples.md",
+    "__tests__/fixtures/visual-fragment-examples.md",
   );
 
   const source = readFileSync(fixtureFile, "utf8");

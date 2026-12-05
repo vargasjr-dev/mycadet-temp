@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
-const REPO_SKILLS_DIR = join(import.meta.dir, "..", "..", "..", "skills");
+const REPO_SKILLS_DIR = join(import.meta.dir, "..", "..", "skills");
 
 describe("slack skill has no TOOLS.json (uses Web API via CLI)", () => {
   const toolsPath = join(REPO_SKILLS_DIR, "slack", "TOOLS.json");
