@@ -32,7 +32,6 @@ import {
   failWatcherPoll,
   getPendingEvents,
   insertWatcherEvent,
-  resetStuckWatchers,
   setWatcherConversationId,
   skipWatcherPoll,
   updateEventDisposition,
@@ -186,17 +185,6 @@ function renderFencedEvents(
     sourceDetail: providerId,
     maxChars: events.length * PER_EVENT_CEILING_CHARS + 1_024,
   });
-}
-
-/**
- * Initialize the watcher engine. Call once at daemon startup.
- * Resets any watchers stuck in 'polling' state from a prior crash.
- */
-export function initWatcherEngine(): void {
-  const reset = resetStuckWatchers();
-  if (reset > 0) {
-    log.info({ count: reset }, "Reset stuck watchers to idle on startup");
-  }
 }
 
 /**

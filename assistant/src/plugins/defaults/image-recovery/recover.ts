@@ -33,6 +33,7 @@ import {
   updateMessageContent,
 } from "../../../persistence/conversation-crud.js";
 import { sniffBase64ImageMimeType } from "../../../util/image-conversion.js";
+import { findImageStructureDefect } from "../../../util/image-structure.js";
 import { getLogger } from "../../../util/logger.js";
 
 const log = getLogger("image-recovery");
@@ -104,6 +105,22 @@ export async function unsendableImageReplacement(
   const exceedsPayloadCap = payloadBytes > PROVIDER_MAX_IMAGE_PAYLOAD_BYTES;
   const belowMinDimension = isBelowMinDimension(dims);
   if (!exceedsDimensionCap && !exceedsPayloadCap && !belowMinDimension) {
+    // Bytes can pass the sniff and every dimension cap yet still be garbage
+    // behind a valid head — a corrupt chunk stream, an undecodable IDAT. The
+    // provider rejects the whole request over them and no resize can repair
+    // them, so note the image out instead: naming the attachment so it stays
+    // reachable by reference and can be repaired or regenerated and read
+    // again, rather than silently vanishing.
+    const structureDefect = findImageStructureDefect(
+      Buffer.from(resolved.data, "base64"),
+    );
+    if (structureDefect) {
+      const attachmentId = mediaBlockAttachmentId(block);
+      return {
+        type: "text",
+        text: `[Image omitted: the image data is corrupt (${structureDefect}). Its contents were not read; the original file stays in the conversation's attachments${attachmentId ? ` (attachment ${attachmentId})` : ""}.]`,
+      };
+    }
     if (mediaTypeMismatch) {
       // Only the label is wrong, so keep the source shape: a workspace_ref
       // stays a reference (inlining it would bake the full payload into the

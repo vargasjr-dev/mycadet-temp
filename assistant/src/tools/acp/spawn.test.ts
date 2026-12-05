@@ -158,7 +158,7 @@ const { executeAcpSpawn } = await import("./spawn.js");
 const { _resetAdapterInstallCacheForTests } =
   await import("../../acp/auto-install.js");
 const { ACP_CLAUDE_OAUTH_MISSING_CODE } =
-  await import("../../acp/prepare-agent-env.js");
+  await import("../../acp/spawn-policy.js");
 const { ACP_CLAUDE_AUTH_REQUIRED_CODE } =
   await import("../../api/events/acp-auth-required.js");
 const { AcpAuthRequiredError } = await import("../../acp/auth-required.js");

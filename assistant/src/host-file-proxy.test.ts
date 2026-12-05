@@ -2,6 +2,7 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { z } from "zod";
 
+import { minimalValidPng } from "./__tests__/fixtures/image-structure-fixtures.js";
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
@@ -50,12 +51,6 @@ setHubClientsForTesting({
 // Use the REAL pending-interactions module — the proxy self-registers here.
 const pendingInteractions = await import("./runtime/pending-interactions.js");
 const { HostFileProxy } = await import("./daemon/host-file-proxy.js");
-
-// Minimal PNG header
-const PNG_HEADER = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
-  0x48, 0x44, 0x52,
-]);
 
 describe("HostFileProxy", () => {
   let proxy: InstanceType<typeof HostFileProxy>;
@@ -151,7 +146,7 @@ describe("HostFileProxy", () => {
       proxy.resolve(requestId, {
         content: "Image loaded on host",
         isError: false,
-        imageData: PNG_HEADER.toString("base64"),
+        imageData: minimalValidPng().toString("base64"),
       });
 
       const result = await resultPromise;

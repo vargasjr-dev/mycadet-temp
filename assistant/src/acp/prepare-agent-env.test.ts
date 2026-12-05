@@ -66,13 +66,13 @@ mock.module("../util/logger.js", () =>
   }),
 );
 
+const { prepareAgentEnv } = await import("./prepare-agent-env.js");
 const {
   ACP_CLAUDE_OAUTH_MISSING_CODE,
   acpSpawnCredentialDenialReason,
   ensureAcpCredentialPolicy,
-  prepareAgentEnv,
   repairAcpSpawnPolicy,
-} = await import("./prepare-agent-env.js");
+} = await import("./spawn-policy.js");
 
 const ACP_SPAWN_TOOL = "acp_spawn";
 

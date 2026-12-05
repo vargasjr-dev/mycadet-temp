@@ -1,17 +1,14 @@
 {
   "name": "@mycadet/assistant",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/vargasjr-dev/mycadet-temp.git"
   },
   "license": "MIT",
   "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
-  },
   "bin": {
-    "assistant": "./src/index.ts"
+    "assistant": "./src/cli.ts"
   },
   "scripts": {
     "generate:openapi": "bun run scripts/generate-openapi.ts",

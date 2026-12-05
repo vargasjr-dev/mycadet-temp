@@ -123,6 +123,18 @@ const mapMediaStatus = (status: string): SystemPermissionStatus =>
     ? (status as SystemPermissionStatus)
     : "unknown";
 
+/**
+ * The microphone's default read, safe on every OS. Linux Electron ships no
+ * `systemPreferences.getMediaAccessStatus` — and no OS-level media gate to
+ * consult in its place — so it answers granted instead of throwing.
+ */
+export const microphoneAccessStatus = (): SystemPermissionStatus => {
+  if (typeof systemPreferences.getMediaAccessStatus !== "function") {
+    return "granted";
+  }
+  return mapMediaStatus(systemPreferences.getMediaAccessStatus("microphone"));
+};
+
 const allWindowsWebContents = () =>
   BrowserWindow.getAllWindows()
     .filter((win) => !win.isDestroyed() && !win.webContents.isDestroyed())
@@ -263,7 +275,7 @@ class PermissionsService {
     // without trusting the OS's real answer, so only the shell's
     // consent-store read is trusted.
     if (kind === "microphone") {
-      return mapMediaStatus(systemPreferences.getMediaAccessStatus(kind));
+      return microphoneAccessStatus();
     }
     return "unknown";
   }

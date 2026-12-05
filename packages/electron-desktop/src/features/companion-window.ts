@@ -128,7 +128,7 @@ import {
 } from "./companion-geometry";
 import log from "../app-logger";
 import { buildShareTargetSnapshot } from "./share-targets";
-import { getPermissionsService } from "./permissions";
+import { getPermissionsService, microphoneAccessStatus } from "./permissions";
 import {
   onPermissionPresentation,
   preparePermissionPresentation,
@@ -1119,8 +1119,7 @@ const startAnnouncedIntro = (): void => {
 
   setIntroAnnouncement(false);
   setIntroBeat(COMPANION_INTRO_BEATS[0]);
-  introMicGranted =
-    systemPreferences.getMediaAccessStatus("microphone") === "granted";
+  introMicGranted = microphoneAccessStatus() === "granted";
   introStaged = true;
 
   const origin = stagedCanvasOrigin();
@@ -3888,8 +3887,7 @@ export const installCompanionWindow = (): void => {
       // Only the final offer can open a call, with a current microphone grant.
       if (
         action === "try" &&
-        (intro !== "try" ||
-          systemPreferences.getMediaAccessStatus("microphone") !== "granted")
+        (intro !== "try" || microphoneAccessStatus() !== "granted")
       ) {
         return;
       }

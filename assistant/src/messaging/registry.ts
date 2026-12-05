@@ -4,12 +4,21 @@
 
 import { isProviderConnected } from "../oauth/oauth-store.js";
 import type { MessagingProvider } from "./provider.js";
+import { gmailMessagingProvider } from "./providers/gmail/adapter.js";
+import { outlookMessagingProvider } from "./providers/outlook/adapter.js";
+import { slackProvider as slackMessagingProvider } from "./providers/slack/adapter.js";
+import { telegramBotMessagingProvider } from "./providers/telegram-bot/adapter.js";
+import { whatsappMessagingProvider } from "./providers/whatsapp/adapter.js";
 
-const providers = new Map<string, MessagingProvider>();
-
-export function registerMessagingProvider(provider: MessagingProvider): void {
-  providers.set(provider.id, provider);
-}
+const providers = new Map<string, MessagingProvider>(
+  [
+    slackMessagingProvider,
+    gmailMessagingProvider,
+    outlookMessagingProvider,
+    telegramBotMessagingProvider,
+    whatsappMessagingProvider,
+  ].map((provider) => [provider.id, provider]),
+);
 
 export function getMessagingProvider(id: string): MessagingProvider {
   const provider = providers.get(id);

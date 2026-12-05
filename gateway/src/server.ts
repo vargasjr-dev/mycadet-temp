@@ -468,6 +468,10 @@ export async function startServer(): Promise<() => void> {
     await runPostAssistantReady();
     markPostAssistantReadyComplete();
   } catch (err) {
+    // stderr too: the file logger is invisible to `docker logs`, and a
+    // container that exits 1 with zero output looks identical to one that
+    // never started.
+    console.error("Post-assistant-ready startup work failed", err);
     log.error({ err }, "Post-assistant-ready startup work failed");
     server.stop(true);
     process.exit(1);

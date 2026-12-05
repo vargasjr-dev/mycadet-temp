@@ -1,97 +1,96 @@
+#!/usr/bin/env bun
+process.title = "cadet-assistant";
+
 import { type StopTask, type Task } from "@mycadet/shared/lifecycle";
 import { config as dotenvConfig } from "dotenv";
 
-import { reconcileAppPins } from "../apps/app-pin-reconciler.js";
-import { syncAvatarToCloud } from "../avatar/sync-avatar.js";
-import { reconcileCallsOnStartup } from "../calls/call-recovery.js";
-import { TwilioVoiceProvider } from "../calls/twilio-provider.js";
-import { expireInteractionBoundGuardianRequests } from "../channels/gateway-guardian-requests.js";
-import { isCloudClientConfigured } from "../cloud/client.js";
-import { syncWorkspaceIdentityToPlatform } from "../cloud/sync-identity.js";
-import { setIngressPublicBaseUrl, validateEnv } from "../config/env.js";
-import { getConfig } from "../config/loader.js";
-import { seedInferenceProfiles } from "../config/seed-inference-profiles.js";
-import { scheduleMirrorReconcile } from "../contacts/mirror-reconciler.js";
-import { onContactsChanged } from "../contacts/notify-contacts-changed.js";
-import { initializeCesClient } from "../credential-execution/ces-runtime.js";
-import { startHeartbeatService } from "../heartbeat/heartbeat-service.js";
-import { backfillRelationshipStateIfMissing } from "../home/relationship-state-writer.js";
-import { startCliIpcServer } from "../ipc/assistant-server.js";
-import { startMonitoring } from "../monitoring/control.js";
-import { recordDaemonBootTime } from "../monitoring/daemon-boot-time.js";
-import { backfillManualTokenConnections } from "../oauth/manual-token-connection.js";
-import { seedOAuthProviders } from "../oauth/seed-providers.js";
-import { getMaxPersistedConversationSeq } from "../persistence/conversation-crud.js";
-import { getDb } from "../persistence/db-connection.js";
-import { initializeDb } from "../persistence/db-init.js";
-import { startEmbeddingRuntimeManager } from "../persistence/embeddings/embedding-backend.js";
-import { startLexicalBackfillOnUpgrade } from "../persistence/job-handlers/message-lexical-backfill.js";
-import { clearLifecycleQuiesce } from "../persistence/lifecycle-quiesce.js";
-import { ensurePromptFiles } from "../prompts/system-prompt.js";
-import { runProviderConnectionsBackfill } from "../providers/inference/backfill.js";
-import { repairSharedCredentialSlots } from "../providers/inference/credential-slot-repair.js";
-import { initializeProviders } from "../providers/registry.js";
-import { startRouteHost } from "../routes/control.js";
-import { floorSeqAbove } from "../runtime/assistant-stream-state.js";
+import { reconcileAppPins } from "./apps/app-pin-reconciler.js";
+import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
+import { reconcileCallsOnStartup } from "./calls/call-recovery.js";
+import { TwilioVoiceProvider } from "./calls/twilio-provider.js";
+import { expireInteractionBoundGuardianRequests } from "./channels/gateway-guardian-requests.js";
+import { isCloudClientConfigured } from "./cloud/client.js";
+import { syncWorkspaceIdentityToPlatform } from "./cloud/sync-identity.js";
+import { setIngressPublicBaseUrl, validateEnv } from "./config/env.js";
+import { getConfig } from "./config/loader.js";
+import { seedInferenceProfiles } from "./config/seed-inference-profiles.js";
+import { initializeCesClient } from "./credential-execution/ces-runtime.js";
+import { startConfigWatcher } from "./daemon/config-watcher.js";
+import { startConversationEvictor } from "./daemon/conversation-evictor.js";
+import { writePid } from "./daemon/daemon-control.js";
+import {
+  setDbMigrating,
+  setDbMigrationFailed,
+  setDbReady,
+  setStartupComplete,
+} from "./daemon/daemon-readiness.js";
+import { startDiskPressureGuardForLifecycle } from "./daemon/disk-pressure-guard-lifecycle.js";
+import { startEventLoopWatchdog } from "./daemon/event-loop-watchdog.js";
+import { initializePlugins } from "./daemon/external-plugins-bootstrap.js";
+import { backfillSlackInjectionTemplates } from "./daemon/handlers/config-slack-channel.js";
+import { startResumeConversations } from "./daemon/interrupted-turn-reconciler.js";
+import { startOrphanReaper } from "./daemon/orphan-reaper.js";
+import { runProfilerSweep } from "./daemon/profiler-run-store.js";
+import { initializeProvidersAndTools } from "./daemon/providers-setup.js";
+import { startResourcePressureGuardForLifecycle } from "./daemon/resource-pressure-guard-lifecycle.js";
+import { installShutdownHandlers } from "./daemon/shutdown-handlers.js";
+import { emitError } from "./daemon/startup-error.js";
+import { startHeartbeatService } from "./heartbeat/heartbeat-service.js";
+import { backfillRelationshipStateIfMissing } from "./home/relationship-state-writer.js";
+import { startCliIpcServer } from "./ipc/assistant-server.js";
+import { startMonitoring } from "./monitoring/control.js";
+import { recordDaemonBootTime } from "./monitoring/daemon-boot-time.js";
+import { backfillManualTokenConnections } from "./oauth/manual-token-connection.js";
+import { seedOAuthProviders } from "./oauth/seed-providers.js";
+import { getMaxPersistedConversationSeq } from "./persistence/conversation-crud.js";
+import { getDb } from "./persistence/db-connection.js";
+import { initializeDb } from "./persistence/db-init.js";
+import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding-backend.js";
+import { startLexicalBackfillOnUpgrade } from "./persistence/job-handlers/message-lexical-backfill.js";
+import { clearLifecycleQuiesce } from "./persistence/lifecycle-quiesce.js";
+import { ensurePromptFiles } from "./prompts/system-prompt.js";
+import { runProviderConnectionsBackfill } from "./providers/inference/backfill.js";
+import { repairSharedCredentialSlots } from "./providers/inference/credential-slot-repair.js";
+import { initializeProviders } from "./providers/registry.js";
+import { startRouteHost } from "./routes/control.js";
+import { floorSeqAbove } from "./runtime/assistant-stream-state.js";
 import {
   startRuntimeHttpServer,
   startRuntimeHttpServerBackgroundSweeps,
-} from "../runtime/http-server.js";
-import { warmLocalGuardianPrincipalCache } from "../runtime/local-actor-identity.js";
-import { markCurrentProcessAsMainDaemon } from "../runtime/process-role.js";
-import { reconcilePluginSchedules } from "../schedule/plugin-schedule-reconciler.js";
-import { recoverStaleSchedules } from "../schedule/schedule-recovery.js";
-import { startScheduler } from "../schedule/scheduler.js";
-import { getSubagentManager } from "../subagent/index.js";
+} from "./runtime/http-server.js";
+import { warmLocalGuardianPrincipalCache } from "./runtime/local-actor-identity.js";
+import { markCurrentProcessAsMain } from "./runtime/process-role.js";
+import { reconcilePluginSchedules } from "./schedule/plugin-schedule-reconciler.js";
+import { recoverStaleSchedules } from "./schedule/schedule-recovery.js";
+import { startScheduler } from "./schedule/scheduler.js";
+import { startSubagentManager } from "./subagent/index.js";
 import {
   ensureDataDir,
   getDotEnvPath,
   getWorkspaceDir,
-} from "../util/layout.js";
-import { applyModuleLogLevels, getLogger, initLogger } from "../util/logger.js";
-import { DAEMON_OOM_SCORE_ADJ, setOomScoreAdj } from "../util/oom-priority.js";
-import { APP_VERSION } from "../version.js";
-import { drainOrphanedWatchTimelineEntries } from "../watch/watch-timeline.js";
-import { getWorkflowRunManager } from "../workflows/run-manager.js";
-import { ensureByokDefaultProfiles } from "../workspace/byok-default-profile-ensure.js";
-import { ensureCompleteCustomProfiles } from "../workspace/custom-profile-ensure.js";
-import { WORKSPACE_MIGRATIONS } from "../workspace/migrations/registry.js";
-import { runWorkspaceMigrations } from "../workspace/migrations/runner.js";
-import { startConfigWatcher } from "./config-watcher.js";
-import { startConversationEvictor } from "./conversation-evictor.js";
-import { writePid } from "./daemon-control.js";
-import {
-  setDbMigrating,
-  setDbMigrationFailed,
-  setStartupComplete,
-} from "./daemon-readiness.js";
-import { startDiskPressureGuardForLifecycle } from "./disk-pressure-guard-lifecycle.js";
-import { startEventLoopWatchdog } from "./event-loop-watchdog.js";
-import { initializePlugins } from "./external-plugins-bootstrap.js";
-import { backfillSlackInjectionTemplates } from "./handlers/config-slack-channel.js";
-import { startResumeConversations } from "./interrupted-turn-reconciler.js";
-import { startOrphanReaper } from "./orphan-reaper.js";
-import { runProfilerSweep } from "./profiler-run-store.js";
-import {
-  initializeProvidersAndTools,
-  startMessagingProviders,
-  startWatcherProviders,
-} from "./providers-setup.js";
-import { startResourcePressureGuardForLifecycle } from "./resource-pressure-guard-lifecycle.js";
-import { installShutdownHandlers } from "./shutdown-handlers.js";
+} from "./util/layout.js";
+import { applyModuleLogLevels, getLogger, initLogger } from "./util/logger.js";
+import { DAEMON_OOM_SCORE_ADJ, setOomScoreAdj } from "./util/oom-priority.js";
+import { APP_VERSION } from "./version.js";
+import { drainOrphanedWatchTimelineEntries } from "./watch/watch-timeline.js";
+import { startWatcherEngine } from "./watcher/watcher-store.js";
+import { startWorkflowManager } from "./workflows/run-manager.js";
+import { ensureByokDefaultProfiles } from "./workspace/byok-default-profile-ensure.js";
+import { ensureCompleteCustomProfiles } from "./workspace/custom-profile-ensure.js";
+import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
+import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
 
-const log = getLogger("lifecycle");
+const log = getLogger("main");
 
 function loadDotEnv(): void {
   dotenvConfig({ path: getDotEnvPath(), quiet: true });
 }
 
-// Entry point for the daemon process itself
-export async function runDaemon(): Promise<void> {
+async function main(): Promise<void> {
   // Identify this process as the daemon before anything can publish: it owns
   // the event hub real clients subscribe to, so plugin-facing publishes made
   // here fan out locally rather than routing to a daemon over IPC.
-  markCurrentProcessAsMainDaemon();
+  markCurrentProcessAsMain();
   // Before the first spawn: every child inherits this value and resets its
   // own, so the kernel OOM killer takes a tool or worker before the daemon.
   const oomProtected = setOomScoreAdj(DAEMON_OOM_SCORE_ADJ);
@@ -175,9 +174,11 @@ export async function runDaemon(): Promise<void> {
   // downstream best-effort seeding / workspace migrations, while readiness
   // records the failed migration state so /readyz returns 503.
   let dbReady = false;
+  let migrationsSettledOk = false;
   try {
     const initResult = await initializeDb();
     const { migrationsOk } = initResult;
+    migrationsSettledOk = migrationsOk;
     dbReady = true;
     // A quiesce lease can survive a stop that happened mid-drain; clear it so
     // a fresh boot never starts with background work paused. Placed
@@ -257,6 +258,17 @@ export async function runDaemon(): Promise<void> {
       WORKSPACE_MIGRATIONS,
     );
     log.info(migrationSummary, "Daemon startup: workspace migrations complete");
+
+    // Migrations (DB + workspace) have settled — open the readiness gate the
+    // transports' migration gates and the gateway's boot wait read. Without
+    // this flip the latch keeps the boot's "running" state for the process
+    // lifetime, so every migration-gated surface (the gateway's 300s wait,
+    // guardian leases) 503s forever on a fresh boot even though the daemon
+    // is perfectly healthy (PR QA 47535668536: the gateway polled a healthy
+    // assistant reporting "running" until its deadline).
+    if (migrationsSettledOk) {
+      setDbReady(true);
+    }
 
     // Seed canonical inference provider_connections and backfill any legacy
     // profiles that pre-date the connection field. Runs after workspace
@@ -544,68 +556,28 @@ export async function runDaemon(): Promise<void> {
     log.error({ err }, "Plugin schedule reconcile failed, continuing startup");
   }
 
-  // The contact-mirror reconciler heals identity drift on the debounced
-  // contacts-changed signal rather than at boot: register that subscription
-  // here, at the daemon's root, so notify-contacts-changed stays a leaf and
-  // the reconciler's own writes (which notify) cannot close a cycle with it.
-  onContactsChanged(() => scheduleMirrorReconcile());
-
-  // Reconcile workflow runs orphaned by a crash: any row still `running` was
-  // in flight when the process died (the engine always finishes its row on
-  // exit), so flip it to `interrupted` to make it eligible for an explicit
-  // resume. Status only — accounting counters are preserved. Never blocks
-  // startup on failure.
-  try {
-    const reconciled = getWorkflowRunManager().reconcileOrphanedRuns();
-    if (reconciled > 0) {
-      log.info(
-        { reconciled },
-        "Reconciled orphaned workflow runs to interrupted",
-      );
-    }
-  } catch (err) {
-    log.error(
-      { err },
-      "Workflow run reconciliation failed — continuing startup",
-    );
-  }
-
-  // Rehydrate subagent records persisted by a prior run: load terminal
-  // subagents so `subagent_read`/`getState` keep working post-restart, and mark
-  // any that were still in flight when the process died as `interrupted` (we do
-  // not auto-resume). Mirrors the workflow-run reconciliation above; never
-  // blocks startup, and runs before the scheduler so no new spawn races it.
-  try {
-    const { rehydrated, interrupted } = getSubagentManager().rehydrateFromDb();
-    if (rehydrated > 0) {
-      log.info(
-        { rehydrated, interrupted },
-        "Rehydrated subagent records from a prior run",
-      );
-    }
-  } catch (err) {
-    log.error({ err }, "Subagent rehydration failed — continuing startup");
-  }
-
-  startScheduler();
-
   await initializeProvidersAndTools();
 
   writePid(process.pid);
 
   const tasks: Task[] = [
+    startWorkflowManager,
+    startSubagentManager,
+    startScheduler,
     startLexicalBackfillOnUpgrade,
     startRouteHost,
     startHeartbeatService,
     startResumeConversations,
     startEmbeddingRuntimeManager,
-    startWatcherProviders,
-    startMessagingProviders,
     startMonitoring,
+    startWatcherEngine,
   ];
   await Promise.all(
     tasks.map(async (task) => {
-      shutdownTasks.push(await task());
+      const stop = await task();
+      if (stop) {
+        shutdownTasks.push(stop);
+      }
     }),
   );
 
@@ -613,3 +585,16 @@ export async function runDaemon(): Promise<void> {
 
   log.info({ durationMs: Date.now() - startupStartedAt }, "Assistant started");
 }
+
+main().catch((err) => {
+  // Try structured log first; fall back to console.error because
+  // startDaemon() captures the child process's stderr to surface error
+  // details to the user's terminal.
+  try {
+    log.error({ err }, "Assistant process failed to start");
+  } catch {
+    console.error(err);
+  }
+  emitError(err);
+  process.exit(1);
+});

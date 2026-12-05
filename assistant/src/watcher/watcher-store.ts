@@ -5,6 +5,7 @@ import { getDb } from "../persistence/db-connection.js";
 import { isLifecycleQuiesced } from "../persistence/lifecycle-quiesce.js";
 import { rawChanges } from "../persistence/raw-query.js";
 import { watcherEvents, watchers } from "../persistence/schema/index.js";
+import { getLogger } from "../util/logger.js";
 import { truncate } from "../util/truncate.js";
 import { DEFAULT_POLL_INTERVAL_MS } from "./constants.js";
 
@@ -337,15 +338,22 @@ export function setWatcherConversationId(
 }
 
 /**
- * Reset watchers stuck in 'polling' back to 'idle' (daemon restart recovery).
+ * Initialize the watcher engine. Call once at daemon startup: resets any
+ * watchers stuck in 'polling' state from a prior crash.
  */
-export function resetStuckWatchers(): number {
+export function startWatcherEngine(): void {
   const db = getDb();
   db.update(watchers)
     .set({ status: "idle", updatedAt: Date.now() })
     .where(eq(watchers.status, "polling"))
     .run();
-  return rawChanges();
+  const reset = rawChanges();
+  if (reset > 0) {
+    getLogger("watcher").info(
+      { count: reset },
+      "Reset stuck watchers to idle on startup",
+    );
+  }
 }
 
 // ── Watcher Events ──────────────────────────────────────────────────

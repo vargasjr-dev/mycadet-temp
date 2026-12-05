@@ -82,6 +82,14 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # Cache the Gradle dependency + build caches. Without this every
+      # release cold-downloads the whole AGP classpath from Maven Central
+      # over shared runner egress IPs, which rate-limit (429) the build to
+      # death (dev-release 47522034001 died resolving error_prone/auto-value/
+      # dagger this way).
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
       - name: Setup Android SDK
         uses: ./.github/actions/setup-android-sdk
 

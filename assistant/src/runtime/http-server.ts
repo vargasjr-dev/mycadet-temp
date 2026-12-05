@@ -628,7 +628,7 @@ export class RuntimeHttpServer {
     // expiry, profile reaper), so starting them now would race async migrations
     // and hit "no such table". The daemon calls
     // startRuntimeHttpServerBackgroundSweeps() only after migrations settle
-    // (success or failed degraded mode). See daemon/lifecycle.ts.
+    // (success or failed degraded mode).
 
     log.info(
       "Running in gateway-only ingress mode. Direct webhook routes disabled.",
@@ -666,9 +666,8 @@ export class RuntimeHttpServer {
    *
    * These all touch the ORM, so the daemon defers this until DB migrations
    * have settled — successfully or in the failed degraded mode, where the DB
-   * is open and the expiry/reaper maintenance still applies (see
-   * daemon/lifecycle.ts). Idempotent — safe to call once per settle; repeat
-   * calls are no-ops.
+   * is open and the expiry/reaper maintenance still applies. Idempotent —
+   * safe to call once per settle; repeat calls are no-ops.
    */
   startBackgroundSweeps(): void {
     if (this.sweepsStarted) {

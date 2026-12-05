@@ -11,8 +11,8 @@
  * mechanics a serving host can run.
  */
 
-import { chmodSync, existsSync, mkdirSync } from "node:fs";
-import { arch, platform } from "node:os";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { arch, platform, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isDevVersion } from "@mycadet/shared";
 import {
@@ -1011,6 +1011,23 @@ async function dumpContainerLogTails(
     names.cesContainer,
   ]) {
     try {
+      const state = await execOutput(
+        "docker",
+        [
+          "inspect",
+          "--format",
+          "{{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}} err={{.State.Error}}",
+          container,
+        ],
+        { timeoutMs: 15_000 },
+      );
+      log(`--- docker state ${container}: ${state.trim()}`);
+    } catch (error) {
+      log(
+        `--- docker state ${container}: unavailable (${error instanceof Error ? error.message : String(error)})`,
+      );
+    }
+    try {
       const tail = await execOutput(
         "docker",
         ["logs", "--tail", "40", container],
@@ -1028,8 +1045,42 @@ async function dumpContainerLogTails(
         `--- docker logs (tail) ${container}: unavailable (${error instanceof Error ? error.message : String(error)})`,
       );
     }
+    // The gateway logs to files only — `docker logs` is empty even when the
+    // process failed loudly. Its security volume survives the exit, so copy
+    // the log dir out of the (possibly exited) container and tail it.
+    if (container === names.gatewayContainer) {
+      try {
+        const copied = mkdtempSync(join(tmpdir(), "gateway-logs-"));
+        await execOutput(
+          "docker",
+          ["cp", `${container}:/gateway-security/logs/.`, `${copied}/`],
+          { timeoutMs: 30_000 },
+        );
+        const latest = readdirSync(copied)
+          .filter((f) => f.endsWith(".log"))
+          .sort()
+          .pop();
+        if (latest) {
+          const fileTail = readFileSync(join(copied, latest), "utf8")
+            .trimEnd()
+            .split("\n")
+            .slice(-40)
+            .join("\n");
+          log(`--- gateway file logs (${latest} tail) ----------`);
+          log(fileTail === "" ? "(no log output)" : fileTail);
+        } else {
+          log("--- gateway file logs: none written");
+        }
+      } catch (error) {
+        log(
+          `--- gateway file logs: unavailable (${error instanceof Error ? error.message : String(error)})`,
+        );
+      }
+    }
   }
 }
+
+export { dumpContainerLogTails };
 
 /**
  * In detached mode, print instance details and return immediately.

@@ -146,7 +146,7 @@ function categorizeDaemonError(err: unknown): DaemonStartupError {
  * `DAEMON_ERROR:` followed by JSON, making it unambiguous even if other
  * stderr output precedes it.
  */
-export function emitDaemonError(err: unknown): void {
+export function emitError(err: unknown): void {
   const structured = categorizeDaemonError(err);
   const line = `${DAEMON_ERROR_PREFIX}${JSON.stringify(structured)}`;
   process.stderr.write(line + "\n");

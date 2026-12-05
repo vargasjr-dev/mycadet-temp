@@ -72,7 +72,7 @@ mock.module("./watcher-store.js", () => ({
     return true;
   },
   getPendingEvents: () => fakePending,
-  resetStuckWatchers: () => 0,
+  startWatcherEngine: () => undefined,
   setWatcherConversationId: (watcherId: string, conversationId: string) => {
     setConvCalls.push({ watcherId, conversationId });
   },

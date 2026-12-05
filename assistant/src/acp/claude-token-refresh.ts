@@ -40,7 +40,7 @@ import {
   readAcpClaudeRefreshToken,
 } from "./acp-claude-oauth.js";
 import { ACP_OAUTH_TOKEN_FIELD } from "./acp-credentials.js";
-import { acpSpawnCredentialDenialReason } from "./prepare-agent-env.js";
+import { acpSpawnCredentialDenialReason } from "./spawn-policy.js";
 
 const log = getLogger("acp:claude-token-refresh");
 

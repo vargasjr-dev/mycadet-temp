@@ -14,6 +14,7 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { minimalValidPng } from "./__tests__/fixtures/image-structure-fixtures.js";
 import { uploadAttachment } from "./persistence/attachments-store.js";
 import {
   addMessage,
@@ -159,7 +160,7 @@ describe("persistUnsendableImageDowngrades", () => {
     await addMessage(
       conv.id,
       "user",
-      JSON.stringify([imageBlock(makePngBase64(800, 600))]),
+      JSON.stringify([imageBlock(minimalValidPng().toString("base64"))]),
       { skipIndexing: true },
     );
 
@@ -181,7 +182,7 @@ describe("persistUnsendableImageDowngrades", () => {
     await addMessage(
       conv.id,
       "user",
-      JSON.stringify([imageBlock(makePngBase64(1024, 768))]),
+      JSON.stringify([imageBlock(minimalValidPng().toString("base64"))]),
       { skipIndexing: true },
     );
 
@@ -270,7 +271,9 @@ describe("persistUnsendableImageDowngrades", () => {
     await addMessage(
       conv.id,
       "user",
-      JSON.stringify([toolResultWithImage(makePngBase64(1024, 768))]),
+      JSON.stringify([
+        toolResultWithImage(minimalValidPng().toString("base64")),
+      ]),
       { skipIndexing: true },
     );
 
@@ -292,7 +295,7 @@ describe("persistUnsendableImageDowngrades", () => {
   test("relabels a mislabeled image instead of removing it", async () => {
     // GIVEN a normally-sized PNG stored with a declared type of image/jpeg
     const conv = createConversation();
-    const pngData = makePngBase64(1024, 768);
+    const pngData = minimalValidPng().toString("base64");
     await addMessage(
       conv.id,
       "user",
@@ -343,7 +346,7 @@ describe("unsendableImageReplacement", () => {
    *  This is the gate that keeps the in-memory recovery from discarding valid
    *  screenshots when only one image in the turn was actually oversized. */
   test("returns null for an image within the provider caps", async () => {
-    const sendable = imageBlock(makePngBase64(1024, 768));
+    const sendable = imageBlock(minimalValidPng().toString("base64"));
     expect(await unsendableImageReplacement(sendable)).toBeNull();
   });
 
@@ -367,7 +370,7 @@ describe("unsendableImageReplacement", () => {
   /** A within-limits image whose declared media type disagrees with its bytes
    *  is relabeled with the sniffed type instead of being noted out. */
   test("relabels a mislabeled image with its sniffed media type", async () => {
-    const pngData = makePngBase64(1024, 768);
+    const pngData = minimalValidPng().toString("base64");
     const mislabeled = imageBlock(pngData, "image/jpeg");
     const replacement = await unsendableImageReplacement(mislabeled);
     expect(replacement).toMatchObject({
@@ -380,7 +383,7 @@ describe("unsendableImageReplacement", () => {
    *  the stored row. Losing the internal attachment id there would untag a
    *  camera frame for good, so the relabel carries it across. */
   test("relabeling preserves the internal attachment id", async () => {
-    const pngData = makePngBase64(1024, 768);
+    const pngData = minimalValidPng().toString("base64");
     const mislabeled = {
       ...imageBlock(pngData, "image/jpeg"),
       _attachmentId: "att-frame-1",
@@ -395,7 +398,7 @@ describe("unsendableImageReplacement", () => {
   /** Relabeling a persisted (workspace_ref) image keeps the reference shape —
    *  inlining it would bake the full payload into the stored message row. */
   test("relabels a mislabeled workspace_ref without inlining the payload", async () => {
-    const pngData = makePngBase64(1024, 768);
+    const pngData = minimalValidPng().toString("base64");
     const stored = await uploadAttachment("photo.png", "image/png", pngData);
     const mislabeledRef: ImageBlock = {
       type: "image",

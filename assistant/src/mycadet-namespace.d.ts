@@ -48,7 +48,7 @@ interface CadetAssistantNamespace {
    * Whether this OS process is the main assistant daemon. Set once by the
    * daemon entrypoint; absent elsewhere. See `runtime/process-role.ts`.
    */
-  mainDaemonProcess?: boolean;
+  mainProcess?: boolean;
   /** See `persistence/db-singleton.ts`. */
   dbSingletons?: CadetDbSlots;
 }

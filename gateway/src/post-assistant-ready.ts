@@ -34,7 +34,11 @@ import type { Database } from "bun:sqlite";
 import { ensureCadetGuardianBinding } from "./auth/guardian-bootstrap.js";
 import { getGatewayDb, type GatewayDb } from "./db/connection.js";
 import { runDataMigrations } from "./db/data-migrations/index.js";
-import { IpcTransportError, ipcCallAssistant } from "./ipc/assistant-client.js";
+import {
+  IpcHandlerError,
+  IpcTransportError,
+  ipcCallAssistant,
+} from "./ipc/assistant-client.js";
 import { getLogger } from "./logger.js";
 
 const log = getLogger("post-assistant-ready");
@@ -75,6 +79,7 @@ export function assistantReportsMigrationsReady(
 
 export async function waitForAssistant(): Promise<boolean> {
   const deadline = Date.now() + MAX_WAIT_MS;
+  let loggedHandlerError = false;
 
   while (Date.now() < deadline) {
     try {
@@ -99,8 +104,29 @@ export async function waitForAssistant(): Promise<boolean> {
         "Assistant reachable but DB migrations not ready — waiting",
       );
     } catch (err) {
-      if (!(err instanceof IpcTransportError)) throw err;
-      // Transport error during startup is expected — keep polling.
+      // Transport errors are expected while the assistant boots. A
+      // handler-level error (the daemon answering with a RouteError
+      // envelope) is the assistant saying "not yet" the same way: poll
+      // through it and open traffic on deadline like any other slow boot.
+      // Crashing the gateway here killed the process inside a container
+      // whose only error copy was a log file `docker logs` never sees —
+      // an unobservable gateway looked identical to one that never
+      // started (PR QA 47530864046).
+      if (
+        err instanceof IpcHandlerError &&
+        err.statusCode >= 500 &&
+        !loggedHandlerError
+      ) {
+        loggedHandlerError = true;
+        log.warn(
+          { err },
+          "Assistant health call returned a handler error — polling through it",
+        );
+      } else if (
+        !(err instanceof IpcTransportError) && !(err instanceof IpcHandlerError)
+      ) {
+        throw err;
+      }
     }
 
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));

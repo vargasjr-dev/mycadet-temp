@@ -72,15 +72,7 @@ import {
 import { gmailMessagingProvider } from "./messaging/providers/gmail/adapter.js";
 import { slackProvider } from "./messaging/providers/slack/adapter.js";
 import { telegramBotMessagingProvider } from "./messaging/providers/telegram-bot/adapter.js";
-import {
-  getConnectedProviders,
-  registerMessagingProvider,
-} from "./messaging/registry.js";
-
-// Register providers for integration tests
-registerMessagingProvider(slackProvider);
-registerMessagingProvider(gmailMessagingProvider);
-registerMessagingProvider(telegramBotMessagingProvider);
+import { getConnectedProviders } from "./messaging/registry.js";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 

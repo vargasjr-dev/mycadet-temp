@@ -1,6 +1,6 @@
 {
   "name": "@mycadet/gateway",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/vargasjr-dev/mycadet-temp.git"
@@ -16,16 +16,16 @@
     "gateway": "./src/cli/index.ts"
   },
   "scripts": {
-    "build": "bun build src/index.ts --outdir dist --target bun",
+    "build": "bun build src/main.ts --outdir dist --target bun",
     "db:generate": "drizzle-kit generate --dialect sqlite --schema src/db/schema.ts --out src/db/migrations",
-    "dev": "bun run --watch src/index.ts",
+    "dev": "bun run --watch src/main.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "generate:openapi": "bun run scripts/generate-openapi.ts",
     "lint": "eslint . --max-warnings 1351",
     "lint:unused": "knip --include files,dependencies,unlisted",
     "schema": "bun run src/cli/schema.ts",
-    "start": "bun run src/index.ts",
+    "start": "bun run src/main.ts",
     "test": "bun run scripts/run-tests.ts",
     "typecheck": "bunx tsc --noEmit"
   },
@@ -34,6 +34,7 @@
     "@mycadet/ces-client": "workspace:*",
     "@mycadet/gateway-client": "workspace:*",
     "@mycadet/ipc-server-utils": "workspace:*",
+    "@mycadet/shared": "workspace:*",
     "@mycadet/service-contracts": "workspace:*",
     "@mycadet/slack-text": "workspace:*",
     "@mycadet/twilio-client": "workspace:*",
@@ -54,12 +55,12 @@
     "@mycadet/gateway-client",
     "@mycadet/ipc-server-utils",
     "@mycadet/service-contracts",
+    "@mycadet/shared",
     "@mycadet/slack-text",
     "@mycadet/twilio-client"
   ],
   "devDependencies": {
     "@grammyjs/types": "4.0.0",
-    "@mycadet/shared": "workspace:*",
     "@slack/types": "2.22.0",
     "@types/bun": "1.3.9",
     "discord-api-types": "0.38.53",

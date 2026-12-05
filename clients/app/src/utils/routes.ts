@@ -20,6 +20,7 @@ export const routes = {
     },
     login: "/account/login",
     doctor: "/account/doctor",
+    profile: "/account/profile",
     selectAssistant: "/account/select-assistant",
     assistants: "/account/assistants",
     // Deep link to one assistant's management surface (backups, upgrades,
