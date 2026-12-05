@@ -95,7 +95,6 @@ describe("listInstalledSkills", () => {
       description: "Does an example thing",
       activationHints: ["hint-a"],
       avoidWhen: ["avoid-a"],
-      alwaysCandidate: true,
       installed: true,
       source: "bundled",
       state: "enabled",

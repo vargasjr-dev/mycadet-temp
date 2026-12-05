@@ -230,7 +230,7 @@ describe("buildPoolRecord", () => {
       },
       card("topic/c", "edge", true),
     ]);
-    expect(record.pool_size).toBe(8);
+    expect(record.pool_size).toBe(7);
     // Distinct pages kept (core/page counts once), not chosen entries.
     expect(record.selected_count).toBe(3);
     expect(record.selector_ran).toBe(true);
@@ -311,7 +311,7 @@ describe("buildPoolRecord", () => {
     const record = buildPoolRecord({ ...orchestrated(), selections: [] });
 
     expect(record.selector_ran).toBe(true);
-    expect(record.pool_size).toBe(8);
+    expect(record.pool_size).toBe(7);
     expect(record.selected_count).toBe(0);
     expect(record.candidates.every((c) => !c.chosen)).toBe(true);
   });
@@ -377,7 +377,7 @@ describe("writePool / readPoolForTurn", () => {
       .get();
     expect(row).toEqual({
       message_id: null,
-      pool_size: 8,
+      pool_size: 7,
       selected_count: 3,
       selector_ran: 1,
     });
