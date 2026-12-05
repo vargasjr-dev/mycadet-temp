@@ -332,6 +332,10 @@
     "assistantsEmpty": "No assistants on this account yet.",
     "assistantsUnauthenticated": "Sign in to see your assistants.",
     "hatched": "Hatched",
-    "manageHint": "Open an assistant to manage backups, upgrades, and exports."
-  }
+    "manageHint": "Open an assistant to manage backups, upgrades, and exports.",
+    "subscriptionSection": "Subscription",
+    "planLabel": "Plan",
+    "noSubscription": "No active subscription.",
+    "waitlistNotice": "You're on the waitlist — we'll email you when a cohort opens."
+   }
 }

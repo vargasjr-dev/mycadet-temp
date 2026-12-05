@@ -40,9 +40,11 @@ const VAK_PREFIX = "vak_";
  *
  * Used internally by {@link fetchOrganizationId} (which cannot call
  * {@link cloudAuthHeaders} without creating a cycle) and by functions that
- * already have an org ID in hand.
+ * already have an org ID in hand. Exported for the account-level operator
+ * rows, whose dials carry no assistant entry to read an org id from —
+ * the cloud keys the account off the token itself.
  */
-function tokenAuthHeader(token: string): Record<string, string> {
+export function tokenAuthHeader(token: string): Record<string, string> {
   if (token.startsWith(VAK_PREFIX)) {
     return { Authorization: `Bearer ${token}` };
   }
