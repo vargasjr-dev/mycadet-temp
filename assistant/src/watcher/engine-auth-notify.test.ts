@@ -68,7 +68,7 @@ mock.module("./watcher-store.js", () => ({
   },
   insertWatcherEvent: () => true,
   getPendingEvents: () => [],
-  resetStuckWatchers: () => 0,
+  startWatcherEngine: () => undefined,
   setWatcherConversationId: () => {},
   updateEventDisposition: () => {},
 }));

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 
-import { sanitizeUrlForDisplay } from "./cli.js";
+import { sanitizeUrlForDisplay } from "./cli/lib/sanitize-url.js";
 
 describe("sanitizeUrlForDisplay", () => {
   test("removes userinfo from absolute URLs", () => {

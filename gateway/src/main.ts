@@ -60,7 +60,10 @@ async function main() {
   ];
   await Promise.all(
     tasks.map(async (task) => {
-      shutdownTasks.push(await task());
+      const stop = await task();
+      if (stop) {
+        shutdownTasks.push(stop);
+      }
     }),
   );
 }

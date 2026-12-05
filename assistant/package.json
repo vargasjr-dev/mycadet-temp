@@ -7,11 +7,8 @@
   },
   "license": "MIT",
   "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
-  },
   "bin": {
-    "assistant": "./src/index.ts"
+    "assistant": "./src/cli.ts"
   },
   "scripts": {
     "generate:openapi": "bun run scripts/generate-openapi.ts",
