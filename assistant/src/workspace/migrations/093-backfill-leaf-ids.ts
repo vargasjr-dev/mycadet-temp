@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import * as fs from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { getLogger } from "../../util/logger.js";
@@ -52,7 +52,7 @@ function stableIdForPath(relPath: string): string {
 /** Recursively collect every `.md` file under `dir`. */
 function collectLeafFiles(dir: string): string[] {
   const out: string[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       out.push(...collectLeafFiles(full));
@@ -93,7 +93,7 @@ function hasStableId(frontmatter: string): boolean {
  * verbatim (key order, comments, formatting).
  */
 function backfillLeaf(leavesDir: string, file: string): boolean {
-  const content = fs.readFileSync(file, "utf8");
+  const content = readFileSync(file, "utf8");
   const split = splitFrontmatter(content);
   if (!split) {
     log.warn({ file }, "Leaf file missing YAML frontmatter; skipping");
@@ -110,7 +110,7 @@ function backfillLeaf(leavesDir: string, file: string): boolean {
   const newFrontmatter =
     existing.length > 0 ? `${idLine}\n${existing}` : idLine;
   const rebuilt = `${FRONTMATTER_DELIMITER}\n${newFrontmatter}\n${FRONTMATTER_DELIMITER}\n${split.body}`;
-  fs.writeFileSync(file, rebuilt, "utf8");
+  writeFileSync(file, rebuilt, "utf8");
   return true;
 }
 
@@ -130,7 +130,7 @@ export const backfillLeafIdsMigration: WorkspaceMigration = {
 
   run(workspaceDir: string): void {
     const leavesDir = join(workspaceDir, LEAVES_REL);
-    if (!fs.existsSync(leavesDir)) {
+    if (!existsSync(leavesDir)) {
       return;
     } // No v3 leaves yet — no-op.
 

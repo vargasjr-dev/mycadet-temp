@@ -1,0 +1,2 @@
+import{t as e}from"./provider-J4HrSK2Z.js";var t=`authIntent`;function n(n,r={}){let i=new URLSearchParams;n&&i.set(`returnTo`,n),r.authIntent&&i.set(t,r.authIntent);let a=i.toString();return a?`${e}?${a}`:e}function r(e){return e.get(t)===`signup`?`signup`:`login`}export{r as n,n as t};
+//# sourceMappingURL=provider-callback-BOwTfecP.js.map

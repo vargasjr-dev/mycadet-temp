@@ -9,7 +9,17 @@ import { ensureDir } from "../../../util/fs.js";
 import { surrogateSafeWindow } from "../../../util/unicode.js";
 import { isAbortLikeError } from "../abort.js";
 import { applyEdit } from "./edit-engine.js";
-import * as Err from "./errors.js";
+import {
+  type FsError,
+  ioError,
+  matchAmbiguous,
+  matchNotFound,
+  notADirectory,
+  notAFile,
+  notFound,
+  pathNotAbsolute,
+  sizeLimitExceeded,
+} from "./errors.js";
 import type { PathFailureReason, PathResult } from "./path-policy.js";
 import { checkContentSize, checkFileSizeOnDisk } from "./size-guard.js";
 import type {
@@ -70,10 +80,10 @@ function pathError(
   path: string,
   reason: PathFailureReason,
   detail: string,
-): Err.FsError {
+): FsError {
   switch (reason) {
     case "not_absolute":
-      return Err.pathNotAbsolute(path);
+      return pathNotAbsolute(path);
     case "out_of_bounds":
       return { code: "PATH_OUT_OF_BOUNDS", message: detail, path };
     case "denied":
@@ -129,17 +139,17 @@ export class FileSystemOps {
     const filePath = pathCheck.resolved;
 
     if (!existsSync(filePath)) {
-      return { ok: false, error: Err.notFound(filePath) };
+      return { ok: false, error: notFound(filePath) };
     }
 
     const pathStat = await stat(filePath);
     if (!pathStat.isFile()) {
-      return { ok: false, error: Err.notAFile(filePath) };
+      return { ok: false, error: notAFile(filePath) };
     }
 
     const sizeErr = await checkFileSizeOnDisk(filePath, this.sizeLimit);
     if (sizeErr) {
-      return { ok: false, error: Err.sizeLimitExceeded(filePath, sizeErr) };
+      return { ok: false, error: sizeLimitExceeded(filePath, sizeErr) };
     }
 
     try {
@@ -169,7 +179,7 @@ export class FileSystemOps {
       return { ok: true, value: { content } };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      return { ok: false, error: Err.ioError(filePath, msg) };
+      return { ok: false, error: ioError(filePath, msg) };
     }
   }
 
@@ -189,7 +199,7 @@ export class FileSystemOps {
 
     const sizeErr = checkContentSize(input.content, filePath, this.sizeLimit);
     if (sizeErr) {
-      return { ok: false, error: Err.sizeLimitExceeded(filePath, sizeErr) };
+      return { ok: false, error: sizeLimitExceeded(filePath, sizeErr) };
     }
 
     return withFileWriteLock(filePath, async (): Promise<WriteResult> => {
@@ -230,7 +240,7 @@ export class FileSystemOps {
           throw err;
         }
         const msg = err instanceof Error ? err.message : String(err);
-        return { ok: false, error: Err.ioError(filePath, msg) };
+        return { ok: false, error: ioError(filePath, msg) };
       }
     });
   }
@@ -255,7 +265,7 @@ export class FileSystemOps {
       try {
         const sizeErr = await checkFileSizeOnDisk(filePath, this.sizeLimit);
         if (sizeErr) {
-          return { ok: false, error: Err.sizeLimitExceeded(filePath, sizeErr) };
+          return { ok: false, error: sizeLimitExceeded(filePath, sizeErr) };
         }
       } catch {
         // Fall through - the read below will surface NOT_FOUND.
@@ -268,17 +278,17 @@ export class FileSystemOps {
         const code =
           err instanceof Error && "code" in err ? getErrorCode(err) : undefined;
         if (code === "EISDIR") {
-          return { ok: false, error: Err.notAFile(filePath) };
+          return { ok: false, error: notAFile(filePath) };
         }
         if (code === "ENOENT") {
-          return { ok: false, error: Err.notFound(filePath) };
+          return { ok: false, error: notFound(filePath) };
         }
         const msg = err instanceof Error ? err.message : String(err);
-        return { ok: false, error: Err.ioError(filePath, msg) };
+        return { ok: false, error: ioError(filePath, msg) };
       }
 
       if (input.oldString.length === 0) {
-        return { ok: false, error: Err.matchNotFound(filePath) };
+        return { ok: false, error: matchNotFound(filePath) };
       }
 
       const result = applyEdit(
@@ -290,11 +300,11 @@ export class FileSystemOps {
 
       if (!result.ok) {
         if (result.reason === "not_found") {
-          return { ok: false, error: Err.matchNotFound(filePath) };
+          return { ok: false, error: matchNotFound(filePath) };
         }
         return {
           ok: false,
-          error: Err.matchAmbiguous(filePath, result.matchCount),
+          error: matchAmbiguous(filePath, result.matchCount),
         };
       }
 
@@ -304,7 +314,7 @@ export class FileSystemOps {
         await writeFile(filePath, result.updatedContent);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        return { ok: false, error: Err.ioError(filePath, msg) };
+        return { ok: false, error: ioError(filePath, msg) };
       }
 
       return {
@@ -338,12 +348,12 @@ export class FileSystemOps {
     const resolved = pathCheck.resolved;
 
     if (!existsSync(resolved)) {
-      return { ok: false, error: Err.notFound(resolved) };
+      return { ok: false, error: notFound(resolved) };
     }
 
     const pathStat = await stat(resolved);
     if (!pathStat.isDirectory()) {
-      return { ok: false, error: Err.notADirectory(resolved) };
+      return { ok: false, error: notADirectory(resolved) };
     }
 
     try {
@@ -389,7 +399,7 @@ export class FileSystemOps {
       return { ok: true, value: { listing: lines.join("\n") } };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      return { ok: false, error: Err.ioError(resolved, msg) };
+      return { ok: false, error: ioError(resolved, msg) };
     }
   }
 }

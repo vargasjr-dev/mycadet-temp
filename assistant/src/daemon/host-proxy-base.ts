@@ -22,6 +22,7 @@ import {
 } from "../runtime/assistant-event-hub.js";
 import { snapshotHostProxyActorPrincipalId } from "../runtime/auth/same-actor.js";
 import type { PendingInteraction } from "../runtime/pending-interactions.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { HostProxyCapability } from "../types/host-capabilities.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";

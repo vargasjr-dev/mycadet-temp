@@ -42,6 +42,7 @@ import { acpSessionHistory } from "../../persistence/schema/index.js";
 import { getLogger } from "../../util/logger.js";
 import { broadcastMessage } from "../assistant-event-hub.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as pendingInteractions from "../pending-interactions.js";
 import {
   BadRequestError,

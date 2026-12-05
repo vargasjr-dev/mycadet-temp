@@ -1,0 +1,2 @@
+import"./i18n-D2WrZY3n.js";import{n as e}from"./routes-CfiHTSsp.js";import{r as t,t as n}from"./remote-web-pairing-BGorUWrN.js";var r=e.account.pair;function i(e,i){let a;try{a=t(e)}catch{return null}return n({verificationUri:`${a}${r}`,deviceCode:i})}function a(e,t){return e===null?null:t===null?e:i(e,t)??e}var o={unparseable:!0,loopback:!0,"private-address":!0,"non-https":!0,"service-website":!0};function s(e){return typeof e==`string`&&Object.hasOwn(o,e)}export{s as n,i as r,a as t};
+//# sourceMappingURL=pairing-address-DTg0P8pb.js.map

@@ -70,7 +70,7 @@ import type {
   ApprovalConversationContext,
   ApprovalConversationGenerator,
 } from "./http-types.js";
-import * as pendingInteractions from "./pending-interactions.js";
+import { get } from "./pending-interactions.js";
 
 const log = getLogger("guardian-reply-router");
 
@@ -211,7 +211,7 @@ function parseAnswerCallback(
  * take the stale path instead.
  */
 function hasLiveQuestionInteraction(requestId: string): boolean {
-  return pendingInteractions.get(requestId)?.kind === "question";
+  return get(requestId)?.kind === "question";
 }
 
 // ---------------------------------------------------------------------------

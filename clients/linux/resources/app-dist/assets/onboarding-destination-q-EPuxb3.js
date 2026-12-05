@@ -1,0 +1,2 @@
+import{n as e}from"./routes-CfiHTSsp.js";var t=`new_assistant`;function n({isLocalHatch:t,selectedAssistantOnboarded:n=!1,newAssistant:r=!1}){return n&&!r&&!t?e.assistant:t?e.onboarding.hatching:e.onboarding.research}export{n,t};
+//# sourceMappingURL=onboarding-destination-q-EPuxb3.js.map

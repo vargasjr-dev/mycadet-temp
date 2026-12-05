@@ -1,0 +1,2 @@
+import{l as e,p as t}from"./schemas-BYL1R3CL.js";var n=e({assistantSelection:e({id:t().min(1),apiBase:t().min(1).optional()})});function r(e,t){return{assistantSelection:t?{id:e,apiBase:t}:{id:e}}}function i(e){let t=n.safeParse(e);return t.success?t.data.assistantSelection:void 0}export{i as n,r as t};
+//# sourceMappingURL=assistant-selection-Ce-208FP.js.map

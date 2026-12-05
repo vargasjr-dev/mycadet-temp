@@ -11,6 +11,7 @@ import {
   snapshotHostProxyActorPrincipalId,
   unavailableSameUserClientError,
 } from "../runtime/auth/same-actor.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { readAudioBase64 } from "../tools/shared/filesystem/audio-read.js";
 import { readImageBase64 } from "../tools/shared/filesystem/image-read.js";

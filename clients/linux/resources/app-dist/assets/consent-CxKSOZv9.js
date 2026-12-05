@@ -1,0 +1,2 @@
+var e={whatsChanged:`What's changed`,agreements:`Agreements`,agreeTo:`I agree to the <0>{policy}</0>`},t={continue:`Continue`,logOut:`Log out`},n={consentControls:e,actions:t};export{t as actions,e as consentControls,n as default};
+//# sourceMappingURL=consent-CxKSOZv9.js.map

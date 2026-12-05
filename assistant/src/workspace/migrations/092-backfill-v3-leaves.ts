@@ -1,4 +1,4 @@
-import * as fs from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getErrorCode } from "../../util/error-details.js";
@@ -22,7 +22,7 @@ function readAssignments(workspaceDir: string): Record<string, string[]> {
   const assignmentsPath = join(workspaceDir, ASSIGNMENTS_REL);
   let raw: string;
   try {
-    raw = fs.readFileSync(assignmentsPath, "utf8");
+    raw = readFileSync(assignmentsPath, "utf8");
   } catch (err) {
     if (getErrorCode(err) === "ENOENT") {
       return {};
@@ -172,7 +172,7 @@ export const backfillV3LeavesMigration: WorkspaceMigration = {
       const file = join(conceptsDir, `${slug}.md`);
       let content: string;
       try {
-        content = fs.readFileSync(file, "utf8");
+        content = readFileSync(file, "utf8");
       } catch (err) {
         if (getErrorCode(err) === "ENOENT") {
           continue;
@@ -194,7 +194,7 @@ export const backfillV3LeavesMigration: WorkspaceMigration = {
         split.frontmatter,
         leaves,
       )}\n${FRONTMATTER_DELIMITER}\n${split.body}`;
-      fs.writeFileSync(file, rebuilt, "utf8");
+      writeFileSync(file, rebuilt, "utf8");
     }
   },
 

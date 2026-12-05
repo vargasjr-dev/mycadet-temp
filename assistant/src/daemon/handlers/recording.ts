@@ -1,5 +1,5 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
-import * as path from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 
 import { v4 as uuid } from "uuid";
 
@@ -392,9 +392,9 @@ async function finalizeAndPublishRecording(params: {
   } catch {
     // File doesn't exist (broken symlink or missing) — use path.resolve
     // as fallback; the existsSync check below will handle the missing file.
-    resolvedPath = path.resolve(filePath);
+    resolvedPath = resolve(filePath);
   }
-  const allowedDir = path.join(
+  const allowedDir = join(
     process.env.HOME ?? "",
     "Library/Application Support/mycadet/recordings",
   );
@@ -405,7 +405,7 @@ async function finalizeAndPublishRecording(params: {
     resolvedAllowedDir = allowedDir;
   }
   if (
-    !resolvedPath.startsWith(resolvedAllowedDir + path.sep) &&
+    !resolvedPath.startsWith(resolvedAllowedDir + sep) &&
     resolvedPath !== resolvedAllowedDir
   ) {
     log.warn(
@@ -498,7 +498,7 @@ async function finalizeAndPublishRecording(params: {
       return { success: false };
     }
 
-    const filename = path.basename(resolvedPath);
+    const filename = basename(resolvedPath);
 
     // Infer MIME type from extension
     const ext = filename.split(".").pop()?.toLowerCase();

@@ -48,7 +48,7 @@ import {
   type RequesterIdentitySignals,
   resolveTrustBinding,
 } from "../runtime/introduction-policy.js";
-import * as pendingInteractions from "../runtime/pending-interactions.js";
+import { get, resolve } from "../runtime/pending-interactions.js";
 import {
   readBatchMetadata,
   resolvePendingQuestion,
@@ -344,7 +344,7 @@ const pendingInteractionResolver: GuardianRequestResolver = {
     }
 
     // Look up the pending interaction directly by requestId.
-    const interaction = pendingInteractions.get(request.id);
+    const interaction = get(request.id);
     if (!interaction) {
       // The pending interaction was already consumed (stale) or not found.
       // The decision CAS already committed, so this is not an error — just
@@ -372,10 +372,7 @@ const pendingInteractionResolver: GuardianRequestResolver = {
     // and the caller would block until timeout. Resolve them directly, exactly
     // as the POST /v1/confirm route does (see approval-routes.ts).
     if (interaction.directResolve) {
-      pendingInteractions.resolve(
-        request.id,
-        userDecision === "allow" ? "approved" : "rejected",
-      );
+      resolve(request.id, userDecision === "allow" ? "approved" : "rejected");
       interaction.directResolve(userDecision);
       log.info(
         {
@@ -510,7 +507,7 @@ async function resolveAskQuestionInteraction(
   request: GuardianRequestWire,
   decision: ResolverDecision,
 ): Promise<ResolverResult> {
-  const interaction = pendingInteractions.get(request.id);
+  const interaction = get(request.id);
   if (!interaction || interaction.kind !== "question") {
     // The parked prompt is gone (answered elsewhere, timed out, or the daemon
     // restarted). The committed decision stands; there is just nothing left to

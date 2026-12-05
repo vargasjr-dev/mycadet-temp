@@ -25,7 +25,7 @@ import {
   buildOneTimeDecisionActions,
   buildPlainTextFallback,
 } from "./guardian-decision-types.js";
-import * as pendingInteractions from "./pending-interactions.js";
+import { get, getByConversation } from "./pending-interactions.js";
 
 /** Summary of a pending interaction, used by channel approval flows. */
 export interface PendingApprovalInfo {
@@ -65,7 +65,7 @@ export function getChannelApprovalPrompt(
 export function getApprovalInfoByConversation(
   conversationId: string,
 ): PendingApprovalInfo[] {
-  const interactions = pendingInteractions.getByConversation(conversationId);
+  const interactions = getByConversation(conversationId);
   return interactions
     .filter((i) => i.kind === "confirmation" && i.confirmationDetails)
     .map((i) => ({
@@ -172,7 +172,7 @@ export function handleChannelDecision(
 
   // Peek (not consume) — resolveConfirmation() owns deregistration and
   // must fire the promptResolve callback stored in the interaction.
-  const resolved = pendingInteractions.get(info.requestId);
+  const resolved = get(info.requestId);
   if (!resolved) {
     return { applied: false };
   }

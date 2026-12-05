@@ -1,0 +1,2 @@
+import{_ as e,g as t,h as n,m as r}from"./i18n-D2WrZY3n.js";var i=`cadet:selectedAssistantId`;function a(t){e(`cadet:selectedAssistantId`,t)||n(i,t)}function o(){let e=r(i,``);return e===``?void 0:e}function s(){t(i),n(i,``)}export{o as n,a as r,s as t};
+//# sourceMappingURL=selected-assistant-storage-q30bTFpT.js.map

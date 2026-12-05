@@ -1,0 +1,2 @@
+import{t as e}from"./jsx-runtime-pmtNMKr4.js";var t=e();function n({children:e}){return(0,t.jsx)(`div`,{className:`flex min-h-screen items-center justify-center bg-[var(--surface-base)]`,children:(0,t.jsx)(`div`,{className:`w-full max-w-[480px] px-6`,children:(0,t.jsx)(`div`,{className:`flex flex-col items-center gap-10`,children:(0,t.jsx)(`div`,{className:`w-full`,children:e})})})})}export{n as t};
+//# sourceMappingURL=account-shell-0G7JjvNP.js.map

@@ -156,6 +156,10 @@ describe("resource pressure guard", () => {
   });
 
   test("does not enter elevated before the window is full", () => {
+    // This call records the first sample of the window; its value is read
+    // only through the reassignments below, which is why the lint rule
+    // calls it useless — but dropping the call would lose the sample.
+    // eslint-disable-next-line no-useless-assignment
     let status = evaluateCpu(95);
     for (let i = 1; i < RESOURCE_PRESSURE_WINDOW_SAMPLES - 1; i += 1) {
       status = evaluateCpu(95);

@@ -1,4 +1,14 @@
-import * as fs from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+} from "node:fs";
 import {
   basename,
   dirname,
@@ -24,8 +34,8 @@ function isNotFoundError(err: unknown): boolean {
 }
 
 function isInsideDirectory(rootDir: string, candidatePath: string): boolean {
-  const rootRealPath = fs.realpathSync(rootDir);
-  const candidateRealPath = fs.realpathSync(candidatePath);
+  const rootRealPath = realpathSync(rootDir);
+  const candidateRealPath = realpathSync(candidatePath);
   const relativePath = relative(rootRealPath, candidateRealPath);
   return (
     relativePath === "" ||
@@ -86,8 +96,8 @@ function skillFileContentsMatch(
 ): boolean {
   try {
     return (
-      fs.readFileSync(join(sourceDir, "SKILL.md"), "utf-8") ===
-      fs.readFileSync(join(destinationDir, "SKILL.md"), "utf-8")
+      readFileSync(join(sourceDir, "SKILL.md"), "utf-8") ===
+      readFileSync(join(destinationDir, "SKILL.md"), "utf-8")
     );
   } catch {
     return false;
@@ -119,7 +129,7 @@ function getPreservationDestinationDir(
 
   for (const candidateName of candidateNames) {
     const destinationDir = join(skillsDir, candidateName);
-    if (!fs.existsSync(destinationDir)) {
+    if (!existsSync(destinationDir)) {
       return destinationDir;
     }
     if (skillFileContentsMatch(sourceDir, destinationDir)) {
@@ -137,7 +147,7 @@ function getPreservationDestinationDir(
       : `legacy__${skillName}`;
   for (let suffix = 2; ; suffix += 1) {
     const destinationDir = join(skillsDir, `${baseName}-${suffix}`);
-    if (!fs.existsSync(destinationDir)) {
+    if (!existsSync(destinationDir)) {
       return destinationDir;
     }
     if (skillFileContentsMatch(sourceDir, destinationDir)) {
@@ -159,7 +169,7 @@ function preserveNestedIndexedSkill(
   let destinationDir: string | null = null;
 
   try {
-    if (!fs.existsSync(sourceDir)) {
+    if (!existsSync(sourceDir)) {
       return;
     }
     if (!isInsideDirectory(skillsDir, sourceDir)) {
@@ -170,13 +180,13 @@ function preserveNestedIndexedSkill(
       return;
     }
 
-    const sourceStat = fs.lstatSync(sourceDir);
+    const sourceStat = lstatSync(sourceDir);
     if (!sourceStat.isDirectory()) {
       return;
     }
 
     const skillFilePath = join(sourceDir, "SKILL.md");
-    if (!fs.existsSync(skillFilePath)) {
+    if (!existsSync(skillFilePath)) {
       return;
     }
     if (!isInsideDirectory(sourceDir, skillFilePath)) {
@@ -187,7 +197,7 @@ function preserveNestedIndexedSkill(
       return;
     }
 
-    const skillFileStat = fs.lstatSync(skillFilePath);
+    const skillFileStat = lstatSync(skillFilePath);
     if (!skillFileStat.isFile()) {
       return;
     }
@@ -201,21 +211,21 @@ function preserveNestedIndexedSkill(
       return;
     }
 
-    fs.mkdirSync(tempRootDir, { recursive: true });
+    mkdirSync(tempRootDir, { recursive: true });
     const tempDir = join(tempRootDir, basename(destinationDir));
-    if (fs.existsSync(tempDir)) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
+    if (existsSync(tempDir)) {
+      rmSync(tempDir, { recursive: true, force: true });
     }
 
-    fs.cpSync(sourceDir, tempDir, {
+    cpSync(sourceDir, tempDir, {
       dereference: false,
       errorOnExist: true,
       force: false,
       recursive: true,
     });
 
-    if (fs.existsSync(destinationDir)) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
+    if (existsSync(destinationDir)) {
+      rmSync(tempDir, { recursive: true, force: true });
       if (skillFileContentsMatch(sourceDir, destinationDir)) {
         return;
       }
@@ -226,7 +236,7 @@ function preserveNestedIndexedSkill(
       return;
     }
 
-    fs.renameSync(tempDir, destinationDir);
+    renameSync(tempDir, destinationDir);
     log.info(
       { destinationDir, sourceDir },
       "Preserved nested indexed skill at top-level skills directory",
@@ -248,7 +258,7 @@ function preserveNestedIndexedSkills(
   skillsDir: string,
   indexPath: string,
 ): void {
-  const contents = fs.readFileSync(indexPath, "utf-8");
+  const contents = readFileSync(indexPath, "utf-8");
   const tempRootDir = join(
     workspaceDir,
     ".workspace-migration-084-remove-legacy-skills-index",
@@ -256,8 +266,8 @@ function preserveNestedIndexedSkills(
   for (const relativeSkillDir of parseLegacySkillIndexEntries(contents)) {
     preserveNestedIndexedSkill(tempRootDir, skillsDir, relativeSkillDir);
   }
-  if (fs.existsSync(tempRootDir)) {
-    fs.rmSync(tempRootDir, { recursive: true, force: true });
+  if (existsSync(tempRootDir)) {
+    rmSync(tempRootDir, { recursive: true, force: true });
   }
 }
 
@@ -271,7 +281,7 @@ export const removeLegacySkillsIndexMigration: WorkspaceMigration = {
     const indexPath = join(skillsDir, "SKILLS.md");
 
     try {
-      const stat = fs.lstatSync(indexPath);
+      const stat = lstatSync(indexPath);
       if (!stat.isFile() && !stat.isSymbolicLink()) {
         log.warn(
           { path: indexPath },
@@ -284,7 +294,7 @@ export const removeLegacySkillsIndexMigration: WorkspaceMigration = {
         preserveNestedIndexedSkills(workspaceDir, skillsDir, indexPath);
       }
 
-      fs.unlinkSync(indexPath);
+      unlinkSync(indexPath);
       log.info({ path: indexPath }, "Removed legacy skills index file");
     } catch (err) {
       if (isNotFoundError(err)) {

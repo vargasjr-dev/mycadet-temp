@@ -1,0 +1,2 @@
+var e={agreeTo:`Acepto <0>{policy}</0>`,whatsChanged:`Qué ha cambiado`,agreements:`Acuerdos`},t={continue:`Continuar`,logOut:`Cerrar sesión`},n={consentControls:e,actions:t};export{t as actions,e as consentControls,n as default};
+//# sourceMappingURL=consent-BcFQnaLH.js.map

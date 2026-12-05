@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { SecretRequestEvent } from "../api/index.js";
 import { getConfig } from "../config/loader.js";
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";

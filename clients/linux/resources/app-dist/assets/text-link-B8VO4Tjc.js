@@ -1,0 +1,2 @@
+import{t as e}from"./jsx-runtime-pmtNMKr4.js";import{t}from"./dist-DAjFxRQx.js";e();var n=t([`cursor-pointer rounded-sm underline outline-none transition-colors`,`keyboard-focus:ring-2 keyboard-focus:ring-[var(--ring)] keyboard-focus:ring-offset-0`].join(` `),{variants:{tone:{default:`text-[color:var(--content-link)] hover:text-[color:var(--content-link-hover)]`,quiet:`text-[color:inherit] hover:text-[color:var(--content-default)]`}},defaultVariants:{tone:`default`}});export{n as t};
+//# sourceMappingURL=text-link-B8VO4Tjc.js.map

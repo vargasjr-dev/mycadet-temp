@@ -18,7 +18,7 @@ import {
   SAME_ACTOR_FORBIDDEN_DESCRIPTION,
 } from "../auth/same-actor.js";
 import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
-import * as pendingInteractions from "../pending-interactions.js";
+import { get, resolve } from "../pending-interactions.js";
 import {
   BadRequestError,
   ConflictError,
@@ -81,7 +81,7 @@ async function resolveHostBrowserResultByRequestId(
     };
   }
 
-  const peeked = pendingInteractions.get(requestId);
+  const peeked = get(requestId);
   if (!peeked) {
     return {
       ok: false,
@@ -193,7 +193,7 @@ async function resolveHostBrowserResultByRequestId(
   const normalizedContent = typeof content === "string" ? content : "";
   const normalizedIsError = typeof isError === "boolean" ? isError : false;
 
-  const interaction = pendingInteractions.resolve(requestId, "answered");
+  const interaction = resolve(requestId, "answered");
   interaction?.rpcResolve?.({
     content: normalizedContent,
     isError: normalizedIsError,

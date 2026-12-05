@@ -35,8 +35,13 @@ describe("no direct @anthropic-ai/sdk imports", () => {
     const files = grepOutput
       .split("\n")
       .filter((f) => f.length > 0)
-      // Exclude test files — they legitimately mock the SDK
-      .filter((f) => !f.includes("/__tests__/"));
+      // Exclude test files — they legitimately mock the SDK. Both the
+      // legacy __tests__/ layout and the co-located *.test.ts pattern.
+      .filter(
+        (f) =>
+          !f.includes("/__tests__/") &&
+          !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f),
+      );
     const violations = files.filter((f) => !ALLOWED_FILES.has(f));
 
     expect(violations).toEqual([]);

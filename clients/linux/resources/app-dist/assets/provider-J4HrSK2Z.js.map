@@ -1,0 +1,1 @@
+{"version":3,"file":"provider-J4HrSK2Z.js","names":[],"sources":["../../../src/domains/account/provider.ts"],"sourcesContent":["import { routes } from \"@app/utils/routes\";\nexport const PROVIDER_ID = \"workos\";\nexport const PROVIDER_CALLBACK_URL = routes.account.providerCallback;\n"],"mappings":"yCACA,IAAa,EAAc,SACd,EAAwB,EAAO,QAAQ"}

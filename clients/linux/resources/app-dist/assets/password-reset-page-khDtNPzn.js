@@ -1,0 +1,2 @@
+import{t as e}from"./jsx-runtime-pmtNMKr4.js";import{n as t}from"./chunk-5KNZJZUH-lFd_xm-B.js";import{n}from"./routes-CfiHTSsp.js";var r=e();function i(){return(0,r.jsx)(t,{to:n.account.login,replace:!0})}export{i as PasswordResetPage};
+//# sourceMappingURL=password-reset-page-khDtNPzn.js.map

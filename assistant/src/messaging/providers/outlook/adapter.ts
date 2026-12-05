@@ -18,7 +18,16 @@ import type {
   SendOptions,
   SendResult,
 } from "../../provider-types.js";
-import * as outlook from "./client.js";
+import {
+  getProfile,
+  listMailFolders,
+  listMessages,
+  markMessageRead,
+  replyToMessage,
+  searchMessages,
+  sendMessage,
+  toOutlookFileAttachments,
+} from "./client.js";
 import type { OutlookMessage } from "./types.js";
 
 function requireConnection(
@@ -79,7 +88,7 @@ export const outlookMessagingProvider: MessagingProvider = {
 
   async testConnection(connection?: OAuthConnection): Promise<ConnectionInfo> {
     const conn = requireConnection(connection);
-    const profile = await outlook.getProfile(conn);
+    const profile = await getProfile(conn);
     return {
       connected: true,
       user: profile.mail || profile.userPrincipalName,
@@ -92,7 +101,7 @@ export const outlookMessagingProvider: MessagingProvider = {
     _options?: ListOptions,
   ): Promise<Conversation[]> {
     const conn = requireConnection(connection);
-    const folders = await outlook.listMailFolders(conn);
+    const folders = await listMailFolders(conn);
     return folders.map((folder) => ({
       id: folder.id,
       name: folder.displayName,
@@ -113,7 +122,7 @@ export const outlookMessagingProvider: MessagingProvider = {
     options?: HistoryOptions,
   ): Promise<Message[]> {
     const conn = requireConnection(connection);
-    const result = await outlook.listMessages(conn, {
+    const result = await listMessages(conn, {
       folderId: conversationId,
       top: options?.limit ?? 50,
       orderby: "receivedDateTime desc",
@@ -128,7 +137,7 @@ export const outlookMessagingProvider: MessagingProvider = {
     options?: SearchOptions,
   ): Promise<SearchResult> {
     const conn = requireConnection(connection);
-    const result = await outlook.searchMessages(conn, query, {
+    const result = await searchMessages(conn, query, {
       top: options?.count ?? 20,
     });
     const messages = result.value ?? [];
@@ -147,11 +156,11 @@ export const outlookMessagingProvider: MessagingProvider = {
   ): Promise<SendResult> {
     const conn = requireConnection(connection);
     const attachments = options?.attachments?.length
-      ? outlook.toOutlookFileAttachments(options.attachments)
+      ? toOutlookFileAttachments(options.attachments)
       : undefined;
 
     if (options?.inReplyTo) {
-      await outlook.replyToMessage(conn, options.inReplyTo, text, attachments);
+      await replyToMessage(conn, options.inReplyTo, text, attachments);
       return {
         id: "",
         timestamp: Date.now(),
@@ -160,7 +169,7 @@ export const outlookMessagingProvider: MessagingProvider = {
       };
     }
 
-    await outlook.sendMessage(conn, {
+    await sendMessage(conn, {
       message: {
         subject: options?.subject ?? "",
         body: { contentType: "text", content: text },
@@ -185,7 +194,7 @@ export const outlookMessagingProvider: MessagingProvider = {
     options?: HistoryOptions,
   ): Promise<Message[]> {
     const conn = requireConnection(connection);
-    const result = await outlook.listMessages(conn, {
+    const result = await listMessages(conn, {
       filter: `conversationId eq '${threadId.replace(/'/g, "''")}'`,
       top: options?.limit ?? 50,
       orderby: "receivedDateTime asc",
@@ -201,7 +210,7 @@ export const outlookMessagingProvider: MessagingProvider = {
   ): Promise<void> {
     const conn = requireConnection(connection);
     if (messageId) {
-      await outlook.markMessageRead(conn, messageId);
+      await markMessageRead(conn, messageId);
     }
   },
 };

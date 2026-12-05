@@ -1,4 +1,10 @@
-import * as fs from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmdirSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 
 import { getLogger } from "../../util/logger.js";
@@ -31,18 +37,18 @@ function moveMemorySubdir(
   const src = join(memoryDir, fromRel);
   const dest = join(memoryDir, toRel);
   try {
-    if (!fs.existsSync(src)) {
+    if (!existsSync(src)) {
       return;
     }
-    if (fs.existsSync(dest)) {
+    if (existsSync(dest)) {
       log.warn(
         { src, dest },
         "Both source and destination tree dirs exist; leaving in place for manual resolution",
       );
       return;
     }
-    fs.mkdirSync(dirname(dest), { recursive: true });
-    fs.renameSync(src, dest);
+    mkdirSync(dirname(dest), { recursive: true });
+    renameSync(src, dest);
     log.info({ src, dest }, "Moved memory tree directory");
   } catch (err) {
     if (isNotFoundError(err)) {
@@ -58,8 +64,8 @@ function moveMemorySubdir(
 function removeEmptyV3Wrapper(workspaceDir: string): void {
   const v3Dir = join(workspaceDir, "memory", "v3");
   try {
-    if (fs.existsSync(v3Dir) && fs.readdirSync(v3Dir).length === 0) {
-      fs.rmdirSync(v3Dir);
+    if (existsSync(v3Dir) && readdirSync(v3Dir).length === 0) {
+      rmdirSync(v3Dir);
     }
   } catch {
     // Non-fatal: leaving an empty memory/v3 wrapper is harmless.
