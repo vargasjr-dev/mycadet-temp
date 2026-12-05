@@ -30,7 +30,17 @@ import type {
   SearchResult,
 } from "../../provider-types.js";
 import { resolveSlackAuth } from "./auth.js";
-import { authTest, botsInfo, conversationHistory, conversationInfo, conversationMark, conversationReplies, listConversations, searchMessages, userInfo } from "./client.js";
+import {
+  authTest,
+  botsInfo,
+  conversationHistory,
+  conversationInfo,
+  conversationMark,
+  conversationReplies,
+  listConversations,
+  searchMessages,
+  userInfo,
+} from "./client.js";
 import {
   classifyConversationType,
   isPrivateConversation,
@@ -374,9 +384,7 @@ async function resolveChannelName(
     channelNameCache,
     `${slackAuthCacheScope(auth)}:channel:${channelId}`,
     async () =>
-      trimNonEmpty(
-        (await conversationInfo(auth, channelId)).channel.name,
-      ),
+      trimNonEmpty((await conversationInfo(auth, channelId)).channel.name),
     (err) =>
       err instanceof SlackApiError &&
       (err.category === "channel_not_found" || err.category === "permission"),

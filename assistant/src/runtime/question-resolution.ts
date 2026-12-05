@@ -107,10 +107,7 @@ export function resolvePendingQuestion(
 
   // Validation passed — deregister now to clear the prompter timer, then hand
   // the result to the prompter's caller via rpcResolve.
-  resolve(
-    requestId,
-    input.kind === "close" ? "cancelled" : "answered",
-  );
+  resolve(requestId, input.kind === "close" ? "cancelled" : "answered");
 
   interaction.rpcResolve?.(result);
 

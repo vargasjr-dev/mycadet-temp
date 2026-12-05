@@ -177,7 +177,11 @@ import {
   resolveActorPrincipalIdForLocalGuardian,
 } from "../local-actor-identity.js";
 import { resolveLocalPrincipalTrustContext } from "../local-principal-trust.js";
-import { get, getByConversation, removeByConversation } from "../pending-interactions.js";
+import {
+  get,
+  getByConversation,
+  removeByConversation,
+} from "../pending-interactions.js";
 import {
   publishConversationListAndMetadataChanged,
   publishConversationMessagesChanged,
@@ -2594,9 +2598,7 @@ export async function handleSendMessage(
       // outlived a turn (e.g. a guardian approval still awaiting a channel
       // reply). The next visible send performs the cleanup instead.
       if (body.hidden !== true && conversation.hasAnyPendingConfirmation()) {
-        for (const interaction of getByConversation(
-          mapping.conversationId,
-        )) {
+        for (const interaction of getByConversation(mapping.conversationId)) {
           if (interaction.kind === "confirmation") {
             conversation.emitConfirmationStateChanged({
               conversationId: mapping.conversationId,

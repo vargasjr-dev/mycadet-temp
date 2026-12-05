@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- the bundled-CLI registry hands whole module namespaces to setBundledCliModules; named imports can't express that */
 import { setBundledCliModules } from "./cli/bundled-modules.js";
 import * as pluginDiff from "./cli/lib/diff-plugin.js";
 import * as pluginInspect from "./cli/lib/inspect-plugin.js";

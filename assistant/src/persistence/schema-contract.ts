@@ -14,6 +14,7 @@
 
 import { getTableColumns, getTableName, is, Table } from "drizzle-orm";
 
+// eslint-disable-next-line no-restricted-syntax -- iterates every table export via Object.values
 import * as schema from "./schema/index.js";
 
 export interface SchemaColumnMiss {

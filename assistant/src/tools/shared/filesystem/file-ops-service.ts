@@ -9,7 +9,17 @@ import { ensureDir } from "../../../util/fs.js";
 import { surrogateSafeWindow } from "../../../util/unicode.js";
 import { isAbortLikeError } from "../abort.js";
 import { applyEdit } from "./edit-engine.js";
-import { ioError, matchAmbiguous, matchNotFound, notADirectory, notAFile, notFound, pathNotAbsolute, sizeLimitExceeded, type FsError } from "./errors.js";
+import {
+  type FsError,
+  ioError,
+  matchAmbiguous,
+  matchNotFound,
+  notADirectory,
+  notAFile,
+  notFound,
+  pathNotAbsolute,
+  sizeLimitExceeded,
+} from "./errors.js";
 import type { PathFailureReason, PathResult } from "./path-policy.js";
 import { checkContentSize, checkFileSizeOnDisk } from "./size-guard.js";
 import type {

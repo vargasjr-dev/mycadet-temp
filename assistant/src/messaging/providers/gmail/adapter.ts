@@ -21,7 +21,17 @@ import type {
   SendOptions,
   SendResult,
 } from "../../provider-types.js";
-import { GMAIL_REQUIRED_SCOPES, batchGetMessages, batchModifyMessages, getProfile, getThread, listLabels, listMessages, modifyMessage, sendMessage } from "./client.js";
+import {
+  batchGetMessages,
+  batchModifyMessages,
+  getProfile,
+  getThread,
+  GMAIL_REQUIRED_SCOPES,
+  listLabels,
+  listMessages,
+  modifyMessage,
+  sendMessage,
+} from "./client.js";
 import type { GmailMessage, GmailMessagePart } from "./types.js";
 
 function requireConnection(
@@ -179,13 +189,9 @@ export const gmailMessagingProvider: MessagingProvider = {
     const conn = requireConnection(connection);
     // conversationId is a label ID — list messages in that label
     const limit = options?.limit ?? 50;
-    const listResult = await listMessages(
-      conn,
-      undefined,
-      limit,
-      undefined,
-      [conversationId],
-    );
+    const listResult = await listMessages(conn, undefined, limit, undefined, [
+      conversationId,
+    ]);
 
     if (!listResult.messages?.length) {
       return [];
@@ -307,12 +313,7 @@ export const gmailMessagingProvider: MessagingProvider = {
         break;
       }
       const pageSize = Math.min(100, maxMessages - allMessageIds.length);
-      const listResp = await listMessages(
-        conn,
-        query,
-        pageSize,
-        pageToken,
-      );
+      const listResp = await listMessages(conn, query, pageSize, pageToken);
       const ids = (listResp.messages ?? []).map((m) => m.id);
       if (ids.length === 0) {
         break;

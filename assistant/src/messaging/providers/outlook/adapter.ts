@@ -18,7 +18,16 @@ import type {
   SendOptions,
   SendResult,
 } from "../../provider-types.js";
-import { getProfile, listMailFolders, listMessages, markMessageRead, replyToMessage, searchMessages, sendMessage, toOutlookFileAttachments } from "./client.js";
+import {
+  getProfile,
+  listMailFolders,
+  listMessages,
+  markMessageRead,
+  replyToMessage,
+  searchMessages,
+  sendMessage,
+  toOutlookFileAttachments,
+} from "./client.js";
 import type { OutlookMessage } from "./types.js";
 
 function requireConnection(

@@ -372,10 +372,7 @@ const pendingInteractionResolver: GuardianRequestResolver = {
     // and the caller would block until timeout. Resolve them directly, exactly
     // as the POST /v1/confirm route does (see approval-routes.ts).
     if (interaction.directResolve) {
-      resolve(
-        request.id,
-        userDecision === "allow" ? "approved" : "rejected",
-      );
+      resolve(request.id, userDecision === "allow" ? "approved" : "rejected");
       interaction.directResolve(userDecision);
       log.info(
         {

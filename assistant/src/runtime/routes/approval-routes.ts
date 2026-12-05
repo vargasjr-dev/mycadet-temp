@@ -20,7 +20,12 @@ import {
 } from "../../security/secret-normalize.js";
 import { getLogger } from "../../util/logger.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
-import { get, getAll, getByConversation, resolve } from "../pending-interactions.js";
+import {
+  get,
+  getAll,
+  getByConversation,
+  resolve,
+} from "../pending-interactions.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
@@ -83,10 +88,7 @@ function handleConfirm({ body }: RouteHandlerArgs) {
   // ACP permissions: resolve directly without a Conversation object.
   // No PermissionPrompter involved, so the route owns deregistration.
   if (interaction.directResolve) {
-    resolve(
-      requestId,
-      effectiveDecision === "allow" ? "approved" : "rejected",
-    );
+    resolve(requestId, effectiveDecision === "allow" ? "approved" : "rejected");
     interaction.directResolve(effectiveDecision);
     // When a guardian request was promoted for this confirmation, bring its
     // row to the matching terminal status and withdraw its cards; with no
@@ -256,9 +258,7 @@ function handleListPendingInteractions({ queryParams }: RouteHandlerArgs) {
     };
   }
 
-  const interactions = getByConversation(
-    resolvedConversationId,
-  );
+  const interactions = getByConversation(resolvedConversationId);
 
   const confirmation = interactions.find(
     (i) => i.kind === "confirmation" || i.kind === "acp_confirmation",

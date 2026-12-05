@@ -9,20 +9,23 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { basename } from "node:path";
 import { Readable, Writable } from "node:stream";
 
-import type {
-  Agent,
-  AuthMethod,
-  AuthMethodEnvVar,
-  Client,
-  InitializeResponse,
-  LoadSessionResponse,
-  NewSessionResponse,
-  PromptResponse,
-  ResumeSessionResponse,
-  SessionConfigOption,
-  SetSessionConfigOptionRequest,
+import {
+  type Agent,
+  type AuthMethod,
+  type AuthMethodEnvVar,
+  type Client,
+  ClientSideConnection,
+  type InitializeResponse,
+  type LoadSessionResponse,
+  ndJsonStream,
+  type NewSessionResponse,
+  type PromptResponse,
+  PROTOCOL_VERSION,
+  RequestError,
+  type ResumeSessionResponse,
+  type SessionConfigOption,
+  type SetSessionConfigOptionRequest,
 } from "@agentclientprotocol/sdk";
-import { ClientSideConnection, PROTOCOL_VERSION, RequestError, ndJsonStream } from "@agentclientprotocol/sdk";
 
 import { getLogger } from "../util/logger.js";
 import { withOomScoreAdj } from "../util/oom-priority.js";

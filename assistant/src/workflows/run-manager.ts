@@ -52,6 +52,7 @@ import {
   WorkflowNotFoundError,
 } from "./engine.js";
 import type { WorkflowRun } from "./journal-store.js";
+// eslint-disable-next-line no-restricted-syntax -- typeof journalStore pins the store type in the run-shape
 import * as journalStore from "./journal-store.js";
 import { runLeaf } from "./leaf-runner.js";
 import { getWorkflow } from "./library.js";
