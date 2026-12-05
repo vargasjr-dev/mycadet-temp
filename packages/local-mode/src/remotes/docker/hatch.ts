@@ -1011,6 +1011,23 @@ async function dumpContainerLogTails(
     names.cesContainer,
   ]) {
     try {
+      const state = await execOutput(
+        "docker",
+        [
+          "inspect",
+          "--format",
+          "{{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}} err={{.State.Error}}",
+          container,
+        ],
+        { timeoutMs: 15_000 },
+      );
+      log(`--- docker state ${container}: ${state.trim()}`);
+    } catch (error) {
+      log(
+        `--- docker state ${container}: unavailable (${error instanceof Error ? error.message : String(error)})`,
+      );
+    }
+    try {
       const tail = await execOutput(
         "docker",
         ["logs", "--tail", "40", container],
@@ -1030,6 +1047,8 @@ async function dumpContainerLogTails(
     }
   }
 }
+
+export { dumpContainerLogTails };
 
 /**
  * In detached mode, print instance details and return immediately.

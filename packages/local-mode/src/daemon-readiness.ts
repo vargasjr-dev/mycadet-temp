@@ -573,8 +573,16 @@ export async function waitForReady(runtimeUrl: string): Promise<boolean> {
       if (body?.upstream != null) parts.push(`upstream=${body.upstream}`);
       const detail = parts.length > 0 ? ` — ${parts.join(", ")}` : "";
       console.log(`Readiness check: ${resp.status}${detail}, retrying...`);
-    } catch {
-      // Connection refused / timeout — not up yet
+    } catch (error) {
+      // A listening gateway always answers /readyz within its own 3s
+      // upstream budget, so silence here means the probe never connected.
+      // Say so — a 10-minute all-catch wait is indistinguishable from a
+      // hung poll unless every refused/timeout probe is narrated.
+      const code = (error as { cause?: { code?: string } } | null)?.cause
+        ?.code;
+      console.log(
+        `Readiness check: not answering (${code ?? "timeout"}), retrying...`,
+      );
     }
     await new Promise((r) => setTimeout(r, 1000));
   }

@@ -521,8 +521,6 @@ jobs:
         run: bun test docker-hatch.test.ts
 
       - name: Upload cadet-test logs
-        # Gathered unconditionally — a green run's logs are the baseline a
-        # red run's readyz stall gets diffed against.
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

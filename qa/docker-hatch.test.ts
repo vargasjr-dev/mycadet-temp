@@ -80,7 +80,10 @@ function runCadetCli(args: string[]): {
         encoding: "utf8",
         env: { ...process.env, CADET_TEST_STATE_ROOT: stateRoot },
         stdio: ["ignore", stdoutFd, stderrFd],
-        timeout: 10 * 60_000,
+        // The hatch's own ready budget is 10 minutes; the outer kill must
+        // leave room for its failure dump (container state + log tails) to
+        // reach the log files.
+        timeout: 15 * 60_000,
       },
     );
     if (r.error) {

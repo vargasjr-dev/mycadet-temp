@@ -83,9 +83,6 @@ jobs:
         if: ${{ steps.edited.outputs.count != '0' }}
         run: bun install --frozen-lockfile --filter=@mycadet/qa --filter=@mycadet/cli
 
-      # The suite drives the hatched instance through the real `cadet` CLI,
-      # so pack and install it from this PR's source (the same steps the
-      # release pipeline runs before its integration job).
       - name: Pack and install the CLI
         if: ${{ steps.edited.outputs.count != '0' }}
         run: |
@@ -143,8 +140,6 @@ jobs:
         run: bun test ${{ steps.edited.outputs.files }}
 
       - name: Upload cadet-test logs
-        # Gathered unconditionally — a green run's logs are the baseline a
-        # red run's readyz stall gets diffed against.
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
