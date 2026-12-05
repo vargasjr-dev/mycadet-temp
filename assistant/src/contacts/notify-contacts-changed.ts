@@ -18,7 +18,9 @@ export function onContactsChanged(hook: () => void): () => void {
   changeHooks.push(hook);
   return () => {
     const index = changeHooks.indexOf(hook);
-    if (index >= 0) {changeHooks.splice(index, 1);}
+    if (index >= 0) {
+      changeHooks.splice(index, 1);
+    }
   };
 }
 
@@ -39,5 +41,7 @@ export function notifyContactsChanged(): void {
   invalidateGuardianContactCache();
   invalidateGuardianDeliveryCache();
   invalidateAllContactThresholdCaches();
-  for (const hook of changeHooks) {hook();}
+  for (const hook of changeHooks) {
+    hook();
+  }
 }
