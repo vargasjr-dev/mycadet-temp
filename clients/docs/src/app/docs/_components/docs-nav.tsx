@@ -339,11 +339,6 @@ const NAV_ITEMS: DocsNavItem[] = [
         icon: icon(Hammer),
       },
       {
-        label: "Transcribe",
-        href: "/docs/skills-reference/transcribe",
-        icon: icon(Hammer),
-      },
-      {
         label: "Skill Management",
         href: "/docs/skills-reference/skill-management",
         icon: icon(Hammer),

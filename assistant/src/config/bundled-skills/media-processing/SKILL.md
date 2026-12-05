@@ -13,7 +13,6 @@ metadata:
       - "User wants to extract a clip or short segment from a video"
       - "User wants to run keyframe extraction, segmentation, or frame-by-frame analysis on a video"
     avoid-when:
-      - "User only wants a plain audio transcript — use the transcribe skill instead"
       - "User just wants to play or open a media file in their default system player — that does not need this pipeline"
 ---
 
