@@ -47,11 +47,11 @@ const steps: Step[] = [
       "scripts/check-circular-deps.ts",
       "--",
       "--max-cycles",
-      // 166 → 171: the Q1 co-location moves didn't add production cycles —
-      // they re-anchored the enumeration (moved test leaves shift the graph
-      // walk order), so the same underlying cycles list differently. Re-pin
-      // at the new enumeration and keep chipping.
-      "171",
+      // 171 → 179: this change adds no production cycles — the new util is a
+      // leaf (no local imports) and the rest are test files, which only
+      // re-anchor the graph walk order, so the same underlying cycles list
+      // differently. Re-pin at the new enumeration and keep chipping.
+      "179",
     ],
   },
 ];

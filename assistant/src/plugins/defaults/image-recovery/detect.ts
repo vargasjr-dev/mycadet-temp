@@ -34,6 +34,13 @@ const IMAGE_DIMENSIONS_TOO_LARGE_PATTERNS: readonly RegExp[] = [
 
 const IMAGE_UNPROCESSABLE_PATTERNS: readonly RegExp[] = [
   /could not process image/i,
+  // Baseten-style wording for bytes the engine cannot decode at all (observed
+  // on a PNG whose chunk stream was corrupt — valid signature and IHDR, broken
+  // body).
+  /invalid image(?: or video)? input/i,
+  // vLLM-family wording for the same failure (observed on the same corrupt
+  // payload): multimodal content the engine cannot prefill.
+  /native multimodal prefill failed/i,
 ];
 
 const IMAGE_MEDIA_TYPE_MISMATCH_PATTERNS: readonly RegExp[] = [

@@ -9,6 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 
+import {
+  minimalValidJpeg,
+  minimalValidPng,
+  pngWithEncoderHole,
+} from "./__tests__/fixtures/image-structure-fixtures.js";
 import { finalizeTool } from "./tools/tool-defaults.js";
 import type { Tool, ToolContext } from "./tools/types.js";
 import { getObjectProperty } from "./util/object.js";
@@ -119,22 +124,10 @@ describe("file_read tool (sandbox)", () => {
 
 // ── Image file support ────────────────────────────────────────────────
 
-// Minimal valid JPEG: FF D8 FF E0 header
-const JPEG_HEADER = Buffer.from([
-  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01,
-  0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
-]);
-
-// Minimal valid PNG header
-const PNG_HEADER = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
-  0x48, 0x44, 0x52,
-]);
-
 describe("file_read image support", () => {
   test("returns image content block for .jpg file", async () => {
     const dir = makeTempDir();
-    writeFileSync(join(dir, "photo.jpg"), JPEG_HEADER);
+    writeFileSync(join(dir, "photo.jpg"), minimalValidJpeg());
 
     const result = await fileReadTool.execute(
       { path: "photo.jpg" },
@@ -154,7 +147,7 @@ describe("file_read image support", () => {
 
   test("returns image content block for .png file", async () => {
     const dir = makeTempDir();
-    writeFileSync(join(dir, "screenshot.png"), PNG_HEADER);
+    writeFileSync(join(dir, "screenshot.png"), minimalValidPng());
 
     const result = await fileReadTool.execute(
       { path: "screenshot.png" },
@@ -166,9 +159,26 @@ describe("file_read image support", () => {
     expect(getObjectProperty(result, "contentBlocks")).toBeDefined();
   });
 
+  test("rejects a structurally corrupt PNG instead of attaching it", async () => {
+    // A valid signature and IHDR over a broken chunk stream sniffs as a
+    // sendable image but gets the provider's whole request rejected — so the
+    // read fails up front and no image block is attached.
+    const dir = makeTempDir();
+    writeFileSync(join(dir, "broken.png"), pngWithEncoderHole());
+
+    const result = await fileReadTool.execute(
+      { path: "broken.png" },
+      makeContext(dir),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("corrupt");
+    expect(getObjectProperty(result, "contentBlocks")).toBeUndefined();
+  });
+
   test("ignores offset/limit for image files", async () => {
     const dir = makeTempDir();
-    writeFileSync(join(dir, "img.jpg"), JPEG_HEADER);
+    writeFileSync(join(dir, "img.jpg"), minimalValidJpeg());
 
     const result = await fileReadTool.execute(
       { path: "img.jpg", offset: 5, limit: 10 },
@@ -194,7 +204,7 @@ describe("file_read image support", () => {
   test("reads an image outside the workspace boundary (non-containerized)", async () => {
     const dir = makeTempDir();
     const outside = makeTempDir();
-    writeFileSync(join(outside, "photo.jpg"), JPEG_HEADER);
+    writeFileSync(join(outside, "photo.jpg"), minimalValidJpeg());
 
     const result = await fileReadTool.execute(
       { path: join(outside, "photo.jpg") },
@@ -208,7 +218,7 @@ describe("file_read image support", () => {
   test("reads an image outside the workspace boundary when containerized", async () => {
     const dir = makeTempDir();
     const outside = makeTempDir();
-    writeFileSync(join(outside, "diagram.jpg"), JPEG_HEADER);
+    writeFileSync(join(outside, "diagram.jpg"), minimalValidJpeg());
     process.env.IS_CONTAINERIZED = "true";
     try {
       const result = await fileReadTool.execute(

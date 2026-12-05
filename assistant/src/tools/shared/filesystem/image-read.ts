@@ -2,6 +2,7 @@ import { readFile, stat as fsStat } from "node:fs/promises";
 
 import { optimizeImageForTransport } from "../../../agent/image-optimize.js";
 import type { ImageContent } from "../../../providers/types.js";
+import { findImageStructureDefect } from "../../../util/image-structure.js";
 import type { ToolExecutionResult } from "../../types.js";
 
 export const IMAGE_EXTENSIONS = new Set([
@@ -81,6 +82,18 @@ async function buildImageToolResult(
   if (!detectedType) {
     return {
       content: `Error: could not detect image format for ${sourceLabel}. The file may be corrupt.`,
+      isError: true,
+    };
+  }
+
+  // A valid signature is not a valid image: a broken encoder or a damaged
+  // transfer can leave the head intact and the body garbage, and providers
+  // answer such a payload by rejecting the whole request. Fail the read
+  // instead of attaching bytes that would poison the conversation.
+  const structureDefect = findImageStructureDefect(buffer);
+  if (structureDefect) {
+    return {
+      content: `Error: image file is corrupt (${structureDefect}): ${sourceLabel}. It was not attached — repair or regenerate the file, then read it again.`,
       isError: true,
     };
   }
