@@ -50,7 +50,7 @@ interface ClientCatalog {
  */
 const CLIENT_ARTIFACT_PATH = resolve(
   __dirname,
-  "../../../../meta/tts-provider-catalog.json",
+  "../../../meta/tts-provider-catalog.json",
 );
 
 function loadClientArtifact(): ClientCatalog {

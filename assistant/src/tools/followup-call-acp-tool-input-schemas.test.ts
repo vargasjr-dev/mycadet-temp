@@ -34,10 +34,7 @@ function loadToolsJson(
   return toolManifestSchema.parse(
     JSON.parse(
       readFileSync(
-        join(
-          import.meta.dir,
-          `../../config/bundled-skills/${skill}/TOOLS.json`,
-        ),
+        join(import.meta.dir, `../config/bundled-skills/${skill}/TOOLS.json`),
         "utf8",
       ),
     ),

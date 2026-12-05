@@ -24,7 +24,7 @@ import { toToolInputSchema } from "./shared/zod-tool-schema.js";
 const TOOLS_JSON = toolManifestSchema.parse(
   JSON.parse(
     readFileSync(
-      join(import.meta.dir, "../../config/bundled-skills/schedule/TOOLS.json"),
+      join(import.meta.dir, "../config/bundled-skills/schedule/TOOLS.json"),
       "utf8",
     ),
   ),

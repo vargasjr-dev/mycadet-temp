@@ -35,7 +35,7 @@ const TOOLS_JSON = toolManifestSchema.parse(
     readFileSync(
       join(
         import.meta.dir,
-        "../../config/bundled-skills/document-editor/TOOLS.json",
+        "../config/bundled-skills/document-editor/TOOLS.json",
       ),
       "utf8",
     ),

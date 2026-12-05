@@ -33,7 +33,7 @@ const ABORT_REASON = createAbortReason(
 
 const BUNDLED_SKILLS_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  "../../config/bundled-skills",
+  "../config/bundled-skills",
 );
 
 interface GuardedTool {
