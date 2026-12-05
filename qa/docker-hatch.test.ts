@@ -56,8 +56,8 @@ function runCadetCli(args: string[]): {
   );
 }
 
-function tail(output: string): string {
-  return output.trim().split("\n").slice(-20).join("\n");
+function tail(output: string, lines = 20): string {
+  return output.trim().split("\n").slice(-lines).join("\n");
 }
 
 const stateRoot = mkdtempSync(join(tmpdir(), "cadet-qa-state-"));
@@ -68,7 +68,15 @@ describe("docker hatch", () => {
     const r = runCadetCli(["hatch", "--remote", "docker", "--name", instance]);
     if (r.status !== 0) {
       throw new Error(
-        `cadet-test hatch --remote docker failed\n${tail(r.stderr || r.stdout)}`,
+        // Both streams matter: stderr carries the hatch's warnings (the
+        // missing-LLM-key notice), stdout carries its narrative — the
+        // per-second readiness lines and the container-log tails it dumps
+        // when the ready-wait gives up (3 containers × 40 lines ≈ 130
+        // lines). Preferring stderr here (the old
+        // `tail(r.stderr || r.stdout)`) threw away exactly the evidence a
+        // timed-out hatch exists to report (dev-release 47522034001's
+        // 600s readyz stall showed only the key warning).
+        `cadet-test hatch --remote docker failed\n${tail(`${r.stdout}\n${r.stderr}`, 150)}`,
       );
     }
   }, 15 * 60_000);
@@ -94,7 +102,9 @@ describe("docker hatch", () => {
     ]);
     if (r.status !== 0) {
       throw new Error(
-        `cadet-test exec assistant credentials list failed (exit ${r.status})\n${tail(r.stderr || r.stdout)}`,
+        `cadet-test exec assistant credentials list failed (exit ${r.status})\n` +
+          `stdout tail: ${JSON.stringify(tail(r.stdout))}\n` +
+          `stderr tail: ${JSON.stringify(tail(r.stderr))}`,
       );
     }
 
