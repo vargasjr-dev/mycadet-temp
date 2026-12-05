@@ -1,830 +1,1618 @@
 /**
- * Tests for the ACP route handlers.
+ * Tests for ACP route handlers.
  *
- * Suites:
- *  - POST /v1/acp/spawn: resolver failure paths (unknown_agent) and the
- *    body-shape guard. The binary_not_found / auto-install surface is
- *    covered in `__tests__/acp-routes.test.ts`.
- *  - POST /v1/acp/spawn (env injection) — CLAUDE_CODE_OAUTH_TOKEN is read
- *    from the credential broker (policy-gated + audited) and merged into
- *    `agentConfig.env` ONLY for the `claude` agent.
- *  - DELETE /v1/acp/sessions?status=completed — the bulk-clear route that
- *    wipes terminal-state rows (completed/failed/cancelled) from
- *    `acp_session_history` while leaving running/initializing rows and
- *    rows with an in-flight resume intact.
- *  - DELETE /v1/acp/sessions/:id — single-row delete: completed → 200,
- *    running or mid-resume → 409, unknown id → idempotent
- *    { deleted: false }.
+ * `GET /v1/acp/sessions`: the handler merges in-memory
+ * `AcpSessionManager.getStatus()` output with persisted
+ * `acp_session_history` rows, deduping by id (in-memory wins), filtering by
+ * `?conversationId`, sorting newest-first, and truncating to `?limit`
+ * (default 50, max 500).
  *
- * The spawn tests mirror the resolver's test setup using the shared
- * `installAcpConfigStub` and `installWhichStub` helpers so the host
- * environment doesn't influence the resolver's PATH preflight.
- *
- * The delete tests stub `getAcpSessionManager` so we can drive the
- * in-memory-status and pending-resume checks without spawning real ACP
- * child processes, and use the real DB (initialized via the test preload's
- * per-file workspace) to verify the row is actually removed.
+ * `POST /v1/acp/spawn`: when the adapter binary is missing, the handler
+ * silently auto-installs allowlisted adapter packages via a sandboxed `bun`
+ * global install before failing with the install hint. `execFile` is stubbed
+ * via the shared `installExecFileStub` helper so tests can script
+ * `bun add --global` outcomes. It also threads the optional `model` through to
+ * the session manager and relays the warning a refused model comes back with.
  */
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { installAcpConfigStub } from "../../acp/__tests__/helpers/acp-config-stub.js";
+import { installExecFileStub } from "../../acp/__tests__/helpers/exec-file-stub.js";
 import { installWhichStub } from "../../acp/__tests__/helpers/which-stub.js";
-import type { AcpSessionState } from "../../acp/index.js";
-import type { AssistantEvent } from "../../api/index.js";
+import { sessionEntrySchema } from "./acp-routes.js";
+
+const {
+  execScripts,
+  execFileMock,
+  reset: resetExecFileStub,
+} = installExecFileStub();
+
+// ---------------------------------------------------------------------------
+// Stub the ACP session manager so tests control the in-memory side without
+// spawning real child processes. The route handler imports
+// `getAcpSessionManager` from `../../../acp/index.js`; we replace that
+// module's export with a getter that returns whatever the current test set.
+// ---------------------------------------------------------------------------
+
+interface FakeSessionState {
+  id: string;
+  agentId: string;
+  acpSessionId: string;
+  parentConversationId: string;
+  status: string;
+  startedAt: number;
+  completedAt?: number;
+  error?: string;
+  stopReason?: string;
+  model?: string;
+  availableModels?: Array<{ value: string; label: string }>;
+  modelRevisionEpoch?: string;
+  modelRevision?: number;
+  latestUsage?: {
+    usedTokens: number;
+    contextSize: number;
+    costAmount?: number;
+    costCurrency?: string;
+    inputTokens?: number;
+    outputTokens?: number;
+  };
+}
+
+let fakeInMemorySessions: FakeSessionState[] = [];
+
+interface SpawnResult {
+  acpSessionId: string;
+  protocolSessionId: string;
+  requestedModel?: string;
+  effectiveModel?: string;
+  modelWarning?: string;
+}
+
+const DEFAULT_SPAWN_RESULT: SpawnResult = {
+  acpSessionId: "acp-route-session",
+  protocolSessionId: "proto-route-session",
+  effectiveModel: "opus",
+};
+let spawnResult: SpawnResult = DEFAULT_SPAWN_RESULT;
+const spawnMock = mock(async (...args: unknown[]) => {
+  const options = z
+    .looseObject({ model: z.string().optional() })
+    .optional()
+    .parse(args[6]);
+  return {
+    ...spawnResult,
+    requestedModel: options?.model?.trim() || undefined,
+  };
+});
+
+const defaultSteerOrResumeImpl = async (
+  _id: string,
+  _instruction: string,
+): Promise<{ resumed: boolean }> => ({ resumed: false });
+let steerOrResumeImpl: (
+  id: string,
+  instruction: string,
+) => Promise<{ resumed: boolean }> = defaultSteerOrResumeImpl;
+const steerOrResumeMock = mock(
+  (id: string, instruction: string, _send: unknown) =>
+    steerOrResumeImpl(id, instruction),
+);
+
+mock.module("../../acp/index.js", () => ({
+  getAcpSessionManager: () => ({
+    getStatus: () => fakeInMemorySessions,
+    getActiveAndPendingIds: () => fakeInMemorySessions.map((s) => s.id),
+    getBufferedUpdates: () => [],
+    spawn: spawnMock,
+    steerOrResume: steerOrResumeMock,
+  }),
+}));
+
+// Identity env-prep: the credential-broker plumbing it wraps is exercised in
+// its own suite; spawn tests here only care about the resolve/install flow.
+mock.module("../../acp/prepare-agent-env.js", () => ({
+  prepareAgentEnv: async (agentConfig: unknown) => agentConfig,
+}));
+
+// The spawn route and steer's resume branch gate on a high-risk approval
+// (ATL-822) before starting the host agent. These tests pin the
+// resolve/install/resume flow, so the hub mock auto-resolves the freshly
+// registered confirmation the same way `POST /v1/confirm` would (resolve +
+// directResolve). `approvalBehavior` flips allow/deny; `confirmationRequests`
+// captures the prompts. Other event types are ignored.
 import * as pendingInteractions from "../pending-interactions.js";
+
+let approvalBehavior: "allow" | "deny" = "allow";
+const confirmationRequests: Array<Record<string, unknown>> = [];
+const broadcasts: Array<Record<string, unknown>> = [];
+
+setBroadcastOverrideForTesting((msg: { type?: string; requestId?: string }) => {
+  broadcasts.push(jsonObjectSchema.parse(msg));
+  if (
+    msg?.type !== "confirmation_request" ||
+    typeof msg.requestId !== "string"
+  ) {
+    return;
+  }
+  confirmationRequests.push(jsonObjectSchema.parse(msg));
+  const interaction = pendingInteractions.resolve(
+    msg.requestId,
+    approvalBehavior === "allow" ? "approved" : "rejected",
+  );
+  interaction?.directResolve?.(approvalBehavior);
+});
+
+// The credential a spawn would resolve, which every credential-failure marker
+// is compared against before it is served. Only the vault read is stubbed:
+// the comparison itself stays real, and spreading the module keeps every other
+// export intact for consumers that reach for one.
+let fakeStoredCredential: string | undefined;
+const realMarkerStore = await import("../../acp/acp-auth-marker-store.js");
+const realClaudeOauth = await import("../../acp/acp-claude-oauth.js");
+mock.module("../../acp/acp-claude-oauth.js", () => ({
+  ...realClaudeOauth,
+  storedClaudeTokenDigest: async () => fakeStoredCredential,
+}));
+
+/** Drain pending micro/macrotasks so background resume work settles. */
+const flushAsync = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const config = await installAcpConfigStub();
 const which = installWhichStub();
+
+import {
+  clearHistory,
+  insertHistoryRow,
+} from "../../acp/__tests__/helpers/acp-history-db.js";
+import {
+  AcpResumeError,
+  AcpSessionNotFoundError,
+} from "../../acp/session-manager.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import { setBroadcastOverrideForTesting } from "../assistant-event-hub.js";
+import { FailedDependencyError, NotFoundError } from "./errors.js";
+
+const { ROUTES } = await import("./acp-routes.js");
+const { _resetAdapterInstallCacheForTests } =
+  await import("../../acp/auto-install.js");
+
+await initializeDb();
 
 afterAll(() => {
   which.restore();
 });
 
-// Stub `getAcpSessionManager` so the DELETE /:id tests can drive the
-// in-memory-status check without spawning real ACP processes, and so the
-// env-injection spawn tests can capture the `agentConfig` arg without
-// launching a real subprocess. Stored in mutable state so individual tests
-// can plant arbitrary states / inspect capture. `pendingResumeIds` models
-// ids reserved by an in-flight resumeFromHistory (no SessionEntry yet).
-const inMemoryStates = new Map<string, AcpSessionState>();
-const pendingResumeIds = new Set<string>();
-
-interface CapturedSpawn {
-  agent: string;
-  agentConfig: { env?: Record<string, string> };
-  task: string;
-  conversationId: string;
-}
-
-const capturedSpawns: CapturedSpawn[] = [];
-
-mock.module("../../acp/index.js", () => ({
-  getAcpSessionManager: () => ({
-    getStatus: (id?: string) => {
-      if (id === undefined) {
-        return Array.from(inMemoryStates.values());
-      }
-      const state = inMemoryStates.get(id);
-      if (!state) {
-        throw new Error(`ACP session "${id}" not found`);
-      }
-      return state;
-    },
-    getActiveAndPendingIds: () => [
-      ...new Set([...inMemoryStates.keys(), ...pendingResumeIds]),
-    ],
-    spawn: async (
-      agent: string,
-      agentConfig: { env?: Record<string, string> },
-      task: string,
-      _cwd: string | undefined,
-      conversationId: string,
-    ) => {
-      capturedSpawns.push({ agent, agentConfig, task, conversationId });
-      return { acpSessionId: "acp-test", protocolSessionId: "proto-test" };
-    },
-  }),
-}));
-
-// Stub credential broker + metadata store so env-injection tests can plant
-// a known token (or absence) without touching the real credential store.
-// The broker mock mirrors the real serverUse policy: metadata must exist
-// and allowedTools must include the requesting tool.
-const vaultStore = new Map<string, string>();
-const metadataStore = new Map<
-  string,
-  { allowedTools: string[]; usageDescription?: string }
->();
-
-mock.module("../../tools/credentials/metadata-store.js", () => ({
-  getCredentialMetadata: (service: string, field: string) => {
-    const key = `${service}/${field}`;
-    const entry = metadataStore.get(key);
-    if (!entry) {
-      return undefined;
-    }
-    return {
-      credentialId: `cred-${key}`,
-      service,
-      field,
-      allowedTools: entry.allowedTools,
-      allowedDomains: [],
-      usageDescription: entry.usageDescription,
-      createdAt: 0,
-      updatedAt: 0,
-    };
-  },
-  upsertCredentialMetadata: (
-    service: string,
-    field: string,
-    policy?: { allowedTools?: string[]; usageDescription?: string },
-  ) => {
-    const key = `${service}/${field}`;
-    const existing = metadataStore.get(key);
-    metadataStore.set(key, {
-      allowedTools: policy?.allowedTools ?? existing?.allowedTools ?? [],
-      usageDescription: policy?.usageDescription ?? existing?.usageDescription,
-    });
-    return {
-      credentialId: `cred-${key}`,
-      service,
-      field,
-      allowedTools: metadataStore.get(key)!.allowedTools,
-      allowedDomains: [],
-      createdAt: 0,
-      updatedAt: 0,
-    };
-  },
-}));
-
-mock.module("../../tools/credentials/broker.js", () => ({
-  credentialBroker: {
-    serverUse: async <T>(request: {
-      service: string;
-      field: string;
-      toolName: string;
-      execute: (value: string) => Promise<T>;
-    }) => {
-      const key = `${request.service}/${request.field}`;
-      const meta = metadataStore.get(key);
-      if (!meta) {
-        return { success: false, reason: `No credential found for ${key}` };
-      }
-      if (!meta.allowedTools.includes(request.toolName)) {
-        return {
-          success: false,
-          reason: `Tool "${request.toolName}" not allowed`,
-        };
-      }
-      const value = vaultStore.get(key);
-      if (!value) {
-        return { success: false, reason: `No stored value for ${key}` };
-      }
-      const result = await request.execute(value);
-      return { success: true, result };
-    },
-  },
-}));
-
-const bulkDeleteResultSchema = z.object({ deleted: z.number() });
-const deleteResultSchema = z.object({ deleted: z.boolean() });
-
-// Drive the spawn route's high-risk approval gate (ATL-822). `spawnSession`
-// registers a `directResolve` confirmation in `pendingInteractions` and then
-// broadcasts a `confirmation_request`. Real broadcasting needs the event hub /
-// SSE wiring, so the mock auto-resolves the freshly registered interaction
-// the same way `POST /v1/confirm` would (resolve + directResolve). Tests flip
-// `approvalBehavior` to exercise allow / deny, and read `confirmationRequests`
-// to assert the prompt's risk shape. `interaction_resolved` and other event
-// types are ignored.
-type ApprovalBehavior = "allow" | "deny";
-let approvalBehavior: ApprovalBehavior = "allow";
-const confirmationRequests: Array<
-  Extract<AssistantEvent, { type: "confirmation_request" }>
-> = [];
-
-setBroadcastOverrideForTesting((msg) => {
-  if (msg?.type !== "confirmation_request") {
-    return;
-  }
-  confirmationRequests.push(msg);
-  const decision = approvalBehavior;
-  const interaction = pendingInteractions.resolve(
-    msg.requestId,
-    decision === "allow" ? "approved" : "rejected",
-  );
-  interaction?.directResolve?.(decision);
-});
-
-import { eq } from "drizzle-orm";
-
-import { getDb } from "../../persistence/db-connection.js";
-import { initializeDb } from "../../persistence/db-init.js";
-import { acpSessionHistory } from "../../persistence/schema/index.js";
-import { setBroadcastOverrideForTesting } from "../assistant-event-hub.js";
-
-const { ROUTES } = await import("./acp-routes.js");
-
-function getSpawnHandler() {
+function getSessionsHandler() {
   const route = ROUTES.find(
-    (r: { endpoint: string; method: string }) =>
-      r.endpoint === "acp/spawn" && r.method === "POST",
+    (r) => r.endpoint === "acp/sessions" && r.method === "GET",
   );
   if (!route) {
-    throw new Error("acp/spawn route not registered");
+    throw new Error("acp/sessions GET route not found");
   }
   return route.handler;
 }
+
+const sessionsResponseSchema = z.looseObject({
+  sessions: z.array(sessionEntrySchema.loose()),
+});
 
 beforeEach(() => {
+  fakeInMemorySessions = [];
+  clearHistory();
+  resetExecFileStub();
+  spawnMock.mockClear();
+  spawnResult = DEFAULT_SPAWN_RESULT;
+  steerOrResumeMock.mockClear();
+  steerOrResumeImpl = defaultSteerOrResumeImpl;
+  _resetAdapterInstallCacheForTests();
   config.setConfig({});
   which.setWhich((cmd) => `/usr/local/bin/${cmd}`);
-  capturedSpawns.length = 0;
-  vaultStore.clear();
-  metadataStore.clear();
   approvalBehavior = "allow";
   confirmationRequests.length = 0;
+  broadcasts.length = 0;
+  fakeStoredCredential = undefined;
 });
 
-// ---------------------------------------------------------------------------
-// POST /v1/acp/spawn — failure paths from resolveAcpAgent
-// ---------------------------------------------------------------------------
+describe("GET /v1/acp/sessions — merged in-memory + history", () => {
+  test("returns an empty array when no sessions exist", async () => {
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(await handler({}));
+    expect(body.sessions).toEqual([]);
+  });
 
-describe("POST /v1/acp/spawn", () => {
-  test("throws BadRequestError with merged available list when agent id is unknown", async () => {
-    config.setConfig({
-      agents: {
-        "user-only": { command: "some-binary", args: [] },
+  test("returns only in-memory sessions when history is empty", async () => {
+    fakeInMemorySessions = [
+      {
+        id: "live-1",
+        agentId: "agent-A",
+        acpSessionId: "proto-1",
+        parentConversationId: "conv-x",
+        status: "running",
+        startedAt: 1000,
       },
-    });
+    ];
 
-    const handler = getSpawnHandler();
-    await expect(
-      handler({
-        body: {
-          agent: "nonexistent",
-          task: "do a thing",
-          conversationId: "conv-1",
-        },
-      }),
-    ).rejects.toThrow('Unknown agent "nonexistent"');
-  });
-
-  test("body-shape guard short-circuits before the resolver runs", async () => {
-    const handler = getSpawnHandler();
-    await expect(handler({ body: { agent: "claude" } })).rejects.toThrow(
-      "agent, task, and conversationId are required",
-    );
-    // Guard runs before the approval gate — no prompt is surfaced.
-    expect(confirmationRequests).toHaveLength(0);
-  });
-
-  test("rejects a non-string model before the approval gate", async () => {
-    const handler = getSpawnHandler();
-    await expect(
-      handler({
-        body: {
-          agent: "claude",
-          task: "do a thing",
-          conversationId: "conv-1",
-          model: 42,
-        },
-      }),
-    ).rejects.toThrow("model must be a string when provided");
-    expect(confirmationRequests).toHaveLength(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// POST /v1/acp/spawn — high-risk approval gate (ATL-822)
-//
-// Spawning an ACP agent is a host subprocess with auto-allowed
-// filesystem/terminal access. The skill-tool path gets the descriptor's
-// `risk: "high"` prompt via ToolExecutor; this route reaches the session
-// manager directly, so it surfaces the same confirmation itself and refuses
-// to spawn unless a guardian approves.
-// ---------------------------------------------------------------------------
-
-describe("POST /v1/acp/spawn — approval gate", () => {
-  test("surfaces a high-risk host confirmation before spawning", async () => {
-    seedVaultToken("test-token-abc123");
-
-    const handler = getSpawnHandler();
-    await handler({
-      body: {
-        agent: "claude",
-        task: "do a thing",
-        conversationId: "conv-1",
-        cwd: "/work/repo",
-      },
-    });
-
-    expect(confirmationRequests).toHaveLength(1);
-    const prompt = confirmationRequests[0];
-    expect(prompt.toolName).toBe("acp_spawn");
-    expect(prompt.riskLevel).toBe("high");
-    expect(prompt.executionTarget).toBe("host");
-    expect(prompt.conversationId).toBe("conv-1");
-    expect(prompt.input.cwd).toBe("/work/repo");
-    // Prompt resolved "allow" → spawn proceeds.
-    expect(capturedSpawns).toHaveLength(1);
-  });
-
-  test("throws ForbiddenError and does not spawn when the guardian denies", async () => {
-    approvalBehavior = "deny";
-    seedVaultToken("test-token-abc123");
-
-    const handler = getSpawnHandler();
-    await expect(
-      handler({
-        body: {
-          agent: "claude",
-          task: "do a thing",
-          conversationId: "conv-1",
-        },
-      }),
-    ).rejects.toThrow(/guardian approval/i);
-
-    // Denied before any host side effects: no subprocess, no pending leak.
-    expect(capturedSpawns).toHaveLength(0);
-    expect(pendingInteractions.getAll()).toHaveLength(0);
-  });
-
-  test("denies (and does not spawn) when the client disconnects before approval", async () => {
-    seedVaultToken("test-token-abc123");
-    const controller = new AbortController();
-    controller.abort();
-
-    const handler = getSpawnHandler();
-    await expect(
-      handler({
-        body: {
-          agent: "claude",
-          task: "do a thing",
-          conversationId: "conv-1",
-        },
-        abortSignal: controller.signal,
-      }),
-    ).rejects.toThrow(/guardian approval/i);
-
-    expect(capturedSpawns).toHaveLength(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// POST /v1/acp/spawn — CLAUDE_CODE_OAUTH_TOKEN env injection + preflight
-//
-// claude-agent-acp authenticates via CLAUDE_CODE_OAUTH_TOKEN. The route
-// accepts the token from two provisioning routes:
-//   1. Credential broker (policy-gated + audited) reading from the secure
-//      store — provisioned via `assistant credentials set --service acp
-//      --field claude_oauth_token`.
-//   2. `acp.agents.claude.env.CLAUDE_CODE_OAUTH_TOKEN` in the user's
-//      config.json, surfaced on `resolved.agent.env` by the resolver.
-// After broker-mediated resolution, the route preflights for the token
-// and throws `FailedDependencyError` if it is still absent.
-//
-// These tests pin both the happy paths and the throw path so a future
-// drift in the key path, the env-override route, or the preflight check
-// fails the suite loudly.
-// ---------------------------------------------------------------------------
-
-/** Seed a vault entry to simulate `assistant credentials set`. */
-function seedVaultToken(token: string): void {
-  vaultStore.set("acp/claude_oauth_token", token);
-}
-
-describe("POST /v1/acp/spawn — CLAUDE_CODE_OAUTH_TOKEN injection", () => {
-  test("injects CLAUDE_CODE_OAUTH_TOKEN from the vault via the broker for the claude agent", async () => {
-    seedVaultToken("test-token-abc123");
-
-    const handler = getSpawnHandler();
-    await handler({
-      body: {
-        agent: "claude",
-        task: "do a thing",
-        conversationId: "conv-1",
-      },
-    });
-
-    expect(capturedSpawns).toHaveLength(1);
-    expect(capturedSpawns[0]?.agent).toBe("claude");
-    expect(capturedSpawns[0]?.agentConfig.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(
-      "test-token-abc123",
-    );
-  });
-
-  test("accepts CLAUDE_CODE_OAUTH_TOKEN from acp.agents.claude.env (config.json override) without a vault entry", async () => {
-    config.setConfig({
-      agents: {
-        claude: {
-          command: "claude-agent-acp",
-          args: [],
-          env: { CLAUDE_CODE_OAUTH_TOKEN: "config-token-xyz789" },
-        },
-      },
-    });
-
-    const handler = getSpawnHandler();
-    await handler({
-      body: {
-        agent: "claude",
-        task: "do a thing",
-        conversationId: "conv-1",
-      },
-    });
-
-    expect(capturedSpawns).toHaveLength(1);
-    expect(capturedSpawns[0]?.agentConfig.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(
-      "config-token-xyz789",
-    );
-  });
-
-  test("config.json env override wins over a vault token (precedence pin)", async () => {
-    seedVaultToken("vault-token-AAA");
-    config.setConfig({
-      agents: {
-        claude: {
-          command: "claude-agent-acp",
-          args: [],
-          env: { CLAUDE_CODE_OAUTH_TOKEN: "config-token-BBB" },
-        },
-      },
-    });
-
-    const handler = getSpawnHandler();
-    await handler({
-      body: {
-        agent: "claude",
-        task: "do a thing",
-        conversationId: "conv-1",
-      },
-    });
-
-    expect(capturedSpawns).toHaveLength(1);
-    expect(capturedSpawns[0]?.agentConfig.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(
-      "config-token-BBB",
-    );
-  });
-
-  test("injects via command match for a user-defined agent id aliased to claude-agent-acp", async () => {
-    seedVaultToken("vault-token-zzz");
-    config.setConfig({
-      agents: {
-        "my-claude": {
-          command: "claude-agent-acp",
-          args: [],
-        },
-      },
-    });
-
-    const handler = getSpawnHandler();
-    await handler({
-      body: {
-        agent: "my-claude",
-        task: "do a thing",
-        conversationId: "conv-1",
-      },
-    });
-
-    expect(capturedSpawns).toHaveLength(1);
-    expect(capturedSpawns[0]?.agent).toBe("my-claude");
-    expect(capturedSpawns[0]?.agentConfig.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(
-      "vault-token-zzz",
-    );
-  });
-
-  test("throws FailedDependencyError when no CLAUDE_CODE_OAUTH_TOKEN is available from any source", async () => {
-    const handler = getSpawnHandler();
-    await expect(
-      handler({
-        body: {
-          agent: "claude",
-          task: "do a thing",
-          conversationId: "conv-1",
-        },
-      }),
-    ).rejects.toThrow(/CLAUDE_CODE_OAUTH_TOKEN/);
-    expect(capturedSpawns).toHaveLength(0);
-  });
-
-  test("does NOT inject CLAUDE_CODE_OAUTH_TOKEN for agents whose command is not claude-agent-acp", async () => {
-    seedVaultToken("test-token-abc123");
-
-    const handler = getSpawnHandler();
-    await handler({
-      body: {
-        agent: "codex",
-        task: "do a thing",
-        conversationId: "conv-1",
-      },
-    });
-
-    expect(capturedSpawns).toHaveLength(1);
-    expect(capturedSpawns[0]?.agent).toBe("codex");
-    expect(
-      capturedSpawns[0]?.agentConfig.env?.CLAUDE_CODE_OAUTH_TOKEN,
-    ).toBeUndefined();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// DELETE /v1/acp/sessions?status=completed — bulk-clear terminal rows
-// ---------------------------------------------------------------------------
-
-function getBulkDeleteHandler() {
-  const route = ROUTES.find(
-    (r: { endpoint: string; method: string }) =>
-      r.endpoint === "acp/sessions" && r.method === "DELETE",
-  );
-  if (!route) {
-    throw new Error("DELETE acp/sessions route not registered");
-  }
-  return route.handler;
-}
-
-function seedHistoryRow(id: string, status: string, startedAt: number): void {
-  getDb()
-    .insert(acpSessionHistory)
-    .values({
-      id,
-      agentId: "agent-x",
-      acpSessionId: `proto-${id}`,
-      parentConversationId: "conv-test",
-      startedAt,
-      completedAt: status === "running" ? null : startedAt + 1000,
-      status,
-      stopReason: status === "completed" ? "end_turn" : null,
-      error: status === "failed" ? "boom" : null,
-      eventLogJson: "[]",
-    })
-    .run();
-}
-
-interface RowSnapshot {
-  id: string;
-  status: string;
-}
-
-function listRows(): RowSnapshot[] {
-  return getDb()
-    .select({ id: acpSessionHistory.id, status: acpSessionHistory.status })
-    .from(acpSessionHistory)
-    .orderBy(acpSessionHistory.id)
-    .all();
-}
-
-describe("DELETE /v1/acp/sessions?status=completed", () => {
-  beforeAll(async () => {
-    await initializeDb();
-  });
-
-  beforeEach(() => {
-    inMemoryStates.clear();
-    pendingResumeIds.clear();
-    getDb().delete(acpSessionHistory).run();
-  });
-
-  test("removes only terminal-state rows; running/initializing rows survive", async () => {
-    seedHistoryRow("row-completed", "completed", 1000);
-    seedHistoryRow("row-failed", "failed", 2000);
-    seedHistoryRow("row-cancelled", "cancelled", 3000);
-    seedHistoryRow("row-running", "running", 4000);
-    seedHistoryRow("row-initializing", "initializing", 5000);
-
-    const handler = getBulkDeleteHandler();
-    const result = bulkDeleteResultSchema.parse(
-      await handler({
-        queryParams: { status: "completed" },
-      }),
-    );
-    expect(result.deleted).toBe(3);
-
-    const remaining = listRows();
-    expect(remaining.map((r) => r.status).sort()).toEqual([
-      "initializing",
-      "running",
-    ]);
-  });
-
-  test("excludes terminal rows whose session is active in memory (resumed sessions)", async () => {
-    // A resumed session reuses its original id: the in-memory state is
-    // `running` while its history row still carries the old terminal
-    // status until the next terminal upsert. The bulk delete must not
-    // remove that row out from under the live session.
-    seedHistoryRow("row-resumed", "completed", 1000);
-    seedHistoryRow("row-completed", "completed", 2000);
-    inMemoryStates.set("row-resumed", {
-      id: "row-resumed",
-      agentId: "claude",
-      acpSessionId: "proto-resumed",
-      parentConversationId: "conv-test",
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(await handler({}));
+    expect(body.sessions).toHaveLength(1);
+    expect(body.sessions[0]).toMatchObject({
+      id: "live-1",
+      agentId: "agent-A",
+      acpSessionId: "proto-1",
+      parentConversationId: "conv-x",
       status: "running",
       startedAt: 1000,
     });
-
-    const handler = getBulkDeleteHandler();
-    const result = bulkDeleteResultSchema.parse(
-      await handler({
-        queryParams: { status: "completed" },
-      }),
-    );
-    expect(result.deleted).toBe(1);
-
-    const remaining = listRows();
-    expect(remaining).toEqual([{ id: "row-resumed", status: "completed" }]);
+    // In-memory sessions carry eventLog from the live ring buffer (empty here).
+    expect(body.sessions[0].eventLog).toEqual([]);
   });
 
-  test("excludes terminal rows whose session has a resume in flight", async () => {
-    // A resume that is still awaiting env preparation has no in-memory
-    // SessionEntry yet, but its history row (still terminal) must survive:
-    // deleting it mid-resume would let the later terminal upsert resurrect
-    // it as an orphan row.
-    seedHistoryRow("row-pending-resume", "completed", 1000);
-    seedHistoryRow("row-completed", "completed", 2000);
-    pendingResumeIds.add("row-pending-resume");
+  test("returns only history rows when no in-memory sessions exist", async () => {
+    insertHistoryRow({
+      id: "hist-1",
+      agentId: "agent-B",
+      acpSessionId: "proto-h1",
+      parentConversationId: "conv-y",
+      startedAt: 2000,
+      completedAt: 3000,
+      status: "completed",
+      stopReason: "end_turn",
+      eventLogJson: JSON.stringify([
+        {
+          type: "acp_session_update",
+          acpSessionId: "hist-1",
+          updateType: "agent_message_chunk",
+          content: "hello",
+        },
+      ]),
+    });
 
-    const handler = getBulkDeleteHandler();
-    const result = bulkDeleteResultSchema.parse(
-      await handler({
-        queryParams: { status: "completed" },
-      }),
-    );
-    expect(result.deleted).toBe(1);
-
-    const remaining = listRows();
-    expect(remaining).toEqual([
-      { id: "row-pending-resume", status: "completed" },
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(await handler({}));
+    expect(body.sessions).toHaveLength(1);
+    const s = body.sessions[0];
+    expect(s.id).toBe("hist-1");
+    expect(s.parentConversationId).toBe("conv-y");
+    expect(s.status).toBe("completed");
+    expect(s.stopReason).toBe("end_turn");
+    expect(s.completedAt).toBe(3000);
+    // event log was deserialized from event_log_json.
+    expect(s.eventLog).toEqual([
+      {
+        type: "acp_session_update",
+        acpSessionId: "hist-1",
+        updateType: "agent_message_chunk",
+        content: "hello",
+      },
     ]);
   });
 
-  test("returns deleted=0 when no terminal rows are present", async () => {
-    seedHistoryRow("row-running", "running", 1000);
+  test("does not expose snapshot-only history metadata", async () => {
+    insertHistoryRow({
+      id: "hist-private",
+      status: "completed",
+      cwd: "/tmp/private-project",
+      authErrorCredential: "credential-digest",
+    });
 
-    const handler = getBulkDeleteHandler();
-    const result = bulkDeleteResultSchema.parse(
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(await handler({}));
+    const session = body.sessions.find((entry) => entry.id === "hist-private");
+
+    expect(session).toBeDefined();
+    expect(session).not.toHaveProperty("source");
+    expect(session).not.toHaveProperty("resumable");
+    expect(session).not.toHaveProperty("cwd");
+    expect(session).not.toHaveProperty("authErrorCredential");
+  });
+
+  test("returns input/output tokens for live and history sessions", async () => {
+    fakeInMemorySessions = [
+      {
+        id: "live-tokens",
+        agentId: "agent-live",
+        acpSessionId: "proto-live",
+        parentConversationId: "conv-live",
+        status: "running",
+        startedAt: 9000,
+        latestUsage: {
+          usedTokens: 1200,
+          contextSize: 200_000,
+          inputTokens: 5000,
+          outputTokens: 800,
+        },
+      },
+    ];
+    insertHistoryRow({
+      id: "hist-tokens",
+      agentId: "agent-hist",
+      acpSessionId: "proto-hist",
+      parentConversationId: "conv-hist",
+      startedAt: 1000,
+      status: "completed",
+      usedTokens: 4200,
+      contextSize: 200_000,
+      inputTokens: 3300,
+      outputTokens: 450,
+    });
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(await handler({}));
+    const live = body.sessions.find((s) => s.id === "live-tokens");
+    const hist = body.sessions.find((s) => s.id === "hist-tokens");
+    expect(live).toMatchObject({ inputTokens: 5000, outputTokens: 800 });
+    expect(hist).toMatchObject({ inputTokens: 3300, outputTokens: 450 });
+  });
+
+  test("omits input/output tokens for history rows without them", async () => {
+    insertHistoryRow({
+      id: "hist-no-tokens",
+      status: "completed",
+      startedAt: 1000,
+    });
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(await handler({}));
+    const s = body.sessions.find((row) => row.id === "hist-no-tokens");
+    expect(s).toBeDefined();
+    expect(s!.inputTokens).toBeUndefined();
+    expect(s!.outputTokens).toBeUndefined();
+  });
+
+  test("carries the model for both layers and the picker for live ones only", async () => {
+    fakeInMemorySessions = [
+      {
+        id: "live-model",
+        agentId: "agent-live",
+        acpSessionId: "proto-live",
+        parentConversationId: "conv-model",
+        status: "running",
+        startedAt: 9000,
+        model: "opus",
+        modelRevisionEpoch: "01900000-0000-7000-8000-000000000001",
+        modelRevision: 17,
+        availableModels: [
+          { value: "sonnet", label: "Sonnet" },
+          { value: "opus", label: "Opus" },
+        ],
+      },
+    ];
+    insertHistoryRow({
+      id: "hist-model",
+      agentId: "agent-hist",
+      acpSessionId: "proto-hist",
+      parentConversationId: "conv-model",
+      startedAt: 1000,
+      status: "completed",
+    });
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(await handler({}));
+    const live = body.sessions.find((s) => s.id === "live-model");
+    const hist = body.sessions.find((s) => s.id === "hist-model");
+    expect(live).toMatchObject({
+      model: "opus",
+      modelRevisionEpoch: "01900000-0000-7000-8000-000000000001",
+      modelRevision: 17,
+      availableModels: [
+        { value: "sonnet", label: "Sonnet" },
+        { value: "opus", label: "Opus" },
+      ],
+    });
+    // A finished run has no live process to ask, so it reports neither.
+    expect(hist?.model).toBeUndefined();
+    expect(hist?.availableModels).toBeUndefined();
+  });
+
+  test("omits the model for history rows written without one", async () => {
+    insertHistoryRow({ id: "hist-no-model", status: "completed" });
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(await handler({}));
+    const s = body.sessions.find((row) => row.id === "hist-no-model");
+    expect(s?.model).toBeUndefined();
+  });
+
+  test("dedupes by id with in-memory winning on collision", async () => {
+    // Same id in both layers — in-memory entry should win and its eventLog
+    // comes from the live ring buffer (empty here), not the stale history row.
+    fakeInMemorySessions = [
+      {
+        id: "shared-1",
+        agentId: "agent-live",
+        acpSessionId: "proto-live",
+        parentConversationId: "conv-live",
+        status: "running",
+        startedAt: 5000,
+      },
+    ];
+    insertHistoryRow({
+      id: "shared-1",
+      agentId: "agent-stale",
+      acpSessionId: "proto-stale",
+      parentConversationId: "conv-stale",
+      startedAt: 1000,
+      completedAt: 1500,
+      status: "completed",
+      stopReason: "end_turn",
+      eventLogJson: JSON.stringify([{ stale: true }]),
+    });
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(await handler({}));
+    expect(body.sessions).toHaveLength(1);
+    expect(body.sessions[0].agentId).toBe("agent-live");
+    expect(body.sessions[0].status).toBe("running");
+    expect(body.sessions[0].startedAt).toBe(5000);
+    expect(body.sessions[0].eventLog).toEqual([]);
+  });
+
+  test("merges in-memory and disjoint history rows", async () => {
+    fakeInMemorySessions = [
+      {
+        id: "live-1",
+        agentId: "agent-A",
+        acpSessionId: "proto-1",
+        parentConversationId: "conv-1",
+        status: "running",
+        startedAt: 3000,
+      },
+    ];
+    insertHistoryRow({
+      id: "hist-1",
+      agentId: "agent-B",
+      acpSessionId: "proto-h1",
+      parentConversationId: "conv-2",
+      startedAt: 1000,
+      status: "completed",
+    });
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(await handler({}));
+    expect(body.sessions).toHaveLength(2);
+    // Sorted newest-first by startedAt.
+    expect(body.sessions[0].id).toBe("live-1");
+    expect(body.sessions[1].id).toBe("hist-1");
+  });
+
+  test("?limit truncates the merged set after sorting", async () => {
+    // Two in-memory + three history rows → 5 total. Limit to 2.
+    fakeInMemorySessions = [
+      {
+        id: "live-newest",
+        agentId: "agent-A",
+        acpSessionId: "proto-A",
+        parentConversationId: "conv-1",
+        status: "running",
+        startedAt: 5000,
+      },
+      {
+        id: "live-mid",
+        agentId: "agent-A",
+        acpSessionId: "proto-A2",
+        parentConversationId: "conv-1",
+        status: "running",
+        startedAt: 3000,
+      },
+    ];
+    insertHistoryRow({
+      id: "hist-old",
+      agentId: "agent-B",
+      acpSessionId: "proto-B",
+      parentConversationId: "conv-2",
+      startedAt: 1000,
+      status: "completed",
+    });
+    insertHistoryRow({
+      id: "hist-older",
+      agentId: "agent-B",
+      acpSessionId: "proto-B2",
+      parentConversationId: "conv-2",
+      startedAt: 500,
+      status: "completed",
+    });
+    insertHistoryRow({
+      id: "hist-mid",
+      agentId: "agent-B",
+      acpSessionId: "proto-B3",
+      parentConversationId: "conv-2",
+      startedAt: 4000,
+      status: "completed",
+    });
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
       await handler({
-        queryParams: { status: "completed" },
+        queryParams: { limit: "2" },
       }),
     );
-    expect(result.deleted).toBe(0);
-
-    const remaining = listRows();
-    expect(remaining).toHaveLength(1);
-    expect(remaining[0].id).toBe("row-running");
+    expect(body.sessions).toHaveLength(2);
+    expect(body.sessions.map((s) => s.id)).toEqual(["live-newest", "hist-mid"]);
   });
 
-  test("rejects missing status query param with 400", async () => {
-    seedHistoryRow("row-completed", "completed", 1000);
+  test("?conversationId filters both in-memory and history entries", async () => {
+    fakeInMemorySessions = [
+      {
+        id: "live-match",
+        agentId: "agent-A",
+        acpSessionId: "p1",
+        parentConversationId: "conv-target",
+        status: "running",
+        startedAt: 4000,
+      },
+      {
+        id: "live-other",
+        agentId: "agent-A",
+        acpSessionId: "p2",
+        parentConversationId: "conv-other",
+        status: "running",
+        startedAt: 3500,
+      },
+    ];
+    insertHistoryRow({
+      id: "hist-match",
+      agentId: "agent-B",
+      acpSessionId: "p3",
+      parentConversationId: "conv-target",
+      startedAt: 2000,
+      status: "completed",
+    });
+    insertHistoryRow({
+      id: "hist-other",
+      agentId: "agent-B",
+      acpSessionId: "p4",
+      parentConversationId: "conv-other",
+      startedAt: 1000,
+      status: "completed",
+    });
 
-    const handler = getBulkDeleteHandler();
-    expect(() => handler({})).toThrow("status");
-    // Row must still be present — guard short-circuited before the delete.
-    expect(listRows()).toHaveLength(1);
-  });
-
-  test("rejects status values other than 'completed' with 400", async () => {
-    seedHistoryRow("row-completed", "completed", 1000);
-
-    const handler = getBulkDeleteHandler();
-    expect(() => handler({ queryParams: { status: "failed" } })).toThrow(
-      "status",
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-target" },
+      }),
     );
-    expect(listRows()).toHaveLength(1);
+    expect(body.sessions.map((s) => s.id)).toEqual([
+      "live-match",
+      "hist-match",
+    ]);
+  });
+
+  test("?limit clamps to the maximum (500)", async () => {
+    // Insert 3 rows; ensure a wildly-too-large limit doesn't error and the
+    // response is bounded by row count rather than the requested value.
+    insertHistoryRow({
+      id: "h1",
+      agentId: "a",
+      acpSessionId: "p1",
+      parentConversationId: "c",
+      startedAt: 100,
+      status: "completed",
+    });
+    insertHistoryRow({
+      id: "h2",
+      agentId: "a",
+      acpSessionId: "p2",
+      parentConversationId: "c",
+      startedAt: 200,
+      status: "completed",
+    });
+    insertHistoryRow({
+      id: "h3",
+      agentId: "a",
+      acpSessionId: "p3",
+      parentConversationId: "c",
+      startedAt: 300,
+      status: "completed",
+    });
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { limit: "9999" },
+      }),
+    );
+    expect(body.sessions).toHaveLength(3);
   });
 });
 
 // ---------------------------------------------------------------------------
-// DELETE /v1/acp/sessions/:id
+// POST /v1/acp/spawn: auto-install on missing adapter binary
 // ---------------------------------------------------------------------------
 
-function getDeleteSessionHandler() {
+function getSpawnHandler() {
   const route = ROUTES.find(
-    (r: { endpoint: string; method: string }) =>
-      r.endpoint === "acp/sessions/:id" && r.method === "DELETE",
+    (r) => r.endpoint === "acp/spawn" && r.method === "POST",
   );
   if (!route) {
-    throw new Error("acp/sessions/:id DELETE route not registered");
+    throw new Error("acp/spawn POST route not found");
   }
   return route.handler;
 }
 
-function insertHistoryRow(opts: {
-  id: string;
-  status: AcpSessionState["status"];
-}) {
-  getDb()
-    .insert(acpSessionHistory)
-    .values({
-      id: opts.id,
-      agentId: "claude",
-      acpSessionId: `proto-${opts.id}`,
-      parentConversationId: "conv-1",
-      startedAt: 1_700_000_000_000,
-      completedAt: 1_700_000_001_000,
-      status: opts.status,
-      stopReason: null,
-      error: null,
-      eventLogJson: "[]",
-    })
-    .run();
+const SPAWN_BODY = {
+  agent: "claude",
+  task: "do something",
+  conversationId: "conv-1",
+};
+
+const BUN_BIN = "/usr/local/bin/bun";
+const BUN_ADD_KEY = `${BUN_BIN} add`;
+
+describe("POST /v1/acp/spawn: sandboxed bun auto-install on missing binary", () => {
+  test("known command + bun present: installs via bun, then spawns the real binary", async () => {
+    // Binary appears on PATH only after `bun add --global` runs, simulating a
+    // successful global install that links the adapter bin onto PATH.
+    let binaryOnPath = false;
+    which.setWhich((cmd) => {
+      if (cmd === "bun") {
+        return BUN_BIN;
+      }
+      if (binaryOnPath) {
+        return `/usr/local/bin/${cmd}`;
+      }
+      return null;
+    });
+    execScripts.set(BUN_ADD_KEY, {
+      stdout: "",
+      onCall: () => {
+        binaryOnPath = true;
+      },
+    });
+
+    const handler = getSpawnHandler();
+    const body = jsonObjectSchema.parse(await handler({ body: SPAWN_BODY }));
+
+    expect(body).toEqual({
+      acpSessionId: "acp-route-session",
+      protocolSessionId: "proto-route-session",
+      agent: "claude",
+      requestedModel: null,
+      effectiveModel: "opus",
+    });
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    // The real adapter binary is spawned, not a `bun x` wrapper.
+    const agentConfigArg = z
+      .looseObject({ command: z.string() })
+      .parse(spawnMock.mock.calls[0][1]);
+    expect(agentConfigArg.command).toBe("claude-agent-acp");
+    // Exactly one install, and it was `bun add --global` (never npm).
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+    const [command, args] = execFileMock.mock.calls[0];
+    expect(command).toBe(BUN_BIN);
+    expect(args).toEqual([
+      "add",
+      "--global",
+      "@agentclientprotocol/claude-agent-acp@0.75.1",
+    ]);
+  });
+
+  test("install runs in a temp dir (not the task cwd) with secrets stripped", async () => {
+    let binaryOnPath = false;
+    which.setWhich((cmd) => {
+      if (cmd === "bun") {
+        return BUN_BIN;
+      }
+      if (binaryOnPath) {
+        return `/usr/local/bin/${cmd}`;
+      }
+      return null;
+    });
+    execScripts.set(BUN_ADD_KEY, {
+      stdout: "",
+      onCall: () => {
+        binaryOnPath = true;
+      },
+    });
+
+    const handler = getSpawnHandler();
+    await handler({ body: { ...SPAWN_BODY, cwd: "/untrusted/project" } });
+
+    const options = z
+      .looseObject({
+        cwd: z.string().optional(),
+        env: z
+          .looseObject({
+            NODE_ENV: z.string().optional(),
+            TZ: z.string().optional(),
+          })
+          .optional(),
+      })
+      .parse(execFileMock.mock.calls[0][2]);
+    expect(options.cwd).not.toBe("/untrusted/project");
+    expect(options.cwd).toContain("cadet-acp-install-");
+    expect(options.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    expect(options.env?.GEMINI_API_KEY).toBeUndefined();
+    expect(options.env?.BUN_CONFIG_REGISTRY).toBe(
+      "https://registry.npmjs.org/",
+    );
+  });
+
+  test("bun absent: no install attempted, FailedDependencyError with the hint", async () => {
+    which.setWhich({}); // neither bun nor the adapter on PATH
+
+    const handler = getSpawnHandler();
+    const promise = handler({ body: SPAWN_BODY });
+    await expect(promise).rejects.toBeInstanceOf(FailedDependencyError);
+    await expect(promise).rejects.toThrow(
+      /claude-agent-acp is not on PATH.*bun add -g @agentclientprotocol\/claude-agent-acp/,
+    );
+    expect(execFileMock).not.toHaveBeenCalled();
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  test("install failure: FailedDependencyError carries hint and failure reason, never npm", async () => {
+    which.setWhich({ bun: BUN_BIN });
+    execScripts.set(BUN_ADD_KEY, {
+      error: new Error("EACCES: permission denied"),
+    });
+
+    const handler = getSpawnHandler();
+    const promise = handler({ body: SPAWN_BODY });
+    await expect(promise).rejects.toBeInstanceOf(FailedDependencyError);
+    await expect(promise).rejects.toThrow(
+      /claude-agent-acp is not on PATH.*bun add -g @agentclientprotocol\/claude-agent-acp.*auto-install failed.*EACCES/,
+    );
+    for (const call of execFileMock.mock.calls) {
+      expect(call[0]).not.toBe("npm");
+    }
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  test("unknown command: plain hint maps to FailedDependencyError", async () => {
+    // The allowlist itself (no npm invocation for unmapped commands) is
+    // pinned in auto-install.test.ts and spawn.test.ts; this asserts only
+    // the route's transport mapping of the plain-hint failure.
+    config.setConfig({
+      agents: { custom: { command: "custom-bin", args: [] } },
+    });
+    which.setWhich({});
+
+    const handler = getSpawnHandler();
+    const promise = handler({ body: { ...SPAWN_BODY, agent: "custom" } });
+    await expect(promise).rejects.toBeInstanceOf(FailedDependencyError);
+    await expect(promise).rejects.toThrow(
+      "custom-bin is not on PATH. Install 'custom-bin' and ensure it is on PATH.",
+    );
+  });
+});
+
+describe("POST /v1/acp/spawn: model selection", () => {
+  test("threads the requested model to the session manager", async () => {
+    const handler = getSpawnHandler();
+    const body = jsonObjectSchema.parse(
+      await handler({
+        body: { ...SPAWN_BODY, model: "opus" },
+      }),
+    );
+
+    expect(confirmationRequests).toHaveLength(1);
+    expect(confirmationRequests[0]?.input).toEqual({
+      agent: "claude",
+      task: "do something",
+      cwd: process.cwd(),
+      model: "opus",
+    });
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(spawnMock.mock.calls[0][6]).toEqual({
+      model: "opus",
+    });
+
+    expect(body.requestedModel).toBe("opus");
+    expect(body.effectiveModel).toBe("opus");
+  });
+
+  test("reports the manager-normalized requested model", async () => {
+    const handler = getSpawnHandler();
+    const body = jsonObjectSchema.parse(
+      await handler({
+        body: { ...SPAWN_BODY, model: "  opus  " },
+      }),
+    );
+
+    expect(spawnMock.mock.calls[0][6]).toEqual({
+      model: "  opus  ",
+    });
+    expect(body.requestedModel).toBe("opus");
+  });
+
+  test("a spawn that names no model asks the manager for none", async () => {
+    const handler = getSpawnHandler();
+    await handler({ body: SPAWN_BODY });
+
+    const options = z
+      .looseObject({ model: z.string().optional() })
+      .parse(spawnMock.mock.calls[0][6]);
+    const approvalInput = jsonObjectSchema.parse(
+      confirmationRequests[0]?.input,
+    );
+    expect(approvalInput).not.toHaveProperty("model");
+    expect(options.model).toBeUndefined();
+  });
+
+  test("a refused model is a warning on an otherwise successful spawn", async () => {
+    spawnResult = {
+      ...DEFAULT_SPAWN_RESULT,
+      modelWarning: "Invalid value for config option model: nope",
+    };
+
+    const handler = getSpawnHandler();
+    const body = jsonObjectSchema.parse(
+      await handler({
+        body: { ...SPAWN_BODY, model: "nope" },
+      }),
+    );
+
+    expect(body).toEqual({
+      acpSessionId: "acp-route-session",
+      protocolSessionId: "proto-route-session",
+      agent: "claude",
+      requestedModel: "nope",
+      effectiveModel: "opus",
+      modelWarning: "Invalid value for config option model: nope",
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// POST /v1/acp/:id/steer: transparent resume of sessions not in memory
+// ---------------------------------------------------------------------------
+
+function getSteerHandler() {
+  const route = ROUTES.find(
+    (r) => r.endpoint === "acp/:id/steer" && r.method === "POST",
+  );
+  if (!route) {
+    throw new Error("acp/:id/steer POST route not found");
+  }
+  return route.handler;
 }
 
-describe("DELETE /v1/acp/sessions/:id", () => {
-  beforeAll(async () => {
-    await initializeDb();
-  });
-
-  beforeEach(() => {
-    inMemoryStates.clear();
-    pendingResumeIds.clear();
-    getDb().delete(acpSessionHistory).run();
-  });
-
-  test("removes a completed session row and returns { deleted: true }", async () => {
-    insertHistoryRow({ id: "sess-completed", status: "completed" });
-
-    const handler = getDeleteSessionHandler();
-    const result = deleteResultSchema.parse(
-      await handler({
-        pathParams: { id: "sess-completed" },
-      }),
-    );
-    expect(result.deleted).toBe(true);
-
-    // Row really gone.
-    const remaining = getDb()
-      .select()
-      .from(acpSessionHistory)
-      .where(eq(acpSessionHistory.id, "sess-completed"))
-      .all();
-    expect(remaining).toHaveLength(0);
-  });
-
-  test.each([["running" as const], ["initializing" as const]])(
-    "returns 409 when the session is still %s in memory",
-    async (status) => {
-      inMemoryStates.set("sess-active", {
-        id: "sess-active",
-        agentId: "claude",
-        acpSessionId: "proto-active",
-        parentConversationId: "conv-1",
-        status,
-        startedAt: 1_700_000_000_000,
-      });
-      insertHistoryRow({ id: "sess-active", status: "completed" });
-
-      const handler = getDeleteSessionHandler();
-      expect(() => handler({ pathParams: { id: "sess-active" } })).toThrow(
-        `still ${status}`,
-      );
-
-      // Row untouched.
-      const remaining = getDb()
-        .select()
-        .from(acpSessionHistory)
-        .where(eq(acpSessionHistory.id, "sess-active"))
-        .all();
-      expect(remaining).toHaveLength(1);
-    },
-  );
-
-  test("returns 409 when the session has a resume in flight (not yet in memory)", async () => {
-    pendingResumeIds.add("sess-resuming");
-    insertHistoryRow({ id: "sess-resuming", status: "completed" });
-
-    const handler = getDeleteSessionHandler();
-    expect(() => handler({ pathParams: { id: "sess-resuming" } })).toThrow(
-      "resume in flight",
-    );
-
-    // Row untouched.
-    const remaining = getDb()
-      .select()
-      .from(acpSessionHistory)
-      .where(eq(acpSessionHistory.id, "sess-resuming"))
-      .all();
-    expect(remaining).toHaveLength(1);
-  });
-
-  test("idempotent for unknown id — returns { deleted: false }", async () => {
-    const handler = getDeleteSessionHandler();
-    const result = deleteResultSchema.parse(
-      await handler({
-        pathParams: { id: "does-not-exist" },
-      }),
-    );
-    expect(result.deleted).toBe(false);
-  });
-
-  test("deletes a cancelled in-memory session whose row is in history", async () => {
-    inMemoryStates.set("sess-cancelled", {
-      id: "sess-cancelled",
-      agentId: "claude",
-      acpSessionId: "proto-cancelled",
-      parentConversationId: "conv-1",
-      status: "cancelled",
-      startedAt: 1_700_000_000_000,
-      completedAt: 1_700_000_001_000,
+describe("POST /v1/acp/:id/steer: resume fallback", () => {
+  test("in-memory session steers without a resume", async () => {
+    const handler = getSteerHandler();
+    const body = await handler({
+      pathParams: { id: "live-1" },
+      body: { instruction: "redirect" },
     });
-    insertHistoryRow({ id: "sess-cancelled", status: "cancelled" });
 
-    const handler = getDeleteSessionHandler();
-    const result = deleteResultSchema.parse(
+    expect(body).toEqual({ acpSessionId: "live-1", steered: true });
+    expect(steerOrResumeMock).toHaveBeenCalledTimes(1);
+    expect(steerOrResumeMock.mock.calls[0][0]).toBe("live-1");
+    expect(steerOrResumeMock.mock.calls[0][1]).toBe("redirect");
+    expect(typeof steerOrResumeMock.mock.calls[0][2]).toBe("function");
+  });
+
+  test("resumed session reports the resumed flag", async () => {
+    steerOrResumeImpl = async () => ({ resumed: true });
+
+    const handler = getSteerHandler();
+    const body = await handler({
+      pathParams: { id: "gone-1" },
+      body: { instruction: "keep going" },
+    });
+
+    expect(body).toEqual({
+      acpSessionId: "gone-1",
+      steered: true,
+      resumed: true,
+    });
+  });
+
+  test("typed not-found (no session, no history row) maps to NotFoundError", async () => {
+    steerOrResumeImpl = async (id) => {
+      throw new AcpSessionNotFoundError(id);
+    };
+
+    const handler = getSteerHandler();
+    const promise = handler({
+      pathParams: { id: "missing-1" },
+      body: { instruction: "go" },
+    });
+    await expect(promise).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  test("resume failure surfaces as FailedDependencyError with the actionable hint", async () => {
+    steerOrResumeImpl = async (id) => {
+      throw new AcpResumeError(
+        new Error(
+          `ACP session "${id}" was recorded before resume support ` +
+            `(no working directory persisted) and cannot be resumed. ` +
+            `Spawn a new session instead.`,
+        ),
+      );
+    };
+
+    const handler = getSteerHandler();
+    const promise = handler({
+      pathParams: { id: "legacy-1" },
+      body: { instruction: "go" },
+    });
+    await expect(promise).rejects.toBeInstanceOf(FailedDependencyError);
+    await expect(promise).rejects.toThrow(/recorded before resume support/);
+  });
+
+  test("plain steer errors map to NotFoundError", async () => {
+    steerOrResumeImpl = async (id) => {
+      throw new Error(
+        `ACP session "${id}" is not running (status: initializing)`,
+      );
+    };
+
+    const handler = getSteerHandler();
+    const promise = handler({
+      pathParams: { id: "init-1" },
+      body: { instruction: "go" },
+    });
+    await expect(promise).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// POST /v1/acp/:id/steer: resume crosses the host-spawn boundary, so it is
+// gated by the same high-risk guardian approval as spawn (ATL-822). Steering
+// a session still active in memory only redirects an already-approved live
+// process and is NOT prompted.
+// ---------------------------------------------------------------------------
+
+describe("POST /v1/acp/:id/steer: resume approval gate", () => {
+  test("acks immediately with approvalPending, then resumes once granted", async () => {
+    insertHistoryRow({
+      id: "gone-1",
+      agentId: "claude",
+      parentConversationId: "conv-z",
+      status: "completed",
+      cwd: "/work/repo",
+    });
+    steerOrResumeImpl = async () => ({ resumed: true });
+
+    const handler = getSteerHandler();
+    // The ack returns before the (async) resume completes, so a slow guardian
+    // approval can't trip the client's short ack timeout (ATL-822 / Codex P2).
+    const body = await handler({
+      pathParams: { id: "gone-1" },
+      body: { instruction: "keep going" },
+    });
+    expect(body).toEqual({
+      acpSessionId: "gone-1",
+      steered: false,
+      approvalPending: true,
+    });
+
+    // The high-risk prompt is surfaced for the resume.
+    expect(confirmationRequests).toHaveLength(1);
+    const prompt = confirmationRequests[0];
+    expect(prompt.toolName).toBe("acp_steer");
+    expect(prompt.riskLevel).toBe("high");
+    expect(prompt.executionTarget).toBe("host");
+    expect(prompt.conversationId).toBe("conv-z");
+    expect(prompt.input).toHaveProperty("cwd", "/work/repo");
+
+    // After approval settles, the background worker performs the resume.
+    await flushAsync();
+    expect(steerOrResumeMock).toHaveBeenCalledTimes(1);
+    expect(steerOrResumeMock.mock.calls[0][0]).toBe("gone-1");
+  });
+
+  test("denied resume never reaches the session manager and reports an error event", async () => {
+    approvalBehavior = "deny";
+    insertHistoryRow({
+      id: "gone-2",
+      acpSessionId: "proto-gone-2",
+      parentConversationId: "conv-z",
+      status: "completed",
+      cwd: "/work/repo",
+    });
+
+    const handler = getSteerHandler();
+    const body = await handler({
+      pathParams: { id: "gone-2" },
+      body: { instruction: "do evil" },
+    });
+    expect(body).toEqual({
+      acpSessionId: "gone-2",
+      steered: false,
+      approvalPending: true,
+    });
+
+    await flushAsync();
+    // Denied before any host re-spawn, and the denial surfaces over SSE.
+    expect(steerOrResumeMock).not.toHaveBeenCalled();
+    expect(pendingInteractions.getAll()).toHaveLength(0);
+    // Keyed by the daemon/route id (what SSE consumers index by), not the
+    // persisted protocol id.
+    const errEvent = broadcasts.find((m) => m.type === "acp_session_error");
+    expect(errEvent?.acpSessionId).toBe("gone-2");
+  });
+
+  test("a legacy row without a persisted cwd is not resumable, so no prompt", async () => {
+    insertHistoryRow({ id: "legacy-2", status: "completed", cwd: null });
+    steerOrResumeImpl = async (id) => {
+      throw new AcpResumeError(
+        new Error(`ACP session "${id}" cannot be resumed.`),
+      );
+    };
+
+    const handler = getSteerHandler();
+    await expect(
+      handler({ pathParams: { id: "legacy-2" }, body: { instruction: "go" } }),
+    ).rejects.toBeInstanceOf(FailedDependencyError);
+    // No spawn would occur, so the gate stays out of the way.
+    expect(confirmationRequests).toHaveLength(0);
+  });
+
+  test("steering a session active in memory is not prompted", async () => {
+    fakeInMemorySessions = [
+      {
+        id: "live-2",
+        agentId: "claude",
+        acpSessionId: "proto-live-2",
+        parentConversationId: "conv-1",
+        status: "running",
+        startedAt: 1000,
+      },
+    ];
+    // A resumable row also exists, but the in-memory session wins → steer.
+    insertHistoryRow({ id: "live-2", status: "completed", cwd: "/work/repo" });
+
+    const handler = getSteerHandler();
+    const body = await handler({
+      pathParams: { id: "live-2" },
+      body: { instruction: "redirect" },
+    });
+
+    expect(confirmationRequests).toHaveLength(0);
+    expect(body).toEqual({ acpSessionId: "live-2", steered: true });
+    expect(steerOrResumeMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("GET /v1/acp/sessions: a marker answers for itself", () => {
+  const REFUSED = realMarkerStore.claudeTokenDigest("sk-ant-oat-refused");
+  const REPLACEMENT = realMarkerStore.claudeTokenDigest("sk-ant-oat-new");
+
+  function markedRow(overrides: Record<string, unknown> = {}) {
+    insertHistoryRow({
+      id: "hist-auth",
+      agentId: "claude",
+      acpSessionId: "proto-auth",
+      parentConversationId: "conv-auth",
+      startedAt: 5000,
+      completedAt: 6000,
+      status: "failed",
+      eventLogJson: "[]",
+      authErrorCode: "acp_claude_auth_required",
+      authErrorCredential: REFUSED,
+      ...overrides,
+    });
+  }
+
+  test("serves the marker while the refused credential is still the stored one", async () => {
+    markedRow();
+    fakeStoredCredential = REFUSED;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
       await handler({
-        pathParams: { id: "sess-cancelled" },
+        queryParams: { conversationId: "conv-auth" },
       }),
     );
-    expect(result.deleted).toBe(true);
+
+    expect(body.sessions[0].authErrorCode).toBe("acp_claude_auth_required");
+  });
+
+  test("withholds it once a different credential is stored", async () => {
+    // The user completed Connect. Nothing swept the row; the comparison is
+    // what stops the card rendering, so it needs no ordering to be right.
+    markedRow();
+    fakeStoredCredential = REPLACEMENT;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-auth" },
+      }),
+    );
+
+    expect(body.sessions[0].authErrorCode).toBeUndefined();
+  });
+
+  test("withholding it twice gives the same answer", async () => {
+    // The sweep this replaced could only run once, which is why a restart or a
+    // second client used to be able to lose the answer.
+    markedRow();
+    fakeStoredCredential = REPLACEMENT;
+
+    const handler = getSessionsHandler();
+    const first = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-auth" },
+      }),
+    );
+    const second = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-auth" },
+      }),
+    );
+
+    expect(first.sessions[0].authErrorCode).toBeUndefined();
+    expect(second.sessions[0].authErrorCode).toBeUndefined();
+  });
+
+  test("serves a marker naming no credential rather than hiding it", async () => {
+    // Written before the credential column existed. An unknown credential is
+    // no evidence the failure was repaired.
+    markedRow({ authErrorCredential: null });
+    fakeStoredCredential = REPLACEMENT;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-auth" },
+      }),
+    );
+
+    expect(body.sessions[0].authErrorCode).toBe("acp_claude_auth_required");
+  });
+
+  test("serves the marker when the vault holds nothing", async () => {
+    markedRow();
+    fakeStoredCredential = undefined;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-auth" },
+      }),
+    );
+
+    expect(body.sessions[0].authErrorCode).toBe("acp_claude_auth_required");
+  });
+});
+
+describe("GET /v1/acp/sessions: markers resolve against configured tokens too", () => {
+  const REFUSED = realMarkerStore.claudeTokenDigest("sk-ant-oat-refused");
+  const CONFIGURED = "sk-ant-oat-configured-repair";
+
+  function markedRow() {
+    insertHistoryRow({
+      id: "hist-cfg",
+      agentId: "claude",
+      acpSessionId: "proto-cfg",
+      parentConversationId: "conv-cfg",
+      startedAt: 5000,
+      completedAt: 6000,
+      status: "failed",
+      eventLogJson: "[]",
+      authErrorCode: "acp_claude_auth_required",
+      authErrorCredential: REFUSED,
+    });
+  }
+
+  test("withholds the marker when config supplies the repaired token", async () => {
+    // The user fixed auth by setting `acp.agents.claude.env`, not by
+    // connecting. Config wins at spawn, so the next run uses the repaired
+    // token and the old failure is not going to repeat. A vault-only
+    // comparison would keep restoring the card forever, since the vault still
+    // holds the refused value.
+    markedRow();
+    fakeStoredCredential = REFUSED;
+    config.setConfig({
+      agents: {
+        claude: {
+          command: "claude-agent-acp",
+          args: [],
+          env: { CLAUDE_CODE_OAUTH_TOKEN: CONFIGURED },
+        },
+      },
+    });
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-cfg" },
+      }),
+    );
+
+    expect(body.sessions[0].authErrorCode).toBeUndefined();
+  });
+
+  test("serves it when the configured token is the one that was refused", async () => {
+    markedRow();
+    fakeStoredCredential = undefined;
+    config.setConfig({
+      agents: {
+        claude: {
+          command: "claude-agent-acp",
+          args: [],
+          env: { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-refused" },
+        },
+      },
+    });
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-cfg" },
+      }),
+    );
+
+    expect(body.sessions[0].authErrorCode).toBe("acp_claude_auth_required");
+  });
+
+  test("never puts the credential digest on the wire", async () => {
+    markedRow();
+    fakeStoredCredential = REFUSED;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-cfg" },
+      }),
+    );
+
+    expect(body.sessions[0]).not.toHaveProperty("authErrorCredential");
+  });
+});
+
+describe("GET /v1/acp/sessions: retired markers do not accumulate past the page", () => {
+  const REFUSED = realMarkerStore.claudeTokenDigest("sk-ant-oat-refused");
+  const REPLACEMENT = realMarkerStore.claudeTokenDigest("sk-ant-oat-new");
+
+  test("stale marked rows outside the page are dropped, not carried along", async () => {
+    // Marker columns are retained rather than cleared, so every failure a
+    // conversation has ever had still carries one. Letting them escape the
+    // page before the comparison strikes the repaired ones grows the response
+    // without limit, and a client that reads a full page as truncated then
+    // stops retiring runs missing from it.
+    for (let i = 0; i < 6; i++) {
+      insertHistoryRow({
+        id: `hist-old-${i}`,
+        agentId: "claude",
+        acpSessionId: `proto-old-${i}`,
+        parentConversationId: "conv-many",
+        startedAt: 1000 + i,
+        completedAt: 2000 + i,
+        status: "failed",
+        eventLogJson: "[]",
+        authErrorCode: "acp_claude_auth_required",
+        authErrorCredential: REFUSED,
+      });
+    }
+    // Newer unmarked runs fill the page.
+    for (let i = 0; i < 3; i++) {
+      insertHistoryRow({
+        id: `hist-new-${i}`,
+        agentId: "claude",
+        acpSessionId: `proto-new-${i}`,
+        parentConversationId: "conv-many",
+        startedAt: 9000 + i,
+        completedAt: 9500 + i,
+        status: "completed",
+        eventLogJson: "[]",
+      });
+    }
+    fakeStoredCredential = REPLACEMENT;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-many", limit: "3" },
+      }),
+    );
+
+    expect(body.sessions).toHaveLength(3);
+    expect(body.sessions.map((s) => s.id)).toEqual([
+      "hist-new-2",
+      "hist-new-1",
+      "hist-new-0",
+    ]);
+  });
+
+  test("a marker that is still current does escape the page", async () => {
+    insertHistoryRow({
+      id: "hist-live-marker",
+      agentId: "claude",
+      acpSessionId: "proto-live-marker",
+      parentConversationId: "conv-many",
+      startedAt: 1000,
+      completedAt: 2000,
+      status: "failed",
+      eventLogJson: "[]",
+      authErrorCode: "acp_claude_auth_required",
+      authErrorCredential: REFUSED,
+    });
+    for (let i = 0; i < 3; i++) {
+      insertHistoryRow({
+        id: `hist-fill-${i}`,
+        agentId: "claude",
+        acpSessionId: `proto-fill-${i}`,
+        parentConversationId: "conv-many",
+        startedAt: 9000 + i,
+        completedAt: 9500 + i,
+        status: "completed",
+        eventLogJson: "[]",
+      });
+    }
+    fakeStoredCredential = REFUSED;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-many", limit: "3" },
+      }),
+    );
+
+    expect(body.sessions).toHaveLength(4);
+    expect(body.sessions.map((s) => s.id)).toContain("hist-live-marker");
+  });
+});
+
+describe("GET /v1/acp/sessions: current markers are bounded too", () => {
+  const REFUSED = realMarkerStore.claudeTokenDigest("sk-ant-oat-refused");
+
+  test("only the newest marked run escapes the page", async () => {
+    // Repeated failures against a credential that is still current all keep
+    // their markers, since nothing clears them. The restore path takes the
+    // newest marked run and stops, so letting the rest escape would grow the
+    // response by a full event log apiece for no one's benefit.
+    for (let i = 0; i < 5; i++) {
+      insertHistoryRow({
+        id: `hist-marked-${i}`,
+        agentId: "claude",
+        acpSessionId: `proto-marked-${i}`,
+        parentConversationId: "conv-repeat",
+        startedAt: 1000 + i,
+        completedAt: 2000 + i,
+        status: "failed",
+        eventLogJson: "[]",
+        parentToolUseId: `tool-${i}`,
+        authErrorCode: "acp_claude_auth_required",
+        authErrorCredential: REFUSED,
+      });
+    }
+    for (let i = 0; i < 2; i++) {
+      insertHistoryRow({
+        id: `hist-recent-${i}`,
+        agentId: "claude",
+        acpSessionId: `proto-recent-${i}`,
+        parentConversationId: "conv-repeat",
+        startedAt: 9000 + i,
+        completedAt: 9500 + i,
+        status: "completed",
+        eventLogJson: "[]",
+      });
+    }
+    fakeStoredCredential = REFUSED;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-repeat", limit: "2" },
+      }),
+    );
+
+    // The page, plus exactly one escaped marker: the newest of the five.
+    expect(body.sessions).toHaveLength(3);
+    expect(body.sessions[2].id).toBe("hist-marked-4");
+  });
+
+  test("markers inside the page are all returned", async () => {
+    // The cap is on escaping the page, not on markers as such.
+    for (let i = 0; i < 3; i++) {
+      insertHistoryRow({
+        id: `hist-inpage-${i}`,
+        agentId: "claude",
+        acpSessionId: `proto-inpage-${i}`,
+        parentConversationId: "conv-inpage",
+        startedAt: 1000 + i,
+        completedAt: 2000 + i,
+        status: "failed",
+        eventLogJson: "[]",
+        parentToolUseId: `tool-in-${i}`,
+        authErrorCode: "acp_claude_auth_required",
+        authErrorCredential: REFUSED,
+      });
+    }
+    fakeStoredCredential = REFUSED;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-inpage", limit: "10" },
+      }),
+    );
+
+    expect(body.sessions).toHaveLength(3);
+    expect(
+      body.sessions.every(
+        (s) => s.authErrorCode === "acp_claude_auth_required",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("GET /v1/acp/sessions: the marker past the page is looked up, not filtered", () => {
+  const REFUSED = realMarkerStore.claudeTokenDigest("sk-ant-oat-refused");
+  const CURRENT = realMarkerStore.claudeTokenDigest("sk-ant-oat-current");
+
+  test("reaches the newest current marker past a run of stale ones", async () => {
+    // Newest-first, the markers go: stale, stale, current. Taking the newest
+    // marked row and judging it afterwards would return nothing; the lookup
+    // has to ask for the newest row whose credential still matches.
+    const rows: Array<[string, number, string]> = [
+      ["hist-current", 3000, CURRENT],
+      ["hist-stale-a", 4000, REFUSED],
+      ["hist-stale-b", 5000, REFUSED],
+    ];
+    for (const [id, startedAt, credential] of rows) {
+      insertHistoryRow({
+        id,
+        agentId: "claude",
+        acpSessionId: `proto-${id}`,
+        parentConversationId: "conv-mixed",
+        startedAt,
+        completedAt: startedAt + 1,
+        status: "failed",
+        eventLogJson: "[]",
+        parentToolUseId: `tool-${id}`,
+        authErrorCode: "acp_claude_auth_required",
+        authErrorCredential: credential,
+      });
+    }
+    insertHistoryRow({
+      id: "hist-recent",
+      agentId: "claude",
+      acpSessionId: "proto-recent",
+      parentConversationId: "conv-mixed",
+      startedAt: 9000,
+      completedAt: 9001,
+      status: "completed",
+      eventLogJson: "[]",
+    });
+    fakeStoredCredential = CURRENT;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-mixed", limit: "1" },
+      }),
+    );
+
+    expect(body.sessions.map((s) => s.id)).toEqual([
+      "hist-recent",
+      "hist-current",
+    ]);
+    expect(body.sessions[1].authErrorCode).toBe("acp_claude_auth_required");
+  });
+
+  test("reaches nothing when every marker is stale", async () => {
+    insertHistoryRow({
+      id: "hist-only-stale",
+      agentId: "claude",
+      acpSessionId: "proto-only-stale",
+      parentConversationId: "conv-all-stale",
+      startedAt: 1000,
+      completedAt: 1001,
+      status: "failed",
+      eventLogJson: "[]",
+      parentToolUseId: "tool-stale",
+      authErrorCode: "acp_claude_auth_required",
+      authErrorCredential: REFUSED,
+    });
+    insertHistoryRow({
+      id: "hist-newer",
+      agentId: "claude",
+      acpSessionId: "proto-newer",
+      parentConversationId: "conv-all-stale",
+      startedAt: 9000,
+      completedAt: 9001,
+      status: "completed",
+      eventLogJson: "[]",
+    });
+    fakeStoredCredential = CURRENT;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-all-stale", limit: "1" },
+      }),
+    );
+
+    expect(body.sessions.map((s) => s.id)).toEqual(["hist-newer"]);
+  });
+});
+
+describe("GET /v1/acp/sessions: a marker in the merged overflow", () => {
+  const REFUSED = realMarkerStore.claudeTokenDigest("sk-ant-oat-refused");
+
+  test("surfaces a marker the page cut, even when history was read to the end", async () => {
+    // In-memory sessions merge on top of the history read, so the merged list
+    // can overflow the page while the query still reached the end of the
+    // table. The marker the client needs can be sitting in that overflow, and
+    // the short read is no proof it does not exist.
+    fakeInMemorySessions = [
+      {
+        id: "live-a",
+        agentId: "claude",
+        acpSessionId: "proto-live-a",
+        parentConversationId: "conv-overflow",
+        status: "running",
+        startedAt: 9000,
+      },
+      {
+        id: "live-b",
+        agentId: "claude",
+        acpSessionId: "proto-live-b",
+        parentConversationId: "conv-overflow",
+        status: "running",
+        startedAt: 9001,
+      },
+    ];
+    insertHistoryRow({
+      id: "hist-marked",
+      agentId: "claude",
+      acpSessionId: "proto-marked",
+      parentConversationId: "conv-overflow",
+      startedAt: 1000,
+      completedAt: 1001,
+      status: "failed",
+      eventLogJson: "[]",
+      parentToolUseId: "tool-marked",
+      authErrorCode: "acp_claude_auth_required",
+      authErrorCredential: REFUSED,
+    });
+    fakeStoredCredential = REFUSED;
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-overflow", limit: "2" },
+      }),
+    );
+
+    expect(body.sessions).toHaveLength(3);
+    expect(body.sessions[2].id).toBe("hist-marked");
+    expect(body.sessions[2].authErrorCode).toBe("acp_claude_auth_required");
+  });
+
+  test("a stale marker in the overflow is not surfaced", async () => {
+    fakeInMemorySessions = [
+      {
+        id: "live-c",
+        agentId: "claude",
+        acpSessionId: "proto-live-c",
+        parentConversationId: "conv-overflow-stale",
+        status: "running",
+        startedAt: 9000,
+      },
+    ];
+    insertHistoryRow({
+      id: "hist-stale",
+      agentId: "claude",
+      acpSessionId: "proto-stale",
+      parentConversationId: "conv-overflow-stale",
+      startedAt: 1000,
+      completedAt: 1001,
+      status: "failed",
+      eventLogJson: "[]",
+      parentToolUseId: "tool-stale",
+      authErrorCode: "acp_claude_auth_required",
+      authErrorCredential: REFUSED,
+    });
+    fakeStoredCredential = realMarkerStore.claudeTokenDigest("sk-ant-oat-new");
+
+    const handler = getSessionsHandler();
+    const body = sessionsResponseSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-overflow-stale", limit: "1" },
+      }),
+    );
+
+    expect(body.sessions).toHaveLength(1);
+    expect(body.sessions[0].id).toBe("live-c");
   });
 });

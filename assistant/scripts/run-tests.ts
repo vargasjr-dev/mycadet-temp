@@ -41,7 +41,7 @@ const KNOWN_BROKEN_FILES = new Set<string>([
   // skill declares the workflow names. Surfaced by the full-suite dispatch
   // run — the diff-scoped lanes never picked this file up. To triage:
   // retarget its tool names at the current manifests, then remove this.
-  "src/tools/__tests__/side-effect-abort-guard.test.ts",
+  "src/tools/side-effect-abort-guard.test.ts",
 ]);
 
 await runIsolatedTests({
