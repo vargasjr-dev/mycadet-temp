@@ -172,5 +172,3 @@ export const mediaAssets = sqliteTable("media_assets", {
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
-
-
