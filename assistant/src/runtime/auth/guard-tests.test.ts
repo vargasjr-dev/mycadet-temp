@@ -24,7 +24,7 @@ import type { Scope, ScopeProfile } from "./types.js";
 // ---------------------------------------------------------------------------
 
 /** Project root (one level above assistant/). */
-const PROJECT_ROOT = resolve(import.meta.dir, "../../../../..");
+const PROJECT_ROOT = resolve(import.meta.dir, "../../../../../..");
 
 function isTestFile(filePath: string): boolean {
   return (

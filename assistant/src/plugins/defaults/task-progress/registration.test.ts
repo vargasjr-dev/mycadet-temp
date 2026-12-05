@@ -51,7 +51,9 @@ describe("task-progress registration", () => {
       /sqlite|migration|pluginStorageDir|conversation-deleted|conversations-cleared|nudge-state-store|state-store|CREATE TABLE|bun:sqlite/i;
     for (const file of productionFiles) {
       const rel = file.slice(PLUGIN_DIR.length + 1);
-      if (rel === "package.json") {
+      if (rel === "package.json" || rel.endsWith(".test.ts")) {
+        // This guard lives inside the tree it scans since the co-location
+        // move; tests legitimately mention the forbidden identifiers.
         continue;
       }
       const source = readFileSync(file, "utf8");
