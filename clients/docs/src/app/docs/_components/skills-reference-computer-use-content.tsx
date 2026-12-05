@@ -156,6 +156,11 @@ export function SkillsReferenceComputerUseContent() {
               than coordinates for reliability.
             </li>
             <li>
+              <strong>Pointing at the screen.</strong> During a call the assistant can draw
+              attention marks on the shared screen — an arrow at a control or a ring around an
+              area, with a short caption — and takes them down when the conversation moves on.
+            </li>
+            <li>
               <strong>Coordinate scaling.</strong> Click, scroll, and drag coordinates use screen
               points. Desktop screenshots include a conversion from image pixels when both
               dimensions are available. Window captures need element IDs or a fresh desktop

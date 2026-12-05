@@ -19,8 +19,8 @@ import {
   stripReplyMechanicsFromCopy,
   stripRequestCodeDirectives,
 } from "./notification-utils.js";
+import type { RenderedChannelCopy } from "./rendered-channel-copy.js";
 import type { ToolApprovalSourceView } from "./tool-approval-source-view.js";
-import type { RenderedChannelCopy } from "./types.js";
 
 // ── Schema primitives ──────────────────────────────────────────────────
 

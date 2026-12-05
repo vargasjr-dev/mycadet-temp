@@ -11,7 +11,7 @@ import type { Root, RootContent } from "mdast";
 import { parseMarkdown } from "../messaging/content/parse.js";
 import { stripAnsiAndControlChars, stripAnsiSequences } from "../util/ansi.js";
 import { isPlainObject } from "../util/object.js";
-import type { RenderedChannelCopy } from "./types.js";
+import type { RenderedChannelCopy } from "./rendered-channel-copy.js";
 
 // ── String helpers ──────────────────────────────────────────────────────────
 

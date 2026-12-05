@@ -292,7 +292,9 @@
     "addressLabel": "Dirección del asistente",
     "addressPlaceholder": "https://tu-asistente.ts.net",
     "approveTitle": "Aprueba este emparejamiento en la máquina del asistente",
-    "waiting": "Esperando aprobación…"
+    "waiting": "Esperando aprobación…",
+    "scanQr": "Escanear código QR",
+    "scanRejected": "Ese código QR no contiene una dirección de asistente."
   },
   "vellumMigration": {
     "title": "Importar desde Vellum",

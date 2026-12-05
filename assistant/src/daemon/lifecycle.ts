@@ -11,6 +11,8 @@ import { syncWorkspaceIdentityToPlatform } from "../cloud/sync-identity.js";
 import { setIngressPublicBaseUrl, validateEnv } from "../config/env.js";
 import { getConfig } from "../config/loader.js";
 import { seedInferenceProfiles } from "../config/seed-inference-profiles.js";
+import { scheduleMirrorReconcile } from "../contacts/mirror-reconciler.js";
+import { onContactsChanged } from "../contacts/notify-contacts-changed.js";
 import { initializeCesClient } from "../credential-execution/ces-runtime.js";
 import { startHeartbeatService } from "../heartbeat/heartbeat-service.js";
 import { backfillRelationshipStateIfMissing } from "../home/relationship-state-writer.js";
@@ -544,6 +546,12 @@ export async function runDaemon(): Promise<void> {
   } catch (err) {
     log.error({ err }, "Plugin schedule reconcile failed, continuing startup");
   }
+
+  // The contact-mirror reconciler heals identity drift on the debounced
+  // contacts-changed signal rather than at boot: register that subscription
+  // here, at the daemon's root, so notify-contacts-changed stays a leaf and
+  // the reconciler's own writes (which notify) cannot close a cycle with it.
+  onContactsChanged(() => scheduleMirrorReconcile());
 
   // Reconcile workflow runs orphaned by a crash: any row still `running` was
   // in flight when the process died (the engine always finishes its row on

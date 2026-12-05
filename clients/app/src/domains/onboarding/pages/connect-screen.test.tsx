@@ -61,10 +61,23 @@ const pollAssistantPairingMock = mock((_handle?: string) => pollBehavior());
 const cancelAssistantPairingMock = mock(async (_handle?: string) => {});
 const writeSelectedAssistantIdMock = mock((_id: string) => {});
 
+// The scanner wrapper, mocked at the module seam the screen imports: the
+// per-test behavior flips availability and the payload a scan returns.
+let scanAvailableBehavior = false;
+let scanResultBehavior: Awaited<
+  ReturnType<typeof import("@app/utils/qr-scan").scanPairingQr>
+> = { kind: "cancelled" };
+
 // --- Mocks --------------------------------------------------------------------
 
 mock.module("react-router", () => ({
   useNavigate: () => navigateMock,
+}));
+
+mock.module("@app/utils/qr-scan", () => ({
+  isPairingQrScanAvailable: () =>
+    Promise.resolve(scanAvailableBehavior),
+  scanPairingQr: () => Promise.resolve(scanResultBehavior),
 }));
 
 const operationsActual = await import("@app/assistant/operations");
@@ -211,5 +224,50 @@ describe("connect screen", () => {
     await waitFor(() =>
       expect(cancelAssistantPairingMock).toHaveBeenCalledWith("handle-1"),
     );
+  });
+
+  test("the camera adornment hides where no scanner runs", () => {
+    const view = render(<ConnectScreen />);
+    expect(view.queryByTestId("connect-scan-qr")).toBeNull();
+  });
+
+  test("a scanned connect-link QR captures the address without submitting it", async () => {
+    scanAvailableBehavior = true;
+    scanResultBehavior = {
+      kind: "scanned",
+      raw: "cadet://connect?url=https%3A%2F%2Fscanned.ts.net&code=QR-1",
+    };
+    const view = render(<ConnectScreen />);
+
+    await waitFor(() =>
+      expect(view.queryByTestId("connect-scan-qr")).not.toBeNull(),
+    );
+    fireEvent.click(view.getByTestId("connect-scan-qr"));
+
+    // The scan prefills the field the way a paste would; the user still
+    // confirms with Connect — no pairing starts on scan alone.
+    const input = view.container.querySelector("input");
+    await waitFor(() => expect(input!.getAttribute("value")).toBe(
+      "https://scanned.ts.net/account/pair#device_code=QR-1",
+    ));
+    expect(startAssistantPairingMock).not.toHaveBeenCalled();
+  });
+
+  test("a scanned foreign QR refuses with the screen's error surface", async () => {
+    scanAvailableBehavior = true;
+    scanResultBehavior = { kind: "scanned", raw: "WIFI:T:WPA;S:net;;" };
+    const view = render(<ConnectScreen />);
+
+    await waitFor(() =>
+      expect(view.queryByTestId("connect-scan-qr")).not.toBeNull(),
+    );
+    fireEvent.click(view.getByTestId("connect-scan-qr"));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "That QR code doesn't contain an assistant address.",
+      ),
+    );
+    expect(startAssistantPairingMock).not.toHaveBeenCalled();
   });
 });

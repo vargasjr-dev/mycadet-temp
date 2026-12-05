@@ -99,11 +99,11 @@ mock.module("./persistence/external-conversation-store.js", () => ({
 }));
 
 import { pairDeliveryWithConversation } from "./notifications/conversation-pairing.js";
+import type { RenderedChannelCopy } from "./notifications/rendered-channel-copy.js";
 import type { NotificationSignal } from "./notifications/signal.js";
 import type {
   ConversationAction,
   DestinationBindingContext,
-  RenderedChannelCopy,
 } from "./notifications/types.js";
 import type {
   addMessage,

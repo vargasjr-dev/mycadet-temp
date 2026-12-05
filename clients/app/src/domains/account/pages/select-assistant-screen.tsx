@@ -1,6 +1,6 @@
 import { CloudOff, Globe, Link2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { RetireConfirmDialog } from "@app/components/retire-confirm-dialog";
 import { RemoveFromDeviceDialog } from "@app/components/remove-from-device-dialog";
 import { OriginCardMenu } from "@app/components/account/origin-card-menu";
@@ -234,12 +234,6 @@ export function SelectAssistantScreen() {
             label={t("selectAssistantScreen.hatchAssistant")}
             onClick={() => navigate(routes.account.onboarding.hosting)}
           />
-        )}
-        {status === "unauthenticated" && (
-          <>
-            <p role="status">{t(`appShell.${status}`)}</p>
-            <Link to={routes.account.login}>{t("accountPage.signIn")}</Link>
-          </>
         )}
         {status === "error" && (
           <Button variant="outlined" onClick={retry}>

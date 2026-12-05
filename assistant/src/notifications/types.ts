@@ -98,15 +98,10 @@ export interface DestinationBindingContext {
 
 // -- Rendered copy & delivery payload -----------------------------------------
 
-export const RenderedChannelCopySchema = z.object({
-  title: z.string(),
-  body: z.string(),
-  deliveryText: z.string().optional(),
-  conversationTitle: z.string().optional(),
-  conversationSeedMessage: z.string().optional(),
-  seedContentBlocks: z.array(z.unknown()).optional(),
-});
-export type RenderedChannelCopy = z.infer<typeof RenderedChannelCopySchema>;
+import {
+  type RenderedChannelCopy,
+  RenderedChannelCopySchema,
+} from "./rendered-channel-copy.js";
 
 export const ChannelDeliveryPayloadSchema = z.object({
   deliveryId: z.string().optional(),

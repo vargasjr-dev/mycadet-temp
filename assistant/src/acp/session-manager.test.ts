@@ -1,892 +1,1041 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+/**
+ * Regression tests for AcpSessionManager state population — specifically
+ * that `parentConversationId` is set on every session state at spawn time
+ * and is therefore visible through `getStatus()` from t=0, plus the model a
+ * spawn resolves, applies through the adapter, and publishes, and the
+ * unsolicited updates an adapter sends when the model changes from the
+ * transcript.
+ */
 
-import { RequestError } from "@agentclientprotocol/sdk";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import type { SessionConfigOption } from "@agentclientprotocol/sdk";
+import * as acp from "@agentclientprotocol/sdk";
 
 import type { AssistantEvent } from "../api/index.js";
-import type { Conversation } from "../daemon/conversation.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { installAcpConfigStub } from "./__tests__/helpers/acp-config-stub.js";
 import {
-  deleteConversation,
-  setConversation,
-} from "../daemon/conversation-registry.js";
-import { claudeTokenDigest } from "./acp-auth-marker-store.js";
-import { hasAcpConnectCardRaised } from "./acp-connect-card-state.js";
-
-// The credential a spawn of this agent would resolve now. The failure path
-// asks the same question the read path does before emitting a live event, so
-// a card is not raised into connected clients for auth that was already
-// repaired. Spreading the real module keeps every other export intact.
-// Spy on the refusal record. Spread the real module so every other export
-// still resolves for the graph session-manager pulls in.
-const refusedDigests: Array<string | undefined> = [];
-const realMarkerStoreModule = await import("./acp-auth-marker-store.js");
-mock.module("./acp-auth-marker-store.js", () => ({
-  ...realMarkerStoreModule,
-  noteClaudeTokenRefused: (digest: string | undefined) => {
-    refusedDigests.push(digest);
-  },
-}));
-
-let fakeResolvedCredential: string | undefined;
-// Held open by a test that needs to land a teardown inside the window this
-// read suspends the failure handler for.
-let resolveGate: Promise<void> | undefined;
-const realPrepareAgentEnv = await import("./prepare-agent-env.js");
-mock.module("./prepare-agent-env.js", () => ({
-  ...realPrepareAgentEnv,
-  resolvedClaudeCredentialDigest: async () => {
-    if (resolveGate) {
-      await resolveGate;
-    }
-    return fakeResolvedCredential;
-  },
-}));
-
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import { createAbortReason } from "../util/abort-reasons.js";
-import { modelOption } from "./__tests__/helpers/acp-model-option.js";
-import { AcpAgentProcess } from "./agent-process.js";
-import { CadetAcpClientHandler } from "./client-handler.js";
-import { AcpSessionManager } from "./session-manager.js";
+  MODEL_OPTION_MODELS,
+  modelOption,
+  nonModelOption,
+} from "./__tests__/helpers/acp-model-option.js";
+import { requireSessionStatus } from "./__tests__/helpers/acp-session-status.js";
+import { claudeCredentialRefused } from "./acp-auth-marker-store.js";
+import { AcpAuthRequiredError, isAcpAuthRequired } from "./auth-required.js";
+import type { CadetAcpClientHandler } from "./client-handler.js";
 import type { AcpSessionState } from "./types.js";
+import { AcpConfigOptionRefusedError } from "./types.js";
 
-// Parent conversations registered per test; torn down in afterEach so the
-// shared registry does not leak state between cases.
-const registered: string[] = [];
+// Records every `cancel(protocolSessionId)` the manager dispatches to a fake
+// process, so tests can assert which sessions were cancelled.
+const cancelCalls: string[] = [];
 
-afterEach(() => {
-  for (const id of registered.splice(0)) {
-    deleteConversation(id);
-  }
+/** Config options each `createSession` reports, one entry per call. */
+let scriptedConfigOptions: SessionConfigOption[][] = [];
+/**
+ * When set, `createSession` stalls on this gate before it answers, so a test
+ * can drive a notification into the still-open call.
+ */
+let createSessionGate: Promise<void> | null = null;
+/** Every `setConfigOption` the manager dispatched to a fake process. */
+const setConfigOptionCalls: Array<{
+  sessionId: string;
+  configId: string;
+  value: string | boolean;
+}> = [];
+/** What `setConfigOption` answers with; an Error is thrown instead. */
+let setConfigOptionResult: SessionConfigOption[] | Error = [];
+/** Answers per call when set, so one round trip can be slower than the next. */
+let setConfigOptionResponder:
+  | ((value: string | boolean) => Promise<SessionConfigOption[]>)
+  | null = null;
+
+// Stub the agent-process module so spawn() does not actually launch a child
+// process. Each fake instance records the cwd it was spawned in and resolves
+// every protocol method synchronously. The mock is process-global (Bun's
+// `mock.module` semantics) — that's fine because this file only exercises
+// AcpSessionManager.
+mock.module("./agent-process.js", () => ({
+  AcpAgentProcess: class FakeAcpAgentProcess {
+    constructor(
+      public readonly agentId: string,
+      _config: unknown,
+      _factory: unknown,
+    ) {}
+    spawn(_cwd: string): void {}
+    async initialize(): Promise<void> {}
+    async createSession(
+      _cwd: string,
+    ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
+      if (createSessionGate) {
+        await createSessionGate;
+      }
+      return {
+        sessionId: `proto-${this.agentId}`,
+        configOptions: scriptedConfigOptions.shift() ?? [],
+      };
+    }
+    async setConfigOption(
+      sessionId: string,
+      configId: string,
+      value: string | boolean,
+    ): Promise<SessionConfigOption[]> {
+      setConfigOptionCalls.push({ sessionId, configId, value });
+      if (setConfigOptionResponder) {
+        return setConfigOptionResponder(value);
+      }
+      if (setConfigOptionResult instanceof Error) {
+        throw setConfigOptionResult;
+      }
+      return setConfigOptionResult;
+    }
+    async prompt(): Promise<{ stopReason: string }> {
+      // Never resolves — keeps the session alive in `running` state for
+      // the duration of the test so cleanup logic doesn't tear it down.
+      return new Promise(() => {});
+    }
+    async cancel(sessionId: string): Promise<void> {
+      cancelCalls.push(sessionId);
+    }
+    markStderr(): number {
+      return 0;
+    }
+    stderrSince(): string {
+      return "";
+    }
+    kill(): void {}
+  },
+}));
+
+// Installed before the manager is imported so its own `getConfig` calls
+// resolve through the stub rather than the real workspace config.
+await installAcpConfigStub();
+const { AcpSessionManager } = await import("./session-manager.js");
+await initializeDb();
+
+type Manager = InstanceType<typeof AcpSessionManager>;
+
+beforeEach(() => {
+  scriptedConfigOptions = [];
+  createSessionGate = null;
+  setConfigOptionCalls.length = 0;
+  setConfigOptionResult = [];
+  setConfigOptionResponder = null;
 });
+
+describe("AcpSessionManager — parentConversationId population", () => {
+  const noopSend = () => {};
+
+  test("getStatus(id) returns parentConversationId matching the spawn argument", async () => {
+    const manager = new AcpSessionManager(5);
+
+    const { acpSessionId } = await manager.spawn(
+      "agent-1",
+      { command: "echo", args: ["hi"] },
+      "do something",
+      "/tmp",
+      "conv-parent-abc",
+      noopSend,
+    );
+
+    const state = requireSessionStatus(manager, acpSessionId);
+    expect(state.parentConversationId).toBe("conv-parent-abc");
+  });
+
+  test("getStatus() returns an array where every entry has parentConversationId populated", async () => {
+    const manager = new AcpSessionManager(5);
+
+    await manager.spawn(
+      "agent-1",
+      { command: "echo", args: ["hi"] },
+      "task 1",
+      "/tmp",
+      "conv-parent-1",
+      noopSend,
+    );
+    await manager.spawn(
+      "agent-2",
+      { command: "echo", args: ["hi"] },
+      "task 2",
+      "/tmp",
+      "conv-parent-2",
+      noopSend,
+    );
+
+    const states = manager.getStatus();
+    const parents = states.map((s) => s.parentConversationId).sort();
+    expect(parents).toEqual(["conv-parent-1", "conv-parent-2"]);
+  });
+});
+
+describe("AcpSessionManager — cancelForParent", () => {
+  const noopSend = () => {};
+
+  test("cancels only the sessions spawned by the given parent", async () => {
+    cancelCalls.length = 0;
+    const manager = new AcpSessionManager(5);
+
+    const a1 = await manager.spawn(
+      "agent-a1",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "parent-A",
+      noopSend,
+    );
+    const a2 = await manager.spawn(
+      "agent-a2",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "parent-A",
+      noopSend,
+    );
+    const b1 = await manager.spawn(
+      "agent-b1",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "parent-B",
+      noopSend,
+    );
+
+    // WHEN parent-A is cancelled
+    const count = manager.cancelForParent("parent-A");
+
+    // THEN it reports the two parent-A sessions and leaves parent-B alone
+    expect(count).toBe(2);
+
+    // Let the detached per-session cancels settle (each awaits a protocol
+    // notification before flipping status).
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(requireSessionStatus(manager, a1.acpSessionId).status).toBe(
+      "cancelled",
+    );
+    expect(requireSessionStatus(manager, a2.acpSessionId).status).toBe(
+      "cancelled",
+    );
+    expect(requireSessionStatus(manager, b1.acpSessionId).status).toBe(
+      "running",
+    );
+
+    // AND the cancel reached each parent-A agent process exactly once.
+    expect(cancelCalls.sort()).toEqual(["proto-agent-a1", "proto-agent-a2"]);
+  });
+
+  test("returns 0 and dispatches nothing when the parent has no sessions", () => {
+    cancelCalls.length = 0;
+    const manager = new AcpSessionManager(5);
+
+    expect(manager.cancelForParent("parent-with-nothing")).toBe(0);
+    expect(cancelCalls).toEqual([]);
+  });
+});
+
+describe("AcpSessionManager: model selection at spawn", () => {
+  /**
+   * Spawns one session with the ladder rungs the case cares about set, and
+   * returns the events it emitted alongside the resulting state.
+   */
+  async function spawnWithModel(opts: {
+    conversationId: string;
+    agentId?: string;
+    agentModel?: string;
+    requestedModel?: string;
+  }): Promise<{
+    state: AcpSessionState;
+    sent: AssistantEvent[];
+    requestedModel?: string;
+    effectiveModel?: string;
+    modelWarning?: string;
+  }> {
+    const manager = new AcpSessionManager(5);
+    const sent: AssistantEvent[] = [];
+    const { acpSessionId, requestedModel, effectiveModel, modelWarning } =
+      await manager.spawn(
+        opts.agentId ?? "agent-model",
+        { command: "echo", args: ["hi"], model: opts.agentModel },
+        "task",
+        "/tmp",
+        opts.conversationId,
+        (msg) => sent.push(msg),
+        opts.requestedModel ? { model: opts.requestedModel } : {},
+      );
+    return {
+      state: requireSessionStatus(manager, acpSessionId),
+      sent,
+      requestedModel,
+      effectiveModel,
+      modelWarning,
+    };
+  }
+
+  /** The model value the adapter was asked to select, if it was asked. */
+  function selectedValue(): string | boolean | undefined {
+    return setConfigOptionCalls[0]?.value;
+  }
+
+  test("state carries the model and options the adapter reported", async () => {
+    scriptedConfigOptions = [[modelOption("opus")]];
+
+    const { effectiveModel, state } = await spawnWithModel({
+      conversationId: "conv-report",
+    });
+
+    expect(state.model).toBe("opus");
+    expect(effectiveModel).toBe("opus");
+    expect(state.availableModels).toEqual(MODEL_OPTION_MODELS);
+    // Nothing was requested and the adapter is already on a model, so it was
+    // never asked to change.
+    expect(setConfigOptionCalls).toEqual([]);
+  });
+
+  test("the spawn result owns requested-model normalization", async () => {
+    scriptedConfigOptions = [[modelOption("default")]];
+
+    const manager = new AcpSessionManager(5);
+    const result = await manager.spawn(
+      "agent-model",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "conv-normalized-request",
+      () => {},
+      { model: "  opus  " },
+    );
+
+    expect(result.requestedModel).toBe("opus");
+    expect(selectedValue()).toBe("opus");
+  });
+
+  test("the model event follows the spawned event", async () => {
+    scriptedConfigOptions = [[modelOption("opus")]];
+
+    const { sent } = await spawnWithModel({ conversationId: "conv-event" });
+
+    expect(sent.map((e) => e.type)).toEqual([
+      "acp_session_spawned",
+      "acp_session_model_update",
+    ]);
+    expect(sent[1]).toMatchObject({
+      model: "opus",
+      availableModels: MODEL_OPTION_MODELS,
+    });
+  });
+
+  test("an adapter with no model selector publishes nothing and stays unset", async () => {
+    const { state, sent } = await spawnWithModel({
+      conversationId: "conv-no-selector",
+      requestedModel: "opus",
+    });
+
+    expect(state.model).toBeUndefined();
+    expect(state.availableModels).toBeUndefined();
+    expect(setConfigOptionCalls).toEqual([]);
+    expect(sent.map((e) => e.type)).toEqual(["acp_session_spawned"]);
+    // A model that cannot be applied is not a failed spawn.
+    expect(state.status).toBe("running");
+  });
+
+  test("a caller who asked for a model is told the agent cannot select one", async () => {
+    const { modelWarning } = await spawnWithModel({
+      conversationId: "conv-no-selector-warned",
+      requestedModel: "opus",
+    });
+
+    expect(modelWarning).toBe(
+      'Agent "agent-model" does not support model selection, so the ' +
+        "session is running on the agent's own model.",
+    );
+  });
+
+  test("an inherited model on an agent with no selector warns nobody", async () => {
+    const { modelWarning } = await spawnWithModel({
+      conversationId: "conv-no-selector-inherited",
+      agentModel: "opus",
+    });
+
+    expect(modelWarning).toBeUndefined();
+  });
+
+  test("an explicit request outranks the agent's own model", async () => {
+    scriptedConfigOptions = [[modelOption("default")]];
+
+    await spawnWithModel({
+      conversationId: "conv-ladder",
+      agentModel: "fable",
+      requestedModel: "opus",
+    });
+
+    expect(setConfigOptionCalls).toEqual([
+      { sessionId: "proto-agent-model", configId: "model", value: "opus" },
+    ]);
+  });
+
+  test("the agent's own model applies when the ask names none", async () => {
+    scriptedConfigOptions = [[modelOption("default")]];
+
+    await spawnWithModel({
+      conversationId: "conv-ladder",
+      agentModel: "fable",
+    });
+
+    expect(selectedValue()).toBe("fable");
+  });
+
+  test("a spawn with no rung set leaves the adapter on its own model", async () => {
+    scriptedConfigOptions = [[modelOption("default")]];
+
+    const { state } = await spawnWithModel({ conversationId: "conv-ladder" });
+
+    expect(setConfigOptionCalls).toEqual([]);
+    expect(state.model).toBe("default");
+  });
+
+  test("the pin records the value the adapter confirmed", async () => {
+    scriptedConfigOptions = [[modelOption("default")]];
+    // The adapter resolves the alias it was handed to a full model id.
+    setConfigOptionResult = [modelOption("claude-opus-4-5")];
+
+    const { effectiveModel, state } = await spawnWithModel({
+      conversationId: "conv-pin",
+      requestedModel: "opus",
+    });
+
+    expect(state.model).toBe("claude-opus-4-5");
+    expect(effectiveModel).toBe("claude-opus-4-5");
+  });
+
+  test("an inherited model the adapter refuses warns nobody", async () => {
+    scriptedConfigOptions = [[modelOption("opus")]];
+    setConfigOptionResult = new AcpConfigOptionRefusedError(
+      "Invalid value for config option model: nope",
+    );
+
+    const { modelWarning, state } = await spawnWithModel({
+      conversationId: "conv-refused-inherited",
+      agentModel: "nope",
+    });
+
+    // Logged, not surfaced: nobody typed this model here.
+    expect(modelWarning).toBeUndefined();
+    expect(state.model).toBe("opus");
+  });
+
+  test("a refused model warns and runs unpinned", async () => {
+    scriptedConfigOptions = [[modelOption("opus")]];
+    setConfigOptionResult = new AcpConfigOptionRefusedError(
+      "Invalid value for config option model: nope",
+    );
+
+    const manager = new AcpSessionManager(5);
+    const sent: AssistantEvent[] = [];
+    const result = await manager.spawn(
+      "agent-model",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "conv-refused",
+      (msg) => sent.push(msg),
+      { model: "nope" },
+    );
+
+    expect(result.modelWarning).toBe(
+      "Invalid value for config option model: nope",
+    );
+    expect(result.effectiveModel).toBe("opus");
+    const state = requireSessionStatus(manager, result.acpSessionId);
+    // The run is live on whatever the adapter chose for itself.
+    expect(state.status).toBe("running");
+    expect(state.model).toBe("opus");
+    expect(sent.map((e) => e.type)).toEqual([
+      "acp_session_spawned",
+      "acp_session_model_update",
+    ]);
+  });
+
+  test("an authentication failure during the pin surfaces as auth required", async () => {
+    scriptedConfigOptions = [[modelOption("default")]];
+    setConfigOptionResult = new AcpAuthRequiredError(
+      "agent-model",
+      "Claude refused the configured credential",
+    );
+
+    const manager = new AcpSessionManager(5);
+    const sent: AssistantEvent[] = [];
+    const spawned = manager.spawn(
+      "agent-model",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "conv-pin-auth",
+      (msg) => sent.push(msg),
+      { model: "opus" },
+    );
+
+    const failure = await spawned.then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(isAcpAuthRequired(failure)).toBe(true);
+    expect(sent).toEqual([]);
+    expect(manager.getStatus()).toEqual([]);
+  });
+
+  test("Claude's message-shaped 401 during the pin surfaces as auth required", async () => {
+    scriptedConfigOptions = [[modelOption("default")]];
+    // Not the structured auth_required answer: the CLI's own words, which the
+    // adapter relays as a generic internal error carrying them in `data`, and
+    // which the spawn boundary only recognises once the manager classifies.
+    setConfigOptionResult = new acp.RequestError(-32603, "Internal error", {
+      details: "Failed to authenticate. Please run /login",
+    });
+
+    const manager = new AcpSessionManager(5);
+    const sent: AssistantEvent[] = [];
+    const spawned = manager.spawn(
+      "claude",
+      {
+        command: "claude-agent-acp",
+        args: [],
+        credentialDigest: "digest-pin-401",
+      },
+      "task",
+      "/tmp",
+      "conv-pin-auth-message",
+      (msg) => sent.push(msg),
+      { model: "opus" },
+    );
+
+    const failure = await spawned.then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(failure).toBeInstanceOf(AcpAuthRequiredError);
+    expect(isAcpAuthRequired(failure)).toBe(true);
+    expect(failure).toHaveProperty(
+      "message",
+      "Failed to authenticate. Please run /login",
+    );
+    // The refused credential is written down, so no later spawn resolves it.
+    expect(claudeCredentialRefused("digest-pin-401")).toBe(true);
+    expect(sent).toEqual([]);
+    expect(manager.getStatus()).toEqual([]);
+  });
+
+  test("a message-shaped 401 with no payload classifies off the message", async () => {
+    scriptedConfigOptions = [[modelOption("default")]];
+    setConfigOptionResult = new Error(
+      "Failed to authenticate. Please run /login",
+    );
+
+    const failure = await new AcpSessionManager(5)
+      .spawn(
+        "claude",
+        { command: "claude-agent-acp", args: [] },
+        "task",
+        "/tmp",
+        "conv-pin-auth-plain",
+        () => {},
+        { model: "opus" },
+      )
+      .then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+
+    expect(failure).toBeInstanceOf(AcpAuthRequiredError);
+    expect(failure).toHaveProperty(
+      "message",
+      "Failed to authenticate. Please run /login",
+    );
+  });
+
+  test("the message-shaped 401 is still recognised when the adapter runs by full path", async () => {
+    scriptedConfigOptions = [[modelOption("default")]];
+    setConfigOptionResult = new acp.RequestError(-32603, "Internal error", {
+      details: "Not logged in",
+    });
+
+    const manager = new AcpSessionManager(5);
+    const failure = await manager
+      .spawn(
+        "claude",
+        { command: "/opt/bin/claude-agent-acp", args: [] },
+        "task",
+        "/tmp",
+        "conv-pin-auth-path",
+        () => {},
+        { model: "opus" },
+      )
+      .then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+
+    expect(isAcpAuthRequired(failure)).toBe(true);
+    expect(manager.getStatus()).toEqual([]);
+  });
+
+  test("a pin the connection cannot carry tears the spawn down", async () => {
+    scriptedConfigOptions = [[modelOption("default")]];
+    // A plain Error is how the SDK rejects a request when the stream closes
+    // or the process exits: not the adapter's answer, so not a refusal.
+    setConfigOptionResult = new Error("ACP connection closed");
+
+    const manager = new AcpSessionManager(5);
+    const sent: AssistantEvent[] = [];
+    await expect(
+      manager.spawn(
+        "agent-model",
+        { command: "echo", args: ["hi"] },
+        "task",
+        "/tmp",
+        "conv-pin-transport",
+        (msg) => sent.push(msg),
+        { model: "opus" },
+      ),
+    ).rejects.toThrow("ACP connection closed");
+
+    // The pin was attempted, then nothing was announced or prompted, and
+    // nothing is left registered.
+    expect(setConfigOptionCalls).toHaveLength(1);
+    expect(sent).toEqual([]);
+    expect(manager.getStatus()).toEqual([]);
+  });
+
+  test("a pin answered without the selector warns and leaves no model", async () => {
+    scriptedConfigOptions = [[modelOption("sonnet")]];
+    // The adapter takes the call, then answers with a set that advertises no
+    // model selection at all.
+    setConfigOptionResult = [nonModelOption()];
+
+    const manager = new AcpSessionManager(5);
+    const sent: AssistantEvent[] = [];
+    const result = await manager.spawn(
+      "agent-model",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "conv-pin-dropped",
+      (msg) => sent.push(msg),
+      { model: "opus" },
+    );
+
+    expect(result.modelWarning).toBe(
+      'Agent "agent-model" does not support model selection, so the ' +
+        "session is running on the agent's own model.",
+    );
+    const state = requireSessionStatus(manager, result.acpSessionId);
+    expect(state.model).toBeUndefined();
+    expect(state.availableModels).toEqual([]);
+    // The withdrawal goes out before the session is announced, which no
+    // client holds an entry for yet, and the spawn's own model event stays
+    // silent for an adapter with nothing to select.
+    expect(sent.map((e) => e.type)).toEqual([
+      "acp_session_model_update",
+      "acp_session_spawned",
+    ]);
+    expect(sent[0]).toEqual({
+      type: "acp_session_model_update",
+      acpSessionId: result.acpSessionId,
+      modelRevisionEpoch: state.modelRevisionEpoch!,
+      modelRevision: 1,
+      availableModels: [],
+    });
+  });
+
+  test("a selector announced while the pin was open is withdrawn from clients", async () => {
+    scriptedConfigOptions = [[modelOption("sonnet")]];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setConfigOptionResponder = async () => {
+      await held;
+      return [nonModelOption()];
+    };
+
+    const manager = new AcpSessionManager(5);
+    const sent: AssistantEvent[] = [];
+    const spawned = manager.spawn(
+      "agent-model",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "conv-pin-announced",
+      (msg) => sent.push(msg),
+      { model: "opus" },
+    );
+    await waitForConfigOptionCalls(1);
+    const acpSessionId = manager.getActiveAndPendingIds()[0]!;
+    // The adapter reports a selector of its own while the pin is still open,
+    // which reaches clients right away.
+    await emitConfigOptions(manager, acpSessionId, [modelOption("opus")]);
+    release();
+    await spawned;
+
+    const state = requireSessionStatus(manager, acpSessionId);
+    expect(state.model).toBeUndefined();
+    expect(state.availableModels).toEqual([]);
+    expect(sent.filter((e) => e.type === "acp_session_model_update")).toEqual([
+      {
+        type: "acp_session_model_update",
+        acpSessionId,
+        modelRevisionEpoch: state.modelRevisionEpoch!,
+        modelRevision: 1,
+        model: "opus",
+        availableModels: MODEL_OPTION_MODELS,
+      },
+      {
+        type: "acp_session_model_update",
+        acpSessionId,
+        modelRevisionEpoch: state.modelRevisionEpoch!,
+        modelRevision: 2,
+        availableModels: [],
+      },
+    ]);
+  });
+
+  test("an inherited model whose pin loses the selector warns nobody", async () => {
+    scriptedConfigOptions = [[modelOption("sonnet")]];
+    setConfigOptionResult = [nonModelOption()];
+
+    const { modelWarning, state } = await spawnWithModel({
+      conversationId: "conv-pin-dropped-inherited",
+      agentModel: "opus",
+    });
+
+    expect(modelWarning).toBeUndefined();
+    expect(state.model).toBeUndefined();
+  });
+});
+
+/** The client handler the manager wired for a session, to drive updates. */
+function clientHandlerFor(
+  manager: Manager,
+  acpSessionId: string,
+): CadetAcpClientHandler {
+  const entry = manager["sessions"].get(acpSessionId);
+  if (!entry) {
+    throw new Error(`No ACP session registered for "${acpSessionId}"`);
+  }
+  return entry.clientHandler;
+}
 
 /**
- * A duck-typed parent conversation exposing only the three methods
- * `notifyParent` touches. `enqueueMessage` returns not-queued by default so the
- * persist + runAgentLoop branch runs and the metadata can be asserted; pass
- * `enqueueQueued: true` to exercise the enqueue branch instead.
+ * Drives a `config_option_update` through a session's real client handler,
+ * the way an adapter reports a model change it made on its own.
  */
-function mockConversation(opts?: { enqueueQueued?: boolean }) {
-  const enqueueMessage = mock(() => ({
-    queued: opts?.enqueueQueued ?? false,
-    requestId: "req-1",
-    rejected: false,
-  }));
-  const persistUserMessage = mock<Conversation["persistUserMessage"]>(
-    async () => ({
-      id: "msg-1",
-      deduplicated: false,
-    }),
-  );
-  let resolveLoop!: () => void;
-  const loopRan = new Promise<void>((r) => {
-    resolveLoop = r;
-  });
-  const runAgentLoop = mock(async () => {
-    resolveLoop();
-  });
-  const conversation = asConversation({
-    enqueueMessage,
-    persistUserMessage,
-    runAgentLoop,
-  });
-  return {
-    conversation,
-    enqueueMessage,
-    persistUserMessage,
-    runAgentLoop,
-    loopRan,
-  };
-}
-
-/** Stand in for the adapter without starting a child process. */
-function fakeProcess(prompt: AcpAgentProcess["prompt"], stderr = "") {
-  const process = new AcpAgentProcess(
-    "claude",
-    { command: "noop", args: [] },
-    () => {
-      throw new Error("The session test does not start an ACP process");
-    },
-  );
-  process.markStderr = () => 0;
-  process.stderrSince = () => stderr;
-  process.prompt = prompt;
-  process.kill = mock(() => {});
-  return process;
-}
-
-function setupProcess(prompt: AcpAgentProcess["prompt"]) {
-  const process = fakeProcess(prompt);
-  process.spawn = () => {};
-  process.initialize = async () => ({
-    protocolVersion: 1,
-    agentCapabilities: {},
-    authMethods: [],
-  });
-  return process;
-}
-
-/** Injects a running session directly into the manager (no child process). */
-function injectSession(
-  manager: AcpSessionManager,
+async function emitConfigOptions(
+  manager: Manager,
   acpSessionId: string,
-  parentConversationId: string,
-  process: ReturnType<typeof fakeProcess>,
-) {
-  const sendToCadet = mock((_event: AssistantEvent) => {});
-  const clientHandler = new CadetAcpClientHandler(
-    acpSessionId,
-    sendToCadet,
-    parentConversationId,
-  );
-  const state: AcpSessionState = {
-    id: acpSessionId,
-    agentId: "claude",
-    acpSessionId: "proto-1",
-    parentConversationId,
-    status: "running",
-    startedAt: Date.now(),
-  };
-  const entry: {
-    process: ReturnType<typeof fakeProcess>;
-    state: AcpSessionState;
-    clientHandler: CadetAcpClientHandler;
-    sendToCadet: typeof sendToCadet;
-    currentPrompt: Promise<unknown> | null;
-    parentConversationId: string;
-    cwd: string;
-    command: string;
-    parentToolUseId?: string;
-    credentialDigest?: string;
-  } = {
-    process,
-    state,
-    clientHandler,
-    sendToCadet,
-    currentPrompt: null,
-    parentConversationId,
-    cwd: "/tmp",
-    command: "noop",
-  };
-  manager["sessions"].set(acpSessionId, entry);
-  return entry;
+  options: SessionConfigOption[],
+  sessionId = "proto-agent-model",
+): Promise<void> {
+  await clientHandlerFor(manager, acpSessionId).sessionUpdate({
+    sessionId,
+    update: { sessionUpdate: "config_option_update", configOptions: options },
+  });
 }
 
-function fire(
-  manager: AcpSessionManager,
-  acpSessionId: string,
-  entry: ReturnType<typeof injectSession>,
-): Promise<unknown> {
-  const bg = manager["firePromptInBackground"](
-    acpSessionId,
-    entry,
-    "proto-1",
-    "do it",
+/**
+ * A running session whose adapter advertises the model selector and sits on
+ * `sonnet`, with the spawn events already drained so a test asserts only what
+ * its own action emitted.
+ */
+async function spawnSwitchable(conversationId: string): Promise<{
+  manager: Manager;
+  acpSessionId: string;
+  sent: AssistantEvent[];
+}> {
+  scriptedConfigOptions = [[modelOption("sonnet")]];
+  const manager = new AcpSessionManager(5);
+  const sent: AssistantEvent[] = [];
+  const { acpSessionId } = await manager.spawn(
+    "agent-model",
+    { command: "echo", args: ["hi"] },
+    "task",
+    "/tmp",
+    conversationId,
+    (msg) => sent.push(msg),
   );
-  entry.currentPrompt = bg;
-  return bg;
+  sent.length = 0;
+  return { manager, acpSessionId, sent };
 }
 
-describe("AcpSessionManager parent notification", () => {
-  test("prompt failure notifies the parent once with the failed message + acpNotification metadata", async () => {
-    const manager = new AcpSessionManager(1);
-    const {
-      conversation,
-      enqueueMessage,
-      persistUserMessage,
-      runAgentLoop,
-      loopRan,
-    } = mockConversation();
-    setConversation("parent-fail", conversation);
-    registered.push("parent-fail");
-
-    const proc = fakeProcess(() => Promise.reject(new Error("boom")));
-    const entry = injectSession(manager, "sess-fail", "parent-fail", proc);
-
-    await fire(manager, "sess-fail", entry);
-    await loopRan;
-
-    // Exactly one notification (enqueue returned not-queued, so persist+loop).
-    expect(enqueueMessage).toHaveBeenCalledTimes(1);
-    expect(persistUserMessage).toHaveBeenCalledTimes(1);
-    expect(runAgentLoop).toHaveBeenCalledTimes(1);
-
-    const persistArg = persistUserMessage.mock.calls[0][0];
-    expect(persistArg.content).toBe('[ACP agent "claude" failed]\n\nboom');
-    expect(persistArg.metadata).toEqual({
-      acpNotification: { acpSessionId: "proto-1", agent: "claude" },
-    });
-
-    // Session was torn down on failure.
-    expect(manager.getStatus().length).toBe(0);
-    expect(proc.kill).toHaveBeenCalled();
-  });
-
-  test("prompt success still notifies the parent exactly once", async () => {
-    const manager = new AcpSessionManager(1);
-    const {
-      conversation,
-      enqueueMessage,
-      persistUserMessage,
-      runAgentLoop,
-      loopRan,
-    } = mockConversation();
-    setConversation("parent-ok", conversation);
-    registered.push("parent-ok");
-
-    const proc = fakeProcess(() => Promise.resolve({ stopReason: "end_turn" }));
-    const entry = injectSession(manager, "sess-ok", "parent-ok", proc);
-
-    await fire(manager, "sess-ok", entry);
-    await loopRan;
-
-    expect(enqueueMessage).toHaveBeenCalledTimes(1);
-    expect(persistUserMessage).toHaveBeenCalledTimes(1);
-    expect(runAgentLoop).toHaveBeenCalledTimes(1);
-
-    const persistArg = persistUserMessage.mock.calls[0][0];
-    expect(
-      persistArg.content.startsWith('[ACP agent "claude" completed]'),
-    ).toBe(true);
-    expect(persistArg.metadata).toEqual({
-      acpNotification: { acpSessionId: "proto-1", agent: "claude" },
-    });
-  });
-
-  test("a cancelled session does not notify the parent on failure", async () => {
-    const manager = new AcpSessionManager(1);
-    const { conversation, enqueueMessage } = mockConversation();
-    setConversation("parent-cancel", conversation);
-    registered.push("parent-cancel");
-
-    const proc = fakeProcess(() => Promise.reject(new Error("boom")));
-    const entry = injectSession(manager, "sess-cancel", "parent-cancel", proc);
-    // Simulate a user cancel landing before the rejection settles.
-    entry.state.status = "cancelled";
-
-    await fire(manager, "sess-cancel", entry);
-    // Any notification would have called enqueue synchronously inside the catch.
-    expect(enqueueMessage).not.toHaveBeenCalled();
-  });
-
-  test("a cancelled session does not notify the parent on success", async () => {
-    // A prompt can win the cancel race by resolving normally; a user stop must
-    // still not wake the parent with a completion.
-    const manager = new AcpSessionManager(1);
-    const { conversation, enqueueMessage } = mockConversation();
-    setConversation("parent-cancel-ok", conversation);
-    registered.push("parent-cancel-ok");
-
-    const proc = fakeProcess(() => Promise.resolve({ stopReason: "end_turn" }));
-    const entry = injectSession(
-      manager,
-      "sess-cancel-ok",
-      "parent-cancel-ok",
-      proc,
-    );
-    entry.state.status = "cancelled";
-
-    await fire(manager, "sess-cancel-ok", entry);
-    expect(enqueueMessage).not.toHaveBeenCalled();
-  });
-
-  test("cancel marks the session cancelled before the protocol cancel resolves", async () => {
-    // Guards the cancel race: if the in-flight prompt rejects while
-    // process.cancel is still pending, the failure gate must already see
-    // "cancelled" so it does not wake the parent after a user stop.
-    const manager = new AcpSessionManager(1);
-    let resolveCancel!: () => void;
-    const cancelPending = new Promise<void>((r) => {
-      resolveCancel = r;
-    });
-    const proc = fakeProcess(() => new Promise(() => {}));
-    proc.cancel = mock(() => cancelPending);
-    const entry = injectSession(manager, "sess-race", "parent-race", proc);
-
-    const cancelPromise = manager.cancel("sess-race");
-    // Synchronously after kicking off cancel — before the protocol cancel
-    // resolves — the status is already "cancelled".
-    expect(entry.state.status).toBe("cancelled");
-    expect(proc.cancel).toHaveBeenCalled();
-
-    resolveCancel();
-    await cancelPromise;
-  });
-
-  test("cancel restores the previous status when the protocol cancel throws", async () => {
-    // If process.cancel rejects, the session was not actually cancelled, so the
-    // status must roll back to running (else the live prompt's eventual settle
-    // is wrongly suppressed) and the error must propagate to the caller.
-    const manager = new AcpSessionManager(1);
-    const proc = fakeProcess(() => new Promise(() => {}));
-    proc.cancel = mock(() => Promise.reject(new Error("adapter down")));
-    const entry = injectSession(
-      manager,
-      "sess-cancel-throw",
-      "parent-cancel-throw",
-      proc,
-    );
-    // A prompt is still in flight; cancel must not tear it down on failure.
-    entry.currentPrompt = new Promise(() => {});
-
-    await expect(manager.cancel("sess-cancel-throw")).rejects.toThrow(
-      "adapter down",
-    );
-    expect(entry.state.status).toBe("running");
-  });
-
-  test("a superseded prompt does not notify the parent", async () => {
-    const manager = new AcpSessionManager(1);
-    const { conversation, enqueueMessage } = mockConversation();
-    setConversation("parent-stale", conversation);
-    registered.push("parent-stale");
-
-    const proc = fakeProcess(() => Promise.reject(new Error("boom")));
-    const entry = injectSession(manager, "sess-stale", "parent-stale", proc);
-
-    const bg = manager["firePromptInBackground"](
-      entry.state.id,
-      entry,
-      "proto-1",
-      "do it",
-    );
-    // A concurrent steer superseded this prompt: currentPrompt no longer
-    // points at it, so the whole catch body (including notify) is skipped.
-    entry.currentPrompt = null;
-    await bg;
-
-    expect(enqueueMessage).not.toHaveBeenCalled();
-    // The stale catch left the session in place (no teardown).
-    expect(manager.getStatus().length).toBe(1);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Auth-required recovery surface
-// ---------------------------------------------------------------------------
-
-describe("AcpSessionManager auth-required recovery surface", () => {
-  /** The live-captured shape of a rejected-credential failure. */
-  const authFailure = () =>
-    Promise.reject(
-      new Error(
-        "Internal error: Failed to authenticate. API Error: 401 OAuth access token has been revoked.",
-      ),
-    );
-
-  /** Drives an auth-shaped prompt failure through firePromptInBackground. */
-  async function driveAuthFailure(opts: {
-    id: string;
-    command: string;
-    parentToolUseId?: string;
-    cancelled?: boolean;
-    credentialDigest?: string;
-    failure?: () => Promise<never>;
-    stderr?: string;
-  }) {
-    const manager = new AcpSessionManager(1);
-    const parentId = `parent-${opts.id}`;
-    const { conversation, persistUserMessage, loopRan } = mockConversation();
-    setConversation(parentId, conversation);
-    registered.push(parentId);
-
-    const entry = injectSession(
-      manager,
-      opts.id,
-      parentId,
-      fakeProcess(opts.failure ?? authFailure, opts.stderr),
-    );
-    entry.command = opts.command;
-    entry.parentToolUseId = opts.parentToolUseId;
-    if (opts.cancelled) {
-      entry.state.status = "cancelled";
-    }
-    if (opts.credentialDigest !== undefined) {
-      entry.credentialDigest = opts.credentialDigest;
-    }
-
-    await fire(manager, opts.id, entry).catch(() => {});
-    if (!opts.cancelled) {
-      await loopRan;
-    }
-
-    const events = entry.sendToCadet.mock.calls.map(([event]) => event);
-    const firstPersist = persistUserMessage.mock.calls.at(0);
-    return {
-      parentId,
-      authEvent: events.find((e) => e.type === "acp_auth_required"),
-      persistedContent: firstPersist?.[0].content,
-      persistedAuthErrorCredential: entry.state.authErrorCredential,
-    };
+/** Resolves once the manager has dispatched `count` `setConfigOption` calls. */
+async function waitForConfigOptionCalls(count: number): Promise<void> {
+  while (setConfigOptionCalls.length < count) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
+}
 
-  test("no live event when the credential was already replaced", async () => {
-    // A replacement token and its invalidation can both land before an older
-    // run reports its rejection. The card the live event raises deliberately
-    // skips connected-state self-healing, so nothing would retire it until the
-    // next snapshot, which may be a navigation away.
-    fakeResolvedCredential = claudeTokenDigest("sk-ant-oat-replacement");
-    const r = await driveAuthFailure({
-      id: "sess-auth-replaced",
-      command: "claude-agent-acp",
-      parentToolUseId: "tool-anchor-replaced",
-      credentialDigest: claudeTokenDigest("sk-ant-oat-refused"),
-    });
-    fakeResolvedCredential = undefined;
+describe("AcpSessionManager: unsolicited model updates", () => {
+  test("a model changed from the transcript updates state and publishes", async () => {
+    const { manager, acpSessionId, sent } = await spawnSwitchable("conv-typed");
 
-    expect(r.authEvent).toBeUndefined();
-    expect(hasAcpConnectCardRaised(r.parentId)).toBe(false);
-    // The guidance follows the same predicate: pointing the model at a card
-    // that was never raised sends it to an affordance that does not exist.
-    expect(r.persistedContent).not.toContain("Connect Claude Code");
+    await emitConfigOptions(manager, acpSessionId, [modelOption("opus")]);
+
+    const state = requireSessionStatus(manager, acpSessionId);
+    expect(state.model).toBe("opus");
+    expect(state.modelRevision).toBe(2);
+    expect(sent).toEqual([
+      {
+        type: "acp_session_model_update",
+        acpSessionId,
+        modelRevisionEpoch: state.modelRevisionEpoch!,
+        modelRevision: 2,
+        model: "opus",
+        availableModels: MODEL_OPTION_MODELS,
+      },
+    ]);
+    // Reporting is not choosing: the adapter is never asked to set it back.
+    expect(setConfigOptionCalls).toEqual([]);
   });
 
-  test("still raises when the run holds the credential a spawn would resolve", async () => {
-    const digest = claudeTokenDigest("sk-ant-oat-still-current");
-    fakeResolvedCredential = digest;
-    const r = await driveAuthFailure({
-      id: "sess-auth-current",
-      command: "claude-agent-acp",
-      parentToolUseId: "tool-anchor-current",
-      credentialDigest: digest,
-    });
-    fakeResolvedCredential = undefined;
+  test("a selector that disappears clears the model, the options, and the picker", async () => {
+    const { manager, acpSessionId, sent } =
+      await spawnSwitchable("conv-dropped");
 
-    expect(r.authEvent).toBeDefined();
+    await emitConfigOptions(manager, acpSessionId, [nonModelOption()]);
+
+    const state = requireSessionStatus(manager, acpSessionId);
+    expect(state.model).toBeUndefined();
+    expect(state.availableModels).toEqual([]);
+    expect(sent).toEqual([
+      {
+        type: "acp_session_model_update",
+        acpSessionId,
+        modelRevisionEpoch: state.modelRevisionEpoch!,
+        modelRevision: 2,
+        availableModels: [],
+      },
+    ]);
+    expect(setConfigOptionCalls).toEqual([]);
   });
 
-  test("the marker names the credential the run was refused on", async () => {
-    // The failure path does not judge whether the rejection still matters. It
-    // records what was refused, and the read path compares that against the
-    // credential a spawn would resolve. Deciding here would mean guessing
-    // about writes that have not finished, and guessing toward suppression
-    // spends the rejection that would have raised the card.
-    const digest = claudeTokenDigest("sk-ant-oat-refused");
-    const r = await driveAuthFailure({
-      id: "sess-auth-credential",
-      command: "claude-agent-acp",
-      parentToolUseId: "tool-anchor-credential",
-      credentialDigest: digest,
-    });
+  test("an update repeating the current model still publishes", async () => {
+    const { manager, acpSessionId, sent } =
+      await spawnSwitchable("conv-unchanged");
 
-    expect(r.authEvent).toBeDefined();
-    expect(r.persistedAuthErrorCredential).toBe(digest);
+    await emitConfigOptions(manager, acpSessionId, [modelOption("sonnet")]);
+
+    expect(sent.map((e) => e.type)).toEqual(["acp_session_model_update"]);
   });
 
-  test("claude failure with an anchor raises the full surface: event, registry mark, guidance", async () => {
-    const r = await driveAuthFailure({
-      id: "sess-auth-anchor",
-      command: "claude-agent-acp",
-      parentToolUseId: "tool-anchor-1",
+  test("a notification after the session went terminal changes nothing", async () => {
+    const { manager, acpSessionId, sent } =
+      await spawnSwitchable("conv-terminal");
+    const handler = clientHandlerFor(manager, acpSessionId);
+    await manager.cancel(acpSessionId);
+    sent.length = 0;
+
+    await handler.sessionUpdate({
+      sessionId: "proto-agent-model",
+      update: {
+        sessionUpdate: "config_option_update",
+        configOptions: [modelOption("opus")],
+      },
     });
 
-    expect(r.authEvent).toMatchObject({
-      acpSessionId: "sess-auth-anchor",
-      authCode: "acp_claude_auth_required",
-      agent: "claude",
-      parentToolUseId: "tool-anchor-1",
-    });
-    // The credential-prompt route consults this registry to redirect a
-    // redundant secure prompt at the card instead of stacking a second one.
-    expect(hasAcpConnectCardRaised(r.parentId)).toBe(true);
-    expect(r.persistedContent).toContain("Connect Claude Code");
+    const state = requireSessionStatus(manager, acpSessionId);
+    expect(state.status).toBe("cancelled");
+    expect(state.model).toBe("sonnet");
+    expect(sent).toEqual([]);
   });
 
-  test("claude failure without an anchor keeps the plain failure: no event, no mark, no guidance", async () => {
-    // No spawning tool call means no transcript row to render the card under;
-    // guidance would point the model at a card that cannot appear.
-    const r = await driveAuthFailure({
-      id: "sess-auth-noanchor",
-      command: "claude-agent-acp",
-    });
-
-    expect(r.authEvent).toBeUndefined();
-    expect(hasAcpConnectCardRaised(r.parentId)).toBe(false);
-    expect(r.persistedContent).not.toContain("Connect Claude Code");
-  });
-
-  test("a run the user already stopped raises nothing: no event, no registry mark, no parent turn", async () => {
-    // The client never renders a card for a cancelled run, and the
-    // prompt-dedup registry is never cleared, so marking it here would
-    // suppress the secure token prompt for the daemon's lifetime against a
-    // card that does not exist.
-    const r = await driveAuthFailure({
-      id: "sess-auth-cancelled",
-      command: "claude-agent-acp",
-      parentToolUseId: "tool-anchor-3",
-      cancelled: true,
-    });
-
-    expect(r.authEvent).toBeUndefined();
-    expect(hasAcpConnectCardRaised(r.parentId)).toBe(false);
-    expect(r.persistedContent).toBeUndefined();
-  });
-
-  test("claude's prompt-time 401 raises the surface when stderr names another failure", async () => {
-    // claude-agent-acp raises it as RequestError.internalError({ errorKind },
-    // cliText), and stderr supplies the failure message, so the auth text
-    // survives only on the rejection's own message.
-    refusedDigests.length = 0;
-    const digest = claudeTokenDigest("sk-ant-oat-prompt-401");
-    const r = await driveAuthFailure({
-      id: "sess-auth-prompt-401",
-      command: "claude-agent-acp",
-      parentToolUseId: "tool-anchor-prompt-401",
-      credentialDigest: digest,
-      failure: () =>
-        Promise.reject(
-          new RequestError(
-            -32603,
-            "Internal error: Failed to authenticate. API Error: 401 OAuth access token has expired.",
-            { errorKind: "authentication_failed" },
-          ),
-        ),
-      stderr: '{"error":{"message":"Something else happened"}}',
-    });
-
-    expect(r.authEvent).toMatchObject({
-      acpSessionId: "sess-auth-prompt-401",
-      authCode: "acp_claude_auth_required",
-      parentToolUseId: "tool-anchor-prompt-401",
-    });
-    expect(hasAcpConnectCardRaised(r.parentId)).toBe(true);
-    expect(refusedDigests).toContain(digest);
-  });
-
-  test("the rejection's own message is checked when its payload names a different reason", async () => {
-    refusedDigests.length = 0;
-    const digest = claudeTokenDigest("sk-ant-oat-own-message");
-    const r = await driveAuthFailure({
-      id: "sess-auth-own-message",
-      command: "claude-agent-acp",
-      parentToolUseId: "tool-anchor-own-message",
-      credentialDigest: digest,
-      failure: () =>
-        Promise.reject(
-          new RequestError(
-            -32603,
-            "Internal error: Failed to authenticate. API Error: 401",
-            { details: "Request failed" },
-          ),
-        ),
-      stderr: '{"error":{"message":"Something else happened"}}',
-    });
-
-    expect(r.authEvent).toMatchObject({
-      authCode: "acp_claude_auth_required",
-    });
-    expect(refusedDigests).toContain(digest);
-  });
-
-  test("a non-claude adapter never raises the surface, even on an auth-shaped failure", async () => {
-    const r = await driveAuthFailure({
-      id: "sess-auth-codex",
-      command: "codex-acp",
-      parentToolUseId: "tool-anchor-2",
-    });
-
-    expect(r.authEvent).toBeUndefined();
-    expect(hasAcpConnectCardRaised(r.parentId)).toBe(false);
-  });
-});
-
-describe("AcpSessionManager: teardown during the credential read", () => {
-  test("a session torn down mid-read is left alone", async () => {
-    // The credential read suspends the failure handler. A cancel landing in
-    // that window runs to completion first: it persists the cancelled row,
-    // drops the event buffer and removes the session. Carrying on would emit a
-    // card for a run the user stopped, and persist a second time over a buffer
-    // that is already gone, replacing the stored event log with an empty one.
-    const revoked = () =>
-      Promise.reject(
-        new Error(
-          "Internal error: Failed to authenticate. API Error: 401 OAuth access token has been revoked.",
-        ),
-      );
-    const manager = new AcpSessionManager(1);
-    const parentId = "parent-torn-down";
-    const { conversation } = mockConversation();
-    setConversation(parentId, conversation);
-    registered.push(parentId);
-
-    const entry = injectSession(
-      manager,
-      "sess-torn-down",
-      parentId,
-      fakeProcess(revoked),
+  test("a selector appearing mid-run publishes the picker", async () => {
+    scriptedConfigOptions = [[nonModelOption()]];
+    const manager = new AcpSessionManager(5);
+    const sent: AssistantEvent[] = [];
+    const { acpSessionId } = await manager.spawn(
+      "agent-model",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "conv-selector-midrun",
+      (msg) => sent.push(msg),
     );
-    entry.command = "claude-agent-acp";
-    entry.parentToolUseId = "tool-torn";
+    expect(sent.map((e) => e.type)).toEqual(["acp_session_spawned"]);
+    sent.length = 0;
 
-    let openGate = () => {};
-    resolveGate = new Promise<void>((resolve) => {
-      openGate = resolve;
+    await emitConfigOptions(manager, acpSessionId, [modelOption("opus")]);
+
+    const state = requireSessionStatus(manager, acpSessionId);
+    expect(sent).toEqual([
+      {
+        type: "acp_session_model_update",
+        acpSessionId,
+        modelRevisionEpoch: state.modelRevisionEpoch!,
+        modelRevision: 1,
+        model: "opus",
+        availableModels: MODEL_OPTION_MODELS,
+      },
+    ]);
+  });
+
+  test("a selector announced during session/new survives a response that omits it", async () => {
+    // The adapter answers session/new with no config options at all.
+    scriptedConfigOptions = [[]];
+    setConfigOptionResult = [modelOption("opus")];
+    let release = () => {};
+    createSessionGate = new Promise<void>((resolve) => {
+      release = resolve;
     });
 
-    const running = fire(manager, "sess-torn-down", entry).catch(() => {});
-    // Let the handler reach the suspended read, then take the session out from
-    // under it exactly as a cancel would.
-    await new Promise((r) => setTimeout(r, 5));
-    manager["sessions"].delete("sess-torn-down");
-    openGate();
-    await running;
-    resolveGate = undefined;
-
-    const events = entry.sendToCadet.mock.calls.map(([event]) => event);
-    expect(events.find((e) => e.type === "acp_auth_required")).toBeUndefined();
-  });
-});
-
-describe("AcpSessionManager.spawn: a credential Claude refused at startup", () => {
-  test("records the refusal, so the HTTP route gets it too", async () => {
-    // The record lives here rather than at the tool boundary because
-    // `POST /v1/acp/spawn` reaches this method directly. Without it a
-    // configured CLAUDE_CODE_OAUTH_TOKEN that Claude refused keeps winning
-    // over whatever Connect stores, and every later spawn repeats the failure.
-    const { AcpAgentProcess: Process } = await import("./agent-process.js");
-    const { AcpAuthRequiredError: AuthError } =
-      await import("./auth-required.js");
-    const originalInitialize = Process.prototype.initialize;
-    Process.prototype.initialize = async () => {
-      throw new AuthError("claude", "Authentication required");
-    };
-    refusedDigests.length = 0;
-
-    try {
-      const manager = new AcpSessionManager(5);
-      await manager
-        .spawn(
-          "claude",
-          {
-            command: "echo",
-            args: ["hi"],
-            credentialDigest: "digest-refused-at-startup",
-          },
-          "do something",
-          "/tmp",
-          "conv-startup-auth",
-          () => {},
-        )
-        .catch(() => {});
-    } finally {
-      Process.prototype.initialize = originalInitialize;
-    }
-
-    expect(refusedDigests).toContain("digest-refused-at-startup");
-  });
-});
-
-describe("AcpSessionManager.steer: a stopped turn hands the agent nothing", () => {
-  function abortedSignal(): AbortSignal {
-    const controller = new AbortController();
-    controller.abort(createAbortReason("user_cancel", "session-manager.test"));
-    return controller.signal;
-  }
-
-  test("an already-cancelled turn never fires the prompt", async () => {
-    const manager = new AcpSessionManager(1);
-    const prompt = mock<AcpAgentProcess["prompt"]>(async () => ({
-      stopReason: "end_turn",
-    }));
-    injectSession(manager, "sess-abort-1", "conv-1", fakeProcess(prompt));
-
-    await expect(
-      manager.steer("sess-abort-1", "do it", { signal: abortedSignal() }),
-    ).rejects.toThrow();
-    expect(prompt).not.toHaveBeenCalled();
-  });
-
-  /**
-   * Cancelling the in-flight prompt is an await, so a stop landing inside it
-   * still reaches the new prompt unless the signal is read again afterwards.
-   */
-  test("a cancel during the in-flight cancel never fires the prompt", async () => {
-    const manager = new AcpSessionManager(1);
-    const controller = new AbortController();
-    const prompt = mock<AcpAgentProcess["prompt"]>(async () => ({
-      stopReason: "end_turn",
-    }));
-    const entry = injectSession(
-      manager,
-      "sess-abort-2",
-      "conv-1",
-      fakeProcess(prompt),
+    const manager = new AcpSessionManager(5);
+    const sent: AssistantEvent[] = [];
+    const spawning = manager.spawn(
+      "agent-model",
+      { command: "echo", args: ["hi"], model: "opus" },
+      "task",
+      "/tmp",
+      "conv-open-race",
+      (msg: AssistantEvent) => sent.push(msg),
     );
-    entry.currentPrompt = Promise.resolve();
-    entry.process.cancel = async () => {
-      controller.abort(
-        createAbortReason("user_cancel", "session-manager.test"),
-      );
-    };
+    const acpSessionId = manager.getStatus()[0].id;
 
-    await expect(
-      manager.steer("sess-abort-2", "do it", { signal: controller.signal }),
-    ).rejects.toThrow();
-    expect(prompt).not.toHaveBeenCalled();
+    // The adapter announces its selector while session/new is still open.
+    await emitConfigOptions(manager, acpSessionId, [modelOption("sonnet")]);
+    release();
+    await spawning;
+
+    // The selector is still there for the agent's own model to be pinned
+    // through, and the picker still reaches the client after the spawn.
+    expect(setConfigOptionCalls).toEqual([
+      { sessionId: "proto-agent-model", configId: "model", value: "opus" },
+    ]);
+    expect(requireSessionStatus(manager, acpSessionId).model).toBe("opus");
+    expect(sent.map((e) => e.type)).toEqual([
+      "acp_session_model_update",
+      "acp_session_spawned",
+      "acp_session_model_update",
+    ]);
+    expect(sent[2]).toMatchObject({
+      model: "opus",
+      availableModels: MODEL_OPTION_MODELS,
+    });
+  });
+
+  test("an opening response naming a selector outranks one announced mid-call", async () => {
+    scriptedConfigOptions = [[modelOption("opus")]];
+    let release = () => {};
+    createSessionGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const manager = new AcpSessionManager(5);
+    const sent: AssistantEvent[] = [];
+    const spawning = manager.spawn(
+      "agent-model",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "conv-open-response",
+      (msg: AssistantEvent) => sent.push(msg),
+    );
+    const acpSessionId = manager.getStatus()[0].id;
+
+    await emitConfigOptions(manager, acpSessionId, [modelOption("sonnet")]);
+    release();
+    await spawning;
+
+    // Nothing was requested and the response says the session is on opus, so
+    // the adapter is never asked to change.
+    expect(requireSessionStatus(manager, acpSessionId).model).toBe("opus");
+    expect(setConfigOptionCalls).toEqual([]);
+    expect(sent[sent.length - 1]).toMatchObject({
+      type: "acp_session_model_update",
+      model: "opus",
+      availableModels: MODEL_OPTION_MODELS,
+    });
   });
 });
 
-describe("AcpSessionManager.spawn: a stopped turn leaves no agent running", () => {
-  const REASON = createAbortReason("user_cancel", "session-manager.test");
-
+describe("AcpSessionManager: a resumed id and the process it replaced", () => {
   /**
-   * The protocol handshake and session creation are awaits, and the child
-   * process is already running by the time they finish. A stop landing there
-   * has to kill it: the spawned event would otherwise tell the client a
-   * session started, and the prompt would hand the agent the task.
+   * A cancel frees the id, so a resume can register a fresh entry under it
+   * while the stopped spawn's pin is still open. Everything the old process
+   * says after that reaches the manager through the old entry's own closures,
+   * and those closures own nothing the replacement holds: not its state, not
+   * its ring buffer, not its clients.
    */
-  test("a cancel during protocol setup tears the process down and fires nothing", async () => {
-    const manager = new AcpSessionManager(1);
-    const controller = new AbortController();
-    const prompt = mock<AcpAgentProcess["prompt"]>(async () => ({
-      stopReason: "end_turn",
-    }));
-    const proc = setupProcess(prompt);
-    proc.createSession = async () => {
-      // The user stops the turn while the protocol is coming up.
-      controller.abort(REASON);
-      return { sessionId: "proto-1", configOptions: [] };
-    };
-    manager["registerSession"] = (opts) =>
-      injectSession(
-        manager,
-        opts.acpSessionId,
-        opts.parentConversationId,
-        proc,
-      );
-
-    await expect(
-      manager.spawn(
-        "claude",
-        { command: "noop", args: [] },
-        "do the task",
-        "/tmp",
-        "conv-1",
-        () => {},
-        undefined,
-        { signal: controller.signal },
-      ),
-    ).rejects.toThrow();
-
-    expect(prompt).not.toHaveBeenCalled();
-    expect(proc.kill).toHaveBeenCalled();
-    expect(manager["sessions"].size).toBe(0);
-  });
-
-  /**
-   * The model pin is an await of its own, and it sits after the setup
-   * recheck. A stop landing inside it gets the same treatment: no spawned
-   * event, no model event, no prompt, and no session left behind.
-   */
-  test("a cancel during the model pin tears the process down and fires nothing", async () => {
-    const manager = new AcpSessionManager(1);
-    const controller = new AbortController();
-    const prompt = mock<AcpAgentProcess["prompt"]>(async () => ({
-      stopReason: "end_turn",
-    }));
-    const setConfigOption = mock(async () => {
-      // The user stops the turn while the pin's round trip is open.
-      controller.abort(REASON);
-      return [modelOption("opus")];
+  test("late frames from the replaced process touch nothing the replacement owns", async () => {
+    scriptedConfigOptions = [[modelOption("sonnet")]];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
     });
-    const proc = setupProcess(prompt);
-    proc.createSession = async () => ({
-      sessionId: "proto-1",
-      configOptions: [modelOption("sonnet")],
-    });
-    proc.setConfigOption = setConfigOption;
-    let injected: ReturnType<typeof injectSession> | undefined;
-    manager["registerSession"] = (opts) => {
-      injected = injectSession(
-        manager,
-        opts.acpSessionId,
-        opts.parentConversationId,
-        proc,
-      );
-      return injected;
+    setConfigOptionResponder = async () => {
+      await held;
+      // The withdrawal a vanished selector publishes, which is the frame that
+      // would otherwise go out over the replacement's id.
+      return [];
     };
 
-    await expect(
-      manager.spawn(
-        "claude",
-        { command: "noop", args: [] },
-        "do the task",
-        "/tmp",
-        "conv-1",
-        () => {},
-        { model: "opus" },
-        { signal: controller.signal },
-      ),
-    ).rejects.toThrow();
-
-    expect(setConfigOption).toHaveBeenCalled();
-    expect(injected?.sendToCadet).not.toHaveBeenCalled();
-    expect(prompt).not.toHaveBeenCalled();
-    expect(proc.kill).toHaveBeenCalled();
-    expect(manager["sessions"].size).toBe(0);
-  });
-
-  /**
-   * A cancel that persists a resumable row frees the id, so a resume can
-   * register a fresh entry under it before the stopped spawn's pin settles.
-   * The teardown owes that spawn its own process, and owes the replacement
-   * its map slot.
-   */
-  test("a cancel during the model pin leaves a replacement session for the same id alone", async () => {
-    const manager = new AcpSessionManager(2);
+    const manager = new AcpSessionManager(5);
     const controller = new AbortController();
-    const prompt = mock<AcpAgentProcess["prompt"]>(async () => ({
-      stopReason: "end_turn",
-    }));
-    let replacement: ReturnType<typeof injectSession> | undefined;
-    let spawnedId: string | undefined;
-    const setConfigOption = mock(async () => {
-      // The turn is stopped and the id is resumed by another request while
-      // the pin's round trip is still open.
-      controller.abort(REASON);
-      replacement = injectSession(
-        manager,
-        spawnedId!,
-        "conv-2",
-        fakeProcess(
-          mock<AcpAgentProcess["prompt"]>(async () => ({
-            stopReason: "end_turn",
-          })),
-        ),
-      );
-      return [modelOption("opus")];
-    });
-    const proc = setupProcess(prompt);
-    proc.createSession = async () => ({
-      sessionId: "proto-1",
-      configOptions: [modelOption("sonnet")],
-    });
-    proc.setConfigOption = setConfigOption;
-    manager["registerSession"] = (opts) => {
-      spawnedId = opts.acpSessionId;
-      return injectSession(
-        manager,
-        opts.acpSessionId,
-        opts.parentConversationId,
-        proc,
-      );
-    };
+    const sent: AssistantEvent[] = [];
+    const spawned = manager.spawn(
+      "agent-model",
+      { command: "echo", args: ["hi"] },
+      "task",
+      "/tmp",
+      "conv-replaced",
+      (msg) => sent.push(msg),
+      { model: "opus" },
+      { signal: controller.signal },
+    );
+    await waitForConfigOptionCalls(1);
+    const acpSessionId = manager.getActiveAndPendingIds()[0]!;
+    const oldHandler = clientHandlerFor(manager, acpSessionId);
 
-    await expect(
-      manager.spawn(
-        "claude",
-        { command: "noop", args: [] },
-        "do the task",
-        "/tmp",
-        "conv-1",
-        () => {},
-        { model: "opus" },
-        { signal: controller.signal },
-      ),
-    ).rejects.toThrow();
+    // The user stops the turn and a resume takes the id over, both while the
+    // pin's round trip is still open.
+    controller.abort();
+    const internals = manager;
+    const replacement = internals["registerSession"]({
+      acpSessionId,
+      agentId: "agent-model",
+      agentConfig: { command: "echo", args: ["hi"] },
+      parentConversationId: "conv-resumed",
+      cwd: "/tmp",
+      startedAt: Date.now(),
+      sendToCadet: () => {},
+    });
+    replacement.state.status = "running";
+    sent.length = 0;
 
-    expect(prompt).not.toHaveBeenCalled();
-    expect(proc.kill).toHaveBeenCalled();
-    expect(replacement?.process.kill).not.toHaveBeenCalled();
-    expect(manager["sessions"].get(spawnedId!)).toBe(replacement);
+    release();
+    await expect(spawned).rejects.toThrow();
+
+    // The old adapter goes on talking: a model change typed into its
+    // transcript, then a message chunk.
+    await oldHandler.sessionUpdate({
+      sessionId: "proto-agent-model",
+      update: {
+        sessionUpdate: "config_option_update",
+        configOptions: [modelOption("haiku")],
+      },
+    });
+    await oldHandler.sessionUpdate({
+      sessionId: "proto-agent-model",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "from the old process" },
+      },
+    });
+
+    // The replacement is on nothing the old process said, and its buffer and
+    // its clients heard none of it.
+    const state = requireSessionStatus(manager, acpSessionId);
+    expect(state.parentConversationId).toBe("conv-resumed");
+    expect(state.model).toBeUndefined();
+    expect(state.availableModels).toBeUndefined();
+    expect(internals["eventBuffers"].get(acpSessionId)).toEqual([]);
+    expect(sent).toEqual([]);
   });
 });
