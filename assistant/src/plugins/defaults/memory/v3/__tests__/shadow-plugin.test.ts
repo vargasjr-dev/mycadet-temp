@@ -143,8 +143,7 @@ const CAPABILITY_CONTENT = "use the kumquat skill to do the thing";
 
 // The orchestrate result the spy returns. `lanes` records where each pooled
 // slug lived: page-core in the core lane, page-hot in the hot lane, page-fresh
-// in the fresh lane, the always-candidate skill in the always lane (pooled but
-// NOT selected, so the pool record carries an unchosen entry), and the finder
+// in the fresh lane, and the finder
 // entries page-1 → "needle", page-2 → "dense", page-3 → "edge";
 // `attributeSelections` reads it directly. The finder lines for page-1 and
 // page-2 carry a matched section, which their selections carry too (consumed
@@ -196,7 +195,6 @@ const orchestrateSpy = mock(
       core: ["page-core"],
       hot: ["page-hot"],
       fresh: ["page-fresh"],
-      always: [CAPABILITY_SLUG],
       finder: DEFAULT_FINDER,
     },
     selectorRan: true,
@@ -205,7 +203,6 @@ const orchestrateSpy = mock(
         { slug: "page-core", card: "core card", lane: "core" },
         { slug: "page-hot", card: "hot card", lane: "hot" },
         { slug: "page-fresh", card: "fresh card", lane: "fresh" },
-        { slug: CAPABILITY_SLUG, card: "skill card", lane: "always" },
       ],
       finder: DEFAULT_FINDER,
     },
@@ -676,7 +673,6 @@ function poolOf(kept: string[]): OrchestrateResult {
       core: [],
       hot: [],
       fresh: [],
-      always: [],
       finder,
     },
     selectorRan: true,
@@ -842,16 +838,15 @@ describe("memory-v3 engine", () => {
     ]);
 
     // The same turn leaves exactly one pool row: every stable-prefix card
-    // (core, hot, fresh, always) and every finder line in pool order, each
-    // `chosen` iff the slug has a selection row above. The always-candidate
-    // skill was pooled but not selected, so it is the one unchosen entry.
+    // (core, hot, fresh) and every finder line in pool order, each `chosen`
+    // iff the slug has a selection row above.
     const pools = readPools();
     expect(pools).toHaveLength(1);
     expect(pools[0]).toMatchObject({
       conversation_id: "conv-1",
       turn: 2,
       message_id: null,
-      pool_size: 9,
+      pool_size: 8,
       selected_count: 8,
       selector_ran: 1,
     });
@@ -866,7 +861,6 @@ describe("memory-v3 engine", () => {
       card("page-core", "core", true),
       card("page-hot", "hot", true),
       card("page-fresh", "fresh", true),
-      card(CAPABILITY_SLUG, "always", false),
       // Finder lines carry the slug's matched section when one was recorded.
       {
         slug: "page-1",
@@ -910,7 +904,6 @@ describe("memory-v3 engine", () => {
         core: [],
         hot: [],
         fresh: [],
-        always: [],
         finder,
       },
       selectorRan: true,
@@ -979,7 +972,6 @@ describe("memory-v3 engine", () => {
         core: ["page-core"],
         hot: ["page-hot"],
         fresh: ["page-fresh"],
-        always: [CAPABILITY_SLUG],
         finder: [],
       },
       selectorRan: false,
@@ -1022,7 +1014,7 @@ describe("memory-v3 engine", () => {
         { slug: "page-core", sections: [] },
         { slug: "page-1", sections: [] },
       ],
-      lanes: { core: ["page-core"], hot: [], fresh: [], always: [], finder },
+      lanes: { core: ["page-core"], hot: [], fresh: [], finder },
       selectorRan: true,
       keptAll: false,
       gateReason: "dense_pass",
@@ -1208,7 +1200,6 @@ describe("memory-v3 engine", () => {
       core: [],
       hot: [],
       fresh: [],
-      always: [],
       finder: [
         {
           slug: "page-two",
@@ -1251,7 +1242,6 @@ describe("memory-v3 engine", () => {
         core: ["page-core"],
         hot: ["page-hot"],
         fresh: [],
-        always: [],
         finder: [{ slug: "page-two", descriptor: "", lane: "needle" }],
       },
       selectorRan: false,
@@ -1269,7 +1259,6 @@ describe("memory-v3 engine", () => {
         core: ["page-core"],
         hot: [],
         fresh: [],
-        always: [],
         // The needle also hit the core page this turn — the row still logs
         // "core" because that is where the candidate lived in the pool.
         finder: [{ slug: "page-core", descriptor: "", lane: "needle" }],
@@ -1301,7 +1290,6 @@ describe("memory-v3 engine", () => {
         core: [],
         hot: [],
         fresh: [],
-        always: [],
         finder: [
           {
             slug: "page-1",
@@ -1343,7 +1331,6 @@ describe("memory-v3 engine", () => {
         core: [],
         hot: [],
         fresh: [],
-        always: [],
         finder: [
           { slug: "page-1", section: details, descriptor: "", lane: "needle" },
           { slug: "page-1", section: notes, descriptor: "", lane: "span" },
@@ -1376,7 +1363,6 @@ describe("memory-v3 engine", () => {
         core: [],
         hot: [],
         fresh: [],
-        always: [],
         finder: [
           {
             slug: "page-1",
@@ -1647,7 +1633,7 @@ describe("memory-v3 engine", () => {
     liveEnabled = true;
     orchestrateSpy.mockImplementationOnce(async () => ({
       selections: [],
-      lanes: { core: [], hot: [], fresh: [], always: [], finder: [] },
+      lanes: { core: [], hot: [], fresh: [], finder: [] },
       selectorRan: false,
     }));
     const block = await produce("conv-1", 0);

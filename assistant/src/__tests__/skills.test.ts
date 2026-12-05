@@ -727,144 +727,69 @@ describe("category frontmatter parsing", () => {
   });
 });
 
-describe("always-candidate frontmatter parsing", () => {
-  beforeEach(() => {
-    mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
-  });
+test("the bundled acp skill's card fits the default budget", async () => {
+  // `acp` owns Claude Code and Codex setup, sign-in, and delegation, and the
+  // terms that route those turns to it live in this card. The card is
+  // hard-truncated at the default budget, so an overrun drops the trailing
+  // hints and the whole avoid-when list from what the selector sees.
+  const { DEFAULT_CARD_CHARS, buildSkillContent } =
+    await import("../plugins/defaults/memory/substrate/skill-content.js");
+  const acp = loadSkillCatalog().find((skill) => skill.id === "acp");
+  expect(acp).toBeDefined();
 
-  afterEach(() => {
-    const skillsDir = join(TEST_DIR, "skills");
-    if (existsSync(skillsDir)) {
-      rmSync(skillsDir, { recursive: true, force: true });
-    }
-  });
+  // A card that overran is cut to exactly the budget, so staying under it is
+  // what proves nothing was dropped. `avoid-when` is appended last and is
+  // therefore the first content a truncation eats.
+  const card = buildSkillContent(acp!);
+  expect(card.length).toBeLessThan(DEFAULT_CARD_CHARS);
+  expect(card).toContain("Avoid when:");
+});
 
-  function writeSkillWithAlwaysCandidate(skillId: string, value: string): void {
-    const skillDir = join(TEST_DIR, "skills", skillId);
-    mkdirSync(skillDir, { recursive: true });
-    const metadata = `{"cadet":{"always-candidate":${value}}}`;
-    writeFileSync(
-      join(skillDir, "SKILL.md"),
-      `---\nname: "${skillId}"\ndescription: "test"\nmetadata: ${metadata}\n---\n\nBody.\n`,
-    );
+test("the bundled schedule skill's card fits the default budget", async () => {
+  // Recurring-monitoring turns only reach this skill if the card still
+  // carries that vocabulary after the default-budget truncation. An overrun
+  // drops trailing hints and the whole avoid-when list.
+  const { DEFAULT_CARD_CHARS, buildSkillContent } =
+    await import("../plugins/defaults/memory/substrate/skill-content.js");
+  const schedule = loadSkillCatalog().find((skill) => skill.id === "schedule");
+  expect(schedule).toBeDefined();
+
+  const card = buildSkillContent(schedule!);
+  expect(card.length).toBeLessThan(DEFAULT_CARD_CHARS);
+  expect(card).toContain("Avoid when:");
+});
+
+test("the bundled schedule card carries its monitoring vocabulary", async () => {
+  const { buildSkillContent } =
+    await import("../plugins/defaults/memory/substrate/skill-content.js");
+  const schedule = loadSkillCatalog().find((skill) => skill.id === "schedule");
+  const card = buildSkillContent(schedule!).toLowerCase();
+
+  for (const term of ["monitor", "page", "dashboard", "status", "alert"]) {
+    expect(card).toContain(term);
   }
+});
 
-  test("parses always-candidate: true from metadata.cadet", () => {
-    writeSkillWithAlwaysCandidate("pinned", "true");
-    const skill = loadUserSkillCatalog().find((s) => s.id === "pinned");
-    expect(skill!.alwaysCandidate).toBe(true);
-  });
+test("the bundled acp card carries its setup and sign-in vocabulary", async () => {
+  // A "configure Claude Code" or "let's do the auth" turn only reaches this
+  // skill if the card actually says it covers setup and authentication;
+  // delegation-only wording routes those turns to a terminal skill instead.
+  // "names" keeps a mention ("claude code will do it") from falling through
+  // as a competitor reference.
+  const { buildSkillContent } =
+    await import("../plugins/defaults/memory/substrate/skill-content.js");
+  const acp = loadSkillCatalog().find((skill) => skill.id === "acp");
+  const card = buildSkillContent(acp!).toLowerCase();
 
-  test("parses always-candidate: false", () => {
-    writeSkillWithAlwaysCandidate("unpinned", "false");
-    const skill = loadUserSkillCatalog().find((s) => s.id === "unpinned");
-    expect(skill!.alwaysCandidate).toBe(false);
-  });
-
-  test("returns undefined for a non-boolean always-candidate", () => {
-    writeSkillWithAlwaysCandidate("bad", '"yes"');
-    const skill = loadUserSkillCatalog().find((s) => s.id === "bad");
-    expect(skill!.alwaysCandidate).toBeUndefined();
-  });
-
-  test("skill without always-candidate has undefined", () => {
-    writeSkill("plain", "Plain", "Test");
-    const skill = loadUserSkillCatalog().find((s) => s.id === "plain");
-    expect(skill!.alwaysCandidate).toBeUndefined();
-  });
-
-  test("every always-candidate bundled skill's card fits its budget", async () => {
-    // The card is pinned into the selector's stable prefix every turn, and
-    // `buildSkillContent` hard-truncates at the budget — a skill that overruns
-    // silently loses its last activation hints and its avoid-when list, which
-    // is exactly the guidance the pinning was added to deliver.
-    const { ALWAYS_CANDIDATE_CARD_CHARS, buildSkillContent } =
-      await import("../plugins/defaults/memory/substrate/skill-content.js");
-    // No bundled skill is always-candidate right now (the last one,
-    // `workflows`, was nuked for the workflows CLI), so this passes
-    // vacuously until one returns — it still guards that day.
-    const pinned = loadSkillCatalog().filter(
-      (skill) => skill.bundled && skill.alwaysCandidate === true,
-    );
-
-    const overrun = pinned
-      .map((skill) => ({
-        id: skill.id,
-        chars: buildSkillContent(skill, Number.MAX_SAFE_INTEGER).length,
-      }))
-      .filter(({ chars }) => chars > ALWAYS_CANDIDATE_CARD_CHARS)
-      .map(({ id, chars }) => `${id}: ${chars}`);
-    expect(overrun).toEqual([]);
-  });
-
-  test("the bundled acp skill's card fits the default budget", async () => {
-    // `acp` owns Claude Code and Codex setup, sign-in, and delegation, and the
-    // terms that route those turns to it live in this card. The card is
-    // hard-truncated at the default budget, so an overrun drops the trailing
-    // hints and the whole avoid-when list from what the selector sees.
-    const { DEFAULT_CARD_CHARS, buildSkillContent } =
-      await import("../plugins/defaults/memory/substrate/skill-content.js");
-    const acp = loadSkillCatalog().find((skill) => skill.id === "acp");
-    expect(acp).toBeDefined();
-
-    // A card that overran is cut to exactly the budget, so staying under it is
-    // what proves nothing was dropped. `avoid-when` is appended last and is
-    // therefore the first content a truncation eats.
-    const card = buildSkillContent(acp!);
-    expect(card.length).toBeLessThan(DEFAULT_CARD_CHARS);
-    expect(card).toContain("Avoid when:");
-  });
-
-  test("the bundled schedule skill's card fits the default budget", async () => {
-    // Recurring-monitoring turns only reach this skill if the card still
-    // carries that vocabulary after the default-budget truncation. An overrun
-    // drops trailing hints and the whole avoid-when list.
-    const { DEFAULT_CARD_CHARS, buildSkillContent } =
-      await import("../plugins/defaults/memory/substrate/skill-content.js");
-    const schedule = loadSkillCatalog().find(
-      (skill) => skill.id === "schedule",
-    );
-    expect(schedule).toBeDefined();
-
-    const card = buildSkillContent(schedule!);
-    expect(card.length).toBeLessThan(DEFAULT_CARD_CHARS);
-    expect(card).toContain("Avoid when:");
-  });
-
-  test("the bundled schedule card carries its monitoring vocabulary", async () => {
-    const { buildSkillContent } =
-      await import("../plugins/defaults/memory/substrate/skill-content.js");
-    const schedule = loadSkillCatalog().find(
-      (skill) => skill.id === "schedule",
-    );
-    const card = buildSkillContent(schedule!).toLowerCase();
-
-    for (const term of ["monitor", "page", "dashboard", "status", "alert"]) {
-      expect(card).toContain(term);
-    }
-  });
-
-  test("the bundled acp card carries its setup and sign-in vocabulary", async () => {
-    // A "configure Claude Code" or "let's do the auth" turn only reaches this
-    // skill if the card actually says it covers setup and authentication;
-    // delegation-only wording routes those turns to a terminal skill instead.
-    // "names" keeps a mention ("claude code will do it") from falling through
-    // as a competitor reference.
-    const { buildSkillContent } =
-      await import("../plugins/defaults/memory/substrate/skill-content.js");
-    const acp = loadSkillCatalog().find((skill) => skill.id === "acp");
-    const card = buildSkillContent(acp!).toLowerCase();
-
-    for (const term of [
-      "names",
-      "set up",
-      "install",
-      "authenticate",
-      "connect",
-    ]) {
-      expect(card).toContain(term);
-    }
-  });
+  for (const term of [
+    "names",
+    "set up",
+    "install",
+    "authenticate",
+    "connect",
+  ]) {
+    expect(card).toContain(term);
+  }
 });
 
 describe("bundled skill categories", () => {

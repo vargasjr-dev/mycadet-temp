@@ -15,14 +15,6 @@ export interface SkillCapabilityInput {
 }
 
 /**
- * Character budget for an always-candidate skill's capability statement. Larger
- * than the default so a cross-cutting skill (pinned into the selector pool every
- * turn) can describe its full range of uses rather than a single mode — see
- * `buildSkillContent`'s `maxChars` and `skill-store.ts`'s seeding loop.
- */
-export const ALWAYS_CANDIDATE_CARD_CHARS = 900;
-
-/**
  * Character budget for an ordinary skill's capability statement. A statement
  * that overruns is hard-truncated, dropping its trailing activation hints and
  * its entire avoid-when list from what the selector sees.

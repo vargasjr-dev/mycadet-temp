@@ -101,7 +101,7 @@ async function settledWithin(
  * skill/CLI `entries` cache is replaced, so `listSkillEntries()` /
  * `listCliCommandEntries()` stay empty and the synthetic `skills/<id>` and
  * `cli-commands/<name>` rows never reach the page index — leaving the v3 needle
- * finder lane and always-candidate skill pinning with nothing to surface until
+ * finder lane with nothing to surface until
  * the next daemon restart. Re-running the seed when the credential arrives
  * restores the capability pages without a restart.
  *

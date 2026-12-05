@@ -404,13 +404,11 @@ describe("createCloudSkill", () => {
     expect(fm.metadata.custom).toBe("kept");
     expect(fm.metadata.cadet["display-name"]).toBe("Hand Edited Skill");
     expect(fm.metadata.cadet.platforms).toEqual(["macos"]);
-    expect(fm.metadata.cadet["always-candidate"]).toBe(true);
     expect(fm.metadata.cadet.emoji).toBe("📊");
     expect(fm.metadata.cadet.category).toBe("productivity");
     const skill = loadSkillCatalog().find((s) => s.id === "hand-edited")!;
     expect(skill.displayName).toBe("Hand Edited Skill");
     expect(skill.platforms).toEqual(["macos"]);
-    expect(skill.alwaysCandidate).toBe(true);
   });
 
   test("an overwrite replaces a field it passes and clears one passed empty", () => {

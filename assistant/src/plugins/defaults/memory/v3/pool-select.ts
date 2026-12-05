@@ -167,7 +167,7 @@ export interface PoolCandidate {
  *  (`renderCard` output — head section + TOC). Cards must be byte-stable
  *  across turns for the prefix to ride the provider KV cache, which is why
  *  callers pre-render them at lane init rather than per turn. */
-export type StableCandidateLane = "core" | "hot" | "fresh" | "always";
+export type StableCandidateLane = "core" | "hot" | "fresh";
 
 export interface StableCandidate {
   slug: Slug;
@@ -625,7 +625,6 @@ const STABLE_CANDIDATE_PRIORITY: Record<StableCandidateLane, number> = {
   core: 0,
   hot: 5,
   fresh: 6,
-  always: 7,
 };
 
 const FINDER_CANDIDATE_PRIORITY: Record<FinderLane, number> = {

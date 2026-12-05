@@ -65,7 +65,7 @@ const log = getLogger("memory-v3-pool-log");
 
 /** Where a pooled candidate lived: a stable-prefix lane, or the finder lane
  *  that surfaced it. */
-export type PoolLane = "core" | "hot" | "fresh" | "always" | FinderLane;
+export type PoolLane = "core" | "hot" | "fresh" | FinderLane;
 
 /** One candidate as the selector saw it, in the persisted JSON shape. */
 export interface PoolCandidateRecord {
@@ -86,7 +86,7 @@ export interface PoolCandidateRecord {
 }
 
 export interface PoolRecord {
-  /** Every candidate in pool order: core, hot, fresh, and always-candidate
+  /** Every candidate in pool order: core, hot, and fresh
    *  cards, then the finder tail. Empty when no pool reached the selector. */
   candidates: PoolCandidateRecord[];
   /** `candidates.length`: the pool size the selector was shown. */

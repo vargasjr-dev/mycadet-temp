@@ -1,7 +1,7 @@
 /**
  * Tests for `pool-log-store.ts`, memory-v3's per-turn selector pool audit:
  *   - `buildPoolRecord` lays the pool out in cache order (core, hot, fresh,
- *     always-candidate cards, then the finder tail), tags each entry with its
+ *     cards, then the finder tail), tags each entry with its
  *     lane and the slug's matched section, and marks `chosen` by membership in
  *     the selection set (a finder hit on a stable-prefix page appears twice);
  *   - a turn whose selector never judged a pool (a closed-gate hard skip, an
@@ -95,7 +95,7 @@ function section(article: Slug, title: string, ordinal: number): Section {
 
 /**
  * A turn whose pool spans every lane kind: a core card the dense lane ALSO hit
- * (so it appears twice), unchosen hot / fresh / always cards, a needle hit on
+ * (so it appears twice), unchosen hot / fresh cards, a needle hit on
  * the page lead, an unchosen entity hit with a heading, and an edge hit with
  * no matched section.
  */
@@ -128,7 +128,6 @@ function orchestrated(): OrchestrateResult {
       core: ["core/page"],
       hot: ["hot/page"],
       fresh: ["fresh/page"],
-      always: ["skills/example"],
       finder,
     },
     selectorRan: true,
@@ -137,7 +136,6 @@ function orchestrated(): OrchestrateResult {
         { slug: "core/page", card: "core card", lane: "core" },
         { slug: "hot/page", card: "hot card", lane: "hot" },
         { slug: "fresh/page", card: "fresh card", lane: "fresh" },
-        { slug: "skills/example", card: "skill card", lane: "always" },
       ],
       finder: finder.map((line) => ({
         slug: line.slug,
@@ -170,7 +168,6 @@ function hardSkipped(): OrchestrateResult {
       core: ["core/page"],
       hot: ["hot/page"],
       fresh: ["fresh/page"],
-      always: [],
       finder: [],
     },
     selectorRan: false,
@@ -208,7 +205,6 @@ describe("buildPoolRecord", () => {
       card("core/page", "core", true),
       card("hot/page", "hot", false),
       card("fresh/page", "fresh", false),
-      card("skills/example", "always", false),
       {
         slug: "topic/a",
         lane: "needle",
@@ -244,7 +240,7 @@ describe("buildPoolRecord", () => {
     expect(
       buildPoolRecord({
         selections: [],
-        lanes: { core: [], hot: [], fresh: [], always: [], finder: [] },
+        lanes: { core: [], hot: [], fresh: [], finder: [] },
         selectorRan: false,
       }),
     ).toEqual({
@@ -275,7 +271,6 @@ describe("buildPoolRecord", () => {
         core: ["topic/a"],
         hot: [],
         fresh: [],
-        always: [],
         finder: [
           { slug: "topic/a", section: first, descriptor: "", lane: "needle" },
           { slug: "topic/a", section: second, descriptor: "", lane: "span" },
@@ -334,7 +329,6 @@ describe("buildPoolRecord", () => {
         core: ["core/page"],
         hot: ["hot/page"],
         fresh: ["fresh/page"],
-        always: [],
         finder: [],
       },
       selectorRan: false,
@@ -609,7 +603,6 @@ describe("pool input capture", () => {
         core: ["core/page"],
         hot: ["hot/page"],
         fresh: [],
-        always: [],
         finder: [
           {
             slug: "topic/a",

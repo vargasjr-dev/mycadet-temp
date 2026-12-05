@@ -146,10 +146,6 @@ export interface OrchestrateDeps {
   /** The modification-recency fresh set in recency order (computed at lane
    *  init with core and hot excluded). Follows hot in the stable prefix. */
   freshSlugs: Slug[];
-  /** Skills placed in the candidate pool every turn regardless of retrieval
-   *  (existence-filtered and core/hot/fresh-excluded at lane init). Follow fresh
-   *  in the stable prefix so the selector always sees them. */
-  alwaysCandidateSlugs?: Slug[];
   /** Pre-rendered FULL cards for the stable-prefix slugs, keyed by slug.
    *  Rendered ONCE at lane init so the selector's stable prefix is
    *  byte-identical across turns (the cache contract). Every core/hot/fresh
@@ -251,8 +247,8 @@ export interface FinderCandidate {
 }
 
 /**
- * The candidate lanes in cache order. `core`, `hot`, `fresh`, and `always` are
- * the stable prefix (byte-identical across turns while lanes are unchanged);
+ * The candidate lanes in cache order. `core`, `hot`, and `fresh` are the
+ * stable prefix (byte-identical across turns while lanes are unchanged);
  * `finder` is the dynamic tail and MAY repeat a stable-prefix slug (a finder
  * hit on a stable-prefix page is kept so its current relevance stays visible
  * downstream).
@@ -264,8 +260,6 @@ export interface OrchestrateLanes {
   hot: Slug[];
   /** Modification-recency fresh set, recency order (never overlaps core/hot). */
   fresh: Slug[];
-  /** Always-candidate skills, install order (never overlaps core/hot/fresh). */
-  always: Slug[];
   /** Finder candidates in surfacing order: one per distinct (page, matched
    *  section), capped per page, deduped among themselves only. */
   finder: FinderCandidate[];
@@ -328,19 +322,14 @@ export async function orchestrate(
   const { sections } = deps.sectionIndex;
 
   // The stable prefix: core (file order), hot (score order), fresh (recency
-  // order), then always-candidate skills. Hot is computed with core excluded at
-  // lane init, fresh with both excluded, always-candidate with all three
-  // excluded; the filters here are a cheap defensive dedup so a misbehaving lane
-  // can never double-list a slug.
+  // order). Hot is computed with core excluded at lane init, fresh with both
+  // excluded; the filters here are a cheap defensive dedup so a misbehaving
+  // lane can never double-list a slug.
   const core = deps.coreSlugs;
   const hot = deps.hotSlugs.filter((slug) => !core.includes(slug));
   const coreHot = new Set<Slug>([...core, ...hot]);
   const fresh = deps.freshSlugs.filter((slug) => !coreHot.has(slug));
-  const coreHotFresh = new Set<Slug>([...coreHot, ...fresh]);
-  const always = (deps.alwaysCandidateSlugs ?? []).filter(
-    (slug) => !coreHotFresh.has(slug),
-  );
-  const stablePrefix = new Set<Slug>([...coreHotFresh, ...always]);
+  const stablePrefix = new Set<Slug>([...coreHot, ...fresh]);
 
   // The stable prefix as FULL CARDS, in cache order. Pre-rendered at lane init
   // (`prefixCards`) so the rendered prefix is byte-identical across turns. A
@@ -352,7 +341,6 @@ export async function orchestrate(
       ...core.map((slug) => ({ slug, lane: "core" as const })),
       ...hot.map((slug) => ({ slug, lane: "hot" as const })),
       ...fresh.map((slug) => ({ slug, lane: "fresh" as const })),
-      ...always.map((slug) => ({ slug, lane: "always" as const })),
     ].map(({ slug, lane }) => {
       const card = deps.prefixCards.get(slug);
       if (card === undefined) {
@@ -820,7 +808,7 @@ export async function orchestrate(
             },
           ): OrchestrateResult => ({
             selections,
-            lanes: { core, hot, fresh, always, finder: [] },
+            lanes: { core, hot, fresh, finder: [] },
             selectorRan,
             gateReason: gate.reason,
             ...(judged
@@ -975,7 +963,7 @@ export async function orchestrate(
 
   return {
     selections,
-    lanes: { core, hot, fresh, always, finder },
+    lanes: { core, hot, fresh, finder },
     selectorRan: selectorRanOver(selectedPoolSize, failure),
     pool: selectedPool,
     selectorTurn,
