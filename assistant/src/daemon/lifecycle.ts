@@ -63,6 +63,7 @@ import { writePid } from "./daemon-control.js";
 import {
   setDbMigrating,
   setDbMigrationFailed,
+  setDbReady,
   setStartupComplete,
 } from "./daemon-readiness.js";
 import { startDiskPressureGuardForLifecycle } from "./disk-pressure-guard-lifecycle.js";
@@ -175,9 +176,11 @@ export async function runDaemon(): Promise<void> {
   // downstream best-effort seeding / workspace migrations, while readiness
   // records the failed migration state so /readyz returns 503.
   let dbReady = false;
+  let migrationsSettledOk = false;
   try {
     const initResult = await initializeDb();
     const { migrationsOk } = initResult;
+    migrationsSettledOk = migrationsOk;
     dbReady = true;
     // A quiesce lease can survive a stop that happened mid-drain; clear it so
     // a fresh boot never starts with background work paused. Placed
@@ -257,6 +260,17 @@ export async function runDaemon(): Promise<void> {
       WORKSPACE_MIGRATIONS,
     );
     log.info(migrationSummary, "Daemon startup: workspace migrations complete");
+
+    // Migrations (DB + workspace) have settled — open the readiness gate the
+    // transports' migration gates and the gateway's boot wait read. Without
+    // this flip the latch keeps the boot's "running" state for the process
+    // lifetime, so every migration-gated surface (the gateway's 300s wait,
+    // guardian leases) 503s forever on a fresh boot even though the daemon
+    // is perfectly healthy (PR QA 47535668536: the gateway polled a healthy
+    // assistant reporting "running" until its deadline).
+    if (migrationsSettledOk) {
+      setDbReady(true);
+    }
 
     // Seed canonical inference provider_connections and backfill any legacy
     // profiles that pre-date the connection field. Runs after workspace
