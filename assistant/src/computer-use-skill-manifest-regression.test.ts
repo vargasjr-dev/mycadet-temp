@@ -57,6 +57,8 @@ describe("computer-use skill manifest regression", () => {
       "computer_use_wait",
       "computer_use_done",
       "computer_use_respond",
+      "computer_use_point_at",
+      "computer_use_clear_marks",
     ]);
     for (const tool of manifest.tools) {
       if (readOnlyTools.has(tool.name)) {

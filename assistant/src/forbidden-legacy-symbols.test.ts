@@ -63,7 +63,8 @@ describe("forbidden legacy symbols", () => {
           ' "*.ts" "*.tsx" "*.js" "*.mjs" "*.swift"' +
           ' "*.json" "*.md" "*.yml" "*.yaml"' +
           ' "*.sh" "*.env" "*.env.*"' +
-          ' ":!node_modules" ":!*/__tests__/*" ":!.private"',
+          ' ":!node_modules" ":!*/__tests__/*" ":!.private"' +
+          ' ":!assistant/src/forbidden-legacy-symbols.test.ts"',
         { cwd: repoRoot, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] },
       );
     } catch (err: unknown) {
