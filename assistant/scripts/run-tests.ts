@@ -35,6 +35,14 @@ const KNOWN_BROKEN_FILES = new Set<string>([
   // `bun test src/workflows/sandbox-cpu-guard-asyncify.test.ts` until green
   // and remove this entry.
   "src/workflows/sandbox-cpu-guard-asyncify.test.ts",
+  // Local-layout assumption: expects the gateway to be a sibling checkout
+  // (reads `<repo>/../gateway/src/auth/scopes.ts` and git-greps across it),
+  // but the CI checks out the monorepo where gateway/ lives INSIDE the repo.
+  // Pre-existing breakage surfaced by the full-suite dispatch run — the
+  // diff-scoped lanes never picked this file up. To triage: rewrite its
+  // paths for the monorepo layout, verify the greps still see the gateway,
+  // then remove this entry.
+  "src/runtime/auth/guard-tests.test.ts",
   // Stale tool names: expects `screen_point_at` / `run_workflow` /
   // `manage_workflows`, but #1200's screen-annotation fold renamed the
   // computer-use tools (now `computer_use_point_at` etc.) and no bundled
