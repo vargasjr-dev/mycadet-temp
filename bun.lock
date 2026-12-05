@@ -9,7 +9,7 @@
       "name": "@mycadet/assistant",
       "version": "0.14.1",
       "bin": {
-        "assistant": "./src/index.ts",
+        "assistant": "./src/cli.ts",
       },
       "dependencies": {
         "@agentclientprotocol/sdk": "0.25.0",
