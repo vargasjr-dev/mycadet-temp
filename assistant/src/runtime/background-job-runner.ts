@@ -24,10 +24,8 @@ import type { LLMCallSite } from "../config/schemas/llm.js";
 import { processMessage } from "../daemon/process-message.js";
 import type { SubagentToolGateMode } from "../daemon/tool-setup-types.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
-import {
-  type BackgroundJobErrorKind,
-  emitBackgroundFailureSignal,
-} from "../notifications/background-failure-signal.js";
+import type { BackgroundJobErrorKind } from "../notifications/activity-failed-dedupe.js";
+import { emitBackgroundFailureSignal } from "../notifications/background-failure-signal.js";
 import { bootstrapConversation } from "../persistence/conversation-bootstrap.js";
 import { addMessage } from "../persistence/conversation-crud.js";
 import type { TitleOrigin } from "../persistence/conversation-title-service.js";

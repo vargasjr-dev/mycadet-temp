@@ -1,5 +1,14 @@
 import type { ConversationErrorCode } from "../api/events/conversation-error.js";
-import type { BackgroundJobErrorKind } from "./background-failure-signal.js";
+
+/**
+ * Coarse classification of why a background job failed, as the notification
+ * copy and dedupe key switch on it.
+ */
+export type BackgroundJobErrorKind =
+  | "timeout"
+  | "model_provider"
+  | "exception"
+  | "cost_limit";
 
 /**
  * Failure codes whose cause is the whole workspace: the cloud route and the

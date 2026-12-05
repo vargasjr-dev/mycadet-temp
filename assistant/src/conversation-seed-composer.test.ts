@@ -12,8 +12,8 @@ import {
   isConversationSeedSane,
   resolveVerbosity,
 } from "./notifications/conversation-seed-composer.js";
+import type { RenderedChannelCopy } from "./notifications/rendered-channel-copy.js";
 import type { NotificationSignal } from "./notifications/signal.js";
-import type { RenderedChannelCopy } from "./notifications/types.js";
 
 // ── Helpers ────────────────────────────────────────────────────────────
 

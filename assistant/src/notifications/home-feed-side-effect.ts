@@ -37,11 +37,11 @@ import {
 } from "./guardian-feed-projection.js";
 import { signalMirrorsToHomeFeed } from "./home-feed-mirror.js";
 import { readPayloadString } from "./notification-utils.js";
+import type { RenderedChannelCopy } from "./rendered-channel-copy.js";
 import type { NotificationSignal } from "./signal.js";
 import type {
   NotificationDecision,
   NotificationDeliveryResult,
-  RenderedChannelCopy,
 } from "./types.js";
 
 const log = getLogger("home-feed-side-effect");

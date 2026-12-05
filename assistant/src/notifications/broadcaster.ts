@@ -56,6 +56,7 @@ import {
   resolveGuardianQuestionInstructionMode,
 } from "./guardian-question-mode.js";
 import { nonEmpty, readPayloadString } from "./notification-utils.js";
+import type { RenderedChannelCopy } from "./rendered-channel-copy.js";
 import type { NotificationSignal } from "./signal.js";
 import type { ToolApprovalSourceView } from "./tool-approval-source-view.js";
 import type {
@@ -68,7 +69,6 @@ import type {
   NotificationChannel,
   NotificationDecision,
   NotificationDeliveryResult,
-  RenderedChannelCopy,
 } from "./types.js";
 
 const log = getLogger("notif-broadcaster");

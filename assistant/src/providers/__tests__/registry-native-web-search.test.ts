@@ -47,8 +47,8 @@ mock.module("../inference/adapter-factory.js", () => ({
   },
 }));
 
+import { clearConnectionProviderCache } from "../connection-provider-cache.js";
 import {
-  clearConnectionProviderCache,
   isNativeWebSearchCapableProvider,
   resolveProviderFromConnection,
 } from "../registry.js";
