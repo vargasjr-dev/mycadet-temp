@@ -173,30 +173,4 @@ export const mediaAssets = sqliteTable("media_assets", {
   updatedAt: integer("updated_at").notNull(),
 });
 
-export const processingStages = sqliteTable("processing_stages", {
-  id: text("id").primaryKey(),
-  assetId: text("asset_id")
-    .notNull()
-    .references(() => mediaAssets.id, { onDelete: "cascade" }),
-  stage: text("stage").notNull(),
-  status: text("status", {
-    enum: ["pending", "running", "completed", "failed"],
-  })
-    .notNull()
-    .default("pending"),
-  progress: integer("progress").notNull().default(0), // 0-100
-  lastError: text("last_error"),
-  startedAt: integer("started_at"),
-  completedAt: integer("completed_at"),
-});
 
-export const mediaKeyframes = sqliteTable("media_keyframes", {
-  id: text("id").primaryKey(),
-  assetId: text("asset_id")
-    .notNull()
-    .references(() => mediaAssets.id, { onDelete: "cascade" }),
-  timestamp: real("timestamp").notNull(),
-  filePath: text("file_path").notNull(),
-  metadata: text("metadata"), // JSON
-  createdAt: integer("created_at").notNull(),
-});

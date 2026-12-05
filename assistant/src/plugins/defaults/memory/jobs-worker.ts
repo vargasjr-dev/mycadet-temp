@@ -160,6 +160,9 @@ const SWEEP_POSTPONE_OFF_V1_MS = 6 * 60 * 60 * 1000;
  * the database — the worker completes them silently instead of throwing.
  */
 const LEGACY_JOB_TYPES = new Set([
+  // The media-processing skill was deleted outright; its ingest tool was the
+  // only enqueuer.
+  "media_processing",
   "embed_item",
   "extract_items",
   "batch_extract",
