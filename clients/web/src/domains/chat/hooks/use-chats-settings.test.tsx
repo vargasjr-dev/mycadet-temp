@@ -94,7 +94,7 @@ beforeEach(() => {
       backgroundInjection: "",
       resumeProcessingOnStartup: false,
     },
-    notifications: { newMessageEnabled: true },
+    notifications: { newMessageEnabled: true, dailySpendAlertUsd: null },
   });
   getConfig.mockClear();
   patchConfig.mockClear();
@@ -134,7 +134,10 @@ test("loads selected assistant settings only when opened", async () => {
 });
 test("a fresh session waits for current settings even when cached data exists", async () => {
   client.setQueryData(configKey("assistant-1"), savedConfig);
-  savedConfig = { ...savedConfig, notifications: { newMessageEnabled: false } };
+  savedConfig = {
+    ...savedConfig,
+    notifications: { newMessageEnabled: false, dailySpendAlertUsd: null },
+  };
   deferLoad = true;
   const hook = mount();
   expect(hook.result.current.state.status).toBe("loading");
@@ -228,7 +231,10 @@ test("submits only changed leaves once and updates the owning cache", async () =
   const hook = mount();
   await waitFor(() => expect(hook.result.current.state.status).toBe("ready"));
   client.setQueryData(configKey("assistant-2"), { marker: "other" });
-  savedConfig = { ...savedConfig, notifications: { newMessageEnabled: false } };
+  savedConfig = {
+    ...savedConfig,
+    notifications: { newMessageEnabled: false, dailySpendAlertUsd: null },
+  };
   deferSave = true;
   let saving: Promise<void> | undefined;
   act(() => {
@@ -297,7 +303,10 @@ test("late saves after unmount cannot restore old cache or close another modal",
 test("config invalidation refreshes values without hiding ready data", async () => {
   const hook = mount();
   await waitFor(() => expect(hook.result.current.state.status).toBe("ready"));
-  savedConfig = { ...savedConfig, notifications: { newMessageEnabled: false } };
+  savedConfig = {
+    ...savedConfig,
+    notifications: { newMessageEnabled: false, dailySpendAlertUsd: null },
+  };
   await act(() =>
     client.invalidateQueries({ queryKey: configKey("assistant-1") }),
   );

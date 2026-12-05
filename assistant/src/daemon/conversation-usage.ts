@@ -6,6 +6,7 @@ import type { UsageActor } from "../usage/actors.js";
 import { resolveUsageAttribution } from "../usage/attribution.js";
 import { UsageAttributionInput } from "../usage/attribution.js";
 import { UsageAttributionSnapshot } from "../usage/attribution.js";
+import { checkDailySpendAlert } from "../usage/daily-spend-alert.js";
 import { extractRawUsage } from "../usage/pricing.js";
 import type {
   AnthropicCacheCreationTokenDetails,
@@ -358,6 +359,9 @@ export function recordUsage(
       },
       pricing,
     );
+    void checkDailySpendAlert().catch((err: unknown) => {
+      log.warn({ err }, "Daily spend alert check failed (non-fatal)");
+    });
   } catch (err) {
     log.warn(
       { err, conversationId: ctx.conversationId },
