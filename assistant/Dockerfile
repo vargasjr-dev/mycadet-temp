@@ -202,7 +202,7 @@ RUN bun run scripts/smoke-container-workspace-dependencies.ts
 COPY skills /app/skills
 
 # Install assistant CLI launcher backed by the bundled assistant package
-RUN printf '#!/usr/bin/env sh\nexec bun run /app/assistant/src/index.ts "$@"\n' > /usr/local/bin/assistant && \
+RUN printf '#!/usr/bin/env sh\nexec bun run /app/assistant/src/cli.ts "$@"\n' > /usr/local/bin/assistant && \
     chmod +x /usr/local/bin/assistant
 
 # The image ships no Node, so `bunx <pkg>` follows a bin's `#!/usr/bin/env node`

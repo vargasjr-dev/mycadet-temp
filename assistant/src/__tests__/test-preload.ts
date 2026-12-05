@@ -68,7 +68,7 @@ process.env.CES_SOCKET_DIR = join(tmpRoot, "ces-ipc-absent");
 // `runtime/process-role.ts`) to keep the preload free of source-module imports;
 // the slot is typed by the ambient `CadetAssistantNamespace` global (declared
 // in `src/mycadet-namespace.d.ts`), so no import is needed to touch it.
-(globalThis.cadetAssistant ??= {}).mainDaemonProcess = true;
+(globalThis.cadetAssistant ??= {}).mainProcess = true;
 
 // --- Phase 2: install the IPC mock (no source-module imports) ---
 

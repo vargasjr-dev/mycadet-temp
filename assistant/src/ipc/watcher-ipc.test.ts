@@ -17,8 +17,6 @@ import {
   handleWatcherList,
   handleWatcherUpdate,
 } from "../runtime/routes/watcher-routes.js";
-import { registerWatcherProvider } from "../watcher/provider-registry.js";
-import type { WatcherProvider } from "../watcher/provider-types.js";
 import type { Watcher } from "../watcher/watcher-store.js";
 
 // ---------------------------------------------------------------------------
@@ -26,21 +24,6 @@ import type { Watcher } from "../watcher/watcher-store.js";
 // ---------------------------------------------------------------------------
 
 await initializeDb();
-
-const mockProvider: WatcherProvider = {
-  id: "test-provider",
-  displayName: "Test Provider",
-  requiredCredentialService: "test-cred",
-  async fetchNew() {
-    return { items: [], watermark: "w1" };
-  },
-  async getInitialWatermark() {
-    return "initial";
-  },
-  cleanup() {},
-};
-
-registerWatcherProvider(mockProvider);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -62,7 +45,7 @@ function createTestWatcher(overrides?: Record<string, unknown>): Watcher {
   const watcher = handleWatcherCreate({
     body: {
       name: "Test Watcher",
-      provider: "test-provider",
+      provider: "github",
       action_prompt: "Handle events",
       ...overrides,
     },
@@ -82,7 +65,7 @@ describe("watcher routes", () => {
     // Create
     const watcher = createTestWatcher();
     expect(watcher.name).toBe("Test Watcher");
-    expect(watcher.providerId).toBe("test-provider");
+    expect(watcher.providerId).toBe("github");
     expect(watcher.actionPrompt).toBe("Handle events");
     expect(watcher.enabled).toBe(true);
     expect(watcher.status).toBe("idle");
@@ -145,7 +128,7 @@ describe("watcher routes", () => {
         },
       });
     expect(badCall).toThrow(/Unknown provider "nonexistent"/);
-    expect(badCall).toThrow(/test-provider/);
+    expect(badCall).toThrow(/github/);
   });
 
   // -- Create: poll interval too low ------------------------------------------
@@ -155,7 +138,7 @@ describe("watcher routes", () => {
       handleWatcherCreate({
         body: {
           name: "Fast Watcher",
-          provider: "test-provider",
+          provider: "github",
           action_prompt: "Handle events",
           poll_interval_ms: 5000,
         },
@@ -201,7 +184,7 @@ describe("watcher routes", () => {
 
   test("watcher_create uses provider default credential_service when not overridden", () => {
     const watcher = createTestWatcher();
-    expect(watcher.credentialService).toBe("test-cred");
+    expect(watcher.credentialService).toBe("github");
   });
 
   test("watcher_create accepts credential_service override", () => {

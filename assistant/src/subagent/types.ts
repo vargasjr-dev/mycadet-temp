@@ -38,7 +38,6 @@ export const TERMINAL_STATUSES: ReadonlySet<SubagentStatus> =
  * passes through untouched.
  *
  * For the routes this closes a startup window rather than a steady state:
- * `setDbReady(true)` precedes `rehydrateFromDb()` in `daemon/lifecycle.ts`, so
  * a request can pass the DB gate while the manager is still empty and read rows
  * the rehydration has not yet normalized. Without the coercion a client
  * reconciling on its SSE reopen adopts `running`, and the later rehydration

@@ -87,4 +87,4 @@ if [ -n "${CADET_PROFILER_RUN_ID:-}" ] && [ -n "${CADET_PROFILER_MODE:-}" ]; the
 fi
 
 # shellcheck disable=SC2086
-exec bun --smol ${BUN_OPTIONS} run src/daemon/main.ts
+exec bun --smol ${BUN_OPTIONS} run src/main.ts
