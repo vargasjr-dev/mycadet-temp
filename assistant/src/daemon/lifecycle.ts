@@ -587,13 +587,12 @@ export async function runDaemon(): Promise<void> {
     log.error({ err }, "Subagent rehydration failed — continuing startup");
   }
 
-  startScheduler();
-
   await initializeProvidersAndTools();
 
   writePid(process.pid);
 
   const tasks: Task[] = [
+    startScheduler,
     startLexicalBackfillOnUpgrade,
     startRouteHost,
     startHeartbeatService,

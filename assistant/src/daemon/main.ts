@@ -1,11 +1,15 @@
 #!/usr/bin/env bun
-process.title = "cadet-daemon";
+process.title = "cadet-daemon"; // TODO: Rename this to `cadet-assistant`
 
 import { getDataDir, getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { runDaemon } from "./lifecycle.js";
 import { emitDaemonError } from "./startup-error.js";
 
+// TODOS:
+// Inline `runDaemon` into this file
+// move this file to `assistant/src/main.ts`
+// rename `runDaemon` to `main()`
 runDaemon().catch((err) => {
   // Try structured log first; fall back to console.error because
   // startDaemon() captures the child process's stderr to surface error

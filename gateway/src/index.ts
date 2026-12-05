@@ -19,6 +19,7 @@ process.title = "cadet-gateway";
 
 const log = getLogger("main");
 
+// TODO: rename this file to `main.ts`, bringing consistency with the assistant side
 async function main() {
   // Handlers install before anything can start: a signal during startup
   // drains whichever tasks have started so far.

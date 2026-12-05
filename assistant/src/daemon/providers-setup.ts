@@ -45,6 +45,7 @@ export async function initializeProvidersAndTools(): Promise<void> {
 }
 
 export function startWatcherProviders(): StopTask {
+  // TODO: do we need these register calls? or can the registry just start with these 6 in it?
   registerWatcherProvider(gmailProvider);
   registerWatcherProvider(googleCalendarProvider);
   registerWatcherProvider(githubProvider);
@@ -57,6 +58,7 @@ export function startWatcherProviders(): StopTask {
 }
 
 export function startMessagingProviders(): StopTask {
+  // TODO: Same question here?
   registerMessagingProvider(slackMessagingProvider);
   registerMessagingProvider(gmailMessagingProvider);
   registerMessagingProvider(outlookMessagingProvider);

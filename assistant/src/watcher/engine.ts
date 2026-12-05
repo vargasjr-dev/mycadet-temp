@@ -188,10 +188,9 @@ function renderFencedEvents(
   });
 }
 
-/**
- * Initialize the watcher engine. Call once at daemon startup.
- * Resets any watchers stuck in 'polling' state from a prior crash.
- */
+// TODO: move the log inside of `resetStuckWatchers`, 
+//       then delete this redundant method
+//       then rename `resetStuckWatchers` to `initWatcherEngine`
 export function initWatcherEngine(): void {
   const reset = resetStuckWatchers();
   if (reset > 0) {

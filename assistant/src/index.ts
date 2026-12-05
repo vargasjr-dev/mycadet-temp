@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 
+// TODO: delete this file and make src/cli.ts the entrypoint
+
 import { red } from "./cli/lib/cli-colors.js";
 import {
   detectUnknownCommand,

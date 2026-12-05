@@ -1,3 +1,4 @@
+# TODO - delete all of these `docker-kata-*` scripts if they're not used
 #!/usr/bin/env sh
 
 . /app/assistant/docker-kata-runtime-family.sh
