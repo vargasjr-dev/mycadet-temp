@@ -292,7 +292,9 @@
     "addressLabel": "助手地址",
     "addressPlaceholder": "https://your-assistant.ts.net",
     "approveTitle": "在助手所在的机器上确认此配对",
-    "waiting": "等待确认…"
+    "waiting": "等待确认…",
+    "scanQr": "扫描二维码",
+    "scanRejected": "该二维码不包含助手地址。"
   },
   "vellumMigration": {
     "title": "从 Vellum 导入",

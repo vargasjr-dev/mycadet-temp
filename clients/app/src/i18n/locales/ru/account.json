@@ -292,7 +292,9 @@
     "addressLabel": "Адрес ассистента",
     "addressPlaceholder": "https://your-assistant.ts.net",
     "approveTitle": "Подтвердите эту пару на машине ассистента",
-    "waiting": "Ожидаем подтверждения…"
+    "waiting": "Ожидаем подтверждения…",
+    "scanQr": "Сканировать QR-код",
+    "scanRejected": "Этот QR-код не содержит адрес ассистента."
   },
   "vellumMigration": {
     "title": "Импорт из Vellum",

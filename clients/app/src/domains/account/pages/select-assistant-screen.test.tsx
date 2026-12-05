@@ -334,11 +334,16 @@ test("an empty list offers creation into the hosting chooser", async () => {
   );
 });
 
-test("401 displays sign-in without running Web account or onboarding probes", async () => {
+test("401 keeps the chooser quiet about sign-in and skips Web account or onboarding probes", async () => {
+  // The surprise sign-in affordance is gone on purpose: an assistant-status
+  // probe resolving unauthenticated mid-session used to flash a sign-in
+  // button into a list the user can't act on. The chooser stays as-is —
+  // the welcome front door and the pair page own the sign-in paths.
   request.mockResolvedValueOnce(new Response(null, { status: 401 }));
   setup();
-  await screen.findByText("Please sign in to continue.");
-  expect(screen.getByRole("link").getAttribute("href")).toBe("/account/login");
+  await screen.findByRole("button", { name: "Hatch a new assistant" });
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByText("Please sign in to continue.")).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
 });
 

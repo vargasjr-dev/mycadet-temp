@@ -65,7 +65,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock Cadet with Face ID to access your conversations.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Allow Cadet to take photos and videos to attach to messages.</string>
+	<string>Allow Cadet to take photos and videos to attach to messages, and scan QR codes to pair with your assistant.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Cadet uses the microphone to record voice messages and dictate prompts to your assistant.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
