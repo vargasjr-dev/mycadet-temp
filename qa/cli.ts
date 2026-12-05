@@ -9,10 +9,10 @@
  *
  * Usage:
  *
- *   bun qa/cli.ts image push [--registry-image <ref>]
- *   bun qa/cli.ts create --name qa-desktop-1108
- *   bun qa/cli.ts exec --name qa-desktop-1108 -- <command>...
- *   bun qa/cli.ts delete --name qa-desktop-1108
+ *   qa image push
+ *   qa create --name qa-desktop-1108
+ *   qa exec --name qa-desktop-1108 -- <command>...
+ *   qa delete --name qa-desktop-1108
  *
  * Create publishes the cadet-qa VOLUME first (the repo, its installs, both
  * prebuilt client dists) and mounts it at /qa — see the
@@ -34,6 +34,8 @@ import {
 
 const QA_IMAGE_NAME = "cadet-qa";
 const QA_IMAGE_REF = `sandbox/${QA_IMAGE_NAME}:latest`;
+/** The registry image every push imports — build it where egress exists, push it, then run `qa image push`. */
+const QA_REGISTRY_IMAGE = "docker.io/mycadet/cadet-qa:latest";
 
 /**
  * The sandbox volume the QA tree rides on, mounted at /qa. The volume
@@ -50,24 +52,21 @@ const QA_VOLUME_NAMESPACE_ENV = "BASETEN_VOLUME_NAMESPACE";
 const QA_SANDBOX_MEMORY_MB = 4096;
 
 /**
- * Assemble the `baseten sandbox image push` argv. Baseten builds from
- * exactly one source: `--dir` (it builds this directory Baseten-side) or
- * `--registry-image` (it imports an image another builder pushed — the
- * egress path, since Baseten's builder can't reach dl.google.com for the
- * Android SDK). Exported for the tests.
+ * Assemble the `baseten sandbox image push` argv. The push IMPORTS the
+ * registry image — Baseten's own builder can't reach dl.google.com for the
+ * Android SDK, so the image is built where egress exists (any machine or
+ * runner: docker build + docker push) and this command brings it in.
+ * Exported for the tests.
  */
-export function buildImagePushArgs(
-  options: { wait?: boolean; registryImage?: string } = {},
-): string[] {
+export function buildImagePushArgs(options: { wait?: boolean } = {}): string[] {
   return [
     "sandbox",
     "image",
     "push",
     "--name",
     QA_IMAGE_NAME,
-    ...(options.registryImage
-      ? ["--registry-image", options.registryImage]
-      : ["--dir", import.meta.dir]),
+    "--registry-image",
+    QA_REGISTRY_IMAGE,
     ...(options.wait ?? true ? ["--wait"] : []),
   ];
 }
@@ -229,12 +228,9 @@ const COMMANDS: Record<string, (argv: string[]) => void> = {
   image: (argv) => {
     const [sub, ...rest] = argv;
     if (sub !== "push") {
-      throw new Error("usage: image push [--registry-image <ref>] [--no-wait]");
+      throw new Error("usage: image push [--no-wait]");
     }
-    pushImage({
-      wait: !rest.includes("--no-wait"),
-      registryImage: flag(rest, "--registry-image") ?? undefined,
-    });
+    pushImage({ wait: !rest.includes("--no-wait") });
   },
   create: (argv) => {
     createSandbox(requireName(argv, "create"))
@@ -264,7 +260,7 @@ if (import.meta.main) {
   const [command, ...argv] = process.argv.slice(2);
   const handler = command ? COMMANDS[command] : undefined;
   if (!handler) {
-    console.error("usage: bun qa/cli.ts <image|create|exec|delete> [args]");
+    console.error("usage: qa <image|create|exec|delete> [args]");
     process.exit(2);
   }
   handler(argv);

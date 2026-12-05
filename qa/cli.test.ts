@@ -9,27 +9,8 @@ import {
 } from "./cli";
 
 describe("buildImagePushArgs", () => {
-  test("pushes the cadet-QA image from its own directory", () => {
+  test("imports the registry image — the egress path for the Android SDK", () => {
     expect(buildImagePushArgs()).toEqual([
-      "sandbox",
-      "image",
-      "push",
-      "--name",
-      "cadet-qa",
-      "--dir",
-      import.meta.dir,
-      "--wait",
-    ]);
-  });
-
-  test("--no-wait drops the wait flag", () => {
-    expect(buildImagePushArgs({ wait: false })).not.toContain("--wait");
-  });
-
-  test("--registry-image swaps the source from the directory to the registry", () => {
-    expect(
-      buildImagePushArgs({ registryImage: "docker.io/mycadet/cadet-qa:latest" }),
-    ).toEqual([
       "sandbox",
       "image",
       "push",
@@ -39,6 +20,10 @@ describe("buildImagePushArgs", () => {
       "docker.io/mycadet/cadet-qa:latest",
       "--wait",
     ]);
+  });
+
+  test("--no-wait drops the wait flag", () => {
+    expect(buildImagePushArgs({ wait: false })).not.toContain("--wait");
   });
 });
 

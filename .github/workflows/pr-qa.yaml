@@ -40,7 +40,7 @@ jobs:
         # The unit tests only — docker-hatch.test.ts fails without image
         # refs by design (a release must never pass because its detector
         # was unconfigured); it runs in the integration job.
-        run: bun test index.test.ts
+        run: bun test cli.test.ts
 
   integration:
     name: Edited Integration Tests
