@@ -143,7 +143,12 @@ const eslintConfig = defineConfig([
   // `"error"`: a soft rule would let hoisted daemon imports creep back in.
   {
     files: ["src/cli/commands/**/*.ts"],
-    ignores: ["src/cli/commands/**/__tests__/**"],
+    // Tests are free to statically import daemon internals — the rule exists
+    // to keep production command files' graphs lean.
+    ignores: [
+      "src/cli/commands/**/__tests__/**",
+      "src/cli/commands/**/*.test.ts",
+    ],
     plugins: {
       cli: { rules: { "no-daemon-internals": cliNoDaemonInternals } },
     },
