@@ -29,14 +29,14 @@ describe("account operator rows", () => {
   });
 
   test("a dial without a cloud token is a 401", async () => {
-    const request = {
+    const request: OperatorRequest = {
       assistant: null,
       method: "GET",
       path: "/v1/account/subscription",
       headers: new Headers(),
       body: null,
-      signal: new AbortController().signal,
-    } as unknown as OperatorRequest;
+      signal: null,
+    };
     const subscription = await runAccountSubscriptionRoute(request);
     expect(subscription.status).toBe(401);
     const waitlist = await runAccountWaitlistRoute(request);
