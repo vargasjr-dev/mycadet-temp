@@ -21,6 +21,10 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import {
+  minimalValidPng,
+  pngWithEncoderHole,
+} from "./__tests__/fixtures/image-structure-fixtures.js";
 import { PluginLogger } from "./hooks/types.js";
 import { PostModelCallContext } from "./hooks/types.js";
 import { StopContext } from "./hooks/types.js";
@@ -245,11 +249,53 @@ describe("image-recovery post-model-call hook — direct", () => {
     });
   });
 
+  test("'Invalid image or video input' rejection → notes the corrupt image out and continues", async () => {
+    // GIVEN a provider rejection in the wording corrupt payload actually
+    // produced (a valid signature and IHDR over a broken chunk stream), over
+    // a history carrying that image. No resize can repair corrupt bytes, so
+    // recovery must note the image out — naming its attachment — rather than
+    // try to shrink it.
+    const corruptImageData = pngWithEncoderHole().toString("base64");
+    const messages: Message[] = [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "what does the screen show?" },
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: "image/png",
+              data: corruptImageData,
+            },
+            _attachmentId: "att-corrupt-e2e",
+          },
+        ],
+      },
+    ];
+    const ctx = makePostModelCallCtx({
+      messages,
+      error: new Error("Invalid image or video input"),
+    });
+
+    // WHEN the hook runs.
+    await postModelCall(ctx);
+
+    // THEN it retries with the corrupt image noted out by reference.
+    expect(ctx.decision).toBe("continue");
+    expect(JSON.stringify(ctx.messages)).not.toContain(corruptImageData);
+    expect(JSON.stringify(ctx.messages)).toContain("att-corrupt-e2e");
+    expect(ctx.messages[0].content).toContainEqual({
+      type: "text",
+      text: "what does the screen show?",
+    });
+  });
+
   test("media-type-mismatch rejection → relabels the mislabeled image and continues", async () => {
-    // GIVEN a stored history holding a normally-sized PNG declared as
-    // image/jpeg (a renamed file — clients derive the MIME from the
-    // extension), and the provider rejection that mismatch produces.
-    const pngData = makePngBase64(1024, 768);
+    // GIVEN a stored history holding a valid PNG declared as image/jpeg (a
+    // renamed file — clients derive the MIME from the extension), and the
+    // provider rejection that mismatch produces.
+    const pngData = minimalValidPng().toString("base64");
     const mislabeled: ContentBlock = {
       type: "image",
       source: { type: "base64", media_type: "image/jpeg", data: pngData },

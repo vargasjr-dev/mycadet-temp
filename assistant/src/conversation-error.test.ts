@@ -540,6 +540,37 @@ describe("classifyConversationError", () => {
       expect(result.userMessage.toLowerCase()).toContain("image");
     });
 
+    it("classifies 'Invalid image or video input' as image_unprocessable (non-retryable)", () => {
+      // The wording corrupt image bytes actually produced on a
+      // Baseten-served model (a valid signature and IHDR over a broken chunk
+      // stream). Routes to the image-recovery classification, not the generic
+      // PROVIDER_API surface.
+      const err = new ProviderError(
+        "Invalid image or video input",
+        "openai",
+        400,
+      );
+      const result = classifyConversationError(err, baseCtx);
+      expect(result.code).toBe("IMAGE_TOO_LARGE");
+      expect(result.errorCategory).toBe("image_unprocessable");
+      expect(result.retryable).toBe(false);
+      expect(result.userMessage.toLowerCase()).toContain("image");
+    });
+
+    it("classifies 'Native multimodal prefill failed' as image_unprocessable (non-retryable)", () => {
+      // The vLLM-family wording the same corrupt payload produced.
+      const err = new ProviderError(
+        "Native multimodal prefill failed",
+        "openai",
+        400,
+      );
+      const result = classifyConversationError(err, baseCtx);
+      expect(result.code).toBe("IMAGE_TOO_LARGE");
+      expect(result.errorCategory).toBe("image_unprocessable");
+      expect(result.retryable).toBe(false);
+      expect(result.userMessage.toLowerCase()).toContain("image");
+    });
+
     it("does not steal generic 400s that happen to mention 'image'", () => {
       const err = new ProviderError(
         "invalid request: image source is missing",

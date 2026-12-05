@@ -46,8 +46,7 @@ const {
   _resetCredentialMetadataCacheForTests,
 } = await import("../tools/credentials/metadata-store.js");
 
-const { acpSpawnCredentialDenialReason } =
-  await import("./prepare-agent-env.js");
+const { acpSpawnCredentialDenialReason } = await import("./spawn-policy.js");
 
 const { hasAcpConnectCardRaised, markAcpConnectCardRaised } =
   await import("./acp-connect-card-state.js");
@@ -78,6 +77,7 @@ const {
   forgetAcpClaudeRenewalStateIfUnbound,
   clearAcpClaudeRefreshToken,
   isAcpClaudeTokenExpiring,
+  conversationHasCurrentAcpMarker,
 } = await import("./acp-claude-oauth.js");
 
 /**
@@ -270,7 +270,7 @@ describe("storeAcpClaudeToken", () => {
     // makes the spawn read fail, the status check keeps the Connect card
     // offered, and completing Connect repairs the policy so the retry after
     // a successful sign-in succeeds. The per-shape repair details are covered
-    // by the repairAcpSpawnPolicy suite in prepare-agent-env.test.ts.
+    // by the repairAcpSpawnPolicy suite in spawn-policy.test.ts.
     upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
       allowedTools: [ACP_SPAWN_TOOL],
       allowedDomains: ["api.anthropic.com"],
@@ -777,6 +777,60 @@ describe("acpConnectCardStillWarranted: a resolved credential Claude already ref
       (warranted) => {
         expect(warranted).toBe(false);
       },
+    );
+  });
+});
+
+describe("conversationHasCurrentAcpMarker", () => {
+  const REFUSED = claudeTokenDigest("sk-ant-oat-refused");
+
+  beforeEach(() => {
+    clearHistory();
+    // Earlier describes configure a `claude` agent; the scan resolves the
+    // credential a spawn would pick, and that config would answer for the
+    // helper's default agent. These cases want a resolver with no config.
+    acpConfig.setConfig({ agents: {} });
+  });
+
+  test("false for a conversation that has never failed", async () => {
+    expect(await conversationHasCurrentAcpMarker("conv-clean")).toBe(false);
+  });
+
+  test("true while a marker names the credential a spawn would resolve", async () => {
+    // No vault token in this suite, so the resolver reports none and the
+    // comparison treats an unknown as no evidence of repair.
+    insertHistoryRow({
+      id: "run-marked",
+      parentConversationId: "conv-marked",
+      status: "failed",
+      authErrorCode: "acp_claude_auth_required",
+      authErrorCredential: REFUSED,
+    });
+
+    expect(await conversationHasCurrentAcpMarker("conv-marked")).toBe(true);
+  });
+
+  test("false for a conversation whose rows carry no marker", async () => {
+    insertHistoryRow({
+      id: "run-plain",
+      parentConversationId: "conv-plain",
+      status: "completed",
+    });
+
+    expect(await conversationHasCurrentAcpMarker("conv-plain")).toBe(false);
+  });
+
+  test("scoped to its own conversation", async () => {
+    insertHistoryRow({
+      id: "run-elsewhere",
+      parentConversationId: "conv-other",
+      status: "failed",
+      authErrorCode: "acp_claude_auth_required",
+      authErrorCredential: REFUSED,
+    });
+
+    expect(await conversationHasCurrentAcpMarker("conv-asked-about")).toBe(
+      false,
     );
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "mycadet",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/vargasjr-dev/mycadet-temp.git"
@@ -20,12 +20,12 @@
     "npm-shrinkwrap.json"
   ],
   "dependencies": {
-    "@mycadet/assistant": "0.14.0",
-    "@mycadet/cli": "0.14.0",
-    "@mycadet/credential-executor": "0.14.0",
-    "@mycadet/gateway": "0.14.0",
-    "@mycadet/app": "0.14.0",
-    "@mycadet/web": "0.14.0"
+    "@mycadet/assistant": "0.14.1",
+    "@mycadet/cli": "0.14.1",
+    "@mycadet/credential-executor": "0.14.1",
+    "@mycadet/gateway": "0.14.1",
+    "@mycadet/app": "0.14.1",
+    "@mycadet/web": "0.14.1"
   },
   "overrides": {
     "drizzle-orm": "0.45.2",

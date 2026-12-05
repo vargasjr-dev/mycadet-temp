@@ -54,6 +54,12 @@ const helperCall = mock(defaultHelperCall);
 
 let onFocus: (() => void) | null = null;
 
+// Shared handle so a test can take the read away entirely (Linux Electron
+// ships no `systemPreferences.getMediaAccessStatus`) and hand it back.
+const systemPreferencesMock: Record<string, unknown> = {
+  getMediaAccessStatus: mediaStatus,
+};
+
 mock.module("electron", () =>
   electronMock({
     app: {
@@ -70,7 +76,7 @@ mock.module("electron", () =>
     },
     BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null },
     shell: { openExternal },
-    systemPreferences: { getMediaAccessStatus: mediaStatus },
+    systemPreferences: systemPreferencesMock,
     Notification: FakeNotification,
   }),
 );
@@ -290,4 +296,17 @@ test("a throwing shell read surfaces in the item's error field", async () => {
   >;
   expect(state.screen.status).toBe("unknown");
   expect(state.screen.error).toBe("consent store unreachable");
+});
+
+test("the microphone answers granted where the OS read is absent (Linux)", async () => {
+  // Linux Electron has no `systemPreferences.getMediaAccessStatus` at all:
+  // the default read must not throw and must not hold the mic hostage.
+  delete systemPreferencesMock.getMediaAccessStatus;
+  try {
+    await expect(
+      handlers.get(PERMISSIONS_GET_STATE)!([]),
+    ).resolves.toMatchObject({ microphone: { status: "granted" } });
+  } finally {
+    systemPreferencesMock.getMediaAccessStatus = mediaStatus;
+  }
 });

@@ -2260,17 +2260,26 @@ jobs:
           echo "::notice::merge-back PR armed for auto-merge — it lands as soon as the code-owner approval arrives"
           exit 0
   release-ios:
-    needs: [extract-version, build-chrome-extension]
-    if: ${{ false }} # offline on the prod channel — the dev channel proves ios out first; bring back online by deleting this marker
+    # build-chrome-extension is offline (its own if: false marker); needs on
+    # a skipped job would silently skip the whole ios release.
+    needs: [extract-version]
+    # Canary: a failed ios leg (e.g. missing signing secrets on the
+    # environment) must not red the release.
+    permissions:
+      contents: read
     uses: ./.github/workflows/release-ios.yaml
     with:
       environment: production
       version: ${{ needs.extract-version.outputs.version }}
+      tolerate_failure: true
     secrets: inherit
 
   release-android:
-    needs: [extract-version, build-chrome-extension]
-    if: ${{ false }} # offline on this channel for now; bring back online by deleting this marker
+    # build-chrome-extension is offline (its own if: false marker); needs on
+    # a skipped job would silently skip the whole android release.
+    needs: [extract-version]
+    # Canary: a failed android leg (e.g. missing Play publisher secrets on
+    # the environment) must not red the release.
     permissions:
       contents: read
       id-token: write
@@ -2278,6 +2287,7 @@ jobs:
     with:
       environment: production
       version: ${{ needs.extract-version.outputs.version }}
+      tolerate_failure: true
     secrets: inherit
 
   build-windows:

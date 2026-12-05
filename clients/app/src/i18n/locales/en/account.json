@@ -32,7 +32,8 @@
     "signedInSubtitle": "You are signed in.",
     "goToAssistant": "Go to your assistant",
     "signOut": "Sign out",
-    "manageAssistants": "Manage assistants"
+    "manageAssistants": "Manage assistants",
+    "viewProfile": "View profile"
   },
   "loginPage": {
     "signUp": "Sign up",
@@ -313,5 +314,24 @@
     "retireSection": "Retire",
     "retireHint": "Retiring deletes this assistant permanently — its data, its backups on Cadet Cloud, and its sign-in. This cannot be undone.",
     "retire": "Retire Assistant"
+  },
+  "profilePage": {
+    "title": "Profile",
+    "subtitle": "Your account and the assistants it holds.",
+    "loading": "Loading your profile...",
+    "signInRequired": "Sign in to see your profile.",
+    "signIn": "Sign in",
+    "backToAccount": "Back to account",
+    "accountSection": "Account",
+    "name": "Name",
+    "email": "Email",
+    "userId": "User ID",
+    "assistantsSection": "Your assistants",
+    "assistantsLoadFailed": "The assistant list failed to load.",
+    "retry": "Try again",
+    "assistantsEmpty": "No assistants on this account yet.",
+    "assistantsUnauthenticated": "Sign in to see your assistants.",
+    "hatched": "Hatched",
+    "manageHint": "Open an assistant to manage backups, upgrades, and exports."
   }
 }

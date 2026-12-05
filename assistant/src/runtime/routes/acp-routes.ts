@@ -13,12 +13,10 @@ import {
   acpAuthMarkerStillCurrent,
   MARKER_SCAN_LIMIT,
 } from "../../acp/acp-auth-marker-store.js";
+import { resolvedClaudeCredentialDigest } from "../../acp/acp-claude-oauth.js";
 import { resolveAgentWithAutoInstall } from "../../acp/auto-install.js";
 import { getAcpSessionManager } from "../../acp/index.js";
-import {
-  prepareAgentEnv,
-  resolvedClaudeCredentialDigest,
-} from "../../acp/prepare-agent-env.js";
+import { prepareAgentEnv } from "../../acp/prepare-agent-env.js";
 import { formatResolveFailure } from "../../acp/resolve-agent.js";
 import {
   AcpResumeError,

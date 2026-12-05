@@ -1,3 +1,5 @@
+import type { StopTask } from "@mycadet/shared/lifecycle";
+
 import { resolveSingleRouteProfileKey } from "../config/llm-resolver.js";
 import { getConfig } from "../config/loader.js";
 import { findConversationOrSubagent } from "../daemon/conversation-registry.js";
@@ -510,7 +512,7 @@ function emitScheduleWorkerDownNotification(consecutiveFailures: number): void {
   });
 }
 
-export function startScheduler(): SchedulerHandle {
+export function startScheduler(): StopTask {
   // Schedule execution is owned by the schedule worker process; spawn it now as
   // a child of the daemon so it is running immediately. Fire-and-forget — a
   // worker failure must never block boot. The daemon's own tick below runs only
@@ -589,7 +591,7 @@ export function startScheduler(): SchedulerHandle {
     },
   };
 
-  return instance;
+  return instance.stop;
 }
 
 /**

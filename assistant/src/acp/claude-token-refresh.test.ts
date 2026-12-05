@@ -51,7 +51,7 @@ mock.module("./acp-claude-oauth.js", () => ({
   persistRefreshedAcpClaudeTokens,
   clearAcpClaudeRefreshToken,
 }));
-mock.module("./prepare-agent-env.js", () => ({
+mock.module("./spawn-policy.js", () => ({
   acpSpawnCredentialDenialReason,
 }));
 mock.module("../security/oauth2.js", () => ({ refreshOAuth2Token }));

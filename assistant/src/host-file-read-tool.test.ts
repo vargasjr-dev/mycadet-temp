@@ -3,6 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
+import {
+  minimalValidJpeg,
+  minimalValidPng,
+} from "./__tests__/fixtures/image-structure-fixtures.js";
 import type { HostFileInput } from "./daemon/host-file-proxy.js";
 import type { ToolExecutionResult } from "./tools/types.js";
 
@@ -54,18 +58,6 @@ afterEach(() => {
   mockFileProxyRequestFn = () =>
     Promise.resolve({ content: "", isError: false });
 });
-
-// Minimal valid JPEG: FF D8 FF E0 header
-const JPEG_HEADER = Buffer.from([
-  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01,
-  0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
-]);
-
-// Minimal PNG header
-const PNG_HEADER = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
-  0x48, 0x44, 0x52,
-]);
 
 describe("host_file_read tool", () => {
   test("rejects relative paths", async () => {
@@ -207,7 +199,7 @@ describe("host_file_read image support", () => {
             source: {
               type: "base64",
               media_type: "image/png",
-              data: PNG_HEADER.toString("base64"),
+              data: minimalValidPng().toString("base64"),
             },
           },
         ],
@@ -244,7 +236,7 @@ describe("host_file_read image support", () => {
   test("returns image content block for .png file", async () => {
     const dir = makeTempDir();
     const filePath = join(dir, "screenshot.png");
-    writeFileSync(filePath, PNG_HEADER);
+    writeFileSync(filePath, minimalValidPng());
 
     const result = await hostFileReadTool.execute(
       { path: filePath },
@@ -263,7 +255,7 @@ describe("host_file_read image support", () => {
   test("returns correct media type for .jpg file", async () => {
     const dir = makeTempDir();
     const filePath = join(dir, "photo.jpg");
-    writeFileSync(filePath, JPEG_HEADER);
+    writeFileSync(filePath, minimalValidJpeg());
 
     const result = await hostFileReadTool.execute(
       { path: filePath },

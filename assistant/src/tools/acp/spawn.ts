@@ -10,12 +10,10 @@ import {
 } from "../../acp/auth-required.js";
 import { resolveAgentWithAutoInstall } from "../../acp/auto-install.js";
 import { getAcpSessionManager } from "../../acp/index.js";
-import {
-  ACP_CLAUDE_OAUTH_MISSING_CODE,
-  prepareAgentEnv,
-} from "../../acp/prepare-agent-env.js";
+import { prepareAgentEnv } from "../../acp/prepare-agent-env.js";
 import { formatResolveFailure } from "../../acp/resolve-agent.js";
 import { claudeResumeHint } from "../../acp/resume-hint.js";
+import { ACP_CLAUDE_OAUTH_MISSING_CODE } from "../../acp/spawn-policy.js";
 import { ACP_CLAUDE_AUTH_REQUIRED_CODE } from "../../api/events/acp-auth-required.js";
 import { throwIfCancelled } from "../../plugin-api/tool-cancellation.js";
 import { FailedDependencyError } from "../../runtime/routes/errors.js";

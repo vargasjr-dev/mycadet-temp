@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-import { emitDaemonError } from "../daemon/startup-error.js";
+import { emitError } from "../daemon/startup-error.js";
 import {
   startRuntimeHttpServer,
   stopRuntimeHttpServer,
@@ -95,7 +95,7 @@ describe("runtime HTTP port collision", () => {
         () => null,
         (e: unknown) => e,
       );
-      emitDaemonError(err);
+      emitError(err);
 
       // THEN the structured line categorizes the failure as PORT_IN_USE
       const line = written.find((entry) => entry.includes("DAEMON_ERROR:"));

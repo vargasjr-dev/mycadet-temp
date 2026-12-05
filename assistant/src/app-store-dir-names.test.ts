@@ -401,22 +401,6 @@ describe("getAppDirPath()", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Guard test: no file outside app-store.ts constructs getAppsDir() + appId
-// (Note: the primary guard test is in app-dir-path-guard.test.ts; this is
-//  a complementary check that we can import and use the guard-relevant
-//  functions without issues.)
-// ---------------------------------------------------------------------------
-
-describe("guard: getAppsDir + appId path construction", () => {
-  test("app-dir-path-guard.test.ts exists and covers this concern", () => {
-    // This is a meta-test to ensure the guard test file is present
-    expect(existsSync(join(__dirname, "app-dir-path-guard.test.ts"))).toBe(
-      true,
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
 // resolveAppSource(): an id off the wire either resolves or does not
 // ---------------------------------------------------------------------------
 
