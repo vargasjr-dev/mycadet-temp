@@ -7,13 +7,16 @@ import { type StopTask } from "@mycadet/shared/lifecycle";
 import { getConfig } from "../config/loader.js";
 import type { HeartbeatConfig } from "../config/schemas/heartbeat.js";
 import { warmGuardianBindings } from "../contacts/guardian-delivery-reader.js";
+import { findConversation } from "../daemon/conversation-registry.js";
 import {
   checkDiskPressureBackgroundGate,
   diskPressureBackgroundSkipLogFields,
   shouldLogDiskPressureBackgroundSkip,
 } from "../daemon/disk-pressure-background-gate.js";
+import { emitBackgroundFailureSignal } from "../notifications/background-failure-signal.js";
 import { emitNotificationSignal } from "../notifications/emit-signal.js";
 import { isLifecycleQuiesced } from "../persistence/lifecycle-quiesce.js";
+import { getConversationUsageTotals } from "../persistence/llm-usage-store.js";
 import {
   GUARDIAN_PERSONA_TEMPLATE,
   resolveGuardianPersona,
@@ -24,9 +27,14 @@ import { runBackgroundJob } from "../runtime/background-job-runner.js";
 import { hasReceivedUserMessage } from "../runtime/pre-first-message-gate.js";
 import { computeNextRunAt } from "../schedule/recurrence-engine.js";
 import {
+  describeRunOverspend,
+  startRunCostGuard,
+} from "../schedule/run-cost-guard.js";
+import {
   hourInTimeZone,
   resolveScheduleTimezone,
 } from "../schedule/schedule-timezone.js";
+import { createAbortReason } from "../util/abort-reasons.js";
 import { readTextFileSync } from "../util/fs.js";
 import { getWorkspaceDir, getWorkspacePromptPath } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
@@ -131,6 +139,12 @@ export interface HeartbeatDeps {
   getCurrentHour?: () => number;
   /** Override for "now", for testing timezone-aware active hours. */
   now?: () => Date;
+  /** Override for a run conversation's LLM spend in USD, for testing. */
+  readConversationCostUsd?: (conversationId: string) => number;
+}
+
+function readConversationCostUsd(conversationId: string): number {
+  return getConversationUsageTotals(conversationId).estimatedCost;
 }
 
 export class HeartbeatService {
@@ -778,6 +792,30 @@ export class HeartbeatService {
     // surfacing to the guardian, it calls the `notifications` skill
     // directly — no in-band marker.
     let conversationId: string | undefined;
+    // Each heartbeat run gets a fresh conversation, so its spend is that
+    // conversation's usage (subagent conversations it starts are not counted).
+    const limitUsd = getConfig().heartbeat.maxRunCostUsd;
+    const costGuard = startRunCostGuard({
+      runId,
+      limitUsd,
+      readCostUsd: () =>
+        conversationId
+          ? (this.deps.readConversationCostUsd ?? readConversationCostUsd)(
+              conversationId,
+            )
+          : 0,
+      onExceeded: (costUsd) => {
+        log.warn(
+          { runId, conversationId, costUsd, limitUsd },
+          "Heartbeat run went over its spending limit; stopping it",
+        );
+        if (conversationId) {
+          findConversation(conversationId)?.abort(
+            createAbortReason("spend_limit", "heartbeat", conversationId),
+          );
+        }
+      },
+    });
     const result = await runBackgroundJob({
       jobName: "heartbeat",
       source: "heartbeat",
@@ -799,6 +837,28 @@ export class HeartbeatService {
         });
       },
     });
+
+    // First error wins: a run that already failed keeps that failure, which
+    // the runner has reported. A stopped run ends as a cancelled turn, so it
+    // reaches here as ok.
+    const overspendUsd = costGuard.finish();
+    if (result.ok && overspendUsd !== null && limitUsd !== null) {
+      const message = describeRunOverspend(overspendUsd, limitUsd);
+      completeHeartbeatRun(runId, {
+        status: "error",
+        conversationId: result.conversationId,
+        error: message,
+      });
+      emitBackgroundFailureSignal({
+        jobName: "heartbeat",
+        sourceChannel: "assistant_tool",
+        sourceContextId: result.conversationId,
+        errorKind: "cost_limit",
+        errorMessage: message,
+        failureSummary: message,
+      });
+      return;
+    }
 
     if (result.ok) {
       if (includedReengagement) {

@@ -13,6 +13,8 @@ import { isObjectRecord } from "./object.js";
 export type AbortReasonKind =
   /** A scheduled run exhausted its execution budget. */
   | "schedule_timeout"
+  /** A background run went over its per-run spending limit. */
+  | "spend_limit"
   /** User explicitly hit Stop / Esc on the active conversation. */
   | "user_cancel"
   /** A new user message arrived for the same conversation, preempting the in-flight turn. */

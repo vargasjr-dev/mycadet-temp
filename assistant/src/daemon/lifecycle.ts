@@ -77,7 +77,6 @@ import {
 } from "./providers-setup.js";
 import { startResourcePressureGuardForLifecycle } from "./resource-pressure-guard-lifecycle.js";
 import { installShutdownHandlers } from "./shutdown-handlers.js";
-import { broadcastDaemonStatus } from "./status.js";
 
 const log = getLogger("lifecycle");
 
@@ -597,32 +596,12 @@ export async function runDaemon(): Promise<void> {
   // main event loop.
   startMonitoring();
 
-  // Pre-warm the route host subprocess when `userRoutes.host.enabled` is set
-  // (no-op otherwise). Fire-and-forget — never blocks boot.
-  startRouteHost();
-
-  // The runtime HTTP server is up; broadcast the fresh daemon status so
-  // connected clients pick up the transition.
-  broadcastDaemonStatus();
-
-  // Initialize providers and tools after the HTTP server is listening so
-  // health-check and pairing requests can be served immediately.  Wrapped in
-  // its own try/catch so a failure here doesn't tear down the running HTTP
-  // server (providers were already initialized earlier in startup and tools
-  // are resolved lazily at conversation creation time).
-  try {
-    log.info("Daemon startup: initializing providers and tools");
-    await initializeProvidersAndTools(config);
-  } catch (err) {
-    log.warn(
-      { err },
-      "Provider/tool initialization failed — continuing with degraded functionality",
-    );
-  }
+  await initializeProvidersAndTools();
 
   writePid(process.pid);
 
   const tasks: Task[] = [
+    startRouteHost,
     startHeartbeatService,
     startResumeConversations,
     startEmbeddingRuntimeManager,

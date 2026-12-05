@@ -1,0 +1,580 @@
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
+
+import { z } from "zod";
+
+import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
+import type { AssistantEvent } from "./api/index.js";
+import { getObjectProperty } from "./util/object.js";
+
+setBroadcastOverrideForTesting(() => {});
+
+import {
+  addMessage,
+  ensureConversationExists,
+} from "./persistence/conversation-crud.js";
+import { initializeDb } from "./persistence/db-init.js";
+
+beforeAll(async () => {
+  await initializeDb();
+});
+
+// The surface helpers write through the REAL persistence layer. Observe the
+// writes with a pass-through spy on the real module namespace: call counts
+// stay visible (the debounced-write tests pin them) while every write still
+// lands in SQLite.
+const crudModule = await import("./persistence/conversation-crud.js");
+const realUpdateMessageContent = crudModule.updateMessageContent;
+let writes: Array<{ id: string; content: unknown }> = [];
+spyOn(crudModule, "updateMessageContent").mockImplementation(
+  (messageId: string, newContent: string, metadataUpdates?) => {
+    writes.push({ id: messageId, content: JSON.parse(newContent) });
+    return realUpdateMessageContent(messageId, newContent, metadataUpdates);
+  },
+);
+
+/** Seed real message rows so the surface lookup has something to find. */
+async function seedRows(
+  rows: Array<{ id: string; content: unknown }>,
+  conversationId = "conv-persist-1",
+): Promise<void> {
+  ensureConversationExists(conversationId, "cadet");
+  for (const r of rows) {
+    const blocks = objectListSchema.parse(
+      typeof r.content === "string"
+        ? [{ type: "text", text: r.content }]
+        : r.content,
+    );
+    // Production rows always pair cards with a model-readable sibling (the
+    // persistence layer's visibility guard throws otherwise) — declare the
+    // same assumption for card-only fixtures.
+    if (
+      blocks.length > 0 &&
+      blocks.every((b) => getObjectProperty(b, "type") === "ui_surface")
+    ) {
+      blocks.push({
+        type: "text",
+        text: "[surface]",
+        _surfaceFallback: true,
+      });
+    }
+    await addMessage(conversationId, "assistant", JSON.stringify(blocks), {
+      id: r.id,
+    });
+  }
+}
+
+const {
+  cancelPendingSurfaceDataPersists,
+  flushPendingSurfaceDataPersists,
+  createSurfaceMutex,
+  flushSurfaceDataPersist,
+  handleSurfaceAction,
+  markSurfaceCompleted,
+  scheduleSurfaceDataPersist,
+  showStandaloneSurface,
+  surfaceProxyResolver,
+} = await import("./daemon/conversation-surfaces.js");
+
+import { asConversation } from "./__tests__/helpers/mock-conversation.js";
+import { CardSurfaceData } from "./api/surfaces.js";
+import { SurfaceType } from "./api/surfaces.js";
+import type { Conversation } from "./daemon/conversation.js";
+import { setBroadcastOverrideForTesting } from "./runtime/assistant-event-hub.js";
+
+const objectListSchema = z.array(jsonObjectSchema);
+
+function makeContext(sent: AssistantEvent[] = []): Conversation {
+  return asConversation({
+    conversationId: "conv-persist-1",
+    emit: (msg) => sent.push(msg),
+    pendingSurfaceActions: new Map<string, { surfaceType: SurfaceType }>(),
+    lastSurfaceAction: new Map<
+      string,
+      { actionId: string; data?: Record<string, unknown> }
+    >(),
+    surfaceState: new Map(),
+    surfaceUndoStacks: new Map<string, string[]>(),
+    accumulatedSurfaceState: new Map<string, Record<string, unknown>>(),
+    surfaceActionRequestIds: new Set<string>(),
+    currentTurnSurfaces: [],
+    pendingStandaloneSurfaces: new Map(),
+    recentlyCompletedStandaloneSurfaces: new Map(),
+    isProcessing: () => false,
+    enqueueMessage: () => ({ queued: false, requestId: "req-1" }),
+    getQueueDepth: () => 0,
+    processMessage: async () => "ok",
+    withSurface: createSurfaceMutex(),
+  });
+}
+
+describe("ui_surface_update persistence", () => {
+  beforeEach(() => {
+    writes = [];
+    // Make sure module-level pending timers from a previous test don't
+    // leak into this one.
+    cancelPendingSurfaceDataPersists();
+  });
+
+  afterEach(() => {
+    cancelPendingSurfaceDataPersists();
+  });
+
+  test("ui_update schedules a debounced DB write that lands within ~600ms", async () => {
+    const sent: AssistantEvent[] = [];
+    const ctx = makeContext(sent);
+
+    // Seed an existing in-memory surface and a persisted message that
+    // contains the matching ui_surface block.
+    const surfaceId = "surface-debounced-1";
+    const initial: CardSurfaceData = {
+      title: "Health check",
+      body: "",
+      template: "task_progress",
+      templateData: { status: "in_progress", steps: [] },
+    };
+    ctx.surfaceState.set(surfaceId, { surfaceType: "card", data: initial });
+    await seedRows([
+      {
+        id: "msg-1",
+        content: [
+          { type: "text", text: "running" },
+          {
+            type: "ui_surface",
+            surfaceId,
+            surfaceType: "card",
+            data: initial,
+          },
+        ],
+      },
+    ]);
+
+    const result = await surfaceProxyResolver(ctx, "ui_update", {
+      surface_id: surfaceId,
+      data: { templateData: { status: "completed" } },
+    });
+    expect(result.isError).toBe(false);
+
+    // Write must not have happened synchronously.
+    expect(writes).toHaveLength(0);
+
+    // After the debounce window the write lands.
+    await new Promise((r) => setTimeout(r, 600));
+    expect(writes).toHaveLength(1);
+    expect(writes[0].id).toBe("msg-1");
+    const persistedBlocks = objectListSchema.parse(writes[0].content);
+    const persistedSurface = persistedBlocks.find(
+      (b) => b.type === "ui_surface",
+    );
+    expect(persistedSurface).toBeDefined();
+    const persistedData = jsonObjectSchema.parse(persistedSurface!.data);
+    expect(jsonObjectSchema.parse(persistedData.templateData).status).toBe(
+      "completed",
+    );
+  });
+
+  test("multiple rapid updates collapse to a single DB write", async () => {
+    const sent: AssistantEvent[] = [];
+    const ctx = makeContext(sent);
+
+    const surfaceId = "surface-debounced-2";
+    const initial: CardSurfaceData = {
+      title: "Health check",
+      body: "",
+      template: "task_progress",
+      templateData: { status: "in_progress", steps: [] },
+    };
+    ctx.surfaceState.set(surfaceId, { surfaceType: "card", data: initial });
+    await seedRows([
+      {
+        id: "msg-2",
+        content: [
+          {
+            type: "ui_surface",
+            surfaceId,
+            surfaceType: "card",
+            data: initial,
+          },
+        ],
+      },
+    ]);
+
+    for (const status of ["a", "b", "c", "d"]) {
+      // Patches arrive faster than the debounce window.
+      await surfaceProxyResolver(ctx, "ui_update", {
+        surface_id: surfaceId,
+        data: { templateData: { status } },
+      });
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    // Wait past the debounce window after the LAST update.
+    await new Promise((r) => setTimeout(r, 600));
+
+    expect(writes).toHaveLength(1);
+    const persistedSurface = objectListSchema
+      .parse(writes[0].content)
+      .find((b) => b.type === "ui_surface");
+    const persistedData = jsonObjectSchema.parse(persistedSurface!.data);
+    expect(jsonObjectSchema.parse(persistedData.templateData).status).toBe("d");
+  });
+
+  test("markSurfaceCompleted force-flushes any pending debounced write", async () => {
+    const surfaceId = "surface-flush-1";
+    const initial: CardSurfaceData = {
+      title: "x",
+      body: "",
+      template: "task_progress",
+      templateData: { status: "in_progress" },
+    };
+    await seedRows([
+      {
+        id: "msg-flush",
+        content: [
+          {
+            type: "ui_surface",
+            surfaceId,
+            surfaceType: "card",
+            data: initial,
+          },
+        ],
+      },
+    ]);
+
+    // Schedule a debounced persist directly.
+    scheduleSurfaceDataPersist("conv-persist-1", surfaceId, {
+      ...initial,
+      templateData: { status: "completed" },
+    });
+
+    expect(writes).toHaveLength(0);
+
+    // Calling markSurfaceCompleted should immediately flush the pending
+    // data persist AND apply its own completion patch — two writes
+    // against the same row, with the completion landing last.
+    markSurfaceCompleted({ conversationId: "conv-persist-1" }, surfaceId, "ok");
+
+    expect(writes.length).toBeGreaterThanOrEqual(2);
+    const finalBlocks = objectListSchema.parse(
+      writes[writes.length - 1].content,
+    );
+    const finalSurface = finalBlocks.find((b) => b.type === "ui_surface")!;
+    expect(finalSurface.completed).toBe(true);
+    expect(finalSurface.completionSummary).toBe("ok");
+  });
+
+  test("flushSurfaceDataPersist fires the latest data immediately", async () => {
+    const surfaceId = "surface-flush-2";
+    await seedRows([
+      {
+        id: "msg-flush-2",
+        content: [
+          {
+            type: "ui_surface",
+            surfaceId,
+            surfaceType: "card",
+            data: { title: "x", body: "" },
+          },
+        ],
+      },
+    ]);
+    scheduleSurfaceDataPersist("conv-persist-1", surfaceId, {
+      title: "x",
+      body: "later",
+    });
+
+    expect(writes).toHaveLength(0);
+    flushSurfaceDataPersist(surfaceId);
+    expect(writes).toHaveLength(1);
+    const block = objectListSchema
+      .parse(writes[0].content)
+      .find((b) => b.type === "ui_surface");
+    expect(jsonObjectSchema.parse(block!.data).body).toBe("later");
+  });
+
+  test("update arriving before the message is persisted is safely skipped", async () => {
+    const surfaceId = "surface-orphan-1";
+    // No rows seeded — simulates mid-stream before message_complete persists.
+    await seedRows([]);
+
+    scheduleSurfaceDataPersist("conv-persist-1", surfaceId, {
+      title: "x",
+      body: "",
+    });
+
+    await new Promise((r) => setTimeout(r, 600));
+
+    // No write — and no crash.
+    expect(writes).toHaveLength(0);
+  });
+
+  test("cancelPendingSurfaceDataPersists clears scoped timers without firing", async () => {
+    const surfaceId = "surface-cancel-1";
+    await seedRows([
+      {
+        id: "msg-cancel",
+        content: [
+          {
+            type: "ui_surface",
+            surfaceId,
+            surfaceType: "card",
+            data: { title: "x", body: "" },
+          },
+        ],
+      },
+    ]);
+
+    scheduleSurfaceDataPersist("conv-persist-1", surfaceId, {
+      title: "x",
+      body: "queued",
+    });
+
+    cancelPendingSurfaceDataPersists("conv-persist-1");
+    await new Promise((r) => setTimeout(r, 600));
+
+    expect(writes).toHaveLength(0);
+  });
+
+  test("flushPendingSurfaceDataPersists writes pending updates synchronously and clears timers", async () => {
+    const surfaceId = "surface-flush-pending-1";
+    await seedRows([
+      {
+        id: "msg-flush-pending",
+        content: [
+          {
+            type: "ui_surface",
+            surfaceId,
+            surfaceType: "card",
+            data: { title: "x", body: "" },
+          },
+        ],
+      },
+    ]);
+
+    scheduleSurfaceDataPersist("conv-persist-1", surfaceId, {
+      title: "x",
+      body: "shutdown-flush",
+    });
+
+    // Write should not have fired yet (debounce hasn't elapsed).
+    expect(writes).toHaveLength(0);
+
+    flushPendingSurfaceDataPersists("conv-persist-1");
+
+    // Synchronous flush — write lands immediately with the latest data.
+    expect(writes).toHaveLength(1);
+    expect(writes[0].id).toBe("msg-flush-pending");
+    const block = objectListSchema
+      .parse(writes[0].content)
+      .find((b) => b.type === "ui_surface")!;
+    expect(jsonObjectSchema.parse(block.data).body).toBe("shutdown-flush");
+
+    // Timer is cleared — waiting past the debounce window doesn't fire again.
+    await new Promise((r) => setTimeout(r, 600));
+    expect(writes).toHaveLength(1);
+  });
+
+  test("flushPendingSurfaceDataPersists scoped to one conversation leaves other conversations' timers alone", async () => {
+    const surfaceA = "surface-flush-scoped-a";
+    const surfaceB = "surface-flush-scoped-b";
+    await seedRows([
+      {
+        id: "msg-scoped-a",
+        content: [
+          {
+            type: "ui_surface",
+            surfaceId: surfaceA,
+            surfaceType: "card",
+            data: { title: "x", body: "" },
+          },
+        ],
+      },
+    ]);
+    await seedRows(
+      [
+        {
+          id: "msg-scoped-b",
+          content: [
+            {
+              type: "ui_surface",
+              surfaceId: surfaceB,
+              surfaceType: "card",
+              data: { title: "x", body: "" },
+            },
+          ],
+        },
+      ],
+      "conv-other",
+    );
+
+    scheduleSurfaceDataPersist("conv-persist-1", surfaceA, {
+      title: "x",
+      body: "a",
+    });
+    scheduleSurfaceDataPersist("conv-other", surfaceB, {
+      title: "x",
+      body: "b",
+    });
+
+    flushPendingSurfaceDataPersists("conv-persist-1");
+
+    // Only conv-persist-1's surface flushed; conv-other's still pending.
+    expect(writes).toHaveLength(1);
+    expect(writes[0].id).toBe("msg-scoped-a");
+
+    // Cleanup the other conversation's timer.
+    cancelPendingSurfaceDataPersists("conv-other");
+  });
+});
+
+describe("ui_dismiss persisted-state convergence", () => {
+  beforeEach(() => {
+    writes = [];
+    cancelPendingSurfaceDataPersists();
+  });
+
+  afterEach(() => {
+    cancelPendingSurfaceDataPersists();
+  });
+
+  test("passive dismiss drops the surface from the turn snapshot and strips the persisted block", async () => {
+    const sent: AssistantEvent[] = [];
+    const ctx = makeContext(sent);
+    const surfaceId = "surface-dismiss-1";
+    // A progress card the model marked `completed` while leaving step 4 spinning.
+    const data: CardSurfaceData = {
+      title: "Refreshing dashboard",
+      body: "",
+      template: "task_progress",
+      templateData: {
+        status: "completed",
+        steps: [{ label: "Surface today's numbers", status: "in_progress" }],
+      },
+    };
+    ctx.surfaceState.set(surfaceId, { surfaceType: "card", data });
+    ctx.currentTurnSurfaces.push({ surfaceId, surfaceType: "card", data });
+    await seedRows([
+      {
+        id: "msg-dismiss",
+        content: [
+          { type: "text", text: "done" },
+          { type: "ui_surface", surfaceId, surfaceType: "card", data },
+        ],
+      },
+    ]);
+
+    const result = await surfaceProxyResolver(ctx, "ui_dismiss", {
+      surface_id: surfaceId,
+    });
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("Surface dismissed");
+
+    // Removed from the pending turn snapshot so turn completion never re-appends it.
+    expect(
+      ctx.currentTurnSurfaces.find((s) => s.surfaceId === surfaceId),
+    ).toBeUndefined();
+
+    // The already-persisted block is stripped; the sibling text block survives.
+    expect(writes).toHaveLength(1);
+    const blocks = objectListSchema.parse(writes[0].content);
+    expect(blocks.find((b) => b.type === "ui_surface")).toBeUndefined();
+    expect(blocks.find((b) => b.type === "text")).toBeDefined();
+
+    // A passive dismiss event (not a completion) was emitted to the client.
+    expect(sent.some((m) => m.type === "ui_surface_dismiss")).toBe(true);
+    expect(sent.some((m) => m.type === "ui_surface_complete")).toBe(false);
+  });
+
+  test("dismiss cancels a pending debounced persist so a stale update cannot re-add the block", async () => {
+    const sent: AssistantEvent[] = [];
+    const ctx = makeContext(sent);
+    const surfaceId = "surface-dismiss-2";
+    const data: CardSurfaceData = {
+      title: "x",
+      body: "",
+      template: "task_progress",
+      templateData: { status: "in_progress" },
+    };
+    ctx.surfaceState.set(surfaceId, { surfaceType: "card", data });
+    await seedRows([
+      {
+        id: "msg-dismiss-2",
+        content: [{ type: "ui_surface", surfaceId, surfaceType: "card", data }],
+      },
+    ]);
+
+    // A final ui_update is still inside the debounce window when dismiss fires.
+    scheduleSurfaceDataPersist("conv-persist-1", surfaceId, {
+      ...data,
+      templateData: { status: "completed" },
+    });
+
+    await surfaceProxyResolver(ctx, "ui_dismiss", { surface_id: surfaceId });
+    const writeCountAfterDismiss = writes.length;
+
+    // The cancelled debounce must not fire a write that resurrects the block.
+    await new Promise((r) => setTimeout(r, 600));
+    expect(writes).toHaveLength(writeCountAfterDismiss);
+  });
+});
+
+describe("standalone surface DB persistence", () => {
+  beforeEach(() => {
+    writes = [];
+    cancelPendingSurfaceDataPersists();
+  });
+
+  afterEach(() => {
+    cancelPendingSurfaceDataPersists();
+  });
+
+  test("standalone surface action persists completed state to DB", async () => {
+    const ctx = makeContext();
+    const surfaceId = "standalone-persist-1";
+
+    await seedRows([
+      {
+        id: "msg-standalone",
+        content: [
+          { type: "text", text: "confirm this" },
+          {
+            type: "ui_surface",
+            surfaceId,
+            surfaceType: "confirmation",
+            data: { message: "Proceed?" },
+          },
+        ],
+      },
+    ]);
+
+    const resultPromise = showStandaloneSurface(
+      ctx,
+      {
+        conversationId: "conv-persist-1",
+        surfaceType: "confirmation",
+        data: { message: "Proceed?" },
+        timeoutMs: 60_000,
+      },
+      surfaceId,
+    );
+
+    await handleSurfaceAction(ctx, surfaceId, "confirm", {});
+    const result = await resultPromise;
+    expect(result.status).toBe("submitted");
+
+    expect(writes.length).toBeGreaterThanOrEqual(1);
+    const finalBlocks = objectListSchema.parse(
+      writes[writes.length - 1].content,
+    );
+    const surfaceBlock = finalBlocks.find((b) => b.type === "ui_surface")!;
+    expect(surfaceBlock.completed).toBe(true);
+    expect(surfaceBlock.completionSummary).toBe("Confirmed");
+  });
+});

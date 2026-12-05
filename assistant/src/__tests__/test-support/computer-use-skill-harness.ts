@@ -16,7 +16,9 @@ export const COMPUTER_USE_TOOL_NAMES = [
   "computer_use_sequence",
   "computer_use_done",
   "computer_use_respond",
+  "computer_use_point_at",
+  "computer_use_clear_marks",
 ] as const;
 
 /** Number of computer_use_* tools. */
-export const COMPUTER_USE_TOOL_COUNT = COMPUTER_USE_TOOL_NAMES.length; // 12
+export const COMPUTER_USE_TOOL_COUNT = COMPUTER_USE_TOOL_NAMES.length; // 14

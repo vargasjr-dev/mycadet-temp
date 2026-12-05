@@ -1,5 +1,5 @@
 import { ensureCloudIdentityIds } from "../config/cloud-identity.js";
-import { AssistantConfig } from "../config/schema.js";
+import { getConfig } from "../config/loader.js";
 import { getMcpServerManager } from "../mcp/manager.js";
 import { startConfiguredMcpServers } from "../mcp/startup.js";
 import { gmailMessagingProvider } from "../messaging/providers/gmail/adapter.js";
@@ -23,44 +23,48 @@ import { outlookProvider } from "../watcher/providers/outlook.js";
 import { outlookCalendarProvider } from "../watcher/providers/outlook-calendar.js";
 const log = getLogger("lifecycle");
 
-export async function initializeProvidersAndTools(
-  config: AssistantConfig,
-): Promise<void> {
-  log.info("Daemon startup: initializing providers and tools");
-
-  // Rehydrate the cloud base URL and IDs from the credential store so
-  // cloud proxy activation survives assistant restarts. The in-memory
-  // overrides are normally only set by the secret-routes handlers at runtime.
-  await ensureCloudIdentityIds();
-
-  await initializeProviders(config);
-  // initializeTools() also loads workspace tool overrides from
-  // `<workspaceDir>/tools/` once core tools have settled, so they own
-  // their names before the MCP / plugin registrations below run.
-  await initializeTools();
-
-  // Validate subagent role tool-allowlists against the now-registered core
-  // tool set (every allowlisted name is a core manifest tool, so they are
-  // all present at this point). A renamed tool would otherwise silently strip a
-  // role's access — the stale name just never matches. Warn-and-continue per
-  // the daemon startup philosophy: a stale allowlist is a logic bug, not a
-  // reason to refuse boot.
+export async function initializeProvidersAndTools(): Promise<void> {
   try {
-    validateSubagentRoleAllowlists();
+    const config = getConfig();
+    // Rehydrate the cloud base URL and IDs from the credential store so
+    // cloud proxy activation survives assistant restarts. The in-memory
+    // overrides are normally only set by the secret-routes handlers at runtime.
+    await ensureCloudIdentityIds();
+
+    await initializeProviders(config);
+    // initializeTools() also loads workspace tool overrides from
+    // `<workspaceDir>/tools/` once core tools have settled, so they own
+    // their names before the MCP / plugin registrations below run.
+    await initializeTools();
+
+    // Validate subagent role tool-allowlists against the now-registered core
+    // tool set (every allowlisted name is a core manifest tool, so they are
+    // all present at this point). A renamed tool would otherwise silently strip a
+    // role's access — the stale name just never matches. Warn-and-continue per
+    // the daemon startup philosophy: a stale allowlist is a logic bug, not a
+    // reason to refuse boot.
+    try {
+      validateSubagentRoleAllowlists();
+    } catch (err) {
+      log.warn(
+        { err },
+        "Subagent role allowlist validation failed — continuing startup",
+      );
+    }
+
+    // Start MCP servers — workspace-configured and plugin-declared alike —
+    // and register their tools. Shared with the schedule worker, which hosts
+    // agent turns in its own process and so needs its own connections.
+    getMcpServerManager().setUnexpectedCloseHandler(() => publishMcpChanged());
+    await startConfiguredMcpServers();
+    publishMcpChanged();
   } catch (err) {
     log.warn(
       { err },
-      "Subagent role allowlist validation failed — continuing startup",
+      "Provider/tool initialization failed — continuing with degraded functionality",
     );
+    return;
   }
-
-  // Start MCP servers — workspace-configured and plugin-declared alike —
-  // and register their tools. Shared with the schedule worker, which hosts
-  // agent turns in its own process and so needs its own connections.
-  getMcpServerManager().setUnexpectedCloseHandler(() => publishMcpChanged());
-  await startConfiguredMcpServers();
-  publishMcpChanged();
-
   log.info("Daemon startup: providers and tools initialized");
 }
 

@@ -14,15 +14,13 @@
  */
 
 import { getUsageCostForRun } from "../persistence/llm-usage-store.js";
+import { MIN_RUN_COST_LIMIT_USD } from "../usage/run-cost-limit.js";
 import { getLogger } from "../util/logger.js";
 
 const log = getLogger("run-cost-guard");
 
 /** How often a running schedule's spend is re-read. */
 export const RUN_COST_POLL_MS = 5_000;
-
-/** Smallest limit a schedule accepts, in USD. */
-export const MIN_RUN_COST_LIMIT_USD = 0.01;
 
 export interface RunCostGuard {
   /**
@@ -80,6 +78,14 @@ export function startRunCostGuard(params: RunCostGuardParams): RunCostGuard {
       return exceededUsd;
     },
   };
+}
+
+/** Run-record and notification text for a run stopped over its limit. */
+export function describeRunOverspend(
+  costUsd: number,
+  limitUsd: number,
+): string {
+  return `This run spent $${costUsd.toFixed(2)}, over its $${limitUsd.toFixed(2)} spending limit, so it was stopped.`;
 }
 
 /** Render a schedule's per-run spending limit for CLI and tool output. */

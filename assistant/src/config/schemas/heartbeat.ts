@@ -1,6 +1,8 @@
 import { Cron } from "croner";
 import { z } from "zod";
 
+import { MIN_RUN_COST_LIMIT_USD } from "../../usage/run-cost-limit.js";
+
 export const HeartbeatConfigSchema = z
   .object({
     enabled: z
@@ -64,6 +66,17 @@ export const HeartbeatConfigSchema = z
       .default(10)
       .describe(
         "Maximum heartbeats that can run per calendar day. Resets at midnight local time. Set to null for unlimited.",
+      ),
+    maxRunCostUsd: z
+      .number({ error: "heartbeat.maxRunCostUsd must be a number" })
+      .min(
+        MIN_RUN_COST_LIMIT_USD,
+        `heartbeat.maxRunCostUsd must be at least ${MIN_RUN_COST_LIMIT_USD}`,
+      )
+      .nullable()
+      .default(null)
+      .describe(
+        "Most a single heartbeat run may spend on LLM calls, in USD. A run that goes over is stopped and you are notified. Set to null for no limit.",
       ),
     disposition: z
       .string({ error: "heartbeat.disposition must be a string" })
