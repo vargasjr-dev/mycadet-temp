@@ -2,16 +2,16 @@
  * Smoke tests for the workspace-level `@mycadet/plugin-api` shim.
  *
  *   - shim files are materialized at `<workspaceDir>/node_modules/@mycadet/plugin-api/`
- *   - the shim's index.js re-binds each runtime export from globalThis
+ *   - the shim's index.js statically re-exports the live plugin-api source
  *   - the shim is idempotent across re-runs
  *   - a fake plugin in `<workspaceDir>/plugins/<name>/` can resolve the
  *     bare `@mycadet/plugin-api` specifier via Node-style walk-up,
  *     proving the end-to-end import path works for real user plugins
  *
- * As plugin-api's runtime surface grows in follow-up PRs, the shim's
- * generated export list expands automatically — the test below covers
- * the generator (`buildShimSource`) directly so we don't need to
- * update assertions every time an export is added.
+ * The shim is a star re-export, so fresh plugin-api exports reach plugins
+ * with no regeneration — the test below covers the generator
+ * (`buildShimSource`) directly so we don't need to update assertions
+ * every time an export is added.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -22,48 +22,26 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "bun:test";
 
 import {
-  PLUGIN_API_EXPORTS,
-  PLUGIN_API_REGISTRY_KEY,
-} from "./embedded/plugin-api.js";
-import {
   buildShimSource,
   ensurePluginApiShim,
   pluginApiFallbackEntry,
 } from "./plugins/ensure-plugin-api-shim.js";
-import { getObjectProperty } from "./util/object.js";
 
 const SHIM_REL_PATH = "node_modules/@mycadet/plugin-api";
 
 describe("buildShimSource", () => {
-  test("emits a globalThis trampoline with a direct-import fallback + one binding per export", () => {
-    const source = buildShimSource(
-      ["foo", "bar"],
-      Symbol.for("cadet.plugin-api"),
-      "file:///somewhere/plugin-api/index.ts",
-    );
-    // Prefers the host-installed namespace and falls back to importing
-    // the baked plugin-api entry directly.
+  test("emits a static star re-export of the baked source entry", () => {
+    const source = buildShimSource("file:///somewhere/plugin-api/index.ts");
     expect(source).toBe(
-      `let api = globalThis[Symbol.for("cadet.plugin-api")];\n` +
-        `if (api === undefined) {\n` +
-        `  api = await import("file:///somewhere/plugin-api/index.ts");\n` +
-        `}\n` +
-        `export const foo = api.foo;\n` +
-        `export const bar = api.bar;\n`,
+      `export * from "file:///somewhere/plugin-api/index.ts";\n`,
     );
   });
 
   test("bakes the entry resolved from this source tree by default", () => {
-    const source = buildShimSource(["foo"], Symbol.for("cadet.plugin-api"));
+    const source = buildShimSource();
     expect(source).toContain(pluginApiFallbackEntry());
     // The default entry points at the real file next to this repo's source.
     expect(existsSync(fileURLToPath(pluginApiFallbackEntry()))).toBe(true);
-  });
-
-  test("handles an empty export list (types-only surface)", () => {
-    const source = buildShimSource([], Symbol.for("cadet.plugin-api"));
-    expect(source).not.toContain("export const");
-    expect(source).toContain(`let api = globalThis[`);
   });
 });
 
@@ -101,25 +79,12 @@ describe("ensurePluginApiShim", () => {
     expect(second).toBe(first);
   });
 
-  test("globalThis is populated with the plugin-api namespace", () => {
-    // Importing the embed wrapper has the side effect of installing the
-    // namespace on globalThis. By the time this test runs (any earlier
-    // test in the file has already imported it), the registry must be
-    // populated.
-    const namespace = getObjectProperty(globalThis, PLUGIN_API_REGISTRY_KEY);
-    expect(namespace).toBeDefined();
-    // Exports list is non-null but may be empty until runtime exports
-    // migrate in later PRs.
-    expect(Array.isArray(PLUGIN_API_EXPORTS)).toBe(true);
-  });
-
-  test("a bare subprocess falls back to importing the plugin-api source directly", async () => {
-    // A plugin-spawned subprocess never evaluates the assistant's embed
-    // wrapper, so globalThis carries no namespace there. The shim must
-    // fall back to the entry baked at generation time (resolved from this
-    // source tree via import.meta.url — no env var involved, so a
-    // sanitized subprocess env cannot break it). Prove a runtime export
-    // is live in a fresh process.
+  test("a bare subprocess imports the plugin-api source directly", async () => {
+    // The shim has no host-process dependency: the entry baked at
+    // generation time (resolved from this source tree via import.meta.url
+    // — no env var involved, so a sanitized subprocess env cannot break
+    // it) is the only resolution path. Prove a runtime export is live in
+    // a fresh process.
     const workspaceDir = await mkdtemp(join(tmpdir(), "plugin-api-shim-"));
     await ensurePluginApiShim({ workspaceDir });
 
@@ -160,8 +125,8 @@ describe("ensurePluginApiShim", () => {
     );
 
     // Resolution walks up: plugins/fake-plugin → plugins → workspaceDir
-    // → workspaceDir/node_modules/@mycadet/plugin-api → shim → globalThis
-    // → plugin-api namespace. If any link in that chain is broken, this
+    // → workspaceDir/node_modules/@mycadet/plugin-api → shim → live
+    // plugin-api source. If any link in that chain is broken, this
     // import throws.
     const mod: { api: Record<string, unknown> } = await import(
       join(pluginDir, "probe.js")

@@ -15,7 +15,6 @@ switch (worker) {
     ).loadDefaultMemoryWorker();
     break;
   case "routes":
-    await import("./embedded/plugin-api.js");
     await import("./routes/worker.js");
     break;
   default:

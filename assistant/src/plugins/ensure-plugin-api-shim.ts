@@ -7,26 +7,19 @@
  *
  * Bun's Node-style resolution walks up from the plugin directory and
  * finds `<workspaceDir>/node_modules/@mycadet/plugin-api/` — a tiny
- * shim package whose `index.js` re-binds the plugin-api namespace that
- * the assistant already loaded into its module graph (and parked on
- * `globalThis` under {@link PLUGIN_API_REGISTRY_KEY}). When no host
- * process installed that namespace — a plugin-spawned subprocess — the
- * shim imports the plugin-api source directly from
- * {@link pluginApiFallbackEntry} instead, so process-portable
- * surfaces (config, CES-backed credentials, STT) work out-of-process.
+ * shim package whose `index.js` statically re-exports the live plugin-api
+ * source from {@link pluginApiFallbackEntry}, so process-portable
+ * surfaces (config, CES-backed credentials, STT) work in-process and in
+ * plugin-spawned subprocesses alike.
  *
- * This avoids duplicating the plugin-api package per plugin while still
- * letting the assistant's compiled binary be the single source of truth
- * for the public API. The runtime mechanism is uniform across:
- *   - JIT / Docker: plugin-api loads from source, shim re-binds via globalThis
- *   - `bun --compile` (macOS bare-metal): plugin-api ships inside the
- *     binary's regular code graph (Bun's bundler resolves
- *     `import * as pluginApi from "../plugin-api/index.js"` at compile
- *     time, inlining relative imports), shim re-binds via globalThis
+ * This avoids duplicating the plugin-api package per plugin: the shim and
+ * the assistant's own subpath imports (`../plugin-api/types.js` and
+ * friends) resolve the same on-disk modules, so a plugin and the host
+ * always share one plugin-api instance.
  *
  * Idempotent: safe to call repeatedly. The shim's contents are
- * deterministic given the runtime export list — fresh exports (added in
- * later PRs) automatically expand the generated `index.js`.
+ * deterministic for a given source layout, and star re-exports pick up
+ * fresh plugin-api exports with no regeneration.
  *
  * Called from {@link loadUserPlugins} at the top of its body so the
  * ordering constraint (shim exists before any plugin's
@@ -38,10 +31,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import assistantPkg from "../../package.json" with { type: "json" };
-import {
-  PLUGIN_API_EXPORTS,
-  PLUGIN_API_REGISTRY_KEY,
-} from "../embedded/plugin-api.js";
 import { getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 
@@ -50,13 +39,12 @@ const log = getLogger("plugin-api-shim");
 const PACKAGE_NAME = "@mycadet/plugin-api";
 
 /**
- * Where the shim imports the plugin-api implementation from when no host
- * process installed the namespace on `globalThis`. Resolved relative to
- * this module's own location at shim-generation time, so it points at the
- * live source tree wherever it is hosted (/app/assistant in the Docker and
- * hosted images, a checkout path in local dev). Baked into the generated
- * shim as an absolute file:// URL — no env var involved, so sanitized
- * subprocess environments cannot strip it.
+ * Where the shim imports the plugin-api implementation from: the live
+ * source tree, resolved relative to this module's own location at
+ * shim-generation time (/app/assistant in the Docker and hosted images, a
+ * checkout path in local dev — every supported layout ships the source).
+ * Baked into the generated shim as an absolute file:// URL — no env var
+ * involved, so sanitized subprocess environments cannot strip it.
  */
 export function pluginApiFallbackEntry(): string {
   return new URL("../plugin-api/index.ts", import.meta.url).href;
@@ -66,28 +54,18 @@ export function pluginApiFallbackEntry(): string {
  * Build the body of the workspace shim's `index.js`. Exported so the
  * smoke test can assert against the same generator the daemon uses.
  *
- * The generated module prefers the namespace the assistant parked on
- * `globalThis` (a plugin loaded inside an assistant process), and falls
- * back to importing the plugin-api source directly when the namespace is
- * absent — a plugin-spawned subprocess that never evaluated the
- * assistant's embed wrapper. Long term the direct import replaces the
- * `globalThis` trampoline entirely.
+ * The generated module is a plain static re-export of the live plugin-api
+ * source. Every supported layout ships the assistant source, so the file://
+ * specifier resolves in-process (sharing the assistant's module instances —
+ * a plugin's `@mycadet/plugin-api` import and the assistant's own subpath
+ * imports land on the same modules) and in plugin-spawned subprocesses
+ * alike. Star re-exports also mean fresh plugin-api exports reach plugins
+ * with no shim regeneration.
  */
 export function buildShimSource(
-  exports: readonly string[] = PLUGIN_API_EXPORTS,
-  registryKey: symbol = PLUGIN_API_REGISTRY_KEY,
   fallbackEntry: string = pluginApiFallbackEntry(),
 ): string {
-  const description = registryKey.description ?? "";
-  const key = `Symbol.for(${JSON.stringify(description)})`;
-  const lines = [
-    `let api = globalThis[${key}];`,
-    `if (api === undefined) {`,
-    `  api = await import(${JSON.stringify(fallbackEntry)});`,
-    `}`,
-    ...exports.map((name) => `export const ${name} = api.${name};`),
-  ];
-  return `${lines.join("\n")}\n`;
+  return `export * from ${JSON.stringify(fallbackEntry)};\n`;
 }
 
 export async function ensurePluginApiShim(opts?: {

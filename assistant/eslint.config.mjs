@@ -41,9 +41,7 @@ const eslintConfig = defineConfig([
       // a namespace hides which members the consumer actually uses, and knip
       // cannot attribute members through every namespace shape. Import the
       // named members instead. Test files are exempt (the block below) — the
-      // mock.module seam idiom spreads namespaces by design. The embedded
-      // plugin-api wrapper is exempt too (the block below) — the namespace
-      // object itself is the published value.      "no-restricted-syntax": [
+      // mock.module seam idiom spreads namespaces by design.      "no-restricted-syntax": [
         "warn",
         {
           selector:
@@ -68,26 +66,6 @@ const eslintConfig = defineConfig([
       // (`import * as ns` + mock.module) legitimately holds a namespace.
       // Flat config replaces rule options rather than merging, so this
       // override must restate every rule it wants to keep.
-      "no-restricted-syntax": [
-        "warn",
-        {
-          selector:
-            "CallExpression[callee.object.name='mock'][callee.property.name='module']",
-          message:
-            "mock.module masks module state across tests; run on the real backend behind a seam instead. Remaining uses are being counted down — do not add new ones.",
-        },
-      ],
-    },
-  },
-  {
-    // The embedded plugin-api wrapper loads the whole plugin-api module
-    // graph and publishes the module namespace on `globalThis` for the
-    // workspace shim to re-bind. The namespace object IS the published
-    // value, so named imports cannot express it. Restated without the
-    // namespace-import selector; flat config replaces rule options rather
-    // than merging, so the mock.module rule is restated to keep it.
-    files: ["src/embedded/plugin-api.ts"],
-    rules: {
       "no-restricted-syntax": [
         "warn",
         {
