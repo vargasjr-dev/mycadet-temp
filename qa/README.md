@@ -6,6 +6,22 @@ inside it, delete it. The image carries the toolchain and pulls the
 open-source repo into `/qa` at build time; what you QA is what you run inside
 the session, not a flag on the manager.
 
+## How the image builds
+
+Two build paths, one image:
+
+- **GitHub Actions** (`.github/workflows/qa-image.yaml`): the runner has full
+  egress, so the Android SDK layer builds for real — SDK, emulator, and the
+  `google_apis` system image land in the image. It pushes
+  `docker.io/mycadet/cadet-qa` (latest + a `run-<sha>` tag); the Baseten side
+  imports it with
+  `baseten sandbox image push --name cadet-qa --registry-image docker.io/mycadet/cadet-qa:latest --wait`
+  — manual until a `BASETEN_API_KEY` secret makes it a workflow step.
+- **`bun qa/index.ts image push`** (Baseten's own builder): works, but the
+  builder cannot reach `dl.google.com`, so the Android SDK layer records
+  `SDK-UNAVAILABLE` and ships without it — desktop and web scenarios are
+  unaffected. Use the Actions path when the Android layer matters.
+
 ## The docker hatch integration suite
 
 `docker-hatch.test.ts` hatches a real instance from the three service images
