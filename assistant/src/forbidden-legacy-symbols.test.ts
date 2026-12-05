@@ -48,7 +48,7 @@ describe("forbidden legacy symbols", () => {
     // in this very file, so a broken pattern fails loudly instead of
     // matching nothing.
     const selfMatches = execSync(
-      `git grep -c -E "${escapedPattern}" -- "assistant/src/__tests__/forbidden-legacy-symbols.test.ts"`,
+      `git grep -c -E "${escapedPattern}" -- "assistant/src/forbidden-legacy-symbols.test.ts"`,
       { cwd: repoRoot, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] },
     );
     expect(selfMatches.trim()).not.toBe("");

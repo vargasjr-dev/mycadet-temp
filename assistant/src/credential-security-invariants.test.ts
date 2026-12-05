@@ -122,7 +122,7 @@ describe("Invariant 1: secrets never enter LLM context", () => {
 describe("Invariant 2: no generic plaintext secret read API", () => {
   for (const tc of directReadCases) {
     test(`${tc.modulePath} does not export ${tc.exportName}`, async () => {
-      const mod = await import(`../${tc.modulePath}.js`);
+      const mod = await import(`./${tc.modulePath}.js`);
       expect(tc.exportName in mod).toBe(false);
     });
   }

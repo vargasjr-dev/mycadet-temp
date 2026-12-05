@@ -71,7 +71,7 @@ describe("browser CLI-only architecture end-state", () => {
     const fs = await import("node:fs");
     const toolsDir = path.resolve(
       import.meta.dirname,
-      "../../../skills/cadet-browser-use/tools",
+      "../../skills/cadet-browser-use/tools",
     );
     // Browser operations are dispatched via CLI commands,
     // not via per-tool executor files.
@@ -116,7 +116,7 @@ describe("browser CLI-only architecture end-state", () => {
     const fs = await import("node:fs");
     const execPath = path.resolve(
       import.meta.dirname,
-      "../tools/browser/browser-execution.ts",
+      "./tools/browser/browser-execution.ts",
     );
     expect(fs.existsSync(execPath)).toBe(true);
   });
