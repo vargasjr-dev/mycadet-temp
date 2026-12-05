@@ -23,7 +23,7 @@ import {
   stripReplyMechanicsFromCopy,
   stripRequestCodeDirectives,
 } from "./notification-utils.js";
-import type { RenderedChannelCopy } from "./types.js";
+import type { RenderedChannelCopy } from "./rendered-channel-copy.js";
 
 // ── Zod schema for access-request payloads ──────────────────────────────────
 

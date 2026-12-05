@@ -75,7 +75,7 @@ describe("computer-use observation transport", () => {
   });
 
   test("leaves observations without a screenshot alone", async () => {
-    const observation = { axTree: "[1] AXButton Save" };
+    const observation = { axTree: "[1] AXButton Save", screenshot: undefined };
     expect(await prepareComputerUseObservation(observation)).toBe(observation);
   });
 });

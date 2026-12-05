@@ -29,7 +29,7 @@ const steps: Step[] = [
   },
   {
     name: "eslint",
-    command: ["bunx", "eslint", ".", "--max-warnings", "4334"],
+    command: ["bunx", "eslint", ".", "--max-warnings", "3285"],
   },
   {
     name: "knip",
@@ -47,11 +47,7 @@ const steps: Step[] = [
       "scripts/check-circular-deps.ts",
       "--",
       "--max-cycles",
-      // 171 → 179: this change adds no production cycles — the new util is a
-      // leaf (no local imports) and the rest are test files, which only
-      // re-anchor the graph walk order, so the same underlying cycles list
-      // differently. Re-pin at the new enumeration and keep chipping.
-      "179",
+      "166",
     ],
   },
 ];

@@ -21,7 +21,7 @@ import type { ToolContext, ToolExecutionResult } from "../types.js";
  *
  * Read-only tools are out of scope, and so are the teardown calls
  * (`computer_use_done`, `ui_dismiss`, `acp_abort`,
- * `subagent_abort`, `call_end`, `screen_clear_marks`) whose whole purpose is
+ * `subagent_abort`, `call_end`, `computer_use_clear_marks`) whose whole purpose is
  * to stop something: refusing those on a cancelled turn would strand the
  * session they close, or the marks they take down.
  */
@@ -297,7 +297,7 @@ const SKILL_TOOLS: GuardedTool[] = [
   },
   { name: "navigate_settings_tab", input: { tab: "General" } },
 
-  proxied("screen_point_at"),
+  proxied("computer_use_point_at"),
 
   {
     name: "scaffold_cloud_skill",
@@ -320,9 +320,6 @@ const SKILL_TOOLS: GuardedTool[] = [
     name: "subagent_message",
     input: { subagent_id: "sub-1", content: "carry on" },
   },
-
-  { name: "run_workflow", input: { script: "export default () => {};" } },
-  { name: "manage_workflows", input: { action: "resume", run_id: "run-1" } },
 
   { name: "transcribe_media", input: { file_path: "clip.m4a" } },
 ];

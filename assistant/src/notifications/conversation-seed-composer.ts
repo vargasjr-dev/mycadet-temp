@@ -15,8 +15,9 @@
 
 import type { InterfaceId } from "../channels/types.js";
 import { parseInterfaceId } from "../channels/types.js";
+import type { RenderedChannelCopy } from "./rendered-channel-copy.js";
 import type { NotificationSignal } from "./signal.js";
-import type { NotificationChannel, RenderedChannelCopy } from "./types.js";
+import type { NotificationChannel } from "./types.js";
 
 export type SurfaceVerbosity = "rich" | "compact";
 

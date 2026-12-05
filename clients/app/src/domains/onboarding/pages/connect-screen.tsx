@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Camera } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -13,6 +13,8 @@ import { AccountShell } from "@app/components/account/account-shell";
 import { SETUP_NAVIGATE } from "@app/domains/onboarding/onboarding-navigation";
 import { useTranslation } from "@app/i18n";
 import { routes } from "@app/utils/routes";
+import { pairingAddressFromScan } from "@app/utils/pairing-qr";
+import { isPairingQrScanAvailable, scanPairingQr } from "@app/utils/qr-scan";
 import { isRetryablePairingReason } from "@mycadet/service-contracts/remote-web-pairing";
 import { Button } from "@mycadet/design-library/components/button";
 import { Input } from "@mycadet/design-library/components/input";
@@ -47,6 +49,46 @@ export function ConnectScreen() {
   const [error, setError] = useState<string | null>(null);
   const [handle, setHandle] = useState<string | null>(null);
   const [pendingCode, setPendingCode] = useState<string | null>(null);
+  // The camera adornment offers itself only where a scanner actually runs:
+  // the skew check resolves once on mount (an older shell or a non-native
+  // boot keeps the plain paste field).
+  const [scanAvailable, setScanAvailable] = useState(false);
+  const [scanning, setScanning] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void isPairingQrScanAvailable().then((available) => {
+      if (live) {
+        setScanAvailable(available);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // A scan captures the address the way a paste would: the payload is
+  // converted to the pairing address (both QR flavors) and left in the
+  // field for the user to confirm with the Connect button — the same
+  // confirm-your-address beat the connect dialog's deep-link prefill uses.
+  // A foreign QR refuses with the screen's normal error surface.
+  const onScanQr = async () => {
+    setScanning(true);
+    const result = await scanPairingQr();
+    setScanning(false);
+    if (result.kind !== "scanned") {
+      return;
+    }
+    const scanned = pairingAddressFromScan(result.raw);
+    if (scanned === null) {
+      setError(t("connectScreen.scanRejected"));
+      setPhase("error");
+      return;
+    }
+    setError(null);
+    setPhase("input");
+    setAddress(scanned);
+  };
 
   // Poll cadence and deadline live in refs: the loop reads the latest
   // host-named values without re-mounting the effect mid-session.
@@ -195,14 +237,34 @@ export function ConnectScreen() {
             >
               {t("connectScreen.addressLabel")}
             </label>
-            <Input
-              id="connect-address"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder={t("connectScreen.addressPlaceholder")}
-              className={`w-full ${MOBILE_INPUT_NO_ZOOM}`}
-              autoFocus
-            />
+            <div className="relative w-full">
+              <Input
+                id="connect-address"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder={t("connectScreen.addressPlaceholder")}
+                // Left-aligned monospace: the screen's centered text would
+                // otherwise inherit into the field, so a long pasted URL
+                // centers and reads as cut off at both ends. Monospace keeps
+                // the host and path countable while scanning by eye.
+                className={`w-full text-left font-mono ${
+                  scanAvailable ? "pr-12" : ""
+                } ${MOBILE_INPUT_NO_ZOOM}`}
+                autoFocus
+              />
+              {scanAvailable && (
+                <button
+                  type="button"
+                  aria-label={t("connectScreen.scanQr")}
+                  data-testid="connect-scan-qr"
+                  disabled={scanning}
+                  className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--content-tertiary)] transition-colors hover:text-[var(--content-secondary)] disabled:opacity-50"
+                  onClick={() => void onScanQr()}
+                >
+                  <Camera className="h-5 w-5" aria-hidden />
+                </button>
+              )}
+            </div>
             <Button
               variant="primary"
               size="large"

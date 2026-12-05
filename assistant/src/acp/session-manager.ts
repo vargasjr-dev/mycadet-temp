@@ -1689,7 +1689,7 @@ export class AcpSessionManager {
               // was: several suites stub `prepare-agent-env` with a partial
               // factory, and a new static import from here would break their
               // module resolution rather than their assertions.
-              await import("./prepare-agent-env.js")
+              await import("./acp-claude-oauth.js")
                 .then((m) =>
                   m.resolvedClaudeCredentialDigest(current.state.agentId),
                 )

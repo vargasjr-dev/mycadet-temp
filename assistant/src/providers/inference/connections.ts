@@ -10,7 +10,7 @@ import {
   CADET_CLOUD_PROVIDER,
   isCadetCloudConnection,
 } from "../cadet-model-routing.js";
-import { clearConnectionProviderCache } from "../registry.js";
+import { clearConnectionProviderCache } from "../connection-provider-cache.js";
 import {
   type Auth,
   AuthSchema,

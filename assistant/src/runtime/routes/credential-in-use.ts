@@ -8,8 +8,8 @@
  * only one of them is one a client can route around.
  */
 
+import { clearConnectionProviderCache } from "../../providers/connection-provider-cache.js";
 import { findConnectionsUsingCredential } from "../../providers/inference/credential-usage.js";
-import { clearConnectionProviderCache } from "../../providers/registry.js";
 import { getLogger } from "../../util/logger.js";
 import { RouteError } from "./errors.js";
 

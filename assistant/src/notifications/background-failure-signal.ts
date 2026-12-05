@@ -1,20 +1,13 @@
 import { getLogger } from "../util/logger.js";
-import { activityFailedDedupeKey } from "./activity-failed-dedupe.js";
+import {
+  activityFailedDedupeKey,
+  type BackgroundJobErrorKind,
+} from "./activity-failed-dedupe.js";
 import { emitNotificationSignal } from "./emit-signal.js";
 import { resolveVisibleInSourceNow } from "./resolve-visible-in-source.js";
 import type { NotificationSourceChannel } from "./signal.js";
 
 const log = getLogger("background-failure-signal");
-
-/**
- * Coarse classification of why a background job failed, as the notification
- * copy and dedupe key switch on it.
- */
-export type BackgroundJobErrorKind =
-  | "timeout"
-  | "model_provider"
-  | "exception"
-  | "cost_limit";
 
 /**
  * One background failure, as a producer reports it.

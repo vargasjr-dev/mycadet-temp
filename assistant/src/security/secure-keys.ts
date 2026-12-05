@@ -13,7 +13,6 @@
 
 import type { CesRpcClient as CesClient } from "@mycadet/ces-client/rpc-client";
 
-import { ACP_OAUTH_TOKEN_FIELD, ACP_SERVICE } from "../acp/acp-credentials.js";
 import { getAnyProviderEnvVar } from "../providers/provider-env-vars.js";
 import { getLogger } from "../util/logger.js";
 import { CesRpcCredentialBackend } from "./ces-rpc-credential-backend.js";
@@ -229,34 +228,45 @@ export async function getSecureKeyAsync(
 }
 
 /**
- * Post-write side effects keyed on which credential was actually stored.
- *
- * Every path that lands a credential runs through this, single writes and bulk
- * restores alike, so a behaviour that has to follow a credential does not
- * depend on a list of call sites that drifts as write paths are added.
- *
- * Deliberately not where a Connect card is retired. A card is retired by the
- * marker it came from no longer matching the credential a spawn would resolve,
- * which is a comparison made when the marker is read. Nothing here has to fire
- * at the right moment for that to happen, so this is a notification rather
- * than a mechanism, and a failure costs freshness rather than correctness.
- *
- * Imported on demand and only on a match, so the ACP module graph stays out of
- * this module's load path.
+ * A post-write side effect keyed on which credential was actually stored.
  */
-async function onCredentialsWritten(accounts: string[]): Promise<void> {
-  if (!accounts.includes(credentialKey(ACP_SERVICE, ACP_OAUTH_TOKEN_FIELD))) {
-    return;
-  }
-  try {
-    // The Connect flow repairs the spawn policy *after* this write, so a token
-    // whose read is still denied here is retried by `storeAcpClaudeToken` once
-    // that repair lands. This pass covers every other writer.
-    const { notifyAcpConnectRetired } =
-      await import("../acp/acp-claude-oauth.js");
-    await notifyAcpConnectRetired();
-  } catch (err) {
-    log.warn({ err }, "ACP Connect card notification failed after a write");
+type CredentialsWrittenHook = (accounts: string[]) => Promise<void> | void;
+
+const credentialsWrittenHooks: CredentialsWrittenHook[] = [];
+
+/**
+ * Register a post-write side effect that follows the credentials written.
+ *
+ * Every path that lands a credential runs through the notification, single
+ * writes and bulk restores alike, so a behaviour that has to follow a
+ * credential does not depend on a list of call sites that drifts as write
+ * paths are added. Registration happens at daemon boot (see `lifecycle`), so
+ * a domain's hook lives in its own module and this one stays load-path clean.
+ *
+ * Returns an unsubscriber, for tests.
+ */
+export function onCredentialsWritten(hook: CredentialsWrittenHook): () => void {
+  credentialsWrittenHooks.push(hook);
+  return () => {
+    const index = credentialsWrittenHooks.indexOf(hook);
+    if (index >= 0) {
+      credentialsWrittenHooks.splice(index, 1);
+    }
+  };
+}
+
+/**
+ * Fire the registered post-write hooks. Deliberately a notification rather
+ * than a mechanism: a failure costs freshness, never correctness, so a
+ * throwing hook is logged and skipped rather than allowed to fail the write.
+ */
+async function notifyCredentialsWritten(accounts: string[]): Promise<void> {
+  for (const hook of credentialsWrittenHooks) {
+    try {
+      await hook(accounts);
+    } catch (err) {
+      log.warn({ err }, "post-write credential hook failed");
+    }
   }
 }
 
@@ -290,7 +300,7 @@ export async function setSecureKeyAsync(
   // run: a card is retired by the marker comparison at read time, and the
   // credential prompt re-checks the registry entry before honouring it.
   if (ok) {
-    void onCredentialsWritten([account]);
+    void notifyCredentialsWritten([account]);
   }
   return ok;
 }

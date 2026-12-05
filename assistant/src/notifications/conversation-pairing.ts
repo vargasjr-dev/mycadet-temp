@@ -65,13 +65,13 @@ import {
   isConversationSeedSane,
 } from "./conversation-seed-composer.js";
 import { isGuardianRequestSignalEvent } from "./guardian-feed-projection.js";
+import type { RenderedChannelCopy } from "./rendered-channel-copy.js";
 import type { NotificationSignal } from "./signal.js";
 import type {
   ConversationAction,
   DestinationBindingContext,
   NotificationChannel,
 } from "./types.js";
-import type { RenderedChannelCopy } from "./types.js";
 
 const log = getLogger("notification-conversation-pairing");
 

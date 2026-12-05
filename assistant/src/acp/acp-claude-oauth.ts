@@ -17,16 +17,25 @@
  */
 
 import { computeExpiresAt, isTokenExpired } from "@mycadet/credential-storage";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 
+import { getDb } from "../persistence/db-connection.js";
+import { acpSessionHistory } from "../persistence/schema/index.js";
 import { credentialKey } from "../security/credential-key.js";
 import type { OAuth2Config } from "../security/oauth2.js";
 import {
   deleteSecureKeyAsync,
   getSecureKeyAsync,
+  onCredentialsWritten,
   setSecureKeyAsync,
 } from "../security/secure-keys.js";
 import { getLogger } from "../util/logger.js";
-import { claudeTokenDigest } from "./acp-auth-marker-store.js";
+import {
+  acpAuthMarkerStillCurrent,
+  claudeTokenDigest,
+  claudeTokenRefusedByClaude,
+  MARKER_SCAN_LIMIT,
+} from "./acp-auth-marker-store.js";
 import {
   ACP_OAUTH_ACCESS_DIGEST_FIELD,
   ACP_OAUTH_EXPIRES_AT_FIELD,
@@ -35,11 +44,12 @@ import {
   ACP_SERVICE,
   classifyAnthropicToken,
 } from "./acp-credentials.js";
+import { lookupAcpAgentConfig } from "./resolve-agent.js";
 import {
   ACP_CLAUDE_OAUTH_USAGE_DESCRIPTION,
   acpSpawnCredentialDenialReason,
   repairAcpSpawnPolicy,
-} from "./prepare-agent-env.js";
+} from "./spawn-policy.js";
 
 const log = getLogger("acp:claude-oauth");
 
@@ -162,6 +172,122 @@ export function parseManualClaudeCode(input: string): {
 export async function storedClaudeTokenDigest(): Promise<string | undefined> {
   const token = await usableStoredClaudeToken();
   return token ? claudeTokenDigest(token) : undefined;
+}
+/**
+ * Whether this conversation still has a credential failure worth showing a
+ * card for.
+ *
+ * The same question the session list answers per row, asked for one
+ * conversation. Callers that hold their own idea of which conversations have a
+ * card up use this to decide whether that idea is still true, rather than
+ * guessing from whether a token was written: a writer can store the very token
+ * Claude rejected, which changes nothing about the failure and must not be
+ * mistaken for repairing it.
+ *
+ * Never throws, and answers `false` when it cannot tell. The caller uses this
+ * to decide whether to forget that a conversation has a card up, and the two
+ * mistakes are not equal: forgetting wrongly costs a redundant secure prompt
+ * beside a card, while remembering wrongly suppresses that prompt and points
+ * the user at a card that may no longer be there.
+ */
+export async function conversationHasCurrentAcpMarker(
+  conversationId: string,
+): Promise<boolean> {
+  try {
+    const rows = getDb()
+      .select({
+        agentId: acpSessionHistory.agentId,
+        credential: acpSessionHistory.authErrorCredential,
+      })
+      .from(acpSessionHistory)
+      .where(
+        and(
+          eq(acpSessionHistory.parentConversationId, conversationId),
+          isNotNull(acpSessionHistory.authErrorCode),
+        ),
+      )
+      .orderBy(desc(acpSessionHistory.startedAt))
+      .limit(MARKER_SCAN_LIMIT)
+      .all();
+    if (rows.length === 0) {
+      return false;
+    }
+    // Resolves through this module now: the scan judges markers against the
+    // same credential resolution the vault reader owns.
+    const resolved = new Map<string, string | undefined>();
+    for (const row of rows) {
+      if (!resolved.has(row.agentId)) {
+        resolved.set(
+          row.agentId,
+          await resolvedClaudeCredentialDigest(row.agentId),
+        );
+      }
+      if (
+        acpAuthMarkerStillCurrent(row.credential, resolved.get(row.agentId))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  } catch (err) {
+    log.error(
+      { err },
+      "reading ACP auth markers failed; treating the card as no longer raised",
+    );
+    return false;
+  }
+}
+/**
+ * Whether a configured `CLAUDE_CODE_OAUTH_TOKEN` should stand down.
+ *
+ * True once Claude has refused that exact value and the vault offers a
+ * different one. Only then: with nothing to fall back to, dropping it would
+ * trade a token that fails for no token at all, and the missing-token branch
+ * would report the wrong reason.
+ *
+ * Lives beside the stored digest it compares against: this module is the
+ * authorised reader of the vault field, so the comparison needs no
+ * round-trip through the spawn hub that used to host it.
+ */
+export async function configuredClaudeTokenStandsDown(
+  configured: string | undefined,
+): Promise<boolean> {
+  if (!configured || !claudeTokenRefusedByClaude(configured)) {
+    return false;
+  }
+  const stored = await storedClaudeTokenDigest();
+  return stored !== undefined && stored !== claudeTokenDigest(configured);
+}
+
+/**
+ * Digest of the Claude token a spawn of `agentId` would resolve now, or
+ * `undefined` when it would find none.
+ *
+ * The credential a marker is judged against, and the same precedence
+ * `prepareAgentEnv` applies rather than a second derivation of it — the
+ * spawn-side stand-down check above IS that precedence's Claude clause. A
+ * vault-only answer is wrong in both directions: a user who repairs auth by
+ * setting `acp.agents.<id>.env.CLAUDE_CODE_OAUTH_TOKEN` would keep seeing a
+ * card for a failure the next spawn will not repeat, and one whose configured
+ * token is the broken one would see none.
+ *
+ * Deliberately does not check that the agent's binary exists. A marker
+ * outlives the run that wrote it, and an uninstalled adapter says nothing
+ * about whether its credential was replaced.
+ */
+export async function resolvedClaudeCredentialDigest(
+  agentId: string,
+): Promise<string | undefined> {
+  const configured =
+    lookupAcpAgentConfig(agentId)?.env?.CLAUDE_CODE_OAUTH_TOKEN;
+  const usable =
+    configured && classifyAnthropicToken(configured) !== "api_key"
+      ? configured
+      : undefined;
+  if (usable && !(await configuredClaudeTokenStandsDown(usable))) {
+    return claudeTokenDigest(usable);
+  }
+  return storedClaudeTokenDigest();
 }
 
 /** Tokens as returned by an authorization-code exchange or a refresh. */
@@ -307,6 +433,27 @@ export async function storeAcpClaudeToken(
  * api-key-shaped token, or one the policy blocks, and the marker comparison
  * keeps the card up for exactly that reason.
  */
+/**
+ * Retire a raised Connect card when a credential write lands from a path
+ * other than this module. Registered at daemon boot (see `lifecycle`) so the
+ * vault layer stays load-path clean and every writer — bulk restores included
+ * — is covered. The Connect flow repairs the spawn policy *after* its write,
+ * so a token whose read is still denied here is retried by `storeAcpClaudeToken`
+ * once that repair lands; this pass covers every other writer.
+ */
+export function registerAcpConnectRetireOnWrite(): void {
+  onCredentialsWritten(async (accounts) => {
+    if (!accounts.includes(credentialKey(ACP_SERVICE, ACP_OAUTH_TOKEN_FIELD))) {
+      return;
+    }
+    try {
+      await notifyAcpConnectRetired();
+    } catch (err) {
+      log.warn({ err }, "ACP Connect card notification failed after a write");
+    }
+  });
+}
+
 export async function notifyAcpConnectRetired(): Promise<void> {
   if (!(await hasAcpClaudeToken())) {
     return;
@@ -417,8 +564,6 @@ async function usableStoredClaudeToken(): Promise<string | undefined> {
 export async function acpConnectCardStillWarranted(
   conversationId: string,
 ): Promise<boolean> {
-  const { conversationHasCurrentAcpMarker } =
-    await import("./acp-auth-marker-store.js");
   if (await conversationHasCurrentAcpMarker(conversationId)) {
     return true;
   }
@@ -433,8 +578,6 @@ export async function acpConnectCardStillWarranted(
   if (agentId === undefined) {
     return !(await hasAcpClaudeToken());
   }
-  const { resolvedClaudeCredentialDigest } =
-    await import("./prepare-agent-env.js");
   const resolved = await resolvedClaudeCredentialDigest(agentId);
   if (resolved === undefined) {
     return true;

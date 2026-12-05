@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { resolvedClaudeCredentialDigest } from "../../acp/prepare-agent-env.js";
+import { resolvedClaudeCredentialDigest } from "../../acp/acp-claude-oauth.js";
 import {
   type AcpSessionSnapshot,
   getAcpSessionSnapshot,

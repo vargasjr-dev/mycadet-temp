@@ -61,12 +61,12 @@ import {
   readPayloadStringArray,
 } from "./notification-utils.js";
 import { getPreferenceSummary } from "./preference-summary.js";
+import type { RenderedChannelCopy } from "./rendered-channel-copy.js";
 import type { NotificationSignal, RoutingIntent } from "./signal.js";
 import type {
   ConversationAction,
   NotificationChannel,
   NotificationDecision,
-  RenderedChannelCopy,
 } from "./types.js";
 
 const log = getLogger("notification-decision-engine");

@@ -175,7 +175,9 @@
     "addressLabel": "Assistant address",
     "addressPlaceholder": "https://your-assistant.ts.net",
     "approveTitle": "Approve this pairing on the assistant’s machine",
-    "waiting": "Waiting for approval…"
+    "waiting": "Waiting for approval…",
+    "scanQr": "Scan QR code",
+    "scanRejected": "That QR code doesn't contain an assistant address."
   },
   "vellumMigration": {
     "title": "Import from Vellum",
