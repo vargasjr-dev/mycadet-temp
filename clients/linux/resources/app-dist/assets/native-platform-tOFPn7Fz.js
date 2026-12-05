@@ -1,2 +1,0 @@
-import{a as e}from"./chunk-BNv3lrIs.js";import{n as t}from"./jsx-runtime-pmtNMKr4.js";import{t as n}from"./dist-KIuyghpb.js";var r=e(t(),1);function i(){return typeof window<`u`&&n.isNativePlatform()}var a=()=>()=>{};function o(){return(0,r.useSyncExternalStore)(a,i,()=>!1)}export{o as n,i as t};
-//# sourceMappingURL=native-platform-tOFPn7Fz.js.map

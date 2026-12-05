@@ -1,2 +1,0 @@
-function e(e){return e.startsWith(`http`)||e.startsWith(`/accounts/`)||e.startsWith(`/v1/`)||e.startsWith(`/_allauth/`)||e.startsWith(`/import`)}export{e as t};
-//# sourceMappingURL=full-page-navigation-Dose89il.js.map

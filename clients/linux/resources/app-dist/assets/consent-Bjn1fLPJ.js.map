@@ -1,1 +1,0 @@
-{"version":3,"file":"consent-Bjn1fLPJ.js","names":[],"sources":["../../../src/i18n/locales/zh-TW/consent.json"],"sourcesContent":["{\n  \"consentControls\": {\n    \"whatsChanged\": \"更新內容\",\n    \"agreements\": \"協議\",\n    \"agreeTo\": \"我同意 <0>{policy}</0>\"\n  },\n  \"actions\": {\n    \"continue\": \"繼續\",\n    \"logOut\": \"登出\"\n  }\n}\n"],"mappings":""}

@@ -1,1 +1,0 @@
-import{t as e}from"./avatar-bundled-components-Ci-Feb5F.js";export{e as BUNDLED_COMPONENTS};
