@@ -249,8 +249,8 @@ async function runSeedV2SkillEntries(generation: number): Promise<void> {
     // window before a cloud-proxy embedding credential is provisioned.
     //
     // A dense-embed failure is non-fatal to the in-memory cache: the v3 needle
-    // finder lane and always-candidate skill pinning read skills from `entries`
-    // / the page index, NOT from Qdrant, so the cache is populated from the
+    // finder lane reads skills from `entries` / the page index, NOT from
+    // Qdrant, so the cache is populated from the
     // local catalog regardless of backend state and skills stay discoverable
     // from first boot. Only the dense Qdrant upsert is skipped; the cloud-
     // credential reseed (`maybeReseedCapabilitiesAfterCloudCredential`) and

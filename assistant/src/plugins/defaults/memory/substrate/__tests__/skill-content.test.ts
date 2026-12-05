@@ -161,7 +161,7 @@ describe("renderSkillCard", () => {
     expect(renderSkillCard(input, 500)).toBe(buildSkillContent(input, 500));
   });
 
-  test("uses the bulleted layout at the always-candidate budget", async () => {
+  test("uses the bulleted layout above the default budget", async () => {
     const { renderSkillCard } = await import("../skill-content.js");
     const input: SkillCapabilityInput = {
       id: "pinned",

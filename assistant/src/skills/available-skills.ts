@@ -30,7 +30,6 @@ export interface ResolvedSkillEntry {
   activationHints?: string[];
   /** Conditions under which the skill should not be loaded. */
   avoidWhen?: string[];
-  /** True when the skill is pinned into the memory selector pool every turn. */
   /** Host operating systems on which this skill may be used. */
   platforms?: SkillPlatform[];
   /** True for locally installed skills; false for remote catalog entries. */

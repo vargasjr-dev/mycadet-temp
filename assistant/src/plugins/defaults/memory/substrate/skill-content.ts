@@ -33,8 +33,8 @@ export const SKILLS_INJECTION_CATALOG_HINT =
  * `memory_v2_concept_pages` Qdrant collection (under the `skills/<id>` slug
  * prefix) and rendered in `### Skills You Can Use` / the memory-v3 selector
  * card. Capped at `maxChars` (default 500). A larger budget switches the hints
- * to a bulleted list — easier for the selector to parse one mode per line — so
- * always-candidate skills can carry a fuller, multi-mode description.
+ * to a bulleted list — easier for the selector to parse one mode per line —
+ * for skills that need a fuller, multi-mode description.
  */
 export function buildSkillContent(
   input: SkillCapabilityInput,

@@ -36,9 +36,8 @@
  *      so a low-signal turn pays no selector cost. The gate is pass-open: any
  *      throw inside it logs a warning and falls through to normal selection.
  *   2. Build the candidate pool in CACHE ORDER: the stable prefix —
- *      `[...core (file order), ...hot (score order), ...fresh (recency order),
- *      ...always-candidate (skills listed every turn)]`, all computed at lane
- *      init, followed by the finder candidates (needle → dense → reply →
+ *      `[...core (file order), ...hot (score order), ...fresh (recency order)]`,
+ *      all computed at lane init, followed by the finder candidates (needle → dense → reply →
  *      span → entity → rare → edge → learned surfacing order), one line per
  *      distinct (page, matched section) and at most `finderSectionsPerPage`
  *      lines per page from the lanes other than entity and rare (an entity

@@ -379,7 +379,6 @@ describe("createCloudSkill", () => {
         '    display-name: "Hand Edited Skill"',
         "    platforms:",
         "      - macos",
-        "    always-candidate: true",
         '    emoji: "📊"',
         "---",
         "",

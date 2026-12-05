@@ -556,8 +556,6 @@ function stageSkills(entries: SkillEntry[]): void {
   }
 }
 
-/** Mark staged skill ids as `always-candidate` in the mocked store. */
-
 /** Stage cli-command-store cache entries for the upcoming render. */
 function stageCliCommands(entries: CliCommandEntryStub[]): void {
   for (const entry of entries) {

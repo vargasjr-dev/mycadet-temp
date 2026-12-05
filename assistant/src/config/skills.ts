@@ -117,12 +117,6 @@ export interface SkillSummary {
   avoidWhen?: string[];
   /** Category slug declared in frontmatter, used as a fallback when the skill is not in the Cadet catalog. */
   category?: string;
-  /**
-   * When true, this skill is pinned into the memory-v3 selector's stable-prefix
-   * candidate pool every turn (so the selector can choose it even when no
-   * retrieval lane surfaces it). For cross-cutting capabilities whose relevance
-   * the model must judge, not embedding similarity.
-   */
   /** Host operating systems on which this skill may be offered and loaded. */
   platforms?: SkillPlatform[];
   /** Parsed inline command expansion descriptors (`!\`command\``) found in the skill body. */
