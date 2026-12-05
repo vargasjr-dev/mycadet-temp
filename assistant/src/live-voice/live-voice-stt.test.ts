@@ -1654,7 +1654,7 @@ describe("LiveVoiceSession STT", () => {
 
   test("uses the production streaming transcriber resolver by default", () => {
     const source = readFileSync(
-      new URL("../live-voice-session.ts", import.meta.url),
+      new URL("./live-voice-session.ts", import.meta.url),
       "utf8",
     );
 

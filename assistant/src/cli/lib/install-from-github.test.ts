@@ -246,7 +246,7 @@ const unusedGitRunner: GitRunner = async (args) => {
 
 function readRealCavemanStub(): Record<string, string> {
   const repoRel = "plugins/caveman";
-  const stubDir = join(import.meta.dir, "../../../../../", repoRel);
+  const stubDir = join(import.meta.dir, "../../../../", repoRel);
   const tree: Record<string, string> = {};
   const walk = (relDir: string): void => {
     const absDir = relDir ? join(stubDir, relDir) : stubDir;

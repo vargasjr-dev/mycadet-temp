@@ -22,7 +22,7 @@ import { describe, expect, mock, test } from "bun:test";
  *     lifecycle call site verbatim.
  */
 
-const LIFECYCLE_PATH = join(import.meta.dir, "..", "lifecycle.ts");
+const LIFECYCLE_PATH = join(import.meta.dir, "lifecycle.ts");
 
 describe("lifecycle watch-timeline sweep wiring", () => {
   test("lifecycle sweeps orphaned entries on the DB-ready startup path", () => {

@@ -439,7 +439,7 @@ describe("LiveVoiceSessionManager", () => {
 
   test("does not import runtime, gateway, provider, or conversation modules", async () => {
     const source = await Bun.file(
-      new URL("../live-voice-session-manager.ts", import.meta.url),
+      new URL("./live-voice-session-manager.ts", import.meta.url),
     ).text();
     const imports = Array.from(
       source.matchAll(/from\s+["']([^"']+)["']/g),

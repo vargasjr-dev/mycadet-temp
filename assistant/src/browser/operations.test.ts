@@ -117,7 +117,7 @@ describe("browser operations contract", () => {
     // reference TOOLS.json. This is a static analysis guard.
     const { readFileSync } = await import("node:fs");
     const source = readFileSync(
-      new URL("../operations.ts", import.meta.url),
+      new URL("./operations.ts", import.meta.url),
       "utf-8",
     );
     expect(source).not.toContain("TOOLS.json");
