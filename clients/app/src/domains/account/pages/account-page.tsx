@@ -100,6 +100,12 @@ export function AccountPage() {
         >
           {t("accountPage.manageAssistants")}
         </Link>
+        <Link
+          to={routes.account.profile}
+          className="cursor-pointer bg-transparent text-sm font-normal text-[var(--content-secondary)] no-underline transition-colors hover:text-[var(--content-default)]"
+        >
+          {t("accountPage.viewProfile")}
+        </Link>
         <button
           type="button"
           onClick={async () => {

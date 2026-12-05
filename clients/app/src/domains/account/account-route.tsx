@@ -62,6 +62,17 @@ export const accountRoute = {
               },
             },
             {
+              // The operator's profile: identity and the account's
+              // assistant rows (the cloud app's profile page, rebundled).
+              path: "profile",
+              lazy: {
+                Component: () =>
+                  import("@app/domains/account/pages/profile-page").then(
+                    (m) => m.ProfilePage,
+                  ),
+              },
+            },
+            {
               // The Doctor as an account surface: reachable (and functional)
               // with the assistant's gateway completely offline.
               path: "doctor",
