@@ -4,8 +4,11 @@ import { z } from "zod";
 import type { SecretRequestEvent } from "../api/index.js";
 import { getConfig } from "../config/loader.js";
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
-// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
-import * as pendingInteractions from "../runtime/pending-interactions.js";
+import {
+  get,
+  register,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import type {
@@ -86,7 +89,7 @@ export class SecretPrompter {
       const timeoutMs = getConfig().timeouts.secretPromptTimeoutSec * 1000;
 
       const timer = setTimeout(() => {
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         this.ownedIds.delete(requestId);
         log.warn({ requestId, service, field }, "Secret prompt timed out");
         resolve({ value: null, delivery: "store", reason: "timed_out" });
@@ -98,7 +101,7 @@ export class SecretPrompter {
       // host proxies and PermissionPrompter. The prompter tracks ownership via ownedIds.
       // SECURITY: secretDetails carries only the public prompt metadata broadcast
       // on the secret_request event — never the secret value the user will supply.
-      pendingInteractions.register(requestId, {
+      register(requestId, {
         conversationId: effectiveConversationId,
         kind: "secret",
         secretDetails: {
@@ -164,9 +167,9 @@ export class SecretPrompter {
       log.warn({ requestId }, "No pending prompt for secret response");
       return;
     }
-    // approval-routes calls pendingInteractions.get() before routing here;
+    // approval-routes calls get() before routing here;
     // the prompter owns deregistration so it fires the Promise callback cleanly.
-    const interaction = pendingInteractions.resolve(
+    const interaction = resolvePendingInteraction(
       requestId,
       value === undefined ? "cancelled" : "answered",
     );
@@ -180,7 +183,7 @@ export class SecretPrompter {
 
   dispose(): void {
     for (const requestId of [...this.ownedIds]) {
-      const interaction = pendingInteractions.resolve(requestId, "cancelled");
+      const interaction = resolvePendingInteraction(requestId, "cancelled");
       this.ownedIds.delete(requestId);
       interaction?.rpcReject?.(
         new AssistantError("Prompter disposed", ErrorCode.INTERNAL_ERROR),

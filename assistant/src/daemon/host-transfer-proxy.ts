@@ -15,8 +15,12 @@ import {
   snapshotHostProxyActorPrincipalId,
   unavailableSameUserClientError,
 } from "../runtime/auth/same-actor.js";
-// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
-import * as pendingInteractions from "../runtime/pending-interactions.js";
+import {
+  get,
+  getByKind,
+  register,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
@@ -210,7 +214,7 @@ export class HostTransferProxy {
 
           const timer = setTimeout(() => {
             this.transfers.delete(transferId);
-            pendingInteractions.resolve(requestId, "cancelled");
+            resolvePendingInteraction(requestId, "cancelled");
             log.warn(
               { requestId, transferId, direction: "to_host" },
               "Host transfer proxy request timed out",
@@ -225,9 +229,9 @@ export class HostTransferProxy {
 
           if (signal) {
             const onAbort = () => {
-              if (pendingInteractions.get(requestId)) {
+              if (get(requestId)) {
                 this.transfers.delete(transferId);
-                pendingInteractions.resolve(requestId, "cancelled");
+                resolvePendingInteraction(requestId, "cancelled");
                 try {
                   broadcastMessage(
                     {
@@ -267,7 +271,7 @@ export class HostTransferProxy {
             }),
           });
 
-          pendingInteractions.register(requestId, {
+          register(requestId, {
             conversationId: input.conversationId,
             kind: "host_transfer",
             targetClientId: resolvedTargetClientId,
@@ -304,7 +308,7 @@ export class HostTransferProxy {
             );
           } catch (err) {
             this.transfers.delete(transferId);
-            pendingInteractions.resolve(requestId, "cancelled");
+            resolvePendingInteraction(requestId, "cancelled");
             log.warn(
               { requestId, transferId, err },
               "Host transfer proxy send failed",
@@ -399,7 +403,7 @@ export class HostTransferProxy {
 
       const timer = setTimeout(() => {
         this.transfers.delete(transferId);
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         log.warn(
           { requestId, transferId, direction: "to_sandbox" },
           "Host transfer proxy request timed out",
@@ -414,9 +418,9 @@ export class HostTransferProxy {
 
       if (signal) {
         const onAbort = () => {
-          if (pendingInteractions.get(requestId)) {
+          if (get(requestId)) {
             this.transfers.delete(transferId);
-            pendingInteractions.resolve(requestId, "cancelled");
+            resolvePendingInteraction(requestId, "cancelled");
             try {
               broadcastMessage(
                 {
@@ -454,7 +458,7 @@ export class HostTransferProxy {
         }),
       });
 
-      pendingInteractions.register(requestId, {
+      register(requestId, {
         conversationId: input.conversationId,
         kind: "host_transfer",
         targetClientId: resolvedTargetClientId,
@@ -488,7 +492,7 @@ export class HostTransferProxy {
         );
       } catch (err) {
         this.transfers.delete(transferId);
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         log.warn(
           { requestId, transferId, err },
           "Host transfer proxy send failed",
@@ -509,7 +513,7 @@ export class HostTransferProxy {
       errorMessage?: string;
     },
   ): void {
-    const interaction = pendingInteractions.resolve(requestId, "answered");
+    const interaction = resolvePendingInteraction(requestId, "answered");
     if (!interaction?.rpcResolve) {
       log.warn({ requestId }, "No pending host transfer request for response");
       return;
@@ -627,21 +631,21 @@ export class HostTransferProxy {
 
     if (entry.overwrite !== true && existsSync(entry.filePath)) {
       const errorMsg = `Destination file already exists: ${entry.filePath}. Set overwrite to true to replace it.`;
-      const interaction = pendingInteractions.resolve(requestId, "answered");
+      const interaction = resolvePendingInteraction(requestId, "answered");
       this.transfers.delete(transferId);
       interaction?.rpcResolve?.({ content: errorMsg, isError: true });
       return { accepted: false, error: errorMsg };
     }
 
     const cleanup = () => {
-      pendingInteractions.resolve(requestId, "answered");
+      resolvePendingInteraction(requestId, "answered");
       this.transfers.delete(transferId);
     };
 
     try {
       await mkdir(dirname(entry.filePath), { recursive: true });
       await writeFile(entry.filePath, data);
-      const interaction = pendingInteractions.get(requestId);
+      const interaction = get(requestId);
       cleanup();
       interaction?.rpcResolve?.({
         content: `File received and written to ${entry.filePath} (${data.length} bytes)`,
@@ -654,7 +658,7 @@ export class HostTransferProxy {
         { transferId, filePath: entry.filePath, err },
         "Failed to write received transfer content",
       );
-      const interaction = pendingInteractions.get(requestId);
+      const interaction = get(requestId);
       cleanup();
       interaction?.rpcResolve?.({ content: errorMsg, isError: true });
       return { accepted: false, error: errorMsg };
@@ -663,7 +667,7 @@ export class HostTransferProxy {
 
   /** Cancel a pending transfer by requestId. */
   cancel(requestId: string): void {
-    const interaction = pendingInteractions.get(requestId);
+    const interaction = get(requestId);
     if (!interaction) {
       return;
     }
@@ -671,7 +675,7 @@ export class HostTransferProxy {
     if (typeof transferId === "string" && transferId) {
       this.transfers.delete(transferId);
     }
-    pendingInteractions.resolve(requestId, "cancelled");
+    resolvePendingInteraction(requestId, "cancelled");
     const { conversationId } = interaction;
     try {
       if (conversationId !== undefined) {
@@ -727,12 +731,12 @@ export class HostTransferProxy {
   }
 
   dispose(): void {
-    for (const entry of pendingInteractions.getByKind("host_transfer")) {
+    for (const entry of getByKind("host_transfer")) {
       const transferId = entry.metadata?.transferId;
       if (typeof transferId === "string" && transferId) {
         this.transfers.delete(transferId);
       }
-      pendingInteractions.resolve(entry.requestId, "cancelled");
+      resolvePendingInteraction(entry.requestId, "cancelled");
       const { conversationId } = entry;
       try {
         if (conversationId !== undefined) {

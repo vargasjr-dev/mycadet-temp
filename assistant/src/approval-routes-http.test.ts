@@ -108,7 +108,7 @@ function makeIdleSession(opts?: {
     },
     handleConfirmationResponse: (requestId: string, decision: string) => {
       // Simulate PermissionPrompter.resolveConfirmation(): prompter owns deregistration.
-      pendingInteractions.resolve(requestId);
+      pendingInteractions.resolvePendingInteraction(requestId);
       opts?.onConfirmation?.(requestId, decision);
     },
     hasPendingSecret: () => true,
@@ -118,7 +118,7 @@ function makeIdleSession(opts?: {
       delivery?: string,
     ) => {
       // Simulate SecretPrompter.resolveSecret(): prompter owns deregistration.
-      pendingInteractions.resolve(requestId);
+      pendingInteractions.resolvePendingInteraction(requestId);
       opts?.onSecret?.(requestId, value, delivery);
     },
   });
@@ -202,7 +202,7 @@ function makeConfirmationEmittingSession(opts?: {
     },
     handleConfirmationResponse: (requestId: string, decision: string) => {
       // Simulate PermissionPrompter.resolveConfirmation(): prompter owns deregistration.
-      pendingInteractions.resolve(requestId);
+      pendingInteractions.resolvePendingInteraction(requestId);
       opts?.onConfirmation?.(requestId, decision);
     },
     handleSecretResponse: () => {},

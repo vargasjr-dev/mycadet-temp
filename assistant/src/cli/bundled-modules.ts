@@ -8,16 +8,55 @@ export interface BundledCliModules {
     typeof import("../providers/provider-secret-catalog.js"),
     "API_KEY_PROVIDERS"
   >;
-  pluginCatalogCache: typeof import("./lib/plugin-catalog-cache.js");
-  pluginDiff: typeof import("./lib/diff-plugin.js");
-  pluginInspect: typeof import("./lib/inspect-plugin.js");
-  pluginInstallGitHub: typeof import("./lib/install-from-github.js");
-  pluginInstallPlatform: typeof import("./lib/install-from-cloud.js");
-  pluginInstalled: typeof import("./lib/list-installed-plugins.js");
-  pluginSearch: typeof import("./lib/search-plugins.js");
-  pluginSurfaces: typeof import("./lib/plugin-surfaces.js");
-  pluginUninstall: typeof import("./lib/uninstall-plugin.js");
-  pluginUpgrade: typeof import("./lib/upgrade-plugin.js");
+  pluginCatalogCache: Pick<
+    typeof import("./lib/plugin-catalog-cache.js"),
+    "getPluginCatalog"
+  >;
+  pluginDiff: Pick<
+    typeof import("./lib/diff-plugin.js"),
+    "diffPlugin" | "PluginDiffUnavailableError"
+  >;
+  pluginInspect: Pick<
+    typeof import("./lib/inspect-plugin.js"),
+    "inspectPlugin" | "PluginInspectNotFoundError"
+  >;
+  pluginInstallGitHub: Pick<
+    typeof import("./lib/install-from-github.js"),
+    | "installPlugin"
+    | "resolveTreeRefPath"
+    | "sanitizePluginName"
+    | "PluginInstallDeclinedError"
+    | "PluginAlreadyInstalledError"
+    | "PluginNotFoundError"
+    | "InvalidPluginNameError"
+  >;
+  pluginInstallPlatform: Pick<
+    typeof import("./lib/install-from-cloud.js"),
+    "installPluginViaPlatform"
+  >;
+  pluginInstalled: Pick<
+    typeof import("./lib/list-installed-plugins.js"),
+    "listAllPlugins" | "listInstalledPlugins"
+  >;
+  pluginSearch: Pick<
+    typeof import("./lib/search-plugins.js"),
+    | "assertValidSearchPattern"
+    | "filterPluginCatalog"
+    | "InvalidSearchPatternError"
+    | "PluginCatalogUnavailableError"
+  >;
+  pluginSurfaces: Pick<
+    typeof import("./lib/plugin-surfaces.js"),
+    "detectPluginSurfaces" | "findPluginSetupSkill" | "formatPluginSetupHint"
+  >;
+  pluginUninstall: Pick<
+    typeof import("./lib/uninstall-plugin.js"),
+    "uninstallPlugin" | "PluginNotInstalledError"
+  >;
+  pluginUpgrade: Pick<
+    typeof import("./lib/upgrade-plugin.js"),
+    "upgradePlugin" | "PluginNotUpgradableError" | "PluginMergeBaselineError"
+  >;
 }
 
 let bundledCliModules: BundledCliModules | undefined;

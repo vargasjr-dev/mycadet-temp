@@ -296,7 +296,7 @@ function registerConfirmation(): void {
 
 afterEach(() => {
   for (const id of registeredRequestIds) {
-    pendingInteractions.resolve(id, "cancelled");
+    pendingInteractions.resolvePendingInteraction(id, "cancelled");
   }
   registeredRequestIds.length = 0;
   deleteConversation(CONV_ID);

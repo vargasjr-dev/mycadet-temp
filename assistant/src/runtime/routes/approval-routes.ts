@@ -24,7 +24,7 @@ import {
   get,
   getAll,
   getByConversation,
-  resolve,
+  resolvePendingInteraction,
 } from "../pending-interactions.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -72,7 +72,7 @@ function handleConfirm({ body }: RouteHandlerArgs) {
   }
 
   // Validation passed. Use get() here — the prompter (or ACP directResolve path)
-  // owns deregistration via pendingInteractions.resolve().
+  // owns deregistration via pendingInteractions.resolvePendingInteraction().
   const interaction = peeked;
 
   log.info(
@@ -88,7 +88,10 @@ function handleConfirm({ body }: RouteHandlerArgs) {
   // ACP permissions: resolve directly without a Conversation object.
   // No PermissionPrompter involved, so the route owns deregistration.
   if (interaction.directResolve) {
-    resolve(requestId, effectiveDecision === "allow" ? "approved" : "rejected");
+    resolvePendingInteraction(
+      requestId,
+      effectiveDecision === "allow" ? "approved" : "rejected",
+    );
     interaction.directResolve(effectiveDecision);
     // When a guardian request was promoted for this confirmation, bring its
     // row to the matching terminal status and withdraw its cards; with no
@@ -192,7 +195,7 @@ function handleSecret({ body }: RouteHandlerArgs) {
   // Conversation-less requests (e.g. the CLI `credentials prompt` command) and
   // any request no live conversation owns resolve generically via the resolver
   // stored on the interaction, with no Conversation in the loop.
-  const resolved = resolve(
+  const resolved = resolvePendingInteraction(
     requestId,
     value === undefined ? "cancelled" : "answered",
   );

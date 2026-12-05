@@ -1360,7 +1360,7 @@ describe("engine decision race condition — standard path", () => {
     // Engine returns approve_once, but resolves the pending interaction
     // before handleChannelDecision is called (simulating race condition)
     const mockConversationGenerator = mock(async (_ctx: unknown) => {
-      pendingInteractions.resolve("req-race-1");
+      pendingInteractions.resolvePendingInteraction("req-race-1");
       return {
         disposition: "approve_once" as const,
         replyText: "Approved! Running the command now.",

@@ -32,8 +32,10 @@ import { isPlaceholderSentinelText } from "../../providers/placeholder-sentinels
 import type { MediaSource } from "../../providers/types.js";
 import { broadcastMessage } from "../../runtime/assistant-event-hub.js";
 import type { AuthContext } from "../../runtime/auth/types.js";
-// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
-import * as pendingInteractions from "../../runtime/pending-interactions.js";
+import {
+  register,
+  resolvePendingInteraction,
+} from "../../runtime/pending-interactions.js";
 import { unwrapExternalContentForDisplay } from "../../security/untrusted-content.js";
 import type { CredentialInjectionTemplate } from "../../tools/credentials/policy-types.js";
 import { getLogger } from "../../util/logger.js";
@@ -998,7 +1000,7 @@ async function mintCollectionLinkFallback(
  * Send a `secret_request` to the client and wait for the response, outside of a
  * conversation context (e.g. from IPC routes like credentials/prompt).
  *
- * Lifecycle state (resolver, timer) is registered in pendingInteractions — the
+ * Lifecycle state (resolver, timer) is registered with the pending-interactions module — the
  * same tracker the in-conversation SecretPrompter uses — so `POST /v1/secret`
  * resolves the prompt generically. The broadcast is scoped to the supplied
  * `conversationId` (the CLI `credentials prompt` command forwards
@@ -1026,10 +1028,10 @@ export function requestSecretStandalone(
   const config = getConfig();
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
-      pendingInteractions.resolve(requestId, "cancelled");
+      resolvePendingInteraction(requestId, "cancelled");
       resolve({ value: null, delivery: "store", reason: "timed_out" });
     }, config.timeouts.secretPromptTimeoutSec * 1000);
-    pendingInteractions.register(requestId, {
+    register(requestId, {
       conversationId: params.conversationId,
       kind: "secret",
       rpcResolve: (value: unknown) =>

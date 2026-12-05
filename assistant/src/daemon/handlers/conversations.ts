@@ -9,8 +9,10 @@ import { resolveConversationId } from "../../persistence/conversation-key-store.
 import { isEchoSuppressedUserMessage } from "../../persistence/conversation-types.js";
 import { broadcastMessage } from "../../runtime/assistant-event-hub.js";
 import { resolveCapabilities } from "../../runtime/capabilities.js";
-// eslint-disable-next-line no-restricted-syntax -- the namespace members collide with local names; seams work owns the conversion
-import * as pendingInteractions from "../../runtime/pending-interactions.js";
+import {
+  getByConversation,
+  removeByConversation,
+} from "../../runtime/pending-interactions.js";
 import { resolvePendingQuestion } from "../../runtime/question-resolution.js";
 import { getSubagentManager } from "../../subagent/index.js";
 import {
@@ -520,9 +522,9 @@ export function answerParkedQuestionWithEnqueuedMessage(
     return false;
   }
 
-  const parked = pendingInteractions
-    .getByConversation(conversationId)
-    .filter((interaction) => interaction.kind === "question");
+  const parked = getByConversation(conversationId).filter(
+    (interaction) => interaction.kind === "question",
+  );
   if (parked.length !== 1) {
     return false;
   }
@@ -586,9 +588,9 @@ export function steerOnEnqueuedMessageIfQuestionParked(
   conversationId: string,
   enqueuedRequestId: string,
 ): boolean {
-  const hasParkedQuestion = pendingInteractions
-    .getByConversation(conversationId)
-    .some((interaction) => interaction.kind === "question");
+  const hasParkedQuestion = getByConversation(conversationId).some(
+    (interaction) => interaction.kind === "question",
+  );
   if (!hasParkedQuestion) {
     return false;
   }
@@ -648,9 +650,7 @@ export function denyPendingConfirmationsOnSupersession(
   }
 
   if (conversation.hasAnyPendingConfirmation()) {
-    for (const interaction of pendingInteractions.getByConversation(
-      conversationId,
-    )) {
+    for (const interaction of getByConversation(conversationId)) {
       if (interaction.kind === "confirmation") {
         // sendToClient (wired to the SSE hub) delivers the denial to clients.
         conversation.emitConfirmationStateChanged({
@@ -674,7 +674,7 @@ export function denyPendingConfirmationsOnSupersession(
       }
     }
     conversation.denyAllPendingConfirmations();
-    pendingInteractions.removeByConversation(conversationId);
+    removeByConversation(conversationId);
   }
 }
 

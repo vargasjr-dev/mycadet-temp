@@ -1,8 +1,7 @@
 /**
  * Embedded handle for `@mycadet/plugin-api`.
  *
- * Standard `// eslint-disable-next-line no-restricted-syntax -- the plugin-api namespace object itself is the published value
-import * as pluginApi from "../plugin-api/index.ts"` lets Bun's
+ * Standard `import * as pluginApi from "../plugin-api/index.ts"` lets Bun's
  * normal bundler walk the plugin-api module graph at build time — relative
  * imports inside plugin-api (`./types.js`, future runtime siblings) are
  * inlined naturally, with no separate build step. In `bun --compile`, this
@@ -26,7 +25,6 @@ import * as pluginApi from "../plugin-api/index.ts"` lets Bun's
  * shim).
  */
 
-// eslint-disable-next-line no-restricted-syntax -- the plugin-api namespace object itself is the published value
 import * as pluginApi from "../plugin-api/index.js";
 
 /** Symbol key under which the plugin-api namespace is published on globalThis. */

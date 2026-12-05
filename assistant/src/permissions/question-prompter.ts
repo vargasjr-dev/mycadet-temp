@@ -8,8 +8,10 @@ import type {
 } from "../api/events/question-request.js";
 import { getConfig } from "../config/loader.js";
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
-// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
-import * as pendingInteractions from "../runtime/pending-interactions.js";
+import {
+  register,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import {
@@ -246,7 +248,7 @@ export class QuestionPrompter {
       // Closure-scoped idempotency guard. Every resolution path (timeout,
       // abort, route resolution via `rpcResolve`/`rpcReject`) routes through
       // `finish()`, which tears down the timer + abort listener exactly
-      // once. We cannot use `pendingInteractions.resolve(requestId) ===
+      // once. We cannot use `resolvePendingInteraction(requestId) ===
       // undefined` as the guard because `removeByConversation()` (called
       // during auto-deny on enqueue) can deregister the entry before any of
       // our local handlers fire — using the registry as the guard in that
@@ -267,7 +269,7 @@ export class QuestionPrompter {
         // success path resolves with "answered" before invoking rpcResolve,
         // so this fallback only fires for timeout / abort / removeByConversation —
         // all cancellation-shaped outcomes.
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         // A promoted guardian-request row must not outlive the interaction:
         // left pending (e.g. the app card answered, or the prompt timed out),
         // it would still look decidable to the channel reply router and could
@@ -311,7 +313,7 @@ export class QuestionPrompter {
       // Route resolution funnels through `finish()` so the same teardown +
       // idempotency guard applies whether the response comes from the route,
       // a timeout, or an abort.
-      pendingInteractions.register(requestId, {
+      register(requestId, {
         conversationId,
         kind: "question",
         rpcResolve: (value: unknown) => {

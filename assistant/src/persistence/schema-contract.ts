@@ -11,11 +11,9 @@
  * telemetry files; callers merge those files before calling
  * {@link diffDrizzleSchemaContract}.
  */
-
 import { getTableColumns, getTableName, is, Table } from "drizzle-orm";
 
-// eslint-disable-next-line no-restricted-syntax -- iterates every table export via Object.values
-import * as schema from "./schema/index.js";
+import { schema } from "./schema/index.js";
 
 export interface SchemaColumnMiss {
   table: string;

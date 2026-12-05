@@ -118,7 +118,7 @@ describe("pending-interactions, conversation-scoped", () => {
   test("reports null once the question is resolved", async () => {
     // GIVEN a question that has since been answered (registry entry consumed)
     registerQuestion("req-1");
-    pendingInteractions.resolve("req-1", "answered");
+    pendingInteractions.resolvePendingInteraction("req-1", "answered");
 
     // WHEN the conversation's pending interactions are read
     const result = await listForConversation("conv-1");

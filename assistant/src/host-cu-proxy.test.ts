@@ -1573,10 +1573,10 @@ describe("HostCuProxy", () => {
   });
 
   // -------------------------------------------------------------------------
-  // pendingInteractions.resolve callback
+  // pendingInteractions.resolvePendingInteraction callback
   // -------------------------------------------------------------------------
 
-  describe("pendingInteractions.resolve callback", () => {
+  describe("pendingInteractions.resolvePendingInteraction callback", () => {
     test("fires when abort signal fires", async () => {
       setup();
 

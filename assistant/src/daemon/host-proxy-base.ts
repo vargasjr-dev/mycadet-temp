@@ -21,9 +21,11 @@ import {
   broadcastMessage,
 } from "../runtime/assistant-event-hub.js";
 import { snapshotHostProxyActorPrincipalId } from "../runtime/auth/same-actor.js";
-import type { PendingInteraction } from "../runtime/pending-interactions.js";
-// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
-import * as pendingInteractions from "../runtime/pending-interactions.js";
+import {
+  type PendingInteraction,
+  register,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
 import { HostProxyCapability } from "../types/host-capabilities.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
@@ -157,7 +159,7 @@ export abstract class HostProxyBase<TRequest, TResultPayload> {
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
         detachAbort();
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         log.warn(
           { requestId, toolName, kind: this.resultPendingKind },
           "Host proxy request timed out",
@@ -171,7 +173,7 @@ export abstract class HostProxyBase<TRequest, TResultPayload> {
             clearTimeout(timer);
             this.pending.delete(requestId);
             detachAbort();
-            pendingInteractions.resolve(requestId, "cancelled");
+            resolvePendingInteraction(requestId, "cancelled");
             try {
               broadcastDynamic(
                 {
@@ -216,7 +218,7 @@ export abstract class HostProxyBase<TRequest, TResultPayload> {
         targetClientId,
         sourceActorPrincipalId,
       });
-      pendingInteractions.register(requestId, {
+      register(requestId, {
         conversationId,
         kind: this.resultPendingKind,
         ...(targetClientId != null ? { targetClientId } : {}),
@@ -240,7 +242,7 @@ export abstract class HostProxyBase<TRequest, TResultPayload> {
         clearTimeout(timer);
         this.pending.delete(requestId);
         detachAbort();
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         log.warn(
           { requestId, toolName, kind: this.resultPendingKind, err },
           "Host proxy send failed",
@@ -286,7 +288,7 @@ export abstract class HostProxyBase<TRequest, TResultPayload> {
     for (const [requestId, entry] of this.pending) {
       clearTimeout(entry.timer);
       entry.detachAbort();
-      pendingInteractions.resolve(requestId, "cancelled");
+      resolvePendingInteraction(requestId, "cancelled");
       try {
         broadcastDynamic(
           {

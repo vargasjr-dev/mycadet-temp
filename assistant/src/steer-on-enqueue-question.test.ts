@@ -136,7 +136,7 @@ const NONE_CONV = "steer-enqueue-none";
 describe("a typed reply answers a parked question", () => {
   afterEach(() => {
     for (const id of registeredRequestIds) {
-      pendingInteractions.resolve(id, "cancelled");
+      pendingInteractions.resolvePendingInteraction(id, "cancelled");
     }
     registeredRequestIds.length = 0;
     deleteConversation(QUESTION_CONV);
@@ -319,7 +319,7 @@ describe("a typed reply answers a parked question", () => {
 describe("steerOnEnqueuedMessageIfQuestionParked", () => {
   afterEach(() => {
     for (const id of registeredRequestIds) {
-      pendingInteractions.resolve(id, "cancelled");
+      pendingInteractions.resolvePendingInteraction(id, "cancelled");
     }
     registeredRequestIds.length = 0;
     deleteConversation(QUESTION_CONV);
@@ -401,7 +401,7 @@ describe("removeByConversation preserves question interactions", () => {
 
   afterEach(() => {
     for (const id of ids) {
-      pendingInteractions.resolve(id, "cancelled");
+      pendingInteractions.resolvePendingInteraction(id, "cancelled");
     }
     ids.length = 0;
   });

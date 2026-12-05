@@ -14,36 +14,39 @@
  * control module (`worker-control.ts`), so it lives in host `util/layout`
  * where both — and any out-of-process consumer — resolve the same path.
  */
-// A namespace import (not named imports) so tests that mock `util/layout`
-// with a subset of its exports don't fail this module's import link — each
-// forward resolves its function at call time.
-// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
-import * as hostPlatform from "../../../util/layout.js";
+import {
+  getDataDir as hostGetDataDir,
+  getEmbeddingModelsDir as hostGetEmbeddingModelsDir,
+  getMemoryWorkerPidPath as hostGetMemoryWorkerPidPath,
+  getWorkspaceConfigPath as hostGetWorkspaceConfigPath,
+  getWorkspaceDir as hostGetWorkspaceDir,
+  getWorkspacePromptPath as hostGetWorkspacePromptPath,
+} from "../../../util/layout.js";
 
 export function getWorkspaceDir(): string {
-  return hostPlatform.getWorkspaceDir();
+  return hostGetWorkspaceDir();
 }
 
 export function getWorkspacePromptPath(file: string): string {
-  return hostPlatform.getWorkspacePromptPath(file);
+  return hostGetWorkspacePromptPath(file);
 }
 
 export function getWorkspaceConfigPath(): string {
-  return hostPlatform.getWorkspaceConfigPath();
+  return hostGetWorkspaceConfigPath();
 }
 
 export function getDataDir(): string {
-  return hostPlatform.getDataDir();
+  return hostGetDataDir();
 }
 
 export function getSandboxWorkingDir(): string {
-  return hostPlatform.getWorkspaceDir();
+  return hostGetWorkspaceDir();
 }
 
 export function getEmbeddingModelsDir(): string {
-  return hostPlatform.getEmbeddingModelsDir();
+  return hostGetEmbeddingModelsDir();
 }
 
 export function getMemoryWorkerPidPath(): string {
-  return hostPlatform.getMemoryWorkerPidPath();
+  return hostGetMemoryWorkerPidPath();
 }

@@ -3,8 +3,11 @@ import { z } from "zod";
 
 import type { AssistantEvent } from "../api/index.js";
 import { getConfig } from "../config/loader.js";
-// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
-import * as pendingInteractions from "../runtime/pending-interactions.js";
+import {
+  get,
+  register,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
 import { redactSensitiveFields } from "../security/redaction.js";
 import type { ExecutionTarget } from "../tools/tool-types.js";
 import { AllowlistOption } from "../tools/tool-types.js";
@@ -82,7 +85,7 @@ export class PermissionPrompter {
       const timeoutMs = getConfig().timeouts.permissionTimeoutSec * 1000;
 
       const timer = setTimeout(() => {
-        const interaction = pendingInteractions.resolve(requestId, "cancelled");
+        const interaction = resolvePendingInteraction(requestId, "cancelled");
         this.ownedIds.delete(requestId);
         log.warn(
           { requestId, toolName },
@@ -102,7 +105,7 @@ export class PermissionPrompter {
       // are reachable by resolveConfirmation, denyAllPending, and the timeout
       // handler even when conversationId is absent. Routes return 404 for
       // interactions with an empty conversationId, which is correct behaviour.
-      pendingInteractions.register(requestId, {
+      register(requestId, {
         conversationId: conversationId ?? "",
         kind: "confirmation",
         confirmationDetails: {
@@ -142,7 +145,7 @@ export class PermissionPrompter {
       if (signal) {
         const onAbort = () => {
           if (this.ownedIds.has(requestId)) {
-            pendingInteractions.resolve(requestId, "cancelled");
+            resolvePendingInteraction(requestId, "cancelled");
             this.ownedIds.delete(requestId);
             resolve({ decision: "deny", wasAbort: true });
           }
@@ -210,7 +213,7 @@ export class PermissionPrompter {
 
   /** Returns the toolUseId associated with a pending request, if any. */
   getToolUseId(requestId: string): string | undefined {
-    return pendingInteractions.get(requestId)?.toolUseId;
+    return get(requestId)?.toolUseId;
   }
 
   resolveConfirmation(
@@ -226,7 +229,7 @@ export class PermissionPrompter {
     }
     // The prompter owns deregistration; all callers use get() to peek before
     // routing to resolveConfirmation, which fires the rpcResolve callback.
-    const interaction = pendingInteractions.resolve(
+    const interaction = resolvePendingInteraction(
       requestId,
       decision === "allow" ? "approved" : "rejected",
     );
@@ -244,7 +247,7 @@ export class PermissionPrompter {
    */
   denyAllPending(): void {
     for (const requestId of [...this.ownedIds]) {
-      const interaction = pendingInteractions.resolve(requestId, "superseded");
+      const interaction = resolvePendingInteraction(requestId, "superseded");
       this.ownedIds.delete(requestId);
       interaction?.rpcResolve?.({
         decision: "deny",
@@ -261,7 +264,7 @@ export class PermissionPrompter {
 
   dispose(): void {
     for (const requestId of [...this.ownedIds]) {
-      const interaction = pendingInteractions.resolve(requestId, "cancelled");
+      const interaction = resolvePendingInteraction(requestId, "cancelled");
       this.ownedIds.delete(requestId);
       interaction?.rpcReject?.(
         new AssistantError("Prompter disposed", ErrorCode.INTERNAL_ERROR),

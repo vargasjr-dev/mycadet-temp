@@ -78,7 +78,7 @@ function resolveResult(
   requestId: string,
   response: { content: string; isError: boolean },
 ): void {
-  const interaction = pendingInteractions.resolve(requestId);
+  const interaction = pendingInteractions.resolvePendingInteraction(requestId);
   interaction?.rpcResolve?.(response);
 }
 

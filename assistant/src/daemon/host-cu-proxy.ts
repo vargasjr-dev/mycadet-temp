@@ -23,8 +23,11 @@ import {
   broadcastMessage,
 } from "../runtime/assistant-event-hub.js";
 import { snapshotHostProxyActorPrincipalId } from "../runtime/auth/same-actor.js";
-// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
-import * as pendingInteractions from "../runtime/pending-interactions.js";
+import {
+  get,
+  register,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
 import { POINT_AT_PROXY_TOOL } from "../tools/computer-use/skill-proxy-bridge.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
@@ -427,7 +430,7 @@ export class HostCuProxy {
 
       const timer = setTimeout(() => {
         this._ownedRequests.delete(requestId);
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         log.warn({ requestId, toolName }, "Host CU proxy request timed out");
         resolve({
           content: "Host CU proxy timed out waiting for client response",
@@ -437,9 +440,9 @@ export class HostCuProxy {
 
       if (signal) {
         const onAbort = () => {
-          if (pendingInteractions.get(requestId)) {
+          if (get(requestId)) {
             this._ownedRequests.delete(requestId);
-            pendingInteractions.resolve(requestId, "cancelled");
+            resolvePendingInteraction(requestId, "cancelled");
             try {
               broadcastMessage(
                 {
@@ -475,7 +478,7 @@ export class HostCuProxy {
         step: stepNumber,
       });
 
-      pendingInteractions.register(requestId, {
+      register(requestId, {
         conversationId,
         kind: "host_cu",
         targetClientId: resolvedTargetClientId,
@@ -509,7 +512,7 @@ export class HostCuProxy {
         );
       } catch (err) {
         this._ownedRequests.delete(requestId);
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         log.warn({ requestId, toolName, err }, "Host CU proxy send failed");
         reject(err instanceof Error ? err : new Error(String(err)));
       }
@@ -528,7 +531,7 @@ export class HostCuProxy {
     const owned = this._ownedRequests.get(requestId);
     const scopedObservation = owned?.scoped ?? false;
     this._ownedRequests.delete(requestId);
-    const interaction = pendingInteractions.resolve(requestId, "answered");
+    const interaction = resolvePendingInteraction(requestId, "answered");
     if (!interaction?.rpcResolve) {
       log.warn({ requestId }, "No pending host CU request for response");
       return undefined;
@@ -833,7 +836,7 @@ export class HostCuProxy {
 
   dispose(): void {
     for (const requestId of this._ownedRequests.keys()) {
-      const entry = pendingInteractions.resolve(requestId, "cancelled");
+      const entry = resolvePendingInteraction(requestId, "cancelled");
       if (!entry) {
         continue;
       }

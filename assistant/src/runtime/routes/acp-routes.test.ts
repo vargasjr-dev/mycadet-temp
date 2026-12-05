@@ -138,7 +138,7 @@ setBroadcastOverrideForTesting((msg: { type?: string; requestId?: string }) => {
     return;
   }
   confirmationRequests.push(jsonObjectSchema.parse(msg));
-  const interaction = pendingInteractions.resolve(
+  const interaction = pendingInteractions.resolvePendingInteraction(
     msg.requestId,
     approvalBehavior === "allow" ? "approved" : "rejected",
   );

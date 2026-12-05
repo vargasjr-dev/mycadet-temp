@@ -30,7 +30,7 @@ import { GuardianRequestWire } from "@mycadet/gateway-client";
 import { DAEMON_INTERNAL_ASSISTANT_ID } from "../runtime/assistant-scope.js";
 import { deliverChannelReply } from "../runtime/gateway-client.js";
 import { introductionMode } from "../runtime/introduction-policy.js";
-import { resolve } from "../runtime/pending-interactions.js";
+import { resolvePendingInteraction } from "../runtime/pending-interactions.js";
 import { getLogger } from "../util/logger.js";
 import {
   resolveDeliverCallbackUrlForChannel,
@@ -100,7 +100,7 @@ export async function notifyExpiredGuardianRequest(
  * runtime-termination/timeout outcome.
  */
 function releaseExpiredInteraction(request: GuardianRequestWire): void {
-  const released = resolve(request.id, "cancelled");
+  const released = resolvePendingInteraction(request.id, "cancelled");
   if (released) {
     log.info(
       { requestId: request.id, kind: request.kind },

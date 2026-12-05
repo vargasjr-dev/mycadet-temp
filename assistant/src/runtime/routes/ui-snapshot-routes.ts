@@ -28,7 +28,11 @@ import {
   SAME_ACTOR_FORBIDDEN_DESCRIPTION,
 } from "../auth/same-actor.js";
 import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
-import { get, register, resolve } from "../pending-interactions.js";
+import {
+  get,
+  register,
+  resolvePendingInteraction,
+} from "../pending-interactions.js";
 import { BadRequestError, ForbiddenError } from "./errors.js";
 import { parseBody } from "./parse-body.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -89,7 +93,7 @@ async function handleUiSnapshot({
       const timer = setTimeout(() => {
         // Resolve the tracker first so a late client POST is tolerated as a
         // no-op instead of double-resolving this promise.
-        const entry = resolve(requestId, "cancelled");
+        const entry = resolvePendingInteraction(requestId, "cancelled");
         if (!entry) {
           return;
         }
@@ -215,7 +219,7 @@ async function handleHostUiSnapshotResult({ body, headers }: RouteHandlerArgs) {
     });
   }
 
-  const interaction = resolve(requestId, "answered");
+  const interaction = resolvePendingInteraction(requestId, "answered");
   const payload: HostUiSnapshotResultPayload = {
     requestId,
     ...(pngBase64 !== undefined ? { pngBase64 } : {}),

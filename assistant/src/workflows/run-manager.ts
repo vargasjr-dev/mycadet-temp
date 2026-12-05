@@ -52,8 +52,17 @@ import {
   WorkflowNotFoundError,
 } from "./engine.js";
 import type { WorkflowRun } from "./journal-store.js";
-// eslint-disable-next-line no-restricted-syntax -- typeof journalStore pins the store type in the run-shape
-import * as journalStore from "./journal-store.js";
+import {
+  appendJournalEntry,
+  createRun,
+  finishRun,
+  getJournalEntry,
+  getRun,
+  listRuns,
+  markRunningAsInterrupted,
+  updateRun,
+} from "./journal-store.js";
+import type * as journalStore from "./journal-store.js";
 import { runLeaf } from "./leaf-runner.js";
 import { getWorkflow } from "./library.js";
 
@@ -153,7 +162,16 @@ function defaultDeps(): WorkflowRunManagerDeps {
   return {
     executeWorkflow,
     leafRunner: runLeaf,
-    journal: journalStore,
+    journal: {
+      appendJournalEntry,
+      createRun,
+      finishRun,
+      getJournalEntry,
+      getRun,
+      listRuns,
+      markRunningAsInterrupted,
+      updateRun,
+    },
     getConfig,
     wake: wakeAgentForOpportunity,
     broadcast: broadcastMessage,

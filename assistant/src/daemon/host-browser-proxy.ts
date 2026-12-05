@@ -9,8 +9,12 @@ import {
   enforceSameActorOrErrorResult,
   unavailableSameUserClientError,
 } from "../runtime/auth/same-actor.js";
-// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
-import * as pendingInteractions from "../runtime/pending-interactions.js";
+import {
+  get,
+  getByKind,
+  register,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
@@ -344,7 +348,7 @@ export class HostBrowserProxy {
       let detachAbort: () => void = () => {};
 
       const timer = setTimeout(() => {
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         log.warn(
           { requestId, cdpMethod: input.cdpMethod },
           "Host browser proxy request timed out",
@@ -358,8 +362,8 @@ export class HostBrowserProxy {
 
       if (signal) {
         const onAbort = () => {
-          if (pendingInteractions.get(requestId)) {
-            pendingInteractions.resolve(requestId, "cancelled");
+          if (get(requestId)) {
+            resolvePendingInteraction(requestId, "cancelled");
             try {
               broadcastMessage({
                 type: "host_browser_cancel",
@@ -375,7 +379,7 @@ export class HostBrowserProxy {
         detachAbort = () => signal.removeEventListener("abort", onAbort);
       }
 
-      pendingInteractions.register(requestId, {
+      register(requestId, {
         conversationId,
         kind: "host_browser",
         targetClientId: resolvedClientId,
@@ -388,7 +392,7 @@ export class HostBrowserProxy {
 
       try {
         if (!preferredClient) {
-          pendingInteractions.resolve(requestId, "cancelled");
+          resolvePendingInteraction(requestId, "cancelled");
           reject(
             new Error(
               "host_browser send failed: no active extension connection",
@@ -403,7 +407,7 @@ export class HostBrowserProxy {
           { targetClientId: preferredClient.clientId },
         );
       } catch (err) {
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         log.warn(
           { requestId, cdpMethod: input.cdpMethod, err },
           "Host browser proxy send failed",
@@ -414,8 +418,8 @@ export class HostBrowserProxy {
   }
 
   dispose(): void {
-    for (const entry of pendingInteractions.getByKind("host_browser")) {
-      pendingInteractions.resolve(entry.requestId, "cancelled");
+    for (const entry of getByKind("host_browser")) {
+      resolvePendingInteraction(entry.requestId, "cancelled");
       try {
         broadcastMessage({
           type: "host_browser_cancel",

@@ -57,13 +57,13 @@ function lastResolvedEvent() {
     .parse(evt);
 }
 
-describe("pendingInteractions.resolve emits interaction_resolved", () => {
+describe("pendingInteractions.resolvePendingInteraction emits interaction_resolved", () => {
   test("default state is 'cancelled'", () => {
     pendingInteractions.register("req-1", {
       conversationId: "conv-1",
       kind: "confirmation",
     });
-    const returned = pendingInteractions.resolve("req-1");
+    const returned = pendingInteractions.resolvePendingInteraction("req-1");
     expect(returned).toBeDefined();
     const evt = lastResolvedEvent();
     expect(evt.requestId).toBe("req-1");
@@ -77,7 +77,7 @@ describe("pendingInteractions.resolve emits interaction_resolved", () => {
       conversationId: "conv-a",
       kind: "confirmation",
     });
-    pendingInteractions.resolve("req-approve", "approved");
+    pendingInteractions.resolvePendingInteraction("req-approve", "approved");
     expect(lastResolvedEvent().state).toBe("approved");
   });
 
@@ -86,7 +86,7 @@ describe("pendingInteractions.resolve emits interaction_resolved", () => {
       conversationId: "conv-b",
       kind: "confirmation",
     });
-    pendingInteractions.resolve("req-reject", "rejected");
+    pendingInteractions.resolvePendingInteraction("req-reject", "rejected");
     expect(lastResolvedEvent().state).toBe("rejected");
   });
 
@@ -95,7 +95,7 @@ describe("pendingInteractions.resolve emits interaction_resolved", () => {
       conversationId: "conv-c",
       kind: "secret",
     });
-    pendingInteractions.resolve("req-secret", "answered");
+    pendingInteractions.resolvePendingInteraction("req-secret", "answered");
     const evt = lastResolvedEvent();
     expect(evt.state).toBe("answered");
     expect(evt.kind).toBe("secret");
@@ -106,12 +106,15 @@ describe("pendingInteractions.resolve emits interaction_resolved", () => {
       conversationId: "conv-d",
       kind: "confirmation",
     });
-    pendingInteractions.resolve("req-super", "superseded");
+    pendingInteractions.resolvePendingInteraction("req-super", "superseded");
     expect(lastResolvedEvent().state).toBe("superseded");
   });
 
   test("no event is emitted when the requestId is unknown", () => {
-    pendingInteractions.resolve("never-registered", "approved");
+    pendingInteractions.resolvePendingInteraction(
+      "never-registered",
+      "approved",
+    );
     expect(publishedMessages).toHaveLength(0);
   });
 
@@ -126,7 +129,10 @@ describe("pendingInteractions.resolve emits interaction_resolved", () => {
     pendingInteractions.register("req-detached", { kind: "secret" });
 
     // WHEN it is resolved
-    const returned = pendingInteractions.resolve("req-detached", "answered");
+    const returned = pendingInteractions.resolvePendingInteraction(
+      "req-detached",
+      "answered",
+    );
 
     // THEN the entry is still returned to its caller
     expect(returned).toBeDefined();
@@ -142,9 +148,9 @@ describe("pendingInteractions.resolve emits interaction_resolved", () => {
       conversationId: "conv-e",
       kind: "host_bash",
     });
-    pendingInteractions.resolve("req-once", "answered");
+    pendingInteractions.resolvePendingInteraction("req-once", "answered");
     // Second resolve is a no-op because the entry was already consumed.
-    pendingInteractions.resolve("req-once", "answered");
+    pendingInteractions.resolvePendingInteraction("req-once", "answered");
     const events = publishedMessages.filter(
       (m) => m.type === "interaction_resolved",
     );
@@ -161,7 +167,7 @@ describe("pendingInteractions.resolve emits interaction_resolved", () => {
       kind: "confirmation",
       timer,
     });
-    pendingInteractions.resolve("req-timer", "approved");
+    pendingInteractions.resolvePendingInteraction("req-timer", "approved");
     clearTimeout(timer);
     expect(fired).toBe(false);
   });

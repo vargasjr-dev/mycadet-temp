@@ -395,7 +395,7 @@ describe("QuestionPrompter", () => {
     // when `removeByConversation()` (auto-deny on enqueue) deregisters the
     // question interaction before the abort signal fires, the abort handler
     // must still resolve the prompt Promise. Previously, the handler used
-    // `pendingInteractions.resolve(id) === undefined` as the idempotency
+    // `pendingInteractions.resolvePendingInteraction(id) === undefined` as the idempotency
     // guard — which returned `undefined` after the registry was cleared,
     // causing the handler to early-return and the Promise to hang forever.
     // Now an internal `settled` flag guards every resolution path.

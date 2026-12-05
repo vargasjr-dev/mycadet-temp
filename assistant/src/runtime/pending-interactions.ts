@@ -126,7 +126,7 @@ export interface PendingInteraction {
   rpcResolve?: (value: unknown) => void;
   /** Reject the caller's Promise with an error. */
   rpcReject?: (err: Error) => void;
-  /** Timeout timer. Cleared automatically on resolve(). */
+  /** Timeout timer. Cleared automatically on resolvePendingInteraction(). */
   timer?: ReturnType<typeof setTimeout>;
   /** Detach the abort listener from the caller's signal. No-op when no signal was passed. */
   detachAbort?: () => void;
@@ -165,7 +165,7 @@ export function register(
  * — defaults to `"cancelled"`, the safest value when the call site has
  * no extra context.
  */
-export function resolve(
+export function resolvePendingInteraction(
   requestId: string,
   state: InteractionResolutionState = "cancelled",
 ): PendingInteraction | undefined {
@@ -276,8 +276,8 @@ export function removeByConversation(
         settleSecret(requestId, state);
         continue;
       }
-      // resolve() clears the stored timer and detaches abort listeners.
-      resolve(requestId, state);
+      // resolvePendingInteraction() clears the stored timer and detaches abort listeners.
+      resolvePendingInteraction(requestId, state);
     }
   }
 }
@@ -299,8 +299,8 @@ function settleSecret(
   requestId: string,
   state: InteractionResolutionState,
 ): void {
-  // resolve() clears the stored timer and detaches abort listeners.
-  const interaction = resolve(requestId, state);
+  // resolvePendingInteraction() clears the stored timer and detaches abort listeners.
+  const interaction = resolvePendingInteraction(requestId, state);
   interaction?.rpcResolve?.({
     value: null,
     delivery: "store",

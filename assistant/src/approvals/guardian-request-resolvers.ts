@@ -48,7 +48,10 @@ import {
   type RequesterIdentitySignals,
   resolveTrustBinding,
 } from "../runtime/introduction-policy.js";
-import { get, resolve } from "../runtime/pending-interactions.js";
+import {
+  get,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
 import {
   readBatchMetadata,
   resolvePendingQuestion,
@@ -372,7 +375,10 @@ const pendingInteractionResolver: GuardianRequestResolver = {
     // and the caller would block until timeout. Resolve them directly, exactly
     // as the POST /v1/confirm route does (see approval-routes.ts).
     if (interaction.directResolve) {
-      resolve(request.id, userDecision === "allow" ? "approved" : "rejected");
+      resolvePendingInteraction(
+        request.id,
+        userDecision === "allow" ? "approved" : "rejected",
+      );
       interaction.directResolve(userDecision);
       log.info(
         {

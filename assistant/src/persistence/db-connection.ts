@@ -16,8 +16,7 @@ import {
   setStoredDb,
 } from "./db-singleton.js";
 import type { DrizzleDb as SchemaDrizzleDb } from "./db-types.js";
-// eslint-disable-next-line no-restricted-syntax -- drizzle takes the whole schema namespace object
-import * as schema from "./schema/index.js";
+import { schema } from "./schema/index.js";
 import { wrapSqliteForSlowQueryLogging } from "./slow-query-log.js";
 
 export type DrizzleDb = SchemaDrizzleDb;

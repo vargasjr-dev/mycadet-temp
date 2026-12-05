@@ -11,8 +11,12 @@ import {
   snapshotHostProxyActorPrincipalId,
   unavailableSameUserClientError,
 } from "../runtime/auth/same-actor.js";
-// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
-import * as pendingInteractions from "../runtime/pending-interactions.js";
+import {
+  get,
+  getByKind,
+  register,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
 import { readAudioBase64 } from "../tools/shared/filesystem/audio-read.js";
 import { readImageBase64 } from "../tools/shared/filesystem/image-read.js";
 import type { ToolExecutionResult } from "../tools/types.js";
@@ -140,7 +144,7 @@ export class HostFileProxy {
       let detachAbort: () => void = () => {};
 
       const timer = setTimeout(() => {
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         log.warn(
           { requestId, operation: input.operation },
           "Host file proxy request timed out",
@@ -155,8 +159,8 @@ export class HostFileProxy {
 
       if (signal) {
         const onAbort = () => {
-          if (pendingInteractions.get(requestId)) {
-            pendingInteractions.resolve(requestId, "cancelled");
+          if (get(requestId)) {
+            resolvePendingInteraction(requestId, "cancelled");
             try {
               broadcastMessage(
                 {
@@ -180,7 +184,7 @@ export class HostFileProxy {
         detachAbort = () => signal.removeEventListener("abort", onAbort);
       }
 
-      pendingInteractions.register(requestId, {
+      register(requestId, {
         conversationId,
         kind: "host_file",
         targetClientId: resolvedTargetClientId,
@@ -218,7 +222,7 @@ export class HostFileProxy {
           { targetClientId: resolvedTargetClientId },
         );
       } catch (err) {
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolvePendingInteraction(requestId, "cancelled");
         log.warn(
           { requestId, operation: input.operation, err },
           "Host file proxy send failed",
@@ -241,7 +245,7 @@ export class HostFileProxy {
       audioMimeType?: string;
     },
   ): void {
-    const interaction = pendingInteractions.resolve(requestId, "answered");
+    const interaction = resolvePendingInteraction(requestId, "answered");
     if (!interaction?.rpcResolve) {
       log.warn({ requestId }, "No pending host file request for response");
       return;
@@ -278,8 +282,8 @@ export class HostFileProxy {
   }
 
   dispose(): void {
-    for (const entry of pendingInteractions.getByKind("host_file")) {
-      pendingInteractions.resolve(entry.requestId, "cancelled");
+    for (const entry of getByKind("host_file")) {
+      resolvePendingInteraction(entry.requestId, "cancelled");
       const { conversationId } = entry;
       try {
         if (conversationId !== undefined) {

@@ -132,7 +132,7 @@ describe("host_transfer pending interactions", () => {
       kind: "host_transfer",
     });
 
-    const resolved = pendingInteractions.resolve("req-1");
+    const resolved = pendingInteractions.resolvePendingInteraction("req-1");
     expect(resolved).toBeDefined();
     expect(resolved!.kind).toBe("host_transfer");
 

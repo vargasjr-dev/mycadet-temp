@@ -28,7 +28,7 @@ import {
   QuestionBatchValidationError,
   type QuestionPromptResult,
 } from "../permissions/question-prompter.js";
-import { get, resolve } from "./pending-interactions.js";
+import { get, resolvePendingInteraction } from "./pending-interactions.js";
 
 /**
  * How to resolve a pending question:
@@ -107,7 +107,10 @@ export function resolvePendingQuestion(
 
   // Validation passed — deregister now to clear the prompter timer, then hand
   // the result to the prompter's caller via rpcResolve.
-  resolve(requestId, input.kind === "close" ? "cancelled" : "answered");
+  resolvePendingInteraction(
+    requestId,
+    input.kind === "close" ? "cancelled" : "answered",
+  );
 
   interaction.rpcResolve?.(result);
 
