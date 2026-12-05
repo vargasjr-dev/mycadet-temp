@@ -14,8 +14,6 @@ import { syncWorkspaceIdentityToPlatform } from "./cloud/sync-identity.js";
 import { setIngressPublicBaseUrl, validateEnv } from "./config/env.js";
 import { getConfig } from "./config/loader.js";
 import { seedInferenceProfiles } from "./config/seed-inference-profiles.js";
-import { scheduleMirrorReconcile } from "./contacts/mirror-reconciler.js";
-import { onContactsChanged } from "./contacts/notify-contacts-changed.js";
 import { initializeCesClient } from "./credential-execution/ces-runtime.js";
 import { startConfigWatcher } from "./daemon/config-watcher.js";
 import { startConversationEvictor } from "./daemon/conversation-evictor.js";
@@ -558,17 +556,7 @@ async function main(): Promise<void> {
     log.error({ err }, "Plugin schedule reconcile failed, continuing startup");
   }
 
-  // The contact-mirror reconciler heals identity drift on the debounced
-  // contacts-changed signal rather than at boot: register that subscription
-  // here, at the daemon's root, so notify-contacts-changed stays a leaf and
-  // the reconciler's own writes (which notify) cannot close a cycle with it.
-  onContactsChanged(() => scheduleMirrorReconcile());
-
-  // Reconcile workflow runs orphaned by a crash: any row still `running` was
-  // in flight when the process died (the engine always finishes its row on
-  // exit), so flip it to `interrupted` to make it eligible for an explicit
-  // resume. Status only — accounting counters are preserved. Never blocks
-  // startup on failure.
+  // TODO: put this all in a `startWorkflowManager()` task, prepend to task list below
   try {
     const reconciled = getWorkflowRunManager().reconcileOrphanedRuns();
     if (reconciled > 0) {
@@ -584,11 +572,7 @@ async function main(): Promise<void> {
     );
   }
 
-  // Rehydrate subagent records persisted by a prior run: load terminal
-  // subagents so `subagent_read`/`getState` keep working post-restart, and mark
-  // any that were still in flight when the process died as `interrupted` (we do
-  // not auto-resume). Mirrors the workflow-run reconciliation above; never
-  // blocks startup, and runs before the scheduler so no new spawn races it.
+  // TODO: put this all in a `startSubagentManager()` task, prepend to task list below
   try {
     const { rehydrated, interrupted } = getSubagentManager().rehydrateFromDb();
     if (rehydrated > 0) {

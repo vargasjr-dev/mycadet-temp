@@ -2,27 +2,7 @@ import { invalidateAllContactThresholdCaches } from "../permissions/gateway-thre
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
 import { invalidateGuardianContactCache } from "./guardian-contact-reader.js";
 import { invalidateGuardianDeliveryCache } from "./guardian-delivery-reader.js";
-
-/**
- * Post-mutation hooks, registered once at daemon boot (the mirror reconciler
- * schedules its debounced convergence pass through one). A registry rather
- * than a direct call into the reconciler so the notify fan-out stays a leaf:
- * the reconciler applies its heals through the contact-store primitives,
- * whose writes land back here, and reaching into it statically closed that
- * cycle at module-load time.
- */
-const changeHooks: Array<() => void> = [];
-
-/** Register a hook to run after every contact mutation (returns an unhook). */
-export function onContactsChanged(hook: () => void): () => void {
-  changeHooks.push(hook);
-  return () => {
-    const index = changeHooks.indexOf(hook);
-    if (index >= 0) {
-      changeHooks.splice(index, 1);
-    }
-  };
-}
+import { scheduleMirrorReconcile } from "./mirror-reconciler.js";
 
 /**
  * Notify everything that cares about a contact mutation. Called directly after
@@ -41,7 +21,5 @@ export function notifyContactsChanged(): void {
   invalidateGuardianContactCache();
   invalidateGuardianDeliveryCache();
   invalidateAllContactThresholdCaches();
-  for (const hook of changeHooks) {
-    hook();
-  }
+  scheduleMirrorReconcile();
 }
