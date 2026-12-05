@@ -138,10 +138,6 @@ export function SkillsReferenceMediaProcessingContent() {
               <strong>Resumable.</strong> If processing is interrupted, it picks up where it left
               off.
             </li>
-            <li>
-              <strong>Simple transcription?</strong> For transcription without visual analysis, use
-              the Transcribe skill instead.
-            </li>
           </ul>
         </section>
       </DocsContent>

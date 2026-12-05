@@ -12,7 +12,15 @@ import { z } from "zod";
  * genuinely needs to talk to the Anthropic SDK without going through the
  * provider abstraction.
  */
-const ALLOWED_FILES = new Set(["assistant/src/providers/anthropic/client.ts"]);
+// The SDK client wrapper is the only production import. Test files may
+// import the SDK directly for types and real error instances — they never
+// ship, and constructing provider shapes against the real classes is the
+// point of those tests.
+const ALLOWED_FILES = new Set([
+  "assistant/src/providers/anthropic/client.ts",
+  "assistant/src/providers/anthropic/pause-turn-continuation.test.ts",
+  "assistant/src/providers/context-overflow-error.test.ts",
+]);
 
 describe("no direct @anthropic-ai/sdk imports", () => {
   test("production files do not import @anthropic-ai/sdk outside allowlist", () => {

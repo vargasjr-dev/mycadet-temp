@@ -31,7 +31,7 @@
     },
     "media-processing": {
       "docsSlug": "media-processing",
-      "sha256": "573dcfbce953eaca5087a70c98df26226e1cc8b31f41be8a2477ca4c7f32ce1b"
+      "sha256": "7a27e8d78475af534c1bf819f932f2c8020cd837e60abf22944df5447c2a5589"
     },
     "messaging": {
       "docsSlug": "messaging",
@@ -56,10 +56,6 @@
     "subagent": {
       "docsSlug": "subagent",
       "sha256": "534842493364f1ee2672a2984c7c2dd469cf2104a2098cb0d6108f8793590ad6"
-    },
-    "transcribe": {
-      "docsSlug": "transcribe",
-      "sha256": "5e5d59803fc7d125cb3cfb30611e7ce6bb5441b5837d5a4e6c1e322b5a4017d1"
     }
   }
 }

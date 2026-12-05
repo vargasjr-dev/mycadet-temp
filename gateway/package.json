@@ -55,6 +55,7 @@
     "@mycadet/gateway-client",
     "@mycadet/ipc-server-utils",
     "@mycadet/service-contracts",
+    "@mycadet/shared",
     "@mycadet/slack-text",
     "@mycadet/twilio-client"
   ],
