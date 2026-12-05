@@ -24,8 +24,8 @@
 // cached prefix bytes-identical across turns.
 
 import { AssistantConfig } from "../../../../config/schema.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { getLogger } from "../logging.js";
-import { getWorkspaceDir } from "../paths.js";
 import {
   isCliCommandSlug,
   isSkillSlug,

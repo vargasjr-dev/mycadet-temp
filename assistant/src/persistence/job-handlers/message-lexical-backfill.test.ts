@@ -88,7 +88,8 @@ import { getDb, getMemoryDb } from "../db-connection.js";
 import { initializeDb } from "../db-init.js";
 import { generateSparseEmbedding } from "../embeddings/embedding-backend.js";
 import type { MemoryJob } from "../jobs-store.js";
-import { conversations, memoryJobs, messages } from "../schema/index.js";
+import { conversations, messages } from "../schema/conversations.js";
+import { memoryJobs } from "../schema/memory-core.js";
 const MEMORY_PLUGIN_NAME = "default-memory";
 import { ROUTES as MESSAGES_LEXICAL_ROUTES } from "../../runtime/routes/messages-lexical-routes.js";
 import {

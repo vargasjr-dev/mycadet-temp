@@ -4,7 +4,6 @@ import type { Command } from "commander";
 
 import { cliIpcCall, exitFromIpcResult } from "../../ipc/cli-client.js";
 import { getCliLogger } from "../../util/logger.js";
-import { readCliDomains, resolveBundledCliModule } from "../bundled-modules.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
 import { registerCommand } from "../lib/register-command.js";
 import { shouldOutputJson, writeOutput } from "../output.js";
@@ -20,11 +19,13 @@ const log = getCliLogger("domain");
  * synchronously, so there is no place to await a module load.
  */
 function envDomains(): { apexDomain: string; baseDomain: string } {
-  const { getApexDomain, getAssistantDomain } = resolveBundledCliModule(
-    "configEnv",
-    () => readCliDomains(loadModule("../../config/env.js")),
+  const env: typeof import("../../config/env.js") = loadModule(
+    "../../config/env.js",
   );
-  return { apexDomain: getApexDomain(), baseDomain: getAssistantDomain() };
+  return {
+    apexDomain: env.getApexDomain(),
+    baseDomain: env.getAssistantDomain(),
+  };
 }
 
 function handleDomainIpcError(

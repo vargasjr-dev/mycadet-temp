@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import { getDb } from "./db-connection.js";
-import { memoryCheckpoints } from "./schema/index.js";
+import { memoryCheckpoints } from "./schema/memory-core.js";
 
 export interface MessageCursorCheckpoint {
   createdAt: number;

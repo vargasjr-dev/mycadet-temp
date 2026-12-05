@@ -78,8 +78,9 @@ const { initializeDb } = await import("../../../persistence/db-init.js");
 const { _resetQdrantBreaker: resetQdrantBreaker } =
   await import("../../../persistence/embeddings/qdrant-circuit-breaker.js");
 const { embedAndUpsert } = await import("../../../persistence/job-utils.js");
-const { memoryEmbeddings, memoryGraphNodes, memoryJobs } =
-  await import("../../../persistence/schema/index.js");
+const { memoryEmbeddings, memoryGraphNodes, memoryJobs } = (
+  await import("../../../persistence/schema/index.js")
+).schema;
 const { seedCliGraphNodes } = await import("./graph/capability-seed.js");
 
 function countEmbedGraphNodeJobs(): number {

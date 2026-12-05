@@ -28,7 +28,7 @@ import { bridgeState } from "./__tests__/helpers/gateway-guardian-requests-store
 import type { TrustContext } from "./daemon/trust-context-types.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { messages } from "./persistence/schema/index.js";
+import { messages } from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

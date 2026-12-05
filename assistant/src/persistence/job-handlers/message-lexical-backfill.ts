@@ -20,7 +20,7 @@ import {
   hasActiveJobOfType,
   type MemoryJob,
 } from "../jobs-store.js";
-import { messages } from "../schema/index.js";
+import { messages } from "../schema/conversations.js";
 import { resolveLexicalIndex } from "./message-lexical.js";
 
 const log = getLogger("lexical-backfill");

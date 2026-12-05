@@ -5,7 +5,7 @@
 
 import { join } from "node:path";
 
-import { getWorkspaceDir } from "../../paths.js";
+import { getWorkspaceDir } from "../../../../../util/layout.js";
 
 export const PKB_TARGET_TYPE = "pkb_file" as const;
 

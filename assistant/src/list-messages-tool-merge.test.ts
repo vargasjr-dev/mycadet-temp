@@ -32,7 +32,7 @@ import {
   conversations,
   messageAttachments,
   messages,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/conversations.js";
 import { handleListMessages } from "./runtime/routes/conversation-routes.js";
 
 await initializeDb();

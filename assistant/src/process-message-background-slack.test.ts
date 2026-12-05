@@ -42,7 +42,7 @@ mock.module("./runtime/confirmation-request-guardian-bridge.js", () => ({
 
 mock.module("./runtime/pending-interactions.js", () => ({
   register: () => {},
-  resolve: () => {},
+  resolvePendingInteraction: () => {},
 }));
 
 mock.module("./security/secret-scanner.js", () => ({

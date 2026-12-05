@@ -13,7 +13,7 @@ import {
   recordRequestLog,
 } from "./persistence/llm-request-log-store.js";
 import { migrateLlmRequestLogCallSite } from "./persistence/migrations/264-llm-request-log-call-site.js";
-import { llmRequestLogs } from "./persistence/schema/index.js";
+import { llmRequestLogs } from "./persistence/schema/infrastructure.js";
 
 await initializeDb();
 

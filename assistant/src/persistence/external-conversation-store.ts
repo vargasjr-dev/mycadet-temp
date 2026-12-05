@@ -11,7 +11,7 @@ import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { getDb } from "./db-connection.js";
-import { externalConversationBindings } from "./schema/index.js";
+import { externalConversationBindings } from "./schema/calls.js";
 
 export interface ExternalConversationBinding {
   conversationId: string;

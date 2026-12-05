@@ -19,7 +19,7 @@ import {
 } from "./embeddings/qdrant-circuit-breaker.js";
 import { isLifecycleQuiesced } from "./lifecycle-quiesce.js";
 import { rawMemoryAll, rawMemoryChanges } from "./raw-query.js";
-import { memoryJobs } from "./schema/index.js";
+import { memoryJobs } from "./schema/memory-core.js";
 
 const log = getLogger("memory-jobs-store");
 

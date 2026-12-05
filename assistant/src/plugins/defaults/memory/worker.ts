@@ -28,6 +28,7 @@ import {
 } from "../../../persistence/embeddings/embedding-backend.js";
 import { disableStreamSeqStamping } from "../../../runtime/assistant-stream-state.js";
 import { initializeTools } from "../../../tools/registry.js";
+import { getMemoryWorkerPidPath } from "../../../util/layout.js";
 import {
   cleanupWorkerPidFile,
   startWorkerPidFileGuard,
@@ -36,7 +37,6 @@ import { registerWorkerPluginSurface } from "../../worker-plugin-surface.js";
 import { registerMemoryPluginJobHandlers } from "./job-handler-registration.js";
 import { startMemoryJobsWorkerLoop } from "./jobs-worker.js";
 import { getLogger } from "./logging.js";
-import { getMemoryWorkerPidPath } from "./paths.js";
 
 const log = getLogger("memory-worker-process");
 

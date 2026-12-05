@@ -40,22 +40,24 @@ import { initializeDb } from "./persistence/db-init.js";
 import { getRequestLogsByMessageId } from "./persistence/llm-request-log-store.js";
 import { stringifyMessageContent } from "./persistence/message-content.js";
 import { rawGet, rawRun } from "./persistence/raw-query.js";
+import { externalConversationBindings } from "./persistence/schema/calls.js";
 import {
-  activationState,
   attachments,
   channelInboundEvents,
-  conversationAssistantAttentionState,
   conversationCompactionEvents,
   conversationGraphMemoryState,
   conversations,
-  externalConversationBindings,
-  llmRequestLogs,
-  memoryJobs,
-  memoryRetrospectiveState,
   messageAttachments,
   messages,
   toolInvocations,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/conversations.js";
+import { llmRequestLogs } from "./persistence/schema/infrastructure.js";
+import {
+  memoryJobs,
+  memoryRetrospectiveState,
+} from "./persistence/schema/memory-core.js";
+import { activationState } from "./persistence/schema/memory-graph.js";
+import { conversationAssistantAttentionState } from "./persistence/schema/notifications.js";
 import {
   loadGraphMemoryState,
   saveGraphMemoryState,

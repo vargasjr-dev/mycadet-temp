@@ -31,11 +31,11 @@ setHubPublishOverrideForTesting(async (event: unknown) => {
 import type { MessageRole } from "../../persistence/conversation-crud.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
+import { messageBookmarks } from "../../persistence/schema/bookmarks.js";
 import {
   conversations,
-  messageBookmarks,
   messages,
-} from "../../persistence/schema/index.js";
+} from "../../persistence/schema/conversations.js";
 import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,

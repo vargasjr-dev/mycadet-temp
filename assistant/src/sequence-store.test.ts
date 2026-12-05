@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { sequenceEnrollments, sequences } from "./persistence/schema/index.js";
+import {
+  sequenceEnrollments,
+  sequences,
+} from "./persistence/schema/notifications.js";
 import {
   advanceEnrollment,
   claimDueEnrollments,

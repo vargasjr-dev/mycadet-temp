@@ -24,7 +24,7 @@
 
 import { and, eq, gt, lt, or, type SQL } from "drizzle-orm";
 
-import { messages } from "./schema/index.js";
+import { messages } from "./schema/conversations.js";
 
 /**
  * Upper bound of an ancestor's contribution to a lineage, as the

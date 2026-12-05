@@ -39,8 +39,9 @@ const { getMemoryDb } = await import("../../../persistence/db-connection.js");
 const { resetDbForTesting } =
   await import("../../../__tests__/db-test-helpers.js");
 const { initializeDb } = await import("../../../persistence/db-init.js");
-const { memoryEmbeddings } =
-  await import("../../../persistence/schema/index.js");
+const { memoryEmbeddings } = (
+  await import("../../../persistence/schema/index.js")
+).schema;
 const { readEmbeddingCache, writeEmbeddingCache } =
   await import("../../../persistence/embeddings/embedding-cache.js");
 

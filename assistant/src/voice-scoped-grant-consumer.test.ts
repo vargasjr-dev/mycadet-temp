@@ -64,7 +64,7 @@ import {
 import { startVoiceTurn } from "./calls/voice-session-bridge.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { scopedApprovalGrants } from "./persistence/schema/index.js";
+import { scopedApprovalGrants } from "./persistence/schema/guardian.js";
 
 const { createScopedApprovalGrant } = _internal;
 import type { TrustContext } from "./daemon/trust-context-types.js";

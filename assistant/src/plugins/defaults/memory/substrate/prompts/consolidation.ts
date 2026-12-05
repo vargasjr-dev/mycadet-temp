@@ -24,9 +24,9 @@
  * the convention established for the sweep prompt.
  */
 
+import { getWorkspaceDir } from "../../../../../util/layout.js";
 import { truncate } from "../../host-utils.js";
 import { getLogger } from "../../logging.js";
-import { getWorkspaceDir } from "../../paths.js";
 import { loadPromptOverride } from "../../prompt-override.js";
 import type { PageParseFailure } from "../page-index.js";
 import type { DanglingLink, PageLinkKind } from "../page-links.js";

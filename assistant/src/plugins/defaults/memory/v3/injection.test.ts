@@ -49,7 +49,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import { asConversation } from "../../../../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
-import * as schema from "../../../../persistence/schema/index.js";
+import { schema } from "../../../../persistence/schema/index.js";
 import type { InjectionBlock } from "../../../types.js";
 import { unwrapMemoryBlock } from "../memory-marker.js";
 import { isCapabilitySlug } from "./capabilities.js";

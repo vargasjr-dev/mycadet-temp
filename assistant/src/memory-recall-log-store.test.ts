@@ -13,7 +13,7 @@ import { z } from "zod";
 import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
 import { clearStoredDb, setStoredDb } from "./persistence/db-singleton.js";
 import { ensureRecallLogsSchema } from "./persistence/migrations/337-move-memory-recall-logs-to-memory-db.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 import {
   backfillMemoryRecallLogMessageId,
   getMemoryRecallLogByMessageIds,

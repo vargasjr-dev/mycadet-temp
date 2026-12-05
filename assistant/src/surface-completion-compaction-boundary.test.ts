@@ -11,7 +11,7 @@ import {
 import { getMessages } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversations, messages } from "./persistence/schema/index.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
 import { findPersistedSurfaceState } from "./runtime/routes/surface-conversation-resolver.js";
 import { getDbPath } from "./util/layout.js";
 

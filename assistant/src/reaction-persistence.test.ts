@@ -641,8 +641,9 @@ describe("Slack reaction event persistence", () => {
       .filter((row) => row.content === "[reaction]");
     expect(messageRows.length).toBe(1);
 
-    const { channelInboundEvents } =
-      await import("./persistence/schema/index.js");
+    const { channelInboundEvents } = (
+      await import("./persistence/schema/index.js")
+    ).schema;
     const eventRow = db
       .select({ messageId: channelInboundEvents.messageId })
       .from(channelInboundEvents)

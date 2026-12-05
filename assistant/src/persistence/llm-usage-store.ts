@@ -21,7 +21,8 @@ import {
   type ScheduleAttributionFilter,
   type ScheduleAttributionSqlParam,
 } from "./schedule-attribution-sql.js";
-import { conversations, llmUsageEvents } from "./schema/index.js";
+import { conversations } from "./schema/conversations.js";
+import { llmUsageEvents } from "./schema/infrastructure.js";
 import {
   bucketEventsByDay,
   bucketEventsByHour,

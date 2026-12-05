@@ -18,7 +18,10 @@ import type { AssistantEventEnvelope } from "./api/index.js";
 import { getOrCreateConversation } from "./persistence/conversation-key-store.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversationKeys, conversations } from "./persistence/schema/index.js";
+import {
+  conversationKeys,
+  conversations,
+} from "./persistence/schema/conversations.js";
 import {
   _resetStreamStateForTesting,
   _simulateRestartForTesting,

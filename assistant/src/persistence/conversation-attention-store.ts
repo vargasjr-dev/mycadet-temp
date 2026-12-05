@@ -25,11 +25,11 @@ import {
   latestAssistantMessage,
   latestAssistantMessageBefore,
 } from "./message-reads.js";
+import { conversations } from "./schema/conversations.js";
 import {
   conversationAssistantAttentionState,
   conversationAttentionEvents,
-  conversations,
-} from "./schema/index.js";
+} from "./schema/notifications.js";
 
 // ── Types ────────────────────────────────────────────────────────────
 

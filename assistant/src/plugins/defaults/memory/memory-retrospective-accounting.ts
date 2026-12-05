@@ -47,7 +47,7 @@ import {
   type MessagesAfterRef,
   resolveMessagesAfterBound,
 } from "../../../persistence/message-cursor.js";
-import { messages } from "../../../persistence/schema/index.js";
+import { messages } from "../../../persistence/schema/conversations.js";
 import { getObjectProperty } from "../../../util/object.js";
 import { SKILL_CARD_MESSAGE_KIND } from "./memory-retrospective-constants.js";
 

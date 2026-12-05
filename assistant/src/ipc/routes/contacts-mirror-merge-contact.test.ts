@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 
 import { getDb, getSqlite } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { contactChannels } from "../../persistence/schema/index.js";
+import { contactChannels } from "../../persistence/schema/contacts.js";
 import { handleContactsMirrorMergeContact } from "./contacts-mirror-ipc-routes.js";
 
 await initializeDb();

@@ -38,7 +38,7 @@ import { createGuardianRequestForConfirmation } from "../../permissions/confirma
 import type { UserDecision } from "../../permissions/types.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { rawChanges } from "../../persistence/raw-query.js";
-import { acpSessionHistory } from "../../persistence/schema/index.js";
+import { acpSessionHistory } from "../../persistence/schema/acp.js";
 import { getLogger } from "../../util/logger.js";
 import { broadcastMessage } from "../assistant-event-hub.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";

@@ -20,7 +20,7 @@ import {
   enqueueMemoryJob,
   type MemoryJobType,
 } from "./persistence/jobs-store.js";
-import { memoryJobs } from "./persistence/schema/index.js";
+import { memoryJobs } from "./persistence/schema/memory-core.js";
 
 describe("claimMemoryJobs with Qdrant circuit breaker", () => {
   beforeAll(async () => {

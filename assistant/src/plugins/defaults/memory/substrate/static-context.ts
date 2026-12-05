@@ -28,9 +28,9 @@
 
 import { usesConceptPageMemory } from "../../../../config/memory-v3-gate.js";
 import { readPromptFile } from "../../../../prompts/system-prompt.js";
+import { getWorkspacePromptPath } from "../../../../util/layout.js";
 import { type BufferEntryLines, splitBufferEntries } from "../buffer-format.js";
 import { getMemoryConfig } from "../config.js";
-import { getWorkspacePromptPath } from "../paths.js";
 import { resolveSubstrateTuning } from "./tuning.js";
 
 interface MemoryV2StaticBlock {

@@ -65,7 +65,8 @@ afterAll(() => {
 const { getMemoryDb } = await import("../../../persistence/db-connection.js");
 const { initializeDb } = await import("../../../persistence/db-init.js");
 const { resetTestTables } = await import("../../../persistence/raw-query.js");
-const { memoryJobs } = await import("../../../persistence/schema/index.js");
+const { memoryJobs } = (await import("../../../persistence/schema/index.js"))
+  .schema;
 const { applyNestedDefaults } = await import("../../../config/loader.js");
 const { getMemoryCheckpoint, setMemoryCheckpoint, deleteMemoryCheckpoint } =
   await import("../../../persistence/checkpoints.js");

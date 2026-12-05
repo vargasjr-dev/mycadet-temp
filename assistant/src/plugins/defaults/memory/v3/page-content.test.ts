@@ -18,10 +18,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 
-const realPaths = { ...(await import("../paths.js")) };
+const realPaths = { ...(await import("../../../../util/layout.js")) };
 let pageContentMockActive = false;
 let workspaceDir = "";
-mock.module("../paths.js", () => ({
+mock.module("../../../../util/layout.js", () => ({
   ...realPaths,
   getWorkspaceDir: () =>
     pageContentMockActive ? workspaceDir : realPaths.getWorkspaceDir(),

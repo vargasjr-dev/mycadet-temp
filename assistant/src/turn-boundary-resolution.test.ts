@@ -9,7 +9,8 @@ import { PROVIDER_ERROR_MESSAGE_KIND } from "./persistence/conversation-types.js
 import { SYSTEM_CARD_MESSAGE_KIND } from "./persistence/conversation-types.js";
 import { getDb, getLogsDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { llmRequestLogs, toolInvocations } from "./persistence/schema/index.js";
+import { toolInvocations } from "./persistence/schema/conversations.js";
+import { llmRequestLogs } from "./persistence/schema/infrastructure.js";
 
 await initializeDb();
 

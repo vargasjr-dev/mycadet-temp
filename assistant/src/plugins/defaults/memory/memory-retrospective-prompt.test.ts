@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
+import { getWorkspaceDir } from "../../../util/layout.js";
 import {
   buildForkInstruction,
   type ForkInstructionArgs,
   RETROSPECTIVE_INSTRUCTION_TEMPLATE,
 } from "./memory-retrospective-prompt.js";
-import { getWorkspaceDir } from "./paths.js";
 
 /**
  * The mandate sentence as the prompt module builds it. Spelled out here

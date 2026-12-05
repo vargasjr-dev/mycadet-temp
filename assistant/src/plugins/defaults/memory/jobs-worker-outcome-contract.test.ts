@@ -77,7 +77,7 @@ import {
   enqueueMemoryJob,
   failStalledJobs,
 } from "../../../persistence/jobs-store.js";
-import { memoryJobs } from "../../../persistence/schema/index.js";
+import { memoryJobs } from "../../../persistence/schema/memory-core.js";
 import { registerMemoryPluginJobHandlers } from "./job-handler-registration.js";
 import { registerJobHandler, runMemoryJobsOnce } from "./jobs-worker.js";
 

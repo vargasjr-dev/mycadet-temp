@@ -52,6 +52,7 @@ import {
   WorkflowNotFoundError,
 } from "./engine.js";
 import type { WorkflowRun } from "./journal-store.js";
+import type * as journalStore from "./journal-store.js";
 import {
   appendJournalEntry,
   createRun,
@@ -62,7 +63,6 @@ import {
   markRunningAsInterrupted,
   updateRun,
 } from "./journal-store.js";
-import type * as journalStore from "./journal-store.js";
 import { runLeaf } from "./leaf-runner.js";
 import { getWorkflow } from "./library.js";
 

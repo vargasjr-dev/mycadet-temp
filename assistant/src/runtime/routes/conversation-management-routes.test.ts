@@ -26,11 +26,9 @@ import { eq } from "drizzle-orm";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import {
-  conversations,
-  cronJobs,
-  providerConnections,
-} from "../../persistence/schema/index.js";
+import { conversations } from "../../persistence/schema/conversations.js";
+import { providerConnections } from "../../persistence/schema/inference.js";
+import { cronJobs } from "../../persistence/schema/infrastructure.js";
 import {
   createSchedule,
   getSchedule,

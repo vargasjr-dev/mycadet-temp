@@ -11,7 +11,7 @@ import { getQdrantClient } from "../../../../persistence/embeddings/qdrant-clien
 import {
   memorySegments,
   memorySummaries,
-} from "../../../../persistence/schema/index.js";
+} from "../../../../persistence/schema/memory-core.js";
 import { getMemoryConfig } from "../config.js";
 import { memoryDbOrNull } from "../memory-db.js";
 import { mapCosineToUnit } from "../validation.js";

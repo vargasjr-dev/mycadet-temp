@@ -34,7 +34,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
 import { ensureMemoryV3EverInjectedSchema } from "../../../../persistence/migrations/345-move-memory-v3-ever-injected-to-memory-db.js";
-import * as schema from "../../../../persistence/schema/index.js";
+import { schema } from "../../../../persistence/schema/index.js";
 import { wrapMemoryBlock } from "../memory-marker.js";
 import { injectedSectionHeader } from "../substrate/injected-block-slugs.js";
 import { renderedBytes } from "../substrate/injected-block-slugs.js";

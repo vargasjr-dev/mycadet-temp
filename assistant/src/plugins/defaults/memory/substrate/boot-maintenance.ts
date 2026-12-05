@@ -12,8 +12,8 @@
 
 import { usesConceptPageMemory } from "../../../../config/memory-v3-gate.js";
 import type { AssistantConfig } from "../../../../config/schema.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { getLogger } from "../logging.js";
-import { getWorkspaceDir } from "../paths.js";
 
 const log = getLogger("boot-maintenance");
 

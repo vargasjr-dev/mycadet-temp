@@ -53,10 +53,8 @@ import {
 } from "drizzle-orm";
 
 import { getDb, getMemoryDb } from "../../../persistence/db-connection.js";
-import {
-  conversations,
-  memoryJobs,
-} from "../../../persistence/schema/index.js";
+import { conversations } from "../../../persistence/schema/conversations.js";
+import { memoryJobs } from "../../../persistence/schema/memory-core.js";
 import { getMemoryConfig } from "./config.js";
 import { getLogger } from "./logging.js";
 import { MEMORY_RETROSPECTIVE_SOURCES } from "./memory-retrospective-constants.js";

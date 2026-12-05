@@ -14,8 +14,10 @@ import {
   RETRY_MAX_ATTEMPTS,
   retryDelayForAttempt,
 } from "./job-utils.js";
-import { ChannelDeliveryStatus } from "./schema/index.js";
-import { channelInboundEvents } from "./schema/index.js";
+import {
+  ChannelDeliveryStatus,
+  channelInboundEvents,
+} from "./schema/conversations.js";
 
 /**
  * Whether a delivery status means the row owes no further delivery.

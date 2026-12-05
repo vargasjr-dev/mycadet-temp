@@ -15,7 +15,7 @@ import {
   memoryGraphNodeEdits,
   memoryGraphNodes,
   memoryGraphTriggers,
-} from "../../../../persistence/schema/index.js";
+} from "../../../../persistence/schema/memory-graph.js";
 import type {
   ApplyDiffResult,
   Fidelity,

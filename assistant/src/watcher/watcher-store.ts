@@ -4,7 +4,10 @@ import { v4 as uuid } from "uuid";
 import { getDb } from "../persistence/db-connection.js";
 import { isLifecycleQuiesced } from "../persistence/lifecycle-quiesce.js";
 import { rawChanges } from "../persistence/raw-query.js";
-import { watcherEvents, watchers } from "../persistence/schema/index.js";
+import {
+  watcherEvents,
+  watchers,
+} from "../persistence/schema/infrastructure.js";
 import { getLogger } from "../util/logger.js";
 import { truncate } from "../util/truncate.js";
 import { DEFAULT_POLL_INTERVAL_MS } from "./constants.js";

@@ -4,9 +4,8 @@ import { v4 as uuid } from "uuid";
 import type { DrizzleDb } from "./db-connection.js";
 import { stringifyMessageContent } from "./message-content.js";
 import { messageConversationId } from "./message-reads.js";
-import { conversations } from "./schema/index.js";
-import { messageBookmarks } from "./schema/index.js";
-import { messages } from "./schema/index.js";
+import { messageBookmarks } from "./schema/bookmarks.js";
+import { conversations, messages } from "./schema/conversations.js";
 
 /**
  * Wire-shape representation of a bookmark, joined with the bookmarked

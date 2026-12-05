@@ -2,7 +2,7 @@ import { and, desc, eq, lte } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
 import { type DrizzleDb, getDb } from "./db-connection.js";
-import { conversationCompactionEvents } from "./schema/index.js";
+import { conversationCompactionEvents } from "./schema/conversations.js";
 
 export interface CompactionEvent {
   /** Wall-clock time the compaction ran (= `conversations.context_compacted_at`). */

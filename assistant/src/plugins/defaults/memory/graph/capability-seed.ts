@@ -20,7 +20,7 @@ import {
   enqueueMemoryJob,
   upsertEmbedGraphNodeJob,
 } from "../../../../persistence/jobs-store.js";
-import { memoryGraphNodes } from "../../../../persistence/schema/index.js";
+import { memoryGraphNodes } from "../../../../persistence/schema/memory-graph.js";
 import {
   getCachedCatalogSync,
   getCatalog,

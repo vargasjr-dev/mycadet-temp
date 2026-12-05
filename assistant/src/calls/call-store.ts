@@ -3,12 +3,12 @@ import { v4 as uuid } from "uuid";
 
 import { getDb } from "../persistence/db-connection.js";
 import { rawChanges } from "../persistence/raw-query.js";
-import { processedCallbacks } from "../persistence/schema/calls.js";
 import {
   callEvents,
   callPendingQuestions,
   callSessions,
-} from "../persistence/schema/index.js";
+  processedCallbacks,
+} from "../persistence/schema/calls.js";
 import { getLogger } from "../util/logger.js";
 import { syncActiveCallLeaseFromSession } from "./active-call-lease.js";
 import { validateTransition } from "./call-state-machine.js";

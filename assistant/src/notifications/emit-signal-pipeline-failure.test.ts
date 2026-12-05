@@ -76,7 +76,7 @@ mock.module("./runtime-dispatch.js", () => ({
 
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { notificationEvents } from "../persistence/schema/index.js";
+import { notificationEvents } from "../persistence/schema/notifications.js";
 import type { EmitSignalParams } from "./emit-signal.js";
 import type { NotificationDeliveryResult } from "./types.js";
 

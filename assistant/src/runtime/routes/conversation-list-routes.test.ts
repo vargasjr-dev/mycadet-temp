@@ -22,11 +22,11 @@ import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { createGroup } from "../../persistence/group-crud.js";
 import { rawExec, rawRun } from "../../persistence/raw-query.js";
+import { conversations } from "../../persistence/schema/conversations.js";
 import {
   conversationAssistantAttentionState,
   conversationAttentionEvents,
-  conversations,
-} from "../../persistence/schema/index.js";
+} from "../../persistence/schema/notifications.js";
 import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,

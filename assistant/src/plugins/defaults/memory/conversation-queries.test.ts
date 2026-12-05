@@ -20,7 +20,7 @@ import {
   resolveContentRefPath,
 } from "../../../persistence/message-content-file.js";
 import { rawRun } from "../../../persistence/raw-query.js";
-import { conversations } from "../../../persistence/schema/index.js";
+import { conversations } from "../../../persistence/schema/conversations.js";
 
 await initializeDb();
 

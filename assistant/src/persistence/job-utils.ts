@@ -20,7 +20,7 @@ import {
 } from "./embeddings/embedding-types.js";
 import { withQdrantBreaker } from "./embeddings/qdrant-circuit-breaker.js";
 import { getQdrantClient } from "./embeddings/qdrant-client.js";
-import { memoryEmbeddings } from "./schema/index.js";
+import { memoryEmbeddings } from "./schema/memory-core.js";
 
 const log = getLogger("memory-jobs-worker");
 

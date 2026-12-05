@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { migrateConversationForkLineage } from "./persistence/migrations/183-add-conversation-fork-lineage.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");

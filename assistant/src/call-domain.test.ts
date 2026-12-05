@@ -103,7 +103,8 @@ import { AssistantConfig } from "./config/schema.js";
 import { getMessages } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { callSessions, conversations } from "./persistence/schema/index.js";
+import { callSessions } from "./persistence/schema/calls.js";
+import { conversations } from "./persistence/schema/conversations.js";
 
 /** Seed the ingress block startCall's preflight reads for real. */
 function seedIngress(enabled: boolean): void {

@@ -109,7 +109,7 @@ import { getConfig } from "./config/loader.js";
 import { getDb } from "./persistence/db-connection.js";
 import { getSqlite } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { scopedApprovalGrants } from "./persistence/schema/index.js";
+import { scopedApprovalGrants } from "./persistence/schema/guardian.js";
 import {
   TC_GRANT_WAIT_MAX_MS,
   ToolApprovalHandler,

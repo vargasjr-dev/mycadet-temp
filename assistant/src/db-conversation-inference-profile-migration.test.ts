@@ -9,7 +9,7 @@ import { _resetGroupMigrationForTests } from "./persistence/conversation-group-m
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { migrateAddConversationInferenceProfile } from "./persistence/migrations/227-add-conversation-inference-profile.js";
 import { migrateRenameInferenceProfileSnakeCase } from "./persistence/migrations/228-rename-inference-profile-snake-case.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");

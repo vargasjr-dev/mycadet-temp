@@ -22,7 +22,7 @@ import { setConversationOriginChannelIfUnset } from "./persistence/conversation-
 import { getOrCreateConversation } from "./persistence/conversation-key-store.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversations } from "./persistence/schema/index.js";
+import { conversations } from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

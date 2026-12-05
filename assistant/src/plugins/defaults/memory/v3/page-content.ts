@@ -1,4 +1,4 @@
-import { getWorkspaceDir } from "../paths.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import {
   escapeInjectedBody,
   injectedSectionHeader,

@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { migrate230AcpSessionHistory } from "./persistence/migrations/230-acp-session-history.js";
 import { migrateAcpSessionHistoryCwd } from "./persistence/migrations/272-acp-session-history-cwd.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");

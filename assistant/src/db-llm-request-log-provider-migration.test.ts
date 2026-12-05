@@ -13,7 +13,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { migrateLlmRequestLogProvider } from "./persistence/migrations/184-llm-request-log-provider.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");

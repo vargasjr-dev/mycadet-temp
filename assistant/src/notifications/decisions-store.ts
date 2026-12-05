@@ -10,7 +10,7 @@
 import { desc, eq } from "drizzle-orm";
 
 import { getDb } from "../persistence/db-connection.js";
-import { notificationDecisions } from "../persistence/schema/index.js";
+import { notificationDecisions } from "../persistence/schema/notifications.js";
 
 export interface NotificationDecisionRow {
   id: string;

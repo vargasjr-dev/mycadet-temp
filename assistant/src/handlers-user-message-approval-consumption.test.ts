@@ -26,7 +26,7 @@ mock.module("./channels/gateway-guardian-requests.js", () => gatewaySim.module);
 mock.module("./runtime/pending-interactions.js", () => ({
   register: mock(() => {}),
   getByConversation: mock(() => []),
-  resolve: resolveMock,
+  resolvePendingInteraction: resolveMock,
 }));
 
 mock.module("./persistence/conversation-crud.js", () => ({

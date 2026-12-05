@@ -5,8 +5,8 @@ import { createHash } from "node:crypto";
 import { safeStringSlice } from "@mycadet/plugin-api";
 
 import { AssistantConfig } from "../../../../config/schema.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { getLogger } from "../logging.js";
-import { getWorkspaceDir } from "../paths.js";
 import { readPage } from "../substrate/page-store.js";
 import { getOrCreateRerankBackend } from "./rerank-local.js";
 

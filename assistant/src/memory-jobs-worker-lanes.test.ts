@@ -104,7 +104,7 @@ import { getMemoryDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { _resetQdrantBreaker } from "./persistence/embeddings/qdrant-circuit-breaker.js";
 import { enqueueMemoryJob } from "./persistence/jobs-store.js";
-import { memoryJobs } from "./persistence/schema/index.js";
+import { memoryJobs } from "./persistence/schema/memory-core.js";
 import { registerMemoryPluginJobHandlers } from "./plugins/defaults/memory/job-handler-registration.js";
 import {
   registerJobHandler,

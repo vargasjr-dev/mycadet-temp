@@ -30,7 +30,7 @@ import {
   type MemoryJob,
   type MemoryJobType,
 } from "../../../../../persistence/jobs-store.js";
-import { memoryJobs } from "../../../../../persistence/schema/index.js";
+import { memoryJobs } from "../../../../../persistence/schema/memory-core.js";
 import { embedPkbFileJob, enqueuePkbIndexJob } from "./embed-pkb-file.js";
 
 const TEST_CONFIG: AssistantConfig = DEFAULT_CONFIG;

@@ -14,7 +14,7 @@ import type { InterfaceId } from "../channels/types.js";
 import { getLogger } from "../util/logger.js";
 import type { DrizzleDb } from "./db-connection.js";
 import { getDb, isDbOpen } from "./db-connection.js";
-import { clientConnectionEvents } from "./schema/index.js";
+import { clientConnectionEvents } from "./schema/infrastructure.js";
 
 const log = getLogger("client-connection-events-store");
 

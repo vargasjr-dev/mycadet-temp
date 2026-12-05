@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
 import { getSqliteFrom } from "../db-connection.js";
-import * as schema from "../schema/index.js";
+import { schema } from "../schema/index.js";
 import { migrateDropAssistantIdColumns } from "./136-drop-assistant-id-columns.js";
 
 function createTestDb() {

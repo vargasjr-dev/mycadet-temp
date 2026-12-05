@@ -17,7 +17,7 @@ import type { NotificationSignal } from "./notifications/signal.js";
 import type { NotificationDecision } from "./notifications/types.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { notificationEvents } from "./persistence/schema/index.js";
+import { notificationEvents } from "./persistence/schema/notifications.js";
 
 await initializeDb();
 

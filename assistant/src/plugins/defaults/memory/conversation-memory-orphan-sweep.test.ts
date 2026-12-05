@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as dbConnection from "../../../persistence/db-connection.js";
 import { getDb, getMemorySqlite } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
-import { conversations } from "../../../persistence/schema/index.js";
+import { conversations } from "../../../persistence/schema/conversations.js";
 import {
   relocatedMemoryRowCount as rowCount,
   seedRelocatedMemoryRow as seedRow,

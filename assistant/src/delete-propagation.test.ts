@@ -41,7 +41,7 @@ import {
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { linkMessage, recordInbound } from "./persistence/delivery-crud.js";
-import { messages } from "./persistence/schema/index.js";
+import { messages } from "./persistence/schema/conversations.js";
 import { _setDeleteLookupConfigForTests } from "./runtime/routes/inbound-message-handler.js";
 
 await initializeDb();

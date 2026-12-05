@@ -39,7 +39,7 @@ import {
   migrateMemoryV2InjectionEvents,
 } from "../../../../persistence/migrations/256-memory-v2-injection-events.js";
 import { ensureInjectionEventsSchema } from "../../../../persistence/migrations/326-move-injection-events-to-memory-db.js";
-import * as schema from "../../../../persistence/schema/index.js";
+import { schema } from "../../../../persistence/schema/index.js";
 import {
   computeInjectionScore,
   computeInjectionScores,

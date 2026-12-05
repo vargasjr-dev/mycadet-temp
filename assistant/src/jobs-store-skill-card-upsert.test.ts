@@ -7,7 +7,7 @@ import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
 import { getMemoryDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { upsertSkillCardInsertJob } from "./persistence/jobs-store.js";
-import { memoryJobs } from "./persistence/schema/index.js";
+import { memoryJobs } from "./persistence/schema/memory-core.js";
 
 function skillEntry(skillId: string, name = `Skill ${skillId}`) {
   return { skillId, name, description: `Does ${skillId}` };

@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 
-import { activationSessions } from "../../../persistence/schema/index.js";
+import { activationSessions } from "../../../persistence/schema/memory-injection.js";
 import { getLogger } from "./logging.js";
 import { memoryDbOrNull, type MemorySqlite } from "./memory-db.js";
 

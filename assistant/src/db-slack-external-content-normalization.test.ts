@@ -9,7 +9,7 @@ import { writeSlackMetadata } from "./messaging/providers/slack/message-metadata
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { createMessagesFts } from "./persistence/migrations/116-messages-fts.js";
 import { migrateNormalizeSlackExternalContent } from "./persistence/migrations/249-normalize-slack-external-content.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 import { wrapUntrustedContent } from "./security/untrusted-content.js";
 
 interface MessageRow {

@@ -19,7 +19,7 @@ import {
 } from "./calls/call-store.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversations } from "./persistence/schema/index.js";
+import { conversations } from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

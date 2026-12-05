@@ -80,7 +80,7 @@ import { getDb, getSqlite } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import * as deliveryChannels from "./persistence/delivery-channels.js";
 import { resetTestTables } from "./persistence/raw-query.js";
-import { conversations } from "./persistence/schema/index.js";
+import { conversations } from "./persistence/schema/conversations.js";
 import * as gatewayClient from "./runtime/gateway-client.js";
 import * as pendingInteractions from "./runtime/pending-interactions.js";
 import { _setTestPollMaxWait } from "./runtime/routes/channel-route-shared.js";

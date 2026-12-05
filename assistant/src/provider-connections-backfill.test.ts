@@ -19,7 +19,7 @@ import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
 import { loadRawConfig } from "./config/loader.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { providerConnections } from "./persistence/schema/index.js";
+import { providerConnections } from "./persistence/schema/inference.js";
 import { runProviderConnectionsBackfill } from "./providers/inference/backfill.js";
 import {
   createConnection,

@@ -43,11 +43,8 @@ import {
   latestUserMessageRawContent,
 } from "./message-reads.js";
 import { rawAll } from "./raw-query.js";
-import {
-  conversationAssistantAttentionState,
-  conversations,
-  type MessageRole,
-} from "./schema/index.js";
+import { conversations, type MessageRole } from "./schema/conversations.js";
+import { conversationAssistantAttentionState } from "./schema/notifications.js";
 
 const log = getLogger("conversation-store");
 

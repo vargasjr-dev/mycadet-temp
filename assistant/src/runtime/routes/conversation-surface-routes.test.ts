@@ -39,7 +39,7 @@ import {
 } from "../../persistence/conversation-crud.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { conversations } from "../../persistence/schema/index.js";
+import { conversations } from "../../persistence/schema/conversations.js";
 import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,

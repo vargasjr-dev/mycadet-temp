@@ -9,7 +9,7 @@ import {
   migrate231RepairMemoryGraphEventDates,
   repairMemoryGraphEventDate,
 } from "./persistence/migrations/231-repair-memory-graph-event-dates.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");

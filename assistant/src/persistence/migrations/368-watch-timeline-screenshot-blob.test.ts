@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
 import { getSqliteFrom } from "../db-connection.js";
-import * as schema from "../schema/index.js";
+import { schema } from "../schema/index.js";
 import { migrateCreateWatchTimelineEntries } from "./367-create-watch-timeline-entries.js";
 import { migrateWatchTimelineScreenshotBlob } from "./368-watch-timeline-screenshot-blob.js";
 

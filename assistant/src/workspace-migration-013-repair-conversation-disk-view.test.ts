@@ -23,7 +23,7 @@ import {
   conversations,
   messageAttachments,
   messages,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/conversations.js";
 import { repairConversationDiskViewMigration } from "./workspace/migrations/013-repair-conversation-disk-view.js";
 
 await initializeDb();

@@ -24,7 +24,7 @@
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 
 import { type DrizzleDb, getDb } from "./db-connection.js";
-import { type MessageRole, messages } from "./schema/index.js";
+import { type MessageRole, messages } from "./schema/conversations.js";
 
 /** `(id, createdAt)` of a message, the shape cursor and watermark logic needs. */
 export interface MessageRef {

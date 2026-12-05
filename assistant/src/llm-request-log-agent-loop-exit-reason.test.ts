@@ -14,7 +14,7 @@ import {
   recordRequestLog,
   setAgentLoopExitReasonOnLatestLog,
 } from "./persistence/llm-request-log-store.js";
-import { llmRequestLogs } from "./persistence/schema/index.js";
+import { llmRequestLogs } from "./persistence/schema/infrastructure.js";
 
 await initializeDb();
 

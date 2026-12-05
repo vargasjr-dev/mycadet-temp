@@ -74,7 +74,7 @@ import {
   isMemoryEnabled,
   listPendingMemoryRetrospectiveSourceConversationIds,
 } from "../../../persistence/jobs-store.js";
-import { conversations } from "../../../persistence/schema/index.js";
+import { conversations } from "../../../persistence/schema/conversations.js";
 import { getLogger } from "./logging.js";
 import { countRetrospectiveMessagesAfter } from "./memory-retrospective-accounting.js";
 import { MEMORY_RETROSPECTIVE_SOURCES } from "./memory-retrospective-constants.js";

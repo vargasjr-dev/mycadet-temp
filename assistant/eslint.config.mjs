@@ -41,7 +41,8 @@ const eslintConfig = defineConfig([
       // a namespace hides which members the consumer actually uses, and knip
       // cannot attribute members through every namespace shape. Import the
       // named members instead. Test files are exempt (the block below) — the
-      // mock.module seam idiom spreads namespaces by design.      "no-restricted-syntax": [
+      // mock.module seam idiom spreads namespaces by design.
+      "no-restricted-syntax": [
         "warn",
         {
           selector:

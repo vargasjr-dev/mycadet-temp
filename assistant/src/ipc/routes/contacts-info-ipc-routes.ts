@@ -21,7 +21,7 @@ import {
   assistantContactMetadata,
   contactChannels,
   contacts,
-} from "../../persistence/schema/index.js";
+} from "../../persistence/schema/contacts.js";
 import type { RouteHandlerArgs } from "../../runtime/routes/types.js";
 import { parseJsonRecord } from "../../util/json.js";
 

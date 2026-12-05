@@ -141,8 +141,9 @@ const { getMemoryDb } =
 const { resetDbForTesting } =
   await import("../../../../__tests__/db-test-helpers.js");
 const { initializeDb } = await import("../../../../persistence/db-init.js");
-const { memoryEmbeddings, memoryJobs } =
-  await import("../../../../persistence/schema/index.js");
+const { memoryEmbeddings, memoryJobs } = (
+  await import("../../../../persistence/schema/index.js")
+).schema;
 const { claimMemoryJobs, enqueueMemoryJob } =
   await import("../../../../persistence/jobs-store.js");
 type MemoryJobMod = typeof import("../../../../persistence/jobs-store.js");

@@ -11,7 +11,7 @@ import { desc } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
 import { getDb } from "../persistence/db-connection.js";
-import { notificationPreferences } from "../persistence/schema/index.js";
+import { notificationPreferences } from "../persistence/schema/notifications.js";
 
 // ── Row type ────────────────────────────────────────────────────────────
 

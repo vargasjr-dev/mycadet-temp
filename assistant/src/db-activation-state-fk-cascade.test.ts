@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { migrateActivationState } from "./persistence/migrations/232-activation-state.js";
 import { migrateActivationStateFkCascade } from "./persistence/migrations/241-activation-state-fk-cascade.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");

@@ -46,10 +46,10 @@ import {
   enqueueMemoryJob,
   isMemoryEnabled,
 } from "../../../persistence/jobs-store.js";
+import { getWorkspaceDir } from "../../../util/layout.js";
 import { resolveQdrantUrl } from "./embeddings.js";
 import { startMemoryJobsWorker } from "./jobs-worker.js";
 import { getLogger } from "./logging.js";
-import { getWorkspaceDir } from "./paths.js";
 // ---- substrate (v2+v3) ---- the only tier-owned static import group here;
 // the v1 steps reach their modules through dynamic `./v1/*` imports so the
 // legacy engine loads only on the tier that runs it.

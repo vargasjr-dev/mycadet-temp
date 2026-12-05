@@ -30,7 +30,7 @@ import {
 import { resetCleanupScheduleThrottle } from "./persistence/cleanup-schedule-state.js";
 import { getMemoryDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { memoryJobs } from "./persistence/schema/index.js";
+import { memoryJobs } from "./persistence/schema/memory-core.js";
 
 beforeAll(async () => {
   await initializeDb();

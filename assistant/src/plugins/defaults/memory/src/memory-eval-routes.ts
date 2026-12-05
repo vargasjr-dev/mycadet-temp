@@ -20,8 +20,8 @@ import {
   type RoutePolicy,
 } from "../../../../runtime/auth/route-policy.js";
 import type { RouteDefinition } from "../../../../runtime/routes/types.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { getLogger } from "../logging.js";
-import { getWorkspaceDir } from "../paths.js";
 import { runMemoryEval } from "../v3-eval/eval-packets.js";
 import { tallyVerdicts } from "../v3-eval/eval-tally.js";
 

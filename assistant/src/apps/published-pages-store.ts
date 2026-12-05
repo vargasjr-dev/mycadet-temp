@@ -8,7 +8,7 @@
 import { and, eq } from "drizzle-orm";
 
 import { getDb } from "../persistence/db-connection.js";
-import { publishedPages } from "../persistence/schema/index.js";
+import { publishedPages } from "../persistence/schema/infrastructure.js";
 
 export interface PublishedPageRecord {
   id: string;

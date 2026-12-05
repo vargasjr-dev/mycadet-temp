@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-import * as schema from "../schema/index.js";
+import { schema } from "../schema/index.js";
 import { migrateAddConversationParentId } from "./342-add-conversation-parent-id.js";
 
 function createTestDb() {

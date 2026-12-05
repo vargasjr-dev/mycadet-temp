@@ -30,7 +30,7 @@ import { z } from "zod";
 
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
-import * as schema from "../../../../persistence/schema/index.js";
+import { schema } from "../../../../persistence/schema/index.js";
 import { ConceptPageSchema } from "../substrate/types.js";
 import {
   ensureMemoryV3PoolsSchema,

@@ -18,7 +18,7 @@ import { z } from "zod";
 import { getLogger } from "../../util/logger.js";
 import type { getDb } from "../db-connection.js";
 import { blobToVector, vectorToBlob } from "../job-utils.js";
-import { memoryEmbeddings } from "../schema/index.js";
+import { memoryEmbeddings } from "../schema/memory-core.js";
 
 const log = getLogger("memory-embedding-cache");
 

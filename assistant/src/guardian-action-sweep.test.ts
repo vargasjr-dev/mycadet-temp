@@ -15,7 +15,7 @@ import type { ExpiryDeliveryInfo } from "./calls/guardian-action-sweep.js";
 import { sendGuardianExpiryNotices } from "./calls/guardian-action-sweep.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversations, messages } from "./persistence/schema/index.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

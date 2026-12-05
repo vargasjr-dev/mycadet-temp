@@ -29,12 +29,11 @@ import { setConfig } from "./__tests__/helpers/set-config.js";
 import { addMessage } from "./persistence/conversation-crud.js";
 import { getDb, getMemoryDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
 import {
-  conversations,
   memoryJobs,
   memorySegments,
-  messages,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/memory-core.js";
 
 // Deterministic extraction: keep the LLM out of the indexer path. Everything
 // else (including `memory.enabled: true`) is the schema default.

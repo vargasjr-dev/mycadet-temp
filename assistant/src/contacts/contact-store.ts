@@ -7,7 +7,7 @@ import {
   assistantContactMetadata,
   contactChannels,
   contacts,
-} from "../persistence/schema/index.js";
+} from "../persistence/schema/contacts.js";
 import { canonicalizeInboundIdentity } from "../util/canonicalize-identity.js";
 import { recordContactTombstone } from "./mirror-tombstones.js";
 import { notifyContactsChanged } from "./notify-contacts-changed.js";

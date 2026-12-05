@@ -48,10 +48,12 @@ import { getDb, getMemoryDb } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import {
   conversations,
+  messages as messagesTable,
+} from "../../../persistence/schema/conversations.js";
+import {
   memoryJobs,
   memoryRetrospectiveState,
-  messages as messagesTable,
-} from "../../../persistence/schema/index.js";
+} from "../../../persistence/schema/memory-core.js";
 import type {
   Message,
   Provider,

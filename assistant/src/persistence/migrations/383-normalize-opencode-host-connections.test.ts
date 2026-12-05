@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-import * as schema from "../schema/index.js";
+import { schema } from "../schema/index.js";
 import { migrateNormalizeOpencodeHostConnections } from "./383-normalize-opencode-host-connections.js";
 
 function createTestDb() {

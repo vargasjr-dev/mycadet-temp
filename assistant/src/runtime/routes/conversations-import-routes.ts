@@ -15,7 +15,7 @@ import { enqueueLexicalIndexForMessage } from "../../persistence/job-handlers/me
 import {
   conversations as conversationsTable,
   messages as messagesTable,
-} from "../../persistence/schema/index.js";
+} from "../../persistence/schema/conversations.js";
 import { indexMessageNow } from "../../plugins/defaults/memory/indexer.js";
 import { getLogger } from "../../util/logger.js";
 import { withSqliteRetry } from "../../util/sqlite-retry.js";

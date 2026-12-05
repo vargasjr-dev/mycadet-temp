@@ -21,7 +21,7 @@ setHubClientsForTesting({
 
 mock.module("./runtime/pending-interactions.js", () => ({
   register: () => undefined,
-  resolve: (requestId: string) => {
+  resolvePendingInteraction: (requestId: string) => {
     resolvedInteractionIds.push(requestId);
     return undefined;
   },

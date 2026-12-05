@@ -15,13 +15,13 @@ import {
 } from "../../../../config/memory-v3-gate.js";
 import { AssistantConfig } from "../../../../config/schema.js";
 import { enqueueMemoryJob } from "../../../../persistence/jobs-store.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { appendBufferAndArchive } from "../buffer-file.js";
 import { formatRememberEntry } from "../buffer-format.js";
-import { getWorkspaceDir } from "../paths.js";
-import type { GraphStats } from "./store.js";
 import {
   computeGraphStats,
   deleteNode,
+  GraphStats,
   queryNodes,
   recordNodeEdit,
   updateNode,

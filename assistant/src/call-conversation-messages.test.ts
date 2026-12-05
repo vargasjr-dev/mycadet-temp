@@ -14,7 +14,7 @@ import {
 import { addMessage, getMessages } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversations } from "./persistence/schema/index.js";
+import { conversations } from "./persistence/schema/conversations.js";
 import { contentBlockArraySchema } from "./providers/content-block-schema.js";
 
 await initializeDb();

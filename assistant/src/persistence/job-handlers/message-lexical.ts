@@ -14,7 +14,7 @@ import { withQdrantBreaker } from "../embeddings/qdrant-circuit-breaker.js";
 import { resolveQdrantUrl } from "../embeddings/qdrant-client.js";
 import { asString } from "../job-utils.js";
 import { enqueueMemoryJob, type MemoryJob } from "../jobs-store.js";
-import { messages } from "../schema/index.js";
+import { messages } from "../schema/conversations.js";
 
 const log = getLogger("messages-lexical-enqueue");
 

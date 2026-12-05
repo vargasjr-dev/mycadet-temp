@@ -36,7 +36,7 @@ import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import { ESCALATION_CONTINUATION_CONTENT } from "../../../../calls/voice-triage-escalate.js";
 import { MemoryV3GateSchema } from "../../../../config/schemas/memory-v3.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
-import * as schema from "../../../../persistence/schema/index.js";
+import { schema } from "../../../../persistence/schema/index.js";
 import { stripOrphanedSurrogates } from "../../../../util/unicode.js";
 import type { HotSetEntry, HotSetOptions } from "./hot-set.js";
 import type { orchestrate, OrchestrateResult } from "./orchestrate.js";

@@ -68,9 +68,9 @@ import {
 } from "../../../../context/token-estimator.js";
 import { classifyConversationError } from "../../../../daemon/conversation-error.js";
 import type { PendingConversationNotice } from "../../../../daemon/conversation-notices.js";
-import { isObjectRecord } from "../../../../util/object.js";
-import { isPlainObject } from "../../../../util/object.js";
-import { redactLogString, truncate } from "../host-utils.js";
+import { redactLogString } from "../../../../util/log-redact.js";
+import { isObjectRecord, isPlainObject } from "../../../../util/object.js";
+import { truncate } from "../host-utils.js";
 import {
   cachedTextBlock,
   extractToolUse,

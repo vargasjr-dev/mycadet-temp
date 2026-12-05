@@ -12,7 +12,7 @@ import { initializeDb } from "./persistence/db-init.js";
 import {
   conversationCompactionEvents,
   conversations,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

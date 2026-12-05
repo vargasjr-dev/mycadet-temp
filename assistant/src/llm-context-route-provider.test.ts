@@ -5,7 +5,7 @@ import { z } from "zod";
 import { LlmContextResponseSchema } from "./api/responses/llm-context-response.js";
 import { getLogsDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { llmRequestLogs } from "./persistence/schema/index.js";
+import { llmRequestLogs } from "./persistence/schema/infrastructure.js";
 import { ROUTES } from "./runtime/routes/conversation-query-routes.js";
 import { NotFoundError } from "./runtime/routes/errors.js";
 

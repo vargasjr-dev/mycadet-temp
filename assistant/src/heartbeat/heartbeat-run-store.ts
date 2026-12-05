@@ -14,7 +14,7 @@ import { z } from "zod";
 
 import { getDb } from "../persistence/db-connection.js";
 import { rawChanges } from "../persistence/raw-query.js";
-import { heartbeatRuns } from "../persistence/schema/index.js";
+import { heartbeatRuns } from "../persistence/schema/infrastructure.js";
 
 // ---------------------------------------------------------------------------
 // Types

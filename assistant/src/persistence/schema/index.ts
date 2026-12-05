@@ -87,26 +87,6 @@ import { followups } from "./tasks.js";
 import { watchTimelineEntries } from "./watch.js";
 import { workflowJournal, workflowRuns } from "./workflows.js";
 
-export * from "./acp.js";
-export * from "./bookmarks.js";
-export * from "./calls.js";
-export * from "./contacts.js";
-export * from "./conversation-groups.js";
-export * from "./conversation-tool-surfaces.js";
-export * from "./conversations.js";
-export * from "./documents.js";
-export * from "./guardian.js";
-export * from "./inference.js";
-export * from "./infrastructure.js";
-export * from "./memory-core.js";
-export * from "./memory-graph.js";
-export * from "./memory-injection.js";
-export * from "./notifications.js";
-export * from "./oauth.js";
-export * from "./tasks.js";
-export * from "./watch.js";
-export * from "./workflows.js";
-
 /**
  * The explicit drizzle schema object: every table keyed by its export name.
  * Enumerated by hand so the schema surface stays visible at a glance and

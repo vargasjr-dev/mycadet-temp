@@ -12,7 +12,7 @@ import {
 import {
   memorySegments,
   memorySummaries,
-} from "../../persistence/schema/index.js";
+} from "../../persistence/schema/memory-core.js";
 import {
   createTimeout,
   extractText,

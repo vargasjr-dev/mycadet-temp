@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { migrateScrubCorruptedImageAttachments } from "./persistence/migrations/206-scrub-corrupted-image-attachments.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");

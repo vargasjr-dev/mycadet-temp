@@ -18,7 +18,7 @@ import {
 } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { channelOutboundPosts } from "./persistence/schema/index.js";
+import { channelOutboundPosts } from "./persistence/schema/conversations.js";
 import { safeParseRecord } from "./util/json.js";
 
 await initializeDb();

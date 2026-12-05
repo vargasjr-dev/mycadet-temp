@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 
 import { getDb } from "../persistence/db-connection.js";
-import { acpRefusedCredentials } from "../persistence/schema/index.js";
+import { acpRefusedCredentials } from "../persistence/schema/acp.js";
 import { getLogger } from "../util/logger.js";
 
 const log = getLogger("acp-auth-marker-store");

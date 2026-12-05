@@ -1,7 +1,7 @@
 import { and, sql } from "drizzle-orm";
 
 import { getMemoryDb } from "../../../../persistence/db-connection.js";
-import { memoryGraphNodes } from "../../../../persistence/schema/index.js";
+import { memoryGraphNodes } from "../../../../persistence/schema/memory-graph.js";
 import { parsePlaybookStatement } from "../../../../playbooks/types.js";
 import type {
   ToolContext,

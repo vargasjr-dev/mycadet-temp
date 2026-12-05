@@ -14,8 +14,8 @@
 import { and, asc, eq, gt, isNull, ne } from "drizzle-orm";
 
 import { messageCreatedAtByIds } from "../../../persistence/message-reads.js";
-import { memoryRetrospectiveState } from "../../../persistence/schema/index.js";
-import { withSqliteRetry } from "./host-utils.js";
+import { memoryRetrospectiveState } from "../../../persistence/schema/memory-core.js";
+import { withSqliteRetry } from "../../../util/sqlite-retry.js";
 import { getLogger } from "./logging.js";
 import { memoryDbOrNull } from "./memory-db.js";
 import { ensureRetrospectiveCursorColumn } from "./memory-retrospective-state.js";

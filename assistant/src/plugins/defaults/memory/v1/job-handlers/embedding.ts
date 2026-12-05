@@ -7,12 +7,12 @@ import { getDb } from "../../../../../persistence/db-connection.js";
 import type { EmbeddingInput } from "../../../../../persistence/embeddings/embedding-types.js";
 import { asString } from "../../../../../persistence/job-utils.js";
 import type { MemoryJob } from "../../../../../persistence/jobs-store.js";
+import { mediaAssets } from "../../../../../persistence/schema/calls.js";
+import { messages } from "../../../../../persistence/schema/conversations.js";
 import {
-  mediaAssets,
   memorySegments,
   memorySummaries,
-  messages,
-} from "../../../../../persistence/schema/index.js";
+} from "../../../../../persistence/schema/memory-core.js";
 import { memoryDbOrNull } from "../../memory-db.js";
 import { extractMediaBlocks } from "../../message-media.js";
 

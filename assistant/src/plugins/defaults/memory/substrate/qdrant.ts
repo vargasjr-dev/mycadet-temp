@@ -30,10 +30,10 @@ import { v5 as uuidv5 } from "uuid";
 import { getConfig } from "../../../../config/loader.js";
 import type { SparseEmbedding } from "../../../../persistence/embeddings/embedding-types.js";
 import { getErrorCode } from "../../../../util/error-details.js";
+import { getDataDir } from "../../../../util/layout.js";
 import { getObjectProperty, isObjectRecord } from "../../../../util/object.js";
 import { resolveQdrantUrl } from "../embeddings.js";
 import { getLogger } from "../logging.js";
-import { getDataDir } from "../paths.js";
 
 const log = getLogger("memory-v2-qdrant");
 

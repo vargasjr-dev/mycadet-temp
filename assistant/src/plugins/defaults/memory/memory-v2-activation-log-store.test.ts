@@ -14,7 +14,7 @@ import {
   setStoredDb,
 } from "../../../persistence/db-singleton.js";
 import { ensureActivationLogsSchema } from "../../../persistence/migrations/336-move-memory-v2-activation-logs-to-memory-db.js";
-import * as schema from "../../../persistence/schema/index.js";
+import { schema } from "../../../persistence/schema/index.js";
 import {
   sampleConcepts,
   sampleConfig,

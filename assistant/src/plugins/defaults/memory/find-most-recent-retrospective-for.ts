@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { getDb } from "../../../persistence/db-connection.js";
-import { conversations } from "../../../persistence/schema/index.js";
+import { conversations } from "../../../persistence/schema/conversations.js";
 import { MEMORY_RETROSPECTIVE_SOURCES } from "./memory-retrospective-constants.js";
 
 const MAX_FORK_CHAIN_DEPTH = 16;

@@ -12,7 +12,7 @@ import { count } from "drizzle-orm";
 import { z } from "zod";
 
 import { getMemoryDb } from "../../persistence/db-connection.js";
-import { memoryGraphNodes } from "../../persistence/schema/index.js";
+import { memoryGraphNodes } from "../../persistence/schema/memory-graph.js";
 import { resolveBundledDir } from "../../util/bundled-asset.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { RouteError } from "./errors.js";

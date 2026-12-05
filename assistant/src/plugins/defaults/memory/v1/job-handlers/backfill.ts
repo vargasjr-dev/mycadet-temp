@@ -12,7 +12,7 @@ import {
   enqueueMemoryJob,
   type MemoryJob,
 } from "../../../../../persistence/jobs-store.js";
-import { messages } from "../../../../../persistence/schema/index.js";
+import { messages } from "../../../../../persistence/schema/conversations.js";
 import { indexMessageNow } from "../../indexer.js";
 
 const BACKFILL_CHECKPOINT_KEY = "memory:backfill:last_created_at";

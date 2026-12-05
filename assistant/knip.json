@@ -12,7 +12,7 @@
     "src/config/bundled-skills/**/tools/**/*.ts"
   ],
   "project": ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts"],
-  "ignore": [],
+  "ignore": ["src/config/env.ts"],
   "ignoreDependencies": [
     "@microsoft/api-extractor",
     "@mycadet/app-icons",

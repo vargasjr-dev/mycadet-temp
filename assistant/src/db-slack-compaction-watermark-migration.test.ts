@@ -9,7 +9,7 @@ import {
   downSlackCompactionWatermark,
   migrateSlackCompactionWatermark,
 } from "./persistence/migrations/235-slack-compaction-watermark.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 interface ColumnRow {
   name: string;

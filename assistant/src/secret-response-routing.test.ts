@@ -16,7 +16,7 @@ setBroadcastOverrideForTesting((msg: AssistantEvent) =>
 const _piStore = new Map<string, PendingInteraction>();
 mock.module("./runtime/pending-interactions.js", () => ({
   register: (id: string, entry: PendingInteraction) => _piStore.set(id, entry),
-  resolve: (id: string) => {
+  resolvePendingInteraction: (id: string) => {
     const e = _piStore.get(id);
     _piStore.delete(id);
     return e;

@@ -9,9 +9,11 @@ import { v4 as uuid } from "uuid";
 
 import { parseJsonRecord } from "../util/json.js";
 import { getDb } from "./db-connection.js";
-import { mediaAssets } from "./schema/index.js";
-import { mediaKeyframes } from "./schema/index.js";
-import { processingStages } from "./schema/index.js";
+import {
+  mediaAssets,
+  mediaKeyframes,
+  processingStages,
+} from "./schema/calls.js";
 
 // ---------------------------------------------------------------------------
 // Types

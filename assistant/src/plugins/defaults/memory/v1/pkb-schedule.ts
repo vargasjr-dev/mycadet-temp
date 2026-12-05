@@ -10,8 +10,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { stripCommentLines } from "../host-utils.js";
-import { getWorkspaceDir } from "../paths.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
+import { stripCommentLines } from "../../../../util/strip-comment-lines.js";
 
 /**
  * Whether `pkb/buffer.md` has any filable content (comment lines and

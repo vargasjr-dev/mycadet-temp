@@ -20,7 +20,7 @@ import {
 } from "../../notifications/types.js";
 import { UrgencySchema } from "../../notifications/urgency.js";
 import { getDb } from "../../persistence/db-connection.js";
-import { notificationDeliveries } from "../../persistence/schema/index.js";
+import { notificationDeliveries } from "../../persistence/schema/notifications.js";
 import { ACTOR_PRINCIPALS, LOCAL_PRINCIPALS } from "../auth/route-policy.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";

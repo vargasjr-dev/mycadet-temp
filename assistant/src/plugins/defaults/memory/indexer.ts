@@ -23,7 +23,8 @@ import {
   isMemoryEnabled,
   upsertDebouncedJob,
 } from "../../../persistence/jobs-store.js";
-import { memorySegments, messages } from "../../../persistence/schema/index.js";
+import { messages } from "../../../persistence/schema/conversations.js";
+import { memorySegments } from "../../../persistence/schema/memory-core.js";
 import { isAutoAnalysisConversation } from "../../../runtime/services/auto-analysis-guard.js";
 import { getLogger } from "./logging.js";
 import { memoryDbOrNull } from "./memory-db.js";

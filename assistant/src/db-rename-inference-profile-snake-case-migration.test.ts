@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { migrateRenameInferenceProfileSnakeCase } from "./persistence/migrations/228-rename-inference-profile-snake-case.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");

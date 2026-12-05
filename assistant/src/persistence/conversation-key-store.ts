@@ -18,7 +18,7 @@ import { initConversationDir } from "./conversation-disk-view.js";
 import { GENERATING_TITLE } from "./conversation-title-service.js";
 import type { NonScheduledConversationType } from "./conversation-types.js";
 import { getDb } from "./db-connection.js";
-import { conversationKeys, conversations } from "./schema/index.js";
+import { conversationKeys, conversations } from "./schema/conversations.js";
 
 const log = getLogger("conversation-key-store");
 

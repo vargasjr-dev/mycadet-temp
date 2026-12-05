@@ -18,7 +18,7 @@ import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
 import { getMemoryDb } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
-import { memoryJobs } from "../../../persistence/schema/index.js";
+import { memoryJobs } from "../../../persistence/schema/memory-core.js";
 
 const realEmitSignal = {
   ...(await import("../../../notifications/emit-signal.js")),

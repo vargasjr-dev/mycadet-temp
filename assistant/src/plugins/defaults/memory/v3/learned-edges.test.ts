@@ -19,7 +19,7 @@ import {
   setStoredDb,
 } from "../../../../persistence/db-singleton.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
-import * as schema from "../../../../persistence/schema/index.js";
+import { schema } from "../../../../persistence/schema/index.js";
 import {
   computeLearnedEdgeGraph,
   type LearnedEdgesOptions,

@@ -196,7 +196,7 @@ import { getConversationAttachmentsDirPath } from "../persistence/conversation-d
 import { sightFrameAttachmentIdsFromMetadata } from "../persistence/conversation-types.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { attachments } from "../persistence/schema/index.js";
+import { attachments } from "../persistence/schema/conversations.js";
 import { mediaBlockAttachmentId, type Message } from "../providers/types.js";
 import {
   persistAmbientSightFrame,

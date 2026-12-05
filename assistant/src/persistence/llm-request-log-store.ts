@@ -35,7 +35,7 @@ import type {
   LlmRequestLogWriteRow,
 } from "./llm-request-log-writer-types.js";
 import { existingMessageIds } from "./message-reads.js";
-import { llmRequestLogs } from "./schema/index.js";
+import { llmRequestLogs } from "./schema/infrastructure.js";
 import { timeSyncSection } from "./slow-sync-log.js";
 
 /**

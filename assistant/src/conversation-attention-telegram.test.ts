@@ -33,10 +33,8 @@ import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import * as deliveryChannels from "./persistence/delivery-channels.js";
 import { resetTestTables } from "./persistence/raw-query.js";
-import {
-  attachments,
-  conversationAttentionEvents,
-} from "./persistence/schema/index.js";
+import { attachments } from "./persistence/schema/conversations.js";
+import { conversationAttentionEvents } from "./persistence/schema/notifications.js";
 import * as pendingInteractions from "./runtime/pending-interactions.js";
 
 await initializeDb();

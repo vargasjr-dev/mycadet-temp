@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
 import { getSqliteFrom } from "../db-connection.js";
-import * as schema from "../schema/index.js";
+import { schema } from "../schema/index.js";
 import { migrateDeleteNonDefaultMemoryScopes } from "./323-delete-non-default-memory-scopes.js";
 
 function createTestDb() {

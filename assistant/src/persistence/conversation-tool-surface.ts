@@ -4,7 +4,7 @@ import { eq, sql } from "drizzle-orm";
 
 import { ToolDefinition } from "../tools/tool-types.js";
 import { getDb } from "./db-connection.js";
-import { conversationToolSurfaces } from "./schema/index.js";
+import { conversationToolSurfaces } from "./schema/conversation-tool-surfaces.js";
 
 /**
  * Per-conversation record of what the most recent live turn sent to the

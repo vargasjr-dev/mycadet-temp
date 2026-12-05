@@ -20,6 +20,7 @@ import type {
   ToolDefinition,
   ToolExecutionResult,
 } from "../../../tools/types.js";
+import { getWorkspaceDir } from "../../../util/layout.js";
 import { runAgenticRecall } from "./context-search/agent-runner.js";
 import { RecallInputSchema } from "./context-search/recall-input.js";
 import { handleRemember } from "./graph/tool-handlers.js";
@@ -28,7 +29,6 @@ import {
   graphRecallDefinition,
   graphRememberDefinition,
 } from "./graph/tools.js";
-import { getWorkspaceDir } from "./paths.js";
 import { deletePage } from "./substrate/page-store.js";
 
 // ── remember ────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 
 import { getDb } from "../persistence/db-connection.js";
-import { acpSessionHistory } from "../persistence/schema/index.js";
+import { acpSessionHistory } from "../persistence/schema/acp.js";
 import { getLogger } from "../util/logger.js";
 import { acpAuthMarkerStillCurrent } from "./acp-auth-marker-store.js";
 import { getAcpSessionManager } from "./index.js";

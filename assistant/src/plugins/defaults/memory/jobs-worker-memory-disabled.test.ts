@@ -20,7 +20,7 @@ function seedMemoryEnabled(enabled: boolean): void {
 import { getMemoryDb } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import { enqueueMemoryJob } from "../../../persistence/jobs-store.js";
-import { memoryJobs } from "../../../persistence/schema/index.js";
+import { memoryJobs } from "../../../persistence/schema/memory-core.js";
 import { registerJobHandler, runMemoryJobsOnce } from "./jobs-worker.js";
 
 seedMemoryEnabled(false);

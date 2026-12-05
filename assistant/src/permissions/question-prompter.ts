@@ -245,14 +245,6 @@ export class QuestionPrompter {
     const settled = new Promise<QuestionPromptResult>((resolve, reject) => {
       const timeoutMs = getConfig().timeouts.questionResponseTimeoutSec * 1000;
 
-      // Closure-scoped idempotency guard. Every resolution path (timeout,
-      // abort, route resolution via `rpcResolve`/`rpcReject`) routes through
-      // `finish()`, which tears down the timer + abort listener exactly
-      // once. We cannot use `resolvePendingInteraction(requestId) ===
-      // undefined` as the guard because `removeByConversation()` (called
-      // during auto-deny on enqueue) can deregister the entry before any of
-      // our local handlers fire — using the registry as the guard in that
-      // case would leave the Promise unresolved and the tool hung.
       let settled = false;
       let onAbort: (() => void) | undefined;
       const finish = (fn: () => void): void => {

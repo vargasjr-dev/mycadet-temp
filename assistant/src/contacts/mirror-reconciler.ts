@@ -35,7 +35,7 @@ import { ContactsIdentitySnapshotIpcResponseSchema } from "@mycadet/gateway-clie
 import { getDbMigrationReadiness } from "../daemon/daemon-readiness.js";
 import { ipcCallPersistent } from "../ipc/gateway-client.js";
 import { getDb } from "../persistence/db-connection.js";
-import { contactChannels, contacts } from "../persistence/schema/index.js";
+import { contactChannels, contacts } from "../persistence/schema/contacts.js";
 import { getLogger } from "../util/logger.js";
 import { upsertContact } from "./contact-store.js";
 import { upsertContactChannel } from "./contacts-write.js";

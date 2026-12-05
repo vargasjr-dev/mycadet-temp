@@ -19,7 +19,7 @@ import { useMemorySecureKeys } from "./__tests__/helpers/secure-keys.js";
 useMemorySecureKeys();
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { llmUsageEvents } from "./persistence/schema/index.js";
+import { llmUsageEvents } from "./persistence/schema/infrastructure.js";
 import { assistantEventHub } from "./runtime/assistant-event-hub.js";
 import { ROUTES } from "./runtime/routes/log-export-routes.js";
 import { getLogsDir } from "./util/layout.js";

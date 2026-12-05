@@ -7,7 +7,7 @@ import {
   enqueueMemoryJob,
   isMemoryEnabled,
 } from "../../../../persistence/jobs-store.js";
-import { memoryGraphNodes } from "../../../../persistence/schema/index.js";
+import { memoryGraphNodes } from "../../../../persistence/schema/memory-graph.js";
 import { throwIfCancelled } from "../../../../plugin-api/tool-cancellation.js";
 import { clampUnitInterval } from "../../../../plugins/defaults/memory/validation.js";
 import { isAbortLikeError } from "../../../../tools/shared/abort.js";

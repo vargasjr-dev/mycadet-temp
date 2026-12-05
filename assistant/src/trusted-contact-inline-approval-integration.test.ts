@@ -177,7 +177,7 @@ import { getConfig } from "./config/loader.js";
 import type { TrustContext } from "./daemon/trust-context-types.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { scopedApprovalGrants } from "./persistence/schema/index.js";
+import { scopedApprovalGrants } from "./persistence/schema/guardian.js";
 import { bridgeConfirmationRequestToGuardian } from "./runtime/confirmation-request-guardian-bridge.js";
 import { resolveRoutingState } from "./runtime/trust-context-resolver.js";
 import {

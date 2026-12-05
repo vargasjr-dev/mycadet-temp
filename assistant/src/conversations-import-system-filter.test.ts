@@ -19,7 +19,7 @@ mock.module("./plugins/defaults/memory/indexer.js", () => ({
 import { getMessages } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversations, messages } from "./persistence/schema/index.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
 import { ROUTES } from "./runtime/routes/conversations-import-routes.js";
 
 await initializeDb();

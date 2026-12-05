@@ -33,16 +33,14 @@ import {
   rawGet,
   rawRun,
 } from "../../../../../persistence/raw-query.js";
-import {
-  conversations,
-  memoryGraphNodes,
-  memorySegments,
-} from "../../../../../persistence/schema/index.js";
+import { conversations } from "../../../../../persistence/schema/conversations.js";
+import { memorySegments } from "../../../../../persistence/schema/memory-core.js";
+import { memoryGraphNodes } from "../../../../../persistence/schema/memory-graph.js";
+import { getWorkspaceDir } from "../../../../../util/layout.js";
 import { resolveQdrantUrl } from "../../embeddings.js";
 import { countNodes } from "../../graph/store.js";
 import { getLogger } from "../../logging.js";
 import { memoryDbOrNull } from "../../memory-db.js";
-import { getWorkspaceDir } from "../../paths.js";
 import { runGraphExtraction } from "./extraction.js";
 
 const log = getLogger("graph-bootstrap");

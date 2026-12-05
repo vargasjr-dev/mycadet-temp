@@ -20,7 +20,7 @@ import { computeExpiresAt, isTokenExpired } from "@mycadet/credential-storage";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 
 import { getDb } from "../persistence/db-connection.js";
-import { acpSessionHistory } from "../persistence/schema/index.js";
+import { acpSessionHistory } from "../persistence/schema/acp.js";
 import { credentialKey } from "../security/credential-key.js";
 import type { OAuth2Config } from "../security/oauth2.js";
 import {

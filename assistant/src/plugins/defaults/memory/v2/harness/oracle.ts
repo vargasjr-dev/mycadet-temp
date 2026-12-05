@@ -20,7 +20,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import type { DrizzleDb } from "../../../../../persistence/db-connection.js";
-import { messages } from "../../../../../persistence/schema/index.js";
+import { messages } from "../../../../../persistence/schema/conversations.js";
 import { memorySqliteOrNull } from "../../memory-db.js";
 import {
   type MemoryV2ConceptRowRecord,

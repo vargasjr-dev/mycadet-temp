@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { notificationEvents } from "../persistence/schema/index.js";
+import { notificationEvents } from "../persistence/schema/notifications.js";
 import {
   checkSourceActiveSuppression,
   type DeterministicCheckContext,

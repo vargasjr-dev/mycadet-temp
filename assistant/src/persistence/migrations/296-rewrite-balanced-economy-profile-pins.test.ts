@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
 import { getWorkspaceConfigPath } from "../../util/layout.js";
-import * as schema from "../schema/index.js";
+import { schema } from "../schema/index.js";
 import { migrateRewriteBalancedEconomyProfilePins } from "./296-rewrite-balanced-economy-profile-pins.js";
 
 function writeWorkspaceConfig(config: Record<string, unknown>): void {

@@ -9,7 +9,7 @@
 import { eq, max } from "drizzle-orm";
 
 import { getDb } from "../persistence/db-connection.js";
-import { appPins } from "../persistence/schema/index.js";
+import { appPins } from "../persistence/schema/infrastructure.js";
 
 export interface AppPin {
   appId: string;

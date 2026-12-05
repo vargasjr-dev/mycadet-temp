@@ -22,7 +22,7 @@ import {
   rawRun,
   resetTestTables,
 } from "../../../../../persistence/raw-query.js";
-import { memoryJobs } from "../../../../../persistence/schema/index.js";
+import { memoryJobs } from "../../../../../persistence/schema/memory-core.js";
 import {
   maybeEnqueueGraphBootstrap,
   migrateToolCreatedItems,

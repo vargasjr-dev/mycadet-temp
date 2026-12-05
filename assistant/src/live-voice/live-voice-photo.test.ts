@@ -45,7 +45,10 @@ import { sightFrameAttachmentIdsFromMetadata } from "../persistence/conversation
 import * as dbConnection from "../persistence/db-connection.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { attachments, conversations } from "../persistence/schema/index.js";
+import {
+  attachments,
+  conversations,
+} from "../persistence/schema/conversations.js";
 import * as slowSyncLog from "../persistence/slow-sync-log.js";
 import { mediaBlockAttachmentId, type Message } from "../providers/types.js";
 import { assistantEventHub } from "../runtime/assistant-event-hub.js";

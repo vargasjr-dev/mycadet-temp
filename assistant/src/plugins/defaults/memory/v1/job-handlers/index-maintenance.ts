@@ -15,15 +15,17 @@ import {
   enqueueMemoryJob,
   type MemoryJob,
 } from "../../../../../persistence/jobs-store.js";
+import { mediaAssets } from "../../../../../persistence/schema/calls.js";
+import { messages } from "../../../../../persistence/schema/conversations.js";
 import {
-  mediaAssets,
   memoryEmbeddings,
-  memoryGraphNodes,
-  memoryGraphTriggers,
   memorySegments,
   memorySummaries,
-  messages,
-} from "../../../../../persistence/schema/index.js";
+} from "../../../../../persistence/schema/memory-core.js";
+import {
+  memoryGraphNodes,
+  memoryGraphTriggers,
+} from "../../../../../persistence/schema/memory-graph.js";
 import { getLogger } from "../../logging.js";
 import { memoryDbOrNull } from "../../memory-db.js";
 import { extractMediaBlockMeta } from "../../message-media.js";

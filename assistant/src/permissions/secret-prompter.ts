@@ -5,7 +5,6 @@ import type { SecretRequestEvent } from "../api/index.js";
 import { getConfig } from "../config/loader.js";
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
 import {
-  get,
   register,
   resolvePendingInteraction,
 } from "../runtime/pending-interactions.js";

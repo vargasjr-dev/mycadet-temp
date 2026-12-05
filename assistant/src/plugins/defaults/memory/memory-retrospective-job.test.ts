@@ -7,7 +7,7 @@ import { z } from "zod";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 import { AssistantConfigSchema } from "../../../config/schema.js";
 import type { AgentLoopExitReason } from "../../../hooks/types.js";
-import { getWorkspaceDir } from "./paths.js";
+import { getWorkspaceDir } from "../../../util/layout.js";
 
 // ---------------------------------------------------------------------------
 // Mock state. Reset between tests.

@@ -9,7 +9,7 @@ import {
   downActivationState,
   migrateActivationState,
 } from "./persistence/migrations/232-activation-state.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 interface TableRow {
   name: string;

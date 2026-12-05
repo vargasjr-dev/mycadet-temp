@@ -28,7 +28,7 @@ import {
   notificationDecisions,
   notificationDeliveries,
   notificationEvents,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/notifications.js";
 
 await initializeDb();
 

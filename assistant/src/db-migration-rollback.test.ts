@@ -78,7 +78,7 @@ import {
   rollbackMemoryMigration,
   validateMigrationState,
 } from "./persistence/migrations/validate-migration-state.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 import { migrationSteps } from "./persistence/steps.js";
 
 // ---------------------------------------------------------------------------

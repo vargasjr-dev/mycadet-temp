@@ -1,5 +1,5 @@
 import { getMemoryDb } from "../db-connection.js";
-import { memoryGraphNodes } from "../schema/index.js";
+import { memoryGraphNodes } from "../schema/memory-graph.js";
 import { withQdrantBreaker } from "./qdrant-circuit-breaker.js";
 
 /** Qdrant point-payload `target_type` for memory graph nodes. */

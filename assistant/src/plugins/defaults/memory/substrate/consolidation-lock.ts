@@ -24,7 +24,7 @@ import {
 import { dirname, join } from "node:path";
 
 import { getErrorCode } from "../../../../util/error-details.js";
-import { isProcessAlive } from "../host-utils.js";
+import { isProcessAlive } from "../../../../util/process-liveness.js";
 import { getLogger } from "../logging.js";
 
 const log = getLogger("memory-v2-consolidate");

@@ -7,7 +7,7 @@ import type { getDb } from "../../persistence/db-connection.js";
 import type {
   conversations,
   toolInvocations,
-} from "../../persistence/schema/index.js";
+} from "../../persistence/schema/conversations.js";
 
 /**
  * Sentinel embedded in the seeded raw input/result payloads. Tests assert it

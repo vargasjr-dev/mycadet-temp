@@ -9,7 +9,7 @@ import {
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { resolveMessagesAfterBound } from "./persistence/message-cursor.js";
-import { conversations, messages } from "./persistence/schema/index.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

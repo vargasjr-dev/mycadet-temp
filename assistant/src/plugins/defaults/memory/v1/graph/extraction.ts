@@ -23,7 +23,7 @@ import { getDb } from "../../../../../persistence/db-connection.js";
 import {
   conversations,
   messages,
-} from "../../../../../persistence/schema/index.js";
+} from "../../../../../persistence/schema/conversations.js";
 import { contentBlockArraySchema } from "../../../../../providers/content-block-schema.js";
 import { BackendUnavailableError } from "../../../../../util/errors.js";
 import { recordParam } from "../../../../../util/wire-params.js";

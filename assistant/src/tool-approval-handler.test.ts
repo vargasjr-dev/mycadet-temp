@@ -148,7 +148,7 @@ import {
 import { getDb } from "./persistence/db-connection.js";
 import { getSqlite } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { scopedApprovalGrants } from "./persistence/schema/index.js";
+import { scopedApprovalGrants } from "./persistence/schema/guardian.js";
 import { computeToolApprovalDigest } from "./security/tool-approval-digest.js";
 import {
   type ApprovalCellThreshold,

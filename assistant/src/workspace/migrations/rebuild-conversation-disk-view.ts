@@ -18,7 +18,10 @@ import {
   updateMetaFile,
 } from "../../persistence/conversation-disk-view.js";
 import { getDb } from "../../persistence/db-connection.js";
-import { conversations, messages } from "../../persistence/schema/index.js";
+import {
+  conversations,
+  messages,
+} from "../../persistence/schema/conversations.js";
 import { getLogger } from "../../util/logger.js";
 
 const log = getLogger("workspace-migrations");

@@ -18,8 +18,10 @@ import { z } from "zod";
 
 import { getDb } from "../persistence/db-connection.js";
 import { rawChanges } from "../persistence/raw-query.js";
-import { workflowJournal } from "../persistence/schema/workflows.js";
-import { workflowRuns } from "../persistence/schema/workflows.js";
+import {
+  workflowJournal,
+  workflowRuns,
+} from "../persistence/schema/workflows.js";
 
 const workflowRunStatusSchema = z.enum([
   "running",

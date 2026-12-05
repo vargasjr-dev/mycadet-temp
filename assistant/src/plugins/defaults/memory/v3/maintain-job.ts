@@ -90,9 +90,9 @@ import { EmbeddingBackendUnavailableError } from "../../../../persistence/embedd
 import { EmbeddingBillingBlockError } from "../../../../persistence/embeddings/embedding-billing-breaker.js";
 import type { MemoryJob } from "../../../../persistence/jobs-store.js";
 import { executeDeleteCloudSkill } from "../../../../tools/skills/delete-cloud.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { embedWithBackend } from "../embeddings.js";
 import { getLogger } from "../logging.js";
-import { getWorkspaceDir } from "../paths.js";
 import { skillSlugFor } from "../substrate/capability-slugs.js";
 import { getPageIndex } from "../substrate/page-index.js";
 import { readPage } from "../substrate/page-store.js";

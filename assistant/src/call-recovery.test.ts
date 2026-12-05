@@ -23,7 +23,7 @@ import {
 import type { VoiceProvider } from "./calls/voice-provider.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversations } from "./persistence/schema/index.js";
+import { conversations } from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

@@ -68,7 +68,7 @@ import { getDb } from "../db-connection.js";
 import { initializeDb } from "../db-init.js";
 import { generateSparseEmbedding } from "../embeddings/embedding-backend.js";
 import type { MemoryJob } from "../jobs-store.js";
-import { conversations, messages } from "../schema/index.js";
+import { conversations, messages } from "../schema/conversations.js";
 import {
   indexMessageLexicalJob,
   purgeConversationLexicalJob,

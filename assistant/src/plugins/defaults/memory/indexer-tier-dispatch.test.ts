@@ -30,7 +30,10 @@ import { MemoryConfig } from "../../../config/schemas/memory.js";
 import { getMemoryCheckpoint } from "../../../persistence/checkpoints.js";
 import { getDb, getMemorySqlite } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
-import { conversations, messages } from "../../../persistence/schema/index.js";
+import {
+  conversations,
+  messages,
+} from "../../../persistence/schema/conversations.js";
 import { indexMessageNow } from "./indexer.js";
 
 await initializeDb();

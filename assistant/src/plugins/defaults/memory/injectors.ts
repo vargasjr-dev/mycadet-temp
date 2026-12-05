@@ -29,6 +29,7 @@ import { getInContextPkbPaths } from "../../../daemon/pkb-context-tracker.js";
 import { buildPkbReminder } from "../../../daemon/pkb-reminder-builder.js";
 import { isPersonalMemoryAllowed } from "../../../daemon/trust-context.js";
 import type { TrustContext } from "../../../daemon/trust-context-types.js";
+import { getWorkspaceDir as getSandboxWorkingDir } from "../../../util/layout.js";
 import {
   type InjectionBlock,
   type Injector,
@@ -40,7 +41,6 @@ import { getMemoryConfig } from "./config.js";
 import { getLiveGraphMemory } from "./graph/conversation-graph-memory.js";
 import { getLogger } from "./logging.js";
 import { isMemoryInjectionOff } from "./memory-injection-store.js";
-import { getSandboxWorkingDir } from "./paths.js";
 // SUBSTRATE (v2+v3) — feeds `memoryV2StaticInjector`.
 import { readMemoryV2StaticContent } from "./substrate/static-context.js";
 // V1 — delete with v1. Feeds the PKB injector pair.

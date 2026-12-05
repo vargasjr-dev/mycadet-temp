@@ -43,7 +43,7 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { ContentBlock, Message } from "@mycadet/plugin-api";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-import * as schema from "../../../../persistence/schema/index.js";
+import { schema } from "../../../../persistence/schema/index.js";
 import { wrapMemoryBlock, wrapMemoryPointerBlock } from "../memory-marker.js";
 import {
   escapeInjectedBody,

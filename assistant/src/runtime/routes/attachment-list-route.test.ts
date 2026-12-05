@@ -29,7 +29,7 @@ import { resolveMessageContentBlocks } from "../../persistence/message-content-f
 import {
   messageAttachments,
   messages,
-} from "../../persistence/schema/index.js";
+} from "../../persistence/schema/conversations.js";
 import { BadRequestError } from "./errors.js";
 
 await initializeDb();

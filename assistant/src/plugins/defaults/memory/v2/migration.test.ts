@@ -89,7 +89,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import type { DrizzleDb } from "../../../../persistence/db-connection.js";
 import { getSqliteFrom } from "../../../../persistence/db-connection.js";
-import * as schema from "../../../../persistence/schema/index.js";
+import { schema } from "../../../../persistence/schema/index.js";
 // Type-only imports are erased at runtime so they don't evaluate the module —
 // safe to declare alongside the dynamic value import below.
 import type { Cluster, V1Edge, V1Item } from "./migration.js";

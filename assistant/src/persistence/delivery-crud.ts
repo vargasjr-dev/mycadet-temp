@@ -32,11 +32,13 @@ import {
 } from "./conversation-key-store.js";
 import type { NonScheduledConversationType } from "./conversation-types.js";
 import { getDb } from "./db-connection.js";
-import { channelInboundEvents } from "./schema/index.js";
-import { channelOutboundPosts } from "./schema/index.js";
-import { conversationKeys } from "./schema/index.js";
-import { conversations } from "./schema/index.js";
-import { messages } from "./schema/index.js";
+import {
+  channelInboundEvents,
+  channelOutboundPosts,
+  conversationKeys,
+  conversations,
+  messages,
+} from "./schema/conversations.js";
 
 export interface InboundResult {
   accepted: boolean;

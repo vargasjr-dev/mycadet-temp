@@ -5,7 +5,10 @@ import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { pruneOldConversationsJob } from "./persistence/job-handlers/cleanup.js";
 import type { MemoryJob } from "./persistence/jobs-store.js";
-import { conversations, toolInvocations } from "./persistence/schema/index.js";
+import {
+  conversations,
+  toolInvocations,
+} from "./persistence/schema/conversations.js";
 
 // Prune fires the `conversation-deleted` hook per pruned id; the memory
 // plugin's hook is what purges the relocated per-conversation tables. That

@@ -105,8 +105,9 @@ const { getDb } = await import("../../../../persistence/db-connection.js");
 const { resetDbForTesting } =
   await import("../../../../__tests__/db-test-helpers.js");
 const { initializeDb } = await import("../../../../persistence/db-init.js");
-const { messages, conversations } =
-  await import("../../../../persistence/schema/index.js");
+const { messages, conversations } = (
+  await import("../../../../persistence/schema/index.js")
+).schema;
 const { memoryV2SweepJob } = await import("./sweep-job.js");
 
 const CONFIG = AssistantConfigSchema.parse({

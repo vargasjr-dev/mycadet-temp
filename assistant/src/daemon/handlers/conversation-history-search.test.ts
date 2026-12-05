@@ -14,7 +14,7 @@ import { createConversation } from "../../persistence/conversation-crud.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { rawRun } from "../../persistence/raw-query.js";
-import { conversations } from "../../persistence/schema/index.js";
+import { conversations } from "../../persistence/schema/conversations.js";
 import { performConversationSearch } from "./conversation-history.js";
 
 await initializeDb();

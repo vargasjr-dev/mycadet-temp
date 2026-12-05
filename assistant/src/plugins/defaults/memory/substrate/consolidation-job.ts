@@ -119,6 +119,7 @@ import {
 } from "../../../../persistence/jobs-store.js";
 import { runBackgroundJob } from "../../../../runtime/background-job-runner.js";
 import { getErrorCode } from "../../../../util/error-details.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import {
   consumeBufferEntries,
   type ConsumeBufferEntriesResult,
@@ -135,7 +136,6 @@ import {
   countDurableToolUses,
   endsWithTextReply,
 } from "../memory-run-evidence.js";
-import { getWorkspaceDir } from "../paths.js";
 import {
   CONSOLIDATION_TIMEOUT_MS,
   getConsolidationLockPath,

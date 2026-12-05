@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { migrateCreateCompactionEvents } from "./persistence/migrations/302-create-compaction-events.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 interface EventRow {
   conversation_id: string;

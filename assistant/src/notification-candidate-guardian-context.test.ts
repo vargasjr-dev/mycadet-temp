@@ -32,7 +32,7 @@ import { recordGuardianRequestDeliveries } from "./notifications/guardian-delive
 import type { NotificationChannel } from "./notifications/types.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversations } from "./persistence/schema/index.js";
+import { conversations } from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

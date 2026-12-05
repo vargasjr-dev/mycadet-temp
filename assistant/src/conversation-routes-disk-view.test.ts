@@ -46,7 +46,7 @@ import {
   conversationKeys,
   conversations,
   messages,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/conversations.js";
 import {
   AssistantEventHub,
   assistantEventHub,

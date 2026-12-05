@@ -40,7 +40,7 @@ import { embedWithRetry } from "../../../../persistence/embeddings/embed.js";
 import {
   conversations,
   messages,
-} from "../../../../persistence/schema/index.js";
+} from "../../../../persistence/schema/conversations.js";
 import { FRONTMATTER_REGEX, parseFrontmatterFields } from "../frontmatter.js";
 import {
   parsePageContent,

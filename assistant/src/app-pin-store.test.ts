@@ -7,7 +7,7 @@ import {
 } from "./apps/app-pin-store.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { appPins } from "./persistence/schema/index.js";
+import { appPins } from "./persistence/schema/infrastructure.js";
 
 await initializeDb();
 

@@ -43,7 +43,7 @@ import {
 import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { getMemoryDb } from "../db-connection.js";
 import { initializeDb } from "../db-init.js";
-import { memoryJobs } from "../schema/index.js";
+import { memoryJobs } from "../schema/memory-core.js";
 const MEMORY_PLUGIN_NAME = "default-memory";
 import {
   enqueueDeleteMessageLexical,

@@ -34,14 +34,14 @@ import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
 import { createConversation } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
+import { externalConversationBindings } from "./persistence/schema/calls.js";
 import {
-  conversationAssistantAttentionState,
   conversationKeys,
   conversations,
-  externalConversationBindings,
   messages,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/conversations.js";
 import { providerConnections } from "./persistence/schema/inference.js";
+import { conversationAssistantAttentionState } from "./persistence/schema/notifications.js";
 import { setHubPublishOverrideForTesting } from "./runtime/assistant-event-hub.js";
 import {
   closeInferenceProfileSessionResponseSchema,

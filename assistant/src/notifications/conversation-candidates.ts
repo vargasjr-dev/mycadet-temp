@@ -14,12 +14,12 @@ import { and, desc, eq, isNotNull } from "drizzle-orm";
 
 import { listPendingRequestsByScopeOrEmpty } from "../channels/gateway-guardian-requests.js";
 import { getDb } from "../persistence/db-connection.js";
+import { conversations } from "../persistence/schema/conversations.js";
 import {
-  conversations,
   notificationDecisions,
   notificationDeliveries,
   notificationEvents,
-} from "../persistence/schema/index.js";
+} from "../persistence/schema/notifications.js";
 import { getLogger } from "../util/logger.js";
 import type { NotificationChannel } from "./types.js";
 

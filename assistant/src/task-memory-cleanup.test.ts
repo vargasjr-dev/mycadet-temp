@@ -15,14 +15,10 @@ mock.module("./persistence/embeddings/qdrant-client.js", () => ({
 import { getDb, getMemoryDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { enqueueMemoryJob } from "./persistence/jobs-store.js";
-import {
-  conversations,
-  cronJobs,
-  cronRuns,
-  memoryGraphNodes,
-  memoryJobs,
-  messages,
-} from "./persistence/schema/index.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
+import { cronJobs, cronRuns } from "./persistence/schema/infrastructure.js";
+import { memoryJobs } from "./persistence/schema/memory-core.js";
+import { memoryGraphNodes } from "./persistence/schema/memory-graph.js";
 import {
   invalidateAssistantInferredItemsForConversation,
   isConversationFailed,

@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { getSqliteFrom } from "../db-connection.js";
-import * as schema from "../schema/index.js";
+import { schema } from "../schema/index.js";
 import { migrateDropContactChannelInviteId } from "./316-drop-contact-channels-invite-id.js";
 
 function createTestDb() {

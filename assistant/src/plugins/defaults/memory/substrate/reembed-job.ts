@@ -11,9 +11,9 @@
 
 import { AssistantConfig } from "../../../../config/schema.js";
 import type { MemoryJob } from "../../../../persistence/jobs-store.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { enqueueEmbedConceptPageJob } from "../jobs/embed-concept-page.js";
 import { getLogger } from "../logging.js";
-import { getWorkspaceDir } from "../paths.js";
 import { listPages } from "./page-store.js";
 
 const log = getLogger("memory-v2-reembed");

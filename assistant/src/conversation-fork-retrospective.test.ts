@@ -27,20 +27,22 @@ import {
   getSqlite,
 } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
+import { externalConversationBindings } from "./persistence/schema/calls.js";
 import {
-  activationState,
   channelInboundEvents,
-  conversationAssistantAttentionState,
   conversationCompactionEvents,
   conversationGraphMemoryState,
   conversations,
-  externalConversationBindings,
-  llmRequestLogs,
-  memoryJobs,
-  memoryRetrospectiveState,
   messages,
   toolInvocations,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/conversations.js";
+import { llmRequestLogs } from "./persistence/schema/infrastructure.js";
+import {
+  memoryJobs,
+  memoryRetrospectiveState,
+} from "./persistence/schema/memory-core.js";
+import { activationState } from "./persistence/schema/memory-graph.js";
+import { conversationAssistantAttentionState } from "./persistence/schema/notifications.js";
 import {
   loadGraphMemoryState,
   saveGraphMemoryState,

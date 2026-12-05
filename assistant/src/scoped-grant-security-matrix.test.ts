@@ -31,7 +31,7 @@ import {
 } from "./approvals/scoped-approval-grants.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { scopedApprovalGrants } from "./persistence/schema/index.js";
+import { scopedApprovalGrants } from "./persistence/schema/guardian.js";
 
 const { consumeScopedApprovalGrantByToolSignature, createScopedApprovalGrant } =
   _internal;

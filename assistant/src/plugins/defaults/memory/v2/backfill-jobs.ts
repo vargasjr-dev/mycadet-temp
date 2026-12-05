@@ -24,8 +24,8 @@ import {
 import { AssistantConfig } from "../../../../config/schema.js";
 import { getMemoryDb } from "../../../../persistence/db-connection.js";
 import type { MemoryJob } from "../../../../persistence/jobs-store.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { getLogger } from "../logging.js";
-import { getWorkspaceDir } from "../paths.js";
 import { getEdgeIndex } from "../substrate/edge-index.js";
 import { spreadActivation } from "../substrate/spread.js";
 import { computeOwnActivation, selectCandidates } from "./activation.js";

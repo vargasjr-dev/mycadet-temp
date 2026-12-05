@@ -23,7 +23,7 @@ import {
 import { createConversation } from "../../../persistence/conversation-crud.js";
 import { getDb, getMemorySqlite } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
-import { messages } from "../../../persistence/schema/index.js";
+import { messages } from "../../../persistence/schema/conversations.js";
 import { SKILL_CARD_MESSAGE_KIND } from "./memory-retrospective-constants.js";
 import { upsertRetrospectiveState } from "./memory-retrospective-state.js";
 import {

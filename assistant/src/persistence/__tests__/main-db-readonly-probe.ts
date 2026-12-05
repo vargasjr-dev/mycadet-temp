@@ -12,7 +12,7 @@
 
 import { getMainDbReadOnly } from "../db-connection.js";
 import { initializeDb } from "../db-init.js";
-import { conversations } from "../schema/index.js";
+import { conversations } from "../schema/conversations.js";
 
 // Create the schema over the normal read-write connection, then exercise the
 // monitor's separate read-only connection against the same file.

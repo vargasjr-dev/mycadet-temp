@@ -26,7 +26,7 @@ import { and, desc, eq, lte } from "drizzle-orm";
 
 import { AssistantConfig } from "../../../../../config/schema.js";
 import type { DrizzleDb } from "../../../../../persistence/db-connection.js";
-import { messages } from "../../../../../persistence/schema/index.js";
+import { messages } from "../../../../../persistence/schema/conversations.js";
 import { memorySqliteOrNull } from "../../memory-db.js";
 import type { EverInjectedEntry } from "../../substrate/types.js";
 import {

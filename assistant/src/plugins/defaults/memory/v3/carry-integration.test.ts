@@ -67,7 +67,7 @@ import { requireTextBlock } from "../../../../__tests__/helpers/require-text-blo
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
-import * as schema from "../../../../persistence/schema/index.js";
+import { schema } from "../../../../persistence/schema/index.js";
 import { contentBlockArraySchema } from "../../../../providers/content-block-schema.js";
 import {
   MEMORY_POINTER_PREFIX,

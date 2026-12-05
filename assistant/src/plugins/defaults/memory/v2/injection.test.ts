@@ -403,7 +403,7 @@ const { migrateActivationState } =
   await import("../../../../persistence/migrations/232-activation-state.js");
 const { migrateMemoryV2InjectionEvents } =
   await import("../../../../persistence/migrations/256-memory-v2-injection-events.js");
-const schema = await import("../../../../persistence/schema/index.js");
+const schema = (await import("../../../../persistence/schema/index.js")).schema;
 const { clearEverInjected, hydrate, save } =
   await import("./activation-store.js");
 const { injectMemoryV2Block } = await import("./injection.js");

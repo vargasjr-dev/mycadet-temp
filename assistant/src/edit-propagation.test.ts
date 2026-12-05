@@ -24,7 +24,8 @@ import { getConversationByKey } from "./persistence/conversation-key-store.js";
 import { getDb, getMemoryDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { linkMessage, recordInbound } from "./persistence/delivery-crud.js";
-import { memoryJobs, messages } from "./persistence/schema/index.js";
+import { messages } from "./persistence/schema/conversations.js";
+import { memoryJobs } from "./persistence/schema/memory-core.js";
 import { handleEditIntercept } from "./runtime/routes/inbound-stages/edit-intercept.js";
 installFastTimers();
 

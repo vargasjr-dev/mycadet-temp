@@ -3,7 +3,7 @@ import {
   type RecallSource,
   RecallSourceSchema,
 } from "../../../../api/events/tool-result.js";
-import { isAbortReason } from "../host-utils.js";
+import { isAbortReason } from "../../../../util/abort-reasons.js";
 import {
   type NormalizedRecallInput,
   normalizeRecallInput,

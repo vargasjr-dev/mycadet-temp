@@ -94,10 +94,10 @@ import { initializeDb } from "../../persistence/db-init.js";
 import {
   conversationKeys,
   conversations,
-  llmRequestLogs,
   messages,
-  providerConnections,
-} from "../../persistence/schema/index.js";
+} from "../../persistence/schema/conversations.js";
+import { providerConnections } from "../../persistence/schema/inference.js";
+import { llmRequestLogs } from "../../persistence/schema/infrastructure.js";
 import {
   backfillMemoryV2ActivationMessageId,
   type MemoryV2ConceptRowRecord,

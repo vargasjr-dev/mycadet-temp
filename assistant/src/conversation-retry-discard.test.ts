@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { extractUserPromptText } from "./daemon/conversation-history.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversations, messages } from "./persistence/schema/index.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

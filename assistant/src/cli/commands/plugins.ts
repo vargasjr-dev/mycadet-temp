@@ -14,7 +14,6 @@ import { stripAnsiAndControlChars } from "../../util/ansi.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { getCliLogger } from "../../util/logger.js";
 import { truncate } from "../../util/truncate.js";
-import { importBundledCliModule } from "../bundled-modules.js";
 import { yellow } from "../lib/cli-colors.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
 import { confirmPrompt } from "../lib/confirm-prompt.js";
@@ -56,53 +55,16 @@ import { PLUGINS_SEARCH_INSTALL_HINT, pluginsHelp } from "./plugins.help.js";
 
 /** Lazily import the implementation for the requested subcommand. */
 const libs = {
-  catalogCache: () =>
-    importBundledCliModule(
-      "pluginCatalogCache",
-      () => import("../lib/plugin-catalog-cache.js"),
-    ),
-  diff: () =>
-    importBundledCliModule("pluginDiff", () => import("../lib/diff-plugin.js")),
-  inspect: () =>
-    importBundledCliModule(
-      "pluginInspect",
-      () => import("../lib/inspect-plugin.js"),
-    ),
-  installGitHub: () =>
-    importBundledCliModule(
-      "pluginInstallGitHub",
-      () => import("../lib/install-from-github.js"),
-    ),
-  installPlatform: () =>
-    importBundledCliModule(
-      "pluginInstallPlatform",
-      () => import("../lib/install-from-cloud.js"),
-    ),
-  installed: () =>
-    importBundledCliModule(
-      "pluginInstalled",
-      () => import("../lib/list-installed-plugins.js"),
-    ),
-  search: () =>
-    importBundledCliModule(
-      "pluginSearch",
-      () => import("../lib/search-plugins.js"),
-    ),
-  surfaces: () =>
-    importBundledCliModule(
-      "pluginSurfaces",
-      () => import("../lib/plugin-surfaces.js"),
-    ),
-  uninstall: () =>
-    importBundledCliModule(
-      "pluginUninstall",
-      () => import("../lib/uninstall-plugin.js"),
-    ),
-  upgrade: () =>
-    importBundledCliModule(
-      "pluginUpgrade",
-      () => import("../lib/upgrade-plugin.js"),
-    ),
+  catalogCache: () => import("../lib/plugin-catalog-cache.js"),
+  diff: () => import("../lib/diff-plugin.js"),
+  inspect: () => import("../lib/inspect-plugin.js"),
+  installGitHub: () => import("../lib/install-from-github.js"),
+  installPlatform: () => import("../lib/install-from-cloud.js"),
+  installed: () => import("../lib/list-installed-plugins.js"),
+  search: () => import("../lib/search-plugins.js"),
+  surfaces: () => import("../lib/plugin-surfaces.js"),
+  uninstall: () => import("../lib/uninstall-plugin.js"),
+  upgrade: () => import("../lib/upgrade-plugin.js"),
 };
 
 const log = getCliLogger("plugins");

@@ -39,9 +39,9 @@ import { getDb, getLogsDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import {
   conversations,
-  llmRequestLogs,
   toolInvocations,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/conversations.js";
+import { llmRequestLogs } from "./persistence/schema/infrastructure.js";
 import { RouteError } from "./runtime/routes/errors.js";
 import {
   MAX_EXPORT_LLM_REQUEST_LOG_ROWS,

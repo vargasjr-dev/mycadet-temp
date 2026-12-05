@@ -29,13 +29,12 @@ import {
 } from "./persistence/conversation-crud.js";
 import { getDb, getLogsDb, getMemoryDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
+import { llmRequestLogs } from "./persistence/schema/infrastructure.js";
 import {
-  conversations,
-  llmRequestLogs,
   memoryJobs,
   memoryRetrospectiveState,
-  messages,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/memory-core.js";
 import {
   MEMORY_RETROSPECTIVE_FORK_SOURCE,
   MEMORY_RETROSPECTIVE_INSTRUCTION_KIND,

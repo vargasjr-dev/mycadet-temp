@@ -16,7 +16,8 @@ import {
   recordRequestLog,
   relinkLlmRequestLogs,
 } from "./persistence/llm-request-log-store.js";
-import { llmRequestLogs, toolInvocations } from "./persistence/schema/index.js";
+import { toolInvocations } from "./persistence/schema/conversations.js";
+import { llmRequestLogs } from "./persistence/schema/infrastructure.js";
 
 await initializeDb();
 

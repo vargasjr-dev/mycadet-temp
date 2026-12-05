@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import { getDb } from "./db-connection.js";
-import { conversations } from "./schema/index.js";
+import { conversations } from "./schema/conversations.js";
 
 /**
  * The durable spawn parent of a conversation: the `parent_conversation_id`

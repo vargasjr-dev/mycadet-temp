@@ -3,7 +3,7 @@ import { v4 as uuid } from "uuid";
 
 import { runAsyncSqlite } from "../persistence/db-async-query.js";
 import { getDb } from "../persistence/db-connection.js";
-import { toolInvocations } from "../persistence/schema/index.js";
+import { toolInvocations } from "../persistence/schema/conversations.js";
 import { getLogger } from "../util/logger.js";
 
 export interface ToolInvocationRecord {

@@ -38,7 +38,7 @@
 
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 
-import { memoryV3InjectedSections } from "../../../../persistence/schema/index.js";
+import { memoryV3InjectedSections } from "../../../../persistence/schema/memory-injection.js";
 import { getLogger } from "../logging.js";
 import { memoryDbOrNull } from "../memory-db.js";
 import { unwrapMemoryBlock } from "../memory-marker.js";

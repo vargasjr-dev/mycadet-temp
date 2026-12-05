@@ -39,11 +39,8 @@ import {
   getMemorySqlite,
 } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import {
-  conversations,
-  memorySegments,
-  messages,
-} from "./persistence/schema/index.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
+import { memorySegments } from "./persistence/schema/memory-core.js";
 import { indexMessageNow } from "./plugins/defaults/memory/indexer.js";
 
 // Deterministic extraction: keep the LLM out of the indexer path. Everything

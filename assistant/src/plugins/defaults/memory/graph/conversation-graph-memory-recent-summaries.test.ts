@@ -11,10 +11,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { getDb, getMemoryDb } from "../../../../persistence/db-connection.js";
 import { initializeDb } from "../../../../persistence/db-init.js";
-import {
-  conversations,
-  memorySummaries,
-} from "../../../../persistence/schema/index.js";
+import { conversations } from "../../../../persistence/schema/conversations.js";
+import { memorySummaries } from "../../../../persistence/schema/memory-core.js";
 import { ConversationGraphMemory } from "./conversation-graph-memory.js";
 
 await initializeDb();

@@ -25,7 +25,7 @@ import { getMemoryDb } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import { enqueueMemoryJob } from "../../../persistence/jobs-store.js";
 import { resetTestTables } from "../../../persistence/raw-query.js";
-import { memoryJobs } from "../../../persistence/schema/index.js";
+import { memoryJobs } from "../../../persistence/schema/memory-core.js";
 import {
   maybeEnqueueRetrospectiveSweepJob,
   RETROSPECTIVE_SWEEP_CHECKPOINT,

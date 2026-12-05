@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { migrateCreateDocumentConversations } from "./persistence/migrations/233-document-conversations.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 interface TableRow {
   name: string;

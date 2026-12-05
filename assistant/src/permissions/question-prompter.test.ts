@@ -31,7 +31,7 @@ interface MockInteraction {
 const _piStore = new Map<string, MockInteraction>();
 mock.module("../runtime/pending-interactions.js", () => ({
   register: (id: string, entry: MockInteraction) => _piStore.set(id, entry),
-  resolve: (id: string) => {
+  resolvePendingInteraction: (id: string) => {
     const e = _piStore.get(id);
     if (e?.timer != null) {
       clearTimeout(e.timer);
@@ -391,14 +391,6 @@ describe("QuestionPrompter", () => {
   });
 
   test("abort after removeByConversation still resolves the Promise (no hang)", async () => {
-    // Regression test for the race exposed by post-merge review of #30581:
-    // when `removeByConversation()` (auto-deny on enqueue) deregisters the
-    // question interaction before the abort signal fires, the abort handler
-    // must still resolve the prompt Promise. Previously, the handler used
-    // `pendingInteractions.resolvePendingInteraction(id) === undefined` as the idempotency
-    // guard — which returned `undefined` after the registry was cleared,
-    // causing the handler to early-return and the Promise to hang forever.
-    // Now an internal `settled` flag guards every resolution path.
     const { prompter, sent } = makePrompter();
     const ac = new AbortController();
 

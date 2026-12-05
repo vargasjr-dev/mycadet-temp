@@ -16,7 +16,7 @@ import { z } from "zod";
 
 import { getDb } from "../persistence/db-connection.js";
 import { rawChanges } from "../persistence/raw-query.js";
-import { scopedApprovalGrants } from "../persistence/schema/index.js";
+import { scopedApprovalGrants } from "../persistence/schema/guardian.js";
 import { getLogger } from "../util/logger.js";
 
 const log = getLogger("scoped-approval-grants");

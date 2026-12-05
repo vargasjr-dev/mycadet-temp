@@ -18,10 +18,12 @@ import {
 } from "../../../../persistence/jobs-store.js";
 import { ACTOR_PRINCIPALS } from "../../../../runtime/auth/route-policy.js";
 import { RouteError } from "../../../../runtime/routes/errors.js";
-import type { RouteDefinition } from "../../../../runtime/routes/types.js";
-import type { RouteHandlerArgs } from "../../../../runtime/routes/types.js";
+import {
+  RouteDefinition,
+  RouteHandlerArgs,
+} from "../../../../runtime/routes/types.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { getLogger } from "../logging.js";
-import { getWorkspaceDir } from "../paths.js";
 import { getEdgeIndex, totalEdgeCount } from "../substrate/edge-index.js";
 import { getPageIndex } from "../substrate/page-index.js";
 import type { DanglingLink } from "../substrate/page-links.js";

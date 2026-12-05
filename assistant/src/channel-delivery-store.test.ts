@@ -37,12 +37,12 @@ import {
   upsertBinding,
 } from "./persistence/external-conversation-store.js";
 import { RETRY_MAX_ATTEMPTS } from "./persistence/job-utils.js";
+import { externalConversationBindings } from "./persistence/schema/calls.js";
 import {
   channelInboundEvents,
   conversations,
-  externalConversationBindings,
   messages,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/conversations.js";
 import { buildConversationDetailResponse } from "./runtime/services/conversation-serializer.js";
 
 // The Slack deep-link assertions below need a workspace identity; seed the

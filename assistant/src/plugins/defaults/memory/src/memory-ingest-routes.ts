@@ -26,7 +26,7 @@ import {
 // schema-to-400 mapping. Duplicating it here would drift.
 import { parseBody } from "../../../../runtime/routes/parse-body.js";
 import type { RouteDefinition } from "../../../../runtime/routes/types.js";
-import { getWorkspaceDir } from "../paths.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import {
   IngestLockedError,
   ingestPages,

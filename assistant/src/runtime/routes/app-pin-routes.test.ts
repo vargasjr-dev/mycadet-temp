@@ -25,7 +25,7 @@ import { listAppPins, updateAppPin } from "../../apps/app-pin-store.js";
 import { createApp, deleteApp, isPluginAppId } from "../../apps/app-store.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { appPins } from "../../persistence/schema/index.js";
+import { appPins } from "../../persistence/schema/infrastructure.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { handlePinApp, ROUTES as APP_ROUTES } from "./app-management-routes.js";
 import { BadRequestError } from "./errors.js";

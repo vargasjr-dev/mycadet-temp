@@ -43,7 +43,8 @@ import type { MemoryJob } from "../../../../persistence/jobs-store.js";
 import {
   conversations,
   messages,
-} from "../../../../persistence/schema/index.js";
+} from "../../../../persistence/schema/conversations.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { appendBufferAndArchive } from "../buffer-file.js";
 import { formatRememberEntry } from "../buffer-format.js";
 import {
@@ -52,7 +53,6 @@ import {
   userMessage,
 } from "../llm-helpers.js";
 import { getLogger } from "../logging.js";
-import { getWorkspaceDir } from "../paths.js";
 import { renderSweepPrompt } from "./prompts/sweep.js";
 import { resolveSubstrateTuning } from "./tuning.js";
 

@@ -38,7 +38,7 @@ mock.module("../../acp/index.js", () => ({
 // tests that call `initializeDb()` in the same Bun invocation.
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { acpSessionHistory } from "../../persistence/schema/index.js";
+import { acpSessionHistory } from "../../persistence/schema/acp.js";
 
 await initializeDb();
 

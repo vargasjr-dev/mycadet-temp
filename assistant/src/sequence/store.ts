@@ -14,7 +14,10 @@ import { z } from "zod";
 import { getDb } from "../persistence/db-connection.js";
 import { isLifecycleQuiesced } from "../persistence/lifecycle-quiesce.js";
 import { rawChanges } from "../persistence/raw-query.js";
-import { sequenceEnrollments, sequences } from "../persistence/schema/index.js";
+import {
+  sequenceEnrollments,
+  sequences,
+} from "../persistence/schema/notifications.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { parseJsonSafe } from "../util/json.js";
 import type {

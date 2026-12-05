@@ -29,7 +29,7 @@ import {
 } from "./messaging/providers/slack/message-metadata.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { conversations, messages } from "./persistence/schema/index.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
 import { registerDefaultPluginInjectors } from "./plugins/defaults/index.js";
 import { DEFAULT_INJECTOR_ORDER } from "./plugins/defaults/injector-order.js";
 import { buildUnifiedTurnContextBlock } from "./plugins/defaults/turn-context/unified-turn-context.js";

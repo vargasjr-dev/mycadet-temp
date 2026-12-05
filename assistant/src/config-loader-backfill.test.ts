@@ -69,7 +69,7 @@ import type { DrizzleDb } from "./persistence/db-connection.js";
 import { migrateCreateProviderConnections } from "./persistence/migrations/243-provider-connections.js";
 import { migrateProviderConnectionStatusLabel } from "./persistence/migrations/244-provider-connection-status-label.js";
 import { migrateProviderConnectionBaseUrlAndModels } from "./persistence/migrations/250-provider-connection-base-url-and-models.js";
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 import { getConnection } from "./providers/inference/connections.js";
 import { getProviderDefaultModel } from "./providers/model-intents.js";
 import { getConfigQuarantineNoticePath } from "./util/layout.js";

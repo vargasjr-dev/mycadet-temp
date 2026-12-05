@@ -8,7 +8,10 @@ import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { pruneOldToolInvocationsJob } from "./persistence/job-handlers/cleanup.js";
 import type { MemoryJob } from "./persistence/jobs-store.js";
-import { conversations, toolInvocations } from "./persistence/schema/index.js";
+import {
+  conversations,
+  toolInvocations,
+} from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

@@ -78,7 +78,7 @@ import { initializeDb } from "./persistence/db-init.js";
 import { enqueueLexicalIndexForMessage } from "./persistence/job-handlers/message-lexical.js";
 import type { MemoryJobType } from "./persistence/jobs-store.js";
 import { enqueueMemoryJob } from "./persistence/jobs-store.js";
-import { memoryJobs } from "./persistence/schema/index.js";
+import { memoryJobs } from "./persistence/schema/memory-core.js";
 import memoryConversationDeleted from "./plugins/defaults/memory/hooks/conversation-deleted.js";
 
 await initializeDb();

@@ -37,7 +37,7 @@ import { resetDbForTesting } from "../../../../../__tests__/db-test-helpers.js";
 import { getDb } from "../../../../../persistence/db-connection.js";
 import { initializeDb } from "../../../../../persistence/db-init.js";
 import type { MemoryJob } from "../../../../../persistence/jobs-store.js";
-import { mediaAssets } from "../../../../../persistence/schema/index.js";
+import { mediaAssets } from "../../../../../persistence/schema/calls.js";
 import { embedMediaJob } from "./embedding.js";
 
 describe("embedMediaJob", () => {

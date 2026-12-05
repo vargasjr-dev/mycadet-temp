@@ -13,7 +13,7 @@ import {
   notificationDecisions,
   notificationDeliveries,
   notificationEvents,
-} from "../persistence/schema/index.js";
+} from "../persistence/schema/notifications.js";
 import type { AttentionHints } from "./signal.js";
 
 export interface NotificationEventRow {

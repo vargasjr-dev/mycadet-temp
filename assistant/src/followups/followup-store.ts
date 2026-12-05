@@ -2,7 +2,7 @@ import { and, eq, lte, or } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
 import { getDb } from "../persistence/db-connection.js";
-import { followups } from "../persistence/schema/index.js";
+import { followups } from "../persistence/schema/tasks.js";
 import type { FollowUp, FollowUpCreateInput, FollowUpStatus } from "./types.js";
 import { followUpStatusSchema } from "./types.js";
 

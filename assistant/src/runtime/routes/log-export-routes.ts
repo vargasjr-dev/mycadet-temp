@@ -24,11 +24,13 @@ import { z } from "zod";
 import { loadWorkspaceMcpConfig } from "../../mcp/workspace-mcp-config.js";
 import { getDb, getLogsDb } from "../../persistence/db-connection.js";
 import {
-  llmRequestLogs,
-  llmUsageEvents,
   messages,
   toolInvocations,
-} from "../../persistence/schema/index.js";
+} from "../../persistence/schema/conversations.js";
+import {
+  llmRequestLogs,
+  llmUsageEvents,
+} from "../../persistence/schema/infrastructure.js";
 import { parseJsonRecord } from "../../util/json.js";
 import {
   getDaemonStderrLogPath,

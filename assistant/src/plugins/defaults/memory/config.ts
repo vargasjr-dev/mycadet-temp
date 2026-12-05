@@ -1,10 +1,12 @@
 import { readFileSync, statSync } from "node:fs";
 
-import type { MemoryConfig } from "../../../config/schemas/memory.js";
-import { MemoryConfigSchema } from "../../../config/schemas/memory.js";
+import {
+  MemoryConfig,
+  MemoryConfigSchema,
+} from "../../../config/schemas/memory.js";
+import { getWorkspaceConfigPath } from "../../../util/layout.js";
 import { getObjectProperty, isPlainObject } from "../../../util/object.js";
 import { getLogger } from "./logging.js";
-import { getWorkspaceConfigPath } from "./paths.js";
 
 const log = getLogger("memory-config");
 

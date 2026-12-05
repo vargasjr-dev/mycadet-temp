@@ -11,12 +11,11 @@ import {
 } from "./persistence/conversation-attention-store.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
 import {
   conversationAssistantAttentionState,
   conversationAttentionEvents,
-  conversations,
-  messages,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/notifications.js";
 
 await initializeDb();
 

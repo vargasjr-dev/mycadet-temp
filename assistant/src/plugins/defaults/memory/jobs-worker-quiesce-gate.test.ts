@@ -22,7 +22,7 @@ import {
   setLifecycleQuiesce,
 } from "../../../persistence/lifecycle-quiesce.js";
 import { resetTestTables } from "../../../persistence/raw-query.js";
-import { memoryJobs } from "../../../persistence/schema/index.js";
+import { memoryJobs } from "../../../persistence/schema/memory-core.js";
 import { runMemoryJobsOnce } from "./jobs-worker.js";
 
 const QUIESCE_KEY = "lifecycle:quiesce_until";

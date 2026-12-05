@@ -46,10 +46,13 @@ import {
   timeLatencySubSpan,
 } from "../../../../daemon/turn-latency-sub-spans.js";
 import { enqueueMemoryJob } from "../../../../persistence/jobs-store.js";
-import { stripCommentLines } from "../host-utils.js";
+import {
+  getWorkspaceDir,
+  getWorkspacePromptPath,
+} from "../../../../util/layout.js";
+import { stripCommentLines } from "../../../../util/strip-comment-lines.js";
 import { getLogger } from "../logging.js";
 import { type MemorySqlite, memorySqliteOrNull } from "../memory-db.js";
-import { getWorkspaceDir, getWorkspacePromptPath } from "../paths.js";
 import { getPageIndex, invalidatePageIndex } from "../substrate/page-index.js";
 import { readPage, renderPageContent } from "../substrate/page-store.js";
 import {
@@ -58,17 +61,14 @@ import {
 } from "./capabilities.js";
 import { renderCard } from "./card.js";
 import { loadCoreSet } from "./core-set.js";
-import type { EdgeGraph } from "./edge.js";
-import { buildEdgeGraph } from "./edge.js";
-import type { EntityIndex } from "./entity-lane.js";
-import { buildEntityIndex } from "./entity-lane.js";
+import { buildEdgeGraph, EdgeGraph } from "./edge.js";
+import { buildEntityIndex, EntityIndex } from "./entity-lane.js";
 import { getActiveSections, sectionRefSetHas } from "./ever-injected-store.js";
 import { computeFreshSet } from "./fresh-set.js";
 import { computeHotSet } from "./hot-set.js";
 import { bumpLanesVersion, readLanesVersion } from "./lanes-version-store.js";
 import { computeLearnedEdgeGraph } from "./learned-edges.js";
-import type { OrchestrateResult } from "./orchestrate.js";
-import { orchestrate } from "./orchestrate.js";
+import { orchestrate, OrchestrateResult } from "./orchestrate.js";
 import { ensureMemoryV3SelectionsSectionKeyOnce } from "./plugin-schema.js";
 import {
   buildPoolInput,
@@ -86,8 +86,7 @@ import {
   ensureSectionCollection,
   holdSectionDenseReadsUntilRebuilt,
 } from "./section-dense-store.js";
-import type { SectionNeedle } from "./section-needle.js";
-import { buildSectionNeedle } from "./section-needle.js";
+import { buildSectionNeedle, SectionNeedle } from "./section-needle.js";
 import { buildSectionIndex } from "./sections.js";
 import { resolveV3Tuning } from "./tuning-profile.js";
 import {

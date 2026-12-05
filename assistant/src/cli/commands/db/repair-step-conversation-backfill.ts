@@ -115,7 +115,7 @@ async function runConversationBackfill(
   // touches it when `db repair` actually runs the backfill.
   const { conversations, messages } =
     await import("../../../persistence/schema/conversations.js");
-  const schema = await import("../../../persistence/schema/index.js");
+  const schema = (await import("../../../persistence/schema/index.js")).schema;
 
   const { diskConversationMessageSchema, diskConversationMetaSchema } =
     await import("../../../persistence/disk-conversation-schemas.js");

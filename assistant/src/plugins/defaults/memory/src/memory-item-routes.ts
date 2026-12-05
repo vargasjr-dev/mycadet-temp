@@ -50,7 +50,7 @@ import {
   isMemoryEnabled,
   MEMORY_V2_CONSOLIDATION_JOB_TRIGGERS,
 } from "../../../../persistence/jobs-store.js";
-import { memoryGraphNodes } from "../../../../persistence/schema/index.js";
+import { memoryGraphNodes } from "../../../../persistence/schema/memory-graph.js";
 import { ACTOR_PRINCIPALS } from "../../../../runtime/auth/route-policy.js";
 import {
   BadRequestError,
@@ -58,6 +58,7 @@ import {
   NotFoundError,
 } from "../../../../runtime/routes/errors.js";
 import type { RouteDefinition } from "../../../../runtime/routes/types.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
 import { embedWithBackend } from "../embeddings.js";
 import { createNode, deleteNode, getNode, updateNode } from "../graph/store.js";
 import {
@@ -66,13 +67,13 @@ import {
   handleRemember,
   handleUpdateMemory,
 } from "../graph/tool-handlers.js";
-import type {
+import {
   CapabilityKind,
   MemoryNode,
   MemoryType,
+  memoryTypeSchema,
   NewNode,
 } from "../graph/types.js";
-import { memoryTypeSchema } from "../graph/types.js";
 import {
   findPendingEntryForContent,
   readPendingBufferEntries,
@@ -80,7 +81,6 @@ import {
 import { consolidationBackoffRemainingMs } from "../jobs-worker.js";
 import { getLogger } from "../logging.js";
 import { memoryDbOrNull } from "../memory-db.js";
-import { getWorkspaceDir } from "../paths.js";
 import { getPageIndex } from "../substrate/page-index.js";
 import { resolveSubstrateTuning } from "../substrate/tuning.js";
 

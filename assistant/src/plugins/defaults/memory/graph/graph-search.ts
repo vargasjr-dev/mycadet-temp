@@ -151,8 +151,9 @@ export async function embedGraphTriggerJob(
   // Import here to avoid circular dependency
   const { memoryDbOrNull } = await import("../memory-db.js");
   const { eq } = await import("drizzle-orm");
-  const { memoryGraphTriggers } =
-    await import("../../../../persistence/schema/index.js");
+  const { memoryGraphTriggers } = (
+    await import("../../../../persistence/schema/index.js")
+  ).schema;
   const { embedWithBackend } = await import("../embeddings.js");
 
   const db = memoryDbOrNull("embedGraphTriggerJob");

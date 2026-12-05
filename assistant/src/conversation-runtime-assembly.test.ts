@@ -150,7 +150,7 @@ import type { MessageRow } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { readInjectionEnvelope } from "./persistence/injection-envelope.js";
-import { conversations, messages } from "./persistence/schema/index.js";
+import { conversations, messages } from "./persistence/schema/conversations.js";
 import { registerDefaultPluginInjectors } from "./plugins/defaults/index.js";
 import { ConversationGraphMemory } from "./plugins/defaults/memory/graph/conversation-graph-memory.js";
 import { injectionMetadataUpdates } from "./plugins/defaults/memory/hooks/injection-metadata.js";

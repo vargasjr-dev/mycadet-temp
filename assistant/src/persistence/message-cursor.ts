@@ -14,7 +14,7 @@ import { eq } from "drizzle-orm";
 
 import type { LineageBound } from "./conversation-lineage.js";
 import { getDb } from "./db-connection.js";
-import { messages } from "./schema/index.js";
+import { messages } from "./schema/conversations.js";
 
 /**
  * A `(createdAt, id)` message reference. `createdAt` is null when the holder

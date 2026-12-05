@@ -26,7 +26,7 @@ import Database from "bun:sqlite";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-import * as schema from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
 
 let db: ReturnType<typeof drizzle>;
 let sqlite: Database;

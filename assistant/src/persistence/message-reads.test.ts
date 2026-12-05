@@ -14,7 +14,7 @@ import {
   latestUserMessageRawContent,
   messageConversationId,
 } from "./message-reads.js";
-import { messages } from "./schema/index.js";
+import { messages } from "./schema/conversations.js";
 
 await initializeDb();
 

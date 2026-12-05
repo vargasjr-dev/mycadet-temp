@@ -22,7 +22,7 @@ import {
   conversations,
   messageAttachments,
   messages,
-} from "./persistence/schema/index.js";
+} from "./persistence/schema/conversations.js";
 import { backfillConversationDiskViewMigration } from "./workspace/migrations/009-backfill-conversation-disk-view.js";
 
 await initializeDb();

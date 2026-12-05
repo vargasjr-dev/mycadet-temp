@@ -7,8 +7,8 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { getSqliteFrom } from "./persistence/db-connection.js";
 import { migrateScheduleDescription } from "./persistence/migrations/270-schedule-description.js";
 import { migrateScheduleSourceConversation } from "./persistence/migrations/270-schedule-source-conversation.js";
-import * as schema from "./persistence/schema/index.js";
-import { cronJobs } from "./persistence/schema/index.js";
+import { schema } from "./persistence/schema/index.js";
+import { cronJobs } from "./persistence/schema/infrastructure.js";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");

@@ -135,7 +135,7 @@ import {
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { upsertBinding as upsertExternalBinding } from "./persistence/external-conversation-store.js";
-import { conversations } from "./persistence/schema/index.js";
+import { conversations } from "./persistence/schema/conversations.js";
 import {
   getGuardianBinding,
   isGuardian,

@@ -31,7 +31,10 @@ import { MEMORY_V2_CONSOLIDATION_SOURCE } from "../../../persistence/conversatio
 import { getDb, getMemorySqlite } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import { upsertMemoryRetrospectiveJob } from "../../../persistence/jobs-store.js";
-import { conversations, messages } from "../../../persistence/schema/index.js";
+import {
+  conversations,
+  messages,
+} from "../../../persistence/schema/conversations.js";
 import {
   MEMORY_RETROSPECTIVE_SOURCE,
   SKILL_CARD_MESSAGE_KIND,

@@ -15,7 +15,7 @@
 import { and, eq } from "drizzle-orm";
 
 import { getDb } from "../persistence/db-connection.js";
-import { notificationEvents } from "../persistence/schema/index.js";
+import { notificationEvents } from "../persistence/schema/notifications.js";
 import { getLogger } from "../util/logger.js";
 import { composeFallbackCopy } from "./copy-composer.js";
 import type { NotificationSignal } from "./signal.js";

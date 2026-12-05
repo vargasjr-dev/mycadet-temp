@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { heartbeatRuns } from "../persistence/schema/index.js";
+import { heartbeatRuns } from "../persistence/schema/infrastructure.js";
 import {
   completeHeartbeatRun,
   countCompletedHeartbeatRuns,

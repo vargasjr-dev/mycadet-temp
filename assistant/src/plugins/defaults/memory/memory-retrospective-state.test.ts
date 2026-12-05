@@ -13,7 +13,7 @@ import {
   resetDb,
 } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
-import { messages } from "../../../persistence/schema/index.js";
+import { messages } from "../../../persistence/schema/conversations.js";
 import {
   _resetRetrospectiveCursorColumnForTests,
   appendToRememberedLog,

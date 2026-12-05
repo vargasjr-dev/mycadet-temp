@@ -145,14 +145,12 @@ import {
   attachments,
   channelInboundEvents,
   conversations,
-  llmRequestLogs,
-  memoryEmbeddings,
-  memorySegments,
   messageAttachments,
   messages,
-  telemetryEvents,
   toolInvocations,
-} from "./schema/index.js";
+} from "./schema/conversations.js";
+import { llmRequestLogs, telemetryEvents } from "./schema/infrastructure.js";
+import { memoryEmbeddings, memorySegments } from "./schema/memory-core.js";
 import { timeSyncSection } from "./slow-sync-log.js";
 import { deleteSubagentRecordsByParent } from "./subagent-store.js";
 

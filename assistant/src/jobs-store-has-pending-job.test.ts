@@ -8,7 +8,7 @@ import {
   enqueueMemoryJob,
   hasPendingJobOfType,
 } from "./persistence/jobs-store.js";
-import { memoryJobs } from "./persistence/schema/index.js";
+import { memoryJobs } from "./persistence/schema/memory-core.js";
 
 function setStatus(
   id: string,

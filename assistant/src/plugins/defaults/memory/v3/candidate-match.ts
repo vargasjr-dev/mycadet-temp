@@ -29,7 +29,8 @@ import {
   isAbortError,
   isTransientEmbeddingError,
 } from "../../../../persistence/embeddings/embed.js";
-import { abortableSleep, computeRetryDelay } from "../host-utils.js";
+import { abortableSleep } from "../../../../util/retry.js";
+import { computeRetryDelay } from "../host-utils.js";
 import { getLogger } from "../logging.js";
 import { skillSlugFor } from "../substrate/capability-slugs.js";
 import { simBatch } from "../substrate/sim.js";

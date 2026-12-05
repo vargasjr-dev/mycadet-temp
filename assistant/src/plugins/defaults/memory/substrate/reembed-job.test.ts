@@ -114,7 +114,8 @@ const { getMemoryDb, getMemorySqlite } =
 const { resetDbForTesting } =
   await import("../../../../__tests__/db-test-helpers.js");
 const { initializeDb } = await import("../../../../persistence/db-init.js");
-const { memoryJobs } = await import("../../../../persistence/schema/index.js");
+const { memoryJobs } = (await import("../../../../persistence/schema/index.js"))
+  .schema;
 const { writePage } = await import("./page-store.js");
 const { memoryV2ReembedJob } = await import("./reembed-job.js");
 

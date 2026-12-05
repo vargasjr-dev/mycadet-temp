@@ -35,7 +35,7 @@ import { z } from "zod";
 
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
-import * as schema from "../../../../persistence/schema/index.js";
+import { schema } from "../../../../persistence/schema/index.js";
 import type { PageIndexEntry } from "../substrate/page-index.js";
 import { renderCard } from "./card.js";
 import type { EdgeGraph } from "./edge.js";
