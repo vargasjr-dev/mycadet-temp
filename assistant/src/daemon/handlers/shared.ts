@@ -32,6 +32,7 @@ import { isPlaceholderSentinelText } from "../../providers/placeholder-sentinels
 import type { MediaSource } from "../../providers/types.js";
 import { broadcastMessage } from "../../runtime/assistant-event-hub.js";
 import type { AuthContext } from "../../runtime/auth/types.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as pendingInteractions from "../../runtime/pending-interactions.js";
 import { unwrapExternalContentForDisplay } from "../../security/untrusted-content.js";
 import type { CredentialInjectionTemplate } from "../../tools/credentials/policy-types.js";

@@ -17,6 +17,7 @@
 // A namespace import (not named imports) so tests that mock `util/layout`
 // with a subset of its exports don't fail this module's import link — each
 // forward resolves its function at call time.
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as hostPlatform from "../../../util/layout.js";
 
 export function getWorkspaceDir(): string {

@@ -36,7 +36,7 @@ import {
 } from "../../permissions/question-prompter.js";
 import { getLogger } from "../../util/logger.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
-import * as pendingInteractions from "../pending-interactions.js";
+import { get } from "../pending-interactions.js";
 import {
   readBatchMetadata,
   resolvePendingQuestion,
@@ -129,7 +129,7 @@ function handleQuestionResponse({ body }: RouteHandlerArgs) {
   // nothing left to answer. Clients rely on 404 being the terminal signal that
   // retires a stale card, so the status has to be right for every shape.
   // Peek, don't consume; `resolvePendingQuestion` performs the real consume.
-  const interaction = pendingInteractions.get(requestId);
+  const interaction = get(requestId);
   if (!interaction || interaction.kind !== "question") {
     log.warn(
       { requestId },
@@ -188,7 +188,7 @@ function handleQuestionResponse({ body }: RouteHandlerArgs) {
  */
 function buildSubmissions(
   body: SubmitBody | LegacyOptionBody | LegacyFreeTextBody,
-  interaction: ReturnType<typeof pendingInteractions.get>,
+  interaction: ReturnType<typeof get>,
 ): QuestionBatchSubmission[] {
   if (body.kind === "submit") {
     return body.responses;

@@ -17,15 +17,24 @@
  * call time, so `mock.module` interception keeps working through the waist.
  */
 import type { AbortReason } from "../../../util/abort-reasons.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as hostAbortReasons from "../../../util/abort-reasons.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as hostLogRedact from "../../../util/log-redact.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as hostProcessLiveness from "../../../util/process-liveness.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as hostRetry from "../../../util/retry.js";
 import type { SqliteRetryOptions } from "../../../util/sqlite-retry.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as hostSqliteRetry from "../../../util/sqlite-retry.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as hostStripCommentLines from "../../../util/strip-comment-lines.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as hostTruncate from "../../../util/truncate.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as hostWorkerCompute from "../../../util/worker-compute.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as hostWorkerMemory from "../../../util/worker-memory.js";
 
 export function isAbortReason(value: unknown): value is AbortReason {

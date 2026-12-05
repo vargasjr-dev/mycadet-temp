@@ -30,7 +30,7 @@ import type {
   SearchResult,
 } from "../../provider-types.js";
 import { resolveSlackAuth } from "./auth.js";
-import * as slack from "./client.js";
+import { authTest, botsInfo, conversationHistory, conversationInfo, conversationMark, conversationReplies, listConversations, searchMessages, userInfo } from "./client.js";
 import {
   classifyConversationType,
   isPrivateConversation,
@@ -192,7 +192,7 @@ export async function resolveSlackBotUserId(
   }
 
   const resolvedUserId = await withSlackBotToken(account, async (token) => {
-    const resp = await slack.botsInfo(token, trimmedBotId);
+    const resp = await botsInfo(token, trimmedBotId);
     const userId = resp.bot.user_id?.trim();
     return userId && userId.length > 0 ? userId : null;
   });
@@ -293,7 +293,7 @@ async function resolveUserInfoUncached(
   }
 
   try {
-    const resp = await slack.userInfo(auth, userId);
+    const resp = await userInfo(auth, userId);
     return {
       info: normalizeSlackUserInfo(resp.user, contactDisplayName),
       cacheable: true,
@@ -375,7 +375,7 @@ async function resolveChannelName(
     `${slackAuthCacheScope(auth)}:channel:${channelId}`,
     async () =>
       trimNonEmpty(
-        (await slack.conversationInfo(auth, channelId)).channel.name,
+        (await conversationInfo(auth, channelId)).channel.name,
       ),
     (err) =>
       err instanceof SlackApiError &&
@@ -394,7 +394,7 @@ async function resolveBotName(
   return resolveCachedSlackName(
     botNameCache,
     `${slackAuthCacheScope(auth)}:bot:${botId}`,
-    async () => trimNonEmpty((await slack.botsInfo(auth, botId)).bot.name),
+    async () => trimNonEmpty((await botsInfo(auth, botId)).bot.name),
     (err) =>
       err instanceof SlackApiError &&
       (err.slackError === "bot_not_found" || err.category === "permission"),
@@ -705,7 +705,7 @@ export const slackProvider: MessagingProvider = {
 
   async testConnection(connection?: OAuthConnection): Promise<ConnectionInfo> {
     const auth = getSlackAuth(connection);
-    const resp = await slack.authTest(auth);
+    const resp = await authTest(auth);
     return {
       connected: true,
       user: resp.user,
@@ -743,7 +743,7 @@ export const slackProvider: MessagingProvider = {
       const resp = firstPage
         ? await runReadWithFallback(connection, async (a) => {
             auth = a;
-            return slack.listConversations(
+            return listConversations(
               a,
               types,
               options?.excludeArchived ?? true,
@@ -751,7 +751,7 @@ export const slackProvider: MessagingProvider = {
               cursor,
             );
           })
-        : await slack.listConversations(
+        : await listConversations(
             auth,
             types,
             options?.excludeArchived ?? true,
@@ -785,7 +785,7 @@ export const slackProvider: MessagingProvider = {
     let auth: OAuthConnection | string = getReadAuth(connection);
     const resp = await runReadWithFallback(connection, async (a) => {
       auth = a;
-      return slack.conversationHistory(
+      return conversationHistory(
         a,
         conversationId,
         options?.limit ?? 50,
@@ -807,7 +807,7 @@ export const slackProvider: MessagingProvider = {
     let auth: OAuthConnection | string = getReadAuth(connection);
     const resp = await runReadWithFallback(connection, async (a) => {
       auth = a;
-      return slack.searchMessages(a, query, options?.count ?? 20);
+      return searchMessages(a, query, options?.count ?? 20);
     });
     return {
       total: resp.messages.total,
@@ -825,7 +825,7 @@ export const slackProvider: MessagingProvider = {
     let auth: OAuthConnection | string = getReadAuth(connection);
     const resp = await runReadWithFallback(connection, async (a) => {
       auth = a;
-      return slack.conversationReplies(
+      return conversationReplies(
         a,
         conversationId,
         threadId,
@@ -848,7 +848,7 @@ export const slackProvider: MessagingProvider = {
     let auth: OAuthConnection | string = getReadAuth(connection);
     const resp = await runReadWithFallback(connection, async (a) => {
       auth = a;
-      return slack.conversationReplies(
+      return conversationReplies(
         a,
         conversationId,
         threadId,
@@ -878,7 +878,7 @@ export const slackProvider: MessagingProvider = {
     // Slack's conversations.mark requires a timestamp — use the provided one or "now"
     const ts = messageId ?? String(Date.now() / 1000);
     await runReadWithFallback(connection, (auth) =>
-      slack.conversationMark(auth, conversationId, ts),
+      conversationMark(auth, conversationId, ts),
     );
   },
 };

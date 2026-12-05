@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { AssistantEvent } from "../api/index.js";
 import { getConfig } from "../config/loader.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { redactSensitiveFields } from "../security/redaction.js";
 import type { ExecutionTarget } from "../tools/tool-types.js";

@@ -15,7 +15,7 @@ import {
   SAME_ACTOR_FORBIDDEN_DESCRIPTION,
 } from "../auth/same-actor.js";
 import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
-import * as pendingInteractions from "../pending-interactions.js";
+import { get } from "../pending-interactions.js";
 import {
   BadRequestError,
   ConflictError,
@@ -238,7 +238,7 @@ async function handleTransferResult({ body, headers }: RouteHandlerArgs) {
     throw new BadRequestError("requestId is required");
   }
 
-  const peeked = pendingInteractions.get(requestId);
+  const peeked = get(requestId);
   if (!peeked) {
     throw new NotFoundError("No pending interaction found for this requestId");
   }

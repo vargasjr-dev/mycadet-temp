@@ -22,7 +22,7 @@ import type {
   SessionConfigOption,
   SetSessionConfigOptionRequest,
 } from "@agentclientprotocol/sdk";
-import * as acp from "@agentclientprotocol/sdk";
+import { ClientSideConnection, PROTOCOL_VERSION, RequestError, ndJsonStream } from "@agentclientprotocol/sdk";
 
 import { getLogger } from "../util/logger.js";
 import { withOomScoreAdj } from "../util/oom-priority.js";
@@ -95,7 +95,7 @@ function readAcpOutput(
  */
 export class AcpAgentProcess {
   private proc: ChildProcess | null = null;
-  private connection: acp.ClientSideConnection | null = null;
+  private connection: ClientSideConnection | null = null;
   private initializeResponse: InitializeResponse | null = null;
   /**
    * Merged env captured at spawn() so auth satisfiability checks match the
@@ -145,12 +145,12 @@ export class AcpAgentProcess {
       windowsHide: true,
     });
 
-    const stream = acp.ndJsonStream(
+    const stream = ndJsonStream(
       Writable.toWeb(this.proc.stdin!),
       readAcpOutput(this.proc.stdout!),
     );
 
-    this.connection = new acp.ClientSideConnection(
+    this.connection = new ClientSideConnection(
       (agent) => this.clientFactory(agent),
       stream,
     );
@@ -235,7 +235,7 @@ export class AcpAgentProcess {
     log.info({ agentId: this.agentId }, "Initializing ACP connection");
 
     const response = await connection.initialize({
-      protocolVersion: acp.PROTOCOL_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
       clientInfo: { name: "cadet", version: "1.0.0" },
       clientCapabilities: {
         fs: { readTextFile: true, writeTextFile: true },
@@ -311,7 +311,7 @@ export class AcpAgentProcess {
    * Returns the live connection, throwing the standard not-spawned error if
    * the agent was never spawned or its process has since exited.
    */
-  private requireConnection(): acp.ClientSideConnection {
+  private requireConnection(): ClientSideConnection {
     if (!this.connection) {
       throw new Error(`ACP agent "${this.agentId}" is not spawned`);
     }
@@ -498,7 +498,7 @@ export class AcpAgentProcess {
         // expired-token failure travels as a generic error whose reason is
         // the only signal, so under the Claude adapter it is left for the
         // caller to classify.
-        if (err instanceof acp.RequestError && !isAcpAuthRequired(err)) {
+        if (err instanceof RequestError && !isAcpAuthRequired(err)) {
           const reason = requestErrorReason(err);
           const claudeAuthFailure =
             basename(this.config.command) === CLAUDE_ACP_COMMAND &&

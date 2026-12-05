@@ -9,6 +9,7 @@ import { resolveConversationId } from "../../persistence/conversation-key-store.
 import { isEchoSuppressedUserMessage } from "../../persistence/conversation-types.js";
 import { broadcastMessage } from "../../runtime/assistant-event-hub.js";
 import { resolveCapabilities } from "../../runtime/capabilities.js";
+// eslint-disable-next-line no-restricted-syntax -- the namespace members collide with local names; seams work owns the conversion
 import * as pendingInteractions from "../../runtime/pending-interactions.js";
 import { resolvePendingQuestion } from "../../runtime/question-resolution.js";
 import { getSubagentManager } from "../../subagent/index.js";

@@ -18,7 +18,7 @@ import type {
   SearchOptions,
   SearchResult,
 } from "../../provider-types.js";
-import * as telegram from "./client.js";
+import { getMe } from "./client.js";
 
 /** Read the Telegram bot token from the credential vault. */
 async function getBotToken(): Promise<string | undefined> {
@@ -60,7 +60,7 @@ export const telegramBotMessagingProvider: MessagingProvider = {
     }
 
     try {
-      const resp = await telegram.getMe(botToken);
+      const resp = await getMe(botToken);
       if (!resp.ok || !resp.result) {
         return {
           connected: false,

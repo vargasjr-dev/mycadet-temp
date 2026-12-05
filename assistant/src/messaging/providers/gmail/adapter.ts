@@ -21,7 +21,7 @@ import type {
   SendOptions,
   SendResult,
 } from "../../provider-types.js";
-import * as gmail from "./client.js";
+import { GMAIL_REQUIRED_SCOPES, batchGetMessages, batchModifyMessages, getProfile, getThread, listLabels, listMessages, modifyMessage, sendMessage } from "./client.js";
 import type { GmailMessage, GmailMessagePart } from "./types.js";
 
 function requireConnection(
@@ -104,7 +104,7 @@ export const gmailMessagingProvider: MessagingProvider = {
   id: "gmail",
   displayName: "Gmail",
   credentialService: "google",
-  requiredScopes: gmail.GMAIL_REQUIRED_SCOPES,
+  requiredScopes: GMAIL_REQUIRED_SCOPES,
   capabilities: new Set([
     "threads",
     "labels",
@@ -115,7 +115,7 @@ export const gmailMessagingProvider: MessagingProvider = {
 
   async testConnection(connection?: OAuthConnection): Promise<ConnectionInfo> {
     const conn = requireConnection(connection);
-    const profile = await gmail.getProfile(conn);
+    const profile = await getProfile(conn);
     return {
       connected: true,
       user: profile.emailAddress,
@@ -133,7 +133,7 @@ export const gmailMessagingProvider: MessagingProvider = {
   ): Promise<Conversation[]> {
     const conn = requireConnection(connection);
     // Gmail "conversations" are modeled as labels with unread counts
-    const labels = await gmail.listLabels(conn);
+    const labels = await listLabels(conn);
     const conversations: Conversation[] = [];
 
     for (const label of labels) {
@@ -179,7 +179,7 @@ export const gmailMessagingProvider: MessagingProvider = {
     const conn = requireConnection(connection);
     // conversationId is a label ID — list messages in that label
     const limit = options?.limit ?? 50;
-    const listResult = await gmail.listMessages(
+    const listResult = await listMessages(
       conn,
       undefined,
       limit,
@@ -191,7 +191,7 @@ export const gmailMessagingProvider: MessagingProvider = {
       return [];
     }
 
-    const messages = await gmail.batchGetMessages(
+    const messages = await batchGetMessages(
       conn,
       listResult.messages.map((m) => m.id),
       "full",
@@ -207,13 +207,13 @@ export const gmailMessagingProvider: MessagingProvider = {
   ): Promise<SearchResult> {
     const conn = requireConnection(connection);
     const count = options?.count ?? 20;
-    const listResult = await gmail.listMessages(conn, query, count);
+    const listResult = await listMessages(conn, query, count);
 
     if (!listResult.messages?.length) {
       return { total: 0, messages: [], hasMore: false };
     }
 
-    const messages = await gmail.batchGetMessages(
+    const messages = await batchGetMessages(
       conn,
       listResult.messages.map((m) => m.id),
       "full",
@@ -237,7 +237,7 @@ export const gmailMessagingProvider: MessagingProvider = {
     // conversationId is the recipient email for Gmail
     const to = conversationId;
     const subject = options?.subject ?? "";
-    const msg = await gmail.sendMessage(
+    const msg = await sendMessage(
       conn,
       to,
       subject,
@@ -260,7 +260,7 @@ export const gmailMessagingProvider: MessagingProvider = {
     options?: HistoryOptions,
   ): Promise<Message[]> {
     const conn = requireConnection(connection);
-    const thread = await gmail.getThread(conn, threadId, "full");
+    const thread = await getThread(conn, threadId, "full");
     const messages = thread.messages ?? [];
     if (!messages.length) {
       return [];
@@ -278,7 +278,7 @@ export const gmailMessagingProvider: MessagingProvider = {
     if (!messageId) {
       return;
     }
-    await gmail.modifyMessage(conn, messageId, {
+    await modifyMessage(conn, messageId, {
       removeLabelIds: ["UNREAD"],
     });
   },
@@ -307,7 +307,7 @@ export const gmailMessagingProvider: MessagingProvider = {
         break;
       }
       const pageSize = Math.min(100, maxMessages - allMessageIds.length);
-      const listResp = await gmail.listMessages(
+      const listResp = await listMessages(
         conn,
         query,
         pageSize,
@@ -319,7 +319,7 @@ export const gmailMessagingProvider: MessagingProvider = {
       }
       allMessageIds.push(...ids);
       fetchPromises.push(
-        gmail.batchGetMessages(
+        batchGetMessages(
           conn,
           ids,
           "metadata",
@@ -455,7 +455,7 @@ export const gmailMessagingProvider: MessagingProvider = {
     let truncated = false;
 
     while (allMessageIds.length < maxMessages) {
-      const listResp = await gmail.listMessages(
+      const listResp = await listMessages(
         conn,
         query,
         Math.min(500, maxMessages - allMessageIds.length),
@@ -482,7 +482,7 @@ export const gmailMessagingProvider: MessagingProvider = {
 
     for (let i = 0; i < allMessageIds.length; i += batchModifyLimit) {
       const chunk = allMessageIds.slice(i, i + batchModifyLimit);
-      await gmail.batchModifyMessages(conn, chunk, {
+      await batchModifyMessages(conn, chunk, {
         removeLabelIds: ["INBOX"],
       });
     }

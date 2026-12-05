@@ -28,7 +28,7 @@ import {
   QuestionBatchValidationError,
   type QuestionPromptResult,
 } from "../permissions/question-prompter.js";
-import * as pendingInteractions from "./pending-interactions.js";
+import { get, resolve } from "./pending-interactions.js";
 
 /**
  * How to resolve a pending question:
@@ -77,7 +77,7 @@ export function resolvePendingQuestion(
   requestId: string,
   input: QuestionResolutionInput,
 ): QuestionResolutionOutcome {
-  const interaction = pendingInteractions.get(requestId);
+  const interaction = get(requestId);
   if (!interaction || interaction.kind !== "question") {
     return { status: "not_found" };
   }
@@ -107,7 +107,7 @@ export function resolvePendingQuestion(
 
   // Validation passed — deregister now to clear the prompter timer, then hand
   // the result to the prompter's caller via rpcResolve.
-  pendingInteractions.resolve(
+  resolve(
     requestId,
     input.kind === "close" ? "cancelled" : "answered",
   );
@@ -129,7 +129,7 @@ export function resolvePendingQuestion(
  */
 function buildCompletedResult(
   submissions: QuestionBatchSubmission[],
-  interaction: ReturnType<typeof pendingInteractions.get>,
+  interaction: ReturnType<typeof get>,
 ): QuestionPromptResult {
   const { orderedIds, optionsById } = readBatchMetadata(interaction);
   if (orderedIds.length === 0) {
@@ -159,7 +159,7 @@ function buildCompletedResult(
  */
 function buildChatReplyResult(
   text: string,
-  interaction: ReturnType<typeof pendingInteractions.get>,
+  interaction: ReturnType<typeof get>,
 ): QuestionPromptResult {
   const { orderedIds } = readBatchMetadata(interaction);
   if (orderedIds.length === 0) {
@@ -183,7 +183,7 @@ function buildChatReplyResult(
  * Returns empty defaults if the metadata is absent.
  */
 export function readBatchMetadata(
-  interaction: ReturnType<typeof pendingInteractions.get>,
+  interaction: ReturnType<typeof get>,
 ): QuestionBatchMetadata {
   const meta: Partial<QuestionBatchMetadata> | undefined =
     interaction?.metadata;

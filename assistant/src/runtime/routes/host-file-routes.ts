@@ -9,7 +9,7 @@ import { z } from "zod";
 import { HostFileProxy } from "../../daemon/host-file-proxy.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { SAME_ACTOR_FORBIDDEN_DESCRIPTION } from "../auth/same-actor.js";
-import * as pendingInteractions from "../pending-interactions.js";
+import { get } from "../pending-interactions.js";
 import { ConflictError, NotFoundError } from "./errors.js";
 import { assertHostProxyResultBinding } from "./host-proxy-result-binding.js";
 import { parseBody } from "./parse-body.js";
@@ -49,7 +49,7 @@ async function handleHostFileResult({ body, headers }: RouteHandlerArgs) {
   const { requestId, content, isError, imageData, audioData, audioMimeType } =
     parseBody(HostFileResultBodySchema, body);
 
-  const peeked = pendingInteractions.get(requestId);
+  const peeked = get(requestId);
   if (!peeked) {
     throw new NotFoundError("No pending interaction found for this requestId");
   }

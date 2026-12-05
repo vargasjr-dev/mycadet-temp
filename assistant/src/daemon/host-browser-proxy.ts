@@ -9,6 +9,7 @@ import {
   enforceSameActorOrErrorResult,
   unavailableSameUserClientError,
 } from "../runtime/auth/same-actor.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";

@@ -10,7 +10,7 @@ import { prepareComputerUseObservation } from "../../daemon/computer-use-observa
 import { findConversation } from "../../daemon/conversation-registry.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { SAME_ACTOR_FORBIDDEN_DESCRIPTION } from "../auth/same-actor.js";
-import * as pendingInteractions from "../pending-interactions.js";
+import { get, resolve } from "../pending-interactions.js";
 import { ConflictError, NotFoundError } from "./errors.js";
 import { assertHostProxyResultBinding } from "./host-proxy-result-binding.js";
 import { parseBody } from "./parse-body.js";
@@ -64,7 +64,7 @@ async function handleHostCuResult({ body, headers }: RouteHandlerArgs) {
     timings,
   } = parseBody(HostCuResultBodySchema, body);
 
-  const peeked = pendingInteractions.get(requestId);
+  const peeked = get(requestId);
   if (!peeked) {
     throw new NotFoundError("No pending interaction found for this requestId");
   }
@@ -89,7 +89,7 @@ async function handleHostCuResult({ body, headers }: RouteHandlerArgs) {
   // request was raised outside any turn, so there is no conversation and no CU
   // proxy to format the observation. Hand the raw fields to the waiting caller.
   if (peeked.conversationId === undefined) {
-    const interaction = pendingInteractions.resolve(requestId, "answered");
+    const interaction = resolve(requestId, "answered");
     interaction?.rpcResolve?.({
       axTree,
       axDiff,
@@ -105,12 +105,12 @@ async function handleHostCuResult({ body, headers }: RouteHandlerArgs) {
 
   const conversation = findConversation(peeked.conversationId);
   if (!conversation) {
-    pendingInteractions.resolve(requestId, "cancelled");
+    resolve(requestId, "cancelled");
     throw new NotFoundError("Conversation not found for host CU result");
   }
 
   if (!conversation.hostCuProxy) {
-    pendingInteractions.resolve(requestId, "cancelled");
+    resolve(requestId, "cancelled");
     throw new NotFoundError("No host CU proxy for conversation");
   }
 

@@ -31,7 +31,7 @@ import {
   enforceSameActorOrErrorResult,
   pickSameUserAutoResolve,
 } from "./auth/same-actor.js";
-import * as pendingInteractions from "./pending-interactions.js";
+import { register, resolve } from "./pending-interactions.js";
 
 const log = getLogger("host-observe");
 
@@ -218,7 +218,7 @@ export async function observeHostScreen(
       const timer = setTimeout(() => {
         // Resolve the tracker first so a late client POST is tolerated as a
         // no-op instead of double-resolving this promise.
-        if (!pendingInteractions.resolve(requestId, "cancelled")) {
+        if (!resolve(requestId, "cancelled")) {
           return;
         }
         broadcastMessage(
@@ -240,7 +240,7 @@ export async function observeHostScreen(
       // check above rejects a client that registered without one.
       const targetActorPrincipalId =
         assistantEventHub.getActorPrincipalIdForClient(targetClientId);
-      pendingInteractions.register(requestId, {
+      register(requestId, {
         kind: "host_cu",
         rpcResolve: (value) => {
           const observation = hostObservationFieldsSchema.safeParse(value);
@@ -287,7 +287,7 @@ export async function observeHostScreen(
           { targetClientId },
         );
       } catch (err) {
-        pendingInteractions.resolve(requestId, "cancelled");
+        resolve(requestId, "cancelled");
         log.warn({ requestId, err }, "Screen observation broadcast failed");
         resolvePromise({
           failureReason: `Failed to reach the desktop client: ${String(err)}`,

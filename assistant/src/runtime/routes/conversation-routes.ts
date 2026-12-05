@@ -177,7 +177,7 @@ import {
   resolveActorPrincipalIdForLocalGuardian,
 } from "../local-actor-identity.js";
 import { resolveLocalPrincipalTrustContext } from "../local-principal-trust.js";
-import * as pendingInteractions from "../pending-interactions.js";
+import { get, getByConversation, removeByConversation } from "../pending-interactions.js";
 import {
   publishConversationListAndMetadataChanged,
   publishConversationMessagesChanged,
@@ -531,7 +531,7 @@ async function expireOrphanedGuardianRequests(
   for (const req of sourceScoped) {
     // Skip requests that still have a live in-memory pending interaction —
     // they are not orphaned.
-    if (pendingInteractions.get(req.id)) {
+    if (get(req.id)) {
       continue;
     }
 
@@ -2594,7 +2594,7 @@ export async function handleSendMessage(
       // outlived a turn (e.g. a guardian approval still awaiting a channel
       // reply). The next visible send performs the cleanup instead.
       if (body.hidden !== true && conversation.hasAnyPendingConfirmation()) {
-        for (const interaction of pendingInteractions.getByConversation(
+        for (const interaction of getByConversation(
           mapping.conversationId,
         )) {
           if (interaction.kind === "confirmation") {
@@ -2619,7 +2619,7 @@ export async function handleSendMessage(
           }
         }
         conversation.denyAllPendingConfirmations();
-        pendingInteractions.removeByConversation(mapping.conversationId);
+        removeByConversation(mapping.conversationId);
       }
 
       // Expire any orphaned guardian requests that survived without a

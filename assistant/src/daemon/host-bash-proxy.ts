@@ -5,7 +5,7 @@ import {
   pickMostRecentSameUserClient,
   unavailableSameUserClientError,
 } from "../runtime/auth/same-actor.js";
-import * as pendingInteractions from "../runtime/pending-interactions.js";
+import { resolve } from "../runtime/pending-interactions.js";
 import { formatShellOutput } from "../tools/shared/shell-output.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import { getLogger } from "../util/logger.js";
@@ -189,7 +189,7 @@ export class HostBashProxy extends HostProxyBase<
       timedOut: boolean;
     },
   ): void {
-    pendingInteractions.resolve(requestId, "answered");
+    resolve(requestId, "answered");
     this.resolve(requestId, response);
   }
 }

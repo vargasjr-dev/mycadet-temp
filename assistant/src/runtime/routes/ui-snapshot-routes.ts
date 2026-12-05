@@ -28,7 +28,7 @@ import {
   SAME_ACTOR_FORBIDDEN_DESCRIPTION,
 } from "../auth/same-actor.js";
 import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
-import * as pendingInteractions from "../pending-interactions.js";
+import { get, register, resolve } from "../pending-interactions.js";
 import { BadRequestError, ForbiddenError } from "./errors.js";
 import { parseBody } from "./parse-body.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -89,7 +89,7 @@ async function handleUiSnapshot({
       const timer = setTimeout(() => {
         // Resolve the tracker first so a late client POST is tolerated as a
         // no-op instead of double-resolving this promise.
-        const entry = pendingInteractions.resolve(requestId, "cancelled");
+        const entry = resolve(requestId, "cancelled");
         if (!entry) {
           return;
         }
@@ -110,7 +110,7 @@ async function handleUiSnapshot({
       // fail `missing_target` on its own legitimate result.
       const targetActorPrincipalId =
         assistantEventHub.getActorPrincipalIdForClient(client.clientId);
-      pendingInteractions.register(requestId, {
+      register(requestId, {
         kind: "host_ui_snapshot",
         rpcResolve: (value) => {
           const result = hostUiSnapshotResultSchema.safeParse(value);
@@ -182,7 +182,7 @@ async function handleHostUiSnapshotResult({ body, headers }: RouteHandlerArgs) {
   // Late-delivery tolerance: if the pending interaction is already gone (the
   // request timed out), accept the post and move on — mirrors the other host
   // result routes.
-  const peeked = pendingInteractions.get(requestId);
+  const peeked = get(requestId);
   if (!peeked || peeked.kind !== "host_ui_snapshot") {
     return { accepted: true };
   }
@@ -215,7 +215,7 @@ async function handleHostUiSnapshotResult({ body, headers }: RouteHandlerArgs) {
     });
   }
 
-  const interaction = pendingInteractions.resolve(requestId, "answered");
+  const interaction = resolve(requestId, "answered");
   const payload: HostUiSnapshotResultPayload = {
     requestId,
     ...(pngBase64 !== undefined ? { pngBase64 } : {}),

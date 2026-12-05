@@ -23,6 +23,7 @@ import {
   broadcastMessage,
 } from "../runtime/assistant-event-hub.js";
 import { snapshotHostProxyActorPrincipalId } from "../runtime/auth/same-actor.js";
+// eslint-disable-next-line no-restricted-syntax -- seam work owns the conversion
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { POINT_AT_PROXY_TOOL } from "../tools/computer-use/skill-proxy-bridge.js";
 import type { ToolExecutionResult } from "../tools/types.js";

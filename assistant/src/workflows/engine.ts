@@ -63,7 +63,7 @@ import { deterministicStringify } from "./deterministic-stringify.js";
 import type * as JournalStore from "./journal-store.js";
 import type { WorkflowRunStatus } from "./journal-store.js";
 import type { runLeaf } from "./leaf-runner.js";
-import * as library from "./library.js";
+import { getWorkflow } from "./library.js";
 import { createWorkflowSandbox, WorkflowScriptError } from "./sandbox.js";
 
 const log = getLogger("workflow-engine");
@@ -972,7 +972,7 @@ export async function executeWorkflow(
       ) {
         source = cached.result.source;
       } else {
-        const saved = library.getWorkflow(childName);
+        const saved = getWorkflow(childName);
         if (!saved) {
           throw new WorkflowNotFoundError(childName);
         }
