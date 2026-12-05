@@ -20,7 +20,7 @@ import {
  * `slack-required-scopes-mirror.test.ts` (that check cannot live in the web
  * package alone: web tests cannot see this package's roster).
  */
-const REPO_ROOT = join(import.meta.dir, "..", "..", "..");
+const REPO_ROOT = join(import.meta.dir, "..", "..");
 
 const WEB_CATALOG_SOURCE = readFileSync(
   join(REPO_ROOT, "clients/web/src/lib/stt/language-catalog.ts"),

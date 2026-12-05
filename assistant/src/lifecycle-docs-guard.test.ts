@@ -12,7 +12,7 @@ import { describe, expect, it } from "bun:test";
  * See AGENTS.md for the conventions these tests enforce.
  */
 
-const REPO_ROOT = join(import.meta.dir, "../../..");
+const REPO_ROOT = join(import.meta.dir, "../..");
 
 describe("lifecycle docs guard", () => {
   it("repo-local commands live in skills directory, not commands directory", () => {

@@ -19,7 +19,7 @@ function manifestEntry(name: string): SkillToolEntry {
   const manifest = parseToolManifestFile(
     join(
       import.meta.dir,
-      "../config/bundled-skills/skill-management/TOOLS.json",
+      "./config/bundled-skills/skill-management/TOOLS.json",
     ),
   );
   const entry = manifest.tools.find((t) => t.name === name);

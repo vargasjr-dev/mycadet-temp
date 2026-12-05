@@ -634,7 +634,7 @@ describe("createSkillTool — required/type/enum validation", () => {
  */
 function subagentReadEntry(): SkillToolEntry {
   const manifest = parseToolManifestFile(
-    join(import.meta.dir, "../config/bundled-skills/subagent/TOOLS.json"),
+    join(import.meta.dir, "./config/bundled-skills/subagent/TOOLS.json"),
   );
   const entry = manifest.tools.find((t) => t.name === "subagent_read");
   if (!entry) {
@@ -771,7 +771,7 @@ describe("createSkillTool: parameter misuse redirects", () => {
 /** The subagent skill's real `subagent_spawn` manifest entry. */
 function subagentSpawnEntry(): SkillToolEntry {
   const manifest = parseToolManifestFile(
-    join(import.meta.dir, "../config/bundled-skills/subagent/TOOLS.json"),
+    join(import.meta.dir, "./config/bundled-skills/subagent/TOOLS.json"),
   );
   const entry = manifest.tools.find((t) => t.name === "subagent_spawn");
   if (!entry) {

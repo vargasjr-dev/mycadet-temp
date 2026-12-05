@@ -29,7 +29,7 @@ const KNOWN_BROKEN_FILES = new Set<string>([
   // Stale guard: PR #5 (docs trim) removed the .claude/skills/ tree and the
   // README lifecycle section this guard enforces. The rebrand workstream
   // owns rewriting it for the new canonical commands.
-  "src/__tests__/lifecycle-docs-guard.test.ts",
+  "src/lifecycle-docs-guard.test.ts",
   // QuickJS asyncify state wedges after an in-flight OOM/interrupt abort,
   // hanging the file until the per-file kill. Reproduces on main outside
   // CI; tracked separately from CI infra.

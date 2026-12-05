@@ -32,6 +32,7 @@ describe("isTrusted guard", () => {
         'grep -rn "isTrusted" assistant/src/ --include="*.ts"',
         'grep -v "__tests__"',
         'grep -v "node_modules"',
+        'grep -v "no-is-trusted-guard.test.ts"',
       ].join(" | ") + " || true",
       { encoding: "utf-8", cwd: repoRoot },
     );

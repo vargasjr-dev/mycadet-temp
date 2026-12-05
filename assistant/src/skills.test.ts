@@ -873,7 +873,6 @@ describe("bundled skill categories", () => {
       import.meta.dir,
       "..",
       "..",
-      "..",
       "skills",
       "skill-categories-catalog.yaml",
     );
@@ -940,13 +939,7 @@ describe("managed browser skill", () => {
 
 describe("ingress-dependent setup skills declare public-ingress intentionally", () => {
   const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
-  const FIRST_PARTY_SKILLS_DIR = join(
-    import.meta.dir,
-    "..",
-    "..",
-    "..",
-    "skills",
-  );
+  const FIRST_PARTY_SKILLS_DIR = join(import.meta.dir, "..", "..", "skills");
 
   function readSkillIncludes(
     dir: string,
@@ -1082,13 +1075,7 @@ describe("skill source ownership", () => {
     "config",
     "bundled-skills",
   );
-  const FIRST_PARTY_SKILLS_DIR = join(
-    import.meta.dir,
-    "..",
-    "..",
-    "..",
-    "skills",
-  );
+  const FIRST_PARTY_SKILLS_DIR = join(import.meta.dir, "..", "..", "skills");
 
   function collectSourceSkillIds(rootDir: string): string[] {
     return readdirSync(rootDir, { withFileTypes: true })

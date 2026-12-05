@@ -791,7 +791,7 @@ describe("skill_load tool", () => {
       readFileSync(
         join(
           import.meta.dir,
-          "../config/bundled-skills/computer-use/TOOLS.json",
+          "./config/bundled-skills/computer-use/TOOLS.json",
         ),
         "utf-8",
       ),

@@ -23,7 +23,7 @@ import { describe, expect, test } from "bun:test";
 
 /** Resolve the repo root from the assistant test directory. */
 function getRepoRoot(): string {
-  return join(import.meta.dir, "..", "..", "..");
+  return join(import.meta.dir, "..", "..");
 }
 
 function isTestFile(filePath: string): boolean {

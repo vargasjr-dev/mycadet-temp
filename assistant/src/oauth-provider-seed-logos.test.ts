@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import { PROVIDER_SEED_DATA } from "./oauth/seed-providers.js";
 
-const REPO_ROOT = dirname(dirname(dirname(import.meta.dir)));
+const REPO_ROOT = dirname(dirname(import.meta.dir));
 const WEB_PUBLIC_DIR = join(REPO_ROOT, "clients/web/public");
 const INTEGRATION_ICON_SOURCE = join(
   REPO_ROOT,

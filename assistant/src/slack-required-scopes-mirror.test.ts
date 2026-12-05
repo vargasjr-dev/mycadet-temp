@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
  * a real gap or flag a scope the manifest stopped asking for, so pin it to the
  * canonical source rather than trusting a comment to hold the line.
  */
-const REPO_ROOT = join(import.meta.dir, "..", "..", "..");
+const REPO_ROOT = join(import.meta.dir, "..", "..");
 
 const MANIFEST_SOURCE = readFileSync(
   join(REPO_ROOT, "skills/slack-app-setup/scripts/build-manifest.ts"),
