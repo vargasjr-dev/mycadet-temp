@@ -1,10 +1,11 @@
 /**
- * The account-level OPERATOR routes: the subscription state and the
- * waitlist flag. Both are cloud-owned — billing and cohort membership
- * never live on the node — so each row proxies verbatim to the cloud on
- * the operator's own credentials, the doctor's shape minus the assistant
- * addressing. An operator without a cloud token gets the 401 the dial
- * turns into a hidden profile section.
+ * The account-level OPERATOR route: the subscription state, waitlist
+ * folded in — a waitlisted user reads `plan: null` with reason
+ * `waitlisted`. Billing and cohort membership never live on the node,
+ * so the row proxies verbatim to the cloud on the operator's own
+ * credentials (the doctor's shape minus the assistant addressing). An
+ * operator without a cloud token gets the 401 the dial turns into a
+ * hidden profile section.
  */
 import { loopbackSafeFetch } from "../loopback-fetch";
 import { tokenAuthHeader } from "../cloud-auth";
@@ -17,11 +18,13 @@ import {
 } from "./cloud-proxy";
 
 /**
- * Proxy one account dial to the cloud. The paths are version-prefixed on
+ * Proxy the account dial to the cloud. The path is version-prefixed on
  * the cloud spelling (`/v1/account/...`) — the row's own pattern already
  * matched the caller's versioned or unversioned spelling.
  */
-async function proxyAccountDial(tailPath: string): Promise<Response | null> {
+export async function runAccountSubscriptionRoute(
+  _request: OperatorRequest,
+): Promise<Response> {
   const token = readOperatorCloudToken();
   if (!token) {
     return operatorError(
@@ -30,7 +33,7 @@ async function proxyAccountDial(tailPath: string): Promise<Response | null> {
     );
   }
   try {
-    return await loopbackSafeFetch(`${cloudOrigin()}${tailPath}`, {
+    return await loopbackSafeFetch(`${cloudOrigin()}/v1/account/subscription`, {
       method: "GET",
       headers: tokenAuthHeader(token),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
@@ -38,22 +41,4 @@ async function proxyAccountDial(tailPath: string): Promise<Response | null> {
   } catch {
     return operatorError("The cloud is unreachable.", 502);
   }
-}
-
-export async function runAccountSubscriptionRoute(
-  _request: OperatorRequest,
-): Promise<Response> {
-  return (
-    (await proxyAccountDial("/v1/account/subscription")) ??
-    operatorError("The account reads are unavailable.", 503)
-  );
-}
-
-export async function runAccountWaitlistRoute(
-  _request: OperatorRequest,
-): Promise<Response> {
-  return (
-    (await proxyAccountDial("/v1/account/waitlist")) ??
-    operatorError("The account reads are unavailable.", 503)
-  );
 }

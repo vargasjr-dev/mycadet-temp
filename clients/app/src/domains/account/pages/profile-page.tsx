@@ -19,7 +19,6 @@ import {
 import { useAssistantChoices } from "@app/assistant/use-assistant-choices";
 import {
   fetchAccountSubscription,
-  fetchAccountWaitlist,
   type AccountSubscription,
 } from "@app/domains/account/account-api";
 import { routes } from "@app/utils/routes";
@@ -162,37 +161,30 @@ function SubscriptionCard() {
   const [subscription, setSubscription] = useState<AccountSubscription | null>(
     null,
   );
-  const [waitlisted, setWaitlisted] = useState(false);
   const [readable, setReadable] = useState(false);
 
   useEffect(() => {
     let live = true;
-    void (async () => {
-      const [sub, waitlist] = await Promise.all([
-        fetchAccountSubscription(),
-        fetchAccountWaitlist(),
-      ]);
+    void fetchAccountSubscription().then((result) => {
       if (!live) return;
-      if (sub.ok) {
-        setSubscription(sub.data);
+      if (result.ok) {
+        setSubscription(result.data);
         setReadable(true);
       }
-      if (waitlist.ok && waitlist.data.waitlisted) setWaitlisted(true);
-    })();
+    });
     return () => {
       live = false;
     };
   }, []);
 
-  if (!readable) return null;
+  if (!readable || !subscription) return null;
+  const waitlisted =
+    subscription.plan === null && subscription.reason === "waitlisted";
   return (
     <ProfileCard label={t("profilePage.subscriptionSection")}>
       <DetailRow
         label={t("profilePage.planLabel")}
-        value={
-          subscription?.plan ??
-          (waitlisted ? t("profilePage.noSubscription") : null)
-        }
+        value={subscription.plan ?? t("profilePage.noSubscription")}
       />
       {waitlisted && (
         <p className="text-body-medium-lighter text-[var(--content-tertiary)]">

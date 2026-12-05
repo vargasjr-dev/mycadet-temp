@@ -1,16 +1,14 @@
 /**
- * The account-level operator rows: the two versioned spellings match the
- * route table, and a dial without a cloud token reads as the 401 the
- * bundle turns into a hidden profile section.
+ * The account-level operator row: the versioned spellings match the
+ * route table, the waitlist spelling is gone (it folds into the
+ * subscription read's reason), and a dial without a cloud token reads
+ * as the 401 the bundle turns into a hidden profile section.
  */
 import { describe, expect, test } from "bun:test";
 
 import type { OperatorRequest } from "./routes";
 import { OPERATOR_ROUTES } from "./routes.js";
-import {
-  runAccountSubscriptionRoute,
-  runAccountWaitlistRoute,
-} from "./account.js";
+import { runAccountSubscriptionRoute } from "./account.js";
 
 function rowFor(method: string, path: string) {
   return OPERATOR_ROUTES.find(
@@ -18,13 +16,12 @@ function rowFor(method: string, path: string) {
   );
 }
 
-describe("account operator rows", () => {
+describe("the account subscription row", () => {
   test("both versioned spellings match the route table", () => {
     expect(rowFor("GET", "/v1/account/subscription")).toBeDefined();
     expect(rowFor("GET", "/api/account/subscription")).toBeDefined();
-    expect(rowFor("GET", "/v1/account/waitlist")).toBeDefined();
-    expect(rowFor("GET", "/api/account/waitlist")).toBeDefined();
     expect(rowFor("GET", "/account/subscription")).toBeUndefined();
+    expect(rowFor("GET", "/v1/account/waitlist")).toBeUndefined();
     expect(rowFor("GET", "/v1/account/unknown")).toBeUndefined();
   });
 
@@ -39,7 +36,5 @@ describe("account operator rows", () => {
     };
     const subscription = await runAccountSubscriptionRoute(request);
     expect(subscription.status).toBe(401);
-    const waitlist = await runAccountWaitlistRoute(request);
-    expect(waitlist.status).toBe(401);
   });
 });
