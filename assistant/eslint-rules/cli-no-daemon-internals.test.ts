@@ -1,7 +1,7 @@
 import tsParser from "@typescript-eslint/parser";
 import { RuleTester } from "eslint";
 
-import rule from "../cli-no-daemon-internals.js";
+import rule from "./cli-no-daemon-internals.js";
 
 const tester = new RuleTester({
   languageOptions: {
