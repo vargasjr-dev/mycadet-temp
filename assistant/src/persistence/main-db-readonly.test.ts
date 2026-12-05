@@ -16,7 +16,11 @@ describe("main DB read-only mode (resource monitor posture)", () => {
   test("probe subprocess: reads work, main writes fail, telemetry stays writable", () => {
     const workspaceDir = mkdtempSync(join(tmpdir(), "readonly-probe-"));
     try {
-      const probePath = join(import.meta.dir, "main-db-readonly-probe.ts");
+      const probePath = join(
+        import.meta.dir,
+        "__tests__",
+        "main-db-readonly-probe.ts",
+      );
       const result = Bun.spawnSync({
         cmd: ["bun", probePath],
         env: { ...process.env, CADET_WORKSPACE_DIR: workspaceDir },

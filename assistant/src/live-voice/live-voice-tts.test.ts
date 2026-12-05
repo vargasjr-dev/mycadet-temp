@@ -619,7 +619,7 @@ describe("streamLiveVoiceTtsAudio", () => {
 
   test("keeps live voice TTS behind the registry instead of direct provider SDKs", () => {
     const source = readFileSync(
-      new URL("../live-voice-tts.ts", import.meta.url),
+      new URL("./live-voice-tts.ts", import.meta.url),
       "utf8",
     );
 

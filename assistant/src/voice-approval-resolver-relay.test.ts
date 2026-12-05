@@ -178,7 +178,7 @@ describe("voice approval atomic decide (ATL-463)", () => {
   });
 
   test("no reopen machinery exists in the decision cluster", () => {
-    const approvalsDir = join(import.meta.dir, "..", "approvals");
+    const approvalsDir = join(import.meta.dir, "approvals");
     for (const file of [
       "guardian-request-resolvers.ts",
       "guardian-decision-primitive.ts",

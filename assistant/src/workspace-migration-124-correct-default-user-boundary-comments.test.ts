@@ -48,14 +48,7 @@ function readDefault(): string {
 /** The shipped bundled template a fresh install seeds via ensurePromptFiles(). */
 function bundledTemplate(): string {
   return readFileSync(
-    join(
-      import.meta.dirname!,
-      "..",
-      "prompts",
-      "templates",
-      "users",
-      "default.md",
-    ),
+    join(import.meta.dirname!, "prompts", "templates", "users", "default.md"),
     "utf-8",
   );
 }

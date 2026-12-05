@@ -67,7 +67,7 @@ const ASCII_FILENAME = "character-ascii.txt";
 const MANIFEST_FILENAME = "avatar.json";
 const NATIVE_RENDER_TEST_TIMEOUT_MS = 15_000;
 const IDENTITY_TEMPLATE_PATH = fileURLToPath(
-  new URL("../../prompts/templates/IDENTITY.md", import.meta.url),
+  new URL("../prompts/templates/IDENTITY.md", import.meta.url),
 );
 
 /** A 4x4 PNG of one red (#c81e1e), so an accent can be read out of it. */

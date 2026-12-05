@@ -17,7 +17,7 @@ import {
 import { _resetHeartbeatServiceForTests } from "../workspace/heartbeat-service.js";
 import { startWorkspaceGitHeartbeat } from "./workspace-git-heartbeat.js";
 
-const SRC_ROOT = join(import.meta.dir, "../..");
+const SRC_ROOT = join(import.meta.dir, "..");
 
 describe("workspace git heartbeat on the monitoring worker", () => {
   afterEach(async () => {
