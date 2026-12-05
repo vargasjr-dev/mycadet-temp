@@ -520,6 +520,16 @@ jobs:
         working-directory: qa
         run: bun test docker-hatch.test.ts
 
+      - name: Upload cadet-test logs
+        # Gathered unconditionally — a green run's logs are the baseline a
+        # red run's readyz stall gets diffed against.
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: docker-hatch-logs
+          path: /tmp/cadet-qa-logs-*
+          if-no-files-found: ignore
+
   push-assistant-image:
     # The registry push IS the publish step: it only runs once the hatch
     # suite has booted the locally built images, and on dev only on main for

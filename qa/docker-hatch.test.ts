@@ -12,10 +12,21 @@
  * pipeline passes digest refs of the images it just pushed; PR QA passes
  * locally built tags. Missing refs fail the suite: a release must never
  * pass because its detector was unconfigured.
+ *
+ * Every invocation streams its full stdout/stderr into a dedicated log
+ * dir under the runner's tmp (`cadet-qa-logs-*`); the CI workflows gather
+ * that dir and upload it as the debugging artifact when the run ends.
  */
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -38,29 +49,62 @@ if (missingImageEnv.length > 0) {
   );
 }
 
-/** Spawn cadet-test with this suite's sandboxed state root. */
+/**
+ * Spawn cadet-test with this suite's sandboxed state root.
+ *
+ * stdout and stderr stream straight into files in this run's dedicated
+ * log directory (NOT the state root — afterAll wipes that). The log dir
+ * survives the suite on purpose: the CI workflows upload it as the
+ * debugging artifact when the run ends. Error messages stay one line and
+ * point there instead of inlining output.
+ */
+let invocationSeq = 0;
 function runCadetCli(args: string[]): {
   status: number | null;
   stdout: string;
   stderr: string;
+  logBase: string;
 } {
-  return spawnSync(
-    process.execPath,
-    [join(import.meta.dir, "cadet-test.ts"), ...args],
-    {
-      encoding: "utf8",
-      maxBuffer: 32 * 1024 * 1024,
-      env: { ...process.env, CADET_TEST_STATE_ROOT: stateRoot },
-      timeout: 10 * 60_000,
-    },
+  invocationSeq += 1;
+  const logBase = join(
+    logDir,
+    `${String(invocationSeq).padStart(2, "0")}-${args[0] ?? "cadet"}`,
   );
-}
-
-function tail(output: string, lines = 20): string {
-  return output.trim().split("\n").slice(-lines).join("\n");
+  const stdoutFd = openSync(`${logBase}.stdout.log`, "w");
+  const stderrFd = openSync(`${logBase}.stderr.log`, "w");
+  try {
+    const r = spawnSync(
+      process.execPath,
+      [join(import.meta.dir, "cadet-test.ts"), ...args],
+      {
+        encoding: "utf8",
+        env: { ...process.env, CADET_TEST_STATE_ROOT: stateRoot },
+        stdio: ["ignore", stdoutFd, stderrFd],
+        timeout: 10 * 60_000,
+      },
+    );
+    if (r.error) {
+      appendFileSync(
+        `${logBase}.stderr.log`,
+        `\n[spawn error: ${r.error.message}]\n`,
+      );
+    }
+    return {
+      status: r.status,
+      stdout: readFileSync(`${logBase}.stdout.log`, "utf8"),
+      stderr: readFileSync(`${logBase}.stderr.log`, "utf8"),
+      logBase,
+    };
+  } finally {
+    closeSync(stdoutFd);
+    closeSync(stderrFd);
+  }
 }
 
 const stateRoot = mkdtempSync(join(tmpdir(), "cadet-qa-state-"));
+// Deliberately a separate dir from stateRoot and deliberately not cleaned
+// up: the workflow's artifact step gathers it after the suite exits.
+const logDir = mkdtempSync(join(tmpdir(), "cadet-qa-logs-"));
 const instance = `qa-${randomUUID().slice(0, 8)}`;
 
 describe("docker hatch", () => {
@@ -68,15 +112,7 @@ describe("docker hatch", () => {
     const r = runCadetCli(["hatch", "--remote", "docker", "--name", instance]);
     if (r.status !== 0) {
       throw new Error(
-        // Both streams matter: stderr carries the hatch's warnings (the
-        // missing-LLM-key notice), stdout carries its narrative — the
-        // per-second readiness lines and the container-log tails it dumps
-        // when the ready-wait gives up (3 containers × 40 lines ≈ 130
-        // lines). Preferring stderr here (the old
-        // `tail(r.stderr || r.stdout)`) threw away exactly the evidence a
-        // timed-out hatch exists to report (dev-release 47522034001's
-        // 600s readyz stall showed only the key warning).
-        `cadet-test hatch --remote docker failed\n${tail(`${r.stdout}\n${r.stderr}`, 150)}`,
+        `cadet-test hatch --remote docker failed (exit ${r.status}) — full logs in ${logDir}`,
       );
     }
   }, 15 * 60_000);
@@ -102,9 +138,7 @@ describe("docker hatch", () => {
     ]);
     if (r.status !== 0) {
       throw new Error(
-        `cadet-test exec assistant credentials list failed (exit ${r.status})\n` +
-          `stdout tail: ${JSON.stringify(tail(r.stdout))}\n` +
-          `stderr tail: ${JSON.stringify(tail(r.stderr))}`,
+        `cadet-test exec assistant credentials list failed (exit ${r.status}) — full logs in ${logDir}`,
       );
     }
 
@@ -123,9 +157,7 @@ describe("docker hatch", () => {
       };
     } catch {
       throw new Error(
-        `assistant credentials list --json did not print a JSON line\n` +
-          `stdout tail: ${JSON.stringify(tail(r.stdout))}\n` +
-          `stderr tail: ${JSON.stringify(tail(r.stderr))}`,
+        `assistant credentials list --json did not print a JSON line — full logs in ${logDir}`,
       );
     }
     expect(parsed.ok).toBe(true);

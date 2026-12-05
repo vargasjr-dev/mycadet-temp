@@ -83,6 +83,16 @@ jobs:
         if: ${{ steps.edited.outputs.count != '0' }}
         run: bun install --frozen-lockfile --filter=@mycadet/qa --filter=@mycadet/cli
 
+      # The suite drives the hatched instance through the real `cadet` CLI,
+      # so pack and install it from this PR's source (the same steps the
+      # release pipeline runs before its integration job).
+      - name: Pack and install the CLI
+        if: ${{ steps.edited.outputs.count != '0' }}
+        run: |
+          bun scripts/pack-npm-cli.ts --version "0.0.0-pr${{ github.event.pull_request.number }}" --out /tmp/npm-dist
+          npm install -g /tmp/npm-dist/package.tgz
+          cadet --version
+
       - name: Set up Docker Buildx
         if: ${{ steps.edited.outputs.count != '0' }}
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -131,3 +141,13 @@ jobs:
           CADET_GATEWAY_IMAGE: qa-pr-gateway:pr
           CADET_CREDENTIAL_EXECUTOR_IMAGE: qa-pr-credential-executor:pr
         run: bun test ${{ steps.edited.outputs.files }}
+
+      - name: Upload cadet-test logs
+        # Gathered unconditionally — a green run's logs are the baseline a
+        # red run's readyz stall gets diffed against.
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pr-qa-cadet-logs
+          path: /tmp/cadet-qa-logs-*
+          if-no-files-found: ignore
