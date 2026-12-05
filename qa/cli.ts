@@ -129,7 +129,9 @@ function requireApiKey(): void {
   }
 }
 
-function pushImage(options: { wait?: boolean } = {}): void {
+function pushImage(
+  options: { wait?: boolean; registryImage?: string } = {},
+): void {
   requireApiKey();
   runBaseten(buildImagePushArgs(options), "Image push failed");
 }
