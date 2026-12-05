@@ -173,7 +173,7 @@ describe("resolveCallingPluginName real child", () => {
     const workspace = mkdtempSync(join(tmpdir(), "plugin-name-child-"));
     const scriptDir = join(workspace, "plugins/sms/skills/sms-setup/scripts");
     mkdirSync(scriptDir, { recursive: true });
-    const helper = join(import.meta.dir, "..", "plugin-name-env.ts");
+    const helper = join(import.meta.dir, "plugin-name-env.ts");
     const scriptPath = join(scriptDir, "echo-plugin-name.ts");
     writeFileSync(
       scriptPath,
@@ -210,7 +210,7 @@ console.log(JSON.stringify({ name: resolveCallingPluginName() ?? null }));
     const workspace = mkdtempSync(join(tmpdir(), "plugin-name-env-child-"));
     const scriptDir = join(workspace, "scratch");
     mkdirSync(scriptDir, { recursive: true });
-    const helper = join(import.meta.dir, "..", "plugin-name-env.ts");
+    const helper = join(import.meta.dir, "plugin-name-env.ts");
     const scriptPath = join(scriptDir, "echo-plugin-name.ts");
     writeFileSync(
       scriptPath,

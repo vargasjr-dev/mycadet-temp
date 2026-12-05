@@ -239,7 +239,7 @@ async function lostUnder(
   const child = Bun.spawn(
     [
       process.execPath,
-      join(import.meta.dir, "fixtures", "buffer-appender.ts"),
+      join(import.meta.dir, "__tests__", "fixtures", "buffer-appender.ts"),
       bufferPath,
       String(count),
       tag,

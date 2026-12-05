@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import { getAllDefaultPlugins } from "../index.js";
 
-const PLUGIN_DIR = join(import.meta.dir, "..");
+const PLUGIN_DIR = import.meta.dir;
 
 function walkFiles(dir: string): string[] {
   const files: string[] = [];

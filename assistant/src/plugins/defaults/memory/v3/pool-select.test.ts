@@ -60,7 +60,7 @@ let providerStub: Provider | null = null;
 let selectorContextMockActive = false;
 let selectorMaxInputTokens = 200_000;
 const registryModule: typeof import("../../../../providers/registry.js") =
-  createRequire(import.meta.url)("../../../../../providers/registry.js");
+  createRequire(import.meta.url)("../../../../providers/registry.js");
 const registryReal = { ...registryModule };
 
 interface ProviderCall {

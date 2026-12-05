@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
-const PLUGIN_API_DIR = join(import.meta.dir, "..");
+const PLUGIN_API_DIR = import.meta.dir;
 
 let probeDir: string | null = null;
 

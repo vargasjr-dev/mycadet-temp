@@ -1,5 +1,4 @@
 import { readdirSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 /**
@@ -52,7 +51,7 @@ const FROZEN_DUPLICATE_PREFIX_GROUPS: Record<string, readonly string[]> = {
 const MIGRATION_FILE_PATTERN = /^(\d+[a-z]?)-.+\.ts$/;
 
 function collectPrefixGroups(): Map<string, string[]> {
-  const migrationsDir = join(import.meta.dir, "..");
+  const migrationsDir = import.meta.dir;
   const groups = new Map<string, string[]>();
   for (const fileName of readdirSync(migrationsDir).sort()) {
     if (fileName.endsWith(".test.ts")) {
