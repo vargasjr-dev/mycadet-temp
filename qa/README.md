@@ -8,19 +8,18 @@ the session, not a flag on the manager.
 
 ## How the image builds
 
-Two build paths, one image:
+One command, two sources — Baseten builds from exactly one:
 
-- **GitHub Actions** (`.github/workflows/qa-image.yaml`): the runner has full
-  egress, so the Android SDK layer builds for real — SDK, emulator, and the
-  `google_apis` system image land in the image. It pushes
-  `docker.io/mycadet/cadet-qa` (latest + a `run-<sha>` tag); the Baseten side
-  imports it with
-  `baseten sandbox image push --name cadet-qa --registry-image docker.io/mycadet/cadet-qa:latest --wait`
-  — manual until a `BASETEN_API_KEY` secret makes it a workflow step.
-- **`bun qa/index.ts image push`** (Baseten's own builder): works, but the
-  builder cannot reach `dl.google.com`, so the Android SDK layer records
+- **`bun qa/cli.ts image push`** builds `qa/` Baseten-side. The builder
+  cannot reach `dl.google.com`, so the Android SDK layer records
   `SDK-UNAVAILABLE` and ships without it — desktop and web scenarios are
-  unaffected. Use the Actions path when the Android layer matters.
+  unaffected.
+- **`bun qa/cli.ts image push --registry-image docker.io/mycadet/cadet-qa:latest`**
+  imports an image another builder pushed to a registry. This is the egress
+  path for the Android layer: Baseten accepts only a directory build or a
+  registry import (no local-image upload), so build where `dl.google.com` is
+  reachable — e.g. a docker build on any egress machine — push to the
+  registry, then import with this command.
 
 ## The docker hatch integration suite
 
@@ -80,10 +79,10 @@ automatically and everything just gets fast.
 ## Usage
 
 ```sh
-bun qa/index.ts image push                        # once per toolchain change
-bun qa/index.ts create --name qa-desktop-1108     # publishes the volume, then creates
-bun qa/index.ts exec --name qa-desktop-1108 -- <command>...
-bun qa/index.ts delete --name qa-desktop-1108
+bun qa/cli.ts image push                        # once per toolchain change
+bun qa/cli.ts create --name qa-desktop-1108     # publishes the volume, then creates
+bun qa/cli.ts exec --name qa-desktop-1108 -- <command>...
+bun qa/cli.ts delete --name qa-desktop-1108
 ```
 
 The Baseten CLI authenticates from `BASETEN_API_KEY` (vaulted as
@@ -134,18 +133,18 @@ tests don't run that binary.
 
 ```sh
 # desktop — build the Electron client, run its per-file suite under Xvfb
-bun qa/index.ts exec --name qa-desktop-1108 -- \
+bun qa/cli.ts exec --name qa-desktop-1108 -- \
   sh -c 'cd /qa && bun install --frozen-lockfile --ignore-scripts && cd clients/linux && bun install --frozen-lockfile --ignore-scripts && bun run build && xvfb-run -a bun scripts/run-tests.ts'
 
 # android — boot the emulator (TCG: minutes), build, install, drive
-bun qa/index.ts exec --name qa-android-1108 -- sh /qa/qa/scripts/android/boot-emulator.sh start
-bun qa/index.ts exec --name qa-android-1108 -- \
+bun qa/cli.ts exec --name qa-android-1108 -- sh /qa/qa/scripts/android/boot-emulator.sh start
+bun qa/cli.ts exec --name qa-android-1108 -- \
   sh -c 'cd /qa/clients/android && bun install --frozen-lockfile --ignore-scripts && bun run build && ./gradlew assembleDebug'
-bun qa/index.ts exec --name qa-android-1108 -- sh /qa/qa/scripts/android/boot-emulator.sh wait
-bun qa/index.ts exec --name qa-android-1108 -- sh /qa/qa/scripts/android/drive.sh
+bun qa/cli.ts exec --name qa-android-1108 -- sh /qa/qa/scripts/android/boot-emulator.sh wait
+bun qa/cli.ts exec --name qa-android-1108 -- sh /qa/qa/scripts/android/drive.sh
 
 # web — the image's Chromium libs cover the Playwright suite
-bun qa/index.ts exec --name qa-web-1108 -- \
+bun qa/cli.ts exec --name qa-web-1108 -- \
   sh -c 'cd /qa/clients/web && bun install --frozen-lockfile --ignore-scripts && bun run test'
 ```
 

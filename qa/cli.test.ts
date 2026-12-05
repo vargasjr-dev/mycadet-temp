@@ -6,7 +6,7 @@ import {
   buildImagePushArgs,
   buildVolumePushArgs,
   resolveVolumeRef,
-} from "./index";
+} from "./cli";
 
 describe("buildImagePushArgs", () => {
   test("pushes the cadet-QA image from its own directory", () => {
@@ -24,6 +24,21 @@ describe("buildImagePushArgs", () => {
 
   test("--no-wait drops the wait flag", () => {
     expect(buildImagePushArgs({ wait: false })).not.toContain("--wait");
+  });
+
+  test("--registry-image swaps the source from the directory to the registry", () => {
+    expect(
+      buildImagePushArgs({ registryImage: "docker.io/mycadet/cadet-qa:latest" }),
+    ).toEqual([
+      "sandbox",
+      "image",
+      "push",
+      "--name",
+      "cadet-qa",
+      "--registry-image",
+      "docker.io/mycadet/cadet-qa:latest",
+      "--wait",
+    ]);
   });
 });
 

@@ -7,7 +7,7 @@
 # the tree.
 #
 # Build & push from the repo root:
-#   bun qa/index.ts image push
+#   bun qa/cli.ts image push
 #
 # The Android SDK layer is deliberately best-effort: Baseten's image builder
 # cannot reach dl.google.com today ("IO exception while downloading

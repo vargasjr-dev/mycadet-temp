@@ -9,10 +9,10 @@
  *
  * Usage:
  *
- *   bun qa/index.ts image push
- *   bun qa/index.ts create --name qa-desktop-1108
- *   bun qa/index.ts exec --name qa-desktop-1108 -- <command>...
- *   bun qa/index.ts delete --name qa-desktop-1108
+ *   bun qa/cli.ts image push [--registry-image <ref>]
+ *   bun qa/cli.ts create --name qa-desktop-1108
+ *   bun qa/cli.ts exec --name qa-desktop-1108 -- <command>...
+ *   bun qa/cli.ts delete --name qa-desktop-1108
  *
  * Create publishes the cadet-qa VOLUME first (the repo, its installs, both
  * prebuilt client dists) and mounts it at /qa — see the
@@ -49,16 +49,25 @@ const QA_VOLUME_NAMESPACE_ENV = "BASETEN_VOLUME_NAMESPACE";
 /** The account ceiling on sandbox memory — Baseten rejects bigger creates with a 429. */
 const QA_SANDBOX_MEMORY_MB = 4096;
 
-/** Assemble the `baseten sandbox image push` argv. Exported for the tests. */
-export function buildImagePushArgs(options: { wait?: boolean } = {}): string[] {
+/**
+ * Assemble the `baseten sandbox image push` argv. Baseten builds from
+ * exactly one source: `--dir` (it builds this directory Baseten-side) or
+ * `--registry-image` (it imports an image another builder pushed — the
+ * egress path, since Baseten's builder can't reach dl.google.com for the
+ * Android SDK). Exported for the tests.
+ */
+export function buildImagePushArgs(
+  options: { wait?: boolean; registryImage?: string } = {},
+): string[] {
   return [
     "sandbox",
     "image",
     "push",
     "--name",
     QA_IMAGE_NAME,
-    "--dir",
-    import.meta.dir,
+    ...(options.registryImage
+      ? ["--registry-image", options.registryImage]
+      : ["--dir", import.meta.dir]),
     ...(options.wait ?? true ? ["--wait"] : []),
   ];
 }
@@ -218,9 +227,12 @@ const COMMANDS: Record<string, (argv: string[]) => void> = {
   image: (argv) => {
     const [sub, ...rest] = argv;
     if (sub !== "push") {
-      throw new Error("usage: image push [--no-wait]");
+      throw new Error("usage: image push [--registry-image <ref>] [--no-wait]");
     }
-    pushImage({ wait: !rest.includes("--no-wait") });
+    pushImage({
+      wait: !rest.includes("--no-wait"),
+      registryImage: flag(rest, "--registry-image") ?? undefined,
+    });
   },
   create: (argv) => {
     createSandbox(requireName(argv, "create"))
@@ -250,7 +262,7 @@ if (import.meta.main) {
   const [command, ...argv] = process.argv.slice(2);
   const handler = command ? COMMANDS[command] : undefined;
   if (!handler) {
-    console.error("usage: bun qa/index.ts <image|create|exec|delete> [args]");
+    console.error("usage: bun qa/cli.ts <image|create|exec|delete> [args]");
     process.exit(2);
   }
   handler(argv);
