@@ -2,7 +2,7 @@
  * Refreshes provider state after a credential rotation.
  */
 
-import { getConfig, invalidateConfigCache } from "../../config/loader.js";
+import { invalidateConfigCache } from "../../config/loader.js";
 import { evictConversationsForReload } from "../../daemon/conversation-store.js";
 import { clearEmbeddingBackendCache } from "../../persistence/embeddings/embedding-backend.js";
 import { credentialKey } from "../../security/credential-key.js";
@@ -15,7 +15,7 @@ const log = getLogger("credential-rotation");
 export async function refreshProvidersAfterSecretChange(): Promise<void> {
   clearEmbeddingBackendCache();
   invalidateConfigCache();
-  await initializeProviders(getConfig());
+  await initializeProviders();
 
   // Provider instances are captured when conversations are created, so a key
   // change must evict or mark them stale before the next turn. Best-effort:

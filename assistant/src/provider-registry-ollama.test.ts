@@ -1,16 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
 import { useMemorySecureKeys } from "./__tests__/helpers/secure-keys.js";
-
-useMemorySecureKeys();
+import { setConfig } from "./__tests__/helpers/set-config.js";
 import { LLMSchema } from "./config/schemas/llm.js";
 import {
   getProvider,
   initializeProviders,
   listProviders,
+  type ProvidersConfig,
 } from "./providers/registry.js";
 
+useMemorySecureKeys();
+
 const baseLlm = LLMSchema.parse({});
+
+/** Seed the workspace config the registry now reads itself. */
+function useProvidersConfig(config: ProvidersConfig): void {
+  setConfig("llm", config.llm);
+  setConfig("services", config.services);
+}
 
 function ollamaConfig(webSearch: { provider: "inference-provider-native" }) {
   return {
@@ -39,11 +47,8 @@ function ollamaConfig(webSearch: { provider: "inference-provider-native" }) {
 
 describe("provider registry (ollama)", () => {
   test("registers ollama when selected provider has no API key", async () => {
-    await initializeProviders(
-      ollamaConfig({
-        provider: "inference-provider-native",
-      }),
-    );
+    useProvidersConfig(ollamaConfig({ provider: "inference-provider-native" }));
+    await initializeProviders();
 
     const provider = getProvider("ollama");
     expect(provider.name).toBe("ollama");
@@ -51,11 +56,8 @@ describe("provider registry (ollama)", () => {
   });
 
   test("managed native web search preference does not make ollama a cloud web-search provider", async () => {
-    await initializeProviders(
-      ollamaConfig({
-        provider: "inference-provider-native",
-      }),
-    );
+    useProvidersConfig(ollamaConfig({ provider: "inference-provider-native" }));
+    await initializeProviders();
 
     const provider = getProvider("ollama");
     expect(provider.name).toBe("ollama");

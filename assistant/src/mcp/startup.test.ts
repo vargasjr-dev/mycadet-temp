@@ -15,6 +15,8 @@
 
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 
+import { setWorkspaceMcp } from "../__tests__/helpers/set-workspace-mcp.js";
+
 function startResult(servers: unknown[] = []) {
   return {
     servers,
@@ -34,6 +36,7 @@ const start = jest.fn(async () => startResult());
 mock.module("./manager.js", () => ({
   getMcpServerManager: () => ({
     start,
+    stop: jest.fn(async () => {}),
     callTool: jest.fn(),
     getClient: () => undefined,
   }),
@@ -97,6 +100,7 @@ function workspaceConfigWith(serverId: string) {
 
 afterEach(() => {
   start.mockClear();
+  setWorkspaceMcp({});
   __resetRegistryForTesting();
 });
 
@@ -106,32 +110,26 @@ describe("startConfiguredMcpServers", () => {
       startResult([serverReporting("fastmail", "search_email")]),
     );
 
-    const registered = await startConfiguredMcpServers(
-      workspaceConfigWith("fastmail"),
-    );
+    setWorkspaceMcp(workspaceConfigWith("fastmail").servers);
+    await startConfiguredMcpServers();
 
-    expect(registered.registeredToolCount).toBe(1);
-    expect(registered.connectedServerCount).toBe(1);
     expect(getTool("mcp__fastmail__search_email")).toBeDefined();
   });
 
   test("does nothing when no servers are configured", async () => {
-    const registered = await startConfiguredMcpServers(undefined);
+    await startConfiguredMcpServers();
 
-    expect(registered.registeredToolCount).toBe(0);
-    expect(registered.configuredServerCount).toBe(0);
     expect(start).not.toHaveBeenCalled();
   });
 
   test("a server that cannot be started leaves the process running", async () => {
     start.mockRejectedValueOnce(new Error("connection refused"));
 
-    const registered = await startConfiguredMcpServers(
-      workspaceConfigWith("fastmail"),
-    );
+    setWorkspaceMcp(workspaceConfigWith("fastmail").servers);
+    await startConfiguredMcpServers();
 
-    expect(registered.registeredToolCount).toBe(0);
-    expect(registered.configuredServerCount).toBe(1);
+    expect(start).toHaveBeenCalled();
+    expect(getTool("mcp__fastmail__search_email")).toBeUndefined();
   });
 });
 
@@ -140,11 +138,13 @@ describe("restartConfiguredMcpServers", () => {
     start.mockResolvedValueOnce(
       startResult([serverReporting("fastmail", "search_email")]),
     );
-    await startConfiguredMcpServers(workspaceConfigWith("fastmail"));
+    setWorkspaceMcp(workspaceConfigWith("fastmail").servers);
+    await startConfiguredMcpServers();
     expect(getTool("mcp__fastmail__search_email")).toBeDefined();
 
-    // The test workspace config declares no MCP servers, which is what a
+    // The config on disk now declares no MCP servers, which is what a
     // removed or disabled one looks like on the next connect.
+    setWorkspaceMcp({});
     await restartConfiguredMcpServers();
 
     expect(
@@ -159,9 +159,12 @@ describe("restartConfiguredMcpServers", () => {
     start.mockResolvedValueOnce(
       startResult([serverReporting("fastmail", "search_email")]),
     );
-    await startConfiguredMcpServers(workspaceConfigWith("fastmail"));
+    setWorkspaceMcp(workspaceConfigWith("fastmail").servers);
+    await startConfiguredMcpServers();
     start.mockClear();
 
+    // The config on disk changed under the process: the server is gone.
+    setWorkspaceMcp({});
     await restartConfiguredMcpServers();
 
     expect(

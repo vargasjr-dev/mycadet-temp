@@ -17,6 +17,7 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeys } from "./__tests__/helpers/secure-keys.js";
+import { setConfig } from "./__tests__/helpers/set-config.js";
 
 // ---------------------------------------------------------------------------
 // Mock hygiene — `mock.module` patches loaded modules in place, and those
@@ -172,6 +173,10 @@ function makeConfig(overrides?: Record<string, unknown>) {
 
 describe("inference-no-mode-boot-e2e: config without services.inference.mode", () => {
   beforeEach(() => {
+    // Seed the workspace config the registry reads itself.
+    setConfig("llm", makeConfig().llm);
+    setConfig("services", makeConfig().services);
+
     // Clear vault and connection registry between tests.
     for (const k of Object.keys(mockVault)) {
       delete mockVault[k];
@@ -224,7 +229,7 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
   test("initializeProviders registers anthropic user-key when vault has a credential", async () => {
     mockVault[credentialKey("anthropic", "api_key")] = "sk-ant-test-key";
 
-    await initializeProviders(makeConfig());
+    await initializeProviders();
 
     expect(listProviders()).toContain("anthropic");
     expect(getProviderRoutingSource("anthropic")).toBe("user-key");
@@ -232,7 +237,7 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
 
   test("initializeProviders skips anthropic when vault has no credential", async () => {
     // No key in vault.
-    await initializeProviders(makeConfig());
+    await initializeProviders();
 
     expect(listProviders()).not.toContain("anthropic");
     expect(getProviderRoutingSource("anthropic")).toBeUndefined();
@@ -242,7 +247,7 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
     mockVault[credentialKey("anthropic", "api_key")] = "sk-ant-test";
     mockVault[credentialKey("openai", "api_key")] = "sk-openai-test";
 
-    await initializeProviders(makeConfig());
+    await initializeProviders();
 
     expect(listProviders()).toContain("anthropic");
     expect(listProviders()).toContain("openai");
@@ -255,7 +260,7 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
 
   test("getProvider returns a registered provider after initializeProviders with a user key", async () => {
     mockVault[credentialKey("anthropic", "api_key")] = "sk-ant-test-key";
-    await initializeProviders(makeConfig());
+    await initializeProviders();
 
     const provider = getProvider("anthropic");
     expect(provider).toBeDefined();

@@ -8,6 +8,8 @@
  * binds them to the monitor's PID path and entry point.
  */
 
+import type { StopTask } from "@mycadet/shared/lifecycle";
+
 import { getMonitoringPidPath } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { MONITOR_OOM_SCORE_ADJ } from "../util/oom-priority.js";
@@ -75,7 +77,7 @@ export function stopMonitoringWorkerProcess(): WorkerProcessStatus {
  * not an opt-in feature. Fire-and-forget — a monitor failure must never
  * block boot.
  */
-export function startMonitoring(): void {
+export function startMonitoring(): StopTask {
   void spawnMonitoringWorkerProcess()
     .then((r) =>
       log.info(
@@ -86,6 +88,7 @@ export function startMonitoring(): void {
     .catch((err) =>
       log.warn({ err }, "Failed to start resource monitor at boot"),
     );
+  return stopMonitoring;
 }
 
 /**

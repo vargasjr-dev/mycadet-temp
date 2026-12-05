@@ -93,7 +93,7 @@ const MEMORY_PLUGIN_NAME = "default-memory";
 import { ROUTES as MESSAGES_LEXICAL_ROUTES } from "../../runtime/routes/messages-lexical-routes.js";
 import {
   backfillLexicalIndexJob,
-  maybeEnqueueLexicalBackfillOnUpgrade,
+  startLexicalBackfillOnUpgrade,
 } from "./message-lexical-backfill.js";
 
 const TEST_CONFIG: AssistantConfig = DEFAULT_CONFIG;
@@ -402,9 +402,9 @@ describe("backfillLexicalIndexJob", () => {
   // resets the DB, clears the memory_jobs table and completion marker, and sets
   // memoryEnabled = true — so each test starts from a fresh, memory-enabled,
   // never-backfilled instance.
-  describe("maybeEnqueueLexicalBackfillOnUpgrade", () => {
+  describe("startLexicalBackfillOnUpgrade", () => {
     test("enqueues exactly one backfill job when memory is enabled and the checkpoint is unset", () => {
-      maybeEnqueueLexicalBackfillOnUpgrade();
+      startLexicalBackfillOnUpgrade();
 
       const rows = getMemoryDb()!
         .select({ type: memoryJobs.type })
@@ -417,7 +417,7 @@ describe("backfillLexicalIndexJob", () => {
     test("does NOT enqueue when the completion checkpoint is already set", () => {
       setMemoryCheckpoint(LEXICAL_BACKFILL_COMPLETE_KEY, "1");
 
-      maybeEnqueueLexicalBackfillOnUpgrade();
+      startLexicalBackfillOnUpgrade();
 
       expect(pendingBackfillJobCount()).toBe(0);
     });
@@ -428,7 +428,7 @@ describe("backfillLexicalIndexJob", () => {
     test("enqueues even when memory is disabled", () => {
       setMemoryEnabled(false);
 
-      maybeEnqueueLexicalBackfillOnUpgrade();
+      startLexicalBackfillOnUpgrade();
 
       expect(pendingBackfillJobCount()).toBe(1);
     });
@@ -437,19 +437,19 @@ describe("backfillLexicalIndexJob", () => {
       setMemoryEnabled(true);
       setMemoryPluginDisabled(true);
 
-      maybeEnqueueLexicalBackfillOnUpgrade();
+      startLexicalBackfillOnUpgrade();
 
       expect(pendingBackfillJobCount()).toBe(1);
     });
 
     test("does NOT enqueue a duplicate when a backfill job is already pending", () => {
       // First call enqueues the one-time job.
-      maybeEnqueueLexicalBackfillOnUpgrade();
+      startLexicalBackfillOnUpgrade();
       expect(pendingBackfillJobCount()).toBe(1);
 
       // A second call (e.g. a restart mid-backfill) must not pile on a duplicate
       // while the prior job is still pending.
-      maybeEnqueueLexicalBackfillOnUpgrade();
+      startLexicalBackfillOnUpgrade();
       expect(pendingBackfillJobCount()).toBe(1);
     });
   });

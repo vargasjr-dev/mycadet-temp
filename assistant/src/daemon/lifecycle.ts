@@ -25,7 +25,7 @@ import { getMaxPersistedConversationSeq } from "../persistence/conversation-crud
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { startEmbeddingRuntimeManager } from "../persistence/embeddings/embedding-backend.js";
-import { maybeEnqueueLexicalBackfillOnUpgrade } from "../persistence/job-handlers/message-lexical-backfill.js";
+import { startLexicalBackfillOnUpgrade } from "../persistence/job-handlers/message-lexical-backfill.js";
 import { clearLifecycleQuiesce } from "../persistence/lifecycle-quiesce.js";
 import { ensurePromptFiles } from "../prompts/system-prompt.js";
 import { runProviderConnectionsBackfill } from "../providers/inference/backfill.js";
@@ -74,8 +74,8 @@ import { startOrphanReaper } from "./orphan-reaper.js";
 import { runProfilerSweep } from "./profiler-run-store.js";
 import {
   initializeProvidersAndTools,
-  registerMessagingProviders,
-  registerWatcherProviders,
+  startMessagingProviders,
+  startWatcherProviders,
 } from "./providers-setup.js";
 import { startResourcePressureGuardForLifecycle } from "./resource-pressure-guard-lifecycle.js";
 import { installShutdownHandlers } from "./shutdown-handlers.js";
@@ -495,7 +495,7 @@ export async function runDaemon(): Promise<void> {
   // Initialize providers before Qdrant so HTTP routes can begin accepting
   // requests while Qdrant initializes, then best-effort sync the workspace
   // identity name and avatar to the cloud record.
-  await initializeProviders(config);
+  await initializeProviders();
   syncWorkspaceIdentityToPlatform();
   syncAvatarToCloud();
 
@@ -526,9 +526,6 @@ export async function runDaemon(): Promise<void> {
   startResourcePressureGuardForLifecycle();
   startOrphanReaper();
   startEventLoopWatchdog();
-
-  registerWatcherProviders();
-  registerMessagingProviders();
 
   try {
     await recoverStaleSchedules();
@@ -592,27 +589,19 @@ export async function runDaemon(): Promise<void> {
 
   startScheduler();
 
-  // One-time, self-healing backfill of existing messages into the Qdrant
-  // lexical index (`messages_lexical`) on upgrade, so message-content search
-  // never opens onto an empty index. Enqueue-only and checkpoint-guarded — the
-  // indexing runs off the event loop via the background job worker; see the
-  // function's docstring for the guards and the deliberate exception it makes
-  // to the "no work at daemon startup" rule.
-  maybeEnqueueLexicalBackfillOnUpgrade();
-
-  // Spawn the resource monitor as a child of the daemon when enabled, off the
-  // main event loop.
-  startMonitoring();
-
   await initializeProvidersAndTools();
 
   writePid(process.pid);
 
   const tasks: Task[] = [
+    startLexicalBackfillOnUpgrade,
     startRouteHost,
     startHeartbeatService,
     startResumeConversations,
     startEmbeddingRuntimeManager,
+    startWatcherProviders,
+    startMessagingProviders,
+    startMonitoring,
   ];
   await Promise.all(
     tasks.map(async (task) => {

@@ -35,18 +35,13 @@ const log = getLogger("schedule-worker-mcp");
  */
 const MCP_STARTUP_GRACE_MS = 20_000;
 
-export async function bootstrapScheduleWorkerMcp(options?: {
-  start?: () => Promise<McpStartupSnapshot>;
-  graceMs?: number;
-}): Promise<void> {
-  const start = options?.start ?? startConfiguredMcpServers;
-  const graceMs = options?.graceMs ?? MCP_STARTUP_GRACE_MS;
+export async function bootstrapScheduleWorkerMcp(): Promise<void> {
   markScheduleToolSurfaceStarting();
-  const startup = start()
-    .then((snapshot) => {
-      markScheduleToolSurfaceReady(snapshot);
-      log.info(snapshot, "MCP tool surface ready in schedule worker");
-      return snapshot;
+  const startup = startConfiguredMcpServers()
+    .then((stop) => {
+      markScheduleToolSurfaceReady(EMPTY_MCP_STARTUP_SNAPSHOT);
+      log.info("MCP tool surface ready in schedule worker");
+      return stop;
     })
     .catch((err: unknown) => {
       markScheduleToolSurfaceReady(EMPTY_MCP_STARTUP_SNAPSHOT);
@@ -60,7 +55,7 @@ export async function bootstrapScheduleWorkerMcp(options?: {
   await Promise.race([
     startup,
     new Promise<void>((resolve) => {
-      setTimeout(resolve, graceMs).unref();
+      setTimeout(resolve, MCP_STARTUP_GRACE_MS).unref();
     }),
   ]);
 }

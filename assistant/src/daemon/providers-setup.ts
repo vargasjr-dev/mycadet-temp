@@ -1,7 +1,6 @@
+import type { StopTask } from "@mycadet/shared/lifecycle";
+
 import { ensureCloudIdentityIds } from "../config/cloud-identity.js";
-import { getConfig } from "../config/loader.js";
-import { getMcpServerManager } from "../mcp/manager.js";
-import { startConfiguredMcpServers } from "../mcp/startup.js";
 import { gmailMessagingProvider } from "../messaging/providers/gmail/adapter.js";
 import { outlookMessagingProvider } from "../messaging/providers/outlook/adapter.js";
 import { slackProvider as slackMessagingProvider } from "../messaging/providers/slack/adapter.js";
@@ -9,7 +8,6 @@ import { telegramBotMessagingProvider } from "../messaging/providers/telegram-bo
 import { whatsappMessagingProvider } from "../messaging/providers/whatsapp/adapter.js";
 import { registerMessagingProvider } from "../messaging/registry.js";
 import { initializeProviders } from "../providers/registry.js";
-import { publishMcpChanged } from "../runtime/sync/resource-sync-events.js";
 import { validateSubagentRoleAllowlists } from "../subagent/validate-allowlists.js";
 import { initializeTools } from "../tools/registry.js";
 import { getLogger } from "../util/logger.js";
@@ -25,24 +23,9 @@ const log = getLogger("lifecycle");
 
 export async function initializeProvidersAndTools(): Promise<void> {
   try {
-    const config = getConfig();
-    // Rehydrate the cloud base URL and IDs from the credential store so
-    // cloud proxy activation survives assistant restarts. The in-memory
-    // overrides are normally only set by the secret-routes handlers at runtime.
     await ensureCloudIdentityIds();
-
-    await initializeProviders(config);
-    // initializeTools() also loads workspace tool overrides from
-    // `<workspaceDir>/tools/` once core tools have settled, so they own
-    // their names before the MCP / plugin registrations below run.
+    await initializeProviders();
     await initializeTools();
-
-    // Validate subagent role tool-allowlists against the now-registered core
-    // tool set (every allowlisted name is a core manifest tool, so they are
-    // all present at this point). A renamed tool would otherwise silently strip a
-    // role's access — the stale name just never matches. Warn-and-continue per
-    // the daemon startup philosophy: a stale allowlist is a logic bug, not a
-    // reason to refuse boot.
     try {
       validateSubagentRoleAllowlists();
     } catch (err) {
@@ -51,13 +34,6 @@ export async function initializeProvidersAndTools(): Promise<void> {
         "Subagent role allowlist validation failed — continuing startup",
       );
     }
-
-    // Start MCP servers — workspace-configured and plugin-declared alike —
-    // and register their tools. Shared with the schedule worker, which hosts
-    // agent turns in its own process and so needs its own connections.
-    getMcpServerManager().setUnexpectedCloseHandler(() => publishMcpChanged());
-    await startConfiguredMcpServers();
-    publishMcpChanged();
   } catch (err) {
     log.warn(
       { err },
@@ -68,7 +44,7 @@ export async function initializeProvidersAndTools(): Promise<void> {
   log.info("Daemon startup: providers and tools initialized");
 }
 
-export function registerWatcherProviders(): void {
+export function startWatcherProviders(): StopTask {
   registerWatcherProvider(gmailProvider);
   registerWatcherProvider(googleCalendarProvider);
   registerWatcherProvider(githubProvider);
@@ -77,12 +53,14 @@ export function registerWatcherProviders(): void {
   registerWatcherProvider(outlookCalendarProvider);
 
   initWatcherEngine();
+  return () => {};
 }
 
-export function registerMessagingProviders(): void {
+export function startMessagingProviders(): StopTask {
   registerMessagingProvider(slackMessagingProvider);
   registerMessagingProvider(gmailMessagingProvider);
   registerMessagingProvider(outlookMessagingProvider);
   registerMessagingProvider(telegramBotMessagingProvider);
   registerMessagingProvider(whatsappMessagingProvider);
+  return () => {};
 }

@@ -1,3 +1,4 @@
+import { type Task } from "@mycadet/shared/lifecycle";
 import { and, asc, eq, gt, or } from "drizzle-orm";
 
 import { AssistantConfig } from "../../config/schema.js";
@@ -70,26 +71,27 @@ const LEXICAL_BACKFILL_CHECKPOINT_ID_KEY = "lexical:messages:last_id";
  * unavailable at boot) is swallowed and logged so a memory hiccup never blocks
  * daemon startup, matching the surrounding startup steps.
  */
-export function maybeEnqueueLexicalBackfillOnUpgrade(): void {
+/** Enqueue-only — the background job worker owns the runs; nothing to drain. */
+export const startLexicalBackfillOnUpgrade: Task = () => {
   try {
-    if (isLexicalBackfillComplete()) {
-      return;
+    if (
+      !isLexicalBackfillComplete() &&
+      !hasActiveJobOfType("backfill_lexical_index")
+    ) {
+      const jobId = enqueueMemoryJob("backfill_lexical_index", {});
+      log.info(
+        { jobId },
+        "Enqueued one-time messages lexical-index backfill on startup",
+      );
     }
-    if (hasActiveJobOfType("backfill_lexical_index")) {
-      return;
-    }
-    const jobId = enqueueMemoryJob("backfill_lexical_index", {});
-    log.info(
-      { jobId },
-      "Enqueued one-time messages lexical-index backfill on startup",
-    );
   } catch (err) {
     log.warn(
       { err },
       "Failed to enqueue startup lexical-index backfill (non-fatal)",
     );
   }
-}
+  return () => {};
+};
 
 /** Messages indexed per job invocation before the job re-enqueues itself. */
 const BATCH_SIZE = 200;

@@ -127,6 +127,12 @@ import {
 } from "./providers/registry.js";
 import type { Message } from "./providers/types.js";
 
+/** Seed the workspace config the registry now reads itself. */
+function useProvidersConfig(config: ProvidersConfig): void {
+  setConfig("llm", config.llm);
+  setConfig("services", config.services);
+}
+
 function makeProvidersConfig(
   provider: string,
   model: string,
@@ -255,7 +261,8 @@ describe("cloud proxy integration — credential precedence", () => {
       async (provider: string) => {
         enableCloudProxy();
         setUserKeysFor(provider);
-        await initializeProviders(makeProvidersConfig(provider, "test-model"));
+        useProvidersConfig(makeProvidersConfig(provider, "test-model"));
+        await initializeProviders();
         expect(listProviders()).toContain(provider);
         expect(getProviderRoutingSource(provider)).toBe("user-key");
       },
@@ -264,7 +271,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("all five configured providers route via user-key when user keys exist", async () => {
       enableCloudProxy();
       setUserKeysFor(...DIRECT_OR_MANAGED_PROVIDER_KEYS);
-      await initializeProviders(makeProvidersConfig("anthropic", "test-model"));
+      useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+      await initializeProviders();
       const registered = listProviders();
       for (const p of DIRECT_OR_MANAGED_PROVIDER_KEYS) {
         expect(registered).toContain(p);
@@ -275,7 +283,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("user keys still route via user-key when managed context is disabled", async () => {
       disableCloudProxy();
       setUserKeysFor(...DIRECT_OR_MANAGED_PROVIDER_KEYS);
-      await initializeProviders(makeProvidersConfig("anthropic", "test-model"));
+      useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+      await initializeProviders();
       const registered = listProviders();
       for (const p of DIRECT_OR_MANAGED_PROVIDER_KEYS) {
         expect(registered).toContain(p);
@@ -290,9 +299,8 @@ describe("cloud proxy integration — credential precedence", () => {
       async (provider: string) => {
         enableCloudProxy();
         clearUserKeys();
-        await initializeProviders(
-          makeProvidersConfig("anthropic", "test-model"),
-        );
+        useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+        await initializeProviders();
         expect(listProviders()).toContain(provider);
         expect(getProviderRoutingSource(provider)).toBe("cloud-proxy");
       },
@@ -301,7 +309,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("managed bootstrap registers every managed-routable catalog provider", async () => {
       enableCloudProxy();
       clearUserKeys();
-      await initializeProviders(makeProvidersConfig("anthropic", "test-model"));
+      useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+      await initializeProviders();
       expect([...listProviders()].sort()).toEqual(
         [...MANAGED_FALLBACK_PROVIDERS].sort(),
       );
@@ -314,7 +323,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("managed typesafe sends System One through the typesafe proxy path with the assistant key", async () => {
       enableCloudProxy();
       clearUserKeys();
-      await initializeProviders(makeProvidersConfig("anthropic", "test-model"));
+      useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+      await initializeProviders();
 
       const provider = getProvider("typesafe");
       const originalFetch = globalThis.fetch;
@@ -354,9 +364,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("managed anthropic uses anthropic proxy path", async () => {
       enableCloudProxy();
       clearUserKeys();
-      await initializeProviders(
-        makeProvidersConfig("anthropic", "claude-opus-4-6"),
-      );
+      useProvidersConfig(makeProvidersConfig("anthropic", "claude-opus-4-6"));
+      await initializeProviders();
 
       const provider = getProvider("anthropic");
 
@@ -370,7 +379,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("managed openai uses openai proxy path", async () => {
       enableCloudProxy();
       clearUserKeys();
-      await initializeProviders(makeProvidersConfig("openai", "gpt-4o"));
+      useProvidersConfig(makeProvidersConfig("openai", "gpt-4o"));
+      await initializeProviders();
 
       const provider = getProvider("openai");
 
@@ -384,7 +394,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("managed gemini uses gemini proxy path", async () => {
       enableCloudProxy();
       clearUserKeys();
-      await initializeProviders(makeProvidersConfig("anthropic", "test-model"));
+      useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+      await initializeProviders();
 
       expect(lastGeminiConstructorOpts).toBeDefined();
       const httpOptions = lastGeminiConstructorOpts?.httpOptions;
@@ -395,22 +406,22 @@ describe("cloud proxy integration — credential precedence", () => {
     test("managed gemini receives attribution headers outside request JSON", async () => {
       enableCloudProxy();
       clearUserKeys();
-      setConfig("llm", {
-        profiles: {
-          // Complete (provider + model) so the override pin wins resolution.
-          "conversation-profile": {
-            provider: "gemini",
-            model: "gemini-3.1-flash",
-            source: "user",
+      // The mainAgent call-site pin carries no model, so the override
+      // profile's own identity is what the resolution and its headers report.
+      useProvidersConfig({
+        ...makeProvidersConfig("gemini", "gemini-3.1-pro"),
+        llm: LLMSchema.parse({
+          callSites: { mainAgent: { provider: "gemini" } },
+          profiles: {
+            "conversation-profile": {
+              provider: "gemini",
+              model: "gemini-3.1-flash",
+              source: "user",
+            },
           },
-        },
-        callSites: {
-          mainAgent: {},
-        },
+        }),
       });
-      await initializeProviders(
-        makeProvidersConfig("gemini", "gemini-3.1-pro"),
-      );
+      await initializeProviders();
 
       const provider = getProvider("gemini");
       const response = await provider.sendMessage(
@@ -453,9 +464,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("managed gemini omits attribution headers without callSite", async () => {
       enableCloudProxy();
       clearUserKeys();
-      await initializeProviders(
-        makeProvidersConfig("gemini", "gemini-3.1-pro"),
-      );
+      useProvidersConfig(makeProvidersConfig("gemini", "gemini-3.1-pro"));
+      await initializeProviders();
 
       const provider = getProvider("gemini");
       await provider.sendMessage(
@@ -481,9 +491,8 @@ describe("cloud proxy integration — credential precedence", () => {
       async (provider: string) => {
         disableCloudProxy();
         clearUserKeys();
-        await initializeProviders(
-          makeProvidersConfig("anthropic", "test-model"),
-        );
+        useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+        await initializeProviders();
         expect(listProviders()).not.toContain(provider);
         expect(getProviderRoutingSource(provider)).toBeUndefined();
       },
@@ -492,7 +501,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("registry is empty when no keys and no managed context (non-ollama primary)", async () => {
       disableCloudProxy();
       clearUserKeys();
-      await initializeProviders(makeProvidersConfig("anthropic", "test-model"));
+      useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+      await initializeProviders();
       expect(listProviders()).toEqual([]);
     });
   });
@@ -501,7 +511,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("user key for anthropic routes direct and cloud fallback fills openai, gemini, and fireworks", async () => {
       enableCloudProxy();
       setUserKeysFor("anthropic");
-      await initializeProviders(makeProvidersConfig("anthropic", "test-model"));
+      useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+      await initializeProviders();
       const registered = listProviders();
       expect(registered).toContain("anthropic");
       expect(getProviderRoutingSource("anthropic")).toBe("user-key");
@@ -518,7 +529,8 @@ describe("cloud proxy integration — credential precedence", () => {
     test("user key for openai routes direct while anthropic, gemini, and fireworks still bootstrap via cloud proxy", async () => {
       enableCloudProxy();
       setUserKeysFor("openai");
-      await initializeProviders(makeProvidersConfig("openai", "test-model"));
+      useProvidersConfig(makeProvidersConfig("openai", "test-model"));
+      await initializeProviders();
       const registered = listProviders();
       expect(registered).toContain("openai");
       expect(getProviderRoutingSource("openai")).toBe("user-key");
@@ -538,14 +550,16 @@ describe("cloud proxy integration — ollama exclusion", () => {
   test("ollama is never registered via cloud proxy fallback", async () => {
     enableCloudProxy();
     clearUserKeys();
-    await initializeProviders(makeProvidersConfig("anthropic", "test-model"));
+    useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+    await initializeProviders();
     expect(listProviders()).not.toContain("ollama");
   });
 
   test("ollama registers only when explicitly configured as provider", async () => {
     enableCloudProxy();
     clearUserKeys();
-    await initializeProviders(makeProvidersConfig("ollama", "test-model"));
+    useProvidersConfig(makeProvidersConfig("ollama", "test-model"));
+    await initializeProviders();
     expect(listProviders()).toContain("ollama");
   });
 
@@ -554,7 +568,8 @@ describe("cloud proxy integration — ollama exclusion", () => {
     const ollamaKey = credentialKey("ollama", "api_key");
     secureKeys.set(ollamaKey, "ollama-key");
     userKeyNames.push(ollamaKey);
-    await initializeProviders(makeProvidersConfig("anthropic", "test-model"));
+    useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
+    await initializeProviders();
     expect(listProviders()).toContain("ollama");
   });
 
@@ -572,14 +587,16 @@ describe("config mode flip → provider reinit", () => {
     // This is the pre-patch state before PATCH /v1/config is called.
     enableCloudProxy();
     clearUserKeys();
-    await initializeProviders(makeProvidersConfig("gemini", "gemini-2.5-pro"));
+    useProvidersConfig(makeProvidersConfig("gemini", "gemini-2.5-pro"));
+    await initializeProviders();
     expect(getProviderRoutingSource("gemini")).toBe("cloud-proxy");
 
     // Phase 2: user has now saved a key (POST /v1/secrets), then PATCHed config
     // to mode=your-own. handlePatchConfig calls initializeProviders(getConfig())
     // after saving, which should re-register gemini using the user key.
     setUserKeysFor("gemini");
-    await initializeProviders(makeProvidersConfig("gemini", "gemini-2.5-pro"));
+    useProvidersConfig(makeProvidersConfig("gemini", "gemini-2.5-pro"));
+    await initializeProviders();
     expect(getProviderRoutingSource("gemini")).toBe("user-key");
   });
 
@@ -588,7 +605,8 @@ describe("config mode flip → provider reinit", () => {
     // config, the routing source stays cloud-proxy even after mode flip.
     enableCloudProxy();
     clearUserKeys();
-    await initializeProviders(makeProvidersConfig("gemini", "gemini-2.5-pro"));
+    useProvidersConfig(makeProvidersConfig("gemini", "gemini-2.5-pro"));
+    await initializeProviders();
     expect(getProviderRoutingSource("gemini")).toBe("cloud-proxy");
 
     // Flip mode but do NOT re-initialize providers (simulates skipping reinit).

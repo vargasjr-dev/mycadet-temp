@@ -128,7 +128,7 @@ export class CallSiteConfiguredProvider implements Provider {
 /**
  * Resolve the configured provider with full selection metadata.
  * If providers haven't been initialized yet (e.g. non-daemon code paths),
- * performs a one-shot `initializeProviders(getConfig())`.
+ * performs a one-shot `initializeProviders()`.
  *
  * The provider name is sourced from
  * `resolveCallSiteConfig(callSite, config.llm, opts).provider` — i.e. the
@@ -151,7 +151,7 @@ export async function resolveConfiguredProvider(
 
   if (listProviders().length === 0) {
     if (!lazyInitPromise) {
-      lazyInitPromise = initializeProviders(config).finally(() => {
+      lazyInitPromise = initializeProviders().finally(() => {
         lazyInitPromise = null;
       });
     }

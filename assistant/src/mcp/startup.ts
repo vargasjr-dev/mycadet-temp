@@ -13,8 +13,9 @@
  * further process that starts hosting turns has one call to make.
  */
 
+import { type StopTask } from "@mycadet/shared/lifecycle";
+
 import { invalidateConfigCache } from "../config/loader.js";
-import type { McpConfig } from "../config/schemas/mcp.js";
 import { createMcpToolsFromServer } from "../tools/mcp/mcp-tool-factory.js";
 import { registerMcpTools, unregisterAllMcpTools } from "../tools/registry.js";
 import { getLogger } from "../util/logger.js";
@@ -28,36 +29,23 @@ import { loadWorkspaceMcpConfig } from "./workspace-mcp-config.js";
 
 const log = getLogger("mcp-startup");
 
+let lastStartSnapshot: McpStartupSnapshot = EMPTY_MCP_STARTUP_SNAPSHOT;
+
 /**
- * Start every enabled server in the effective MCP config (workspace entries
- * plus plugin-declared ones) and register the tools they report.
- *
- * Call after {@link initializeTools}, so core and workspace tools already own
- * their names when MCP registrations resolve: `registerMcpTools` yields to an
- * existing owner rather than displacing it.
- *
- * Never throws: a server that cannot be reached is logged and skipped, and a
- * failure of the whole step leaves the process running without MCP tools. This
- * is a startup step in processes whose other work must not be held hostage to
- * a third-party server being up.
- *
- * @param workspaceMcpConfig The projected workspace MCP config. Callers
- * that omit it read `/workspace/mcp.json`.
- * @returns A count snapshot of configured/connected servers and the tools
- * that reached this process's registry after caps.
+ * The startup task: connect the configured MCP servers and register their
+ * tools. Shared with the schedule worker, which hosts agent turns in its own
+ * process and so needs its own connections. A failure of the whole step leaves
+ * the process running without MCP tools (startup work must not be held
+ * hostage to a third-party server being up). The stop disconnects every
+ * client.
  */
-export async function startConfiguredMcpServers(
-  workspaceMcpConfig?: McpConfig,
-): Promise<McpStartupSnapshot> {
+export async function startConfiguredMcpServers(): Promise<StopTask> {
   let snapshot: McpStartupSnapshot = EMPTY_MCP_STARTUP_SNAPSHOT;
   try {
-    const mcpConfig = buildEffectiveMcpConfig(
-      workspaceMcpConfig ?? loadWorkspaceMcpConfig(),
-    );
+    const mcpConfig = buildEffectiveMcpConfig(loadWorkspaceMcpConfig());
     const configuredServerCount = Object.keys(mcpConfig.servers).length;
-    snapshot = { ...EMPTY_MCP_STARTUP_SNAPSHOT, configuredServerCount };
     if (configuredServerCount === 0) {
-      return snapshot;
+      return () => {};
     }
 
     const manager = getMcpServerManager();
@@ -82,16 +70,15 @@ export async function startConfiguredMcpServers(
       errorServerCount: started.errorServerCount,
       needsAuthServerCount: started.needsAuthServerCount,
     };
+    log.info(snapshot, "MCP tools registered");
   } catch (err) {
     log.error(
       { err, ...snapshot },
       "MCP server initialization failed, continuing without MCP tools",
     );
-    return snapshot;
   }
-
-  log.info(snapshot, "MCP tools registered");
-  return snapshot;
+  lastStartSnapshot = snapshot;
+  return () => getMcpServerManager().stop();
 }
 
 /**
@@ -119,5 +106,6 @@ export async function restartConfiguredMcpServers(): Promise<McpStartupSnapshot>
   }
   unregisterAllMcpTools();
   invalidateConfigCache();
-  return startConfiguredMcpServers(loadWorkspaceMcpConfig());
+  await startConfiguredMcpServers();
+  return lastStartSnapshot;
 }

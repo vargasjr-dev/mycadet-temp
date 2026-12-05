@@ -163,7 +163,7 @@ export class ConfigWatcher {
       resetCleanupScheduleThrottle();
     }
     const isFirstInit = this.lastFingerprint === "";
-    await initializeProviders(config);
+    await initializeProviders();
     this.lastConfig = config;
     this.lastFingerprint = fingerprint;
     return !isFirstInit;

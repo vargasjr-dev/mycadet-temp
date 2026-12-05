@@ -3,6 +3,7 @@ import type {
   ResolvedMcpConfig,
   ResolvedMcpServerConfig,
 } from "../config/schemas/mcp.js";
+import { publishMcpChanged } from "../runtime/sync/resource-sync-events.js";
 import { getLogger } from "../util/logger.js";
 import { McpClient, type McpToolInfo } from "./client.js";
 import {
@@ -37,20 +38,12 @@ export type McpConnectionState =
   | "needs-auth"
   | "error";
 
-export type McpUnexpectedCloseHandler = () => void;
-
 export class McpServerManager {
   private clients = new Map<string, McpClient>();
   private connectionStates = new Map<
     string,
     { source: ResolvedMcpServerConfig["source"]; state: McpConnectionState }
   >();
-
-  constructor(private onUnexpectedClose?: McpUnexpectedCloseHandler) {}
-
-  setUnexpectedCloseHandler(handler: McpUnexpectedCloseHandler): void {
-    this.onUnexpectedClose = handler;
-  }
 
   async start(config: ResolvedMcpConfig): Promise<McpStartResult> {
     const entries = Object.entries(config.servers);
@@ -170,7 +163,7 @@ export class McpServerManager {
           source: serverConfig.source,
           state: "error",
         });
-        this.onUnexpectedClose?.();
+        publishMcpChanged();
       });
       await client.connect(serverConfig.transport);
 

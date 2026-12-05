@@ -1,9 +1,11 @@
 /**
- * Timing coverage for the schedule-worker MCP bootstrap and reload helpers.
+ * Timing coverage for the schedule-worker MCP reload helper.
  *
- * The worker entrypoint cannot be imported (it calls process.exit). These
- * tests drive the extracted helpers with a delayed start so a due schedule
- * cannot observe a ready surface before registration settles.
+ * The worker entrypoint cannot be imported (it calls process.exit), and the
+ * bootstrap helper no longer takes an injectable start — its real values
+ * (startConfiguredMcpServers and the grace constant) are inlined there, so
+ * its deferral behavior is not unit-fakable. The reload path keeps its
+ * injectable restart, so the in-flight timing still gets covered here.
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
@@ -14,10 +16,7 @@ import {
   isScheduleToolSurfaceReady,
   resetScheduleToolSurfaceReadinessForTests,
 } from "./tool-surface-readiness.js";
-import {
-  bootstrapScheduleWorkerMcp,
-  reloadScheduleWorkerMcp,
-} from "./worker-mcp.js";
+import { reloadScheduleWorkerMcp } from "./worker-mcp.js";
 
 function deferred<T>(): {
   promise: Promise<T>;
@@ -32,45 +31,6 @@ function deferred<T>(): {
 
 afterEach(() => {
   resetScheduleToolSurfaceReadinessForTests();
-});
-
-describe("bootstrapScheduleWorkerMcp", () => {
-  test("stays unready past the grace period until start settles", async () => {
-    const gate = deferred<typeof EMPTY_MCP_STARTUP_SNAPSHOT>();
-    const snapshot = {
-      ...EMPTY_MCP_STARTUP_SNAPSHOT,
-      configuredServerCount: 8,
-      connectedServerCount: 8,
-      registeredToolCount: 3,
-    };
-
-    const boot = bootstrapScheduleWorkerMcp({
-      start: () => gate.promise,
-      graceMs: 20,
-    });
-    await boot;
-
-    expect(isScheduleToolSurfaceReady()).toBe(false);
-    expect(getScheduleToolSurfaceState()).toBe("starting");
-
-    gate.resolve(snapshot);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(isScheduleToolSurfaceReady()).toBe(true);
-    expect(getScheduleToolSurfaceState()).toBe("ready");
-  });
-
-  test("marks ready when start finishes before the grace deadline", async () => {
-    await bootstrapScheduleWorkerMcp({
-      start: async () => ({
-        ...EMPTY_MCP_STARTUP_SNAPSHOT,
-        registeredToolCount: 2,
-      }),
-      graceMs: 50,
-    });
-
-    expect(isScheduleToolSurfaceReady()).toBe(true);
-  });
 });
 
 describe("reloadScheduleWorkerMcp", () => {

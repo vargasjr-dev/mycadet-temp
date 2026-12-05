@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, jest, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import type { AssistantEvent } from "../api/index.js";
+import { SYNC_TAGS } from "../daemon/message-types/sync.js";
+import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 
 let completeConnect: (() => void) | undefined;
 let completeToolDiscovery: (() => void) | undefined;
@@ -98,16 +102,23 @@ describe("MCP manager runtime state", () => {
   });
 
   test("records and reports an unexpected close", async () => {
-    const onUnexpectedClose = jest.fn();
-    const manager = new McpServerManager(onUnexpectedClose);
+    const broadcasts: AssistantEvent[] = [];
+    setBroadcastOverrideForTesting((msg) => broadcasts.push(msg));
+    const manager = new McpServerManager();
     await manager.start(config);
 
     connected = false;
     unexpectedCloseHandlers.get("example")!();
+    // The publish is fire-and-forget — let the microtask chain land.
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(manager.getServerState("example", "workspace")).toBe("error");
     expect(manager.getClient("example")).toBeDefined();
-    expect(onUnexpectedClose).toHaveBeenCalledWith();
+    expect(
+      broadcasts.some(
+        (m) => m.type === "sync_changed" && m.tags?.includes(SYNC_TAGS.mcpList),
+      ),
+    ).toBe(true);
   });
 
   test("does not restore connected state when the server closes during discovery", async () => {

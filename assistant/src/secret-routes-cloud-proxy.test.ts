@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { useFaultableSecureKeyMap } from "./__tests__/helpers/secure-keys.js";
-import { getConfig } from "./config/loader.js";
 import { getDb } from "./persistence/db-connection.js";
 import { providerConnections } from "./persistence/schema/inference.js";
 import { credentialKey } from "./security/credential-key.js";
@@ -188,7 +187,7 @@ describe("secret routes cloud proxy registry sync", () => {
       .delete(providerConnections)
       .where(eq(providerConnections.name, "openrouter-connection"))
       .run();
-    await initializeProviders(getConfig());
+    await initializeProviders();
   });
 
   test("adding cadet:assistant_api_key bootstraps cloud fallback providers immediately", async () => {
@@ -253,7 +252,7 @@ describe("secret routes cloud proxy registry sync", () => {
   test("deleting a cadet credential is rejected without touching the vault", async () => {
     secureKeyStore.set(ASSISTANT_API_KEY_PATH, "ast-managed-key");
     cloudAssistantIdOverride = "asst-1";
-    await initializeProviders(getConfig());
+    await initializeProviders();
 
     for (const name of [
       "cadet:assistant_api_key",

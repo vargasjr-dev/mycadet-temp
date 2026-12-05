@@ -4,6 +4,7 @@ import {
 } from "@mycadet/shared/providers/llm-catalog";
 
 import { resolveCallSiteConfig } from "../config/llm-resolver.js";
+import { getConfig } from "../config/loader.js";
 import { type LLMConfig } from "../config/schemas/llm.js";
 import { getProviderKeyAsync } from "../security/secure-keys.js";
 import { ProviderNotConfiguredError } from "../util/errors.js";
@@ -150,9 +151,8 @@ async function resolveProviderCredentials(providerName: string): Promise<{
   return null;
 }
 
-export async function initializeProviders(
-  config: ProvidersConfig,
-): Promise<void> {
+export async function initializeProviders(): Promise<void> {
+  const config = getConfig();
   providers.clear();
   routingSources.clear();
   clearConnectionProviderCache();

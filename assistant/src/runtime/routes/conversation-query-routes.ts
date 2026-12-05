@@ -721,7 +721,7 @@ export async function commitConfigWrite(
   // and the first-launch seed path would overwrite it with full defaults.
   try {
     await withSuppressedConfigDiskWrites(async () => {
-      await initializeProviders(getConfig());
+      await initializeProviders();
       configWatcher.updateFingerprint();
     });
   } catch (err) {

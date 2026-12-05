@@ -7,7 +7,7 @@
  * machinery. The backfill runs off the event loop as a cursor-checkpointed
  * background job. This route enqueues it on demand (operator or client); the
  * one-time, checkpoint-guarded startup auto-enqueue
- * (`maybeEnqueueLexicalBackfillOnUpgrade`) enqueues the same job once per
+ * (`startLexicalBackfillOnUpgrade`) enqueues the same job once per
  * instance on upgrade.
  */
 
