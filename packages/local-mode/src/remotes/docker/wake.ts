@@ -18,7 +18,7 @@ import {
   isNoSuchContainerError,
   dockerResourceNames,
 } from "./common";
-import { pullImage } from "./hatch";
+import { pullImage, dumpContainerLogTails } from "./hatch";
 import {
   buildServiceRunArgs,
   resolveAvatarDevicePath,
@@ -115,6 +115,7 @@ export async function wakeDocker(
   );
   const ready = await waitForReady(gatewayUrl.origin);
   if (!ready) {
+    await dumpContainerLogTails(entry.assistantId, log);
     return {
       ok: false,
       status: 500,
