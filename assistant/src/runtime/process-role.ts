@@ -9,11 +9,11 @@
  * to the live daemon over IPC when {@link isMainDaemonProcess} is false.
  *
  * Only the daemon knows it is the daemon: its entrypoint calls
- * {@link markCurrentProcessAsMainDaemon} once at startup. Every other process
+ * {@link markCurrentProcessAsMain} once at startup. Every other process
  * (which never runs that entrypoint) is a non-daemon by default — no per-worker
  * bookkeeping to keep in sync.
  *
- * State lives on the shared `globalThis.cadetAssistant.mainDaemonProcess` slot
+ * State lives on the shared `globalThis.cadetAssistant.mainProcess` slot
  * (like the other process-scoped singletons, and typed once by the ambient
  * `CadetAssistantNamespace` in `src/mycadet-namespace.d.ts`) so the
  * test preload can default a test process to "main daemon" — a test runs daemon
@@ -27,10 +27,10 @@ function ns(): CadetAssistantNamespace {
 
 /**
  * Mark the current process as the main assistant daemon. Called once, early in
- * the daemon entrypoint (`runDaemon`), before anything can publish an event.
+ * the daemon entrypoint (`main`), before anything can publish an event.
  */
-export function markCurrentProcessAsMainDaemon(): void {
-  ns().mainDaemonProcess = true;
+export function markCurrentProcessAsMain(): void {
+  ns().mainProcess = true;
 }
 
 /**
@@ -38,5 +38,5 @@ export function markCurrentProcessAsMainDaemon(): void {
  * daemon entrypoint did not run — sidecar workers, the route host, the CLI.
  */
 export function isMainDaemonProcess(): boolean {
-  return ns().mainDaemonProcess === true;
+  return ns().mainProcess === true;
 }

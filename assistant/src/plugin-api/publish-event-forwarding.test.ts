@@ -21,7 +21,7 @@ const forwardCalls: Array<{
 
 mock.module("../runtime/process-role.js", () => ({
   isMainDaemonProcess: () => !sideProcess,
-  markCurrentProcessAsMainDaemon: () => {},
+  markCurrentProcessAsMain: () => {},
 }));
 
 mock.module("../ipc/events-publish-client.js", () => ({

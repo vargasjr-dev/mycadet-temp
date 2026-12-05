@@ -67,7 +67,7 @@ const HIDDEN_CONVERSATION_TYPES = new Set([
  * The type read here is the same value `countConversations("standard")` filters
  * on, but the answer comes off disk rather than out of the database:
  * `ensurePromptFiles()` runs before `initializeDb()` settles in
- * `daemon/lifecycle.ts`, so a query here would hit a partially-migrated schema.
+ * `main.ts`, so a query here would hit a partially-migrated schema.
  *
  * Only directories are classified. The layout is browsable, so stray files such
  * as `.DS_Store` sit beside the conversations, and a `meta.json` read under one
