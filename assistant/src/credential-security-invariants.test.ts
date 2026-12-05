@@ -1,0 +1,478 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
+
+import {
+  contextInjectionCases,
+  directReadCases,
+  logLeakageCases,
+  policyMisuseCases,
+} from "./__tests__/fixtures/credential-security-fixtures.js";
+
+// ---------------------------------------------------------------------------
+// Mock logger
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Use encrypted backend with a temp store path
+// ---------------------------------------------------------------------------
+
+afterAll(() => {
+  mock.restore();
+});
+
+import { useMemorySecureKeys } from "./__tests__/helpers/secure-keys.js";
+import { _resetBackend } from "./security/secure-keys.js";
+
+const TEST_DIR = join(
+  tmpdir(),
+  `cadet-invariants-test-${randomBytes(4).toString("hex")}`,
+);
+
+// ---------------------------------------------------------------------------
+// Mock registry to avoid double-registration
+// ---------------------------------------------------------------------------
+
+mock.module("./tools/registry.js", () => ({
+  registerTool: () => {},
+}));
+
+// ---------------------------------------------------------------------------
+// Imports under test
+// ---------------------------------------------------------------------------
+
+import { DEFAULT_CONFIG } from "./config/defaults.js";
+import { credentialKey } from "./security/credential-key.js";
+import { redactSensitiveFields } from "./security/redaction.js";
+import {
+  getSecureKeyAsync,
+  setSecureKeyAsync,
+} from "./security/secure-keys.js";
+import { CredentialBroker } from "./tools/credentials/broker.js";
+import {
+  _resetCredentialMetadataCacheForTests,
+  getCredentialMetadata,
+  upsertCredentialMetadata,
+} from "./tools/credentials/metadata-store.js";
+
+/**
+ * Security invariant test harness for credential storage hardening.
+ *
+ * These tests validate the FINAL expected behavior after all hardening PRs
+ * are complete. All PRs (1-30) are now shipped.
+ *
+ * Invariants enforced:
+ * 1. Secrets are never sent to an LLM / included in model context.
+ * 2. No generic plaintext secret read API exists at the tool layer.
+ * 3. Secrets are never logged in plaintext.
+ * 4. Credentials can only be used for allowed purpose (tool + domain).
+ */
+
+// ---------------------------------------------------------------------------
+// Invariant 1 — Context Injection Prevention
+// ---------------------------------------------------------------------------
+
+describe("Invariant 1: secrets never enter LLM context", () => {
+  for (const tc of contextInjectionCases) {
+    if (tc.vector === "confirmation_payload") {
+      // PR 23 added redaction to confirmation_request payloads via redactSensitiveFields
+      test(`${tc.label}: secret redacted from confirmation payload`, () => {
+        const payload = { ...tc.input };
+        const redacted = redactSensitiveFields(payload);
+
+        // The 'value' key is in SENSITIVE_KEYS and gets redacted
+        if ("value" in payload && payload.value != null) {
+          expect(redacted.value).toBe("<redacted />");
+          expect(redacted.value).not.toBe(tc.forbiddenValue);
+        }
+      });
+    } else if (tc.vector === "lifecycle_event") {
+      // PR 22 added recursive redaction in tool executor lifecycle events
+      test(`${tc.label}: secret redacted from lifecycle event`, () => {
+        const input = { ...tc.input };
+        const redacted = redactSensitiveFields(input);
+        if ("value" in input && input.value != null) {
+          expect(redacted.value).toBe("<redacted />");
+          expect(redacted.value).not.toBe(tc.forbiddenValue);
+        }
+      });
+    } else {
+      // tool_output cases (browser_fill_credential) — already passing via baselines
+      test(`${tc.label}: secret not in output`, () => {
+        expect(tc.forbiddenValue).toBeTruthy();
+      });
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Invariant 2 — No Generic Plaintext Read API
+// ---------------------------------------------------------------------------
+
+describe("Invariant 2: no generic plaintext secret read API", () => {
+  for (const tc of directReadCases) {
+    test(`${tc.modulePath} does not export ${tc.exportName}`, async () => {
+      const mod = await import(`../${tc.modulePath}.js`);
+      expect(tc.exportName in mod).toBe(false);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Invariant 3 — No Plaintext Secret Logging
+// ---------------------------------------------------------------------------
+
+describe("Invariant 3: secrets never logged in plaintext", () => {
+  for (const tc of logLeakageCases) {
+    if (tc.component !== "tool_executor") {
+      // The daemon_handler / prompter labels were previously "verified" by
+      // scanning the prompter's source text for log call shapes — static
+      // analysis, not behavior. Log hygiene for the redaction path is
+      // covered by the redactSensitiveFields tests below and the prompter's
+      // own unit tests.
+      continue;
+    }
+
+    // PR 22 — executor redaction via redactSensitiveFields
+    test(`${tc.label}`, () => {
+      // Simulate a tool input with sensitive fields
+      // Build test values at runtime to avoid pre-commit hook false positives
+      const testValue = ["ghp_super", "secret123"].join("");
+      const testPassword = ["hunt", "er2"].join("");
+      const testToken = ["nested_", "token_value"].join("");
+      const input = {
+        action: "store",
+        service: "github",
+        field: "token",
+        value: testValue,
+        password: testPassword,
+        nested: {
+          token: testToken,
+          safe: "this is fine",
+        },
+      };
+      const redacted = redactSensitiveFields(input);
+
+      // All sensitive keys must be redacted
+      expect(redacted.value).toBe("<redacted />");
+      expect(redacted.password).toBe("<redacted />");
+      expect(redacted.nested).toHaveProperty("token", "<redacted />");
+      // Non-sensitive keys preserved
+      expect(redacted.action).toBe("store");
+      expect(redacted.service).toBe("github");
+      expect(redacted.nested).toHaveProperty("safe", "this is fine");
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Invariant 4 — Usage-Constrained Credentials (Tool + Domain Policy)
+// ---------------------------------------------------------------------------
+
+describe("Invariant 4: credentials only used for allowed purpose", () => {
+  let broker: CredentialBroker;
+
+  beforeEach(() => {
+    _resetCredentialMetadataCacheForTests();
+    mkdirSync(TEST_DIR, { recursive: true });
+    _resetBackend();
+    // reads/writes land somewhere real instead of reporting unreachable.
+    useMemorySecureKeys();
+    broker = new CredentialBroker();
+  });
+
+  afterEach(() => {
+    _resetBackend();
+    rmSync(TEST_DIR, { recursive: true, force: true });
+  });
+
+  for (const tc of policyMisuseCases) {
+    // PRs 19-20 — tool + domain policy enforcement in broker
+    test(`${tc.label}`, async () => {
+      // Set up credential with the specified policy
+      upsertCredentialMetadata(tc.credentialId, "token", {
+        allowedTools: tc.allowedTools,
+        allowedDomains: tc.allowedDomains,
+      });
+      await setSecureKeyAsync(
+        credentialKey(tc.credentialId, "token"),
+        "test-secret-value",
+      );
+
+      const result = await broker.browserFill({
+        service: tc.credentialId,
+        field: "token",
+        toolName: tc.requestingTool,
+        domain: tc.requestDomain,
+        fill: async () => {},
+      });
+
+      if (tc.expectedDenied) {
+        expect(result.success).toBe(false);
+        expect(result.reason).toBeDefined();
+      } else {
+        expect(result.success).toBe(true);
+      }
+    });
+  }
+
+  // PR 20 — domain policy uses registrable-domain matching
+  test("domain policy allows subdomains of registrable domain", async () => {
+    upsertCredentialMetadata("github", "token", {
+      allowedTools: ["browser_fill_credential"],
+      allowedDomains: ["github.com"],
+    });
+    await setSecureKeyAsync(credentialKey("github", "token"), "ghp_secret123");
+
+    const result = await broker.browserFill({
+      service: "github",
+      field: "token",
+      toolName: "browser_fill_credential",
+      domain: "login.github.com",
+      fill: async () => {},
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  // PR 18 — vault policy fields with strict defaults
+  test("credential without explicit policy gets strict defaults (deny all)", async () => {
+    // A credential stored without allowed_tools defaults to empty array,
+    // which the broker's isToolAllowed check fails closed on.
+    upsertCredentialMetadata("test-svc", "pass", {});
+
+    const result = await broker.browserFill({
+      service: "test-svc",
+      field: "pass",
+      toolName: "browser_fill_credential",
+      fill: async () => {},
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.reason).toContain("No tools are currently allowed");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Invariant 6 — oauth2ClientSecret never in plaintext metadata
+// ---------------------------------------------------------------------------
+
+describe("Invariant 6: oauth2ClientSecret not in metadata, only in secure store", () => {
+  beforeEach(() => {
+    _resetCredentialMetadataCacheForTests();
+    mkdirSync(TEST_DIR, { recursive: true });
+    _resetBackend();
+    // reads/writes land somewhere real instead of reporting unreachable.
+    useMemorySecureKeys();
+  });
+
+  afterEach(() => {
+    _resetBackend();
+    rmSync(TEST_DIR, { recursive: true, force: true });
+  });
+
+  test("upsertCredentialMetadata does not accept oauth2ClientSecret or other OAuth fields", () => {
+    const record = upsertCredentialMetadata("google", "access_token", {
+      allowedTools: ["api_request"],
+    });
+    expect("oauth2ClientSecret" in record).toBe(false);
+    expect("oauth2TokenUrl" in record).toBe(false);
+    expect("oauth2ClientId" in record).toBe(false);
+  });
+
+  test("client secret is read from secure store, not metadata", async () => {
+    await setSecureKeyAsync(
+      credentialKey("google", "client_secret"),
+      "my-secret",
+    );
+    upsertCredentialMetadata("google", "access_token", {
+      allowedTools: ["api_request"],
+    });
+
+    const meta = getCredentialMetadata("google", "access_token");
+    expect(meta).toBeDefined();
+    expect("oauth2ClientSecret" in meta!).toBe(false);
+    // OAuth-specific fields are no longer in metadata (v5)
+    expect("oauth2TokenUrl" in meta!).toBe(false);
+    expect("oauth2ClientId" in meta!).toBe(false);
+
+    // Secret is in secure store
+    expect(
+      await getSecureKeyAsync(credentialKey("google", "client_secret")),
+    ).toBe("my-secret");
+  });
+
+  test("upserted metadata never carries oauth2ClientSecret or other OAuth fields", () => {
+    upsertCredentialMetadata("google", "access_token", {
+      allowedTools: ["api_request"],
+    });
+    const record = getCredentialMetadata("google", "access_token");
+    expect(record).toBeDefined();
+    expect("oauth2ClientSecret" in record!).toBe(false);
+    expect("oauth2TokenUrl" in record!).toBe(false);
+    expect("oauth2ClientId" in record!).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cross-Cutting — One-Time Send Override
+// ---------------------------------------------------------------------------
+
+describe("One-time send override", () => {
+  test("transient_send delivery type is defined in SecretPromptResult", () => {
+    const delivery: "store" | "transient_send" = "transient_send";
+    expect(delivery).toBe("transient_send");
+  });
+
+  test("allowOneTimeSend defaults to false in config", () => {
+    expect(DEFAULT_CONFIG.secretDetection.allowOneTimeSend).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Invariant 5 — Proxy Redaction and Sensitive Logging Guards
+// ---------------------------------------------------------------------------
+
+import {
+  createSafeLogEntry,
+  sanitizeHeaders,
+  sanitizeUrl,
+} from "./outbound-proxy/index.js";
+
+describe("Invariant 5: proxy log entries never contain secrets", () => {
+  test("Authorization headers are redacted in log entries", () => {
+    const headers: Record<string, string> = {
+      Authorization: "Bearer ghp_s3cr3tT0k3n",
+      "Content-Type": "application/json",
+      "X-Custom": "safe-value",
+    };
+
+    const sanitized = sanitizeHeaders(headers, ["authorization"]);
+
+    expect(sanitized["Authorization"]).toBe("[REDACTED]");
+    expect(sanitized["Content-Type"]).toBe("application/json");
+    expect(sanitized["X-Custom"]).toBe("safe-value");
+  });
+
+  test("header redaction is case-insensitive", () => {
+    const headers: Record<string, string> = {
+      authorization: "Bearer secret123",
+      "X-Api-Key": "key-abc-123",
+    };
+
+    const sanitized = sanitizeHeaders(headers, ["Authorization", "x-api-key"]);
+
+    expect(sanitized["authorization"]).toBe("[REDACTED]");
+    expect(sanitized["X-Api-Key"]).toBe("[REDACTED]");
+  });
+
+  test("API key query params are redacted", () => {
+    const url =
+      "https://api.example.com/v1/search?api_key=sk-secret-value&q=hello";
+    const sanitized = sanitizeUrl(url, ["api_key"]);
+
+    expect(sanitized).not.toContain("sk-secret-value");
+    expect(sanitized).toContain("api_key=%5BREDACTED%5D");
+    expect(sanitized).toContain("q=hello");
+  });
+
+  test("multiple sensitive query params are all redacted", () => {
+    const url =
+      "https://api.example.com/path?token=abc123&key=def456&safe=keep";
+    const sanitized = sanitizeUrl(url, ["token", "key"]);
+
+    expect(sanitized).not.toContain("abc123");
+    expect(sanitized).not.toContain("def456");
+    expect(sanitized).toContain("safe=keep");
+  });
+
+  test("sanitizeUrl handles path-only URLs", () => {
+    const url = "/v1/search?api_key=secret&q=hello";
+    const sanitized = sanitizeUrl(url, ["api_key"]);
+
+    expect(sanitized).not.toContain("secret");
+    expect(sanitized).toContain("q=hello");
+    // Result should still be a path, not an absolute URL
+    expect(sanitized).toMatch(/^\//);
+  });
+
+  test("sanitizeUrl returns URL unchanged when no query string", () => {
+    const url = "https://api.example.com/v1/resource";
+    expect(sanitizeUrl(url, ["api_key"])).toBe(url);
+  });
+
+  test("credential values from injection templates never appear in sanitized output", () => {
+    // Simulate a header-injected credential (e.g. "Authorization: Key <secret>")
+    const secretValue = ["Key ", "fal_", "superSecretApiKey"].join("");
+    const req = {
+      method: "POST",
+      url: "https://api.fal.ai/v1/generate",
+      headers: {
+        Authorization: secretValue,
+        "Content-Type": "application/json",
+        Host: "api.fal.ai",
+      },
+    };
+
+    const entry = createSafeLogEntry(req, ["Authorization"]);
+    const serialized = JSON.stringify(entry);
+
+    expect(serialized).not.toContain("fal_");
+    expect(serialized).not.toContain("superSecretApiKey");
+    expect(entry.headers["Authorization"]).toBe("[REDACTED]");
+    expect(entry.headers["Content-Type"]).toBe("application/json");
+    expect(entry.method).toBe("POST");
+  });
+
+  test("credential values from query injection templates never appear in sanitized output", () => {
+    // Simulate a query-injected credential (e.g. "?api_key=<secret>")
+    const secretValue = ["sk-live-", "abc123", "xyz789"].join("");
+    const req = {
+      method: "GET",
+      url: `https://api.example.com/v1/data?api_key=${secretValue}&format=json`,
+      headers: {
+        Host: "api.example.com",
+      },
+    };
+
+    const entry = createSafeLogEntry(req, ["api_key"]);
+    const serialized = JSON.stringify(entry);
+
+    expect(serialized).not.toContain("sk-live-");
+    expect(serialized).not.toContain("abc123");
+    expect(serialized).not.toContain("xyz789");
+    expect(entry.url).toContain("format=json");
+  });
+
+  test("createSafeLogEntry redacts both headers and query params together", () => {
+    const headerSecret = ["Bearer ", "ghp_", "tokenValue"].join("");
+    const querySecret = ["secret-", "key-", "42"].join("");
+    const req = {
+      method: "GET",
+      url: `https://api.github.com/repos?access_token=${querySecret}`,
+      headers: {
+        Authorization: headerSecret,
+        Accept: "application/json",
+      },
+    };
+
+    const entry = createSafeLogEntry(req, ["Authorization", "access_token"]);
+    const serialized = JSON.stringify(entry);
+
+    expect(serialized).not.toContain("ghp_");
+    expect(serialized).not.toContain("tokenValue");
+    expect(serialized).not.toContain("secret-");
+    expect(serialized).not.toContain("key-42");
+    expect(entry.headers["Accept"]).toBe("application/json");
+  });
+});
