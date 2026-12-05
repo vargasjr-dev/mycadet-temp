@@ -1069,12 +1069,7 @@ describe("bundled computer-use skill", () => {
 });
 
 describe("skill source ownership", () => {
-  const BUNDLED_SKILLS_DIR = join(
-    import.meta.dir,
-    "..",
-    "config",
-    "bundled-skills",
-  );
+  const BUNDLED_SKILLS_DIR = join(import.meta.dir, "config", "bundled-skills");
   const FIRST_PARTY_SKILLS_DIR = join(import.meta.dir, "..", "..", "skills");
 
   function collectSourceSkillIds(rootDir: string): string[] {
