@@ -20,8 +20,9 @@ export async function isPairingQrScanAvailable(): Promise<boolean> {
     return false;
   }
   try {
-    const { BarcodeScanner } =
-      await import("@capacitor-mlkit/barcode-scanning");
+    const { BarcodeScanner } = await import(
+      "@capacitor-mlkit/barcode-scanning"
+    );
     return (await BarcodeScanner.isSupported()).supported;
   } catch {
     return false;
@@ -35,8 +36,9 @@ export async function isPairingQrScanAvailable(): Promise<boolean> {
  */
 export async function scanPairingQr(): Promise<PairingQrScan> {
   try {
-    const { BarcodeScanner, BarcodeFormat } =
-      await import("@capacitor-mlkit/barcode-scanning");
+    const { BarcodeScanner, BarcodeFormat } = await import(
+      "@capacitor-mlkit/barcode-scanning"
+    );
     const { barcodes } = await BarcodeScanner.scan({
       formats: [BarcodeFormat.QrCode],
     });

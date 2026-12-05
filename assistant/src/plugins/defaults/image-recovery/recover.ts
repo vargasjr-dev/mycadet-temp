@@ -118,7 +118,7 @@ export async function unsendableImageReplacement(
       const attachmentId = mediaBlockAttachmentId(block);
       return {
         type: "text",
-        text: `[Image omitted: the image data is corrupt (${structureDefect}). The original stays in the conversation's attachments${attachmentId ? ` (attachment ${attachmentId})` : ""} — repair or regenerate it, then read it again.]`,
+        text: `[Image omitted: the image data is corrupt (${structureDefect}). Its contents were not read; the original file stays in the conversation's attachments${attachmentId ? ` (attachment ${attachmentId})` : ""}.]`,
       };
     }
     if (mediaTypeMismatch) {

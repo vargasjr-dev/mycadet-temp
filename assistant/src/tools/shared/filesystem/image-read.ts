@@ -93,7 +93,7 @@ async function buildImageToolResult(
   const structureDefect = findImageStructureDefect(buffer);
   if (structureDefect) {
     return {
-      content: `Error: image file is corrupt (${structureDefect}): ${sourceLabel}. It was not attached — repair or regenerate the file, then read it again.`,
+      content: `Error: image file is corrupt (${structureDefect}): ${sourceLabel}. Its contents were not read.`,
       isError: true,
     };
   }

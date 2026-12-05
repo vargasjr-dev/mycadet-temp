@@ -435,13 +435,12 @@ export async function storeAcpClaudeToken(
  */
 /**
  * Retire a raised Connect card when a credential write lands from a path
- * other than this module. Registered at daemon boot (see `lifecycle`) so the
- * vault layer stays load-path clean and every writer — bulk restores included
- * — is covered. The Connect flow repairs the spawn policy *after* its write,
- * so a token whose read is still denied here is retried by `storeAcpClaudeToken`
- * once that repair lands; this pass covers every other writer.
+ * other than this module — bulk restores and companion clears included. The
+ * Connect flow repairs the spawn policy *after* its write, so a token whose
+ * read is still denied here is retried by `storeAcpClaudeToken` once that
+ * repair lands; this pass covers every other writer.
  */
-export function registerAcpConnectRetireOnWrite(): void {
+function registerAcpConnectRetireOnWrite(): void {
   onCredentialsWritten(async (accounts) => {
     if (!accounts.includes(credentialKey(ACP_SERVICE, ACP_OAUTH_TOKEN_FIELD))) {
       return;
@@ -784,3 +783,8 @@ export async function forgetAcpClaudeRenewalStateIfUnbound(): Promise<void> {
     await clearRenewalFields();
   });
 }
+
+// Registered once at load. A Connect card is raised by the connect or spawn
+// flows that load this module, so no write that could retire one can arrive
+// before this runs; the vault layer stays a leaf behind its hook.
+registerAcpConnectRetireOnWrite();

@@ -240,8 +240,8 @@ const credentialsWrittenHooks: CredentialsWrittenHook[] = [];
  * Every path that lands a credential runs through the notification, single
  * writes and bulk restores alike, so a behaviour that has to follow a
  * credential does not depend on a list of call sites that drifts as write
- * paths are added. Registration happens at daemon boot (see `lifecycle`), so
- * a domain's hook lives in its own module and this one stays load-path clean.
+ * paths are added. A domain's hook registers when its own module loads, so
+ * this one stays load-path clean and knows no domain names.
  *
  * Returns an unsubscriber, for tests.
  */

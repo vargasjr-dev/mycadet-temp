@@ -75,7 +75,8 @@ mock.module("react-router", () => ({
 }));
 
 mock.module("@app/utils/qr-scan", () => ({
-  isPairingQrScanAvailable: () => Promise.resolve(scanAvailableBehavior),
+  isPairingQrScanAvailable: () =>
+    Promise.resolve(scanAvailableBehavior),
   scanPairingQr: () => Promise.resolve(scanResultBehavior),
 }));
 
@@ -246,11 +247,9 @@ describe("connect screen", () => {
     // The scan prefills the field the way a paste would; the user still
     // confirms with Connect — no pairing starts on scan alone.
     const input = view.container.querySelector("input");
-    await waitFor(() =>
-      expect(input!.getAttribute("value")).toBe(
-        "https://scanned.ts.net/account/pair#device_code=QR-1",
-      ),
-    );
+    await waitFor(() => expect(input!.getAttribute("value")).toBe(
+      "https://scanned.ts.net/account/pair#device_code=QR-1",
+    ));
     expect(startAssistantPairingMock).not.toHaveBeenCalled();
   });
 

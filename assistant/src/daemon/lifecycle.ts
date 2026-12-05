@@ -1,7 +1,6 @@
 import { type StopTask, type Task } from "@mycadet/shared/lifecycle";
 import { config as dotenvConfig } from "dotenv";
 
-import { registerAcpConnectRetireOnWrite } from "../acp/acp-claude-oauth.js";
 import { reconcileAppPins } from "../apps/app-pin-reconciler.js";
 import { syncAvatarToCloud } from "../avatar/sync-avatar.js";
 import { reconcileCallsOnStartup } from "../calls/call-recovery.js";
@@ -553,13 +552,6 @@ export async function runDaemon(): Promise<void> {
   // here, at the daemon's root, so notify-contacts-changed stays a leaf and
   // the reconciler's own writes (which notify) cannot close a cycle with it.
   onContactsChanged(() => scheduleMirrorReconcile());
-
-  // The ACP Connect card retires on any credential write that lands outside
-  // the Connect flow (bulk restores, companion clears). The vault layer must
-  // not import the ACP module graph, so the vault's post-write notification
-  // is subscribed to here, at the daemon's root, for the same reason the
-  // contacts subscription above is.
-  registerAcpConnectRetireOnWrite();
 
   // Reconcile workflow runs orphaned by a crash: any row still `running` was
   // in flight when the process died (the engine always finishes its row on

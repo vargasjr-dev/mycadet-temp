@@ -10,16 +10,6 @@ const log = getLogger("acp-auth-marker-store");
 
 /** Rows a marker scan inspects, so the scan cost stays bounded. */
 export const MARKER_SCAN_LIMIT = 20;
-
-/**
- * How many of a conversation's newest markers are examined before giving up on
- * finding a current one.
- *
- * A conversation keeps every marker it has ever had, so this bounds the read
- * to a fixed cost. Beyond the newest few the answer is nearly always the same,
- * and erring toward "no current marker" only forgets bookkeeping that the next
- * failure recreates.
- */
 /** Digest a Claude token for identity comparison. Never stores the token. */
 export function claudeTokenDigest(token: string): string {
   return createHash("sha256").update(token).digest("hex").slice(0, 32);

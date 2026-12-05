@@ -16,9 +16,7 @@ describe("pairingAddressFromScan", () => {
     );
     // The base plus the app shell's pair route, device code in the fragment
     // — an address that also works pasted into another device's browser.
-    expect(address).toBe(
-      "https://my-assistant.ts.net/account/pair#device_code=ABC123",
-    );
+    expect(address).toBe("https://my-assistant.ts.net/account/pair#device_code=ABC123");
   });
 
   test("a connect link without a code degrades to the bare base", () => {
