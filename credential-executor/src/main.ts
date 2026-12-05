@@ -49,6 +49,7 @@ import { buildRecordHandlers } from "./records/handlers.js";
 import {
   getMetadataStore,
   initMetadataStore,
+  isInternalCredentialAccount,
 } from "./records/metadata-store.js";
 import { getCesSocketPath } from "@mycadet/ces-client";
 
@@ -82,6 +83,12 @@ export function buildCrudHandlers(
 ): RpcHandlerRegistry {
   const handlers: RpcHandlerRegistry = {};
 
+  // The set-path invariant: a catalog-eligible secret must leave a metadata
+  // entry behind, while runtime-managed accounts settle on their own.
+  const invariantSettles = (account: string): boolean =>
+    isInternalCredentialAccount(account) ||
+    getMetadataStore().ensureForAccount(account);
+
   handlers[CesRpcMethod.GetCredential] = (async (req: { account: string }) => {
     const value = await secureKeyBackend.get(req.account);
     return { found: value !== undefined, value };
@@ -97,11 +104,12 @@ export function buildCrudHandlers(
     if (!ok) {
       return { ok };
     }
-    // The store-side invariant: a secret in keys.enc must always have a
-    // metadata entry in ces-data, or the catalog cannot see the credential.
-    // A bare secret write (hatch provisioning, bulk import) lands here.
-    const metadataOk = getMetadataStore().ensureForAccount(req.account);
-    if (!metadataOk) {
+    // The store-side invariant: a catalog-eligible secret in keys.enc must
+    // always have a metadata entry in ces-data, or the catalog cannot see
+    // the credential. A bare secret write (hatch provisioning, bulk import)
+    // lands here. Runtime-managed accounts (OAuth tokens, client secrets)
+    // are exempt — the catalog never lists them.
+    if (!invariantSettles(req.account)) {
       audit.info(
         { account: req.account },
         "CES credential set: metadata entry missing after write",
@@ -131,9 +139,7 @@ export function buildCrudHandlers(
     for (const { account, value } of req.credentials) {
       const ok = await secureKeyBackend.set(account, value);
       // Same invariant as set_credential: the metadata entry must exist.
-      const metadataOk = ok
-        ? getMetadataStore().ensureForAccount(account)
-        : false;
+      const metadataOk = ok ? invariantSettles(account) : false;
       const settled = ok && metadataOk;
       audit.info({ account, ok: settled }, "CES credential set (bulk)");
       results.push({ account, ok: settled });

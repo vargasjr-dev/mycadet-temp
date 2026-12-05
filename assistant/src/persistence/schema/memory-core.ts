@@ -89,7 +89,6 @@ export const memoryJobs = sqliteTable("memory_jobs", {
       "rebuild_index",
       "delete_qdrant_vectors",
       "sweep_orphaned_graph_node_points",
-      "media_processing",
       "embed_media",
       "embed_attachment",
       "embed_graph_node",

@@ -6,9 +6,7 @@ import {
   callSessions,
   externalConversationBindings,
   mediaAssets,
-  mediaKeyframes,
   processedCallbacks,
-  processingStages,
 } from "./calls.js";
 import {
   assistantContactMetadata,
@@ -129,7 +127,6 @@ export const schema = {
   llmRequestLogs,
   llmUsageEvents,
   mediaAssets,
-  mediaKeyframes,
   memoryCheckpoints,
   memoryEmbeddings,
   memoryGraphEdges,
@@ -153,7 +150,6 @@ export const schema = {
   oauthConnections,
   oauthProviders,
   processedCallbacks,
-  processingStages,
   providerConnections,
   publishedPages,
   scopedApprovalGrants,

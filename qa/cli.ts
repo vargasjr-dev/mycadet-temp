@@ -9,10 +9,10 @@
  *
  * Usage:
  *
- *   bun qa/index.ts image push
- *   bun qa/index.ts create --name qa-desktop-1108
- *   bun qa/index.ts exec --name qa-desktop-1108 -- <command>...
- *   bun qa/index.ts delete --name qa-desktop-1108
+ *   qa image push
+ *   qa create --name qa-desktop-1108
+ *   qa exec --name qa-desktop-1108 -- <command>...
+ *   qa delete --name qa-desktop-1108
  *
  * Create publishes the cadet-qa VOLUME first (the repo, its installs, both
  * prebuilt client dists) and mounts it at /qa — see the
@@ -34,6 +34,8 @@ import {
 
 const QA_IMAGE_NAME = "cadet-qa";
 const QA_IMAGE_REF = `sandbox/${QA_IMAGE_NAME}:latest`;
+/** The registry image every push imports — build it where egress exists, push it, then run `qa image push`. */
+const QA_REGISTRY_IMAGE = "docker.io/mycadet/cadet-qa:latest";
 
 /**
  * The sandbox volume the QA tree rides on, mounted at /qa. The volume
@@ -49,7 +51,13 @@ const QA_VOLUME_NAMESPACE_ENV = "BASETEN_VOLUME_NAMESPACE";
 /** The account ceiling on sandbox memory — Baseten rejects bigger creates with a 429. */
 const QA_SANDBOX_MEMORY_MB = 4096;
 
-/** Assemble the `baseten sandbox image push` argv. Exported for the tests. */
+/**
+ * Assemble the `baseten sandbox image push` argv. The push IMPORTS the
+ * registry image — Baseten's own builder can't reach dl.google.com for the
+ * Android SDK, so the image is built where egress exists (any machine or
+ * runner: docker build + docker push) and this command brings it in.
+ * Exported for the tests.
+ */
 export function buildImagePushArgs(options: { wait?: boolean } = {}): string[] {
   return [
     "sandbox",
@@ -57,8 +65,8 @@ export function buildImagePushArgs(options: { wait?: boolean } = {}): string[] {
     "push",
     "--name",
     QA_IMAGE_NAME,
-    "--dir",
-    import.meta.dir,
+    "--registry-image",
+    QA_REGISTRY_IMAGE,
     ...(options.wait ?? true ? ["--wait"] : []),
   ];
 }
@@ -120,7 +128,9 @@ function requireApiKey(): void {
   }
 }
 
-function pushImage(options: { wait?: boolean } = {}): void {
+function pushImage(
+  options: { wait?: boolean; registryImage?: string } = {},
+): void {
   requireApiKey();
   runBaseten(buildImagePushArgs(options), "Image push failed");
 }
@@ -250,7 +260,7 @@ if (import.meta.main) {
   const [command, ...argv] = process.argv.slice(2);
   const handler = command ? COMMANDS[command] : undefined;
   if (!handler) {
-    console.error("usage: bun qa/index.ts <image|create|exec|delete> [args]");
+    console.error("usage: qa <image|create|exec|delete> [args]");
     process.exit(2);
   }
   handler(argv);

@@ -6,18 +6,18 @@ import {
   buildImagePushArgs,
   buildVolumePushArgs,
   resolveVolumeRef,
-} from "./index";
+} from "./cli";
 
 describe("buildImagePushArgs", () => {
-  test("pushes the cadet-QA image from its own directory", () => {
+  test("imports the registry image — the egress path for the Android SDK", () => {
     expect(buildImagePushArgs()).toEqual([
       "sandbox",
       "image",
       "push",
       "--name",
       "cadet-qa",
-      "--dir",
-      import.meta.dir,
+      "--registry-image",
+      "docker.io/mycadet/cadet-qa:latest",
       "--wait",
     ]);
   });

@@ -16,7 +16,6 @@ import {
   FolderOpen,
   GitBranch,
   Globe,
-  Hammer,
   HardDrive,
   House,
   KeyRound,
@@ -230,125 +229,6 @@ const NAV_ITEMS: DocsNavItem[] = [
         href: "/docs/trust-security/security-best-practices",
         icon: icon(ShieldCheck),
       },
-    ],
-  },
-  {
-    label: "Skills Reference",
-    icon: icon(Hammer),
-    collapsedByDefault: true,
-    hidden: true,
-    children: [
-      {
-        label: "Gmail",
-        href: "/docs/skills-reference/gmail",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Google Calendar",
-        href: "/docs/skills-reference/google-calendar",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Slack",
-        href: "/docs/skills-reference/slack",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Messaging",
-        href: "/docs/skills-reference/messaging",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Phone Calls",
-        href: "/docs/skills-reference/phone-calls",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Browser",
-        href: "/docs/skills-reference/browser",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Computer Use",
-        href: "/docs/skills-reference/computer-use",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Screen Watch",
-        href: "/docs/skills-reference/screen-watch",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Image Studio",
-        href: "/docs/skills-reference/image-studio",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Document",
-        href: "/docs/skills-reference/document",
-        icon: icon(Hammer),
-      },
-      {
-        label: "App Builder",
-        href: "/docs/skills-reference/app-builder",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Tasks",
-        href: "/docs/skills-reference/tasks",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Schedule",
-        href: "/docs/skills-reference/schedule",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Contacts",
-        href: "/docs/skills-reference/contacts",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Followups",
-        href: "/docs/skills-reference/followups",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Notifications",
-        href: "/docs/skills-reference/notifications",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Playbooks",
-        href: "/docs/skills-reference/playbooks",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Subagent",
-        href: "/docs/skills-reference/subagent",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Watcher",
-        href: "/docs/skills-reference/watcher",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Media Processing",
-        href: "/docs/skills-reference/media-processing",
-        icon: icon(Hammer),
-      },
-      {
-        label: "Skill Management",
-        href: "/docs/skills-reference/skill-management",
-        icon: icon(Hammer),
-      },
-      {
-        label: "ChatGPT Import",
-        href: "/docs/skills-reference/chatgpt-import",
-        icon: icon(Hammer),
-      },
-      { label: "ACP", href: "/docs/skills-reference/acp", icon: icon(Hammer) },
     ],
   },
   {

@@ -55,6 +55,17 @@ export function parseCredentialAccount(
   };
 }
 
+const INTERNAL_ACCOUNT_PREFIXES = ["oauth_connection/", "oauth_app/"];
+
+/**
+ * Runtime-managed accounts hold secrets the catalog never lists: OAuth
+ * tokens and client secrets the assistant itself reads and writes by
+ * their own path convention, with no tool allowlist or record card.
+ */
+export function isInternalCredentialAccount(account: string): boolean {
+  return INTERNAL_ACCOUNT_PREFIXES.some((prefix) => account.startsWith(prefix));
+}
+
 export function accountForRecord(
   record: Pick<CredentialRecord, "service" | "field">,
 ): string {

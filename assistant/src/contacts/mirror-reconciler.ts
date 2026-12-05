@@ -56,9 +56,8 @@ let running = false;
 let rerunRequested = false;
 
 /**
- * Ask for a reconcile pass soon. Called (via dynamic import) from
- * `notifyContactsChanged`, so every contact write, gateway-emitted or
- * daemon-local, requests convergence. Coalesces bursts; a request landing
+ * Ask for a reconcile pass soon. Called from `notifyContactsChanged`, so
+ * every contact write, gateway-emitted or daemon-local, requests convergence. Coalesces bursts; a request landing
  * while a pass is running (including the pass's own writes re-notifying)
  * runs one follow-up pass after it, whose no-op result ends the cycle.
  */

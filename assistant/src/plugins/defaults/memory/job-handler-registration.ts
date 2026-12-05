@@ -10,7 +10,7 @@
  *
  * This registers the memory plugin's own handlers plus the host's non-plugin
  * domain handlers (persistence cleanup, message-content lexical indexing,
- * conversations, media, home, runtime). Those domain handlers — and their daemon
+ * conversations, home, runtime). Those domain handlers — and their daemon
  * imports below — live here temporarily; they will move to a memory-agnostic
  * background schedule worker in a future rework, at which point they leave the
  * memory plugin.
@@ -22,7 +22,6 @@
 
 import { usesConceptPageMemory } from "../../../config/memory-v3-gate.js";
 import { buildConversationSummaryJob } from "../../../conversations/job-handlers/summarization.js";
-import { mediaProcessingJob } from "../../../media/job-handlers/media-processing.js";
 import {
   pruneOldConversationsJob,
   pruneOldLlmRequestLogsJob,
@@ -44,8 +43,8 @@ export function registerMemoryPluginJobHandlers(): void {
   }
 
   // Non-plugin domain handlers for domains that are not plugins (persistence
-  // cleanup, message-content lexical indexing, conversations, media, home,
-  // runtime). These are host-owned and merely share the background job queue;
+  // cleanup, message-content lexical indexing, conversations, home, runtime).
+  // These are host-owned and merely share the background job queue;
   // they will move to a memory-agnostic background schedule worker soon. Each is
   // registered behind an arrow that reads the imported binding at dispatch time
   // rather than capturing it eagerly, so a per-test `mock.module` of the
@@ -80,5 +79,4 @@ export function registerMemoryPluginJobHandlers(): void {
     }
     await buildConversationSummaryJob(job, config);
   });
-  registerJobHandler("media_processing", (job) => mediaProcessingJob(job));
 }

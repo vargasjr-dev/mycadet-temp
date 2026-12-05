@@ -677,3 +677,27 @@ export function getWorkflowRunManager(): WorkflowRunManager {
   }
   return _instance;
 }
+
+/**
+ * Reconcile workflow runs orphaned by a crash: any row still `running` was
+ * in flight when the process died (the engine always finishes its row on
+ * exit), so flip it to `interrupted` to make it eligible for an explicit
+ * resume. Status only — accounting counters are preserved. Never blocks
+ * startup on failure.
+ */
+export function startWorkflowManager(): void {
+  try {
+    const reconciled = getWorkflowRunManager().reconcileOrphanedRuns();
+    if (reconciled > 0) {
+      log.info(
+        { reconciled },
+        "Reconciled orphaned workflow runs to interrupted",
+      );
+    }
+  } catch (err) {
+    log.error(
+      { err },
+      "Workflow run reconciliation failed — continuing startup",
+    );
+  }
+}
