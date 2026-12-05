@@ -727,74 +727,70 @@ describe("category frontmatter parsing", () => {
   });
 });
 
-  test("the bundled acp skill's card fits the default budget", async () => {
-    // `acp` owns Claude Code and Codex setup, sign-in, and delegation, and the
-    // terms that route those turns to it live in this card. The card is
-    // hard-truncated at the default budget, so an overrun drops the trailing
-    // hints and the whole avoid-when list from what the selector sees.
-    const { DEFAULT_CARD_CHARS, buildSkillContent } =
-      await import("./plugins/defaults/memory/substrate/skill-content.js");
-    const acp = loadSkillCatalog().find((skill) => skill.id === "acp");
-    expect(acp).toBeDefined();
+test("the bundled acp skill's card fits the default budget", async () => {
+  // `acp` owns Claude Code and Codex setup, sign-in, and delegation, and the
+  // terms that route those turns to it live in this card. The card is
+  // hard-truncated at the default budget, so an overrun drops the trailing
+  // hints and the whole avoid-when list from what the selector sees.
+  const { DEFAULT_CARD_CHARS, buildSkillContent } =
+    await import("./plugins/defaults/memory/substrate/skill-content.js");
+  const acp = loadSkillCatalog().find((skill) => skill.id === "acp");
+  expect(acp).toBeDefined();
 
-    // A card that overran is cut to exactly the budget, so staying under it is
-    // what proves nothing was dropped. `avoid-when` is appended last and is
-    // therefore the first content a truncation eats.
-    const card = buildSkillContent(acp!);
-    expect(card.length).toBeLessThan(DEFAULT_CARD_CHARS);
-    expect(card).toContain("Avoid when:");
-  });
+  // A card that overran is cut to exactly the budget, so staying under it is
+  // what proves nothing was dropped. `avoid-when` is appended last and is
+  // therefore the first content a truncation eats.
+  const card = buildSkillContent(acp!);
+  expect(card.length).toBeLessThan(DEFAULT_CARD_CHARS);
+  expect(card).toContain("Avoid when:");
+});
 
-  test("the bundled schedule skill's card fits the default budget", async () => {
-    // Recurring-monitoring turns only reach this skill if the card still
-    // carries that vocabulary after the default-budget truncation. An overrun
-    // drops trailing hints and the whole avoid-when list.
-    const { DEFAULT_CARD_CHARS, buildSkillContent } =
-      await import("./plugins/defaults/memory/substrate/skill-content.js");
-    const schedule = loadSkillCatalog().find(
-      (skill) => skill.id === "schedule",
-    );
-    expect(schedule).toBeDefined();
+test("the bundled schedule skill's card fits the default budget", async () => {
+  // Recurring-monitoring turns only reach this skill if the card still
+  // carries that vocabulary after the default-budget truncation. An overrun
+  // drops trailing hints and the whole avoid-when list.
+  const { DEFAULT_CARD_CHARS, buildSkillContent } =
+    await import("./plugins/defaults/memory/substrate/skill-content.js");
+  const schedule = loadSkillCatalog().find((skill) => skill.id === "schedule");
+  expect(schedule).toBeDefined();
 
-    const card = buildSkillContent(schedule!);
-    expect(card.length).toBeLessThan(DEFAULT_CARD_CHARS);
-    expect(card).toContain("Avoid when:");
-  });
+  const card = buildSkillContent(schedule!);
+  expect(card.length).toBeLessThan(DEFAULT_CARD_CHARS);
+  expect(card).toContain("Avoid when:");
+});
 
-  test("the bundled schedule card carries its monitoring vocabulary", async () => {
-    const { buildSkillContent } =
-      await import("./plugins/defaults/memory/substrate/skill-content.js");
-    const schedule = loadSkillCatalog().find(
-      (skill) => skill.id === "schedule",
-    );
-    const card = buildSkillContent(schedule!).toLowerCase();
+test("the bundled schedule card carries its monitoring vocabulary", async () => {
+  const { buildSkillContent } =
+    await import("./plugins/defaults/memory/substrate/skill-content.js");
+  const schedule = loadSkillCatalog().find((skill) => skill.id === "schedule");
+  const card = buildSkillContent(schedule!).toLowerCase();
 
-    for (const term of ["monitor", "page", "dashboard", "status", "alert"]) {
-      expect(card).toContain(term);
-    }
-  });
+  for (const term of ["monitor", "page", "dashboard", "status", "alert"]) {
+    expect(card).toContain(term);
+  }
+});
 
-  test("the bundled acp card carries its setup and sign-in vocabulary", async () => {
-    // A "configure Claude Code" or "let's do the auth" turn only reaches this
-    // skill if the card actually says it covers setup and authentication;
-    // delegation-only wording routes those turns to a terminal skill instead.
-    // "names" keeps a mention ("claude code will do it") from falling through
-    // as a competitor reference.
-    const { buildSkillContent } =
-      await import("./plugins/defaults/memory/substrate/skill-content.js");
-    const acp = loadSkillCatalog().find((skill) => skill.id === "acp");
-    const card = buildSkillContent(acp!).toLowerCase();
+test("the bundled acp card carries its setup and sign-in vocabulary", async () => {
+  // A "configure Claude Code" or "let's do the auth" turn only reaches this
+  // skill if the card actually says it covers setup and authentication;
+  // delegation-only wording routes those turns to a terminal skill instead.
+  // "names" keeps a mention ("claude code will do it") from falling through
+  // as a competitor reference.
+  const { buildSkillContent } =
+    await import("./plugins/defaults/memory/substrate/skill-content.js");
+  const acp = loadSkillCatalog().find((skill) => skill.id === "acp");
+  const card = buildSkillContent(acp!).toLowerCase();
 
-    for (const term of [
-      "names",
-      "set up",
-      "install",
-      "authenticate",
-      "connect",
-    ]) {
-      expect(card).toContain(term);
-    }
-  });
+  for (const term of [
+    "names",
+    "set up",
+    "install",
+    "authenticate",
+    "connect",
+  ]) {
+    expect(card).toContain(term);
+  }
+});
 
 describe("bundled skill categories", () => {
   test("every bundled skill declares a valid category slug", () => {
