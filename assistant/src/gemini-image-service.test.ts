@@ -51,10 +51,7 @@ mock.module("@google/genai", () => ({
 }));
 
 // Import after mocking
-import {
-  generateImage,
-  mapGeminiError,
-} from "./media/gemini-image-service.js";
+import { generateImage, mapGeminiError } from "./media/gemini-image-service.js";
 
 // ---------------------------------------------------------------------------
 // Helpers

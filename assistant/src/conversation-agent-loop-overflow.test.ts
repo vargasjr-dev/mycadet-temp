@@ -249,10 +249,7 @@ mock.module("./plugins/defaults/compaction/overflow-policy.js", () => ({
 }));
 
 afterAll(() => {
-  mock.module(
-    "./context/token-estimator.js",
-    () => tokenEstimatorRealSnapshot,
-  );
+  mock.module("./context/token-estimator.js", () => tokenEstimatorRealSnapshot);
 });
 
 // Observation hooks: pass-through spies on the REAL module namespaces — the

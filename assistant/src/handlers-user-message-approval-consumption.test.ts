@@ -21,10 +21,7 @@ const resolveMock = mock(() => undefined);
 // Sim-backed gateway client: `gatewaySim.state.decideCalls` records any
 // guardian-request status writes the handler under test performs.
 const gatewaySim = createGuardianGatewaySim();
-mock.module(
-  "./channels/gateway-guardian-requests.js",
-  () => gatewaySim.module,
-);
+mock.module("./channels/gateway-guardian-requests.js", () => gatewaySim.module);
 
 mock.module("./runtime/pending-interactions.js", () => ({
   register: mock(() => {}),

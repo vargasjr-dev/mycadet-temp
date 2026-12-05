@@ -17,7 +17,10 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import pino from "pino";
 
 import { asConversation } from "./__tests__/helpers/mock-conversation.js";
-import { createMockProvider, textResponse } from "./__tests__/helpers/mock-provider.js";
+import {
+  createMockProvider,
+  textResponse,
+} from "./__tests__/helpers/mock-provider.js";
 // ── Imports (after mocks) ─────────────────────────────────────────────────────
 import type { AnsweredQuestion } from "./api/events/question-answered.js";
 import type { AssistantEvent } from "./api/index.js";

@@ -110,7 +110,8 @@ const {
 // module graph loads conversation-surfaces — statically it would bind the
 // REAL logger before the mock and the rejection-warn asserts would see
 // nothing.
-const { asConversation } = await import("./__tests__/helpers/mock-conversation.js");
+const { asConversation } =
+  await import("./__tests__/helpers/mock-conversation.js");
 
 import { SurfaceType } from "./api/surfaces.js";
 import type { Conversation } from "./daemon/conversation.js";

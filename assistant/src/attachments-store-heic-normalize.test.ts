@@ -59,7 +59,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { fakeHeifHeaderBytes, PNG_1PX_BYTES } from "./__tests__/heic-fixture.js";
+import {
+  fakeHeifHeaderBytes,
+  PNG_1PX_BYTES,
+} from "./__tests__/heic-fixture.js";
 import {
   attachInlineAttachmentToMessage,
   getAttachmentById,

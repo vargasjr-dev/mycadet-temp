@@ -12,11 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
-const scriptPath = join(
-  import.meta.dir,
-  "..",
-  "docker-kata-apt-shims.sh",
-);
+const scriptPath = join(import.meta.dir, "..", "docker-kata-apt-shims.sh");
 const testRoots: string[] = [];
 
 afterEach(() => {

@@ -21,8 +21,7 @@ process.env.DISABLE_HTTP_AUTH = "true";
 // A client showing the conversation learns of the deletion through the
 // messages-changed invalidation; capture it rather than opening the SSE hub.
 const publishedConversationIds: string[] = [];
-const actualSyncEvents =
-  await import("./runtime/sync/resource-sync-events.js");
+const actualSyncEvents = await import("./runtime/sync/resource-sync-events.js");
 mock.module("./runtime/sync/resource-sync-events.js", () => ({
   ...actualSyncEvents,
   publishConversationMessagesChanged: (conversationId: string) => {

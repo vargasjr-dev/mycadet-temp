@@ -98,8 +98,7 @@ const FIXED_TURN_TIMESTAMP = "2026-04-02T12:00:00Z";
 // under; passed explicitly now that `applyRuntimeInjections` requires the
 // caller to name the conversation it resolves through.
 const FALLBACK_CONVERSATION_ID = "runtime-assembly-fallback";
-const realDateContextForAssemblyTest =
-  await import("./daemon/date-context.js");
+const realDateContextForAssemblyTest = await import("./daemon/date-context.js");
 mock.module("./daemon/date-context.js", () => ({
   ...realDateContextForAssemblyTest,
   formatTurnTimestamp: () => FIXED_TURN_TIMESTAMP,
@@ -171,11 +170,7 @@ import {
   registerPluginInjectors,
   unregisterPluginInjectors,
 } from "./plugins/injector-registry.js";
-import type {
-  InjectionBlock,
-  Injector,
-  TurnContext,
-} from "./plugins/types.js";
+import type { InjectionBlock, Injector, TurnContext } from "./plugins/types.js";
 import type { ContentBlock, Message } from "./providers/types.js";
 import { wrapUntrustedContent } from "./security/untrusted-content.js";
 import { getSubagentManager } from "./subagent/index.js";

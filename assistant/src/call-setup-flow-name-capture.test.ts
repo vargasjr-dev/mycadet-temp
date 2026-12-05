@@ -11,10 +11,7 @@ import type {
   SetupFlowResult,
   SetupFlowTransport,
 } from "./calls/call-setup-flow-types.js";
-import type {
-  SetupOutcome,
-  SetupResolved,
-} from "./calls/call-setup-router.js";
+import type { SetupOutcome, SetupResolved } from "./calls/call-setup-router.js";
 import type {
   GuardianWaitControllerDeps,
   GuardianWaitDisposeReason,

@@ -12,10 +12,7 @@ import type {
   SetupFlowState,
   SetupFlowTransport,
 } from "./calls/call-setup-flow-types.js";
-import type {
-  SetupOutcome,
-  SetupResolved,
-} from "./calls/call-setup-router.js";
+import type { SetupOutcome, SetupResolved } from "./calls/call-setup-router.js";
 import type { MediaStreamOutput } from "./calls/media-stream-output.js";
 import type { TrustContext } from "./daemon/trust-context-types.js";
 

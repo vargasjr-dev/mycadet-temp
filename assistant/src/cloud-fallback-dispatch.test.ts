@@ -29,11 +29,7 @@ import type {
   ProviderConnection,
   ResolvedAuth,
 } from "./providers/inference/auth.js";
-import type {
-  Message,
-  Provider,
-  ProviderResponse,
-} from "./providers/types.js";
+import type { Message, Provider, ProviderResponse } from "./providers/types.js";
 import { credentialKey } from "./security/credential-key.js";
 import { setSecureKeyAsync } from "./security/secure-keys.js";
 

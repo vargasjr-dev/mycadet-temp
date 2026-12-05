@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { clearHubClients, registerHubClient } from "./__tests__/helpers/hub-clients.js";
+import {
+  clearHubClients,
+  registerHubClient,
+} from "./__tests__/helpers/hub-clients.js";
 import { asConversation } from "./__tests__/helpers/mock-conversation.js";
 import { HostCuProxy } from "./daemon/host-cu-proxy.js";
 import { POINT_AT_PROXY_TOOL } from "./tools/computer-use/skill-proxy-bridge.js";

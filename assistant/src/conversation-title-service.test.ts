@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { updateConversationTitle } from "./persistence/conversation-crud.js";
-import type {
-  Message,
-  Provider,
-  ProviderResponse,
-} from "./providers/types.js";
+import type { Message, Provider, ProviderResponse } from "./providers/types.js";
 
 const TITLE_TOOL_NAME = "record_conversation_title";
 

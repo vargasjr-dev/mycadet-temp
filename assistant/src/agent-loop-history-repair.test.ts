@@ -5,11 +5,7 @@ import type { AgentEvent } from "./agent/loop.js";
 import { AgentLoop } from "./agent/loop.js";
 import { resetPluginRegistryAndRegisterDefaults } from "./plugins/defaults/index.js";
 import { registerPlugin } from "./plugins/registry.js";
-import type {
-  Message,
-  Provider,
-  ProviderResponse,
-} from "./providers/types.js";
+import type { Message, Provider, ProviderResponse } from "./providers/types.js";
 
 /**
  * The agent loop invokes history repair as built-in daemon logic (not a
