@@ -310,5 +310,28 @@
     "runFailed": "La migración no terminó. Tus datos de Vellum están intactos — inténtalo cuando quieras.",
     "nothingFound": "No encontramos una instalación de Vellum que importar.",
     "unavailable": "La importación no está disponible ahora mismo."
+  },
+  "profilePage": {
+    "title": "Perfil",
+    "subtitle": "Tu cuenta y los asistentes que contiene.",
+    "loading": "Cargando tu perfil...",
+    "signInRequired": "Inicia sesión para ver tu perfil.",
+    "signIn": "Iniciar sesión",
+    "backToAccount": "Volver a la cuenta",
+    "accountSection": "Cuenta",
+    "name": "Nombre",
+    "email": "Email",
+    "userId": "ID de usuario",
+    "assistantsSection": "Tus asistentes",
+    "assistantsLoadFailed": "No se pudo cargar la lista de asistentes.",
+    "retry": "Reintentar",
+    "assistantsEmpty": "Aún no hay asistentes en esta cuenta.",
+    "assistantsUnauthenticated": "Inicia sesión para ver tus asistentes.",
+    "hatched": "Creado",
+    "manageHint": "Abre un asistente para administrar copias de seguridad, actualizaciones y exportaciones.",
+    "subscriptionSection": "Suscripción",
+    "planLabel": "Plan",
+    "noSubscription": "No hay suscripción activa.",
+    "waitlistNotice": "Estás en la lista de espera: te escribiremos cuando se abra una cohorte."
   }
 }

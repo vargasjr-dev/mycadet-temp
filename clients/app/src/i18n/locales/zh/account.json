@@ -310,5 +310,28 @@
     "runFailed": "迁移未能完成。你的 Vellum 数据完好无损——随时可以重试。",
     "nothingFound": "没有找到可导入的 Vellum 安装。",
     "unavailable": "导入功能当前不可用。"
+  },
+  "profilePage": {
+    "title": "个人资料",
+    "subtitle": "您的账户及其拥有的助手。",
+    "loading": "正在加载您的个人资料...",
+    "signInRequired": "登录后查看您的个人资料。",
+    "signIn": "登录",
+    "backToAccount": "返回账户",
+    "accountSection": "账户",
+    "name": "姓名",
+    "email": "邮箱",
+    "userId": "用户 ID",
+    "assistantsSection": "您的助手",
+    "assistantsLoadFailed": "助手列表加载失败。",
+    "retry": "重试",
+    "assistantsEmpty": "此账户还没有助手。",
+    "assistantsUnauthenticated": "登录后查看您的助手。",
+    "hatched": "创建于",
+    "manageHint": "打开助手即可管理备份、升级和导出。",
+    "subscriptionSection": "订阅",
+    "planLabel": "方案",
+    "noSubscription": "暂无有效订阅。",
+    "waitlistNotice": "您已在等候名单中——名额开放时我们会邮件通知您。"
   }
 }
