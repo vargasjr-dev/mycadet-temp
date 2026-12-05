@@ -1,0 +1,1 @@
+{"version":3,"file":"consent-D9PjkqNI.js","names":[],"sources":["../../../src/i18n/locales/zh/consent.json"],"sourcesContent":["{\n  \"consentControls\": {\n    \"whatsChanged\": \"更新内容\",\n    \"agreements\": \"协议\",\n    \"agreeTo\": \"我同意<0>{policy}</0>\"\n  },\n  \"actions\": {\n    \"continue\": \"继续\",\n    \"logOut\": \"注销\"\n  }\n}\n"],"mappings":""}
