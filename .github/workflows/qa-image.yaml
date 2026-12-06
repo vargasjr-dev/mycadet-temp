@@ -21,6 +21,9 @@ concurrency:
 
 jobs:
   build-and-push:
+    # The Docker Hub credential lives in the environment's secret store —
+    # the release pipeline's push jobs read it the same way.
+    environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
