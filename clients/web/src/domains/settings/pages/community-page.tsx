@@ -301,7 +301,7 @@ export function CommunityPage() {
             iconColor="var(--surface-base)"
             title={t("communityPage.followOnXTitle")}
             description={t("communityPage.followOnXDescription")}
-            href="https://x.com/cadet_ai"
+            href="https://x.com/mycadet_ai"
           />
           <ResourceCard
             icon={<YouTubeLogo size={20} />}

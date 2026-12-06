@@ -135,6 +135,17 @@ async function resolveSttGap(
     };
   }
 
+  if (!entry.credentialProvider) {
+    return {
+      gap: {
+        kind: "stt",
+        providerId: entry.id,
+        reason: `STT provider "${entry.id}" is credential-free; its setup is local, not a key`,
+      },
+      clause: `local setup for the speech-to-text provider "${entry.id}" (install its engine)`,
+    };
+  }
+
   if (!(await sttProviderKeyResolves(entry.credentialProvider))) {
     return {
       gap: {

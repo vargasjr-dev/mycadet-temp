@@ -672,12 +672,6 @@ async function runScheduleDueWork(
     log.error({ err }, "Watcher tick failed");
   }
 
-  // ── Sequences (multi-step outreach) ──────────────────────────────
-  try {
-  } catch (err) {
-    log.error({ err }, "Sequence engine tick failed");
-  }
-
   const processed = result.completed + result.failed + result.skipped;
   if (processed > 0) {
     log.info({ processed }, "Schedule tick complete");

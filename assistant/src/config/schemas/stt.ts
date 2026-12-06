@@ -12,6 +12,7 @@ export const VALID_STT_PROVIDERS = [
   "google-gemini",
   "openai-whisper",
   "xai",
+  "local-whisper",
 ] as const;
 
 /**
@@ -25,6 +26,7 @@ const STT_PROVIDER_ALIASES: Record<
 > = {
   openai: "openai-whisper",
   whisper: "openai-whisper",
+  local: "local-whisper",
 };
 
 /**

@@ -11,11 +11,17 @@
  * - Deepgram (`deepgram`)
  * - Google Gemini (`google-gemini`)
  * - xAI (`xai`)
+ * - Local Whisper via whisper.cpp (`local-whisper` and its model variants)
  */
 
-import { batchBoundaryGapReason } from "../providers/speech-to-text/provider-catalog.js";
+import {
+  batchBoundaryGapReason,
+  getProviderEntry,
+} from "../providers/speech-to-text/provider-catalog.js";
 import type {
   BatchTranscriber,
+  CredentialFreeSttProviderId,
+  SttModelFamily,
   SttProviderId,
   SttTranscribeRequest,
   SttTranscribeResult,
@@ -53,6 +59,42 @@ class WhisperBatchTranscriber implements BatchTranscriber {
     const { OpenAIWhisperProvider } =
       await import("../providers/speech-to-text/openai-whisper.js");
     const provider = new OpenAIWhisperProvider(this.apiKey);
+
+    return provider.transcribe(request.audio, request.mimeType, request.signal);
+  }
+}
+
+/**
+ * Wraps `LocalWhisperProvider` behind the `BatchTranscriber` contract.
+ *
+ * Credential-free: the engine is a user-installed whisper.cpp binary, so
+ * there is no key to pass and no secret lookup to fail. `family` selects
+ * the model file; `language` is forwarded where it is a real code and
+ * dropped for `"multi"`, which Whisper answers with native detection.
+ */
+class LocalWhisperBatchTranscriber implements BatchTranscriber {
+  readonly providerId = "local-whisper" as const;
+  readonly boundaryId = "daemon-batch" as const;
+
+  private readonly family: SttModelFamily;
+  private readonly language: string | undefined;
+
+  constructor(family: SttModelFamily, language?: string) {
+    this.family = family;
+    this.language = language;
+  }
+
+  async transcribe(
+    request: SttTranscribeRequest,
+  ): Promise<SttTranscribeResult> {
+    const { getConfig } = await import("../config/loader.js");
+    const { LocalWhisperProvider } =
+      await import("../providers/speech-to-text/local-whisper.js");
+    const provider = new LocalWhisperProvider({
+      config: getConfig().services.stt.providers?.["local-whisper"],
+      family: this.family,
+      language: this.language,
+    });
 
     return provider.transcribe(request.audio, request.mimeType, request.signal);
   }
@@ -228,11 +270,29 @@ export function createDaemonBatchTranscriber(
   providerId: SttProviderId,
   language?: string,
 ): BatchTranscriber | null {
+  // Credential-free providers resolve before the key gate: their setup is
+  // local (a binary and model file), and an API key has nothing to unlock.
+  const entry = getProviderEntry(providerId);
+  if (entry?.setupMode === "cli") {
+    const family = entry.variantModel ?? entry.baseModelFamily;
+    if (family === undefined) {
+      return null;
+    }
+    return new LocalWhisperBatchTranscriber(family, language);
+  }
+
   if (!apiKey) {
     return null;
   }
 
-  switch (providerId) {
+  // Every credential-free row returned above, so the switch below only ever
+  // sees key-holding providers.
+  const keyed = providerId as Exclude<
+    SttProviderId,
+    CredentialFreeSttProviderId
+  >;
+
+  switch (keyed) {
     case "openai-whisper":
       return new WhisperBatchTranscriber(apiKey);
     case "deepgram":
@@ -251,7 +311,7 @@ export function createDaemonBatchTranscriber(
     default: {
       // Exhaustive check — compile error if a new SttProviderId is added
       // without a corresponding case here.
-      const _exhaustive: never = providerId;
+      const _exhaustive: never = keyed;
       return null;
     }
   }

@@ -15,13 +15,10 @@ import { acpAbortInputSchema } from "./acp/abort.js";
 import { acpSpawnInputSchema } from "./acp/spawn.js";
 import { acpStatusInputSchema } from "./acp/status.js";
 import { acpSteerInputSchema } from "./acp/steer.js";
-import { followupCreateInputSchema } from "./followups/followup_create.js";
-import { followupListInputSchema } from "./followups/followup_list.js";
-import { followupResolveInputSchema } from "./followups/followup_resolve.js";
 import { toToolInputSchema } from "./shared/zod-tool-schema.js";
 
 /**
- * Drift guard between the followups / phone-calls / acp skills' hand-written
+ * Drift guard between the phone-calls / acp skills' hand-written
  * `TOOLS.json` `input_schema`s (the advertised contract) and the executors'
  * runtime Zod schemas. See `tool-schema-drift-harness.ts` for what is (and
  * deliberately is not) compared. `acp_list_agents` takes no input and has no
@@ -48,30 +45,6 @@ const CASES: {
   advertiseRequired?: string[];
   passthrough?: Record<string, string>;
 }[] = [
-  {
-    skill: "followups",
-    name: "followup_create",
-    schema: followupCreateInputSchema,
-    advertiseRequired: ["channel", "conversation_id"],
-    passthrough: {
-      expected_response_hours:
-        "bespoke positive-number check owns the error message for every malformed shape (per LUM-2856)",
-    },
-  },
-  {
-    skill: "followups",
-    name: "followup_list",
-    schema: followupListInputSchema,
-    passthrough: {
-      status:
-        "bespoke VALID_STATUSES check owns the 'Invalid status' error (test-asserted)",
-    },
-  },
-  {
-    skill: "followups",
-    name: "followup_resolve",
-    schema: followupResolveInputSchema,
-  },
   {
     skill: "phone-calls",
     name: "call_start",
@@ -112,7 +85,7 @@ const CASES: {
   },
 ];
 
-describe("followups + phone-calls + acp TOOLS.json ↔ runtime Zod schema drift guard", () => {
+describe("phone-calls + acp TOOLS.json ↔ runtime Zod schema drift guard", () => {
   for (const c of CASES) {
     test(`${c.skill}:${c.name}`, () => {
       expectNoSchemaDrift(

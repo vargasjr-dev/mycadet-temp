@@ -73,9 +73,13 @@ describe("STT provider catalog", () => {
   // Entry-level invariants
   // -----------------------------------------------------------------------
 
-  test("every entry has a non-empty credentialProvider", () => {
+  test("key-holding entries have a non-empty credentialProvider and cli rows have none", () => {
     for (const entry of listProviderEntries()) {
-      expect(entry.credentialProvider.length).toBeGreaterThan(0);
+      if (entry.setupMode === "cli") {
+        expect(entry.credentialProvider).toBeUndefined();
+        continue;
+      }
+      expect(entry.credentialProvider?.length).toBeGreaterThan(0);
     }
   });
 
@@ -83,6 +87,14 @@ describe("STT provider catalog", () => {
     for (const entry of listProviderEntries()) {
       expect(entry.supportedBoundaries.size).toBeGreaterThan(0);
     }
+  });
+
+  test("local whisper offers its model families through the variant rows", () => {
+    expect(listProviderModelFamilies("local-whisper")).toEqual([
+      "base",
+      "tiny",
+      "small",
+    ]);
   });
 
   test("every entry ID matches its catalog key", () => {

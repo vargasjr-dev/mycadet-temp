@@ -153,6 +153,14 @@ export const STT_PROVIDERS: readonly STTProvider[] = [
       "Transcription through your Cadet account — billed to Cadet credits, no separate API key needed.",
   },
   {
+    id: "local-whisper",
+    displayName: "Local Whisper",
+    subtitle:
+      "Whisper running on this machine via whisper.cpp. No API key; audio never leaves your device.",
+    setupWarning:
+      "Install whisper.cpp and ffmpeg, place a ggml model at ~/.cache/mycadet/whisper/ggml-base.bin, and set services.stt.providers.local-whisper in your daemon config. Batch dictation only — live partials are not supported yet.",
+  },
+  {
     id: "deepgram",
     displayName: "Deepgram",
     subtitle:

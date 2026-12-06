@@ -24,9 +24,26 @@
  * endpoint family, and which member runs is decided downstream from the spoken
  * language. Providers offering a single family ignore the setting.
  */
-export const VALID_STT_MODELS = ["nova-3", "flux"] as const;
+export const VALID_STT_MODELS = [
+  "nova-3",
+  "flux",
+  "tiny",
+  "base",
+  "small",
+] as const;
 
 export type SttModelFamily = (typeof VALID_STT_MODELS)[number];
+
+/**
+ * Catalog rows served by a local engine instead of a remote API. They take
+ * no API key: setup is a binary and a model file on the assistant's own
+ * machine, resolved by the provider rather than the credential store.
+ */
+export type CredentialFreeSttProviderId =
+  | "local-whisper"
+  | "local-whisper-tiny"
+  | "local-whisper-base"
+  | "local-whisper-small";
 
 /**
  * Catalog identity for a daemon-hosted STT backend.
@@ -52,7 +69,16 @@ export type SttProviderId =
    */
   | "deepgram-flux"
   | "google-gemini"
-  | "xai";
+  | "xai"
+  /**
+   * Whisper running on the assistant's own machine via a whisper.cpp
+   * binary. Credential-free: setup is a binary path and model file, not
+   * an API key. Batch only.
+   */
+  | "local-whisper"
+  | "local-whisper-tiny"
+  | "local-whisper-base"
+  | "local-whisper-small";
 
 /**
  * Telephony-specific STT capability class.

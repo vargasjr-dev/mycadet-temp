@@ -62,9 +62,10 @@ interface SttProviderEntry {
    * Name of the credential provider used by `getProviderKeyAsync` to
    * retrieve the API key. Multiple STT providers may share a credential
    * provider (e.g. a future "openai-realtime" provider would also map to
-   * `"openai"`).
+   * `"openai"`). Omitted for credential-free providers, which authenticate
+   * through local setup (a binary and model file) instead of a key.
    */
-  readonly credentialProvider: string;
+  readonly credentialProvider?: string;
 
   /**
    * Set of runtime boundaries this provider supports. A provider may
@@ -284,6 +285,82 @@ const CATALOG: ReadonlyMap<string, SttProviderEntry> = new Map<
     },
   ],
   [
+    "local-whisper",
+    {
+      id: "local-whisper",
+      baseModelFamily: "base",
+      displayName: "Local Whisper",
+      subtitle:
+        "Whisper running on this machine via whisper.cpp. No API key; requires ffmpeg and a whisper.cpp binary.",
+      setupMode: "cli",
+      setupHint:
+        "Install whisper.cpp and point services.stt.providers.local-whisper at its binary and model file.",
+      supportedBoundaries: new Set<SttBoundaryId>(["daemon-batch"]),
+      telephonyMode: "none",
+      conversationStreamingMode: "none",
+      turnDetection: "none",
+      supportsDiarization: false,
+      languageSelection: "auto",
+    },
+  ],
+  [
+    "local-whisper-tiny",
+    {
+      id: "local-whisper-tiny",
+      variantOf: "local-whisper",
+      variantModel: "tiny",
+      displayName: "Local Whisper (tiny)",
+      subtitle: "Fastest and smallest local Whisper model; lowest accuracy.",
+      setupMode: "cli",
+      setupHint:
+        "Install whisper.cpp and point services.stt.providers.local-whisper at its binary and model file.",
+      supportedBoundaries: new Set<SttBoundaryId>(["daemon-batch"]),
+      telephonyMode: "none",
+      conversationStreamingMode: "none",
+      turnDetection: "none",
+      supportsDiarization: false,
+      languageSelection: "auto",
+    },
+  ],
+  [
+    "local-whisper-base",
+    {
+      id: "local-whisper-base",
+      variantOf: "local-whisper",
+      variantModel: "base",
+      displayName: "Local Whisper (base)",
+      subtitle: "Balanced local Whisper model for real-time CPU dictation.",
+      setupMode: "cli",
+      setupHint:
+        "Install whisper.cpp and point services.stt.providers.local-whisper at its binary and model file.",
+      supportedBoundaries: new Set<SttBoundaryId>(["daemon-batch"]),
+      telephonyMode: "none",
+      conversationStreamingMode: "none",
+      turnDetection: "none",
+      supportsDiarization: false,
+      languageSelection: "auto",
+    },
+  ],
+  [
+    "local-whisper-small",
+    {
+      id: "local-whisper-small",
+      variantOf: "local-whisper",
+      variantModel: "small",
+      displayName: "Local Whisper (small)",
+      subtitle: "Most accurate local Whisper model; slower on CPU.",
+      setupMode: "cli",
+      setupHint:
+        "Install whisper.cpp and point services.stt.providers.local-whisper at its binary and model file.",
+      supportedBoundaries: new Set<SttBoundaryId>(["daemon-batch"]),
+      telephonyMode: "none",
+      conversationStreamingMode: "none",
+      turnDetection: "none",
+      supportsDiarization: false,
+      languageSelection: "auto",
+    },
+  ],
+  [
     "xai",
     {
       id: "xai",
@@ -487,9 +564,17 @@ export function listProviderModelFamilies(
   if (!base || base.variantOf !== undefined) {
     return [];
   }
-  const families = [...CATALOG.values()].flatMap((entry) =>
-    entry.variantOf === id && entry.variantModel ? [entry.variantModel] : [],
-  );
+  const families = [
+    ...new Set(
+      [...CATALOG.values()]
+        .flatMap((entry) =>
+          entry.variantOf === id && entry.variantModel
+            ? [entry.variantModel]
+            : [],
+        )
+        .filter((family) => family !== (base.baseModelFamily ?? "nova-3")),
+    ),
+  ];
   return families.length > 0
     ? [base.baseModelFamily ?? "nova-3", ...families]
     : [];
@@ -580,7 +665,7 @@ export function listCredentialProviderNames(): readonly string[] {
     // Connection-based providers (cadet) authenticate via the cloud
     // connection, not a stored API key — offering them on the generic
     // key routes would accept a key that never enables anything.
-    if (entry.setupMode !== "api-key") {
+    if (entry.setupMode !== "api-key" || !entry.credentialProvider) {
       continue;
     }
     if (!seen.has(entry.credentialProvider)) {

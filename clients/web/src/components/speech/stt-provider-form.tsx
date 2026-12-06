@@ -63,6 +63,9 @@ const STT_DAEMON_PROVIDER: Record<
   cadet: { provider: "cadet" },
   deepgram: { provider: "deepgram", credentialService: "deepgram" },
   openai: { provider: "openai-whisper", credentialService: "openai" },
+  // Credential-free: setup is a whisper.cpp binary and model file in the
+  // daemon's config, not a key in the credential store.
+  "local-whisper": { provider: "local-whisper" },
 };
 
 /**
@@ -75,6 +78,7 @@ const CARD_ID_BY_DAEMON_PROVIDER: Record<string, string> = {
   cadet: "cadet",
   deepgram: "deepgram",
   "openai-whisper": "openai",
+  "local-whisper": "local-whisper",
 };
 
 /**
