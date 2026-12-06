@@ -3,7 +3,7 @@ import {
   type CadetEnvironment,
 } from "@mycadet/shared/seeds";
 
-import { getAppName } from "./app-name";
+import { getAppName } from "@mycadet/electron-desktop/app-name";
 
 /**
  * The builder config block every desktop shim shares: identical across
