@@ -1,14 +1,6 @@
 This roadmap is the bridge between today's [architecture](/docs/architecture) and achieving the Cadet [Vision](/docs/vision).
 
-## Migrate from Vellum Desktop Support
-
-We already have a [Vellum to Cadet](https://github.com/vargasjr-dev/vellum-to-cadet) 
-migration package that old Vellum Assistant users have been using to migrate their
-assistants over to Cadet. To this point, it was confined to just technical users.
-Building it into the Desktop app will allow anyone to migrate their Vellum assistants
-over to Cadet.
-
-## Launch the mobile apps
+## Launch the Mobile Apps
 
 This will include both Cadet for iOS and Cadet for Android.
 
@@ -19,11 +11,16 @@ assistants as cheaply as possible, using predictable and simple pricing. Made fo
 looking to spin up a Cadet assistant as quickly and as accessibly as possible, without the
 maintenance burden of self hosting one.
 
-## Extract Every integration as a plugin
+## Extract Every Integration as a Plugin
 
 Extract all of the bespoke integrations weighing down the assistant harness into
 integration plugin, giving users both a cleaner Cadet to start with and making it
 extremely simple to extend with any Agent Plugin on the market.
+
+## Fully Automated Support
+
+Including public Case number tracking, VargasJR triaging Discord, Slack, and Github,
+and rolling out access to the Cadet Doctor.
 
 ## Premiere Coding Agent
 

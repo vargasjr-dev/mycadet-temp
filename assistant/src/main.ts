@@ -31,7 +31,6 @@ import { backfillSlackInjectionTemplates } from "./daemon/handlers/config-slack-
 import { startResumeConversations } from "./daemon/interrupted-turn-reconciler.js";
 import { startOrphanReaper } from "./daemon/orphan-reaper.js";
 import { runProfilerSweep } from "./daemon/profiler-run-store.js";
-import { initializeProvidersAndTools } from "./daemon/providers-setup.js";
 import { startResourcePressureGuardForLifecycle } from "./daemon/resource-pressure-guard-lifecycle.js";
 import { installShutdownHandlers } from "./daemon/shutdown-handlers.js";
 import { emitError } from "./daemon/startup-error.js";
@@ -104,7 +103,7 @@ async function main(): Promise<void> {
       version: APP_VERSION,
       oomScoreAdj: oomProtected ? DAEMON_OOM_SCORE_ADJ : undefined,
     },
-    "Daemon starting",
+    "Assistant starting",
   );
 
   const shutdownTasks: StopTask[] = [];
@@ -531,17 +530,16 @@ async function main(): Promise<void> {
   void warmLocalGuardianPrincipalCache().catch((err) =>
     log.warn({ err }, "Guardian principal cache warm failed — continuing"),
   );
-
-  startDiskPressureGuardForLifecycle();
-  startResourcePressureGuardForLifecycle();
-  startOrphanReaper();
-  startEventLoopWatchdog();
-
-  await initializeProvidersAndTools();
-
+  
+  await initializeProviders();
+  
   writePid(process.pid);
-
+  
   const tasks: Task[] = [
+    startDiskPressureGuardForLifecycle,
+    startResourcePressureGuardForLifecycle,
+    startOrphanReaper,
+    startEventLoopWatchdog,
     startAppPinReconcileSweep,
     startWorkflowManager,
     startSubagentManager,
