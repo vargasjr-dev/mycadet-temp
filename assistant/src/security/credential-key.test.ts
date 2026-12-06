@@ -3,21 +3,21 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
-} from "./__tests__/helpers/secure-keys.js";
-import { credentialKey } from "./security/credential-key.js";
+} from "../__tests__/helpers/secure-keys.js";
+import { credentialKey } from "./credential-key.js";
 
 const mockSecureKeys = useMemorySecureKeys();
 
 // Spread the real module: mocks are shared across files in a combined run,
-mock.module("./calls/twilio-rest.js", () => ({
+mock.module("../calls/twilio-rest.js", () => ({
   hasTwilioCredentials: () => false,
 }));
 
-mock.module("./calls/twilio-config.js", () => ({
+mock.module("../calls/twilio-config.js", () => ({
   resolveTwilioPhoneNumber: () => undefined,
 }));
 
-mock.module("./__tests__/channel-invite-transports/whatsapp.js", () => ({
+mock.module("../__tests__/channel-invite-transports/whatsapp.js", () => ({
   resolveWhatsAppDisplayNumber: () => undefined,
 }));
 
@@ -37,7 +37,7 @@ type SocketHealth = {
 let askedChannels: string[];
 let socketHealth: SocketHealth | Error;
 
-mock.module("./channels/gateway-channel-socket-health.js", () => ({
+mock.module("../channels/gateway-channel-socket-health.js", () => ({
   readChannelSocketHealth: async (channel: string) => {
     askedChannels.push(channel);
     if (socketHealth instanceof Error) {
@@ -57,7 +57,7 @@ beforeEach(() => {
 
 async function runDiscordProbe() {
   const { createReadinessService } =
-    await import("./runtime/channel-readiness-service.js");
+    await import("../runtime/channel-readiness-service.js");
   return createReadinessService().getReadiness("discord", false);
 }
 
@@ -150,7 +150,7 @@ describe("discord readiness", () => {
     mockSecureKeys[credentialKey("discord_channel", "bot_token")] = "bot-fake";
 
     const { createReadinessService } =
-      await import("./runtime/channel-readiness-service.js");
+      await import("../runtime/channel-readiness-service.js");
     const [snapshot] = await createReadinessService().getReadiness(
       "discord",
       true,

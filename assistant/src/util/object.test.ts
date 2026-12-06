@@ -13,17 +13,17 @@ import {
   minimalValidJpeg,
   minimalValidPng,
   pngWithEncoderHole,
-} from "./__tests__/fixtures/image-structure-fixtures.js";
-import { finalizeTool } from "./tools/tool-defaults.js";
-import type { Tool, ToolContext } from "./tools/types.js";
-import { getObjectProperty } from "./util/object.js";
+} from "../__tests__/fixtures/image-structure-fixtures.js";
+import { finalizeTool } from "../tools/tool-defaults.js";
+import type { Tool, ToolContext } from "../tools/types.js";
+import { getObjectProperty } from "./object.js";
 
 let fileReadTool: Tool;
 const testDirs: string[] = [];
 
 beforeAll(async () => {
   const { fileReadTool: definition } =
-    await import("./tools/filesystem/read.js");
+    await import("../tools/filesystem/read.js");
   fileReadTool = finalizeTool(definition, "file_read");
 });
 

@@ -28,14 +28,14 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
   _internal,
   type CreateScopedApprovalGrantParams,
-} from "./approvals/scoped-approval-grants.js";
-import { getDb } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import { scopedApprovalGrants } from "./persistence/schema/guardian.js";
+} from "../approvals/scoped-approval-grants.js";
+import { getDb } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { scopedApprovalGrants } from "../persistence/schema/guardian.js";
 
 const { consumeScopedApprovalGrantByToolSignature, createScopedApprovalGrant } =
   _internal;
-import { computeToolApprovalDigest } from "./security/tool-approval-digest.js";
+import { computeToolApprovalDigest } from "./tool-approval-digest.js";
 
 await initializeDb();
 

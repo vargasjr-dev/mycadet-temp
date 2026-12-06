@@ -1,16 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
+import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 // ---------------------------------------------------------------------------
 // Test setup — mock modules
 // ---------------------------------------------------------------------------
-import { getSqlite } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
+import { getSqlite } from "./db-connection.js";
+import { initializeDb } from "./db-init.js";
 import {
   getRecentInvocations,
   rotateToolInvocations,
-} from "./persistence/tool-usage-store.js";
+} from "./tool-usage-store.js";
 
 // ---------------------------------------------------------------------------
 // Helpers

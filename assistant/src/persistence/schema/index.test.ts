@@ -47,23 +47,33 @@ import {
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-import { asConversation } from "../../../../__tests__/helpers/mock-conversation.js";
-import { setConfig } from "../../../../__tests__/helpers/set-config.js";
-import { schema } from "../../../../persistence/schema/index.js";
-import type { InjectionBlock } from "../../../types.js";
-import { unwrapMemoryBlock } from "../memory-marker.js";
-import { isCapabilitySlug } from "./capabilities.js";
-import type { OrchestrateResult } from "./orchestrate.js";
-import { ensureMemoryV3InjectedSectionsSchema } from "./plugin-schema.js";
-import { sectionHeadLine } from "./sections.js";
-import { MEMORY_V3_COMMIT_META_KEY, type Section, type Slug } from "./types.js";
+import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { unwrapMemoryBlock } from "../../plugins/defaults/memory/memory-marker.js";
+import { isCapabilitySlug } from "../../plugins/defaults/memory/v3/capabilities.js";
+import type { OrchestrateResult } from "../../plugins/defaults/memory/v3/orchestrate.js";
+import { ensureMemoryV3InjectedSectionsSchema } from "../../plugins/defaults/memory/v3/plugin-schema.js";
+import { sectionHeadLine } from "../../plugins/defaults/memory/v3/sections.js";
+import {
+  MEMORY_V3_COMMIT_META_KEY,
+  type Section,
+  type Slug,
+} from "../../plugins/defaults/memory/v3/types.js";
+import type { InjectionBlock } from "../../plugins/types.js";
+import { schema } from "./index.js";
 
-const realMemoryConfig = { ...(await import("../config.js")) };
-const realDbConnection = {
-  ...(await import("../../../../persistence/db-connection.js")),
+const realMemoryConfig = {
+  ...(await import("../../plugins/defaults/memory/config.js")),
 };
-const realPageContent = { ...(await import("./page-content.js")) };
-const realShadowPlugin = { ...(await import("./shadow-plugin.js")) };
+const realDbConnection = {
+  ...(await import("../db-connection.js")),
+};
+const realPageContent = {
+  ...(await import("../../plugins/defaults/memory/v3/page-content.js")),
+};
+const realShadowPlugin = {
+  ...(await import("../../plugins/defaults/memory/v3/shadow-plugin.js")),
+};
 
 let injectionMockActive = false;
 
@@ -121,7 +131,7 @@ function makeDb() {
   return db;
 }
 
-mock.module("../../../../persistence/db-connection.js", () => ({
+mock.module("../db-connection.js", () => ({
   ...realDbConnection,
   getDb: () => (injectionMockActive ? testDb : realDbConnection.getDb()),
   getSqliteFrom: (db: Parameters<typeof realDbConnection.getSqliteFrom>[0]) =>
@@ -141,7 +151,7 @@ mock.module("../../../../persistence/db-connection.js", () => ({
 // Memory code resolves its config through the plugin's own accessor, not
 // getConfig(); the prune valve reads its bounds there — stub the same
 // conditional slice.
-mock.module("../config.js", () => ({
+mock.module("../../plugins/defaults/memory/config.js", () => ({
   getMemoryConfig: () =>
     injectionMockActive
       ? {
@@ -161,7 +171,7 @@ mock.module("../config.js", () => ({
 // Conversations whose turn is running: the injector pins their memo against
 // LRU eviction by the live conversation's processing flag.
 let processingConversations = new Set<string>();
-mock.module("../../../../daemon/conversation-registry.js", () => ({
+mock.module("../../daemon/conversation-registry.js", () => ({
   findConversationOrSubagent: (conversationId: string) =>
     processingConversations.has(conversationId)
       ? asConversation({ isProcessing: () => true })
@@ -173,7 +183,7 @@ function leadRender(slug: Slug): string {
   return `# memory/concepts/${slug}.md\n# ${slug}\nlead for ${slug}`;
 }
 
-mock.module("./page-content.js", () => ({
+mock.module("../../plugins/defaults/memory/v3/page-content.js", () => ({
   ...realPageContent,
   // Pages do not exist on disk in this unit, so the entry renderer is stubbed
   // at the injector's seam: a matched section renders through the REAL
@@ -196,7 +206,7 @@ mock.module("./page-content.js", () => ({
   },
 }));
 
-mock.module("./shadow-plugin.js", () => ({
+mock.module("../../plugins/defaults/memory/v3/shadow-plugin.js", () => ({
   ...realShadowPlugin,
   observeTurn: (conversationId: string, turnIndex: number) =>
     injectionMockActive
@@ -209,7 +219,7 @@ const {
   memoryV3PointerInjector,
   memoryV3TurnMemoSizeForTests,
   resetMemoryV3InjectorStateForTests,
-} = await import("./injector.js");
+} = await import("../../plugins/defaults/memory/v3/injector.js");
 const {
   clearConversation,
   getActiveSections,
@@ -218,12 +228,15 @@ const {
   markPruned,
   recordInjected,
   seedEverInjectedFromBlocks,
-} = await import("./ever-injected-store.js");
-const { V3_INJECTION_HEADER } = await import("./render-injection.js");
-const { flushPruneValveForTests, runPruneValve } = await import("./prune.js");
+} = await import("../../plugins/defaults/memory/v3/ever-injected-store.js");
+const { V3_INJECTION_HEADER } =
+  await import("../../plugins/defaults/memory/v3/render-injection.js");
+const { flushPruneValveForTests, runPruneValve } =
+  await import("../../plugins/defaults/memory/v3/prune.js");
 const { drainConversationNotices, resetConversationNoticesForTests } =
-  await import("../../../../daemon/conversation-notices.js");
-const { MemoryV3RetrievalUnavailableError } = await import("./pool-select.js");
+  await import("../../daemon/conversation-notices.js");
+const { MemoryV3RetrievalUnavailableError } =
+  await import("../../plugins/defaults/memory/v3/pool-select.js");
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 

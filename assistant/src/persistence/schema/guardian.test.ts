@@ -24,13 +24,13 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 setHubPublishOverrideForTesting(async () => {});
 
-mock.module("./runtime/assistant-event.js", () => ({
+mock.module("../../runtime/assistant-event.js", () => ({
   buildAssistantEvent: () => ({}),
 }));
 
 // ── Session runtime assembly mock ──────────────────────────────────
 
-mock.module("./daemon/conversation-runtime-assembly.js", () => ({
+mock.module("../../daemon/conversation-runtime-assembly.js", () => ({
   resolveChannelCapabilities: () => ({
     supportsRichText: false,
     supportsDynamicUi: false,
@@ -42,7 +42,7 @@ mock.module("./daemon/conversation-runtime-assembly.js", () => ({
 
 let scopedGrantConversationFactory: (() => unknown) | null = null;
 
-mock.module("./daemon/conversation-store.js", () => ({
+mock.module("../../daemon/conversation-store.js", () => ({
   getOrCreateConversation: async () => {
     if (!scopedGrantConversationFactory) {
       throw new Error("scopedGrantConversationFactory not set for test");
@@ -55,21 +55,21 @@ mock.module("./daemon/conversation-store.js", () => ({
 
 import { and, eq } from "drizzle-orm";
 
-import type { AssistantEvent } from "./api/index.js";
+import type { AssistantEvent } from "../../api/index.js";
 import {
   _internal,
   type CreateScopedApprovalGrantParams,
   revokeScopedApprovalGrantsForContext,
-} from "./approvals/scoped-approval-grants.js";
-import { startVoiceTurn } from "./calls/voice-session-bridge.js";
-import { getDb } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import { scopedApprovalGrants } from "./persistence/schema/guardian.js";
+} from "../../approvals/scoped-approval-grants.js";
+import { startVoiceTurn } from "../../calls/voice-session-bridge.js";
+import { getDb } from "../db-connection.js";
+import { initializeDb } from "../db-init.js";
+import { scopedApprovalGrants } from "./guardian.js";
 
 const { createScopedApprovalGrant } = _internal;
-import type { TrustContext } from "./daemon/trust-context-types.js";
-import { setHubPublishOverrideForTesting } from "./runtime/assistant-event-hub.js";
-import { computeToolApprovalDigest } from "./security/tool-approval-digest.js";
+import type { TrustContext } from "../../daemon/trust-context-types.js";
+import { setHubPublishOverrideForTesting } from "../../runtime/assistant-event-hub.js";
+import { computeToolApprovalDigest } from "../../security/tool-approval-digest.js";
 
 await initializeDb();
 

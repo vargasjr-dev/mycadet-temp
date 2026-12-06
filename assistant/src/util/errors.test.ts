@@ -24,8 +24,8 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { buildProviderErrorResponsePayload } from "./persistence/llm-request-log-store.js";
-import { AssistantError, ErrorCode, ProviderError } from "./util/errors.js";
+import { buildProviderErrorResponsePayload } from "../persistence/llm-request-log-store.js";
+import { AssistantError, ErrorCode, ProviderError } from "./errors.js";
 
 function persisted(err: Error): {
   error: Record<string, unknown>;

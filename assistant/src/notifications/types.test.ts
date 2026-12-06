@@ -20,8 +20,8 @@ const editCalls: Array<{ channelId: string; messageId: string; text: string }> =
 
 // Spread the actual module: the real send.js is imported below for its
 // error class and transitively needs api.js's other named exports.
-const actualApi = await import("./messaging/providers/discord/api.js");
-mock.module("./messaging/providers/discord/api.js", () => ({
+const actualApi = await import("../messaging/providers/discord/api.js");
+mock.module("../messaging/providers/discord/api.js", () => ({
   ...actualApi,
   openDiscordDmChannel: async (userId: string) => {
     dmOpens.push(userId);
@@ -30,10 +30,11 @@ mock.module("./messaging/providers/discord/api.js", () => ({
 }));
 
 const { acknowledgedSend } =
-  await import("./messaging/providers/send-result.js");
-const actualSend = await import("./messaging/providers/discord/send.js");
-const actualDiscordSend = await import("./messaging/providers/discord/send.js");
-mock.module("./messaging/providers/discord/send.js", () => ({
+  await import("../messaging/providers/send-result.js");
+const actualSend = await import("../messaging/providers/discord/send.js");
+const actualDiscordSend =
+  await import("../messaging/providers/discord/send.js");
+mock.module("../messaging/providers/discord/send.js", () => ({
   ...actualDiscordSend,
   ...actualSend,
   sendDiscordReply: async (
@@ -63,12 +64,9 @@ mock.module("./messaging/providers/discord/send.js", () => ({
   },
 }));
 
-import type {
-  ChannelDeliveryPayload,
-  ChannelDestination,
-} from "./notifications/types.js";
+import type { ChannelDeliveryPayload, ChannelDestination } from "./types.js";
 
-const { DiscordAdapter } = await import("./notifications/adapters/discord.js");
+const { DiscordAdapter } = await import("./adapters/discord.js");
 
 const GUARDIAN_USER_ID = "111222333444555666";
 

@@ -11,14 +11,14 @@ import { describe, expect, test } from "bun:test";
 import type { ChannelId } from "@mycadet/service-contracts/channels";
 import { CHANNEL_IDS } from "@mycadet/service-contracts/channels";
 
+import { getTransportForChannel } from "../messaging/providers/index.js";
 import {
   type ConversationStrategy,
   getChannelPolicy,
   getConversationStrategy,
   getDeliverableChannels,
   isNotificationDeliverable,
-} from "./channels/config.js";
-import { getTransportForChannel } from "./messaging/providers/index.js";
+} from "./config.js";
 
 describe("channel policy registry", () => {
   // ── Exhaustiveness ────────────────────────────────────────────────────

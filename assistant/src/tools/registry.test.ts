@@ -13,13 +13,13 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 
-import { asConversation } from "./__tests__/helpers/mock-conversation.js";
-import { isToolActiveForContext } from "./daemon/conversation-tool-setup.js";
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { isToolActiveForContext } from "../daemon/conversation-tool-setup.js";
 import {
   __resetRegistryForTesting,
   getAllToolDefinitions,
   initializeTools,
-} from "./tools/registry.js";
+} from "./registry.js";
 
 afterAll(() => {
   __resetRegistryForTesting();

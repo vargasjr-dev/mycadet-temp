@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { useMemorySecureKeyMap } from "./__tests__/helpers/secure-keys.js";
-import { ServiceUnavailableError } from "./runtime/routes/errors.js";
+import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { ServiceUnavailableError } from "./errors.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — must be declared before any imports that pull in mocked modules
@@ -9,7 +9,7 @@ import { ServiceUnavailableError } from "./runtime/routes/errors.js";
 
 const secureKeyValues = useMemorySecureKeyMap();
 let connectionByProvider: Record<string, unknown> = {};
-mock.module("./oauth/oauth-store.js", () => ({
+mock.module("../../oauth/oauth-store.js", () => ({
   getConnectionByProvider: (key: string) =>
     connectionByProvider[key] ?? undefined,
 }));
@@ -18,7 +18,7 @@ mock.module("./oauth/oauth-store.js", () => ({
 // imports the OAuth connection resolver. Socket Mode (bot token) never reaches
 // it, but the module must be stubbed so the import graph loads under the
 // partial secure-keys mock.
-mock.module("./oauth/connection-resolver.js", () => ({
+mock.module("../../oauth/connection-resolver.js", () => ({
   resolveOAuthConnection: async () => {
     throw new Error("No OAuth connection (Socket Mode test)");
   },
@@ -27,7 +27,7 @@ mock.module("./oauth/connection-resolver.js", () => ({
 let listConversationsResult: unknown = { ok: true, channels: [] };
 let userInfoResults: Map<string, unknown> = new Map();
 
-mock.module("./messaging/providers/slack/client.js", () => ({
+mock.module("../../messaging/providers/slack/client.js", () => ({
   listConversations: async () => listConversationsResult,
   userInfo: async (_token: string, userId: string) => {
     const result = userInfoResults.get(userId);
@@ -43,7 +43,7 @@ mock.module("./messaging/providers/slack/client.js", () => ({
 // ---------------------------------------------------------------------------
 
 const { handleListSlackChannels } =
-  await import("./runtime/routes/integrations/slack/channels.js");
+  await import("./integrations/slack/channels.js");
 
 // ---------------------------------------------------------------------------
 // Tests
