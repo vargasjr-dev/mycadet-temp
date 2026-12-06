@@ -48,9 +48,6 @@ const BOOKKEEPING_TOOL_NAMES = new Set([
   "subagent_message",
   // Skill body loads (`tools/workspace-tools/loader.ts`).
   "skill_load",
-  // Follow-ups the assistant files for itself (`tools/followups/`).
-  "followup_create",
-  "followup_resolve",
 ]);
 
 /**

@@ -47,8 +47,6 @@ const UNNAMED_TOOL_NAMES = new Set([
   "notify_parent",
   "subagent_message",
   "skill_load",
-  "followup_create",
-  "followup_resolve",
 ]);
 
 const MEMORY_TOOL_NAMES = new Set(["remember", "recall", "delete_memory_page"]);

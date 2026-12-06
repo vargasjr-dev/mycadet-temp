@@ -79,7 +79,6 @@ import {
   notificationPreferences,
 } from "./notifications.js";
 import { oauthApps, oauthConnections, oauthProviders } from "./oauth.js";
-import { followups } from "./tasks.js";
 import { watchTimelineEntries } from "./watch.js";
 import { workflowJournal, workflowRuns } from "./workflows.js";
 
@@ -120,7 +119,6 @@ export const schema = {
   documents,
   externalConversationBindings,
   flushCheckpoints,
-  followups,
   heartbeatRuns,
   llmRequestLogs,
   llmUsageEvents,
