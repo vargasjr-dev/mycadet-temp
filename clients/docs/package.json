@@ -11,7 +11,7 @@
     "prebuild": "bun run docs:search:index && bun run generate:agent-markdown",
     "predev": "bun run docs:search:index && bun run generate:agent-markdown",
     "start": "next start",
-    "test": "bun test src scripts --pass-with-no-tests",
+    "test": "bun test src scripts",
     "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {

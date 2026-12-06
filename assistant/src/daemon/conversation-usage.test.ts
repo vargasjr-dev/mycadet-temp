@@ -1,55 +1,38 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-const updateConversationUsageCalls: Array<{
-  conversationId: string;
-  inputTokens: number;
-  outputTokens: number;
-  estimatedCost: number;
-}> = [];
+import { eq } from "drizzle-orm";
 
-let updateConversationUsageFailures = 0;
-let updateConversationUsageFailureCode = "SQLITE_BUSY";
-
-function sqliteError(code: string): Error {
-  const err = Object.assign(new Error("database is locked"), { code: code });
-  return err;
-}
-
-mock.module("./persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  updateConversationUsage: (
-    conversationId: string,
-    inputTokens: number,
-    outputTokens: number,
-    estimatedCost: number,
-  ) => {
-    if (updateConversationUsageFailures > 0) {
-      updateConversationUsageFailures--;
-      throw sqliteError(updateConversationUsageFailureCode);
-    }
-    updateConversationUsageCalls.push({
-      conversationId,
-      inputTokens,
-      outputTokens,
-      estimatedCost,
-    });
-  },
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
-import { setConfig } from "./__tests__/helpers/set-config.js";
-import { waitFor } from "./__tests__/helpers/wait-for.js";
-import { recordUsage } from "./daemon/conversation-usage.js";
-import { getDb } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import { listUsageEvents } from "./persistence/llm-usage-store.js";
-import type { Provider, ProviderResponse } from "./providers/types.js";
-import { UsageTrackingProvider } from "./providers/usage-tracking.js";
-import type { PricingUsage } from "./usage/types.js";
-import { resolvePricingForUsageWithOverrides } from "./util/pricing.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
+import {
+  createConversation,
+  setUsageWriteFaultsForTesting,
+} from "../persistence/conversation-crud.js";
+import { getDb } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { listUsageEvents } from "../persistence/llm-usage-store.js";
+import { conversations } from "../persistence/schema/conversations.js";
+import type { Provider, ProviderResponse } from "../providers/types.js";
+import { UsageTrackingProvider } from "../providers/usage-tracking.js";
+import type { PricingUsage } from "../usage/types.js";
+import { resolvePricingForUsageWithOverrides } from "../util/pricing.js";
+import { recordUsage } from "./conversation-usage.js";
 
 await initializeDb();
+
+function conversationTotals(id: string) {
+  const row = getDb()
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, id))
+    .get();
+  if (!row) {throw new Error(`conversation ${id} missing`);}
+  return {
+    totalInputTokens: row.totalInputTokens,
+    totalOutputTokens: row.totalOutputTokens,
+    totalEstimatedCost: row.totalEstimatedCost,
+  };
+}
 
 // The attribution assertions resolve profiles/call sites through the real
 // workspace config, so seed the fixtures the tests reference.
@@ -73,14 +56,12 @@ setConfig("llm", {
 
 describe("recordUsage", () => {
   beforeEach(() => {
-    const db = getDb();
-    db.run(`DELETE FROM llm_usage_events`);
-    updateConversationUsageCalls.length = 0;
-    updateConversationUsageFailures = 0;
-    updateConversationUsageFailureCode = "SQLITE_BUSY";
+    getDb().run(`DELETE FROM llm_usage_events`);
+    setUsageWriteFaultsForTesting(undefined);
   });
 
   test("applies fast mode pricing when any response has speed: fast", () => {
+    const conversation = createConversation({ title: "Fast mode" });
     const usageStats = {
       inputTokens: 0,
       outputTokens: 0,
@@ -95,7 +76,7 @@ describe("recordUsage", () => {
 
     recordUsage(
       {
-        conversationId: "conv-speed-1",
+        conversationId: conversation.id,
         providerName: "anthropic",
         usageStats,
       },
@@ -137,6 +118,7 @@ describe("recordUsage", () => {
   });
 
   test("stores direct input separately from Anthropic cache usage while keeping live totals combined", () => {
+    const conversation = createConversation({ title: "Cache attribution" });
     const usageStats = {
       inputTokens: 0,
       outputTokens: 0,
@@ -163,7 +145,7 @@ describe("recordUsage", () => {
 
     recordUsage(
       {
-        conversationId: "conv-usage-1",
+        conversationId: conversation.id,
         providerName: "anthropic",
         usageStats,
       },
@@ -198,7 +180,7 @@ describe("recordUsage", () => {
       [],
     );
 
-    expect(events[0].conversationId).toBe("conv-usage-1");
+    expect(events[0].conversationId).toBe(conversation.id);
     expect(events[0].requestId).toBe("req-usage-1");
     expect(events[0].inputTokens).toBe(138);
     expect(events[0].outputTokens).toBe(11_768);
@@ -215,19 +197,16 @@ describe("recordUsage", () => {
       expectedPricing.estimatedCostUsd ?? 0,
     );
 
-    expect(updateConversationUsageCalls).toEqual([
-      {
-        conversationId: "conv-usage-1",
-        inputTokens: 3_420_218,
-        outputTokens: 11_768,
-        estimatedCost: expectedPricing.estimatedCostUsd ?? 0,
-      },
-    ]);
+    expect(conversationTotals(conversation.id)).toEqual({
+      totalInputTokens: 3_420_218,
+      totalOutputTokens: 11_768,
+      totalEstimatedCost: expectedPricing.estimatedCostUsd ?? 0,
+    });
 
     expect(onEventMessages).toEqual([
       {
         type: "usage_update",
-        conversationId: "conv-usage-1",
+        conversationId: conversation.id,
         inputTokens: 3_420_218,
         outputTokens: 11_768,
         cacheCreationInputTokens: 373_619,
@@ -241,6 +220,7 @@ describe("recordUsage", () => {
   });
 
   test("manual provider usage tracking leaves conversation aggregate recording as the only ledger row", async () => {
+    const conversation = createConversation({ title: "Manual tracking" });
     const response: ProviderResponse = {
       content: [{ type: "text", text: "ok" }],
       model: "gpt-5.4-mini",
@@ -277,7 +257,7 @@ describe("recordUsage", () => {
 
     recordUsage(
       {
-        conversationId: "conv-manual-1",
+        conversationId: conversation.id,
         providerName: "openai",
         usageStats,
       },
@@ -293,7 +273,7 @@ describe("recordUsage", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       actor: "main_agent",
-      conversationId: "conv-manual-1",
+      conversationId: conversation.id,
       requestId: "req-manual-1",
       provider: "openai",
       model: "gpt-5.4-mini",
@@ -303,6 +283,7 @@ describe("recordUsage", () => {
   });
 
   test("persists resolved main-agent attribution from input without changing totals", () => {
+    const conversation = createConversation({ title: "Attribution input" });
     const usageStats = {
       inputTokens: 0,
       outputTokens: 0,
@@ -311,7 +292,7 @@ describe("recordUsage", () => {
 
     recordUsage(
       {
-        conversationId: "conv-attrib-1",
+        conversationId: conversation.id,
         providerName: "openai",
         usageStats,
       },
@@ -349,6 +330,7 @@ describe("recordUsage", () => {
   });
 
   test("persists compaction attribution using the summary call-site profile", () => {
+    const conversation = createConversation({ title: "Attribution compactor" });
     const usageStats = {
       inputTokens: 0,
       outputTokens: 0,
@@ -357,7 +339,7 @@ describe("recordUsage", () => {
 
     recordUsage(
       {
-        conversationId: "conv-attrib-2",
+        conversationId: conversation.id,
         providerName: "anthropic",
         usageStats,
       },
@@ -395,6 +377,7 @@ describe("recordUsage", () => {
   });
 
   test("persists a pre-resolved attribution snapshot", () => {
+    const conversation = createConversation({ title: "Attribution snapshot" });
     const usageStats = {
       inputTokens: 0,
       outputTokens: 0,
@@ -403,7 +386,7 @@ describe("recordUsage", () => {
 
     recordUsage(
       {
-        conversationId: "conv-attrib-3",
+        conversationId: conversation.id,
         providerName: "anthropic",
         usageStats,
       },
@@ -440,13 +423,14 @@ describe("recordUsage", () => {
   });
 
   test("transient SQLITE_BUSY on the totals write never escapes and retries persist the totals", async () => {
+    const conversation = createConversation({ title: "Busy heal" });
     const usageStats = { inputTokens: 0, outputTokens: 0, estimatedCost: 0 };
     // Sync attempt fails, first background retry fails, second succeeds.
-    updateConversationUsageFailures = 2;
+    setUsageWriteFaultsForTesting({ count: 2, code: "SQLITE_BUSY" });
 
     recordUsage(
       {
-        conversationId: "conv-busy-1",
+        conversationId: conversation.id,
         providerName: "openai",
         usageStats,
       },
@@ -462,26 +446,25 @@ describe("recordUsage", () => {
     expect(usageStats.inputTokens).toBe(100);
     expect(usageStats.outputTokens).toBe(20);
 
-    await waitFor(() => updateConversationUsageCalls.length === 1, {
-      timeoutMs: 3_000,
-    });
-    expect(updateConversationUsageCalls[0]).toMatchObject({
-      conversationId: "conv-busy-1",
-      inputTokens: 100,
-      outputTokens: 20,
-    });
+    await waitFor(
+      () =>
+        conversationTotals(conversation.id).totalInputTokens === 100 &&
+        conversationTotals(conversation.id).totalOutputTokens === 20,
+      { timeoutMs: 3_000 },
+    );
   });
 
   test("exhausted retries are tolerated and the next usage event self-heals the totals", async () => {
+    const conversation = createConversation({ title: "Exhausted retries" });
     const usageStats = { inputTokens: 0, outputTokens: 0, estimatedCost: 0 };
     // More failures than the sync attempt (1) plus the retry chain's
     // initial-plus-3-retries budget (4), so the first event's write is
     // dropped entirely.
-    updateConversationUsageFailures = 100;
+    setUsageWriteFaultsForTesting({ count: 100, code: "SQLITE_BUSY" });
 
     recordUsage(
       {
-        conversationId: "conv-busy-2",
+        conversationId: conversation.id,
         providerName: "openai",
         usageStats,
       },
@@ -492,17 +475,15 @@ describe("recordUsage", () => {
       "main_agent",
     );
 
-    await waitFor(() => updateConversationUsageFailures === 95, {
-      timeoutMs: 3_000,
-    });
-    // Give the chain a beat to settle after its final failure.
-    await Bun.sleep(50);
-    expect(updateConversationUsageCalls).toHaveLength(0);
+    // The retry chain burns five of the hundred faults (~750ms of jittered
+    // backoff at a 50ms base) and gives up; let it settle before healing.
+    await Bun.sleep(1_200);
+    expect(conversationTotals(conversation.id).totalInputTokens).toBe(0);
 
-    updateConversationUsageFailures = 0;
+    setUsageWriteFaultsForTesting(undefined);
     recordUsage(
       {
-        conversationId: "conv-busy-2",
+        conversationId: conversation.id,
         providerName: "openai",
         usageStats,
       },
@@ -515,24 +496,23 @@ describe("recordUsage", () => {
 
     // The second event's write carries the cumulative totals, healing the
     // dropped first write.
-    await waitFor(() => updateConversationUsageCalls.length === 1, {
-      timeoutMs: 3_000,
-    });
-    expect(updateConversationUsageCalls[0]).toMatchObject({
-      conversationId: "conv-busy-2",
-      inputTokens: 150,
-      outputTokens: 30,
-    });
+    await waitFor(
+      () =>
+        conversationTotals(conversation.id).totalInputTokens === 150 &&
+        conversationTotals(conversation.id).totalOutputTokens === 30,
+      { timeoutMs: 3_000 },
+    );
   });
 
   test("a usage event landing mid-retry coalesces and stale totals never overwrite newer ones", async () => {
+    const conversation = createConversation({ title: "Mid-retry coalesce" });
     const usageStats = { inputTokens: 0, outputTokens: 0, estimatedCost: 0 };
     // Sync attempt and the first two background attempts fail, leaving the
     // chain alive in backoff while the second event lands.
-    updateConversationUsageFailures = 3;
+    setUsageWriteFaultsForTesting({ count: 3, code: "SQLITE_BUSY" });
 
     const ctx = {
-      conversationId: "conv-busy-3",
+      conversationId: conversation.id,
       providerName: "openai",
       usageStats,
     };
@@ -541,30 +521,27 @@ describe("recordUsage", () => {
 
     await waitFor(
       () =>
-        updateConversationUsageCalls.some(
-          (call) => call.inputTokens === 150 && call.outputTokens === 30,
-        ),
+        conversationTotals(conversation.id).totalInputTokens === 150 &&
+        conversationTotals(conversation.id).totalOutputTokens === 30,
       { timeoutMs: 3_000 },
     );
     // Wait out any straggling coalesced write, then confirm nothing stale
     // landed after the cumulative totals.
     await Bun.sleep(300);
-    const last = updateConversationUsageCalls.at(-1);
-    expect(last).toMatchObject({
-      conversationId: "conv-busy-3",
-      inputTokens: 150,
-      outputTokens: 30,
+    expect(conversationTotals(conversation.id)).toMatchObject({
+      totalInputTokens: 150,
+      totalOutputTokens: 30,
     });
   });
 
   test("a non-retryable write error is tolerated without retrying", async () => {
+    const conversation = createConversation({ title: "Corrupt tolerance" });
     const usageStats = { inputTokens: 0, outputTokens: 0, estimatedCost: 0 };
-    updateConversationUsageFailures = 1;
-    updateConversationUsageFailureCode = "SQLITE_CORRUPT";
+    setUsageWriteFaultsForTesting({ count: 1, code: "SQLITE_CORRUPT" });
 
     recordUsage(
       {
-        conversationId: "conv-corrupt-1",
+        conversationId: conversation.id,
         providerName: "openai",
         usageStats,
       },
@@ -578,11 +555,12 @@ describe("recordUsage", () => {
     // No background chain: the failure budget is spent on the sync attempt
     // and nothing retries afterwards.
     await Bun.sleep(300);
-    expect(updateConversationUsageCalls).toHaveLength(0);
+    expect(conversationTotals(conversation.id).totalInputTokens).toBe(0);
     expect(usageStats.inputTokens).toBe(100);
   });
 
   test("NaN token counts never reach persistence and a poisoned total self-heals", () => {
+    const conversation = createConversation({ title: "NaN tolerance" });
     const usageStats = {
       inputTokens: Number.NaN,
       outputTokens: 5,
@@ -591,7 +569,7 @@ describe("recordUsage", () => {
 
     recordUsage(
       {
-        conversationId: "conv-nan-1",
+        conversationId: conversation.id,
         providerName: "anthropic",
         usageStats,
       },
@@ -602,10 +580,9 @@ describe("recordUsage", () => {
       "main_agent",
     );
 
-    expect(updateConversationUsageCalls).toHaveLength(1);
-    const call = updateConversationUsageCalls[0];
-    expect(call.inputTokens).toBe(0);
-    expect(call.outputTokens).toBe(15);
-    expect(Number.isFinite(call.estimatedCost)).toBe(true);
+    const totals = conversationTotals(conversation.id);
+    expect(totals.totalInputTokens).toBe(0);
+    expect(totals.totalOutputTokens).toBe(15);
+    expect(Number.isFinite(totals.totalEstimatedCost)).toBe(true);
   });
 });

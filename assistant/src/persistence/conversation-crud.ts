@@ -3469,12 +3469,32 @@ export function updateConversationTitle(
   }
 }
 
+let _usageWriteFaultsForTesting: { remaining: number; code: string } | undefined;
+
+export function setUsageWriteFaultsForTesting(
+  faults: { count: number; code: string } | undefined,
+): void {
+  _usageWriteFaultsForTesting = faults
+    ? { remaining: faults.count, code: faults.code }
+    : undefined;
+}
+
 export function updateConversationUsage(
   id: string,
   totalInputTokens: number,
   totalOutputTokens: number,
   totalEstimatedCost: number,
 ): void {
+  if (_usageWriteFaultsForTesting) {
+    if (_usageWriteFaultsForTesting.remaining <= 0) {
+      _usageWriteFaultsForTesting = undefined;
+    } else {
+      _usageWriteFaultsForTesting.remaining--;
+      throw Object.assign(new Error("database is locked"), {
+        code: _usageWriteFaultsForTesting.code,
+      });
+    }
+  }
   const db = getDb();
   db.update(conversations)
     .set({
