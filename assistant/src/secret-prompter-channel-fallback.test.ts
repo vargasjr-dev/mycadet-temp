@@ -16,9 +16,11 @@ setBroadcastOverrideForTesting((msg: AssistantEvent) =>
 
 // Use a real Map so SecretPrompter can store and retrieve promptResolve/promptReject callbacks.
 const _piStore = new Map<string, object>();
+const pendingInteractions = await import("./runtime/pending-interactions.js");
 mock.module("./runtime/pending-interactions.js", () => ({
+  ...pendingInteractions,
   register: (id: string, entry: object) => _piStore.set(id, entry),
-  resolve: (id: string) => {
+  resolvePendingInteraction: (id: string) => {
     const e = _piStore.get(id);
     _piStore.delete(id);
     return e;

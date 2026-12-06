@@ -14,7 +14,7 @@ const cesSocketDir = join(testDir, "ces-ipc");
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gatewayRoot = join(__dirname, "..");
-const gatewayEntry = join(gatewayRoot, "src", "index.ts");
+const gatewayEntry = join(gatewayRoot, "src", "main.ts");
 
 let gatewayProc: ChildProcess | null = null;
 let gatewayPort = 0;

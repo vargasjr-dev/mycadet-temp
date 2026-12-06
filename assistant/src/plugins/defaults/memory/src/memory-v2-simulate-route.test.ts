@@ -64,7 +64,9 @@ mock.module("../v2/injection-events.js", () => ({
 // Database handle: the simulate route only passes this through to
 // `runRouter` and `computeInjectionScores`. Both are stubbed above, so a
 // sentinel object is sufficient.
+const dbConnection = await import("../../../../persistence/db-connection.js");
 mock.module("../../../../persistence/db-connection.js", () => ({
+  ...dbConnection,
   getDb: () => ({ __stub: true }),
   getMainDbReadOnly: () => ({ __stub: true }),
   getSqlite: () => ({ __stub: true }),

@@ -145,7 +145,7 @@ function writeEncryptedStoreV2(botToken: string, webhookSecret: string): void {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gatewayRoot = join(__dirname, "..");
-const gatewayEntry = join(gatewayRoot, "src", "index.ts");
+const gatewayEntry = join(gatewayRoot, "src", "main.ts");
 
 let gatewayProc: ChildProcess | null = null;
 let port = 0;

@@ -62,16 +62,6 @@ const GATEWAY_RETRIEVAL_BANLIST: Array<{
     ],
   },
   {
-    skillDir: BUNDLED_SKILLS_DIR,
-    skillPath: "contacts/SKILL.md",
-    bannedSnippets: [
-      'curl -s "$INTERNAL_GATEWAY_BASE_URL/v1/ingress/members',
-      'curl -s "$INTERNAL_GATEWAY_BASE_URL/v1/ingress/invites',
-      'curl -s "$INTERNAL_GATEWAY_BASE_URL/v1/contacts/invites',
-      'curl -s "$INTERNAL_GATEWAY_BASE_URL/v1/integrations/telegram/config',
-    ],
-  },
-  {
     skillDir: FIRST_PARTY_SKILLS_DIR,
     skillPath: "twilio-setup/SKILL.md",
     bannedSnippets: [

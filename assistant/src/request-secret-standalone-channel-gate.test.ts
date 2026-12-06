@@ -23,9 +23,11 @@ setBroadcastOverrideForTesting((msg: AssistantEvent) =>
 );
 
 const _piStore = new Map<string, { rpcResolve?: (value: unknown) => void }>();
+const pendingInteractions = await import("./runtime/pending-interactions.js");
 mock.module("./runtime/pending-interactions.js", () => ({
+  ...pendingInteractions,
   register: (id: string, entry: object) => _piStore.set(id, entry),
-  resolve: (id: string) => {
+  resolvePendingInteraction: (id: string) => {
     const e = _piStore.get(id);
     _piStore.delete(id);
     return e;

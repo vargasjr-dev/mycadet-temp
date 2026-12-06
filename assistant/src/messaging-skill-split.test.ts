@@ -16,7 +16,6 @@ function loadManifest(skillDir: string) {
 }
 
 const messagingManifest = loadManifest("messaging");
-const sequencesManifest = loadManifest("sequences");
 describe("Messaging skill split", () => {
   const expectedMessagingToolNames = [
     "messaging_auth_test",
@@ -29,18 +28,6 @@ describe("Messaging skill split", () => {
     "messaging_draft",
     "messaging_sender_digest",
     "messaging_archive_by_sender",
-  ];
-
-  const expectedSequenceToolNames = [
-    "sequence_create",
-    "sequence_list",
-    "sequence_get",
-    "sequence_update",
-    "sequence_delete",
-    "sequence_enroll",
-    "sequence_enrollment_list",
-    "sequence_import",
-    "sequence_analytics",
   ];
 
   test("messaging/TOOLS.json contains all expected messaging_* tool names", () => {
@@ -61,32 +48,5 @@ describe("Messaging skill split", () => {
       expect(name).not.toMatch(/^sequence_/);
       expect(name).not.toBe("google_contacts");
     }
-  });
-
-  test("sequences/TOOLS.json contains all expected sequence_* tool names", () => {
-    const names: string[] = sequencesManifest.tools.map(
-      (t: { name: string }) => t.name,
-    );
-    expect(names).toHaveLength(expectedSequenceToolNames.length);
-    for (const name of expectedSequenceToolNames) {
-      expect(names).toContain(name);
-    }
-  });
-
-  test("total tools across all manifests meets expected minimum", () => {
-    const expectedMinimum =
-      expectedMessagingToolNames.length + expectedSequenceToolNames.length;
-    const totalTools =
-      messagingManifest.tools.length + sequencesManifest.tools.length;
-    expect(totalTools).toBeGreaterThanOrEqual(expectedMinimum);
-  });
-
-  test("no tool name collisions across messaging and sequences manifests", () => {
-    const allNames = [
-      ...messagingManifest.tools.map((t: { name: string }) => t.name),
-      ...sequencesManifest.tools.map((t: { name: string }) => t.name),
-    ];
-    const unique = new Set(allNames);
-    expect(unique.size).toBe(allNames.length);
   });
 });

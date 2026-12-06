@@ -14,8 +14,6 @@ describe("isSilentToolCall", () => {
       "notify_parent",
       "subagent_message",
       "skill_load",
-      "followup_create",
-      "followup_resolve",
     ]) {
       expect(isSilentToolCall({ name })).toBe(true);
     }

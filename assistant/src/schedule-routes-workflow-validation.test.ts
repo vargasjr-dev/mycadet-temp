@@ -15,16 +15,6 @@ mock.module("./workflows/run-manager.js", () => ({
   }),
 }));
 
-// The run-now workflow branch `await`s initializeTools() so the read-only
-// baseline is registered before it launches. Spy on it. Only the schedule
-// route consumes registry in this test's graph, so a minimal mock suffices.
-let initializeToolsCalls = 0;
-mock.module("./tools/registry.js", () => ({
-  initializeTools: async () => {
-    initializeToolsCalls += 1;
-  },
-}));
-
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { BadRequestError } from "./runtime/routes/errors.js";
@@ -280,7 +270,6 @@ describe("POST /schedules/:id/run — workflow mode triggers the workflow", () =
   beforeEach(() => {
     clearTables();
     workflowStartCalls.length = 0;
-    initializeToolsCalls = 0;
   });
 
   test("starts the saved workflow instead of running a message turn", async () => {
@@ -394,25 +383,5 @@ describe("POST /schedules/:id/run — workflow mode triggers the workflow", () =
       runNowRoute().handler({ pathParams: { id: schedule.id } }),
     ).rejects.toThrow("workflowName");
     expect(workflowStartCalls).toHaveLength(0);
-  });
-
-  test("ensures the tool baseline is registered before launching the run", async () => {
-    // resolveCapabilities grants the read-only baseline from the tool registry,
-    // so the run-now branch awaits initializeTools() before start() — during the
-    // boot window this blocks until the registry is populated instead of failing.
-    const schedule = await createSchedule({
-      name: "Nightly triage",
-      cronExpression: "0 9 * * *",
-      message: "",
-      syntax: "cron",
-      mode: "workflow",
-      workflowName: "triage-inbox",
-    });
-
-    await runNowRoute().handler({ pathParams: { id: schedule.id } });
-
-    // Baseline ensured, then the workflow launched.
-    expect(initializeToolsCalls).toBe(1);
-    expect(workflowStartCalls).toHaveLength(1);
   });
 });

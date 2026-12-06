@@ -18,7 +18,7 @@ import { setLocalSourceRoot } from "./source-root";
 // globally installed published build from the host PATH. These tests pin the
 // shim contents: each binary's entry point must match its package's own bin.
 // In a checkout with no runtime install, resolution falls through to the
-// repo-root source tree — four levels up from this __tests__ dir.
+// repo-root source tree — three levels up from this file.
 const repoRoot = join(import.meta.dir, "..", "..", "..");
 
 // Shim resolution reads the reported source tree — the same report the
@@ -70,12 +70,12 @@ describe("ensureLocalBinShims", () => {
   test("assistant shim runs its own bin entry from source", () => {
     ensureLocalBinShims(entry());
     expect(shimBody("assistant")).toContain(
-      join(repoRoot, "assistant", "src", "index.ts"),
+      join(repoRoot, "assistant", "src", "cli.ts"),
     );
   });
 
   test("gateway shim runs the CLI entry, not the server entry", () => {
-    // `gateway`'s bin is src/cli/index.ts; src/index.ts is the server entry
+    // `gateway`'s bin is src/cli/index.ts; src/main.ts is the server entry
     // startGateway spawns — the shim must never boot a second server.
     ensureLocalBinShims(entry());
     expect(shimBody("gateway")).toContain(

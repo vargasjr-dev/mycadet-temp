@@ -18,7 +18,7 @@ import { SEARCH_PROVIDER_ENV_VAR_NAMES } from "@mycadet/local-mode";
  * Mirrors `llm-provider-env-var-parity.test.ts`.
  */
 
-const REPO_ROOT = join(import.meta.dir, "..", "..");
+const REPO_ROOT = join(import.meta.dir, "..", "..", "..");
 
 interface SearchCatalogEntry {
   id: string;

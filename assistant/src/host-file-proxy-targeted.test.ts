@@ -49,11 +49,13 @@ setHubClientsForTesting({
 });
 
 const pendingInteractionMap = new Map<string, Record<string, unknown>>();
+const pendingInteractions = await import("./runtime/pending-interactions.js");
 mock.module("./runtime/pending-interactions.js", () => ({
+  ...pendingInteractions,
   register: (requestId: string, interaction: Record<string, unknown>) => {
     pendingInteractionMap.set(requestId, interaction);
   },
-  resolve: (requestId: string) => {
+  resolvePendingInteraction: (requestId: string) => {
     const interaction = pendingInteractionMap.get(requestId);
     pendingInteractionMap.delete(requestId);
     resolvedInteractionIds.push(requestId);

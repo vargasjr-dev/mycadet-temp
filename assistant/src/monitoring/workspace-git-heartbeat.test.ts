@@ -46,10 +46,7 @@ describe("workspace git heartbeat on the monitoring worker", () => {
 
   test("resource monitor starts the heartbeat and daemon lifecycle does not", () => {
     const worker = readFileSync(join(SRC_ROOT, "monitoring/worker.ts"), "utf8");
-    const lifecycle = readFileSync(
-      join(SRC_ROOT, "daemon/lifecycle.ts"),
-      "utf8",
-    );
+    const lifecycle = readFileSync(join(SRC_ROOT, "main.ts"), "utf8");
     expect(worker).toContain("startWorkspaceGitHeartbeat(");
     expect(worker).toContain("await workspaceGitHeartbeat?.stop()");
     expect(lifecycle).not.toContain("startWorkspaceHeartbeatService");

@@ -10,7 +10,7 @@
     "dev:electron-only": "bun run install:all && electron-vite dev",
     "install:all": "bun install && bun run setup && bun run build:native-helper",
     "build": "electron-vite build",
-    "build:runtime": "bun run build:web && bun scripts/package-runtime.ts",
+    "build:runtime": "bun scripts/package-runtime.ts",
     "build:preview-handler": "bun scripts/build-preview-handler.ts",
     "build:native-helper": "bun scripts/build-native-helper.ts",
     "typecheck": "bunx tsc --noEmit",

@@ -109,10 +109,25 @@ function packagePath(
   );
 }
 
+// Published runtimes may predate the CLI/daemon entrypoint split.
+function assistantCliEntry(dir: string): string {
+  const current = join(dir, "src", "cli.ts");
+  return existsSync(current) ? current : join(dir, "src", "index.ts");
+}
+
+function gatewayServerEntry(dir: string): string {
+  const current = join(dir, "src", "main.ts");
+  return existsSync(current) ? current : join(dir, "src", "index.ts");
+}
+
 function hasLocalRuntimeComponents(installDir: string): boolean {
   return (
-    existsSync(packagePath(installDir, "@mycadet/assistant", "src/index.ts")) &&
-    existsSync(packagePath(installDir, "@mycadet/gateway", "src/index.ts")) &&
+    existsSync(
+      assistantCliEntry(packagePath(installDir, "@mycadet/assistant", "")),
+    ) &&
+    existsSync(
+      gatewayServerEntry(packagePath(installDir, "@mycadet/gateway", "")),
+    ) &&
     existsSync(
       packagePath(installDir, "@mycadet/credential-executor", "src/main.ts"),
     )
@@ -162,10 +177,8 @@ function envWithBunPath(
 function localRuntimeAssistantIndex(entry: LocalAssistant): string | undefined {
   const installDir = latestLocalRuntimeInstallDir(entry);
   if (!installDir) return undefined;
-  const candidate = packagePath(
-    installDir,
-    "@mycadet/assistant",
-    "src/index.ts",
+  const candidate = assistantCliEntry(
+    packagePath(installDir, "@mycadet/assistant", ""),
   );
   return existsSync(candidate) ? candidate : undefined;
 }
@@ -373,8 +386,7 @@ function applyIpcSocketDirOverride(
 
 function isAssistantSourceDir(dir: string): boolean {
   const pkgPath = join(dir, "package.json");
-  if (!existsSync(pkgPath) || !existsSync(join(dir, "src", "index.ts")))
-    return false;
+  if (!existsSync(pkgPath) || !existsSync(assistantCliEntry(dir))) return false;
   try {
     const pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
     return pkg.name === "@mycadet/assistant";
@@ -403,7 +415,7 @@ function findAssistantSourceFrom(startDir: string): string | undefined {
 
 function isGatewaySourceDir(dir: string): boolean {
   const pkgPath = join(dir, "package.json");
-  if (!existsSync(pkgPath) || !existsSync(join(dir, "src", "index.ts")))
+  if (!existsSync(pkgPath) || !existsSync(gatewayServerEntry(dir)))
     return false;
   try {
     const pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
@@ -479,7 +491,7 @@ function resolveAssistantIndexPath(entry?: LocalAssistant): string | undefined {
   // resolved — bundled hosts have no module file position to walk from.
   const sourceRoot = getLocalSourceRoot();
   if (sourceRoot) {
-    const sourceTreeIndex = join(sourceRoot, "assistant", "src", "index.ts");
+    const sourceTreeIndex = assistantCliEntry(join(sourceRoot, "assistant"));
     if (existsSync(sourceTreeIndex)) {
       return sourceTreeIndex;
     }
@@ -499,19 +511,19 @@ function resolveAssistantIndexPath(entry?: LocalAssistant): string | undefined {
 
   const cwdSourceDir = findAssistantSourceFrom(process.cwd());
   if (cwdSourceDir) {
-    return join(cwdSourceDir, "src", "index.ts");
+    return assistantCliEntry(cwdSourceDir);
   }
 
   const execSourceDir = findAssistantSourceFrom(dirname(process.execPath));
   if (execSourceDir) {
-    return join(execSourceDir, "src", "index.ts");
+    return assistantCliEntry(execSourceDir);
   }
 
   try {
     const assistantPkgPath = _require.resolve(
       "@mycadet/assistant/package.json",
     );
-    const resolved = join(dirname(assistantPkgPath), "src", "index.ts");
+    const resolved = assistantCliEntry(dirname(assistantPkgPath));
     if (existsSync(resolved)) {
       return resolved;
     }
@@ -577,7 +589,10 @@ function ensureBunInstalled(): void {
 }
 
 function resolveDaemonMainPath(assistantIndex: string): string {
-  return join(dirname(assistantIndex), "daemon", "main.ts");
+  const current = join(dirname(assistantIndex), "main.ts");
+  return existsSync(current)
+    ? current
+    : join(dirname(assistantIndex), "daemon", "main.ts");
 }
 
 /**
@@ -918,7 +933,7 @@ function resolveGatewayDir(entry?: LocalAssistant): string {
 
 /**
  * The source entry point a cadet command name runs, matching each package's
- * own bin: assistant -> `src/index.ts`, gateway -> `src/cli/index.ts` (the
+ * own bin: assistant -> `src/cli.ts`, gateway -> `src/cli/index.ts` (the
  * CLI, not the server entry startGateway spawns), ces -> `src/cli.ts`. Only
  * the three user-facing binaries resolve — `credential-executor` stays
  * unexposed (the `ces` spelling is the binary this repo publishes for
@@ -1268,7 +1283,7 @@ async function discoverCloudExternalIp(): Promise<string | undefined> {
 export function isGatewayWatchModeAvailable(): boolean {
   try {
     const dir = resolveGatewayDir();
-    return existsSync(join(dir, "src", "index.ts"));
+    return existsSync(gatewayServerEntry(dir));
   } catch {
     return false;
   }
@@ -1361,7 +1376,7 @@ export async function startGateway(
   // ships gateway source beside the bundled bun, and dev/bunx installs
   // resolve it from the source tree or node_modules.
   const gatewayDir = localRuntimeGatewayDir(entry) ?? resolveGatewayDir(entry);
-  const gatewayEntry = join(gatewayDir, "src/index.ts");
+  const gatewayEntry = gatewayServerEntry(gatewayDir);
   const bunArgs = watch
     ? ["--watch", "run", gatewayEntry, "--cadet-gateway"]
     : ["run", gatewayEntry, "--cadet-gateway"];
