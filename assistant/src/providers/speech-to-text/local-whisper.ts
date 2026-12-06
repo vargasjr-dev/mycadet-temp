@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import type { SttModelFamily } from "../../stt/types.js";
 import { SttError } from "../../stt/types.js";
+import { getModelsDir } from "../../util/layout.js";
 
 const FFMPEG_TIMEOUT_MS = 30_000;
 const WHISPER_TIMEOUT_MS = 300_000;
@@ -28,16 +29,11 @@ const LocalWhisperConfigSchema = z.object({
 
 type LocalWhisperConfig = z.infer<typeof LocalWhisperConfigSchema>;
 
-/** The authoritative model store directory. */
-function defaultModelsDir(): string {
-  return "/workspace/models";
-}
-
 function resolveLocalWhisperModelPath(
   config: LocalWhisperConfig,
   family: SttModelFamily,
 ): string {
-  return config.modelPath ?? join(defaultModelsDir(), `ggml-${family}.bin`);
+  return config.modelPath ?? join(getModelsDir(), `ggml-${family}.bin`);
 }
 
 /**
@@ -77,7 +73,7 @@ function extensionFromMime(mimeType: string): string {
   return map[base] ?? "bin";
 }
 
-interface SpawnResult {
+export interface SpawnResult {
   exitCode: number | null;
   stdout: string;
   stderr: string;
@@ -171,19 +167,34 @@ function parseWhisperOutput(stdout: string): string {
  * to the 16 kHz mono WAV the engine requires. The binary and model file are
  * user-provided — this provider ships no binaries and downloads no models.
  */
+/** Runs one process to completion; mirrors `runProcess`'s shape. */
+export type ProcessRunner = (
+  command: string,
+  args: readonly string[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+) => Promise<SpawnResult>;
+
 export class LocalWhisperProvider {
   private readonly config: LocalWhisperConfig;
   private readonly family: SttModelFamily;
   private readonly language: string | undefined;
+  private readonly run: ProcessRunner;
+  private readonly fileExists: (path: string) => boolean;
 
   constructor(options: {
     config: unknown;
     family: SttModelFamily;
     language?: string;
+    /** Injectable for tests; defaults to the real process runner. */
+    runner?: ProcessRunner;
+    fileExists?: (path: string) => boolean;
   }) {
     this.config = LocalWhisperConfigSchema.parse(options.config ?? {});
     this.family = options.family;
     this.language = options.language;
+    this.run = options.runner ?? runProcess;
+    this.fileExists = options.fileExists ?? existsSync;
   }
 
   async transcribe(
@@ -192,7 +203,7 @@ export class LocalWhisperProvider {
     signal?: AbortSignal,
   ): Promise<{ text: string }> {
     const modelPath = resolveLocalWhisperModelPath(this.config, this.family);
-    if (!existsSync(modelPath)) {
+    if (!this.fileExists(modelPath)) {
       throw new SttError(
         "provider-error",
         `The Whisper model file "${modelPath}" was not found. Download the ggml-${this.family} model and set services.stt.providers.local-whisper.modelPath.`,
@@ -206,7 +217,7 @@ export class LocalWhisperProvider {
       await writeFile(rawPath, audio);
 
       const wavPath = join(dir, "capture-16k.wav");
-      const ffmpeg = await runProcess(
+      const ffmpeg = await this.run(
         "ffmpeg",
         [
           "-y",
@@ -230,7 +241,7 @@ export class LocalWhisperProvider {
         );
       }
 
-      const whisper = await runProcess(
+      const whisper = await this.run(
         this.config.binaryPath,
         ["-m", modelPath, "-f", wavPath, ...whisperLanguageArg(this.language)],
         WHISPER_TIMEOUT_MS,

@@ -71,6 +71,15 @@ export function getEmbeddingModelsDir(): string {
 }
 
 /**
+ * Returns the models directory (<workspace>/models). Local-inference model
+ * weights (whisper ggml files, and later local tts/image-gen engines) are
+ * stored here, downloaded post-install rather than shipped with the app.
+ */
+export function getModelsDir(): string {
+  return join(getWorkspaceDir(), "models");
+}
+
+/**
  * Returns the sandbox root directory (<workspace>/data/sandbox).
  * Global sandbox state lives under this directory.
  */
