@@ -7,6 +7,7 @@ import { importsFirst } from "./imports-first.mjs";
 import { noEmptyImports } from "./no-empty-imports.mjs";
 import { noRedundantWrappers } from "./no-redundant-wrappers.mjs";
 import { noReExports } from "./no-re-exports.mjs";
+import { testSiblingSource } from "./test-sibling-source.mjs";
 
 export const mycadetPlugin = {
   rules: {
@@ -15,6 +16,7 @@ export const mycadetPlugin = {
     "no-empty-imports": noEmptyImports,
     "no-redundant-wrappers": noRedundantWrappers,
     "no-re-exports": noReExports,
+    "test-sibling-source": testSiblingSource,
   },
 };
 
@@ -49,6 +51,7 @@ export function baseEslintConfig() {
         ],
         "no-useless-assignment": "warn",
         "@mycadet/co-located-tests": "warn",
+        "@mycadet/test-sibling-source": "warn",
         "@mycadet/no-re-exports": "error",
         "@mycadet/no-redundant-wrappers": "error",
       },
