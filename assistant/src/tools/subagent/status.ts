@@ -1,10 +1,12 @@
 import { getSubagentRecordsByParent } from "../../persistence/subagent-store.js";
 import {
   getSubagentManager,
-  settleUnsupervisedStatus,
   subagentStateFromRecord,
+} from "../../subagent/manager.js";
+import {
+  settleUnsupervisedStatus,
   TERMINAL_STATUSES,
-} from "../../subagent/index.js";
+} from "../../subagent/types.js";
 import {
   boundRecentTerminal,
   type SubagentState,

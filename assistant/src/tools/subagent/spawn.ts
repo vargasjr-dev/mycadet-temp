@@ -20,7 +20,7 @@ import {
 import {
   getSubagentManager,
   SubagentSpawnCancelledError,
-} from "../../subagent/index.js";
+} from "../../subagent/manager.js";
 import {
   type ResolvedSubagentRole,
   resolveSubagentRole,

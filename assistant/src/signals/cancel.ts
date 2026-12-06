@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { getIsContainerized } from "../config/env-registry.js";
 import { touchConversation } from "../daemon/conversation-evictor.js";
 import { findConversation } from "../daemon/conversation-registry.js";
-import { getSubagentManager } from "../subagent/index.js";
+import { getSubagentManager } from "../subagent/manager.js";
 import { createAbortReason } from "../util/abort-reasons.js";
 import { getSignalsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";

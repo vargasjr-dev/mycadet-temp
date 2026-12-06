@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 const abortedParents: string[] = [];
 const activeParents = new Set<string>();
 
-mock.module("./subagent/index.js", () => ({
+mock.module("./subagent/manager.js", () => ({
   getSubagentManager: () => ({
     abortAllForParent: (id: string) => {
       abortedParents.push(id);

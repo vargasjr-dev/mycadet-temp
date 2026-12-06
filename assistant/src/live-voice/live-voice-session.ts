@@ -103,7 +103,7 @@ import type {
   SttStreamServerErrorEvent,
   SttStreamServerEvent,
 } from "../stt/types.js";
-import { getSubagentManager } from "../subagent/index.js";
+import { getSubagentManager } from "../subagent/manager.js";
 import type { SubagentParentNotification } from "../subagent/parent-notification.js";
 import { getTool, getToolOwner } from "../tools/registry.js";
 import { resolveSkillExecuteInvocation } from "../tools/skills/resolve-execute-invocation.js";

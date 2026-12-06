@@ -12,7 +12,7 @@ import {
 // Stub it so eviction tests run without a real manager: no protected children
 // by default, and abortAllForParent records the conversations it was called for.
 const abortedParents: string[] = [];
-mock.module("../subagent/index.js", () => ({
+mock.module("../subagent/manager.js", () => ({
   getSubagentManager: () => ({
     abortAllForParent: (id: string) => abortedParents.push(id),
   }),

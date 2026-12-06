@@ -107,7 +107,7 @@ import type { AuthContext } from "../runtime/auth/types.js";
 import { resolveCapabilities } from "../runtime/capabilities.js";
 import { InteractiveUiResult } from "../runtime/interactive-ui-types.js";
 import { publishSyncInvalidation } from "../runtime/sync/sync-publisher.js";
-import { getSubagentManager } from "../subagent/index.js";
+import { getSubagentManager } from "../subagent/manager.js";
 import type { SubagentState } from "../subagent/types.js";
 import { ToolExecutor } from "../tools/executor.js";
 import { getAllToolDefinitions } from "../tools/registry.js";

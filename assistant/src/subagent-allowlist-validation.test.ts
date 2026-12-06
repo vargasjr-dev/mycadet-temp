@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { SUBAGENT_ROLE_REGISTRY } from "./subagent/index.js";
+import { SUBAGENT_ROLE_REGISTRY } from "./subagent/types.js";
 import { findUnknownAllowlistTools } from "./subagent/validate-allowlists.js";
 import { notifyParentTool } from "./tools/subagent/notify-parent.js";
 import { explicitTools } from "./tools/tool-manifest.js";

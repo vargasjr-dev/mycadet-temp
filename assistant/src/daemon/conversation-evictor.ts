@@ -1,4 +1,4 @@
-import { getSubagentManager } from "../subagent/index.js";
+import { getSubagentManager } from "../subagent/manager.js";
 import { getContainerMemoryLimitBytes } from "../util/cgroup-memory.js";
 import { getLogger } from "../util/logger.js";
 import { getConversationMap } from "./conversation-registry.js";

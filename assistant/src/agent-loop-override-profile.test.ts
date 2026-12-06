@@ -410,7 +410,7 @@ describe("SubagentManager.spawn: forwards a configured overrideProfile", () => {
 // set. These tests cover the nesting levels where a profile could otherwise
 // compound down a chain of children.
 
-import { getSubagentManager } from "./subagent/index.js";
+import { getSubagentManager } from "./subagent/manager.js";
 import { executeSubagentSpawn } from "./tools/subagent/spawn.js";
 
 describe("executeSubagentSpawn: the spawn boundary carries no profile", () => {
