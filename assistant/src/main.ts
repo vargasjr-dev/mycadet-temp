@@ -4,7 +4,7 @@ process.title = "cadet-assistant";
 import { type StopTask, type Task } from "@mycadet/shared/lifecycle";
 import { config as dotenvConfig } from "dotenv";
 
-import { reconcileAppPins } from "./apps/app-pin-reconciler.js";
+import { startAppPinReconcileSweep } from "./apps/app-pin-reconciler.js";
 import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
 import { reconcileCallsOnStartup } from "./calls/call-recovery.js";
 import { TwilioVoiceProvider } from "./calls/twilio-provider.js";
@@ -60,10 +60,8 @@ import {
 } from "./runtime/http-server.js";
 import { warmLocalGuardianPrincipalCache } from "./runtime/local-actor-identity.js";
 import { markCurrentProcessAsMain } from "./runtime/process-role.js";
-import { reconcilePluginSchedules } from "./schedule/plugin-schedule-reconciler.js";
-import { recoverStaleSchedules } from "./schedule/schedule-recovery.js";
 import { startScheduler } from "./schedule/scheduler.js";
-import { startSubagentManager } from "./subagent/index.js";
+import { startSubagentManager } from "./subagent/manager.js";
 import {
   ensureDataDir,
   getDotEnvPath,
@@ -539,28 +537,12 @@ async function main(): Promise<void> {
   startOrphanReaper();
   startEventLoopWatchdog();
 
-  try {
-    await recoverStaleSchedules();
-  } catch (err) {
-    log.error({ err }, "Schedule recovery failed — continuing startup");
-  }
-
-  // Converge plugin-declared schedules into cron_jobs rows before the
-  // scheduler starts claiming. The reconciler contains its own failures and
-  // checks DB migration readiness itself; the catch is startup insurance in
-  // the same shape as schedule recovery above.
-  try {
-    await reconcilePluginSchedules();
-    reconcileAppPins();
-  } catch (err) {
-    log.error({ err }, "Plugin schedule reconcile failed, continuing startup");
-  }
-
   await initializeProvidersAndTools();
 
   writePid(process.pid);
 
   const tasks: Task[] = [
+    startAppPinReconcileSweep,
     startWorkflowManager,
     startSubagentManager,
     startScheduler,

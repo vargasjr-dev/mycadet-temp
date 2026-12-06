@@ -24,7 +24,7 @@ import { hasPendingAgentWake } from "../runtime/agent-wake-queue.js";
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
 import { runBackgroundJob } from "../runtime/background-job-runner.js";
 import { publishConversationListChanged } from "../runtime/sync/resource-sync-events.js";
-import { getSubagentManager } from "../subagent/index.js";
+import { getSubagentManager } from "../subagent/manager.js";
 import {
   cancelBackgroundTools,
   hasBackgroundToolWork,

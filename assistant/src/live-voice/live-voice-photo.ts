@@ -77,7 +77,7 @@ import {
 } from "../daemon/conversation-messaging.js";
 import { findConversation } from "../daemon/conversation-registry.js";
 import {
-  getConversationIfExists,
+  getOrCreateConversation,
   isSameIncarnation,
 } from "../daemon/conversation-store.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
@@ -803,13 +803,17 @@ async function writeStandaloneImage(
     }
 
     // A queued job starts long after its caller checked, so the conversation
-    // can be gone by now. The acquire creates nothing, which is what keeps a
-    // delete final for everything already queued: the creating acquire would
-    // write the row back and bring the conversation home carrying nothing but
-    // camera frames. A delete that lands after the acquire is fenced by the
-    // messages foreign key instead, and the failure path below reclaims the
-    // upload once it reads that no row was inserted.
-    const conversation = await getConversationIfExists(conversationId);
+    // can be gone by now. The row read answers for the incarnation this job
+    // was accepted for: acquiring and building would write the row back and
+    // bring the conversation home carrying nothing but camera frames. The
+    // acquire below runs ephemeral so its own create path can never write a
+    // row either — a delete that lands while it builds leaves nothing behind.
+    // A delete that lands after the acquire is fenced by the messages
+    // foreign key instead, and the failure path below reclaims the upload
+    // once it reads that no row was inserted.
+    const conversation = getConversation(conversationId)
+      ? await getOrCreateConversation(conversationId, { ephemeral: true })
+      : null;
     if (!conversation) {
       log.warn(
         { conversationId, attachmentId, kind },

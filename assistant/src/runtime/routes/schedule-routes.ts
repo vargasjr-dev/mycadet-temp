@@ -52,7 +52,6 @@ import {
 } from "../../schedule/schedule-store.js";
 import { getScheduleUsageSummaries } from "../../schedule/schedule-usage-store.js";
 import { buildWakeScheduleOptions } from "../../schedule/wake-schedule-options.js";
-import { initializeTools } from "../../tools/registry.js";
 import { UserError } from "../../util/errors.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { getLogger } from "../../util/logger.js";
@@ -1426,12 +1425,6 @@ async function handleRunScheduleNow(
     if (!schedule.workflowName) {
       throw new BadRequestError("Workflow schedule has no workflowName");
     }
-    // resolveCapabilities grants the read-only baseline (file_read, web_search,
-    // …) from the tool registry, so the baseline must be registered before the
-    // run launches or it would get an empty toolset. Ensure it — idempotent and
-    // cached, so this is a settled-promise await except in the few-seconds boot
-    // window, where it blocks until the registry is populated.
-    await initializeTools();
     const runId = await createScheduleRun(
       schedule.id,
       `workflow:${schedule.id}`,

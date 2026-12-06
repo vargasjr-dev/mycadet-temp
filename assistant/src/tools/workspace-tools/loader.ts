@@ -1,81 +1,3 @@
-/**
- * Workspace tool loader — discovers and registers tool overrides from
- * `<workspaceDir>/tools/<name>.{ts,js,json}`, plus `<name>.removed`
- * sentinel files that strip a core tool from the registry without
- * substituting a replacement.
- *
- *     <workspaceDir>/
- *       tools/
- *         skill_load.ts           ← name="skill_load" via .ts default export
- *         my_tool.js              ← name="my_tool" via compiled .js (preferred over .ts)
- *         data_lookup.json        ← name="data_lookup" via JSON spec (no execute)
- *         host_bash.removed       ← name="host_bash" — strip from registry
- *
- * The filename stem is the registered tool name verbatim — there is no
- * derivation, no basename transformation, no directory layer. This is the
- * documented "directory name is the tool name verbatim" contract, just
- * shifted one level up so each tool is a single file instead of a
- * sub-directory.
- *
- * Override / strip semantics live in the registry
- * ({@link registerWorkspaceTools}, {@link removeCoreToolViaWorkspace}):
- * if a core tool already owns the name, the original is stashed; the
- * workspace tool (or absence-of-tool, for `.removed`) takes its place.
- * Plugins, skills, and MCP servers all refuse to register over a
- * workspace-owned or workspace-stripped name.
- *
- * Lifecycle position:
- *
- *     initializeTools()
- *       → loadWorkspaceTools()       ← this module (first scan)
- *         → loadUserPlugins()
- *           → bootstrapPlugins()
- *
- * Plugins load *after* the initial workspace-tool scan so the registry
- * hands them a stable view of which workspace tools exist before any
- * plugin code runs.
- *
- * ## Reconcile on read, not on a watcher
- *
- * {@link loadWorkspaceTools} is idempotent and safe to call repeatedly:
- * after the initial scan it reconciles the registry against on-disk
- * state. Each call re-derives "given what's on disk right now under
- * `tools/`, what registry state should the assistant be in?" and applies
- * the delta — registering newly added tools, re-importing changed tools
- * (mtime-gated, cache-busting via the per-import URL query string),
- * unregistering deleted tools, stripping core tools when a `.removed`
- * sentinel appears, and restoring them when it disappears.
- *
- * Instead of a long-lived filesystem watcher, the per-turn tool resolver
- * (`createResolveToolsCallback` in `conversation-tool-setup.ts`) kicks this
- * reconcile and then re-reads workspace tools from the registry — the same
- * way it re-reads MCP tools — so a conversation picks up on-disk edits
- * without a restart and without recreating the conversation. The "edit a
- * file, see the change" loop closes on the next turn. Unchanged files are
- * skipped via the mtime cache, so a no-op reconcile costs one `readdir`
- * plus a `stat` per file and never re-imports.
- *
- * Per-tool isolation:
- *
- * - A file with a name that fails {@link isProviderSafeToolName} is
- *   logged at error and skipped — we never silently rewrite the name
- *   via hashing at registration time (which would mask the operator's
- *   typo behind an unfindable hashed identifier).
- * - A `.ts` whose module body throws during import is logged at error
- *   and skipped — one broken workspace tool must never block boot.
- * - A `.json` that doesn't parse, or doesn't produce an object, is
- *   logged at error and skipped.
- * - A hung dynamic `import()` is bounded by {@link IMPORT_TIMEOUT_MS}
- *   and the offending file is skipped. Same contract as the plugin
- *   loader: bun's `import()` cannot be cancelled, so an abandoned
- *   import keeps running in the background but the registry guards
- *   against late-arriving registrations because we already moved past it.
- *
- * The loader registers tools in a single {@link registerWorkspaceTools}
- * call so the batch-level validation can catch duplicate names across
- * the directory listing before any mutation lands.
- */
-
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
@@ -594,36 +516,7 @@ async function loadDesiredLiveTool(
 let inflightReconcile: Promise<LoadWorkspaceToolsResult> | null = null;
 
 /**
- * Reconcile the registry's workspace-tool layer against
- * `<workspaceDir>/tools/`.
- *
- * Idempotent and safe to call repeatedly: the first call registers every
- * well-formed `<name>.{ts,js,json}` as a workspace tool and strips core
- * tools named by `<name>.removed` sentinels; subsequent calls apply only
- * the delta since the previous reconcile — registering added files,
- * re-importing changed files (detected by mtime), unregistering deleted
- * files, and restoring core tools whose sentinel was removed.
- *
- * Invariants:
- *
- * - No-ops to an empty registry footprint when the tools directory does
- *   not exist, tearing down anything a previous reconcile installed.
- * - Per-tool isolation: any single broken tool is logged and skipped
- *   without aborting the reconcile. The function resolves normally even
- *   when every candidate fails.
- * - Concurrency-safe: concurrent callers coalesce onto a single in-flight
- *   reconcile, so the unregister/register sequence for a changed tool never
- *   races another reconcile.
- *
- * Caller responsibilities:
- *
- * - The first call must run between {@link initializeTools} and
- *   {@link loadUserPlugins}. Calling earlier risks racing core
- *   registrations; calling later means plugins see an incomplete
- *   registry and may register over a name a workspace tool will later
- *   try to own. Later calls (driven by the per-turn tool resolver) are
- *   free to run any time — the reconcile only ever touches
- *   workspace-owned and core-stashed names.
+ * Register `<workspaceDir>/tools/`
  */
 export function loadWorkspaceTools(
   options: LoadWorkspaceToolsOptions = {},

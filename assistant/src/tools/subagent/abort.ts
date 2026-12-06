@@ -1,4 +1,4 @@
-import { getSubagentManager } from "../../subagent/index.js";
+import { getSubagentManager } from "../../subagent/manager.js";
 import { invalidToolInputResult } from "../shared/zod-tool-schema.js";
 import type { ToolContext, ToolExecutionResult } from "../types.js";
 import { resolveSubagentId, subagentRefInputSchema } from "./resolve.js";

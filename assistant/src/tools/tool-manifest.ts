@@ -1,9 +1,5 @@
 /**
- * Declarative tool manifest - single place to inspect what gets registered.
- *
- * Each entry describes HOW a tool (or group of tools) gets loaded and
- * registered.  `initializeTools()` in `registry.ts` iterates this list
- * so adding/removing tools only requires editing this manifest.
+ * Declarative tool manifest
  */
 
 import {
@@ -37,18 +33,6 @@ import {
   uiUpdateTool,
 } from "./ui-surface/definitions.js";
 import { watchRetroReportTool } from "./watch/watch-retro-report.js";
-
-// ── Explicit tool instances ─────────────────────────────────────────
-// Core tools registered by initializeTools(). Tool modules only export
-// their definitions — registration happens exclusively here, so importing
-// a tool module never mutates the registry.
-//
-// IMPORTANT: The imports above MUST be static (not dynamic `await import()`).
-// When the daemon is compiled with `bun --compile`, dynamic imports with
-// relative string literals resolve against the virtual `/$bunfs/root/`
-// filesystem root rather than the module's own directory, causing
-// "Cannot find module './filesystem/read.js'" crashes in production builds.
-// Static imports are resolved at bundle time and are always safe.
 
 export const explicitTools: ToolDefinition[] = [
   shellTool,

@@ -570,10 +570,6 @@ describe("runLeaf — tool path", () => {
   });
 
   test("a leaf with no schema and an empty tool set runs the tool path (no throw)", async () => {
-    // An empty resolved tool set with no schema must NOT fall through to the
-    // schema path (where schemaToInputSchema(undefined) throws) — it runs the
-    // agent loop with zero tools, i.e. a plain text leaf. This is the
-    // momentarily-empty-baseline case (schedule fires before initializeTools()).
     responseQueue = [
       {
         content: [{ type: "text", text: "plain text leaf" }],

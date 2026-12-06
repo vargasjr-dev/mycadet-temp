@@ -34,7 +34,7 @@ interface FakeChild {
 const fakeChildren = new Map<string, FakeChild[]>();
 const fakeStates = new Map<string, FakeChild>();
 
-mock.module("../../subagent/index.js", () => ({
+mock.module("../../subagent/manager.js", () => ({
   getSubagentManager: () => ({
     getChildrenOf: (parentConversationId: string) =>
       fakeChildren.get(parentConversationId) ?? [],

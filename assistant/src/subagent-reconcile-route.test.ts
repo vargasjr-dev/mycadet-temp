@@ -19,7 +19,7 @@ import {
   upsertSubagentRecord,
 } from "./persistence/subagent-store.js";
 import { ROUTES } from "./runtime/routes/subagents-routes.js";
-import { getSubagentManager } from "./subagent/index.js";
+import { getSubagentManager } from "./subagent/manager.js";
 
 const PARENT_ID = "parent-reconcile-1";
 

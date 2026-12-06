@@ -27,7 +27,7 @@ import {
   setConversation,
 } from "../../daemon/conversation-registry.js";
 import type { Message } from "../../providers/types.js";
-import { getSubagentManager } from "../../subagent/index.js";
+import { getSubagentManager } from "../../subagent/manager.js";
 import { SUBAGENT_ROLE_REGISTRY } from "../../subagent/types.js";
 import { executeSubagentSpawn } from "./spawn.js";
 

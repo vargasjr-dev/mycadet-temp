@@ -149,7 +149,7 @@ import { MEMORY_RETROSPECTIVE_FORK_SOURCE } from "../../plugins/defaults/memory/
 import { normalizeOnboardingContext } from "../../prompts/normalize-onboarding.js";
 import { writeOnboardingSection } from "../../prompts/persona-resolver.js";
 import { checkIngressForSecrets } from "../../security/secret-ingress.js";
-import { getSubagentManager } from "../../subagent/index.js";
+import { getSubagentManager } from "../../subagent/manager.js";
 import {
   isHeicFilename,
   normalizeImageBase64,

@@ -29,7 +29,7 @@ import * as realConversationStore from "../daemon/conversation-store.js";
 
 /**
  * Gates the queued images take in the order they were enqueued, one each.
- * `getConversationIfExists` is the first thing a standalone persist awaits and
+ * `getOrCreateConversation` is the first thing a standalone persist awaits and
  * sits before its acquire, so a gate here parks a job that has been counted
  * but holds no flag.
  */
@@ -39,18 +39,23 @@ const frameGates: Array<Promise<void>> = [];
 // itself, so calling through it below would call the gate again.
 const realStoreExports = { ...realConversationStore };
 
-const gatedGetConversationIfExists: typeof realConversationStore.getConversationIfExists =
+const gatedGetOrCreateConversation: typeof realConversationStore.getOrCreateConversation =
   async (conversationId, options) => {
+    // Only the queued image's own acquire rides the gate: a turn's
+    // conversation build shares the module but not the contract.
+    if (!options?.ephemeral) {
+      return realStoreExports.getOrCreateConversation(conversationId, options);
+    }
     const gate = frameGates.shift();
     if (gate) {
       await gate;
     }
-    return realStoreExports.getConversationIfExists(conversationId, options);
+    return realStoreExports.getOrCreateConversation(conversationId, options);
   };
 
 mock.module("../daemon/conversation-store.js", () => ({
   ...realStoreExports,
-  getConversationIfExists: gatedGetConversationIfExists,
+  getOrCreateConversation: gatedGetOrCreateConversation,
 }));
 
 import { Conversation } from "../daemon/conversation.js";
