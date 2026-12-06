@@ -208,10 +208,12 @@ jobs:
           fi
 
           # Bump all package.json files
-          # NOTE: Service + client versions stay in sync. The Electron macOS app
-          # stamps this same version into clients/macos/package.json at build time
-          # (see the build-electron job in release.yml).
-          for pkg in assistant cli credential-executor gateway meta; do
+          # NOTE: Service + client versions stay in sync. The desktop shims
+          # carry the version too; their release jobs stamp the same value
+          # into the build at package time, so the committed manifests only
+          # need to follow the bump to keep `bun run pack` honest locally.
+          for pkg in assistant cli credential-executor gateway meta \
+            clients/windows clients/macos clients/linux; do
             jq --arg v "$VERSION" '.version = $v' $pkg/package.json > tmp && mv tmp $pkg/package.json
           done
           jq --arg v "$VERSION" '.version = $v' clients/web/package.json > tmp && mv tmp clients/web/package.json

@@ -4,25 +4,18 @@ const { spawnSync } = require("node:child_process");
 const { existsSync } = require("node:fs");
 const path = require("node:path");
 
-const env = process.env.CADET_ENVIRONMENT || "local";
-const bucketEnv = env === "production" ? "prod" : env;
+const { resolveDesktopIdentity } = require("@mycadet/electron-desktop/electron-builder");
+
+const { environment, bucketEnv, productName, appId, schemes } =
+  resolveDesktopIdentity();
+
 const targetArch =
   process.env.ELECTRON_TARGET_ARCH ||
   (process.arch === "arm64" ? "arm64" : "x64");
 const msbuildPlatform = targetArch === "arm64" ? "ARM64" : "x64";
 
-const productName =
-  env === "production"
-    ? "Cadet"
-    : `Cadet ${env.charAt(0).toUpperCase() + env.slice(1)}`;
-
-const appId =
-  env === "production" ? "ai.mycadet.electron" : `ai.mycadet.electron-${env}`;
-
-const schemes = env === "production" ? ["cadet"] : [`cadet-${env}`];
-
-const iconEnvironment = ["local", "dev", "staging", "production"].includes(env)
-  ? env
+const iconEnvironment = ["local", "dev", "staging", "production"].includes(environment)
+  ? environment
   : "production";
 const appIcon = `build-resources/icons/${iconEnvironment}/icon.ico`;
 

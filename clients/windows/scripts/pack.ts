@@ -53,7 +53,6 @@ const runBun = (args: string[]): void => {
 };
 
 runBun(["run", "build:runtime"]);
-runBun(["run", "build:app"]);
 runBun(["run", "build:native-helper"]);
 runBun(["run", "build:preview-handler"]);
 runBun([

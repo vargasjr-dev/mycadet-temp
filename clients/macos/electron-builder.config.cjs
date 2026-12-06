@@ -6,17 +6,9 @@ const {
   deriveCommunicationEntitlements,
 } = require("./scripts/entitlements/derive-communication-entitlements");
 
-const env = process.env.CADET_ENVIRONMENT || "local";
-const bucketEnv = env === "production" ? "prod" : env;
 const targetArch = process.env.ELECTRON_TARGET_ARCH || "arm64";
 
-const productName =
-  env === "production"
-    ? "Cadet"
-    : `Cadet ${env.charAt(0).toUpperCase() + env.slice(1)}`;
-
-const appId =
-  env === "production" ? "ai.mycadet.electron" : `ai.mycadet.electron-${env}`;
+const { bucketEnv, productName, appId, schemes } = require("@mycadet/electron-desktop/electron-builder").resolveDesktopIdentity();
 
 // The helper is named exactly as the app — the same productName, and the
 // same name build-mac-helper.sh derives from getAppName() when it writes
@@ -44,8 +36,6 @@ if (provisioningProfile && !fs.existsSync(provisioningProfile)) {
 const entitlements = provisioningProfile
   ? deriveCommunicationEntitlements()
   : "./scripts/entitlements/app.plist";
-
-const schemes = env === "production" ? ["cadet"] : [`cadet-${env}`];
 
 /** @type {import("electron-builder").Configuration} */
 module.exports = {

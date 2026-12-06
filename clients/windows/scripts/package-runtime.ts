@@ -92,6 +92,45 @@ if (currentBun.status !== 0 || currentBun.stdout.trim() !== bunVersion) {
   throw new Error(`Packaging requires Bun ${bunVersion}.`);
 }
 
+// The web bundle ships inside the runtime (ingested below) and the app
+// shell ships via extraResources, so both renderer builds happen here —
+// the single entry the release lanes call.
+const buildClientDist = (
+  label: string,
+  client: "web" | "app",
+  commands: string[][],
+  stagedName: string,
+): void => {
+  const clientDir = path.join(repoRoot, "clients", client);
+  for (const args of commands) {
+    const result = spawnSync(process.execPath, args, {
+      cwd: clientDir,
+      stdio: "inherit",
+      windowsHide: true,
+    });
+    if (result.status !== 0) {
+      throw new Error(
+        `${label}: bun ${args.join(" ")} failed (exit ${result.status}).`,
+      );
+    }
+  }
+  const staged = path.join(windowsDir, "resources", stagedName);
+  rmSync(staged, { recursive: true, force: true });
+  mkdirSync(path.dirname(staged), { recursive: true });
+  cpSync(
+    path.join(clientDir, "dist", client === "app" ? "standalone" : ""),
+    staged,
+    { recursive: true },
+  );
+};
+
+buildClientDist("web bundle", "web", [
+  ["install"],
+  ["run", "openapi-ts"],
+  ["run", "build"],
+], "web-dist");
+buildClientDist("app shell", "app", [["install"], ["run", "build"]], "app-dist");
+
 rmSync(outputDir, { recursive: true, force: true });
 mkdirSync(outputDir, { recursive: true });
 

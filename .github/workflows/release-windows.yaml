@@ -154,6 +154,7 @@ jobs:
           tar -cf native-build.tar \
             package.json \
             resources/cli-runtime \
+            resources/app-dist \
             "resources/native-helper/$ELECTRON_TARGET_ARCH" \
             native/Cadet.PreviewHandler/build/*/Release/Cadet.PreviewHandler.dll \
             native/Cadet.PreviewHandler/build/*/Release/registration.json
@@ -208,17 +209,6 @@ jobs:
       - name: Restore native payload and release version
         shell: bash
         run: tar -xf native-build.tar
-
-      # app:// serves the shell document from resources/app-dist; without
-      # this the installer ships with no renderer and every fresh install
-      # white-screens.
-      - name: Build and stage the app shell
-        env:
-          VITE_ENVIRONMENT: ${{ inputs.environment }}
-          CADET_ENABLE_CHROME_DEVTOOLS: ${{ inputs.environment == 'dev' && 'true' || 'false' }}
-          VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
-          VITE_APP_VERSION: ${{ inputs.version }}
-        run: bun run build:app
 
       # Artifact Signing's DefaultAzureCredential uses the Azure CLI session
       # created by this federated login.

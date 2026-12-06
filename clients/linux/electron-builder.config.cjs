@@ -1,20 +1,11 @@
 // @ts-check
 
-const env = process.env.CADET_ENVIRONMENT || "local";
-const bucketEnv = env === "production" ? "prod" : env;
+const { bucketEnv, productName, appId, schemes } =
+  require("@mycadet/electron-desktop/electron-builder").resolveDesktopIdentity();
+
 const targetArch =
   process.env.ELECTRON_TARGET_ARCH ||
   (process.arch === "arm64" ? "arm64" : "x64");
-
-const productName =
-  env === "production"
-    ? "Cadet"
-    : `Cadet ${env.charAt(0).toUpperCase() + env.slice(1)}`;
-
-const appId =
-  env === "production" ? "ai.mycadet.electron" : `ai.mycadet.electron-${env}`;
-
-const schemes = env === "production" ? ["cadet"] : [`cadet-${env}`];
 
 /** @type {import("electron-builder").Configuration} */
 module.exports = {
