@@ -21,7 +21,6 @@ import { MCP_RELOAD_SIGNAL_FILE } from "../mcp/reload-signal.js";
 import { resetDb } from "../persistence/db-connection.js";
 import { registerWorkerPluginSurface } from "../plugins/worker-plugin-surface.js";
 import { disableStreamSeqStamping } from "../runtime/assistant-stream-state.js";
-import { initializeTools } from "../tools/registry.js";
 import { getScheduleWorkerPidPath, getSignalsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import {
@@ -122,34 +121,6 @@ async function main(): Promise<void> {
   // plugins' hooks and injectors just like the daemon.
   registerWorkerPluginSurface();
 
-  // Populate the tool registry (core built-ins + workspace tools). The daemon
-  // does this at startup; this standalone process has to do it itself so
-  // workflow schedules pass the core-tools readiness gate and agent-executed
-  // schedules run with their tools. Best-effort — a tool-registry failure
-  // must not take the worker down with it.
-  try {
-    await initializeTools();
-  } catch (err) {
-    log.warn(
-      { err },
-      "Failed to initialize tools in schedule worker; continuing degraded",
-    );
-  }
-
-  // Connect this process's own MCP servers. The tool registry is per-process
-  // and MCP tools reach it only by connecting to each server and listing what
-  // it offers, so `initializeTools()` above leaves them out: it loads core
-  // built-ins and workspace tools from disk and nothing else. Without this an
-  // execute-mode schedule fails every `mcp__*` call as "Unknown tool" while the
-  // daemon, which does connect at boot, lists the same tool as registered.
-  //
-  // Connecting here rather than borrowing the daemon's connections is what
-  // keeps this process independent of the daemon's event loop, which is the
-  // reason it is a separate process at all.
-  //
-  // Bounded by MCP_STARTUP_GRACE_MS so notify/script can fire. Execute, wake,
-  // and workflow schedules stay deferred until the connect settles and the
-  // tool surface is marked ready.
   await bootstrapScheduleWorkerMcp();
 
   // React to an MCP reload in the daemon. The server set belongs to the config

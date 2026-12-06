@@ -146,46 +146,17 @@ function applyTransportMetadata(
   conversation.applyVisibleAppFromTransport(transport);
 }
 
-/**
- * Get or create an active conversation by ID.
- *
- * Handles provider setup, rate limiting, system prompt, memory policy,
- * and conversation hydration.
- *
- * The in-memory Conversation snapshots the tool registry at construction.
- * An empty snapshot is an empty tool list on the wire for the life of the
- * instance, so the create path initializes the registry before that
- * constructor runs. A hit in `findConversation` already has its snapshot.
- * `initializeTools` is idempotent: a process that already initialized at
- * boot awaits the settled promise.
- */
 export async function getOrCreateConversation(
   conversationId: string,
   options?: ConversationCreateOptions,
 ): Promise<Conversation> {
-  // Null is the non-creating acquire's answer and nobody else's.
+  // TODO: `getOrCreateConversation` is close to a redundant wrapper `acquireConversation`
+  // after we delete `createIfMissing` param. so delete that param, deleting 
+  // `acquireConversation` and renaming its logic back to `getOrCreateConversation`
   return (await acquireConversation(conversationId, options, true))!;
 }
 
-/**
- * Acquire an active conversation, or null when the one asked about is gone.
- *
- * For a caller whose work is only meaningful inside a conversation that still
- * exists: a queued job whose conversation can be deleted between the moment it
- * was accepted and the moment it runs. {@link getOrCreateConversation} would
- * write the row back for it, which resurrects a conversation the user deleted.
- *
- * The question it answers is about one incarnation, not about an id. A row
- * deleted and written back under the same id is a different conversation, and
- * this reports it as gone rather than persisting into a stranger that inherited
- * the name.
- *
- * Distinct from the two cheaper reads it sits above:
- * `findConversation` returns only an instance already in memory, and the
- * persistence layer's `getConversation` returns only the row. This builds and
- * hydrates the instance the way the creating acquire does, and answers null
- * exactly where that one would insert.
- */
+// TODO: Delete this method
 export function getConversationIfExists(
   conversationId: string,
   options?: ConversationCreateOptions,

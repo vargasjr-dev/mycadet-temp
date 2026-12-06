@@ -661,25 +661,6 @@ export interface ActivePluginTools {
 /**
  * Return the tool contributions of every *active* (discovered, enabled,
  * activated) user plugin, keyed by plugin name in install-date order.
- *
- * This is a pure read of the already-reconciled caches — it never scans disk,
- * activates a plugin, or runs an `init` hook. Reconciliation (which activates
- * plugins and is the only thing that runs `init`) is owned exclusively by the
- * two paths that legitimately change the plugin set, both main-daemon only:
- * the boot scan ({@link populateCacheAtBoot}) and the imperative
- * install/uninstall poke ({@link reconcilePluginSourcesNow}). Pulling tools
- * (or dispatching hooks) must not be a third: those reads run in processes
- * that never run plugin lifecycle (sidecar workers call `initializeTools()`
- * for their own tool surface and dispatch hooks for the conversations they
- * wake), so folding activation into a read would run `init` in a worker
- * against daemon-owned plugin storage.
- *
- * This is the pull half of the tool-registry relationship: the registry's
- * `loadPluginTools()` reconcile calls this and diffs the result into its own
- * maps — this module never writes to the registry. Because a runtime plugin
- * change lands in the cache via the install poke, the very next
- * `loadPluginTools()` reads the updated set, so install/remove through the
- * routes is still picked up without recreating the conversation.
  */
 export function getActiveUserPluginTools(): Map<string, ActivePluginTools> {
   const byPlugin = new Map<string, CachedTool[]>();
