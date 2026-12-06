@@ -67,6 +67,9 @@ jobs:
       - name: Build packaged runtime
         run: bun run build:runtime
 
+      - name: Build and stage the app shell
+        run: bun run build:app
+
       - name: Package NSIS installer
         run: bunx electron-builder --win --config electron-builder.config.cjs --publish never
 

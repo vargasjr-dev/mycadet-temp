@@ -209,6 +209,17 @@ jobs:
         shell: bash
         run: tar -xf native-build.tar
 
+      # app:// serves the shell document from resources/app-dist; without
+      # this the installer ships with no renderer and every fresh install
+      # white-screens.
+      - name: Build and stage the app shell
+        env:
+          VITE_ENVIRONMENT: ${{ inputs.environment }}
+          CADET_ENABLE_CHROME_DEVTOOLS: ${{ inputs.environment == 'dev' && 'true' || 'false' }}
+          VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
+          VITE_APP_VERSION: ${{ inputs.version }}
+        run: bun run build:app
+
       # Artifact Signing's DefaultAzureCredential uses the Azure CLI session
       # created by this federated login.
       - name: Sign in to Azure for Artifact Signing
