@@ -1,0 +1,49 @@
+name: qa-image
+#
+# Builds the Cadet QA sandbox image (qa/Dockerfile) and publishes it to
+# Docker Hub. This is the egress leg of the image pipeline: Baseten's own
+# builder cannot reach dl.google.com, so its build of the Android SDK layer
+# dies — a runner's build lands the SDK, the emulator, and the google_apis
+# system image for real. The import stays with the one authoritative path:
+# `bun qa/cli.ts image push` pulls this registry image into Baseten.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - qa/**
+      - .github/workflows/qa-image.yaml
+
+concurrency:
+  group: qa-image
+  cancel-in-progress: true
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_ACCESS_TOKEN: ${{ secrets.DOCKERHUB_ACCESS_TOKEN }}
+        run: echo "$DOCKERHUB_ACCESS_TOKEN" | docker login -u mycadet --password-stdin
+
+      # The Baseten sandboxes run linux/amd64; the runner is amd64 natively,
+      # so no cross-arch machinery is needed.
+      - name: Build the QA image
+        run: |
+          docker build \
+            --tag docker.io/mycadet/cadet-qa:latest \
+            --tag docker.io/mycadet/cadet-qa:run-${GITHUB_SHA::12} \
+            qa/
+
+      - name: Push the QA image
+        run: |
+          for TAG in latest "run-${GITHUB_SHA::12}"; do
+            docker push "docker.io/mycadet/cadet-qa:${TAG}"
+          done
