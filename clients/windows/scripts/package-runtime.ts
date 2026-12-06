@@ -124,12 +124,18 @@ const buildClientDist = (
   );
 };
 
-buildClientDist("web bundle", "web", [
-  ["install"],
-  ["run", "openapi-ts"],
-  ["run", "build"],
-], "web-dist");
-buildClientDist("app shell", "app", [["install"], ["run", "build"]], "app-dist");
+buildClientDist(
+  "web bundle",
+  "web",
+  [["install"], ["run", "openapi-ts"], ["run", "build"]],
+  "web-dist",
+);
+buildClientDist(
+  "app shell",
+  "app",
+  [["install"], ["run", "build"]],
+  "app-dist",
+);
 
 rmSync(outputDir, { recursive: true, force: true });
 mkdirSync(outputDir, { recursive: true });

@@ -8,8 +8,7 @@ const resolveDesktopIdentity = () => {
   const environment = process.env.CADET_ENVIRONMENT || "local";
   return {
     environment,
-    bucketEnv:
-      environment === "production" ? "prod" : environment,
+    bucketEnv: environment === "production" ? "prod" : environment,
     productName:
       environment === "production"
         ? "Cadet"

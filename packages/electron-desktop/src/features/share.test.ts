@@ -6,8 +6,6 @@ import path from "node:path";
 
 import type { z } from "zod";
 
-import { readFile } from "node:fs/promises";
-
 // Capture the invocable IPC registration `install` makes so the tests can
 // drive the handler directly without a real `ipcMain`. The sender-origin guard
 // inside the real `handle` is covered by the ipc suite, so it's intentionally
@@ -50,13 +48,46 @@ mock.module("node:fs/promises", () => ({
 // What the share sheet was handed, recorded by the stub class below.
 const sharePopups: Array<{ filePaths: string[]; window?: unknown }> = [];
 
-// What the Save-As dialog answers, re-set per test.
-const saveDialogMock = mock((_options: unknown) =>
-  Promise.resolve({ canceled: true, filePath: "" }),
-);
+// The Save-As dialog, shared by both shells' arms: the anchor-less arm calls
+// it with the options object alone, the anchored arm with (window, options) —
+// the recorder normalizes both so every suite reads the same shape.
+type SaveDialogResult = { canceled: boolean; filePath?: string };
+type SaveDialogOptions = { defaultPath?: string };
+let saveDialogResult: SaveDialogResult = { canceled: true };
+const saveDialogCalls: Array<{ options: SaveDialogOptions }> = [];
+type ShowSaveDialogArgs =
+  | [options: SaveDialogOptions]
+  | [window: unknown, options: SaveDialogOptions];
+const showSaveDialog = mock((...args: ShowSaveDialogArgs) => {
+  const options = args.length === 2 ? args[1] : args[0];
+  saveDialogCalls.push({ options });
+  return Promise.resolve(saveDialogResult);
+});
+
+// The anchor resolution, flipped per suite: the darwin presenter tests leave
+// it unresolved (the anchor-less arms), the win32 Save-As test anchors it.
+let windowAnchor: unknown;
+const anchoredWindow = { id: 1 };
+
+// Collected `app.once("before-quit")` listeners for the teardown assertions.
+const beforeQuitListeners: Array<() => void> = [];
+const USER_DATA_DIR = "/nonexistent-user-data";
 
 mock.module("electron", () =>
   electronMock({
+    app: {
+      getVersion: () => "0.0.0",
+      getName: () => "Cadet",
+      isPackaged: false,
+      getAppPath: () => "/nonexistent-app-path",
+      getPath: (name: string) =>
+        name === "userData" ? USER_DATA_DIR : "/nonexistent-path",
+      once: (event: string, listener: () => void) => {
+        if (event === "before-quit") {
+          beforeQuitListeners.push(listener);
+        }
+      },
+    },
     // The darwin share sheet itself: the presenter builds it at present
     // time; the stub records what it was handed.
     ShareMenu: class {
@@ -74,7 +105,8 @@ mock.module("electron", () =>
     // The classic shells' Save-As: the whole dialog object rides the
     // top-level replace rule, and showSaveDialog is the only member the
     // share feature reads.
-    dialog: { showSaveDialog: saveDialogMock },
+    dialog: { showSaveDialog },
+    BrowserWindow: { fromWebContents: () => windowAnchor },
   }),
 );
 
@@ -119,10 +151,10 @@ beforeEach(() => {
     Promise.resolve({ mtimeMs: Date.now() }),
   );
   copyFileMock.mockClear();
-  saveDialogMock.mockClear();
-  saveDialogMock.mockImplementation(() =>
-    Promise.resolve({ canceled: true, filePath: "" }),
-  );
+  saveDialogResult = { canceled: true };
+  saveDialogCalls.length = 0;
+  showSaveDialog.mockClear();
+  windowAnchor = undefined;
 });
 
 describe("install wiring", () => {
@@ -210,12 +242,10 @@ describe("the classic shells' Save-As presenter", () => {
   const stagedPath = path.join(expectedDir, "report.pdf");
 
   test("lands the staged file through Save-As at the sanitized name", async () => {
-    saveDialogMock.mockImplementation(() =>
-      Promise.resolve({
-        canceled: false,
-        filePath: "/home/me/Downloads/report.pdf",
-      }),
-    );
+    saveDialogResult = {
+      canceled: false,
+      filePath: "/home/me/Downloads/report.pdf",
+    };
 
     await presenter()({
       filePath: stagedPath,
@@ -224,7 +254,7 @@ describe("the classic shells' Save-As presenter", () => {
 
     // The anchor-less dialog arm — the sender's window doesn't resolve in
     // this suite — carries the staged file's sanitized basename.
-    expect(saveDialogMock).toHaveBeenCalledWith({ defaultPath: "report.pdf" });
+    expect(showSaveDialog).toHaveBeenCalledWith({ defaultPath: "report.pdf" });
     expect(copyFileMock).toHaveBeenCalledWith(
       stagedPath,
       "/home/me/Downloads/report.pdf",
@@ -325,67 +355,19 @@ describe("sweepStaleShareDirs", () => {
   });
 });
 
-// merged from packages/electron-desktop/src/features/notifications-share.test.ts
-// The share feature's sanitizer follows the platform's basename rules; this
-// suite asserts the Windows shape. The isolated runner gives each test file
-// its own process, so the stamp is safe to hold for the whole file.
-Object.defineProperty(process, "platform", { value: "win32" });
-
-// Windows pieces only: the save-dialog share handler. Shared behavior is
-// covered in packages/electron-desktop.
-
-type SaveDialogResult = { canceled: boolean; filePath?: string };
-let notifications_share__saveDialogResult: SaveDialogResult = {
-  canceled: true,
+// merged from src/features/notifications-share.test.ts — the win32 sanitizer
+// shapes, the anchored Save-As arm, and the window-attention install. This
+// file's shared mocks cover the plumbing; each test re-pins win32 since the
+// presenter afterEach above restores the real platform between tests.
+const asWin32 = (fn: () => void | Promise<void>) => async (): Promise<void> => {
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    await fn();
+  } finally {
+    Object.defineProperty(process, "platform", { value: realPlatform });
+  }
 };
-const notifications_share__saveDialogCalls: Array<{
-  options: { defaultPath?: string };
-}> = [];
 
-const notifications_share__quitListeners: Array<() => void> = [];
-const notifications_share__userDataDir = "/nonexistent-user-data";
-mock.module("electron", () =>
-  electronMock({
-    app: {
-      getVersion: () => "0.0.0",
-      getName: () => "Cadet",
-      isPackaged: false,
-      getAppPath: () => "/nonexistent-app-path",
-      getPath: (name: string) =>
-        name === "userData"
-          ? notifications_share__userDataDir
-          : "/nonexistent-path",
-      once: (event: string, listener: () => void) => {
-        if (event === "before-quit") {
-          notifications_share__quitListeners.push(listener);
-        }
-      },
-    },
-    dialog: {
-      showSaveDialog: (_window: unknown, options: { defaultPath?: string }) => {
-        notifications_share__saveDialogCalls.push({ options });
-        return Promise.resolve(notifications_share__saveDialogResult);
-      },
-    },
-    BrowserWindow: { fromWebContents: () => ({ id: 1 }) },
-  }),
-);
-
-type HandleRegistration = {
-  channel: string;
-  schema: z.ZodType<unknown[]>;
-  fn: (args: unknown[], event: unknown) => unknown;
-};
-const notifications_share__handleRegistrations: HandleRegistration[] = [];
-mock.module("../ipc", () => ({
-  handle: (
-    channel: string,
-    schema: z.ZodType<unknown[]>,
-    fn: (args: unknown[], event: unknown) => unknown,
-  ) => {
-    notifications_share__handleRegistrations.push({ channel, schema, fn });
-  },
-}));
 mock.module("../app-logger", () => ({
   getLogFilePaths: () => [],
   default: { info: () => undefined, warn: () => undefined },
@@ -393,8 +375,8 @@ mock.module("../app-logger", () => ({
 mock.module("../main-window", () => ({
   ensureVisible: () => Promise.resolve(),
 }));
-// The shared module imports `electron.Notification`, which does not exist
-// outside an Electron runtime.
+// The window-attention module pulls `electron.Notification`, which does not
+// exist outside an Electron runtime.
 mock.module("../notifications", () => ({
   __resetForTesting: () => undefined,
   __setDeliveryTimeoutForTesting: () => undefined,
@@ -405,12 +387,12 @@ mock.module("../notifications", () => ({
   configureNotifications: () => undefined,
   installNotifications: () => undefined,
 }));
-const notifications_share__windowAttentionInstalls = { count: 0 };
-const notifications_share__teardownWindowAttention = mock(() => undefined);
+const windowAttentionInstalls = { count: 0 };
+const teardownWindowAttention = mock(() => undefined);
 mock.module("../window-attention", () => ({
   installWindowAttention: () => {
-    notifications_share__windowAttentionInstalls.count += 1;
-    return notifications_share__teardownWindowAttention;
+    windowAttentionInstalls.count += 1;
+    return teardownWindowAttention;
   },
 }));
 
@@ -418,72 +400,83 @@ const { install: windowAttentionInstall } = await import("./window-attention");
 const { install: shareInstall, sanitizeFilename } = await import("./share");
 
 beforeEach(() => {
-  notifications_share__handleRegistrations.length = 0;
-  notifications_share__saveDialogCalls.length = 0;
-  notifications_share__saveDialogResult = { canceled: true };
-  notifications_share__quitListeners.length = 0;
-  notifications_share__windowAttentionInstalls.count = 0;
-  notifications_share__teardownWindowAttention.mockClear();
+  saveDialogCalls.length = 0;
+  saveDialogResult = { canceled: true };
+  beforeQuitListeners.length = 0;
+  windowAttentionInstalls.count = 0;
+  teardownWindowAttention.mockClear();
 });
 
 describe("window attention feature", () => {
   test("installs the window-attention publisher and tears it down on quit", () => {
     windowAttentionInstall();
 
-    expect(notifications_share__windowAttentionInstalls.count).toBe(1);
-    expect(notifications_share__teardownWindowAttention).not.toHaveBeenCalled();
+    expect(windowAttentionInstalls.count).toBe(1);
+    expect(teardownWindowAttention).not.toHaveBeenCalled();
 
-    expect(notifications_share__quitListeners).toHaveLength(1);
-    notifications_share__quitListeners[0]!();
-    expect(notifications_share__teardownWindowAttention).toHaveBeenCalledTimes(
-      1,
-    );
+    expect(beforeQuitListeners).toHaveLength(1);
+    beforeQuitListeners[0]!();
+    expect(teardownWindowAttention).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("share feature", () => {
-  const installShare = (): HandleRegistration => {
+  const installShare = (): Registration => {
     shareInstall();
-    const registration = notifications_share__handleRegistrations.find(
+    // Each `install` freezes the presenter at its own platform stamp, so the
+    // win32 arm this suite drives is the freshest registration.
+    const registration = handleRegistrations.findLast(
       (candidate) => candidate.channel === "cadet:share:file",
     );
     if (!registration) throw new Error("share handler was not registered");
     return registration;
   };
 
-  test("sanitizeFilename strips directories and invalid characters", () => {
-    // Forward slashes are separators on every host; the host's own
-    // basename rules (path.basename) strip the rest, so only the invalid
-    // characters survive for the regex.
-    expect(sanitizeFilename("nested/dir/受信 rėsumė.txt")).toBe(
-      "受信 rėsumė.txt",
-    );
-    expect(sanitizeFilename("évil<name>.txt")).toBe("évil_name_.txt");
-    expect(sanitizeFilename("///")).toBe("download");
-  });
-
-  test("writes the bytes to the picked path and cancelling writes nothing", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "cadet-share-test-"));
-    try {
-      const target = path.join(dir, "out.bin");
-      notifications_share__saveDialogResult = {
-        canceled: false,
-        filePath: target,
-      };
-      const bytes = new Uint8Array([1, 2, 3]);
-      await installShare().fn([bytes, "../report:v1.pdf"], { sender: {} });
-      expect(notifications_share__saveDialogCalls[0]!.options.defaultPath).toBe(
-        "report_v1.pdf",
+  test(
+    "sanitizeFilename strips directories and invalid characters",
+    asWin32(() => {
+      // Forward slashes are separators on every host; the host's own
+      // basename rules (path.basename) strip the rest, so only the invalid
+      // characters survive the regex.
+      expect(sanitizeFilename("nested/dir/受信 rėsumė.txt")).toBe(
+        "受信 rėsumė.txt",
       );
-      expect(new Uint8Array(await readFile(target))).toEqual(bytes);
+      expect(sanitizeFilename("évil<name>.txt")).toBe("évil_name_.txt");
+      expect(sanitizeFilename("///")).toBe("download");
+    }),
+  );
 
-      notifications_share__saveDialogResult = { canceled: true };
+  test(
+    "writes the bytes to the picked path and cancelling writes nothing",
+    asWin32(async () => {
+      windowAnchor = anchoredWindow;
+      const target = path.join(
+        `${path.join(tmpdir(), "cadet-share-test-")}abc123`,
+        "out.bin",
+      );
+      saveDialogResult = { canceled: false, filePath: target };
+      const shared = new Uint8Array([1, 2, 3]);
+
+      await installShare().fn([shared, "../report:v1.pdf"], {
+        sender: {},
+      });
+      expect(saveDialogCalls[0]?.options.defaultPath).toBe("report_v1.pdf");
+      // Staging keeps the raw basename; sanitization happens at the dialog.
+      expect(writeFileMock).toHaveBeenCalledWith(
+        path.join(expectedDir, "report:v1.pdf"),
+        shared,
+      );
+      expect(copyFileMock).toHaveBeenCalledWith(
+        path.join(expectedDir, "report:v1.pdf"),
+        target,
+      );
+
+      saveDialogResult = { canceled: true };
       await expect(
-        installShare().fn([bytes, "a.txt"], { sender: {} }),
+        installShare().fn([shared, "a.txt"], { sender: {} }),
       ).resolves.toBeUndefined();
-      expect(notifications_share__saveDialogCalls).toHaveLength(2);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
+      expect(saveDialogCalls).toHaveLength(2);
+      expect(copyFileMock).toHaveBeenCalledTimes(1);
+    }),
+  );
 });

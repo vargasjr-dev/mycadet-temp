@@ -4,6 +4,7 @@ import { electronMock } from "./test-setup";
 import type {} from "@mycadet/ipc-contract";
 
 import {
+  FILE_OPEN_DRAIN,
   FILE_OPEN_EVENT,
   FILE_OPEN_SUBSCRIBE,
   FILE_OPEN_UNSUBSCRIBE,
@@ -27,6 +28,19 @@ let constructed: CapturedWindow[] = [];
 // a dev run and a shipped build.
 const appState = { isPackaged: false };
 const DEBUG_DEVTOOLS_DEFINE = "__CADET_ENABLE_CHROME_DEVTOOLS__";
+
+// The ipcRenderer surface serves every preload-side suite below; `on` both
+// records its calls (for the deep-links handler capture) and files listeners
+// by channel (so the paths tests can drive deliveries).
+type Listener = (...args: unknown[]) => void;
+const listeners = new Map<string, Listener>();
+const invoke = mock(() => Promise.resolve(["C:\\例.cadet"]));
+const on = mock((_channel: string, listener: Listener) => {
+  listeners.set(_channel, listener);
+});
+const off = mock((_channel: string, _listener: unknown) => undefined);
+const send = mock((_channel: string, ..._args: unknown[]) => undefined);
+const getPathForFile = mock(() => "C:\\Projects\\例.cadet");
 
 mock.module("electron", () =>
   electronMock({
@@ -58,6 +72,13 @@ mock.module("electron", () =>
         constructed.push(captured);
       }
     },
+    ipcRenderer: {
+      invoke,
+      off,
+      on,
+      send,
+    },
+    webUtils: { getPathForFile },
   }),
 );
 
@@ -155,38 +176,9 @@ describe("createWindow", () => {
   });
 });
 
-// merged from packages/electron-desktop/src/preload/features/deep-links.test.ts
-const deep_links__invoke = mock(() => Promise.resolve());
-const deep_links__on = mock(
-  (_channel: string, _listener: (...args: unknown[]) => void) => undefined,
-);
-const deep_links__off = mock(
-  (_channel: string, _listener: unknown) => undefined,
-);
-const deep_links__send = mock(
-  (_channel: string, ..._args: unknown[]) => undefined,
-);
-
-mock.module("electron", () =>
-  electronMock({
-    ipcRenderer: {
-      deep_links__invoke,
-      deep_links__off,
-      deep_links__on,
-      deep_links__send,
-    },
-  }),
-);
-
+// merged from src/preload/features/deep-links.test.ts
 const { deepLinksBridge, launchAtLoginBridge } =
   await import("./src/preload/factories");
-
-beforeEach(() => {
-  deep_links__invoke.mockClear();
-  deep_links__on.mockClear();
-  deep_links__off.mockClear();
-  deep_links__send.mockClear();
-});
 
 test("contributes deep-link delivery and launch-at-login IPC", async () => {
   const bridge: Partial<CadetBridge> = {
@@ -200,90 +192,59 @@ test("contributes deep-link delivery and launch-at-login IPC", async () => {
   await bridge.launchAtLogin?.get();
   await bridge.launchAtLogin?.set(true);
 
-  expect(deep_links__invoke).toHaveBeenCalledWith("cadet:deepLinks:drain");
-  expect(deep_links__send).toHaveBeenCalledWith("cadet:deepLinks:subscribe");
-  expect(deep_links__invoke).toHaveBeenCalledWith("cadet:launchAtLogin:get");
-  expect(deep_links__invoke).toHaveBeenCalledWith(
-    "cadet:launchAtLogin:set",
-    true,
-  );
+  expect(invoke).toHaveBeenCalledWith("cadet:deepLinks:drain");
+  expect(send).toHaveBeenCalledWith("cadet:deepLinks:subscribe");
+  expect(invoke).toHaveBeenCalledWith("cadet:launchAtLogin:get");
+  expect(invoke).toHaveBeenCalledWith("cadet:launchAtLogin:set", true);
 
   const [channel, handler] =
-    deep_links__on.mock.calls.find(([c]) => c === "cadet:deepLinks:event") ??
-    [];
+    on.mock.calls.find(([c]) => c === "cadet:deepLinks:event") ?? [];
   if (channel !== "cadet:deepLinks:event" || !handler) {
     throw new Error("Deep-link event handler was not registered");
   }
-  handler({}, { kind: "deep_links__send", message: "hello" });
-  expect(callback).toHaveBeenCalledWith({
-    kind: "deep_links__send",
-    message: "hello",
-  });
+  handler({}, { kind: "send", message: "hello" });
+  expect(callback).toHaveBeenCalledWith({ kind: "send", message: "hello" });
 
   unsubscribe?.();
-  expect(deep_links__off).toHaveBeenCalledWith(
+  expect(off).toHaveBeenCalledWith(
     "cadet:deepLinks:event",
     expect.any(Function),
   );
-  expect(deep_links__send).toHaveBeenCalledWith("cadet:deepLinks:unsubscribe");
+  expect(send).toHaveBeenCalledWith("cadet:deepLinks:unsubscribe");
 });
 
-// merged from packages/electron-desktop/src/preload/features/paths.test.ts
-type Listener = (...args: unknown[]) => void;
-
-const paths__listeners = new Map<string, Listener>();
-const paths__invoke = mock(() => Promise.resolve(["C:\\例.cadet"]));
-const paths__send = mock(() => undefined);
-const paths__off = mock(() => undefined);
-const paths__getPathForFile = mock(() => "C:\\Projects\\例.cadet");
-
-mock.module("electron", () =>
-  electronMock({
-    ipcRenderer: {
-      paths__invoke,
-      paths__send,
-      on: (channel: string, listener: Listener) => {
-        paths__listeners.set(channel, listener);
-      },
-      paths__off,
-    },
-    webUtils: { paths__getPathForFile },
-  }),
-);
-
+// merged from src/preload/features/paths.test.ts
 const { fileOpenSurfaces } = await import("./src/file-open-preload");
-const paths__bridge: Partial<CadetBridge> = fileOpenSurfaces;
+const bridge: Partial<CadetBridge> = fileOpenSurfaces;
 
 test("resolves only native File paths and returns null when unavailable", () => {
   const file = new File(["bundle"], "例.cadet");
 
-  expect(paths__bridge.paths?.paths__getPathForFile(file)).toBe(
-    "C:\\Projects\\例.cadet",
-  );
-  paths__getPathForFile.mockImplementationOnce(() => "");
-  expect(paths__bridge.paths?.paths__getPathForFile(file)).toBeNull();
-  paths__getPathForFile.mockImplementationOnce(() => {
+  expect(bridge.paths?.getPathForFile(file)).toBe("C:\\Projects\\例.cadet");
+  getPathForFile.mockImplementationOnce(() => "");
+  expect(bridge.paths?.getPathForFile(file)).toBeNull();
+  getPathForFile.mockImplementationOnce(() => {
     throw new Error("not a native File");
   });
-  expect(paths__bridge.paths?.paths__getPathForFile(file)).toBeNull();
+  expect(bridge.paths?.getPathForFile(file)).toBeNull();
 });
 
-test("drains and subscribes through the committed file-open paths__bridge", async () => {
-  expect(await paths__bridge.fileOpen?.drain()).toEqual(["C:\\例.cadet"]);
-  expect(paths__invoke).toHaveBeenCalledWith(FILE_OPEN_DRAIN);
+test("drains and subscribes through the committed file-open bridge", async () => {
+  expect(await bridge.fileOpen?.drain()).toEqual(["C:\\例.cadet"]);
+  expect(invoke).toHaveBeenCalledWith(FILE_OPEN_DRAIN);
 
   const received: string[] = [];
-  const unsubscribe = paths__bridge.fileOpen?.onFile((filePath) => {
+  const unsubscribe = bridge.fileOpen?.onFile((filePath) => {
     received.push(filePath);
   });
-  paths__listeners.get(FILE_OPEN_EVENT)?.({}, "C:\\live.cadet");
+  listeners.get(FILE_OPEN_EVENT)?.({}, "C:\\live.cadet");
   expect(received).toEqual(["C:\\live.cadet"]);
-  expect(paths__send).toHaveBeenCalledWith(FILE_OPEN_SUBSCRIBE);
+  expect(send).toHaveBeenCalledWith(FILE_OPEN_SUBSCRIBE);
 
   unsubscribe?.();
-  expect(paths__send).toHaveBeenCalledWith(FILE_OPEN_UNSUBSCRIBE);
-  expect(paths__off).toHaveBeenCalledWith(
+  expect(send).toHaveBeenCalledWith(FILE_OPEN_UNSUBSCRIBE);
+  expect(off).toHaveBeenCalledWith(
     FILE_OPEN_EVENT,
-    paths__listeners.get(FILE_OPEN_EVENT),
+    listeners.get(FILE_OPEN_EVENT),
   );
 });

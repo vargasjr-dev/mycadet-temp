@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cuExecutorConfig } from "./cu-executor";
+import { createCuHelperProxyExecutor, cuExecutorConfig } from "./cu-executor";
 
 const config = (supported = true) =>
   cuExecutorConfig({
