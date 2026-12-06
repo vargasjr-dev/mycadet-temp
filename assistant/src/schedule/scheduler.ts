@@ -24,7 +24,6 @@ import { hasPendingAgentWake } from "../runtime/agent-wake-queue.js";
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
 import { runBackgroundJob } from "../runtime/background-job-runner.js";
 import { publishConversationListChanged } from "../runtime/sync/resource-sync-events.js";
-import { runSequencesOnce } from "../sequence/engine.js";
 import { getSubagentManager } from "../subagent/index.js";
 import {
   cancelBackgroundTools,
@@ -516,7 +515,7 @@ export function startScheduler(): StopTask {
   // Schedule execution is owned by the schedule worker process; spawn it now as
   // a child of the daemon so it is running immediately. Fire-and-forget — a
   // worker failure must never block boot. The daemon's own tick below runs only
-  // watchers and sequences.
+  // watchers.
   startScheduleWorker();
 
   // Liveness watchdog: the worker calls process.exit() on any uncaught error
@@ -617,7 +616,7 @@ export async function runScheduleOnce(): Promise<number> {
 }
 
 /**
- * Run the daemon's due background work: watchers and sequences. Schedule
+ * Run the daemon's due background work: watchers. Schedule
  * execution is owned by the schedule worker process (see `runDueSchedulesOnce`,
  * driven by `worker.ts`), so this daemon-side path never claims schedules and
  * reports none of them as its own pending work.
@@ -675,8 +674,6 @@ async function runScheduleDueWork(
 
   // ── Sequences (multi-step outreach) ──────────────────────────────
   try {
-    const sequenceProcessed = await runSequencesOnce();
-    result.completed += sequenceProcessed;
   } catch (err) {
     log.error({ err }, "Sequence engine tick failed");
   }

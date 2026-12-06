@@ -47,7 +47,6 @@ import { pluginsHelp } from "./commands/plugins.help.js";
 import { psHelp } from "./commands/ps.help.js";
 import { routesHelp } from "./commands/routes.help.js";
 import { schedulesHelp } from "./commands/schedules.help.js";
-import { sequenceHelp } from "./commands/sequence.help.js";
 import { skillsHelp } from "./commands/skills.help.js";
 import { statusHelp } from "./commands/status.help.js";
 import { sttHelp } from "./commands/stt.help.js";
@@ -98,7 +97,6 @@ export const CLI_COMMAND_HELP: readonly CliCommandHelp[] = [
   psHelp,
   routesHelp,
   schedulesHelp,
-  sequenceHelp,
   skillsHelp,
   statusHelp,
   sttHelp,

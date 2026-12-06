@@ -41,7 +41,6 @@ import { registerPluginsCommand } from "./commands/plugins.js";
 import { registerPsCommand } from "./commands/ps.js";
 import { registerRoutesCommand } from "./commands/routes.js";
 import { registerSchedulesCommand } from "./commands/schedules.js";
-import { registerSequenceCommand } from "./commands/sequence.js";
 import { registerSkillsCommand } from "./commands/skills.js";
 import { registerStatusCommand } from "./commands/status.js";
 import { registerSttCommand } from "./commands/stt.js";
@@ -123,7 +122,6 @@ Examples:
   registerPsCommand(program);
   registerRoutesCommand(program);
   registerSchedulesCommand(program);
-  registerSequenceCommand(program);
   registerStatusCommand(program);
   registerSkillsCommand(program);
   registerSttCommand(program);

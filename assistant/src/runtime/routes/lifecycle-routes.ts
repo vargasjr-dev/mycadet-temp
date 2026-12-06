@@ -2,7 +2,7 @@
  * Lifecycle drain endpoints backing `cadet sleep --wait`.
  *
  * The quiesce lease pauses the STARTING of new background LLM work (heartbeat
- * beats, schedule/watcher/sequence claims, memory-job claims) across the
+ * beats, schedule/watcher claims, memory-job claims) across the
  * daemon and its worker processes; drain-status reports what is still in
  * flight so a client can wait for the assistant to go idle before stopping
  * it. Enqueue paths stay open — work queued during a drain runs after the
@@ -101,7 +101,7 @@ export const ROUTES: RouteDefinition[] = [
     },
     summary: "Arm or refresh the drain quiesce lease",
     description:
-      "Pauses the starting of new background work (heartbeat, schedules, watchers, sequences, memory jobs) for the lease TTL. Refresh by calling again; the lease self-expires so an abandoned drain never leaves background work paused.",
+      "Pauses the starting of new background work (heartbeat, schedules, watchers, memory jobs) for the lease TTL. Refresh by calling again; the lease self-expires so an abandoned drain never leaves background work paused.",
     tags: ["system"],
     requestBody: z.object({
       ttlMs: z

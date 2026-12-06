@@ -77,8 +77,6 @@ import {
   notificationDeliveries,
   notificationEvents,
   notificationPreferences,
-  sequenceEnrollments,
-  sequences,
 } from "./notifications.js";
 import { oauthApps, oauthConnections, oauthProviders } from "./oauth.js";
 import { followups } from "./tasks.js";
@@ -153,8 +151,6 @@ export const schema = {
   providerConnections,
   publishedPages,
   scopedApprovalGrants,
-  sequenceEnrollments,
-  sequences,
   sharedAppLinks,
   telemetryEvents,
   toolInvocations,

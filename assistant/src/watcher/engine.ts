@@ -13,7 +13,6 @@ import {
   escapeContentBoundaries,
   wrapUntrustedContent,
 } from "../security/untrusted-content.js";
-import { checkForSequenceReplies } from "../sequence/reply-matcher.js";
 import { getLogger } from "../util/logger.js";
 import { truncate } from "../util/truncate.js";
 import {
@@ -289,24 +288,6 @@ export async function runWatchersOnce(
           { watcherId: watcher.id, name: watcher.name, newEvents },
           "Detected new events",
         );
-      }
-
-      // Check new events for replies to active sequence enrollments
-      if (newPayloads.length > 0) {
-        try {
-          const replyMatches = checkForSequenceReplies(newPayloads);
-          for (const match of replyMatches) {
-            notify({
-              title: `Sequence reply: ${match.sequenceName}`,
-              body: `${match.contactEmail} replied — enrollment auto-exited.`,
-            });
-          }
-        } catch (replyErr) {
-          log.warn(
-            { err: replyErr, watcherId: watcher.id },
-            "Reply matcher failed",
-          );
-        }
       }
 
       completeWatcherPoll(watcher.id, {
