@@ -158,7 +158,7 @@ export const STT_PROVIDERS: readonly STTProvider[] = [
     subtitle:
       "Whisper running on this machine via whisper.cpp. No API key; audio never leaves your device.",
     setupWarning:
-      "Install whisper.cpp and ffmpeg, place a ggml model at ~/.cache/mycadet/whisper/ggml-base.bin, and set services.stt.providers.local-whisper in your daemon config. Batch dictation only — live partials are not supported yet.",
+      "Install whisper.cpp and ffmpeg, place a ggml model at /workspace/models/ggml-base.bin, and set services.stt.providers.local-whisper in your daemon config. Batch dictation only — live partials are not supported yet.",
   },
   {
     id: "deepgram",

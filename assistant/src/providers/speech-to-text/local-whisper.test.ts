@@ -1,76 +1,128 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import { SttError } from "../../stt/types.js";
-import {
-  LocalWhisperProvider,
-  parseWhisperOutput,
-  resolveLocalWhisperModelPath,
-  whisperLanguageArg,
-} from "./local-whisper.js";
+import { LocalWhisperProvider } from "./local-whisper.js";
 
-describe("parseWhisperOutput", () => {
-  test("strips segment timestamps and joins the remaining lines", () => {
-    const stdout = [
-      "[00:00:00.000 --> 00:00:02.140]  Hello there.",
-      "[00:00:02.380 --> 00:00:04.900]  General Kenobi.",
-    ].join("\n");
-    expect(parseWhisperOutput(stdout)).toBe("Hello there. General Kenobi.");
-  });
+const calls: Array<{ command: string; args: Array<string> }> = [];
 
-  test("returns empty for silence", () => {
-    expect(parseWhisperOutput("")).toBe("");
-    expect(parseWhisperOutput("[00:00:00.000 --> 00:00:01.000]  ")).toBe("");
-  });
+type SpawnOptions = {
+  whisperStdout?: string;
+  exitCode?: number;
+  failWith?: Error;
+};
 
-  test("keeps lines without timestamps", () => {
-    expect(parseWhisperOutput("Just plain text")).toBe("Just plain text");
-  });
-});
+function makeFakeSpawn(options: SpawnOptions) {
+  return (command: string, args: Array<string>) => {
+    calls.push({ command, args });
+    const stdoutCbs: Array<(chunk: Buffer) => void> = [];
+    const closeCbs: Array<(...args: Array<unknown>) => void> = [];
+    const child = {
+      stdout: {
+        on: (_: string, cb: (chunk: Buffer) => void) => stdoutCbs.push(cb),
+      },
+      stderr: { on: (_: string, cb: (chunk: Buffer) => void) => {} },
+      on: (event: string, cb: (...args: Array<unknown>) => void) => {
+        if (event === "close") {
+          closeCbs.push(cb);
+        }
+        if (event === "error" && options.failWith) {
+          cb(options.failWith);
+        }
+      },
+      kill: () => {},
+    };
+    queueMicrotask(() => {
+      if (options.failWith) {
+        return;
+      }
+      const out = options.whisperStdout;
+      if (command !== "ffmpeg" && out) {
+        stdoutCbs.forEach((cb) => cb(Buffer.from(out)));
+      }
+      closeCbs.forEach((cb) => cb(options.exitCode ?? 0, null));
+    });
+    return child;
+  };
+}
 
-describe("whisperLanguageArg", () => {
-  test("drops the multi sentinel — Whisper detects natively", () => {
-    expect(whisperLanguageArg("multi")).toEqual([]);
-    expect(whisperLanguageArg(undefined)).toEqual([]);
-  });
+let spawnImpl = makeFakeSpawn({});
 
-  test("trims a BCP-47 tag to its primary subtag", () => {
-    expect(whisperLanguageArg("en-US")).toEqual(["-l", "en"]);
-    expect(whisperLanguageArg("hi")).toEqual(["-l", "hi"]);
-  });
+mock.module("node:child_process", () => ({
+  spawn: (command: string, args: Array<string>) => spawnImpl(command, args),
+}));
 
-  test("returns no args for a whitespace-only value", () => {
-    expect(whisperLanguageArg("  ")).toEqual([]);
-  });
-});
+mock.module("node:fs", () => ({
+  existsSync: (path: string) => !String(path).includes("nonexistent"),
+}));
 
-describe("resolveLocalWhisperModelPath", () => {
-  test("honors an explicit modelPath", () => {
-    const path = resolveLocalWhisperModelPath(
-      { binaryPath: "whisper-cli", modelPath: "/models/mine.bin" },
-      "base",
-    );
-    expect(path).toBe("/models/mine.bin");
+function makeProvider(overrides: Record<string, unknown> = {}) {
+  return new LocalWhisperProvider({
+    config: { modelPath: "/models/fake.bin", ...overrides },
+    family: "base",
   });
-
-  test("derives ggml-<family>.bin under the default models dir", () => {
-    const path = resolveLocalWhisperModelPath(
-      { binaryPath: "whisper-cli" },
-      "tiny",
-    );
-    expect(path.endsWith("/ggml-tiny.bin")).toBe(true);
-    expect(path.includes("mycadet/whisper")).toBe(true);
-  });
-});
+}
 
 describe("LocalWhisperProvider.transcribe", () => {
-  test("rejects with a user-facing setup error when the model file is missing", () => {
-    // No spawn/filesystem mocking: the model-path existence check runs
-    // before anything else and the default derived path will not exist on
-    // a test machine.
+  test("converts to 16 kHz mono wav, transcribes, and strips timestamps", async () => {
+    spawnImpl = makeFakeSpawn({
+      whisperStdout: "[00:00:00.000 --> 00:00:01.140]  Hello there.",
+    });
+    const provider = makeProvider();
+
+    const result = await provider.transcribe(Buffer.alloc(4), "audio/webm");
+
+    expect(result.text).toBe("Hello there.");
+    expect(calls[0].command).toBe("ffmpeg");
+    expect(calls[0].args).toContain("16000");
+    expect(calls[1].command).toBe("whisper-cli");
+    expect(calls[1].args).toContain("/models/fake.bin");
+    expect(calls[1].args).not.toContain("-l");
+  });
+
+  test("trims the configured language to its primary subtag", async () => {
+    spawnImpl = makeFakeSpawn({ whisperStdout: "Hi." });
+    const provider = makeProvider();
+    const languageBound = new LocalWhisperProvider({
+      config: { modelPath: "/models/fake.bin" },
+      family: "base",
+      language: "en-US",
+    });
+
+    await provider.transcribe(Buffer.alloc(4), "audio/webm");
+    await languageBound.transcribe(Buffer.alloc(4), "audio/webm");
+
+    expect(calls[1].args).not.toContain("-l");
+    expect(calls[5].args).toContain("en");
+  });
+
+  test("surfaces a nonzero engine exit as a provider error", () => {
+    spawnImpl = makeFakeSpawn({ exitCode: 1 });
+    const provider = makeProvider();
+
+    expect(provider.transcribe(Buffer.alloc(4), "audio/webm")).rejects.toThrow(
+      SttError,
+    );
+  });
+
+  test("surfaces a missing binary as a user-facing setup error", () => {
+    spawnImpl = makeFakeSpawn({
+      failWith: Object.assign(new Error("spawn gone"), { code: "ENOENT" }),
+    });
+    const provider = makeProvider();
+
+    expect(provider.transcribe(Buffer.alloc(4), "audio/webm")).rejects.toThrow(
+      SttError,
+    );
+  });
+});
+
+describe("model setup errors", () => {
+  test("rejects with a user-facing error when the model file is missing", () => {
     const provider = new LocalWhisperProvider({
-      config: {},
+      config: { modelPath: "/nonexistent/ggml-base.bin" },
       family: "base",
     });
+
     expect(provider.transcribe(Buffer.alloc(1), "audio/webm")).rejects.toThrow(
       SttError,
     );

@@ -4,10 +4,10 @@ import { createDaemonBatchTranscriber } from "../../stt/daemon-batch-transcriber
 import { sttCatalogKeyForRole, type SttRole } from "../../stt/roles.js";
 import type {
   BatchTranscriber,
-  CredentialFreeSttProviderId,
   StreamingTranscriber,
   SttProviderId,
 } from "../../stt/types.js";
+import { isCredentialFreeSttProvider } from "../../stt/types.js";
 import { SttError } from "../../stt/types.js";
 import { getLogger } from "../../util/logger.js";
 import {
@@ -601,14 +601,11 @@ async function createStreamingTranscriber(
   providerId: SttProviderId,
   options: CreateStreamingTranscriberOptions = {},
 ): Promise<StreamingTranscriber | null> {
-  // Credential-free rows declare batch-only boundaries, so the streaming
-  // resolvers never route here for them; the switch only sees keyed rows.
-  const keyed = providerId as Exclude<
-    SttProviderId,
-    CredentialFreeSttProviderId
-  >;
+  if (isCredentialFreeSttProvider(providerId)) {
+    return null;
+  }
 
-  switch (keyed) {
+  switch (providerId) {
     case "deepgram": {
       const { DeepgramRealtimeTranscriber } =
         await import("./deepgram-realtime.js");
@@ -688,7 +685,7 @@ async function createStreamingTranscriber(
       });
     }
     default: {
-      const _exhaustive: never = keyed;
+      const _exhaustive: never = providerId;
       return null;
     }
   }

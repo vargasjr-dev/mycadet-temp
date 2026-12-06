@@ -58,89 +58,35 @@ interface SttProviderEntry {
   /** Brief help text guiding the user through setup. */
   readonly setupHint: string;
 
-  /**
-   * Name of the credential provider used by `getProviderKeyAsync` to
-   * retrieve the API key. Multiple STT providers may share a credential
-   * provider (e.g. a future "openai-realtime" provider would also map to
-   * `"openai"`). Omitted for credential-free providers, which authenticate
-   * through local setup (a binary and model file) instead of a key.
-   */
+  /** Credential provider for `getProviderKeyAsync`; omitted for credential-free rows. */
   readonly credentialProvider?: string;
 
-  /**
-   * Set of runtime boundaries this provider supports. A provider may
-   * support more than one boundary (e.g. both `daemon-batch` and a future
-   * `realtime-ws` boundary).
-   */
+  /** Runtime boundaries this provider supports. */
   readonly supportedBoundaries: ReadonlySet<SttBoundaryId>;
 
-  /**
-   * Telephony capability class — describes the provider's native
-   * audio-ingestion capability for telephony contexts.
-   */
+  /** The provider's native audio-ingestion capability for telephony contexts. */
   readonly telephonyMode: TelephonySttMode;
 
-  /**
-   * Conversation streaming mode — describes whether and how the provider
-   * can participate in real-time conversation chat message capture
-   * (chat composer and iOS input bar).
-   *
-   * - `"realtime-ws"` — native WebSocket streaming with partial/final events.
-   * - `"incremental-batch"` — polling-based incremental batch approximation.
-   * - `"none"` — no streaming support; fall back to batch transcription.
-   */
+  /** Whether and how the provider joins real-time conversation chat capture. */
   readonly conversationStreamingMode: ConversationStreamingMode;
 
-  /**
-   * Whether the provider decides end-of-turn itself, in-band with the audio
-   * it transcribes, or leaves the boundary to the session's local silence
-   * timer. A live-voice session reads this to decide whether to arm its
-   * provider turn-end path; it never names a provider directly.
-   */
+  /** Whether end-of-turn comes in-band from the provider or the session's silence timer. */
   readonly turnDetection: SttTurnDetectionMode;
 
-  /**
-   * Whether the provider can attribute transcribed speech to distinct
-   * speakers (speaker diarization). When `true`, callers may opt in to
-   * per-utterance speaker labels via the provider's streaming/batch
-   * configuration. When `false`, speaker-label callers must fall back to
-   * single-speaker output.
-   *
-   * Flip this flag in the catalog if a provider gains diarization support;
-   * downstream code reads the capability from here via
-   * {@link supportsDiarization}.
-   */
+  /** Whether the provider can attribute transcribed speech to distinct speakers. */
   readonly supportsDiarization: boolean;
 
-  /**
-   * How the provider handles transcription language.
-   *
-   * - `"manual"`: the provider accepts an explicit language parameter and
-   *   defaults to English when omitted; a language picker is meaningful.
-   * - `"auto"`: the provider takes no language parameter, either because it
-   *   detects the language natively or because its model is monolingual; a
-   *   picker would be a no-op, so clients must hide it.
-   */
+  /** `"manual"` takes an explicit language; `"auto"` detects natively and hides the picker. */
   readonly languageSelection: "manual" | "auto";
 
   /** Guide for obtaining API credentials from this provider. */
   readonly credentialsGuide?: SttCredentialsGuide;
 
-  /**
-   * Set when this row is a model family of another provider rather than a
-   * provider in its own right: the id a user selects, plus the
-   * `services.stt.providers.<id>.model` value that reaches this row.
-   *
-   * Rows carrying this are not separately selectable. They share the parent's
-   * credential and appear nowhere in a provider picker.
-   */
+  /** Set when this row is a model family of another provider, not a selectable provider. */
   readonly variantOf?: SttProviderId;
   readonly variantModel?: SttModelFamily;
 
-  /**
-   * The family this row runs when no `model` is set. Present only on rows that
-   * have variants, so the default is nameable in config and in errors.
-   */
+  /** The family this row runs when no `model` is set; only on rows with variants. */
   readonly baseModelFamily?: SttModelFamily;
 }
 

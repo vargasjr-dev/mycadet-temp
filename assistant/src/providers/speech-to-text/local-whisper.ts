@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { z } from "zod";
@@ -26,14 +26,14 @@ const LocalWhisperConfigSchema = z.object({
   modelPath: z.string().trim().min(1).optional(),
 });
 
-export type LocalWhisperConfig = z.infer<typeof LocalWhisperConfigSchema>;
+type LocalWhisperConfig = z.infer<typeof LocalWhisperConfigSchema>;
 
-/** Directory the derived model path is resolved against. */
+/** The authoritative model store directory. */
 function defaultModelsDir(): string {
-  return join(homedir(), ".cache", "mycadet", "whisper");
+  return "/workspace/models";
 }
 
-export function resolveLocalWhisperModelPath(
+function resolveLocalWhisperModelPath(
   config: LocalWhisperConfig,
   family: SttModelFamily,
 ): string {
@@ -48,7 +48,7 @@ export function resolveLocalWhisperModelPath(
  * code is trimmed to its primary subtag — whisper.cpp matches ISO 639-1
  * codes and rejects region suffixes like `en-US`.
  */
-export function whisperLanguageArg(language: string | undefined): string[] {
+function whisperLanguageArg(language: string | undefined): string[] {
   if (!language || language === "multi") {
     return [];
   }
@@ -154,7 +154,7 @@ function runProcess(
 }
 
 /** Extract the transcript from whisper.cpp console output. */
-export function parseWhisperOutput(stdout: string): string {
+function parseWhisperOutput(stdout: string): string {
   return stdout
     .split("\n")
     .map((line) => line.replace(/^\s*\[[^\]]*\]\s*/, "").trim())

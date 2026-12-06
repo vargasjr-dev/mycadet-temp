@@ -20,12 +20,12 @@ import {
 } from "../providers/speech-to-text/provider-catalog.js";
 import type {
   BatchTranscriber,
-  CredentialFreeSttProviderId,
   SttModelFamily,
   SttProviderId,
   SttTranscribeRequest,
   SttTranscribeResult,
 } from "./types.js";
+import { isCredentialFreeSttProvider } from "./types.js";
 import { SttError } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -270,29 +270,19 @@ export function createDaemonBatchTranscriber(
   providerId: SttProviderId,
   language?: string,
 ): BatchTranscriber | null {
-  // Credential-free providers resolve before the key gate: their setup is
-  // local (a binary and model file), and an API key has nothing to unlock.
-  const entry = getProviderEntry(providerId);
-  if (entry?.setupMode === "cli") {
-    const family = entry.variantModel ?? entry.baseModelFamily;
-    if (family === undefined) {
-      return null;
-    }
-    return new LocalWhisperBatchTranscriber(family, language);
+  if (isCredentialFreeSttProvider(providerId)) {
+    const entry = getProviderEntry(providerId);
+    const family = entry?.variantModel ?? entry?.baseModelFamily;
+    return family === undefined
+      ? null
+      : new LocalWhisperBatchTranscriber(family, language);
   }
 
   if (!apiKey) {
     return null;
   }
 
-  // Every credential-free row returned above, so the switch below only ever
-  // sees key-holding providers.
-  const keyed = providerId as Exclude<
-    SttProviderId,
-    CredentialFreeSttProviderId
-  >;
-
-  switch (keyed) {
+  switch (providerId) {
     case "openai-whisper":
       return new WhisperBatchTranscriber(apiKey);
     case "deepgram":
@@ -311,7 +301,7 @@ export function createDaemonBatchTranscriber(
     default: {
       // Exhaustive check — compile error if a new SttProviderId is added
       // without a corresponding case here.
-      const _exhaustive: never = keyed;
+      const _exhaustive: never = providerId;
       return null;
     }
   }

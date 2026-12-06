@@ -34,11 +34,7 @@ export const VALID_STT_MODELS = [
 
 export type SttModelFamily = (typeof VALID_STT_MODELS)[number];
 
-/**
- * Catalog rows served by a local engine instead of a remote API. They take
- * no API key: setup is a binary and a model file on the assistant's own
- * machine, resolved by the provider rather than the credential store.
- */
+/** Catalog rows served by a local engine instead of a remote API. */
 export type CredentialFreeSttProviderId =
   | "local-whisper"
   | "local-whisper-tiny"
@@ -70,15 +66,24 @@ export type SttProviderId =
   | "deepgram-flux"
   | "google-gemini"
   | "xai"
-  /**
-   * Whisper running on the assistant's own machine via a whisper.cpp
-   * binary. Credential-free: setup is a binary path and model file, not
-   * an API key. Batch only.
-   */
   | "local-whisper"
   | "local-whisper-tiny"
   | "local-whisper-base"
   | "local-whisper-small";
+
+const CREDENTIAL_FREE_STT_PROVIDERS: ReadonlySet<SttProviderId> = new Set([
+  "local-whisper",
+  "local-whisper-tiny",
+  "local-whisper-base",
+  "local-whisper-small",
+]);
+
+/** True when the row resolves through local setup rather than a stored key. */
+export function isCredentialFreeSttProvider(
+  id: SttProviderId,
+): id is CredentialFreeSttProviderId {
+  return CREDENTIAL_FREE_STT_PROVIDERS.has(id);
+}
 
 /**
  * Telephony-specific STT capability class.
