@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { initGatewayDb, resetGatewayDb } from "./connection.js";
 import { ChannelPermissionStore } from "./channel-permission-store.js";
-import "./__tests__/test-preload.js";
+import "../__tests__/test-preload.js";
 
 let store: ChannelPermissionStore;
 

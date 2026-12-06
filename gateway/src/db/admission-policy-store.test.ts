@@ -5,7 +5,7 @@ import {
   ADMISSION_FLOOR,
   AdmissionPolicyStore,
 } from "./admission-policy-store.js";
-import "./__tests__/test-preload.js";
+import "../__tests__/test-preload.js";
 
 // ---------------------------------------------------------------------------
 // Setup / teardown

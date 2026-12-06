@@ -7,7 +7,7 @@ import {
   getAdmissionPolicyCache,
   resetAdmissionPolicyCache,
 } from "../risk/admission-policy-cache.js";
-import "./__tests__/test-preload.js";
+import "../__tests__/test-preload.js";
 
 let store: AdmissionPolicyStore;
 

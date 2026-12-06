@@ -25,7 +25,7 @@ import { and, eq } from "drizzle-orm";
 import { hashVerificationSecret } from "@mycadet/gateway-client";
 import type { DecideGuardianRequestIpcParams } from "@mycadet/gateway-client";
 
-import "./__tests__/test-preload.js";
+import "../__tests__/test-preload.js";
 
 // ---------------------------------------------------------------------------
 // Assistant-side boundary mocks (must precede the dynamic imports below)

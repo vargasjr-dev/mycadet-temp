@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { initGatewayDb, resetGatewayDb } from "./connection.js";
 import { seedTrustRulesFromRegistry } from "./seed-trust-rules.js";
 import { TrustRuleStore } from "./trust-rule-store.js";
-import "./__tests__/test-preload.js";
+import "../__tests__/test-preload.js";
 
 // ---------------------------------------------------------------------------
 // Setup / teardown

@@ -19,7 +19,7 @@ import {
   mock,
 } from "bun:test";
 
-import "./__tests__/test-preload.js";
+import "../__tests__/test-preload.js";
 
 import { ContactStore } from "./contact-store.js";
 import { initGatewayDb, getGatewayDb, resetGatewayDb } from "./connection.js";

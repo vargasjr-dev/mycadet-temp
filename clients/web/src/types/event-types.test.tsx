@@ -6,8 +6,6 @@ import { createElement, type ReactNode } from "react";
 import type { AssistantEvent } from "@/types/event-types";
 import { useStreamStore } from "@/domains/chat/stream-store";
 
-
-
 const handlerCalls: Array<{ kind: string; conversationId?: string }> = [];
 
 mock.module("@/domains/chat/utils/stream-handlers/message-handlers", () => ({

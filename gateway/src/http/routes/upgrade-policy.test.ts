@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { initGatewayDb, resetGatewayDb } from "../../db/connection.js";
-import "./__tests__/test-preload.js";
+import "../../__tests__/test-preload.js"";
 
 import {
   handleUpgradePolicyGet,

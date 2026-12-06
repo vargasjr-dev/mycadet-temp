@@ -22,7 +22,7 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import "./__tests__/test-preload.js";
+import "../__tests__/test-preload.js";
 
 import { hashVerificationSecret } from "@mycadet/gateway-client";
 

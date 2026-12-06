@@ -12,7 +12,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import "./__tests__/test-preload.js";
+import "../../__tests__/test-preload.js"";
 import { getConfigPath } from "../../config-file-utils.js";
 import { initGatewayDb, resetGatewayDb } from "../connection.js";
 import { ChannelPermissionStore } from "../channel-permission-store.js";

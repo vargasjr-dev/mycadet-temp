@@ -10,9 +10,6 @@ import {
   type UseTranscriptScrollArgs,
 } from "./use-transcript-scroll";
 
-
-
-
 const originalResizeObserver = globalThis.ResizeObserver;
 let resizeCallbacks: (() => void)[];
 

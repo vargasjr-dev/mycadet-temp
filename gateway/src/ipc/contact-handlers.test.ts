@@ -18,7 +18,7 @@ import {
   mock,
 } from "bun:test";
 
-import "./__tests__/test-preload.js";
+import "../__tests__/test-preload.js";
 
 import { eq } from "drizzle-orm";
 import { contactRoutes } from "./contact-handlers.js";

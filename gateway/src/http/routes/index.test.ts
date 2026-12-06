@@ -10,7 +10,7 @@
 
 import { describe, expect, mock, test } from "bun:test";
 
-import "./__tests__/test-preload.js";
+import "../../__tests__/test-preload.js"";
 import { setTestSigningKey } from "../../__tests__/helpers/signing-key.js";
 import { initSigningKey, mintToken } from "../../auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "../../auth/policy.js";

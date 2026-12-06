@@ -889,8 +889,7 @@ function AppRouteHistory__renderHistory(
 const AppRouteHistory__viewport = liveViewportAxesStub();
 const AppRouteHistory__viewerSnapshot = useViewerStore.getState();
 const AppRouteHistory__conversationSnapshot = useConversationStore.getState();
-const AppRouteHistory__selectionSnapshot =
-  useResolvedAssistantStore.getState();
+const AppRouteHistory__selectionSnapshot = useResolvedAssistantStore.getState();
 
 beforeEach(() => {
   AppRouteHistory__pendingOpens = [];
@@ -936,10 +935,7 @@ afterEach(() => {
   mock.restore();
   useViewerStore.setState(AppRouteHistory__viewerSnapshot, true);
   useConversationStore.setState(AppRouteHistory__conversationSnapshot, true);
-  useResolvedAssistantStore.setState(
-    AppRouteHistory__selectionSnapshot,
-    true,
-  );
+  useResolvedAssistantStore.setState(AppRouteHistory__selectionSnapshot, true);
 });
 
 function AppRouteHistory__click(name: string): void {
@@ -1017,9 +1013,7 @@ describe("app route history", () => {
     ]);
 
     AppRouteHistory__click("Open app");
-    await waitFor(() =>
-      expect(AppRouteHistory__pendingOpens).toHaveLength(1),
-    );
+    await waitFor(() => expect(AppRouteHistory__pendingOpens).toHaveLength(1));
 
     await act(async () => router.navigate(AppRouteHistory__LIBRARY_PATH));
     expect(await screen.findByText("Library")).toBeDefined();
@@ -1051,9 +1045,7 @@ describe("app route history", () => {
     ]);
 
     AppRouteHistory__click("Open app");
-    await waitFor(() =>
-      expect(AppRouteHistory__pendingOpens).toHaveLength(1),
-    );
+    await waitFor(() => expect(AppRouteHistory__pendingOpens).toHaveLength(1));
     await act(async () => {
       AppRouteHistory__pendingOpens[0].reject();
       await Promise.resolve();
@@ -1067,9 +1059,7 @@ describe("app route history", () => {
     expect(router.state.historyAction).toBe(NavigationType.Pop);
 
     await act(async () => router.navigate(-1));
-    expect(router.state.location.pathname).toBe(
-      AppRouteHistory__LIBRARY_PATH,
-    );
+    expect(router.state.location.pathname).toBe(AppRouteHistory__LIBRARY_PATH);
 
     router.dispose();
   });
@@ -1082,9 +1072,7 @@ describe("app route history", () => {
     ]);
 
     AppRouteHistory__click("Open app");
-    await waitFor(() =>
-      expect(AppRouteHistory__pendingOpens).toHaveLength(1),
-    );
+    await waitFor(() => expect(AppRouteHistory__pendingOpens).toHaveLength(1));
     // The second AppRouteHistory__click lands on the app's own route, so it reloads in place
     // and joins the request the route sync started.
     AppRouteHistory__click("Open app");
@@ -1107,22 +1095,16 @@ describe("app route history", () => {
     expect(router.state.historyAction).toBe(NavigationType.Pop);
 
     await act(async () => router.navigate(-1));
-    expect(router.state.location.pathname).toBe(
-      AppRouteHistory__LIBRARY_PATH,
-    );
+    expect(router.state.location.pathname).toBe(AppRouteHistory__LIBRARY_PATH);
 
     router.dispose();
   });
 
   test("a failed load on a deep-linked app replaces its entry", async () => {
     AppRouteHistory__holdOpens = true;
-    const router = AppRouteHistory__renderHistory([
-      AppRouteHistory__APP_PATH,
-    ]);
+    const router = AppRouteHistory__renderHistory([AppRouteHistory__APP_PATH]);
 
-    await waitFor(() =>
-      expect(AppRouteHistory__pendingOpens).toHaveLength(1),
-    );
+    await waitFor(() => expect(AppRouteHistory__pendingOpens).toHaveLength(1));
     await act(async () => {
       AppRouteHistory__pendingOpens[0].reject();
       await Promise.resolve();
@@ -1145,15 +1127,11 @@ describe("app route history", () => {
     ]);
 
     AppRouteHistory__click("Open app");
-    await waitFor(() =>
-      expect(AppRouteHistory__pendingOpens).toHaveLength(1),
-    );
+    await waitFor(() => expect(AppRouteHistory__pendingOpens).toHaveLength(1));
 
     await act(async () => router.navigate(-1));
     await act(async () => router.navigate(1));
-    await waitFor(() =>
-      expect(AppRouteHistory__pendingOpens).toHaveLength(2),
-    );
+    await waitFor(() => expect(AppRouteHistory__pendingOpens).toHaveLength(2));
     expect(AppRouteHistory__openRequests).toBe(2);
 
     await act(async () => {
@@ -1218,9 +1196,7 @@ describe("app route history", () => {
     );
 
     await act(async () => router.navigate(-1));
-    expect(router.state.location.pathname).toBe(
-      AppRouteHistory__LIBRARY_PATH,
-    );
+    expect(router.state.location.pathname).toBe(AppRouteHistory__LIBRARY_PATH);
 
     router.dispose();
   });
@@ -1282,9 +1258,7 @@ describe("app route history", () => {
     expect(router.state.historyAction).toBe(NavigationType.Pop);
 
     await act(async () => router.navigate(-1));
-    expect(router.state.location.pathname).toBe(
-      AppRouteHistory__LIBRARY_PATH,
-    );
+    expect(router.state.location.pathname).toBe(AppRouteHistory__LIBRARY_PATH);
 
     router.dispose();
   });
@@ -1529,9 +1503,7 @@ describe("app route history", () => {
 
   test("Android Back on an app opened by a direct link replaces its entry", async () => {
     AppRouteHistory__viewport.set({ narrow: true, coarsePointer: true });
-    const router = AppRouteHistory__renderHistory([
-      AppRouteHistory__APP_PATH,
-    ]);
+    const router = AppRouteHistory__renderHistory([AppRouteHistory__APP_PATH]);
 
     await waitForAppOpen();
     act(() => {

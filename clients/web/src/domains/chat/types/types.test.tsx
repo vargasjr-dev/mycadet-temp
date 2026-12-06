@@ -18,9 +18,6 @@ import type { DisplayMessage } from "@/domains/chat/types/types";
 import { spyOn } from "bun:test";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
-
-
-
 let mockMessages: DisplayMessage[] = [];
 mock.module("@/domains/chat/transcript/use-transcript-messages", () => ({
   useTranscriptMessages: () => mockMessages,

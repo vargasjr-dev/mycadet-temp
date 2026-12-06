@@ -6,7 +6,7 @@ import {
   invalidateTrustRuleCache,
   resetTrustRuleCache,
 } from "./trust-rule-cache.js";
-import "./__tests__/test-preload.js";
+import "../__tests__/test-preload.js";
 
 // ---------------------------------------------------------------------------
 // Setup / teardown
