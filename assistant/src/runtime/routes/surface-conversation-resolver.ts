@@ -136,41 +136,20 @@ export interface PersistedSurfaceState {
  * (resolved from the verified actor principal), not of whatever view the
  * cached conversation happens to be loaded under.
  */
-export function findPersistedSurfaceState(
-  conversationId: string,
+/**
+ * Parse a newest-first batch of candidate rows and return the newest
+ * `ui_surface` block matching `surfaceId`, or undefined when every row in
+ * the batch is a non-match (rows that merely quote the id, malformed JSON,
+ * hidden rows) and the caller must page deeper.
+ */
+function mapPersistedSurfaceRows(
+  rows: Array<{ content: string; metadata: string | null }>,
   surfaceId: string,
-  opts: {
-    liveHistoryStartRow: number;
-    requesterCanAccessMemory: boolean;
-  },
+  requesterCanAccessMemory: boolean,
 ): PersistedSurfaceState | undefined {
-  // Escape LIKE wildcards so a `surfaceId` like "%" or "_" can't match
-  // unrelated rows.
-  const escaped = surfaceId.replace(/[\\%_]/g, "\\$&");
-  // No fixed row cap: rows that merely QUOTE the surfaceId (tool results,
-  // log echoes) are skipped by the parse-confirm loop below, and a cap
-  // would let enough of them starve out the real block entirely. The
-  // second LIKE clause keeps the candidate set to rows that can plausibly
-  // hold a ui_surface block at all, so the unbounded scan stays tiny.
-  const rows = rawAll<{ content: string; metadata: string | null }>(
-    "surfaceResolver:findPersistedSurface",
-    `SELECT content, metadata FROM (
-       SELECT content, metadata,
-              ROW_NUMBER() OVER (ORDER BY created_at ASC) AS rn
-       FROM messages
-       WHERE conversation_id = ?
-     )
-     WHERE rn > ?
-       AND content LIKE ? ESCAPE '\\'
-       AND content LIKE '%"type":"ui_surface"%'
-     ORDER BY rn DESC`,
-    conversationId,
-    Math.max(0, Math.floor(opts.liveHistoryStartRow)),
-    `%"surfaceId":"${escaped}"%`,
-  );
   for (const row of rows) {
     if (
-      !opts.requesterCanAccessMemory &&
+      !requesterCanAccessMemory &&
       !isRowVisibleToUntrustedActor(row.metadata)
     ) {
       continue;
@@ -205,4 +184,78 @@ export function findPersistedSurfaceState(
     }
   }
   return undefined;
+}
+
+export function findPersistedSurfaceState(
+  conversationId: string,
+  surfaceId: string,
+  opts: {
+    liveHistoryStartRow: number;
+    requesterCanAccessMemory: boolean;
+  },
+): PersistedSurfaceState | undefined {
+  // Escape LIKE wildcards so a `surfaceId` like "%" or "_" can't match
+  // unrelated rows.
+  const escaped = surfaceId.replace(/[\\%_]/g, "\\$&");
+  // No fixed row cap: rows that merely QUOTE the surfaceId (tool results,
+  // log echoes) are skipped by the parse-confirm loop below, and a cap
+  // would let enough of them starve out the real block entirely. The
+  // second LIKE clause keeps the candidate set to rows that can plausibly
+  // hold a ui_surface block at all, so the unbounded scan stays tiny.
+  //
+  // The compaction boundary is a row COUNT, but the boundary seek below
+  // translates it to a created_at value so the scan rides the
+  // (conversation_id, created_at) index instead of materializing every row
+  // of the conversation in a window function — on a six-figure-message
+  // conversation the window shape cost seconds per surface fetch. A NULL
+  // boundary (boundary at/past the end) propagates into the comparison and
+  // matches nothing, matching the window shape's "everything skipped"
+  // behavior. Rows sharing the boundary row's created_at are excluded here
+  // where the window shape kept them, an accepted tie-order ambiguity at a
+  // years-old timestamp.
+  //
+  // Candidates stream newest-first in bounded pages so a block in a recent
+  // message resolves without walking the conversation, while a block buried
+  // under newer quoting rows still resolves — the loop pages until the
+  // candidate set is exhausted, preserving the unbounded-scan contract.
+  const boundaryOffset = Math.max(0, Math.floor(opts.liveHistoryStartRow)) - 1;
+  const boundaryClause =
+    boundaryOffset >= 0
+      ? `AND created_at > (
+           SELECT created_at FROM messages
+           WHERE conversation_id = ?
+           ORDER BY created_at ASC, id ASC
+           LIMIT 1 OFFSET ?
+         )`
+      : "";
+  const boundaryParams =
+    boundaryOffset >= 0 ? [conversationId, boundaryOffset] : [];
+  const CANDIDATE_PAGE = 50;
+  for (let offset = 0; ; offset += CANDIDATE_PAGE) {
+    const rows = rawAll<{ content: string; metadata: string | null }>(
+      "surfaceResolver:findPersistedSurface",
+      `SELECT content, metadata
+       FROM messages
+       WHERE conversation_id = ?
+         ${boundaryClause}
+         AND content LIKE ? ESCAPE '\\'
+         AND content LIKE '%"type":"ui_surface"%'
+       ORDER BY created_at DESC
+       LIMIT ${CANDIDATE_PAGE} OFFSET ${offset}`,
+      conversationId,
+      ...boundaryParams,
+      `%"surfaceId":"${escaped}"%`,
+    );
+    if (rows.length === 0) {
+      return undefined;
+    }
+    const resolved = mapPersistedSurfaceRows(
+      rows,
+      surfaceId,
+      opts.requesterCanAccessMemory,
+    );
+    if (resolved) {
+      return resolved;
+    }
+  }
 }

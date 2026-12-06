@@ -128,3 +128,74 @@ describe("a surface behind the context-compaction boundary", () => {
     expect(blocks.map((b) => b.type)).toEqual(["text", "ui_surface", "text"]);
   });
 });
+
+describe("the compaction boundary itself", () => {
+  beforeEach(() => {
+    const db = getDb();
+    assertNotLiveDb(getDbPath());
+    db.delete(messages).run();
+    db.delete(conversations).run();
+    db.insert(conversations)
+      .values({
+        id: CONVERSATION_ID,
+        title: null,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+
+    // Three rows at the SAME timestamp: a text boundary row, the surface,
+    // and a newer text sibling — tie ordering is the ambiguity the seek
+    // shape accepts, so pin it explicitly.
+    const blocks = [
+      [{ type: "text", text: "before" }],
+      [
+        {
+          type: "ui_surface",
+          surfaceId: SURFACE_ID,
+          surfaceType: "choice",
+          data: { options: [{ id: "inbox", title: "Clean up my inbox" }] },
+        },
+      ],
+      [{ type: "text", text: "after" }],
+    ];
+    blocks.forEach((content, i) => {
+      db.insert(messages)
+        .values({
+          id: `msg-${i + 1}`,
+          conversationId: CONVERSATION_ID,
+          role: "assistant",
+          content: JSON.stringify(content),
+          createdAt: 1000,
+        })
+        .run();
+    });
+  });
+
+  test("a boundary of zero keeps every row, surface included", () => {
+    expect(
+      findPersistedSurfaceState(CONVERSATION_ID, SURFACE_ID, {
+        liveHistoryStartRow: 0,
+        ...GUARDIAN,
+      })?.surfaceType,
+    ).toBe("choice");
+  });
+
+  test("a boundary past the last row resurrects nothing", () => {
+    expect(
+      findPersistedSurfaceState(CONVERSATION_ID, SURFACE_ID, {
+        liveHistoryStartRow: 99,
+        ...GUARDIAN,
+      }),
+    ).toBeUndefined();
+  });
+
+  test("a boundary sharing the surface row's timestamp drops the surface", () => {
+    expect(
+      findPersistedSurfaceState(CONVERSATION_ID, SURFACE_ID, {
+        liveHistoryStartRow: 2,
+        ...GUARDIAN,
+      }),
+    ).toBeUndefined();
+  });
+});

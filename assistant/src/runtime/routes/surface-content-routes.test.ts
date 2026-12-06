@@ -92,6 +92,13 @@ mock.module("../../persistence/raw-query.js", () => ({
   },
   rawAll: (_label: string, sql: string, ...params: unknown[]) => {
     rawAllCalls.push({ sql, params });
+    // Honor the scan's OFFSET pages: the resolver streams candidates
+    // newest-first and pages until the candidate set is exhausted, so a
+    // page past the mocked candidate set is empty.
+    const offsetMatch = /OFFSET (\d+)(?:`|$|\s)/.exec(sql.slice(-40));
+    if (offsetMatch && Number(offsetMatch[1]) > 0) {
+      return [];
+    }
     return rawAllReturn;
   },
 }));
@@ -277,11 +284,11 @@ describe("surfaces_get_content handler", () => {
       data: { skills: [{ skillId: "standup-drafter" }] },
     });
     // The history scan is scoped to the caller's (validated) conversation
-    // and starts past the compaction boundary (0 here — nothing compacted).
+    // and starts past the compaction boundary (0 here — nothing compacted,
+    // so no boundary clause is threaded into the scan at all).
     expect(rawAllCalls).toHaveLength(1);
     expect(rawAllCalls[0]!.params).toEqual([
       "conv-live",
-      0,
       `%"surfaceId":"surf-oob"%`,
     ]);
     // Never memoized: a cached hit would let a later request skip the
@@ -316,11 +323,14 @@ describe("surfaces_get_content handler", () => {
     }
 
     expect(caught).toBeInstanceOf(NotFoundError);
-    // The boundary is threaded into the scan as its row offset.
+    // The boundary is threaded into the scan as a created_at seek: the
+    // subquery offset is the LAST skipped row (boundary count minus one),
+    // and the outer query keeps only rows strictly newer than it.
     expect(rawAllCalls).toHaveLength(1);
     expect(rawAllCalls[0]!.params).toEqual([
       "conv-compacted",
-      42,
+      "conv-compacted",
+      41,
       `%"surfaceId":"surf-old"%`,
     ]);
   });
