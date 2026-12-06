@@ -202,8 +202,6 @@ const AppServerStateSchema = z.object({
     .object({
       webDistDir: z.string(),
       appDistDir: z.string(),
-      indexHtmlPath: z.string(),
-      appIndexHtmlPath: z.string(),
     })
     .optional(),
 });
@@ -367,7 +365,7 @@ const MODULE_PRELOAD_RE = /<link[^>]+rel="modulepreload"[^>]*>\s*/g;
  * failure and (on old-model engines) a dropped lazy chunk poisons a later
  * dynamic import.
  */
-function stripExcessModulePreloads(html: string): string {
+export function stripExcessModulePreloads(html: string): string {
   const count = html.match(MODULE_PRELOAD_RE)?.length ?? 0;
   if (count <= MAX_PRESERVED_MODULE_PRELOADS) {
     return html;
@@ -447,15 +445,12 @@ export function appOrigins(): string[] {
 }
 
 /**
- * What the spawned server child serves: the upstream, the dist roots, and
- * the injected documents. The starting parent writes it into `state.json`;
+ * The bundle roots the spawned server child serves. The starting parent writes it into `state.json`;
  * the child is stateless beyond it.
  */
 export interface AppServerSpec {
   webDistDir: string;
   appDistDir: string;
-  indexHtmlPath: string;
-  appIndexHtmlPath: string;
 }
 
 /**
@@ -580,29 +575,17 @@ export async function startAppServer(): Promise<StartAppServerResult> {
     listenPort = discovered;
   }
 
-  // The app server's private state lives under the XDG data dir (never an
-  // assistant workspace): the pidfile, the serve spec, and the two index
-  // documents — each injected with the served config, so the server never
-  // serves the build-time vite stamp the dist indexes carry.
+  // Keep state outside the assistant workspace. Read each index from its
+  // bundle directory so an in-place package update cannot leave a stale copy.
   const paths = getAppServerPaths();
   mkdirSync(paths.dir, { recursive: true });
   mkdirSync(dirname(paths.logPath), { recursive: true });
-  const indexHtmlPath = join(paths.dir, "assistant-index.html");
-  const appIndexHtmlPath = join(paths.dir, "app-index.html");
-  const rawIndexHtml = readFileSync(join(webDistDir, "index.html"), "utf-8");
-  writeFileSync(indexHtmlPath, stripExcessModulePreloads(rawIndexHtml));
-  // The app shell gets its own injected document: the same injected config,
-  // written beside the web one.
-  const rawAppIndexHtml = readFileSync(join(appDistDir, "index.html"), "utf-8");
-  writeFileSync(appIndexHtmlPath, stripExcessModulePreloads(rawAppIndexHtml));
   saveAppServerState({
     listenPort,
     remoteWebConfigHash: fingerprint,
     serve: {
       webDistDir,
       appDistDir,
-      indexHtmlPath,
-      appIndexHtmlPath,
     },
   });
   const fd = openSync(paths.logPath, "a");

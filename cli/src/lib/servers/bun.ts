@@ -17,8 +17,10 @@ import { getGatewayUrl } from "@mycadet/local-mode/contract";
 
 import {
   appOrigins,
+  buildRemoteWebIndexHtml,
   getAppServerPaths,
   readAppServerState,
+  stripExcessModulePreloads,
   type AppServerSpec,
 } from "./common.js";
 
@@ -173,20 +175,11 @@ function edgeClientIp(request: Request, peer: string | null): string {
  * assistant is already stamped. (The app shell document deliberately stays
  * bare: the shell reads its origin instead.)
  */
-/** The live-lockfile config as JSON, `<` escaped for inline script use. */
-function servedConfigJson(): string {
-  return JSON.stringify(servedConfigFromLockfile(readLockfile())).replace(
-    /</g,
-    "\\u003c",
-  );
-}
-
-function configScriptTag(): string {
-  return `<script>window.__CADET_CONFIG__=${servedConfigJson()}</script>`;
-}
-
 function injectConfig(html: string): string {
-  return html.replace("</head>", `${configScriptTag()}</head>`);
+  return buildRemoteWebIndexHtml(
+    html,
+    servedConfigFromLockfile(readLockfile()),
+  );
 }
 
 /**
@@ -205,6 +198,15 @@ async function serveStatic(
 ): Promise<Response | null> {
   const pathname = new URL(request.url).pathname;
 
+  const webIndex = { file: join(spec.webDistDir, "index.html") };
+  const serveAppIndex = () =>
+    staticResponse(
+      request,
+      { file: join(spec.appDistDir, "index.html") },
+      "no-cache",
+      stripExcessModulePreloads,
+    );
+
   // The web SPA's iframe mount: exact rewrites to the injected document,
   // the inline config, then the dist's own files with the document as the
   // SPA fallback. The config endpoint is gone — the base URL is the
@@ -216,12 +218,7 @@ async function serveStatic(
     pathname === "/web/assistant/" ||
     pathname === "/web/assistant/index.html"
   ) {
-    return staticResponse(
-      request,
-      { file: spec.indexHtmlPath },
-      "no-cache",
-      injectConfig,
-    );
+    return staticResponse(request, webIndex, "no-cache", injectConfig);
   }
   if (pathname.startsWith("/web/assistant/")) {
     const file = join(
@@ -233,12 +230,7 @@ async function serveStatic(
     }
     // A deep route (or a reload of one) boots the bundle from the fallback
     // document — it gets the config stamp like the exact mount paths.
-    return staticResponse(
-      request,
-      { file: spec.indexHtmlPath },
-      "no-cache",
-      injectConfig,
-    );
+    return staticResponse(request, webIndex, "no-cache", injectConfig);
   }
 
   // The web bundle's baked base at the origin root: /assistant/ serves the
@@ -246,7 +238,7 @@ async function serveStatic(
   // no-cache — with the app shell's document as the fallback (the shell
   // owns the /assistant/* host routes).
   if (pathname === "/assistant" || pathname === "/assistant/") {
-    return staticResponse(request, { file: spec.appIndexHtmlPath }, "no-cache");
+    return serveAppIndex();
   }
   if (pathname.startsWith("/assistant/assets/")) {
     return staticResponse(
@@ -271,14 +263,14 @@ async function serveStatic(
       }
       return staticResponse(request, { file }, "no-cache");
     }
-    return staticResponse(request, { file: spec.appIndexHtmlPath }, "no-cache");
+    return serveAppIndex();
   }
 
-  // The app shell: its document is the config-injected standalone index,
+  // The app shell serves the standalone index,
   // and every shell route (/, /account/*, /logout) resolves through the SPA
   // fallback. Its own assets and the shipped root files are plain files.
   if (pathname === "/") {
-    return staticResponse(request, { file: spec.appIndexHtmlPath }, "no-cache");
+    return serveAppIndex();
   }
   if (pathname.startsWith("/assets/")) {
     return staticResponse(
@@ -300,7 +292,7 @@ async function serveStatic(
     if (pathname !== "/account" && (await Bun.file(file).exists())) {
       return staticResponse(request, { file }, "no-cache");
     }
-    return staticResponse(request, { file: spec.appIndexHtmlPath }, "no-cache");
+    return serveAppIndex();
   }
 
   return null;

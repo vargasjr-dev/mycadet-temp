@@ -230,15 +230,8 @@ const APP_CHUNK_JS = "console.log('app chunk');";
 interface HandlerFixture {
   webDistDir: string;
   appDistDir: string;
-  indexHtmlPath: string;
-  appIndexHtmlPath: string;
 }
 
-/**
- * Real dist trees in a tmpdir plus the two documents the start path writes —
- * the STRIPPED dist indexes, NOT config-injected: the config is injected at
- * request time (from the lockfile) and only for the web bundle.
- */
 function makeHandlerFixture(): HandlerFixture {
   const root = mkdtempSync(join(tmpdir(), "cadet-app-server-fixtures-"));
   workspaces.push(root);
@@ -251,18 +244,7 @@ function makeHandlerFixture(): HandlerFixture {
   writeFileSync(join(webDistDir, "assets", "app.js"), WEB_CHUNK_JS);
   writeFileSync(join(appDistDir, "assets", "app.js"), APP_CHUNK_JS);
   writeFileSync(join(appDistDir, "favicon.svg"), "<svg>cadet</svg>");
-  const paths = getAppServerPaths();
-  mkdirSync(paths.dir, { recursive: true });
-  const indexHtmlPath = join(paths.dir, "assistant-index.html");
-  const appIndexHtmlPath = join(paths.dir, "app-index.html");
-  writeFileSync(indexHtmlPath, FAKE_WEB_INDEX_HTML);
-  writeFileSync(appIndexHtmlPath, FAKE_APP_INDEX_HTML);
-  return {
-    webDistDir,
-    appDistDir,
-    indexHtmlPath,
-    appIndexHtmlPath,
-  };
+  return { webDistDir, appDistDir };
 }
 
 const EDGE_PEER_IP = "198.51.100.7";
@@ -662,6 +644,42 @@ describe("the app server's routes", () => {
     expect(body).toContain("web-shell");
   });
 
+  test("the iframe and shell serve updated indexes and their new assets without restarting", async () => {
+    const fixture = makeHandlerFixture();
+    const handler = handlerFor(fixture);
+    const base = "http://127.0.0.1:7840";
+    for (const { dir, mount, asset } of [
+      {
+        dir: fixture.webDistDir,
+        mount: "/web/assistant/",
+        asset: "/assistant/assets/app-updated.js",
+      },
+      {
+        dir: fixture.appDistDir,
+        mount: "/assistant/",
+        asset: "/assets/app-updated.js",
+      },
+    ]) {
+      const original = await handler(new Request(base + mount));
+      writeFileSync(
+        join(dir, "index.html"),
+        `<head><script type="module" src="${asset}"></script></head>`,
+      );
+      writeFileSync(join(dir, "assets", "app-updated.js"), "export {};");
+      const updated = await handler(
+        new Request(base + mount, {
+          headers: { "if-none-match": original.headers.get("etag") ?? "" },
+        }),
+      );
+
+      expect(updated.status).toBe(200);
+      expect(await readBody(updated)).toContain(asset);
+      const script = await handler(new Request(base + asset));
+      expect(script.status).toBe(200);
+      expect(await readBody(script)).toBe("export {};");
+    }
+  });
+
   test("the iframe mount serves the web dist's files with the web index as SPA fallback", async () => {
     const fixture = makeHandlerFixture();
     const handler = handlerFor(fixture);
@@ -1006,30 +1024,21 @@ describe("startAppServer", () => {
       appDistDir: fixture.appDistDir,
     });
     expect(state?.serve).not.toHaveProperty("config");
-    expect(readFileSync(fixture.indexHtmlPath, "utf-8")).toBe(
-      FAKE_WEB_INDEX_HTML,
-    );
-    expect(readFileSync(fixture.appIndexHtmlPath, "utf-8")).toBe(
-      FAKE_APP_INDEX_HTML,
-    );
   });
 
-  test("never stamps an origin — even with a tunnel URL on record", async () => {
+  test("never stamps an origin even with a tunnel URL on record", async () => {
     makeWorkspace();
     seedAssistant();
-    const fixture = makeHandlerFixture();
-    mockDistsPresent(fixture);
-    mockServerSpawn();
     stampTunnelRecordForTest("https://camping.ngrok-free.dev");
+    const handler = handlerFor(makeHandlerFixture());
+    const base = "http://127.0.0.1:7840";
 
-    const result = await startAppServer();
-
-    expect(result.status).toBe("started");
-    // The single-origin plan: tunnel clients reach the origin they came
-    // in on, so nothing the server writes carries a base URL at all.
-    const appIndex = readFileSync(fixture.appIndexHtmlPath, "utf-8");
-    expect(appIndex).not.toContain("cloudUrl");
-    expect(appIndex).not.toContain("hubUrl");
+    for (const mount of ["/assistant/", "/web/assistant/"]) {
+      const html = await readBody(await handler(new Request(base + mount)));
+      expect(html).not.toContain("cloudUrl");
+      expect(html).not.toContain("hubUrl");
+      expect(html).not.toContain("camping.ngrok-free.dev");
+    }
   });
 
   test("surfaces a failed dist resolve", async () => {
@@ -1271,8 +1280,11 @@ describe("the live server child", () => {
           serve: {
             webDistDir: fixture.webDistDir,
             appDistDir: fixture.appDistDir,
-            indexHtmlPath: fixture.indexHtmlPath,
-            appIndexHtmlPath: fixture.appIndexHtmlPath,
+            indexHtmlPath: join(
+              getAppServerPaths().dir,
+              "assistant-index.html",
+            ),
+            appIndexHtmlPath: join(getAppServerPaths().dir, "app-index.html"),
           },
         },
         null,
