@@ -1,44 +1,42 @@
 import type { Command } from "commander";
 
-import { cliIpcCall, exitFromIpcResult } from "../../ipc/cli-client.js";
+import type { ConversationGroupRow } from "../../persistence/group-crud.js";
 import { subcommand } from "../lib/cli-command-help.js";
 import { log } from "../logger.js";
 import { resolveConversationId } from "../utils/conversation-id.js";
-
-type GroupRow = {
-  id: string;
-  name: string;
-  icon: string | null | undefined;
-  sortPosition: number;
-  isSystemGroup: boolean;
-};
 
 // ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
 
+function formatGroupRow(g: ConversationGroupRow): string {
+  const kind = g.isSystemGroup ? "system" : "custom";
+  const icon = g.icon ? ` ${g.icon}` : "";
+  return `  ${g.name}${icon}  (${kind}, id: ${g.id})`;
+}
+
 export function registerConversationsGroupsCommand(parent: Command): void {
   const groups = subcommand(parent, "groups");
 
   subcommand(groups, "list").action(async () => {
-    const result = await cliIpcCall<{ groups: GroupRow[] }>("groups_list", {});
-    if (!result.ok) {
-      return exitFromIpcResult(result);
-    }
-    const all = result.result!.groups;
+    const { listGroups } = await import("../../persistence/group-crud.js");
+    const all = listGroups();
     if (all.length === 0) {
       log.info("No groups");
       return;
     }
     for (const g of all) {
-      const kind = g.isSystemGroup ? "system" : "custom";
-      const icon = g.icon ? ` ${g.icon}` : "";
-      log.info(`  ${g.name}${icon}  (${kind}, id: ${g.id})`);
+      log.info(formatGroupRow(g));
     }
   });
 
   subcommand(groups, "create").action(
     async (name: string, opts?: { icon?: string }) => {
+      const { createGroup, listGroups } =
+        await import("../../persistence/group-crud.js");
+      const { publishConversationListChanged } =
+        await import("../../runtime/sync/resource-sync-events.js");
+
       const trimmed = name.trim();
       if (!trimmed) {
         log.error("Error: name is required and must be a non-empty string");
@@ -46,15 +44,8 @@ export function registerConversationsGroupsCommand(parent: Command): void {
         return;
       }
 
-      const listed = await cliIpcCall<{ groups: GroupRow[] }>(
-        "groups_list",
-        {},
-      );
-      if (!listed.ok) {
-        return exitFromIpcResult(listed);
-      }
       const lowered = trimmed.toLowerCase();
-      const existing = listed.result!.groups.find(
+      const existing = listGroups().find(
         (g) => g.name.trim().toLowerCase() === lowered,
       );
       if (existing?.isSystemGroup) {
@@ -71,13 +62,8 @@ export function registerConversationsGroupsCommand(parent: Command): void {
         return;
       }
 
-      const result = await cliIpcCall<GroupRow>("groups_create", {
-        body: { name: trimmed, icon: opts?.icon ?? null },
-      });
-      if (!result.ok) {
-        return exitFromIpcResult(result);
-      }
-      const group = result.result!;
+      const group = createGroup(trimmed, opts?.icon ?? null);
+      publishConversationListChanged("created");
       log.info(
         `Created group "${group.name}" (id: ${group.id}). It now appears in the sidebar; file conversations into it with 'assistant conversations groups move'.`,
       );
@@ -86,6 +72,9 @@ export function registerConversationsGroupsCommand(parent: Command): void {
 
   subcommand(groups, "move").action(
     async (groupRef: string, opts?: { conversation?: string }) => {
+      const { fileConversationIntoGroup } =
+        await import("../../persistence/group-reference.js");
+
       let conversationId: string;
       try {
         conversationId = resolveConversationId({
@@ -99,45 +88,33 @@ export function registerConversationsGroupsCommand(parent: Command): void {
         return;
       }
 
-      const result = await cliIpcCall<{
-        ok: boolean;
-        conversationId: string;
-        groupId: string;
-        groupName: string;
-        alreadyInGroup: boolean;
-        pinned: boolean;
-        demoted: boolean;
-        surfacedConversation: boolean;
-      }>("setConversationGroup", {
-        pathParams: { id: conversationId },
-        body: { group: groupRef },
-      });
+      const result = fileConversationIntoGroup(conversationId, groupRef);
       if (!result.ok) {
-        return exitFromIpcResult(result);
+        log.error(`Error: ${result.message}`);
+        process.exitCode = 1;
+        return;
       }
-
-      const moved = result.result!;
-      if (moved.alreadyInGroup) {
-        log.info(`Conversation is already in group "${moved.groupName}".`);
+      if (result.alreadyInGroup) {
+        log.info(`Conversation is already in group "${result.groupName}".`);
         return;
       }
       const notes: string[] = [];
-      if (moved.pinned) {
+      if (result.pinned) {
         notes.push("It is now pinned.");
       }
-      if (moved.demoted) {
+      if (result.demoted) {
         notes.push(
-          `Moving into ${moved.groupName} demotes it out of the Recents listing.`,
+          `Moving into ${result.groupName} demotes it out of the Recents listing.`,
         );
       }
-      if (moved.surfacedConversation) {
+      if (result.surfacedConversation) {
         notes.push(
           "Note: this is a non-standard conversation, so filing it here also surfaces it into the sidebar.",
         );
       }
       log.info(
         [
-          `Moved the conversation to group "${moved.groupName}".`,
+          `Moved the conversation to group "${result.groupName}".`,
           ...notes,
         ].join(" "),
       );

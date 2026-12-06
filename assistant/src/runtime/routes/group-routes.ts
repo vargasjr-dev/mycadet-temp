@@ -11,11 +11,6 @@
 import { z } from "zod";
 
 import {
-  batchSetConversationPlacement,
-  getConversation,
-  getDisplayMetaForConversations,
-} from "../../persistence/conversation-crud.js";
-import {
   createGroup,
   deleteGroup,
   getGroup,
@@ -23,12 +18,9 @@ import {
   reorderGroups,
   updateGroup,
 } from "../../persistence/group-crud.js";
-import { resolveGroupReference } from "../../persistence/group-reference.js";
+import { fileConversationIntoGroup } from "../../persistence/group-reference.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
-import {
-  publishConversationListAndMetadataChanged,
-  publishConversationListChanged,
-} from "../sync/resource-sync-events.js";
+import { publishConversationListChanged } from "../sync/resource-sync-events.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.js";
 import { parseBody } from "./parse-body.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -227,45 +219,18 @@ function handleSetConversationGroup({
   if (!conversationId || typeof conversationId !== "string") {
     throw new BadRequestError("Missing conversation id");
   }
-  const ref = body.group;
-  if (!ref || typeof ref !== "string" || !ref.trim()) {
+  const groupRef = body.group;
+  if (!groupRef || typeof groupRef !== "string") {
     throw new BadRequestError("Missing group reference (a group name or id)");
   }
-  const resolved = resolveGroupReference(ref);
-  if ("error" in resolved) {
-    throw new BadRequestError(resolved.error);
+  const result = fileConversationIntoGroup(conversationId, groupRef);
+  if (!result.ok) {
+    if (result.status === 404) {
+      throw new NotFoundError(result.message);
+    }
+    throw new BadRequestError(result.message);
   }
-  const group = resolved.group;
-  const conversation = getConversation(conversationId);
-  if (!conversation) {
-    throw new NotFoundError(`No conversation found with id ${conversationId}`);
-  }
-
-  const meta = getDisplayMetaForConversations([conversationId]).get(
-    conversationId,
-  );
-  const alreadyInGroup = meta?.groupId === group.id;
-  let surfacedConversation = false;
-  if (!alreadyInGroup) {
-    batchSetConversationPlacement([{ id: conversationId, groupId: group.id }]);
-    publishConversationListAndMetadataChanged("reordered", [conversationId]);
-    const surfaces =
-      group.id === "system:pinned" || !group.id.startsWith("system:");
-    surfacedConversation =
-      conversation.conversationType !== "standard" && surfaces;
-  }
-
-  return {
-    ok: true,
-    conversationId,
-    groupId: group.id,
-    groupName: group.name,
-    alreadyInGroup,
-    pinned: group.id === "system:pinned",
-    demoted:
-      group.id === "system:scheduled" || group.id === "system:background",
-    surfacedConversation,
-  };
+  return result;
 }
 
 export const ROUTES: RouteDefinition[] = [

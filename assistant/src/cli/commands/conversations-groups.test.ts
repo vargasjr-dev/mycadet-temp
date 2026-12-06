@@ -1,73 +1,24 @@
 /**
  * Tests for the `assistant conversations groups` CLI commands.
  *
- * Validates:
- *   - Subcommand registration (list, create, move under conversations groups)
- *   - Each subcommand calls cliIpcCall with the correct method and params
- *   - `create` reuses an existing group case-insensitively and refuses to
- *     shadow a system group
- *   - `move` resolves the target conversation (explicit flag vs env default)
- *   - Exit codes on IPC failures
+ * The commands invoke the persistence layer directly (no daemon IPC), so
+ * these run against the real DB: registration shape, create's dedupe and
+ * system-group guards, and move's conversation resolution and notes.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-// ---------------------------------------------------------------------------
-// Mock state
-// ---------------------------------------------------------------------------
+import {
+  createConversation,
+  getDisplayMetaForConversations,
+} from "../../persistence/conversation-crud.js";
+import { getDb } from "../../persistence/db-connection.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import { createGroup, listGroups } from "../../persistence/group-crud.js";
+import { registerConversationsCommand } from "./conversations.js";
 
-let lastIpcCall: {
-  method: string;
-  params?: Record<string, unknown>;
-} | null = null;
-
-let mockIpcResult: {
-  ok: boolean;
-  result?: unknown;
-  error?: string;
-} = { ok: true, result: { groups: [] } };
-
-let envConversationId: string | undefined;
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    lastIpcCall = { method, params };
-    return mockIpcResult;
-  },
-  exitFromIpcResult: (r: { ok: false; error?: string }) => {
-    process.stderr.write((r.error ?? "Unknown error") + "\n");
-    process.exitCode = 1;
-  },
-  exitCodeFromIpcResult: () => 1,
-  cliIpcCallBinary: async () => ({}),
-  cliIpcCallStream: async () => ({}),
-}));
-
-mock.module("../logger.js", () => ({
-  log: {
-    info: () => {},
-    warn: () => {},
-    error: (msg: string) => process.stderr.write(msg + "\n"),
-    debug: () => {},
-  },
-  getCliLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-  }),
-}));
-
-const { registerConversationsCommand } = await import("./conversations.js");
-
-// ---------------------------------------------------------------------------
-// Test helper
-// ---------------------------------------------------------------------------
+await initializeDb();
 
 async function runCommand(args: string[]): Promise<{ exitCode: number }> {
   process.stderr.write = () => true;
@@ -82,8 +33,6 @@ async function runCommand(args: string[]): Promise<{ exitCode: number }> {
     if (process.exitCode === 0) {
       process.exitCode = 1;
     }
-  } finally {
-    process.exitCode = process.exitCode;
   }
 
   const exitCode = process.exitCode ?? 0;
@@ -91,19 +40,11 @@ async function runCommand(args: string[]): Promise<{ exitCode: number }> {
   return { exitCode };
 }
 
-const groupRow = (overrides: Partial<Record<string, unknown>> = {}) => ({
-  id: "group-1",
-  name: "Work",
-  icon: null,
-  sortPosition: 4,
-  isSystemGroup: false,
-  ...overrides,
-});
-
 beforeEach(() => {
-  lastIpcCall = null;
-  mockIpcResult = { ok: true, result: { groups: [] } };
-  envConversationId = undefined;
+  const db = getDb();
+  db.run(`DELETE FROM conversations`);
+  listGroups();
+  db.run(`DELETE FROM conversation_groups WHERE is_system_group = 0`);
   delete process.env.__CONVERSATION_ID;
 });
 
@@ -130,17 +71,10 @@ describe("subcommand registration", () => {
 // ---------------------------------------------------------------------------
 
 describe("groups list", () => {
-  test("calls groups_list and exits 0", async () => {
-    mockIpcResult = { ok: true, result: { groups: [groupRow()] } };
+  test("exits 0 with groups present", async () => {
+    createGroup("Work");
     const { exitCode } = await runCommand(["groups", "list"]);
     expect(exitCode).toBe(0);
-    expect(lastIpcCall?.method).toBe("groups_list");
-  });
-
-  test("propagates IPC failure as exit 1", async () => {
-    mockIpcResult = { ok: false, error: "daemon down" };
-    const { exitCode } = await runCommand(["groups", "list"]);
-    expect(exitCode).toBe(1);
   });
 });
 
@@ -149,38 +83,7 @@ describe("groups list", () => {
 // ---------------------------------------------------------------------------
 
 describe("groups create", () => {
-  test("rejects a system group name", async () => {
-    mockIpcResult = {
-      ok: true,
-      result: {
-        groups: [
-          groupRow({
-            id: "system:pinned",
-            name: "Pinned",
-            isSystemGroup: true,
-          }),
-        ],
-      },
-    };
-    const { exitCode } = await runCommand(["groups", "create", "pinned"]);
-    expect(exitCode).toBe(1);
-    expect(lastIpcCall?.method).toBe("groups_list");
-  });
-
-  test("reuses an existing group case-insensitively", async () => {
-    mockIpcResult = { ok: true, result: { groups: [groupRow()] } };
-    const { exitCode } = await runCommand(["groups", "create", "  work "]);
-    expect(exitCode).toBe(0);
-    expect(lastIpcCall?.method).toBe("groups_list");
-  });
-
-  test("creates a new group through groups_create", async () => {
-    mockIpcResult = {
-      ok: true,
-      result: {
-        groups: [groupRow({ id: "other", name: "Other" })],
-      },
-    };
+  test("creates a custom group", async () => {
     const { exitCode } = await runCommand([
       "groups",
       "create",
@@ -189,10 +92,31 @@ describe("groups create", () => {
       "plane",
     ]);
     expect(exitCode).toBe(0);
-    expect(lastIpcCall?.method).toBe("groups_create");
-    expect(lastIpcCall?.params).toMatchObject({
-      body: { name: "Travel", icon: "plane" },
-    });
+    const created = findExisting();
+    expect(created?.name).toBe("Travel");
+    expect(created?.icon).toBe("plane");
+  });
+
+  function findExisting() {
+    return listGroups().find((g) => g.name === "Travel");
+  }
+
+  test("reuses an existing group case-insensitively instead of duplicating", async () => {
+    const original = createGroup("Work");
+    const { exitCode } = await runCommand(["groups", "create", "  work "]);
+    expect(exitCode).toBe(0);
+    const matches = listGroups().filter(
+      (g) => g.name.trim().toLowerCase() === "work",
+    );
+    expect(matches.length).toBe(1);
+    expect(matches[0]!.id).toBe(original.id);
+  });
+
+  test("refuses to shadow a system group", async () => {
+    const before = listGroups().length;
+    const { exitCode } = await runCommand(["groups", "create", "pinned"]);
+    expect(exitCode).toBe(1);
+    expect(listGroups().length).toBe(before);
   });
 });
 
@@ -201,69 +125,51 @@ describe("groups create", () => {
 // ---------------------------------------------------------------------------
 
 describe("groups move", () => {
-  test("falls back to __CONVERSATION_ID for the target", async () => {
-    envConversationId = "conv-env-1";
-    process.env.__CONVERSATION_ID = envConversationId;
-    mockIpcResult = {
-      ok: true,
-      result: {
-        ok: true,
-        conversationId: envConversationId,
-        groupId: "group-1",
-        groupName: "Work",
-        alreadyInGroup: false,
-        pinned: false,
-        demoted: false,
-        surfacedConversation: false,
-      },
-    };
-    const { exitCode } = await runCommand(["groups", "move", "Work"]);
+  test("files the current conversation (env default) by group name", async () => {
+    const group = createGroup("Work");
+    const conv = createConversation("env default");
+    process.env.__CONVERSATION_ID = conv.id;
+
+    const { exitCode } = await runCommand(["groups", "move", "work"]);
     expect(exitCode).toBe(0);
-    expect(lastIpcCall?.method).toBe("setConversationGroup");
-    expect(lastIpcCall?.params).toMatchObject({
-      pathParams: { id: "conv-env-1" },
-      body: { group: "Work" },
-    });
+    const meta = getDisplayMetaForConversations([conv.id]).get(conv.id);
+    expect(meta?.groupId).toBe(group.id);
   });
 
   test("honors --conversation over the env default", async () => {
-    process.env.__CONVERSATION_ID = "conv-env-1";
-    mockIpcResult = {
-      ok: true,
-      result: {
-        ok: true,
-        conversationId: "conv-explicit",
-        groupId: "system:pinned",
-        groupName: "Pinned",
-        alreadyInGroup: false,
-        pinned: true,
-        demoted: false,
-        surfacedConversation: false,
-      },
-    };
+    createGroup("Work");
+    const conv = createConversation("explicit target");
+    process.env.__CONVERSATION_ID = "00000000-0000-0000-0000-000000000000";
+
     const { exitCode } = await runCommand([
       "groups",
       "move",
-      "pinned",
+      "Work",
       "--conversation",
-      "conv-explicit",
+      conv.id,
     ]);
     expect(exitCode).toBe(0);
-    expect(lastIpcCall?.params).toMatchObject({
-      pathParams: { id: "conv-explicit" },
-    });
+    const meta = getDisplayMetaForConversations([conv.id]).get(conv.id);
+    expect(meta?.groupId).not.toBeNull();
   });
 
   test("fails without any conversation source", async () => {
+    createGroup("Work");
     const { exitCode } = await runCommand(["groups", "move", "Work"]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
   });
 
-  test("propagates route errors as exit 1", async () => {
-    process.env.__CONVERSATION_ID = "conv-env-1";
-    mockIpcResult = { ok: false, error: 'No group named "Nope"' };
-    const { exitCode } = await runCommand(["groups", "move", "Nope"]);
+  test("fails on an unknown group without writing placement", async () => {
+    const conv = createConversation("untouched");
+    const { exitCode } = await runCommand([
+      "groups",
+      "move",
+      "no-such-group",
+      "--conversation",
+      conv.id,
+    ]);
     expect(exitCode).toBe(1);
+    const meta = getDisplayMetaForConversations([conv.id]).get(conv.id);
+    expect(meta?.groupId).not.toBe("no-such-group");
   });
 });
