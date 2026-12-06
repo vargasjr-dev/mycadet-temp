@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 let updateMessageContentShouldThrow = false;
 let assistantName: string | null = null;
 
-mock.module("./daemon/identity-helpers.js", () => ({
+mock.module("../../daemon/identity-helpers.js", () => ({
   getAssistantName: () => assistantName,
 }));
 
@@ -17,25 +17,22 @@ const updateMessageContentMock = mock(
   },
 );
 
-mock.module("./persistence/conversation-crud.js", () => ({
+mock.module("../../persistence/conversation-crud.js", () => ({
   updateMessageContent: updateMessageContentMock,
 }));
 
 const messagesInvalidated: string[] = [];
 
-mock.module("./runtime/sync/resource-sync-events.js", () => ({
+mock.module("../../runtime/sync/resource-sync-events.js", () => ({
   publishConversationMessagesChanged: (conversationId: string) => {
     messagesInvalidated.push(conversationId);
   },
 }));
 
-import type { AssistantEvent } from "./api/index.js";
-import { CadetAdapter } from "./notifications/adapters/macos.js";
-import type {
-  ChannelDeliveryPayload,
-  ChannelDestination,
-} from "./notifications/types.js";
-import type { BroadcastMessageOptions } from "./runtime/assistant-event-hub.js";
+import type { AssistantEvent } from "../../api/index.js";
+import type { BroadcastMessageOptions } from "../../runtime/assistant-event-hub.js";
+import type { ChannelDeliveryPayload, ChannelDestination } from "../types.js";
+import { CadetAdapter } from "./macos.js";
 
 function makePayload(
   overrides?: Partial<ChannelDeliveryPayload>,

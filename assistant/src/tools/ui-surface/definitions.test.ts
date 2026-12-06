@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { DynamicPageSurfaceData } from "./api/surfaces.js";
-import { UiSurfaceShowDynamicPage } from "./daemon/message-types/surfaces.js";
-import { INTERACTIVE_SURFACE_TYPES } from "./daemon/message-types/surfaces.js";
-import { uiShowTool, uiUpdateTool } from "./tools/ui-surface/definitions.js";
-import type { UsageAttributionSnapshot } from "./usage/attribution.js";
+import { DynamicPageSurfaceData } from "../../api/surfaces.js";
+import { UiSurfaceShowDynamicPage } from "../../daemon/message-types/surfaces.js";
+import { INTERACTIVE_SURFACE_TYPES } from "../../daemon/message-types/surfaces.js";
+import type { UsageAttributionSnapshot } from "../../usage/attribution.js";
+import { uiShowTool, uiUpdateTool } from "./definitions.js";
 
 // ---------------------------------------------------------------------------
 // DynamicPageSurfaceData shape

@@ -17,20 +17,20 @@ import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
-import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import {
   type AssistantConfig,
   AssistantConfigSchema,
-} from "./config/schema.js";
+} from "../config/schema.js";
 import {
   deleteMemoryCheckpoint,
   getMemoryCheckpoint,
   setMemoryCheckpoint,
-} from "./persistence/checkpoints.js";
-import { resetCleanupScheduleThrottle } from "./persistence/cleanup-schedule-state.js";
-import { getMemoryDb } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import { memoryJobs } from "./persistence/schema/memory-core.js";
+} from "./checkpoints.js";
+import { resetCleanupScheduleThrottle } from "./cleanup-schedule-state.js";
+import { getMemoryDb } from "./db-connection.js";
+import { initializeDb } from "./db-init.js";
+import { memoryJobs } from "./schema/memory-core.js";
 
 beforeAll(async () => {
   await initializeDb();
@@ -38,7 +38,7 @@ beforeAll(async () => {
 import {
   maybeEnqueueScheduledCleanupJobs,
   seedCleanupScheduleFromCheckpoints,
-} from "./plugins/defaults/memory/jobs-worker.js";
+} from "../plugins/defaults/memory/jobs-worker.js";
 
 const CONV_CHECKPOINT_KEY = "cleanup:last_enqueue:conversations";
 const LLM_CHECKPOINT_KEY = "cleanup:last_enqueue:llm_request_logs";

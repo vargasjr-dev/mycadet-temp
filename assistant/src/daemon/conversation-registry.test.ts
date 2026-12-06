@@ -18,7 +18,7 @@ let residents = new Map<string, string | undefined>();
  */
 let subagentResidents = new Map<string, string | undefined>();
 
-mock.module("./daemon/conversation-registry.js", () => ({
+mock.module("./conversation-registry.js", () => ({
   findConversationOrSubagent: (id: string | undefined) => {
     if (id === undefined) {
       return undefined;
@@ -49,7 +49,7 @@ let persistedParents = new Map<string, string>();
 /** When set, every durable read fails — the degraded-database case. */
 let persistedReadFails = false;
 
-mock.module("./persistence/conversation-parent.js", () => ({
+mock.module("../persistence/conversation-parent.js", () => ({
   getPersistedParentConversationId: (id: string) => {
     if (persistedReadFails) {
       throw new Error("database unavailable");
@@ -59,7 +59,7 @@ mock.module("./persistence/conversation-parent.js", () => ({
 }));
 
 const { MAX_LINEAGE_DEPTH, resolveConversationLineage } =
-  await import("./daemon/conversation-lineage.js");
+  await import("./conversation-lineage.js");
 
 describe("resolveConversationLineage", () => {
   beforeEach(() => {

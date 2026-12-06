@@ -17,14 +17,17 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { PluginLogger } from "./hooks/types.js";
-import { PostToolUseContext } from "./hooks/types.js";
+import { PluginLogger } from "../../../../hooks/types.js";
+import { PostToolUseContext } from "../../../../hooks/types.js";
+import type {
+  Message,
+  ToolResultContent,
+} from "../../../../providers/types.js";
 import postToolUse, {
   resetTaskProgressNudgeStateForTests,
   TASK_PROGRESS_NUDGE_ROUND_THRESHOLD,
   TASK_PROGRESS_NUDGE_TEXT,
-} from "./plugins/defaults/task-progress-nudge/hooks/post-tool-use.js";
-import type { Message, ToolResultContent } from "./providers/types.js";
+} from "./post-tool-use.js";
 
 const noopLogger: PluginLogger = {
   info: () => {},

@@ -32,21 +32,18 @@ import {
   test,
 } from "bun:test";
 
-import { bootstrapPlugins } from "./daemon/external-plugins-bootstrap.js";
-import { getUserHooksFor } from "./hooks/registry.js";
+import { bootstrapPlugins } from "../daemon/external-plugins-bootstrap.js";
+import { getUserHooksFor } from "../hooks/registry.js";
+import { getPluginSecretPatterns } from "../security/plugin-secret-patterns.js";
+import { getObjectProperty } from "../util/object.js";
 import {
   populateCacheAtBoot,
   reconcilePluginSourcesNow,
   resetPluginCacheForTests,
-} from "./plugins/mtime-cache.js";
-import {
-  registerPlugin,
-  resetPluginRegistryForTests,
-} from "./plugins/registry.js";
-import { getSourceVersionsPath } from "./plugins/source-versions.js";
-import type { PluginCredentialKeyPattern } from "./plugins/types.js";
-import { getPluginSecretPatterns } from "./security/plugin-secret-patterns.js";
-import { getObjectProperty } from "./util/object.js";
+} from "./mtime-cache.js";
+import { registerPlugin, resetPluginRegistryForTests } from "./registry.js";
+import { getSourceVersionsPath } from "./source-versions.js";
+import type { PluginCredentialKeyPattern } from "./types.js";
 
 // ─── Test fixtures ───────────────────────────────────────────────────────────
 
