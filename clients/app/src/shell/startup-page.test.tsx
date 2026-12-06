@@ -2,26 +2,27 @@ import { test, expect, afterEach, spyOn } from "bun:test";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 
+const fetchSpy = spyOn(globalThis, "fetch");
+
 afterEach(() => {
   cleanup();
-  (globalThis.fetch as ReturnType<typeof spyOn>).mockRestore?.();
+  fetchSpy.mockReset();
 });
 
 function mockResolution(payload: unknown, status = 200) {
-  return spyOn(globalThis, "fetch").mockImplementation(async () => {
-    return new Response(status === 200 ? JSON.stringify(payload) : "", {
+  fetchSpy.mockResolvedValue(
+    new Response(status === 200 ? JSON.stringify(payload) : "", {
       status,
       headers: { "content-type": "application/json" },
-    });
-  });
+    }),
+  );
 }
 
 function renderStartup() {
   const { StartupPage } = require("@app/shell/startup-page");
-  const router = createMemoryRouter(
-    [{ path: "/", Component: StartupPage }],
-    { initialEntries: ["/"] },
-  );
+  const router = createMemoryRouter([{ path: "/", Component: StartupPage }], {
+    initialEntries: ["/"],
+  });
   render(<RouterProvider router={router} />);
 }
 
