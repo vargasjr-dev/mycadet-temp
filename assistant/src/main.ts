@@ -540,17 +540,17 @@ async function main(): Promise<void> {
   startEventLoopWatchdog();
 
   try {
+    // TODO I would expect to not need this in main.ts and only in the schedule worker
     await recoverStaleSchedules();
   } catch (err) {
     log.error({ err }, "Schedule recovery failed — continuing startup");
   }
 
-  // Converge plugin-declared schedules into cron_jobs rows before the
-  // scheduler starts claiming. The reconciler contains its own failures and
-  // checks DB migration readiness itself; the catch is startup insurance in
-  // the same shape as schedule recovery above.
   try {
+    // TODO I would expect to not need this in main.ts and only in the schedule worker
     await reconcilePluginSchedules();
+    // TODO We should remove the `startAppPinReconcileSweep` from the http server sweeps,
+    // call this method as part of it, then prepend it to our task list below
     reconcileAppPins();
   } catch (err) {
     log.error({ err }, "Plugin schedule reconcile failed, continuing startup");

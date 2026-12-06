@@ -28,10 +28,7 @@ const DEFAULT_TOOL_OWNER: OwnerInfo = Object.freeze({
   id: "default",
 });
 
-// Cached promise for the one-time tool-registry initialization. `initializeTools`
-// returns this so repeated calls (across entry points, or an eventual
-// getter-triggered ensure) run the underlying work exactly once. Cleared by the
-// test-reset helpers so each test can re-initialize from a clean baseline.
+// Cached promise for the one-time tool-registry initialization.
 let toolsInitPromise: Promise<void> | null = null;
 
 // Tracks how many sessions are currently using each skill's tools.
@@ -126,11 +123,7 @@ function withProviderSafeToolName(tool: Tool): Tool {
 }
 
 /**
- * Memoize `finalizeTool(definition, name)` by the definition reference so
- * idempotent re-registration (e.g. repeated initializeTools() calls across
- * test files) stays a silent no-op — the same `ToolDefinition` always
- * finalizes to the same `Tool` instance, and the existing `existing === tool`
- * short-circuit below keeps working.
+ * Memoize by the definition reference
  */
 const finalizedByDefinition = new WeakMap<ToolDefinition, Tool>();
 
@@ -161,15 +154,7 @@ export function registerTool(definition: ToolDefinition): void {
 }
 
 /**
- * Resolve a registered tool by name, ensuring the registry has been
- * initialized first. Mirrors `getHooksFor`, which awaits its reconcile before
- * reading — so a caller on a cold registry gets a populated result instead of
- * a spurious `undefined`. Prefer this in any async context.
- *
- * `initializeTools()` is idempotent: the first call does the work and caches
- * its promise, so every later `resolveTool` just awaits the already-settled
- * promise (an `await` on a resolved value — no re-initialization). The per-call
- * cost past init is a single map lookup.
+ * Resolve a registered tool by name, ensuring the registry initialized.
  */
 export async function resolveTool(name: string): Promise<Tool | undefined> {
   await initializeTools();
@@ -425,29 +410,7 @@ export function unregisterPluginTools(pluginName: string): void {
 }
 
 /**
- * Pull the active user-plugin tool set from the plugin mtime-cache into the
- * registry. This is the pull half of the plugin-tool relationship — the
- * mtime-cache never writes to the registry; instead this reconcile reads
- * {@link import("../plugins/mtime-cache.js").getActiveUserPluginTools} and diffs
- * the result into the registry: plugins that vanished are unregistered, new
- * plugins register, and a plugin whose per-tool source mtimes moved is
- * re-registered. Mirrors how hooks resolve through `getUserHookEntriesFor`
- * in `hooks/registry.ts`.
- *
- * This is a pure read of the plugin cache — it does NOT reconcile the cache
- * against the source-versions sentinel, so it never activates a plugin or runs
- * an `init` hook. Cache reconciliation is owned by the hook-dispatch gate and
- * the boot/install paths (see `getActiveUserPluginTools`); this pull picks up
- * whatever they last landed. That keeps tool registration decoupled from plugin
- * lifecycle: sidecar workers call `initializeTools()` for their own tool
- * surface and must never run a plugin's `init` as a side effect.
- *
- * Idempotent, cheap when nothing changed (a fingerprint compare per plugin),
- * and concurrency-safe (concurrent callers coalesce onto one in-flight
- * reconcile). Runs as the final step of `initializeTools()` (at daemon boot the
- * plugin cache is already populated by then), and fire-and-forget from the
- * per-turn conversation tool resolver — the same cadence `loadWorkspaceTools`
- * runs on.
+ * Pull the active user-plugin tool set from the plugin mtime-cache.
  */
 export function loadPluginTools(): Promise<void> {
   if (pluginToolsReconcileInFlight) {
@@ -717,32 +680,11 @@ export function getSkillToolNames(): string[] {
 }
 
 /**
- * Register a batch of workspace-origin tools — entries discovered under
- * `<workspaceDir>/tools/<name>.{ts,js,json}`. Each call records ownership
- * (`kind: "workspace"`, `id: <workspacePath>`) in `ownersByName` keyed by
- * tool name — the `Tool` object itself carries no owner metadata.
- *
- * Conflict handling:
- *
- * - **Core tool same name**: the original core entry is moved into
- *   {@link coreToolOverrides}, and the workspace tool takes its place in
- *   `tools`. {@link unregisterWorkspaceTool} restores the original later.
- * - **Workspace tool same name**: rejected with a hard throw. There is
- *   exactly one canonical source per workspace tool name on disk; a
- *   second registration without an intervening
- *   {@link unregisterWorkspaceTool} is a caller bug.
- * - **Plugin / skill / MCP same name**: rejected with a hard throw.
- *   Workspace tools must register before any other extension category in
- *   the daemon lifecycle (between {@link initializeTools} and
- *   {@link loadUserPlugins}); seeing one of these origins here would mean
- *   a lifecycle-order regression.
- * - **Net-new name (no existing entry)**: registers as a new tool. The
- *   stash stays empty for this name so {@link unregisterWorkspaceTool}
- *   simply removes the tool with no restoration.
- *
- * The batch is validated end-to-end before any mutation lands on `tools`
- * or `coreToolOverrides` — a single rejected entry aborts the whole call
- * so callers never observe a partially-applied registration.
+ * Register a batch of workspace-origin tools. Conflict handling:
+ * - **Core tool same name**
+ * - **Workspace tool same name**
+ * - **Plugin / skill / MCP same name**
+ * - **Net-new name (no existing entry)**
  */
 export function registerWorkspaceTools(
   newTools: Array<{
@@ -1049,19 +991,6 @@ export function getAllToolDefinitions(): Tool[] {
   );
 }
 
-/**
- * Idempotent, cached tool-registry initialization: resolve the tool manifest,
- * register the built-in (default) tools, and load workspace overrides. The
- * first call runs the work; every later call returns the same settled promise
- * without repeating it, so it is safe to call from multiple entry points or
- * lazily on demand.
- *
- * This is the tool-registry analogue of the hook registry's
- * `maybeReconcileFromSentinel()` — the lazy "make sure the registry is
- * populated" step. As the registry read getters migrate to async (mirroring
- * `getHooksFor`), they will `await` this before reading the map, so a read can
- * no longer observe an un-initialized registry.
- */
 export function initializeTools(): Promise<void> {
   if (!toolsInitPromise) {
     toolsInitPromise = runToolInitialization().catch((err) => {
@@ -1081,44 +1010,13 @@ async function runToolInitialization(): Promise<void> {
 
   log.info({ count: tools.size }, "Tools initialized");
 
-  // Load workspace tool overrides from `<workspaceDir>/tools/<name>.{ts,js,json}`
-  // immediately after core tools have settled, before MCP / plugin
-  // registrations get a chance to claim names. This ordering makes
-  // workspace tools the canonical owner per name:
-  //   core registrations → workspace tools → MCP → plugins.
-  //
-  // `loadWorkspaceTools` is idempotent: this is the first reconcile, and
-  // conversation reads re-run it later to pick up on-disk edits without a
-  // restart (see workspace-tools/loader.ts).
-  //
-  // Imported dynamically because the loader imports back from this module
-  // (registerWorkspaceTools / removeCoreToolViaWorkspace); a static import
-  // here would create a registry ↔ loader cycle that the circular-deps
-  // gate (scripts/check-circular-deps.ts, run by `bun run lint`) flags.
   const { loadWorkspaceTools } = await import("./workspace-tools/loader.js");
   await loadWorkspaceTools();
-
-  // Pull the active user-plugin tool set last, so core and workspace
-  // registrations already own their names when plugin conflicts resolve.
-  // This is a pure cache read (it never activates a plugin or runs `init`):
-  // at daemon boot the plugin mtime-cache is already populated by
-  // `initializePlugins()`, which precedes `initializeTools()` in the lifecycle;
-  // in worker/standalone processes the cache is empty, so this registers no
-  // plugin tools and — critically — runs no plugin lifecycle. Runtime changes
-  // reach the cache via the hook-dispatch reconcile and are re-pulled by the
-  // per-turn conversation tool resolver.
   await loadPluginTools();
 }
 
 /**
- * Reset registry to its post-initializeTools() baseline. Exposed
- * exclusively for test isolation - prevents cross-file contamination
- * when multiple test suites share a single Bun process.
- *
- * Re-registers the core manifest tools synchronously (the async workspace /
- * plugin reconciles are NOT re-run, so their file-backed tools drop out of
- * the baseline). `registerTool` reuses the finalized instances memoized on
- * first init, so restored tools keep their identity.
+ * Reset registry for Testing
  */
 export function __resetRegistryForTesting(): void {
   tools.clear();
@@ -1126,13 +1024,7 @@ export function __resetRegistryForTesting(): void {
   skillRefCount.clear();
   pluginRefCount.clear();
   pulledPluginFingerprints.clear();
-  // Drop the override stash too — re-registering the core baseline below
-  // restores the pre-override state, so leaving stashed entries here would let
-  // a later registerWorkspaceTools() falsely report "overridesCore: true"
-  // against a fresh registry.
   coreToolOverrides.clear();
-  // Clear the cached init promise so a later initializeTools() re-runs against
-  // the freshly reset registry rather than returning the previous settled run.
   toolsInitPromise = null;
 
   for (const tool of explicitTools) {

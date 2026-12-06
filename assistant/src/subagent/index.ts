@@ -1,3 +1,4 @@
+// TODO: Delete these re-exports, update consuming imports
 export {
   mergeSkillIds,
   SubagentAbortedError,
@@ -12,6 +13,7 @@ export {
   TERMINAL_STATUSES,
 } from "./types.js";
 
+// TODO: Delete this file, move all logic into manager
 import { getLogger } from "../util/logger.js";
 import { SubagentManager } from "./manager.js";
 
