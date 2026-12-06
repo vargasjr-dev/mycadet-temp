@@ -58,7 +58,7 @@ describe("service-contracts import discipline", () => {
   test("no @mycadet/ces-contracts imports anywhere in the codebase", () => {
     const repoRoot = getRepoRoot();
 
-    let grepOutput = "";
+    let grepOutput: string;
     try {
       // Scan all tracked TypeScript files for any import/require statements
       // referencing ces-contracts. The compatibility shim has been deleted —
@@ -132,7 +132,7 @@ describe("service-contracts import discipline", () => {
     // This catches both single and double quote forms.
     const aggregateRootPattern = "from ['\"]@mycadet/service-contracts['\"]";
 
-    let grepOutput = "";
+    let grepOutput: string;
     try {
       grepOutput = execFileSync(
         "git",

@@ -71,7 +71,7 @@ export function isInsidePluginRoot(dir: string, root: string): boolean {
  */
 export function listInstalledPluginDirs(): InstalledPluginDir[] {
   const pluginsDir = getWorkspacePluginsDir();
-  let entries: string[] = [];
+  let entries: string[];
   try {
     entries = readdirSync(pluginsDir);
   } catch {

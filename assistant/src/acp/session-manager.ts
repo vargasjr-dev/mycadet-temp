@@ -342,7 +342,7 @@ export class AcpSessionManager {
       agentModel: agentConfig.model,
     });
 
-    let configOptions: SessionConfigOption[] = [];
+    let configOptions: SessionConfigOption[];
     try {
       log.info({ acpSessionId, agentId }, "ACP spawning child process");
       agentProcess.spawn(cwd);
@@ -1000,7 +1000,7 @@ export class AcpSessionManager {
     // Seed before the child process spawns so no live update can fire first.
     entry.clientHandler.seedSeq(maxSeq);
 
-    let configOptions: SessionConfigOption[] = [];
+    let configOptions: SessionConfigOption[];
     try {
       log.info(
         { acpSessionId, agentId: row.agentId },

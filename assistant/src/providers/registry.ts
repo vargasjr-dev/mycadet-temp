@@ -172,7 +172,7 @@ export async function initializeProviders(): Promise<void> {
     // the mainAgent provider, or have a key present (rare keyed-mode), to
     // boot. Boot order matches catalog order; routingSources tracks which
     // credential surface served each provider.
-    let apiKey = "";
+    let apiKey: string;
     let baseURL: string | undefined;
     let source: "user-key" | "cloud-proxy" = "user-key";
     if (isKeyless) {

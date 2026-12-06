@@ -213,7 +213,7 @@ export class CloudPushAdapter implements ChannelAdapter {
       }
 
       const responseText = await response.text().catch(() => "");
-      let responseBody: unknown = null;
+      let responseBody: unknown;
       try {
         responseBody = JSON.parse(responseText);
       } catch {

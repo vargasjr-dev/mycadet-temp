@@ -96,7 +96,7 @@ async function main(): Promise<void> {
     let anyStale = false;
     for (const path of OUTPUT_PATHS) {
       const rel = relative(ROOT, path);
-      let existing = "";
+      let existing: string;
       try {
         existing = await readFile(path, "utf-8");
       } catch {

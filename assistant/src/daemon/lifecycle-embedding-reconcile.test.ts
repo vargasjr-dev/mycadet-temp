@@ -74,15 +74,13 @@ async function runQdrantStartedWiring(
   config: AssistantConfig,
   reconcile: (c: AssistantConfig) => Promise<unknown>,
 ): Promise<{ reachedNextStep: boolean }> {
-  let reachedNextStep = false;
   try {
     await reconcile(config);
   } catch {
     // startup must never block — swallow and continue
   }
   // The next startup step (v2 concept rebuild) always runs.
-  reachedNextStep = true;
-  return { reachedNextStep };
+  return { reachedNextStep: true };
 }
 
 describe("lifecycle embedding-reconcile wiring", () => {

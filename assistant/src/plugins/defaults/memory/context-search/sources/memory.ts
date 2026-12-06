@@ -32,7 +32,7 @@ export async function searchMemorySource(
     return searchMemoryV2Source(query, context, normalizedLimit);
   }
 
-  let queryVector: number[] | null = null;
+  let queryVector: number[] | null;
   try {
     const result = await embedWithRetry(context.config, [query], {
       signal: context.signal,

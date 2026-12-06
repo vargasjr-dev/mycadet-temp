@@ -498,8 +498,8 @@ export async function installPlugin(
   mkdirSync(stagingDir, { recursive: true });
 
   let fileCount: number;
-  let commit: string | null = null;
-  let committedAt: string | null = null;
+  let commit: string | null;
+  let committedAt: string | null;
   try {
     const materialized = await materializePluginTree(
       {

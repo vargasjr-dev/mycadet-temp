@@ -398,7 +398,7 @@ export function projectSkillTools(
     );
 
     if (tools.length > 0) {
-      let accepted = tools;
+      let accepted: typeof tools;
       if (!hasRegisteredTools(prevHash)) {
         // Newly active skill, or a previously manifest-less activation whose
         // TOOLS.json has since appeared — register for the first time. There

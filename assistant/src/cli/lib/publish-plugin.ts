@@ -239,7 +239,7 @@ async function resolveGitContext(dir: string): Promise<GitContext> {
     .replace(/\\/g, "/");
 
   // Check if the commit is pushed
-  let pushed = true;
+  let pushed: boolean;
   try {
     const result = await runGit(dir, ["ls-remote", "origin", sha]);
     pushed = result.length > 0;

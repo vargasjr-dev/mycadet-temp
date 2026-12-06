@@ -147,7 +147,7 @@ function resolveSandboxTarget(
   // Resolve symlinks to catch symlink-based escapes.
   // For mustExist=false, walk up to the nearest existing ancestor and
   // resolve it, then re-append the trailing components.
-  let realResolved = linkTarget;
+  let realResolved: string;
   if (mustExist) {
     try {
       realResolved = realpathSync(linkTarget);

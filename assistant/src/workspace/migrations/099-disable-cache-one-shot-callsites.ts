@@ -40,7 +40,7 @@ export const disableCacheOneShotCallsitesMigration: WorkspaceMigration = {
       return;
     }
 
-    let config: Record<string, unknown> = {};
+    let config: Record<string, unknown>;
     try {
       const raw = JSON.parse(readFileSync(configPath, "utf-8"));
       if (!isPlainObject(raw)) {

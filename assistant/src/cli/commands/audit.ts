@@ -63,7 +63,7 @@ export function registerAuditCommand(program: Command): void {
             .toISOString()
             .slice(0, 19)
             .replace("T", " ");
-          let inputSummary = "";
+          let inputSummary: string;
           try {
             const parsed = JSON.parse(r.input);
             if (parsed.command) {

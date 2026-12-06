@@ -538,9 +538,7 @@ export async function runAgentLoopImpl(
   let budgetYieldClassification: ReturnType<
     typeof budgetYieldUnrecoveredClassification
   > | null = null;
-  let emitTerminalExit:
-    | ((reason: AgentLoopExitReason) => Promise<void>)
-    | null = null;
+  let emitTerminalExit: ((reason: AgentLoopExitReason) => Promise<void>) | null;
 
   // Expose the turn's request origin (e.g. "memory_consolidation") on the live
   // conversation so the tool context — and through it `buildPolicyContext` —

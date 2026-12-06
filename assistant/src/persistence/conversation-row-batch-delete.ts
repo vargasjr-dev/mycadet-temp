@@ -189,7 +189,7 @@ async function drainBatches(
   runOptions: RunAsyncSqliteOptions,
 ): Promise<AsyncSqliteResult> {
   let totalElapsedMs = 0;
-  let backend: AsyncSqliteBackend = "in-process-blocking";
+  let backend: AsyncSqliteBackend;
 
   // Loop until a batch deletes fewer rows than requested — that batch drained
   // the remaining rows, so there is nothing left to delete. Each DELETE

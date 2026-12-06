@@ -201,7 +201,7 @@ export function redactStagedExportFiles(stagingDir: string): {
 
       // Phase 1 — classify and scan. Failures here mean the file's content
       // was never read into the sweep, so skipping it leaks nothing.
-      let size = 0;
+      let size: number;
       let content = "";
       let redacted = "";
       try {

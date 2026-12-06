@@ -177,8 +177,7 @@ export function upsertDebouncedJob(
     )
     .get();
   if (existing) {
-    let existingPayload: Record<string, unknown> = {};
-    existingPayload = safeParseRecord(existing.payload);
+    const existingPayload = safeParseRecord(existing.payload);
     const mergedPayload = { ...existingPayload, ...payload };
     db.update(memoryJobs)
       .set({
@@ -274,8 +273,7 @@ export function upsertSkillCardInsertJob(
     )
     .get();
   if (existing) {
-    let existingPayload: Record<string, unknown> = {};
-    existingPayload = safeParseRecord(existing.payload);
+    const existingPayload = safeParseRecord(existing.payload);
     const mergedPayload = {
       ...existingPayload,
       ...payload,
@@ -708,8 +706,7 @@ export function enqueuePruneOldLlmRequestLogsJob(retentionMs?: number): string {
       Number.isFinite(retentionMs) &&
       retentionMs >= 0
     ) {
-      let payload: Record<string, unknown> = {};
-      payload = safeParseRecord(existing.payload);
+      const payload = safeParseRecord(existing.payload);
       if (payload.retentionMs !== retentionMs) {
         db.update(memoryJobs)
           .set({
@@ -753,8 +750,7 @@ export function enqueuePruneOldConversationsJob(
       Number.isFinite(retentionDays) &&
       retentionDays >= 0
     ) {
-      let payload: Record<string, unknown> = {};
-      payload = safeParseRecord(existing.payload);
+      const payload = safeParseRecord(existing.payload);
       if (payload.retentionDays !== retentionDays) {
         db.update(memoryJobs)
           .set({
@@ -798,8 +794,7 @@ export function enqueuePruneOldToolInvocationsJob(
       Number.isFinite(retentionDays) &&
       retentionDays >= 0
     ) {
-      let payload: Record<string, unknown> = {};
-      payload = safeParseRecord(existing.payload);
+      const payload = safeParseRecord(existing.payload);
       if (payload.retentionDays !== retentionDays) {
         db.update(memoryJobs)
           .set({
@@ -1206,7 +1201,7 @@ export function getMemoryJobCounts(): Record<string, number> {
 }
 
 function parseRow(row: typeof memoryJobs.$inferSelect): MemoryJob {
-  let payload: Record<string, unknown> = {};
+  let payload: Record<string, unknown>;
   try {
     payload = parseJsonRecord(row.payload);
   } catch {

@@ -53,7 +53,7 @@ export const seedHeartbeatCallsiteCostDefaultMigration: WorkspaceMigration = {
     }
 
     const seeded: Record<string, unknown> = { ...existing };
-    let changed = false;
+    let changed = true;
 
     const profiles = readObject(llm.profiles) ?? {};
     const costProfile = readObject(profiles["cost-optimized"]);
@@ -63,7 +63,6 @@ export const seedHeartbeatCallsiteCostDefaultMigration: WorkspaceMigration = {
       seeded.provider = provider;
       seeded.model = cheapModel;
     }
-    changed = true;
 
     changed = seedMissingLeaf(seeded, "maxTokens", 2048) || changed;
     changed = seedMissingLeaf(seeded, "effort", "low") || changed;

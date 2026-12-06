@@ -611,7 +611,7 @@ export function getCallStatus(
       pendingQuestion?: { id: string; questionText: string };
     }
   | CallError {
-  let session: CallSession | null = null;
+  let session: CallSession | null;
 
   if (callSessionId) {
     session = getCallSession(callSessionId);

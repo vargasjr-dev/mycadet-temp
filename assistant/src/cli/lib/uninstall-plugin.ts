@@ -104,7 +104,7 @@ export async function uninstallPlugin(
   const warnings: PluginUninstallWarningKey[] = [];
   const { deletePluginMcpOAuthCredentials } =
     await import("../../mcp/mcp-oauth-provider.js");
-  let credentialsReachable = true;
+  let credentialsReachable: boolean;
   let cleanup:
     | Awaited<ReturnType<typeof deletePluginMcpOAuthCredentials>>
     | undefined;

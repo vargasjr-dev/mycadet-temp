@@ -156,7 +156,7 @@ export const systemPromptPrefixToFileMigration: WorkspaceMigration = {
       return;
     }
 
-    let body = "";
+    let body: string;
     try {
       const raw = readFileSync(prefixFile, "utf-8");
       const stripped = raw.replace(FRONTMATTER_REGEX, "").trim();

@@ -707,7 +707,7 @@ export function registerDbStatus(parent: Command): void {
     }
 
     // Cross-database migration summary from the main DB's checkpoint ledger.
-    let migration: MigrationSummary | null = null;
+    let migration: MigrationSummary | null;
     try {
       migration = readMigrationSummary(file.path);
     } catch {

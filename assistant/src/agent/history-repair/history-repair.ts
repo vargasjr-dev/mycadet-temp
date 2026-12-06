@@ -84,8 +84,6 @@ export function repairHistory(messages: Message[]): RepairResult {
           buildResultMessage(pendingToolUseIds, recoveredResults, stats),
         );
         resultSourceIndex.push(-1);
-        pendingToolUseIds = new Set();
-        recoveredResults = new Map();
       }
 
       // Strip client-side tool_result blocks from assistant messages,

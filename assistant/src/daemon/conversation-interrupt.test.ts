@@ -20,20 +20,20 @@ import {
 
 import { z } from "zod";
 
-import type { Conversation } from "./daemon/conversation.js";
-import {
-  deleteConversation,
-  setConversation,
-} from "./daemon/conversation-registry.js";
-import type { Message } from "./providers/types.js";
-import type { AbortReason } from "./util/abort-reasons.js";
+import type { Message } from "../providers/types.js";
+import type { AbortReason } from "../util/abort-reasons.js";
 import {
   abortedToolResultText,
   CANCELLED_TOOL_RESULT_TEXT,
   createAbortReason,
   INTERRUPTED_TURN_NOTE_TEXT,
   PREEMPTED_TOOL_RESULT_TEXT,
-} from "./util/abort-reasons.js";
+} from "../util/abort-reasons.js";
+import type { Conversation } from "./conversation.js";
+import {
+  deleteConversation,
+  setConversation,
+} from "./conversation-registry.js";
 
 // ---------------------------------------------------------------------------
 // Real persistence, observed. The repair writes land in the per-process
@@ -45,25 +45,25 @@ const persisted: Array<{ role: string; content: string }> = [];
 let persistGate: Promise<void> = Promise.resolve();
 let persistShouldFail = false;
 
-import { asConversation } from "./__tests__/helpers/mock-conversation.js";
-import * as conversationCrud from "./persistence/conversation-crud.js";
-import { ensureConversationExists } from "./persistence/conversation-crud.js";
-import { initializeDb } from "./persistence/db-init.js";
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import * as conversationCrud from "../persistence/conversation-crud.js";
+import { ensureConversationExists } from "../persistence/conversation-crud.js";
+import { initializeDb } from "../persistence/db-init.js";
 
 const {
   classifyInterruptEligibility,
   interruptRunningTurn,
   mayInterruptRunningTurn,
-} = await import("./daemon/conversation-interrupt.js");
+} = await import("./conversation-interrupt.js");
 const { repairInterruptedToolUseBlocks } =
-  await import("./daemon/conversation-interrupt-repair.js");
-const pendingInteractions = await import("./runtime/pending-interactions.js");
+  await import("./conversation-interrupt-repair.js");
+const pendingInteractions = await import("../runtime/pending-interactions.js");
 const {
   beginTurnFinalization,
   resetTurnFinalizationsForTesting,
   startAfterTurnFinalization,
   waitForTurnFinalization,
-} = await import("./daemon/turn-finalization.js");
+} = await import("./turn-finalization.js");
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -492,7 +492,7 @@ describe("interruptRunningTurn", () => {
     // model decides what to do about them. Enforced by the interrupt path
     // naming neither of the two teardown surfaces the Stop button uses.
     const source = readFileSync(
-      new URL("./daemon/conversation-interrupt.ts", import.meta.url),
+      new URL("./conversation-interrupt.ts", import.meta.url),
       "utf8",
     );
     expect(source).not.toContain("getSubagentManager");
@@ -601,7 +601,6 @@ describe("interruptRunningTurn", () => {
     const turn = registerBusyTurn({
       messages: [assistantWithToolUse("tool-1")],
     });
-    let lockedDuringPersist = false;
     let releasePersist = () => {};
     persistGate = new Promise<void>((resolve) => {
       releasePersist = resolve;
@@ -614,7 +613,7 @@ describe("interruptRunningTurn", () => {
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
-    lockedDuringPersist = turn.isLocked();
+    const lockedDuringPersist = turn.isLocked();
     releasePersist();
 
     expect(await pending).toBe("released");

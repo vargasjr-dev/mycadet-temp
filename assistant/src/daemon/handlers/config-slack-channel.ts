@@ -187,7 +187,7 @@ export async function setSlackChannelConfig(
     teamUrl?: string;
     botUserId?: string;
     botUsername?: string;
-  } = {};
+  };
   let warning: string | undefined;
 
   // Validate and store bot token

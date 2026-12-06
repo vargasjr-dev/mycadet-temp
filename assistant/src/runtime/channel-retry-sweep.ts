@@ -563,7 +563,7 @@ export async function sweepFailedEvents(
     };
 
     let userMessageId: string | undefined;
-    let deduplicatedIngress = false;
+    let deduplicatedIngress: boolean;
     try {
       let result = await processMessage(
         event.conversationId,
