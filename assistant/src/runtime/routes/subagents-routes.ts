@@ -23,7 +23,7 @@ import {
   getSubagentRecordsByParent,
   type SubagentRecord,
 } from "../../persistence/subagent-store.js";
-import { getSubagentManager } from "../../subagent/index.js";
+import { getSubagentManager } from "../../subagent/manager.js";
 import {
   boundRecentTerminal,
   settleUnsupervisedStatus,

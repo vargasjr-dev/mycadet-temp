@@ -48,7 +48,7 @@ import {
 import { resolveGuardianPersonaPath } from "../../prompts/persona-resolver.js";
 import { getSecureKeyAsync } from "../../security/secure-keys.js";
 import { parseToolManifestFile } from "../../skills/tool-manifest.js";
-import { getSubagentManager } from "../../subagent/index.js";
+import { getSubagentManager } from "../../subagent/manager.js";
 import { mergeSkillIds } from "../../subagent/manager.js";
 import { resolveSubagentRole } from "../../subagent/role-resolution.js";
 import {

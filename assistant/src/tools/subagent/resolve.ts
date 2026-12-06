@@ -6,10 +6,12 @@ import {
 } from "../../persistence/subagent-store.js";
 import {
   getSubagentManager,
+  subagentStateFromRecord,
+} from "../../subagent/manager.js";
+import {
   normalizeSubagentLabel,
   settleUnsupervisedStatus,
-  subagentStateFromRecord,
-} from "../../subagent/index.js";
+} from "../../subagent/types.js";
 import type { SubagentState } from "../../subagent/types.js";
 import { nullAsOmitted } from "../shared/zod-tool-schema.js";
 import type { ToolContext } from "../types.js";

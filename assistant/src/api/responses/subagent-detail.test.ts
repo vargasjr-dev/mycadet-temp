@@ -40,7 +40,7 @@ const liveSubagents = new Map<
   { conversationId: string; status: string; config: { label: string } }
 >();
 
-mock.module("../../subagent/index.js", () => ({
+mock.module("../../subagent/manager.js", () => ({
   getSubagentManager: () => ({
     getState: (id: string) => liveSubagents.get(id),
   }),

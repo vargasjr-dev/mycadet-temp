@@ -45,7 +45,7 @@ const realLocalActorIdentityModule = {
 const realLocalPrincipalTrustModule = {
   ...(await import("../runtime/local-principal-trust.js")),
 };
-const realSubagentModule = { ...(await import("../subagent/index.js")) };
+const realSubagentModule = { ...(await import("../subagent/manager.js")) };
 
 const PARENT_CONVERSATION_ID = "conversation-fork-parent";
 const GUARDIAN_PRINCIPAL_ID = "principal-guardian-1";
@@ -156,7 +156,7 @@ mock.module("../runtime/local-principal-trust.js", () => ({
   },
 }));
 
-mock.module("../subagent/index.js", () => ({
+mock.module("../subagent/manager.js", () => ({
   ...realSubagentModule,
   getSubagentManager: () =>
     forkMocksActive

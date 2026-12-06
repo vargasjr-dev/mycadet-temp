@@ -64,8 +64,20 @@ export function reconcileAppPins(): void {
   }
 }
 
+/**
+ * Boot pass + periodic backstop sweep, as a startup task. The boot pass
+ * converges immediately (the readiness check inside makes it a no-op before
+ * migrations settle); the sweep covers the `.disabled` sentinel afterwards.
+ * Returns the sweep's stop for the shutdown drain.
+ */
+export function startAppPinReconcileSweep(): () => void {
+  reconcileAppPins();
+  startSweep();
+  return stopAppPinReconcileSweep;
+}
+
 /** Start the periodic backstop sweep. Idempotent. */
-export function startAppPinReconcileSweep(): void {
+function startSweep(): void {
   if (sweepTimer) {
     return;
   }

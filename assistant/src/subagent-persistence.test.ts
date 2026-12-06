@@ -15,7 +15,7 @@ import {
   type SubagentRecord,
   upsertSubagentRecord,
 } from "./persistence/subagent-store.js";
-import { getSubagentManager } from "./subagent/index.js";
+import { getSubagentManager } from "./subagent/manager.js";
 import {
   SubagentManager,
   subagentStateFromRecord,

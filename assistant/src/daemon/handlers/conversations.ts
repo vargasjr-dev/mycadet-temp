@@ -14,7 +14,7 @@ import {
   removeByConversation,
 } from "../../runtime/pending-interactions.js";
 import { resolvePendingQuestion } from "../../runtime/question-resolution.js";
-import { getSubagentManager } from "../../subagent/index.js";
+import { getSubagentManager } from "../../subagent/manager.js";
 import {
   cancelBackgroundTools,
   CONVERSATION_ABORT_REASON,

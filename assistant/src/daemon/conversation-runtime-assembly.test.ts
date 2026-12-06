@@ -149,7 +149,7 @@ import type {
 } from "../plugins/types.js";
 import type { ContentBlock, Message } from "../providers/types.js";
 import { wrapUntrustedContent } from "../security/untrusted-content.js";
-import { getSubagentManager } from "../subagent/index.js";
+import { getSubagentManager } from "../subagent/manager.js";
 import type { SubagentState } from "../subagent/types.js";
 import {
   getWorkspacePluginsDir,

@@ -20,6 +20,8 @@ import { stopMcpServerManager } from "../mcp/manager.js";
 import { MCP_RELOAD_SIGNAL_FILE } from "../mcp/reload-signal.js";
 import { resetDb } from "../persistence/db-connection.js";
 import { registerWorkerPluginSurface } from "../plugins/worker-plugin-surface.js";
+import { reconcilePluginSchedules } from "./plugin-schedule-reconciler.js";
+import { recoverStaleSchedules } from "./schedule-recovery.js";
 import { disableStreamSeqStamping } from "../runtime/assistant-stream-state.js";
 import { getScheduleWorkerPidPath, getSignalsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
@@ -120,6 +122,24 @@ async function main(): Promise<void> {
   // conversations (wake, execute, and workflow modes), so it needs the default
   // plugins' hooks and injectors just like the daemon.
   registerWorkerPluginSurface();
+
+  // Recover schedules left `running` by a crashed predecessor. This process
+  // owns schedule execution, so the recovery belongs here rather than in the
+  // daemon's boot. Best-effort, as it was there.
+  try {
+    await recoverStaleSchedules();
+  } catch (err) {
+    log.error({ err }, "Schedule recovery failed — continuing startup");
+  }
+
+  // Converge plugin-declared schedules into cron_jobs rows before the first
+  // tick claims them. The reconciler contains its own failures and checks DB
+  // migration readiness itself; the catch is startup insurance.
+  try {
+    await reconcilePluginSchedules();
+  } catch (err) {
+    log.error({ err }, "Plugin schedule reconcile failed — continuing startup");
+  }
 
   await bootstrapScheduleWorkerMcp();
 

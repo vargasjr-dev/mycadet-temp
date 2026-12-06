@@ -146,7 +146,7 @@ setConfig("llm", {
 
 // ── Imports (after mocks) ───────────────────────────────────────────────────
 
-import { getSubagentManager } from "./subagent/index.js";
+import { getSubagentManager } from "./subagent/manager.js";
 import { SubagentManager } from "./subagent/manager.js";
 import { executeSubagentSpawn } from "./tools/subagent/spawn.js";
 

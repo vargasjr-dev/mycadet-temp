@@ -1,6 +1,7 @@
 import { getMessages } from "../../persistence/conversation-crud.js";
 import { extractTextFromStoredMessageContent } from "../../persistence/message-content.js";
-import { getSubagentManager, TERMINAL_STATUSES } from "../../subagent/index.js";
+import { getSubagentManager } from "../../subagent/manager.js";
+import { TERMINAL_STATUSES } from "../../subagent/types.js";
 import {
   formatSubagentToolStats,
   SUBAGENT_READ_STILL_PROCESSING,

@@ -4,7 +4,6 @@ process.title = "cadet-assistant";
 import { type StopTask, type Task } from "@mycadet/shared/lifecycle";
 import { config as dotenvConfig } from "dotenv";
 
-import { reconcileAppPins } from "./apps/app-pin-reconciler.js";
 import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
 import { reconcileCallsOnStartup } from "./calls/call-recovery.js";
 import { TwilioVoiceProvider } from "./calls/twilio-provider.js";
@@ -60,10 +59,8 @@ import {
 } from "./runtime/http-server.js";
 import { warmLocalGuardianPrincipalCache } from "./runtime/local-actor-identity.js";
 import { markCurrentProcessAsMain } from "./runtime/process-role.js";
-import { reconcilePluginSchedules } from "./schedule/plugin-schedule-reconciler.js";
-import { recoverStaleSchedules } from "./schedule/schedule-recovery.js";
 import { startScheduler } from "./schedule/scheduler.js";
-import { startSubagentManager } from "./subagent/index.js";
+import { startSubagentManager } from "./subagent/manager.js";
 import {
   ensureDataDir,
   getDotEnvPath,
@@ -74,6 +71,7 @@ import { DAEMON_OOM_SCORE_ADJ, setOomScoreAdj } from "./util/oom-priority.js";
 import { APP_VERSION } from "./version.js";
 import { drainOrphanedWatchTimelineEntries } from "./watch/watch-timeline.js";
 import { startWatcherEngine } from "./watcher/watcher-store.js";
+import { startAppPinReconcileSweep } from "./apps/app-pin-reconciler.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { ensureByokDefaultProfiles } from "./workspace/byok-default-profile-ensure.js";
 import { ensureCompleteCustomProfiles } from "./workspace/custom-profile-ensure.js";
@@ -539,28 +537,12 @@ async function main(): Promise<void> {
   startOrphanReaper();
   startEventLoopWatchdog();
 
-  try {
-    // TODO I would expect to not need this in main.ts and only in the schedule worker
-    await recoverStaleSchedules();
-  } catch (err) {
-    log.error({ err }, "Schedule recovery failed — continuing startup");
-  }
-
-  try {
-    // TODO I would expect to not need this in main.ts and only in the schedule worker
-    await reconcilePluginSchedules();
-    // TODO We should remove the `startAppPinReconcileSweep` from the http server sweeps,
-    // call this method as part of it, then prepend it to our task list below
-    reconcileAppPins();
-  } catch (err) {
-    log.error({ err }, "Plugin schedule reconcile failed, continuing startup");
-  }
-
   await initializeProvidersAndTools();
 
   writePid(process.pid);
 
   const tasks: Task[] = [
+    startAppPinReconcileSweep,
     startWorkflowManager,
     startSubagentManager,
     startScheduler,

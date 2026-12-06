@@ -120,7 +120,7 @@ import { initializeDb } from "./persistence/db-init.js";
 import { wakeAgentForOpportunity } from "./runtime/agent-wake.js";
 import { createSchedule, getScheduleRuns } from "./schedule/schedule-store.js";
 import { runDueSchedulesOnce } from "./schedule/scheduler.js";
-import { getSubagentManager } from "./subagent/index.js";
+import { getSubagentManager } from "./subagent/manager.js";
 import type { SubagentState } from "./subagent/types.js";
 import {
   _clearRegistryForTesting,
