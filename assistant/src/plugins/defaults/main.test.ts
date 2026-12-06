@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { getAllDefaultPlugins } from "./plugins/defaults/index.js";
-import {
-  getAllDefaultPluginNames,
-  isFirstPartyDefaultPlugin,
-} from "./plugins/defaults/main.js";
+import { getAllDefaultPlugins } from "./index.js";
+import { getAllDefaultPluginNames, isFirstPartyDefaultPlugin } from "./main.js";
 
 /**
  * Guard: the filesystem-backed default-plugin registry (`defaults/main.ts`)

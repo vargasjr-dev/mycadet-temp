@@ -8,7 +8,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 
 let lastCountParams: Record<string, unknown> | undefined;
 let countResult: { totalTokens?: number } = { totalTokens: 1234 };
@@ -32,9 +32,9 @@ mock.module("@google/genai", () => ({
   },
 }));
 
-import { GeminiProvider } from "./providers/gemini/client.js";
-import type { Message } from "./providers/types.js";
-import { ToolDefinition } from "./tools/tool-types.js";
+import { ToolDefinition } from "../../tools/tool-types.js";
+import type { Message } from "../types.js";
+import { GeminiProvider } from "./client.js";
 
 const messages: Message[] = [
   { role: "user", content: [{ type: "text", text: "hello" }] },

@@ -10,16 +10,16 @@ import {
 
 import { z } from "zod";
 
-import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
-import { getObjectProperty } from "./util/object.js";
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { getObjectProperty } from "../util/object.js";
 
 const _conversationMocks = new Map<string, unknown>();
-mock.module("./daemon/conversation-registry.js", () => ({
+mock.module("../daemon/conversation-registry.js", () => ({
   findConversation: (id: string) => _conversationMocks.get(id),
 }));
 
 // Mock render to return the raw content as text
-mock.module("./daemon/handlers/shared.js", () => ({
+mock.module("../daemon/handlers/shared.js", () => ({
   renderHistoryContent: (content: unknown) => ({
     text: typeof content === "string" ? content : JSON.stringify(content),
     toolCalls: [],
@@ -40,7 +40,7 @@ function setTestProcessMessage(fn: (...args: any[]) => any): void {
   _testProcessMessage = fn;
 }
 
-mock.module("./daemon/process-message.js", () => ({
+mock.module("../daemon/process-message.js", () => ({
   // Only processMessage is imported by inbound-message-handler; stub the rest.
   resolveTurnChannel: () => "telegram",
   resolveTurnInterface: () => "telegram",
@@ -64,26 +64,26 @@ function setTestApprovalConversationGenerator(gen: unknown): void {
   _testApprovalConversationGenerator = gen;
 }
 
-mock.module("./daemon/approval-generators.js", () => ({
+mock.module("../daemon/approval-generators.js", () => ({
   createApprovalCopyGenerator: () => _testApprovalCopyGenerator,
   createApprovalConversationGenerator: () => _testApprovalConversationGenerator,
 }));
 
-import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
-import { handleChannelInbound } from "./__tests__/helpers/channel-test-adapter.js";
-import { createGuardianBinding } from "./__tests__/helpers/create-guardian-binding.js";
-import { resetGatewayAclStore } from "./__tests__/helpers/gateway-acl-store.js";
-import { bridgeState } from "./__tests__/helpers/gateway-guardian-requests-store-bridge.js";
-import { asConversation } from "./__tests__/helpers/mock-conversation.js";
-import { seedContactChannel } from "./__tests__/helpers/seed-contact-channel.js";
-import { getDb, getSqlite } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import * as deliveryChannels from "./persistence/delivery-channels.js";
-import { resetTestTables } from "./persistence/raw-query.js";
-import { conversations } from "./persistence/schema/conversations.js";
-import * as gatewayClient from "./runtime/gateway-client.js";
-import * as pendingInteractions from "./runtime/pending-interactions.js";
-import { _setTestPollMaxWait } from "./runtime/routes/channel-route-shared.js";
+import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
+import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.js";
+import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
+import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
+import { bridgeState } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
+import * as gatewayClient from "../runtime/gateway-client.js";
+import * as pendingInteractions from "../runtime/pending-interactions.js";
+import { _setTestPollMaxWait } from "../runtime/routes/channel-route-shared.js";
+import { getDb, getSqlite } from "./db-connection.js";
+import { initializeDb } from "./db-init.js";
+import * as deliveryChannels from "./delivery-channels.js";
+import { resetTestTables } from "./raw-query.js";
+import { conversations } from "./schema/conversations.js";
 
 await initializeDb();
 

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 
-import type { AnthropicProvider } from "./providers/anthropic/client.js";
-import type { Message } from "./providers/types.js";
-import { ContextOverflowError } from "./providers/types.js";
-import { VercelAIGatewayProvider } from "./providers/vercel-ai-gateway/client.js";
-import { ProviderError } from "./util/errors.js";
+import { ProviderError } from "../../util/errors.js";
+import type { AnthropicProvider } from "../anthropic/client.js";
+import type { Message } from "../types.js";
+import { ContextOverflowError } from "../types.js";
+import { VercelAIGatewayProvider } from "./client.js";
 
 /** Expose the protected `buildExtraCreateParams` hook for assertion. */
 class ProbeVercelAIGatewayProvider extends VercelAIGatewayProvider {

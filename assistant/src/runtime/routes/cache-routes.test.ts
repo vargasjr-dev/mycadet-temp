@@ -9,12 +9,12 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { clearCacheForTests } from "../../skills/skill-cache-store.js";
 import {
   handleCacheDelete,
   handleCacheGet,
   handleCacheSet,
-} from "../runtime/routes/cache-routes.js";
-import { clearCacheForTests } from "../skills/skill-cache-store.js";
+} from "./cache-routes.js";
 
 beforeEach(() => clearCacheForTests());
 afterEach(() => clearCacheForTests());

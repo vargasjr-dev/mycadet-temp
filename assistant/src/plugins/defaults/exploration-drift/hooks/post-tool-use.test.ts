@@ -23,23 +23,26 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { PluginLogger } from "./hooks/types.js";
-import { PostToolUseContext } from "./hooks/types.js";
-import { HOOKS } from "./plugin-api/constants.js";
+import { PluginLogger } from "../../../../hooks/types.js";
+import { PostToolUseContext } from "../../../../hooks/types.js";
+import { HOOKS } from "../../../../plugin-api/constants.js";
+import type {
+  Message,
+  ToolResultContent,
+} from "../../../../providers/types.js";
+import { runHook } from "../../../pipeline.js";
+import {
+  registerPlugin,
+  resetPluginRegistryForTests,
+} from "../../../registry.js";
+import { defaultExplorationDriftPlugin } from "../../index.js";
 import postToolUse, {
   EXPLORATION_DRIFT_NUDGE_TEXT,
   EXPLORATION_LOOP_REPEAT_THRESHOLD,
   EXPLORATION_NUDGE_THRESHOLD,
   explorationLoopNudgeText,
   resetExplorationDriftStateForTests,
-} from "./plugins/defaults/exploration-drift/hooks/post-tool-use.js";
-import { defaultExplorationDriftPlugin } from "./plugins/defaults/index.js";
-import { runHook } from "./plugins/pipeline.js";
-import {
-  registerPlugin,
-  resetPluginRegistryForTests,
-} from "./plugins/registry.js";
-import type { Message, ToolResultContent } from "./providers/types.js";
+} from "./post-tool-use.js";
 
 const noopLogger: PluginLogger = {
   info: () => {},

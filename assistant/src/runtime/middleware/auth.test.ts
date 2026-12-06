@@ -28,11 +28,11 @@ class MockTwilioVoiceProvider {
     return;
   }
 }
-mock.module("./calls/twilio-provider.js", () => ({
+mock.module("../../calls/twilio-provider.js", () => ({
   TwilioVoiceProvider: MockTwilioVoiceProvider,
 }));
 
-import { useMemorySecureKeyMap } from "./__tests__/helpers/secure-keys.js";
+import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 
 // The REAL secure-keys module pinned to an empty memory backend: no provider
 // keys configured, no keychain access.
@@ -45,13 +45,13 @@ useMemorySecureKeyMap();
 // causing cross-test contamination.
 
 // Mock the oauth callback registry
-mock.module("./security/oauth-callback-registry.js", () => ({
+mock.module("../../security/oauth-callback-registry.js", () => ({
   consumeCallback: () => true,
   consumeCallbackError: () => true,
 }));
 
 // Mock call-store so WebSocket close handlers don't hit the real DB
-mock.module("./calls/call-store.js", () => ({
+mock.module("../../calls/call-store.js", () => ({
   getCallSession: () => null,
   getCallSessionByCallSid: () => null,
   updateCallSession: () => {},
@@ -59,8 +59,8 @@ mock.module("./calls/call-store.js", () => ({
   expirePendingQuestions: () => {},
 }));
 
-import { RuntimeHttpServer } from "./runtime/http-server.js";
-import { isPrivateAddress } from "./runtime/middleware/auth.js";
+import { RuntimeHttpServer } from "../http-server.js";
+import { isPrivateAddress } from "./auth.js";
 
 // ---------------------------------------------------------------------------
 // Helpers

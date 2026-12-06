@@ -9,29 +9,32 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { asConversation } from "./__tests__/helpers/mock-conversation.js";
+import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 
 process.env.DISABLE_HTTP_AUTH = "true";
 
-import { createGuardianGatewaySim } from "./__tests__/guardian-gateway-sim.js";
-import { ConfirmationResponse } from "./daemon/message-types/messages.js";
+import { createGuardianGatewaySim } from "../../__tests__/guardian-gateway-sim.js";
+import { ConfirmationResponse } from "../message-types/messages.js";
 
 const resolveMock = mock(() => undefined);
 
 // Sim-backed gateway client: `gatewaySim.state.decideCalls` records any
 // guardian-request status writes the handler under test performs.
 const gatewaySim = createGuardianGatewaySim();
-mock.module("./channels/gateway-guardian-requests.js", () => gatewaySim.module);
+mock.module(
+  "../../channels/gateway-guardian-requests.js",
+  () => gatewaySim.module,
+);
 
-mock.module("./runtime/pending-interactions.js", () => ({
+mock.module("../../runtime/pending-interactions.js", () => ({
   register: mock(() => {}),
   getByConversation: mock(() => []),
   resolvePendingInteraction: resolveMock,
 }));
 
 const realLocalActorIdentity =
-  await import("./runtime/local-actor-identity.js");
-mock.module("./runtime/local-actor-identity.js", () => ({
+  await import("../../runtime/local-actor-identity.js");
+mock.module("../../runtime/local-actor-identity.js", () => ({
   ...realLocalActorIdentity,
   resolveLocalAuthContext: () => ({
     scope: "local_v1",
@@ -42,8 +45,8 @@ mock.module("./runtime/local-actor-identity.js", () => ({
 import {
   clearConversations,
   setConversation,
-} from "./daemon/conversation-registry.js";
-import { handleConfirmationResponse } from "./daemon/handlers/conversations.js";
+} from "../conversation-registry.js";
+import { handleConfirmationResponse } from "./conversations.js";
 
 describe("handleConfirmationResponse guardian status sync", () => {
   beforeEach(() => {

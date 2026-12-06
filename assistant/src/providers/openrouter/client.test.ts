@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { getObjectProperty } from "../../util/object.js";
 import {
   extractOnlyList,
   OpenRouterProvider,
   withOpenRouterBodyExtras,
-} from "./providers/openrouter/client.js";
-import { getObjectProperty } from "./util/object.js";
+} from "./client.js";
 
 /** Expose the protected `buildExtraCreateParams` hook for assertion. */
 class ProbeOpenRouterProvider extends OpenRouterProvider {

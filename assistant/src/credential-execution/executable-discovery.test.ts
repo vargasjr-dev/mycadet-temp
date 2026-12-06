@@ -28,10 +28,7 @@ import { resolveIpcEndpoint } from "@mycadet/ipc-server-utils";
 import { CES_PROTOCOL_VERSION } from "@mycadet/service-contracts/credential-rpc";
 import { z } from "zod";
 
-import {
-  discoverCes,
-  discoverCesWithRetry,
-} from "./credential-execution/executable-discovery.js";
+import { discoverCes, discoverCesWithRetry } from "./executable-discovery.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
