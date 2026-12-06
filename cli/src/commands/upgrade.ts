@@ -86,9 +86,7 @@ function parseArgs(): UpgradeArgs {
         "  --force              Local/Docker assistants only: reinstall even when already on the target version",
       );
       console.log("");
-      console.log(
-        "  --skip-archive       Local/Docker only: skip the pre-upgrade backup",
-      );
+      console.log("  --skip-archive       skip the pre-upgrade backup");
       console.log("");
       console.log("Examples:");
       console.log(
@@ -364,16 +362,6 @@ export const upgrade = Object.assign(
       console.error(msg);
       emitCliError("ASSISTANT_NOT_FOUND", msg);
       process.exit(1);
-    }
-
-    if (skipArchive && entry.cloud !== "local" && entry.cloud !== "docker") {
-      reportUpgradeFailure({
-        ok: false,
-        code: "UNSUPPORTED_TOPOLOGY",
-        error:
-          "--skip-archive is supported only for local and Docker assistants.",
-      });
-      return;
     }
 
     if (prepare) {

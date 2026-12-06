@@ -59,12 +59,6 @@ export async function upgradeAssistant(
   const reporter = params.reporter;
   const entry = params.entry;
   try {
-    if (params.skipArchive && !isLocalEntry(entry) && !isDockerEntry(entry)) {
-      throw new UpgradeError(
-        "UNSUPPORTED_TOPOLOGY",
-        "--skip-archive is supported only for local and Docker assistants.",
-      );
-    }
     if (params.prepare) {
       await upgradePrepare(
         entry,
@@ -109,6 +103,7 @@ export async function upgradeAssistant(
     }
 
     if (isCloudEntry(entry)) {
+      // The cloud repins and reboots the existing VM without making an archive.
       await upgradeCloud({
         entry,
         version: params.version,

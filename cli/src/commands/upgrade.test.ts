@@ -148,6 +148,18 @@ describe("cadet upgrade assistant targeting", () => {
     );
   });
 
+  test("accepts --skip-archive when upgrading a cloud assistant", async () => {
+    process.argv = argvFor("--skip-archive");
+    const entry = { assistantId: "cloud-assistant", cloud: "cloud" } as const;
+    findAssistantMock.mockReturnValue(entry);
+
+    await upgrade();
+
+    expect(upgradeAssistantMock).toHaveBeenCalledWith(
+      expect.objectContaining({ entry, skipArchive: true }),
+    );
+  });
+
   test("an unresolved argument fails with the not-found error", async () => {
     process.argv = argvFor("ghost");
     findAssistantMock.mockReturnValue(null);
