@@ -26,7 +26,9 @@ function conversationTotals(id: string) {
     .from(conversations)
     .where(eq(conversations.id, id))
     .get();
-  if (!row) {throw new Error(`conversation ${id} missing`);}
+  if (!row) {
+    throw new Error(`conversation ${id} missing`);
+  }
   return {
     totalInputTokens: row.totalInputTokens,
     totalOutputTokens: row.totalOutputTokens,

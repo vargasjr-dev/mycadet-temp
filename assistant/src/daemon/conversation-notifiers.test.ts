@@ -54,8 +54,8 @@ describe("live-call question provenance", () => {
 
     const rows = getMessages(conversation.id);
     expect(rows).toHaveLength(1);
-    expect(
-      parseMessageMetadata(rows[0]!.metadata)?.provenanceTrustClass,
-    ).toBe("guardian");
+    expect(parseMessageMetadata(rows[0]!.metadata)?.provenanceTrustClass).toBe(
+      "guardian",
+    );
   });
 });

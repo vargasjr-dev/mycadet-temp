@@ -3469,7 +3469,9 @@ export function updateConversationTitle(
   }
 }
 
-let _usageWriteFaultsForTesting: { remaining: number; code: string } | undefined;
+let _usageWriteFaultsForTesting:
+  | { remaining: number; code: string }
+  | undefined;
 
 export function setUsageWriteFaultsForTesting(
   faults: { count: number; code: string } | undefined,
