@@ -1,75 +1,76 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
-import { startLoopbackListener } from "./cloud-login.js";
+import * as openBrowserModule from "./open-browser.js";
+import { deviceFlowLogin } from "./cloud-login.js";
 
-/** Resolve "settled"/"pending" — proves whether `waitForCode` resolved. */
-async function settleState(
-  p: Promise<unknown>,
-): Promise<"settled" | "pending"> {
-  return Promise.race([
-    p.then(
-      () => "settled" as const,
-      () => "settled" as const,
-    ),
-    new Promise<"pending">((r) => setTimeout(() => r("pending"), 50)),
-  ]);
+const REQUEST_BODY = {
+  request_id: "a".repeat(64),
+  poll_secret: "b".repeat(64),
+  verification_uri: "https://cloud.example.com/account/cli?request=" + "a".repeat(64),
+  user_code: "AAAAAAAA",
+  interval: 1,
+};
+
+function fetchStub(
+  pollResponses: Array<{ status: number; body?: unknown }>,
+): (input: string | URL | Request) => Promise<Response> {
+  let polls = 0;
+  return async (input) => {
+    const url = String(input);
+    if (url.endsWith("/auth/cli/start")) {
+      return Response.json(REQUEST_BODY, { status: 200 });
+    }
+    if (url.endsWith("/auth/cli/poll")) {
+      const next = pollResponses[Math.min(polls, pollResponses.length - 1)];
+      polls++;
+      return Response.json(next.body ?? { status: "pending" }, {
+        status: next.status,
+      });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  };
 }
 
-describe("startLoopbackListener", () => {
-  test("rejects a state-mismatched callback (CSRF) without settling", async () => {
-    const listener = await startLoopbackListener("expected-state");
-    try {
-      // Wrong state — the load-bearing CSRF check. Any local process can
-      // hit the loopback port, so a mismatched state must NOT deliver a code.
-      const res = await fetch(`${listener.redirectUri}?code=evil&state=wrong`);
-      expect(res.status).toBe(404);
-      expect(await settleState(listener.waitForCode)).toBe("pending");
-
-      // Wrong path on the right port is also ignored.
-      const noise = await fetch(
-        `${listener.redirectUri.replace("/auth/callback", "/evil")}?state=expected-state&code=c`,
-      );
-      expect(noise.status).toBe(404);
-      expect(await settleState(listener.waitForCode)).toBe("pending");
-
-      // A state-matched callback then settles it — the listener kept
-      // listening through the noise above.
-      const ok = await fetch(
-        `${listener.redirectUri}?code=good-code&state=expected-state`,
-      );
-      expect(ok.status).toBe(200);
-      expect(await listener.waitForCode).toBe("good-code");
-    } finally {
-      listener.close();
-    }
-  });
-
-  test("rejects on an error callback with the matching state", async () => {
-    const listener = await startLoopbackListener("st");
-    try {
-      const settled = listener.waitForCode.then(
-        () => null,
-        (e: Error) => e,
-      );
-      const res = await fetch(
-        `${listener.redirectUri}?error=access_denied&state=st`,
-      );
-      expect(res.status).toBe(400);
-      const err = await settled;
-      expect(err?.message).toMatch(/access_denied/);
-    } finally {
-      listener.close();
-    }
-  });
-
-  test("close rejects a pending waiter with the given reason", async () => {
-    const listener = await startLoopbackListener("st");
-    const settled = listener.waitForCode.then(
-      () => null,
-      (e: Error) => e,
+describe("deviceFlowLogin", () => {
+  test("opens the hosted landing page and polls until the code is approved", async () => {
+    const opened: string[] = [];
+    const restoreOpen = spyOn(openBrowserModule, "openBrowser").mockImplementation(
+      async (url: string) => {
+        opened.push(url);
+      },
     );
-    listener.close("Login timed out. Please try again.");
-    const err = await settled;
-    expect(err?.message).toMatch(/timed out/);
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fetchStub([
+      { status: 202 },
+      { status: 200, body: { session_token: "sess-token" } },
+    ]) as typeof fetch;
+    try {
+      const token = await deviceFlowLogin();
+      expect(token).toBe("sess-token");
+      expect(opened).toEqual([REQUEST_BODY.verification_uri]);
+    } finally {
+      restoreOpen.mockRestore();
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test("surfaces an expired approval instead of hanging", async () => {
+    const restoreOpen = spyOn(openBrowserModule, "openBrowser").mockImplementation(
+      async () => {},
+    );
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fetchStub([{ status: 410 }]) as typeof fetch;
+    try {
+      let error: string | null = null;
+      try {
+        await deviceFlowLogin();
+      } catch (err) {
+        error = err instanceof Error ? err.message : String(err);
+      }
+      expect(error).toContain("expired");
+    } finally {
+      restoreOpen.mockRestore();
+      globalThis.fetch = realFetch;
+    }
   });
 });

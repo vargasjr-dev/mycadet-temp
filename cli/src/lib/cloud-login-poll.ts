@@ -20,6 +20,10 @@ export async function pollingCloudLogin(
       init?: RequestInit,
     ) => Promise<Response>;
     log?: (message: string) => void;
+    /** Called once the cloud accepts the login request — the hosted
+     * landing URL and the code the user should see before confirming.
+     * The TTY login opens the browser here. */
+    onStarted?: (verificationUri: string, userCode: string) => void;
   } = {},
 ): Promise<string> {
   const request = options.fetch ?? loopbackSafeFetch;
@@ -34,6 +38,7 @@ export async function pollingCloudLogin(
     if (!started.ok)
       throw new Error(`Could not start terminal login (${started.status}).`);
     const login = requestSchema.parse(await started.json());
+    options.onStarted?.(login.verification_uri, login.user_code);
     log(`Open this URL to log in: ${login.verification_uri}`);
     log(
       `Confirm code ${login.user_code} in your browser. Waiting up to 5 minutes...`,
