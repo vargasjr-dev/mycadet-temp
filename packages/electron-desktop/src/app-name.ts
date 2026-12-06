@@ -1,4 +1,4 @@
-import { resolveEnvironmentName } from "@mycadet/shared";
+import { resolveEnvironmentName } from "@mycadet/shared/seeds";
 
 /**
  * The app's display name for this build's environment — production is

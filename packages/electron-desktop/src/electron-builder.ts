@@ -1,4 +1,7 @@
-import { resolveEnvironmentName, type CadetEnvironment } from "@mycadet/shared";
+import {
+  resolveEnvironmentName,
+  type CadetEnvironment,
+} from "@mycadet/shared/seeds";
 
 import { getAppName } from "./app-name";
 
