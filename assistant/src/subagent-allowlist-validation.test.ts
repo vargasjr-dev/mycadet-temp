@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { notifyParentTool } from "../tools/subagent/notify-parent.js";
-import { explicitTools } from "../tools/tool-manifest.js";
-import { SUBAGENT_ROLE_REGISTRY } from "./index.js";
-import { findUnknownAllowlistTools } from "./validate-allowlists.js";
+import { SUBAGENT_ROLE_REGISTRY } from "./subagent/types.js";
+import { findUnknownAllowlistTools } from "./subagent/validate-allowlists.js";
+import { notifyParentTool } from "./tools/subagent/notify-parent.js";
+import { explicitTools } from "./tools/tool-manifest.js";
 
 /** Union of every tool name referenced by any role allowlist. */
 function allReferencedToolNames(): Set<string> {
