@@ -12,7 +12,7 @@
     "./guardian-contract": "./src/guardian-contract.ts"
   },
   "scripts": {
-    "lint": "eslint . --max-warnings 419",
+    "lint": "eslint . --max-warnings 360",
     "test": "bun scripts/run-tests.ts",
     "typecheck": "bunx tsc --noEmit"
   },

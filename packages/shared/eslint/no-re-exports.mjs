@@ -133,4 +133,3 @@ const rule = {
 };
 
 export const noReExports = rule;
-export default rule;

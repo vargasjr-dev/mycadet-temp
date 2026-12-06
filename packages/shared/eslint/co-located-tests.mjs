@@ -4,32 +4,43 @@
  *
  * The repo's one placement pattern for tests is a co-located `*.test.ts`
  * sitting directly next to the source it covers (`clients/web` and
- * `electron-desktop` already live this way everywhere). The legacy shape —
- * a `__tests__/` directory holding the tests one level down — scatters a
- * module across two homes: the test is invisible from the source file's
- * own directory listing, every import sprouts an extra `../` rung, and
- * renaming or moving a module silently leaves its tests behind in a
- * directory nothing else references.
+ * `electron-desktop` already live this way everywhere). Two legacy shapes
+ * scatter a module across two homes:
  *
- * Flagged: a test file (basename matching `*.test.*` or `*.spec.*`) whose
- * path runs through a `__tests__/` directory segment.
+ * - a `__tests__/` directory holding the tests one level down — the test is
+ *   invisible from the source file's own directory listing, every import
+ *   sprouts an extra `../` rung, and renaming or moving a module silently
+ *   leaves its tests behind in a directory nothing else references
+ * - a test file whose basename names a module that is not beside it — the
+ *   test drifted away from its subject (or covers a module that has since
+ *   moved), and nothing in the subject's own directory listing says the
+ *   behavior is covered
+ *
+ * Flagged: a test file (basename matching `*.test.*` or `*.spec.*`) either
+ * running through a `__tests__/` directory segment or lacking a same-stem
+ * source file in its own directory.
  *
  * Not flagged:
- * - co-located tests (`src/x/foo.test.ts` next to `src/x/foo.ts`)
+ * - co-located tests (`src/x/foo.test.tsx` next to `src/x/foo.ts` — the
+ *   extension of the subject does not have to match the test's)
  * - non-test support files under `__tests__/` (fixtures, helpers) — they
  *   are not test entries; they migrate alongside the tests that use them
- * - any file outside a `__tests__/` segment, whatever its name
  *
  * The fix is mechanical: move the file up beside its source (strip the
  * `__tests__/` segment) and drop one `../` from each relative import
- * specifier. Land warn-only with a pin: the legacy flood gets counted
- * down, not grandfathered in.
+ * specifier, or merge it into the colocated test that already lives there.
+ * Land warn-only with a pin: the legacy flood gets counted down, not
+ * grandfathered in.
  */
 
-import { basename, relative } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
 
-/** Basenames a test entry can carry. */
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+/** Splits a test basename into its subject stem and script extension. */
+const TEST_STEM = /^(.*?)\.(?:test|spec)\.([cm]?[jt]sx?)$/;
+
+/** What a subject module can sit next to a test as. */
+const SOURCE_EXTENSIONS = ["ts", "tsx", "js", "jsx", "mjs", "cjs"];
 
 /**
  * Whether the linted file sits inside a `__tests__/` directory.
@@ -62,29 +73,37 @@ const rule = {
     type: "problem",
     docs: {
       description:
-        "Test files must sit beside the module they test, not in __tests__/ directories.",
+        "Test files must sit beside the module they test — colocated, with a source sibling.",
     },
     schema: [],
     messages: {
       misplaced:
         "Tests live beside their source — move this file out of `__tests__/` to '{{dest}}', directly next to the module it tests (each relative import specifier loses one `../`).",
+      missing:
+        "No sibling '{{stem}}' beside this test — test files live beside the module they test. Move this test next to its subject, or merge it into the colocated test that already does.",
     },
   },
 
   create(context) {
-    if (!TEST_FILE.test(basename(context.filename))) return {};
-    if (!inTestsDirectory(context.filename)) return {};
+    const match = TEST_STEM.exec(basename(context.filename));
+    if (!match) return {};
+
+    const misplaced = inTestsDirectory(context.filename);
+    const siblingExists = SOURCE_EXTENSIONS.some((ext) =>
+      existsSync(join(dirname(context.filename), `${match[1]}.${ext}`)),
+    );
+    if (!misplaced && siblingExists) return {};
 
     return {
       // One report per file: the violation is the file's home, not a line
-      // in it, so the pin counts misplaced FILES, not report sites.
+      // in it, so the pin counts drifted FILES, not report sites.
       Program(program) {
         context.report({
           node: program,
-          messageId: "misplaced",
-          data: {
-            dest: relative(context.cwd, coLocatedPath(context.filename)),
-          },
+          messageId: misplaced ? "misplaced" : "missing",
+          data: misplaced
+            ? { dest: relative(context.cwd, coLocatedPath(context.filename)) }
+            : { stem: match[1] },
         });
       },
     };
@@ -92,4 +111,3 @@ const rule = {
 };
 
 export const coLocatedTests = rule;
-export default rule;

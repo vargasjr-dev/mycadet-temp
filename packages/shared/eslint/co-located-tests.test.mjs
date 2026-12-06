@@ -1,7 +1,13 @@
 /**
  * Unit tests for the co-located-tests ESLint rule.
  *
- * Run with: `bun test packages/shared/eslint/co-located-tests.test.mjs`
+ * The rule consults the real filesystem for the sibling check, so the
+ * sibling-bearing cases pin real files inside this `eslint/` directory —
+ * every rule spec here is colocated with its rule module, which makes
+ * them valid-case fixtures for free. The `__tests__` cases keep synthetic
+ * paths: the misplaced report never consults the filesystem.
+ *
+ * Run with: `cd packages/shared && bun test eslint/co-located-tests.test.mjs`
  *
  * A passing run prints "Ran 0 tests". That is a reporting artifact, not a
  * skip: bun does not expose `describe` / `it` as globals to `.mjs`, so
@@ -9,10 +15,15 @@
  * bun's reporter. The cases still execute, a wrong expectation still throws,
  * and the process still exits non-zero. Verify by breaking a case on purpose.
  */
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
 
 import { coLocatedTests } from "./co-located-tests.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const beside = (name) => join(here, name);
 
 const ruleTester = new RuleTester({
   languageOptions: {
@@ -26,13 +37,16 @@ ruleTester.run("co-located-tests", coLocatedTests, {
   valid: [
     {
       name: "a test file beside its source is fine",
-      filename: "assistant/src/i18n/i18n.test.ts",
+      filename: beside("co-located-tests.test.mjs"),
       code: 'import { t } from "./i18n.js";\n\ntest("resolves", () => {});',
     },
     {
-      name: "a test file with no __tests__ segment anywhere is fine",
-      filename: "clients/web/src/domains/chat/hooks/use-chat.test.tsx",
-      code: 'test("renders", () => {});',
+      name: "the subject's extension may differ from the test's",
+      filename: join(
+        here,
+        "../../../clients/web/src/lib/error-reporting/capture-error.test.tsx",
+      ),
+      code: 'import { t } from "./i18n.js";\n\ntest("resolves", () => {});',
     },
     {
       name: "a non-test support file under __tests__ is not a misplaced test entry",
@@ -43,11 +57,6 @@ ruleTester.run("co-located-tests", coLocatedTests, {
       name: "a fixture under __tests__ is not flagged either",
       filename: "assistant/src/i18n/__tests__/fixtures/catalog.json.ts",
       code: "export const catalog = {};",
-    },
-    {
-      name: "a directory merely NAMED like a test is fine outside __tests__",
-      filename: "src/latest.test.ts",
-      code: "export const x = 1;",
     },
     {
       name: "default-filename scenarios (no __tests__) are fine",
@@ -99,6 +108,18 @@ ruleTester.run("co-located-tests", coLocatedTests, {
           data: { dest: "src/x/deep/nested.test.tsx" },
         },
       ],
+    },
+    {
+      name: "a test with no source sibling is flagged",
+      filename: beside("no-such-subject.test.mjs"),
+      code: 'test("drifted", () => {});',
+      errors: [{ messageId: "missing" }],
+    },
+    {
+      name: "a drifted test outside any __tests__ dir still flags",
+      filename: beside("no-such-subject.either.test.ts"),
+      code: 'test("x", () => {});',
+      errors: [{ messageId: "missing" }],
     },
   ],
 });
