@@ -18,6 +18,64 @@ Examples:
   $ assistant conversations clear`,
   subcommands: [
     {
+      name: "groups",
+      args: "<list|create|move>",
+      description: "List, create, and file conversations into sidebar groups",
+      helpText: `
+Manage the sidebar's conversation groups. Groups have a name and an id; names
+are matched case-insensitively. Built-in system groups: pinned, all (Recents),
+scheduled, background — they cannot be created or deleted.`,
+      subcommands: [
+        {
+          name: "list",
+          description: "List conversation groups",
+          helpText: `
+Lists every conversation group — system groups first, then custom ones.
+
+Examples:
+  $ assistant conversations groups list`,
+        },
+        {
+          name: "create",
+          args: "<name>",
+          description: "Create a sidebar group",
+          options: [
+            {
+              flags: "--icon <icon>",
+              description: "Icon name for the sidebar",
+            },
+          ],
+          helpText: `
+Creates a custom conversation group. A case-insensitive name match reuses the
+existing group instead of creating a duplicate; system groups cannot be recreated.
+
+Examples:
+  $ assistant conversations groups create "Work"
+  $ assistant conversations groups create "Travel" --icon plane`,
+        },
+        {
+          name: "move",
+          args: "<group>",
+          description: "File a conversation into a group",
+          options: [
+            {
+              flags: "--conversation <id>",
+              description: "Conversation to move (default: current)",
+            },
+          ],
+          helpText: `
+Files a conversation into a group, resolving the group by name
+(case-insensitive) or id. Defaults to the current conversation
+($__CONVERSATION_ID). Moving into pinned pins the conversation;
+scheduled and background demote it out of the Recents listing.
+
+Examples:
+  $ assistant conversations groups move Work
+  $ assistant conversations groups move Work --conversation abc123`,
+        },
+      ],
+    },
+    {
       name: "abort",
       args: "<conversationId>",
       description: "Stop a conversation's current generation and tools",

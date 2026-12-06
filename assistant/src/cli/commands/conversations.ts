@@ -17,6 +17,7 @@ import { shouldOutputJson, writeError, writeOutput } from "../output.js";
 import { tryResolveConversationId } from "../utils/conversation-id.js";
 import { conversationsHelp } from "./conversations.help.js";
 import { registerConversationsDeferCommand } from "./conversations-defer.js";
+import { registerConversationsGroupsCommand } from "./conversations-groups.js";
 import { registerConversationsImportCommand } from "./conversations-import.js";
 
 type ConversationSeedMessage = {
@@ -224,6 +225,7 @@ export function registerConversationsCommand(program: Command): void {
 
       registerConversationsImportCommand(conversations);
       registerConversationsDeferCommand(conversations);
+      registerConversationsGroupsCommand(conversations);
 
       // -------------------------------------------------------------------
       // list

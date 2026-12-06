@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { validateInferenceProfileKey } from "../../config/inference-profile-validation.js";
+import { resolveGroupReference } from "../../persistence/group-reference.js";
 import { throwIfCancelled } from "../../plugin-api/tool-cancellation.js";
 import { resolveCapabilities } from "../../runtime/capabilities.js";
 import { formatIntegrationSummary } from "../../schedule/integration-status.js";
@@ -25,7 +26,6 @@ import {
   CapabilityManifestSchema,
   resolveCapabilities as resolveWorkflowCapabilities,
 } from "../../workflows/capabilities.js";
-import { resolveGroupReference } from "../conversation-groups/group_shared.js";
 import { isAbortLikeError } from "../shared/abort.js";
 import {
   invalidToolInputResult,

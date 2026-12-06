@@ -6,9 +6,15 @@
  * PATCH  /v1/groups/:groupId     — update a group
  * DELETE /v1/groups/:groupId     — delete a group
  * POST   /v1/groups/reorder      — reorder groups
+ * PUT    /v1/conversations/:id/group — file a conversation into a group
  */
 import { z } from "zod";
 
+import {
+  batchSetConversationPlacement,
+  getConversation,
+  getDisplayMetaForConversations,
+} from "../../persistence/conversation-crud.js";
 import {
   createGroup,
   deleteGroup,
@@ -17,8 +23,12 @@ import {
   reorderGroups,
   updateGroup,
 } from "../../persistence/group-crud.js";
+import { resolveGroupReference } from "../../persistence/group-reference.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
-import { publishConversationListChanged } from "../sync/resource-sync-events.js";
+import {
+  publishConversationListAndMetadataChanged,
+  publishConversationListChanged,
+} from "../sync/resource-sync-events.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.js";
 import { parseBody } from "./parse-body.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -209,6 +219,55 @@ const reorderGroupsRequestSchema = z.object({
     .describe("Array of { groupId, sortPosition } objects"),
 });
 
+function handleSetConversationGroup({
+  pathParams = {},
+  body = {},
+}: RouteHandlerArgs) {
+  const conversationId = pathParams.id;
+  if (!conversationId || typeof conversationId !== "string") {
+    throw new BadRequestError("Missing conversation id");
+  }
+  const ref = body.group;
+  if (!ref || typeof ref !== "string" || !ref.trim()) {
+    throw new BadRequestError("Missing group reference (a group name or id)");
+  }
+  const resolved = resolveGroupReference(ref);
+  if ("error" in resolved) {
+    throw new BadRequestError(resolved.error);
+  }
+  const group = resolved.group;
+  const conversation = getConversation(conversationId);
+  if (!conversation) {
+    throw new NotFoundError(`No conversation found with id ${conversationId}`);
+  }
+
+  const meta = getDisplayMetaForConversations([conversationId]).get(
+    conversationId,
+  );
+  const alreadyInGroup = meta?.groupId === group.id;
+  let surfacedConversation = false;
+  if (!alreadyInGroup) {
+    batchSetConversationPlacement([{ id: conversationId, groupId: group.id }]);
+    publishConversationListAndMetadataChanged("reordered", [conversationId]);
+    const surfaces =
+      group.id === "system:pinned" || !group.id.startsWith("system:");
+    surfacedConversation =
+      conversation.conversationType !== "standard" && surfaces;
+  }
+
+  return {
+    ok: true,
+    conversationId,
+    groupId: group.id,
+    groupName: group.name,
+    alreadyInGroup,
+    pinned: group.id === "system:pinned",
+    demoted:
+      group.id === "system:scheduled" || group.id === "system:background",
+    surfacedConversation,
+  };
+}
+
 export const ROUTES: RouteDefinition[] = [
   {
     operationId: "groups_list",
@@ -325,6 +384,45 @@ export const ROUTES: RouteDefinition[] = [
       "403": {
         description: "Cannot reorder system groups",
       },
+    },
+  },
+  {
+    operationId: "setConversationGroup",
+    endpoint: "conversations/:id/group",
+    method: "PUT",
+    policy: {
+      requiredScopes: ["chat.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    handler: handleSetConversationGroup,
+    summary: "File a conversation into a group",
+    description:
+      "Resolve a group by id or case-insensitive name and move the " +
+      "conversation into it. Moving into system:pinned pins the " +
+      "conversation; system:scheduled and system:background demote it out " +
+      "of the Recents listing.",
+    tags: ["groups"],
+    pathParams: [{ name: "id", type: "uuid" }],
+    requestBody: z.object({
+      group: z.string().describe("Group name (case-insensitive) or id"),
+    }),
+    responseBody: z.object({
+      ok: z.boolean(),
+      conversationId: z.string(),
+      groupId: z.string(),
+      groupName: z.string(),
+      alreadyInGroup: z.boolean(),
+      pinned: z.boolean(),
+      demoted: z.boolean(),
+      surfacedConversation: z
+        .boolean()
+        .describe(
+          "The move surfaced a non-standard (hidden) conversation into the sidebar",
+        ),
+    }),
+    additionalResponses: {
+      "400": { description: "Unknown or ambiguous group reference" },
+      "404": { description: "Conversation not found" },
     },
   },
 ];

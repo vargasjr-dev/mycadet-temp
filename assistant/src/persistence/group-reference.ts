@@ -1,13 +1,9 @@
-import {
-  type ConversationGroupRow,
-  listGroups,
-} from "../../persistence/group-crud.js";
+import { type ConversationGroupRow, listGroups } from "./group-crud.js";
 
 /**
- * Resolve a model-supplied group reference (id or name) against the current
- * group list. Name matching is case-insensitive on the trimmed input; an id
- * match always wins. Returns an error string (for the tool result) when the
- * reference is missing or ambiguous.
+ * Resolve a group reference (id or name) against the current group list.
+ * Name matching is case-insensitive on the trimmed input; an id match always
+ * wins. Returns an error string when the reference is missing or ambiguous.
  */
 export function resolveGroupReference(
   reference: string,
@@ -38,7 +34,7 @@ export function resolveGroupReference(
     error:
       `No group named "${trimmed}". Available groups:\n` +
       formatGroupList(groups) +
-      "\nUse conversation_group_create to create a new group.",
+      "\nCreate the group first (assistant conversations groups create).",
   };
 }
 
