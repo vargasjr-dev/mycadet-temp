@@ -29,11 +29,6 @@ mock.module("./runtime/pending-interactions.js", () => ({
   resolvePendingInteraction: resolveMock,
 }));
 
-mock.module("./persistence/conversation-crud.js", () => ({
-  addMessage: mock(async () => ({ id: "persisted-message-id" })),
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
 const realLocalActorIdentity =
   await import("./runtime/local-actor-identity.js");
 mock.module("./runtime/local-actor-identity.js", () => ({

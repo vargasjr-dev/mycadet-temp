@@ -18,14 +18,6 @@ import { setConfig } from "../__tests__/helpers/set-config.js";
 // embedding backend is touched.
 setConfig("memory", { enabled: false, v2: { enabled: false } });
 
-mock.module("../persistence/conversation-crud.js", () => ({
-  addMessage: () => ({ id: "mock-msg-id" }),
-  getMessageById: () => null,
-  updateMessageContent: () => {},
-  provenanceFromTrustContext: () => ({}),
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
 mock.module("../persistence/llm-request-log-store.js", () => ({
   recordRequestLog: () => {},
   backfillMessageIdOnLogs: () => {},

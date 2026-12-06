@@ -7,35 +7,6 @@ import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
 // ── Module mocks (must come before any imports that transitively load these) ──
 
 // Mock conversation-crud before importing tool executors that depend on it.
-mock.module("./persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  setConversationOriginChannelIfUnset: () => {},
-  updateConversationContextWindow: () => {},
-  deleteMessageById: () => {},
-  updateConversationTitle: () => {},
-  updateConversationUsage: () => {},
-  addMessage: () => ({ id: "mock-msg-id" }),
-  getConversation: () => ({
-    id: "conv-1",
-    contextSummary: null,
-    contextCompactedMessageCount: 0,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalEstimatedCost: 0,
-    title: null,
-  }),
-  provenanceFromTrustContext: () => ({
-    source: "user",
-    trustContext: undefined,
-  }),
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  getMessages: () => null,
-  createConversation: () => ({ id: "mock-conv" }),
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
 /**
  * Captured messages from injectMessageIntoParent → findConversation → enqueueMessage.
  * Each test can read this after triggering a notification.

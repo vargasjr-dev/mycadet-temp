@@ -78,16 +78,6 @@ mock.module("@anthropic-ai/sdk", () => ({
 
 // Mock daemon collaborators the handler module imports at load time so the
 // handler-level tests below can drive `server_tool_complete` in isolation.
-mock.module("./persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  addMessage: () => ({ id: "mock-msg-id" }),
-  getMessageById: () => null,
-  updateMessageContent: () => {},
-  provenanceFromTrustContext: () => ({}),
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
 mock.module("./persistence/llm-request-log-store.js", () => ({
   recordRequestLog: () => {},
   backfillMessageIdOnLogs: () => {},

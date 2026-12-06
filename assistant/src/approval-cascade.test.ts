@@ -36,34 +36,6 @@ mock.module("./config/skill-state.js", () => ({
   resolveSkillStates: () => [],
 }));
 
-mock.module("./persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  setConversationOriginChannelIfUnset: () => {},
-  updateConversationContextWindow: () => {},
-  deleteMessageById: () => {},
-  provenanceFromTrustContext: () => ({
-    source: "user",
-    trustContext: undefined,
-  }),
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  getMessages: () => [],
-  getConversation: () => ({
-    id: "conv-1",
-    contextSummary: null,
-    contextCompactedMessageCount: 0,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalEstimatedCost: 0,
-  }),
-  createConversation: () => ({ id: "conv-1" }),
-  addMessage: () => ({ id: `msg-${Date.now()}` }),
-  updateConversationUsage: () => {},
-  updateConversationTitle: () => {},
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
 mock.module("./persistence/conversation-queries.js", () => ({
   listConversations: () => [],
 }));

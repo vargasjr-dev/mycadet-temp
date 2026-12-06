@@ -35,13 +35,6 @@ mock.module("../../persistence/conversation-key-store.js", () => ({
 
 const mockAddMessage = mock(() => {});
 
-mock.module("../../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  addMessage: mockAddMessage,
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
 const MOCK_TOOLS = [
   {
     name: "test_tool",

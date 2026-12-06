@@ -105,12 +105,6 @@ mock.module("./prompts/system-prompt.js", () => ({
   buildSubagentSystemPrompt: () => "subagent system",
 }));
 
-mock.module("./persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  getConversationOverrideProfile: () => undefined,
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
 const anthropicStub = { name: "anthropic" };
 
 mock.module("./providers/registry.js", () => ({

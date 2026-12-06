@@ -10,14 +10,6 @@ import pino from "pino";
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 
-mock.module("../persistence/conversation-crud.js", () => ({
-  addMessage: () => ({ id: "mock-msg-id" }),
-  getMessageById: () => null,
-  updateMessageContent: () => {},
-  provenanceFromTrustContext: () => ({}),
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
 mock.module("../persistence/llm-request-log-store.js", () => ({
   recordRequestLog: () => {},
   backfillMessageIdOnLogs: () => {},

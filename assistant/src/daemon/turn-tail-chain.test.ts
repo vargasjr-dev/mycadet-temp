@@ -68,13 +68,6 @@ mock.module("../notifications/assistant-reply-producer.js", () => ({
 }));
 
 const realCrud = await import("../persistence/conversation-crud.js");
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...realCrud,
-  // No conversation row: the tail's truncation and disk-sync steps
-  // short-circuit, keeping these tests on the notify wiring.
-  getConversation: () => null,
-}));
-
 const { runDeferredTurnTail } = await import("./conversation-turn-finalize.js");
 
 const rlog = pino({ level: "silent" });

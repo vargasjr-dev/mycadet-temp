@@ -44,20 +44,6 @@ mock.module("./config/loader.js", () => ({
 
 // ── Persistence mocks (same shape as tool-preview-lifecycle.test.ts) ─────
 
-mock.module("./persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  getConversation: () => null,
-  getMessageById: () => null,
-  updateMessageContent: () => {},
-  markMessageContentInflight: () => {},
-  finalizeMessageContent: () => {},
-  provenanceFromTrustContext: () => ({}),
-  reserveMessage: () => "reserved-message-id",
-  recordConversationPersistedSeq: () => {},
-  getConversationPersistedSeq: () => null,
-}));
-
 mock.module("./persistence/conversation-disk-view.js", () => ({
   syncMessageToDisk: () => {},
 }));
