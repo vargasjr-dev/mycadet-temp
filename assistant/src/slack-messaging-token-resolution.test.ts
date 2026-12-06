@@ -60,7 +60,6 @@ mock.module("./messaging/providers/slack/client.js", () => ({}));
 mock.module("./messaging/providers/gmail/client.js", () => ({
   GMAIL_REQUIRED_SCOPES: ["https://www.googleapis.com/auth/gmail.readonly"],
 }));
-mock.module("./messaging/providers/gmail/people-client.js", () => ({}));
 
 // Telegram client stubs
 mock.module("./messaging/providers/telegram-bot/client.js", () => ({}));
