@@ -4,8 +4,8 @@ process.title = "cadet-assistant";
 import { type StopTask, type Task } from "@mycadet/shared/lifecycle";
 import { config as dotenvConfig } from "dotenv";
 
-import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
 import { startAppPinReconcileSweep } from "./apps/app-pin-reconciler.js";
+import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
 import { reconcileCallsOnStartup } from "./calls/call-recovery.js";
 import { TwilioVoiceProvider } from "./calls/twilio-provider.js";
 import { expireInteractionBoundGuardianRequests } from "./channels/gateway-guardian-requests.js";

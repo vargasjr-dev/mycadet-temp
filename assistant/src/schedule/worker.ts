@@ -23,12 +23,12 @@ import { registerWorkerPluginSurface } from "../plugins/worker-plugin-surface.js
 import { disableStreamSeqStamping } from "../runtime/assistant-stream-state.js";
 import { getScheduleWorkerPidPath, getSignalsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
-import { reconcilePluginSchedules } from "./plugin-schedule-reconciler.js";
-import { recoverStaleSchedules } from "./schedule-recovery.js";
 import {
   cleanupWorkerPidFile,
   startWorkerPidFileGuard,
 } from "../util/worker-process.js";
+import { reconcilePluginSchedules } from "./plugin-schedule-reconciler.js";
+import { recoverStaleSchedules } from "./schedule-recovery.js";
 import { runDueSchedulesOnce } from "./scheduler.js";
 import {
   bootstrapScheduleWorkerMcp,
