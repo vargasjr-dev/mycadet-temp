@@ -38,8 +38,12 @@ function useVellumOffer(): VellumOffer {
   return offer;
 }
 
-/** Resume the host's saved assistant; welcome is only for an empty host. */
-export function StartupPage() {
+/** Resume the host's saved assistant. An empty host and an unauthenticated
+ * one both land on the welcome front door: no local config means a first
+ * run (or a lapsed session), not a pairing problem — the iOS native shell's
+ * own first-launch routing makes the same call ("the pair page is a dead
+ * end that assumes a self-hosted host printing pairing codes"). The
+ * welcome's CTAs own what follows. */export function StartupPage() {
   const { state } = useAssistantRequest({});
   const offer = useVellumOffer();
 
@@ -53,9 +57,7 @@ export function StartupPage() {
   if (state.status === "selection") {
     return <Navigate to={routes.account.selectAssistant} replace />;
   }
-  if (state.status === "unauthenticated") {
-    return <Navigate to={routes.account.pair} replace />;
-  }
+  if (state.status === "unauthenticated") return <WelcomeScreen />;
   return (
     <Navigate
       to={routes.assistant}
