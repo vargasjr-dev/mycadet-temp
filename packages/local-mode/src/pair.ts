@@ -529,6 +529,34 @@ function expiredCode(): PairingFailure {
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The fingerprint of a reply minted by the gateway itself: every gateway
+ * error path answers `{ error: { code, message } }`. A pairing failure
+ * status that arrives without it was produced by whatever sits between this
+ * device and the gateway — a proxy that does not forward the pairing routes,
+ * or an assistant too old to carry them.
+ */
+function isGatewayErrorEnvelope(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.error)) {
+    return false;
+  }
+  return typeof value.error.code === "string";
+}
+
+function routeMissing(): PairingFailure {
+  return {
+    ok: false,
+    reason: "route-missing",
+    status: 404,
+    error:
+      "That address does not serve the pairing endpoint. If a proxy fronts the assistant, forward /v1/remote-web/ to it; pairing needs an assistant of 0.10.0 or newer.",
+  };
+}
+
 function unreachableAssistant(): PairingFailure {
   return {
     ok: false,
@@ -880,6 +908,11 @@ export async function pairingStart(
   }
   // A refused mint leaves nothing spent, so the same address is worth another
   // attempt; a 200 that is not a challenge is a reply this device cannot use.
+  // The gateway never answers the mint with 401/404/410, so those statuses
+  // came from something between this device and the pairing route.
+  if (posted.status === 401 || posted.status === 404 || posted.status === 410) {
+    return routeMissing();
+  }
   if (posted.status !== 200) {
     return retryableGatewayReply(posted.status);
   }
@@ -1018,12 +1051,14 @@ export async function pairingPoll({
     };
   }
 
-  // The gateway answers an unknown, expired, denied, or already-spent device
-  // code alike: the attempt is over and needs a fresh code.
+  // A 401/404/410 carrying the gateway's error envelope is its verdict on the
+  // code; the same statuses without one never came from the gateway, so the
+  // route is what failed. Either way the attempt is over.
   if (posted.status === 401 || posted.status === 404 || posted.status === 410) {
+    const gatewayAnswered = isGatewayErrorEnvelope(posted.body);
     pendingPairings.delete(key);
     session.abort.abort();
-    return expiredCode();
+    return gatewayAnswered ? expiredCode() : routeMissing();
   }
   // Anything else left the code exchangeable (the gateway releases it on a
   // repairable failure), so the session stays pollable and the failure is
