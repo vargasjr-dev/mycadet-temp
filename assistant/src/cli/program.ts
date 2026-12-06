@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 
+// New CLI commands invoke the logic they need directly — `cliIpcCall` is
+// deprecated. See AGENTS.md in this directory.
 import { Command } from "commander";
 
 import { getWorkspaceDir } from "../util/layout.js";
