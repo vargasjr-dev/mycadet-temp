@@ -21,9 +21,11 @@ const DEPS_TO_INLINE = [...SHARED_DESKTOP_INLINE_DEPS];
 
 // The installer shortcut and `app.setAppUserModelId` must agree, so the
 // builder config is the single source of the id.
-const { appId } = createRequire(import.meta.url)(
-  "./electron-builder.config.cjs",
-) as { appId: string };
+const { appId } = (
+  createRequire(import.meta.url)("./electron-builder.config.ts") as {
+    default: { appId: string };
+  }
+).default;
 
 const ownBuildVersion = JSON.stringify(resolveVersion());
 

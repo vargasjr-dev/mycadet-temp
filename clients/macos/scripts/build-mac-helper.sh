@@ -32,7 +32,7 @@ fi
 
 # Per-environment helper identity so side-by-side installs (e.g. Cadet +
 # Cadet Dev) get distinct TCC entries instead of colliding on one shared
-# bundle id. Mirrors the app's appId scheme in electron-builder.config.cjs;
+# bundle id. Mirrors the app's appId scheme in electron-builder.config.ts;
 # production keeps the bare id so existing grants persist.
 ENV="${CADET_ENVIRONMENT:-local}"
 if [ "$ENV" = "production" ]; then

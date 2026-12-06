@@ -228,7 +228,7 @@ jobs:
           AZURE_TRUSTED_SIGNING_PROFILE: mycadet
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-        run: bunx electron-builder --win --config electron-builder.config.cjs --publish never
+        run: bunx electron-builder --win --config electron-builder.config.ts --publish never
 
       - name: Verify signatures
         shell: pwsh

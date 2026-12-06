@@ -1,7 +1,7 @@
 {
   "entry": [
     "electron.vite.config.ts",
-    "electron-builder.config.cjs",
+    "electron-builder.config.ts",
     "scripts/afterSign.js",
     "scripts/afterPack.js",
     "src/main/index.ts",

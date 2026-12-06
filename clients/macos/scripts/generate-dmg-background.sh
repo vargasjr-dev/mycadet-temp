@@ -32,7 +32,7 @@ let scale = CGFloat(Double(CommandLine.arguments[2])!)
 let title = CommandLine.arguments[3]
 let subtitle = CommandLine.arguments[4]
 
-// Logical canvas — must match dmg.window in electron-builder.config.cjs.
+// Logical canvas — must match dmg.window in electron-builder.config.ts.
 // We render directly into a `scale`-times-larger pixel buffer (rep.size ==
 // pixel dimensions) and scale every coordinate ourselves, so the geometry is
 // deterministic regardless of NSBitmapImageRep point/pixel behavior.

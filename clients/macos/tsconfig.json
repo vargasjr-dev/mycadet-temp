@@ -19,7 +19,8 @@
     "src/**/*.ts",
     "scripts/**/*.ts",
     "electron.vite.config.ts",
-    "test-setup.ts"
+    "test-setup.ts",
+    "electron-builder.config.ts"
   ],
   "exclude": ["out/**", "dist/**", "node_modules/**"]
 }

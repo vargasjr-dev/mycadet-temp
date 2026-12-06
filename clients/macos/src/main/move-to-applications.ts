@@ -13,7 +13,7 @@ import {
 import { log } from "@mycadet/electron-desktop";
 
 // Build-time define (see electron.vite.config.ts) — the same CADET_ENVIRONMENT
-// that electron-builder.config.cjs derives `productName` from.
+// that electron-builder.config.ts derives `productName` from.
 declare const __CADET_ENVIRONMENT__: string;
 
 /**
@@ -22,7 +22,7 @@ declare const __CADET_ENVIRONMENT__: string;
  * name to the bundle Info.plist (`CFBundleName`), not into the asar'd
  * package.json, so `app.getName()` returns the package `name` (`@mycadet/macos`)
  * for packaged builds. We instead mirror the per-environment derivation in
- * electron-builder.config.cjs so the two always agree. (Setting it via
+ * electron-builder.config.ts so the two always agree. (Setting it via
  * `app.setName()` is avoided — that would shift the production `userData` path.)
  */
 function productDisplayName(): string {

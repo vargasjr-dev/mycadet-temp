@@ -60,7 +60,7 @@ runBun([
   "electron-builder",
   "--win",
   "--config",
-  "electron-builder.config.cjs",
+  "electron-builder.config.ts",
   "--publish",
   "never",
 ]);

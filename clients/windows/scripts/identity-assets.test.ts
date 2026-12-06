@@ -8,17 +8,21 @@ const requireCjs = createRequire(import.meta.url);
 const windowsDir = path.resolve(import.meta.dir, "..");
 
 const loadBuilderConfig = (environment: string) => {
-  const configPath = requireCjs.resolve("../electron-builder.config.cjs");
+  const configPath = requireCjs.resolve("../electron-builder.config.ts");
   const previous = process.env.CADET_ENVIRONMENT;
   process.env.CADET_ENVIRONMENT = environment;
   delete requireCjs.cache[configPath];
   try {
-    return requireCjs(configPath) as {
-      extraResources: Array<{ from: string; to: string }>;
-      win: { icon: string };
-      nsis: { installerIcon: string; uninstallerIcon: string };
-      toolsets: { winCodeSign: string };
-    };
+    return (
+      requireCjs(configPath) as {
+        default: {
+          extraResources: Array<{ from: string; to: string }>;
+          win: { icon: string };
+          nsis: { installerIcon: string; uninstallerIcon: string };
+          toolsets: { winCodeSign: string };
+        };
+      }
+    ).default;
   } finally {
     if (previous === undefined) {
       delete process.env.CADET_ENVIRONMENT;

@@ -10,9 +10,11 @@ import { argValue } from "./cli-args";
 
 const windowsDir = path.resolve(import.meta.dir, "..");
 const requireCjs = createRequire(import.meta.url);
-const { productName } = requireCjs("../electron-builder.config.cjs") as {
-  productName: string;
-};
+const { productName } = (
+  requireCjs("../electron-builder.config.ts") as {
+    default: { productName: string };
+  }
+).default;
 const packageName = requireCjs("../package.json").name as string;
 const env = process.env.CADET_ENVIRONMENT || "local";
 const scheme = env === "production" ? "cadet" : `cadet-${env}`;

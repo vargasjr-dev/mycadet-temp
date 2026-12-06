@@ -1,25 +1,29 @@
-// @ts-check
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
 
-const { spawnSync } = require("node:child_process");
-const { existsSync } = require("node:fs");
-const path = require("node:path");
+import type { Configuration } from "electron-builder";
 
-const { resolveDesktopIdentity } = require("@mycadet/electron-desktop/electron-builder");
+import { resolveDesktopIdentity } from "@mycadet/electron-desktop/electron-builder";
 
-const { environment, bucketEnv, productName, appId, schemes } =
-  resolveDesktopIdentity();
-
-const targetArch =
-  process.env.ELECTRON_TARGET_ARCH ||
-  (process.arch === "arm64" ? "arm64" : "x64");
+const targetArch: "x64" | "arm64" =
+  process.env.ELECTRON_TARGET_ARCH === "arm64" ||
+  (process.env.ELECTRON_TARGET_ARCH !== "x64" && process.arch === "arm64")
+    ? "arm64"
+    : "x64";
 const msbuildPlatform = targetArch === "arm64" ? "ARM64" : "x64";
 
-const iconEnvironment = ["local", "dev", "staging", "production"].includes(environment)
+const { environment, bucketEnv, productName, electronConfig } =
+  resolveDesktopIdentity();
+
+const iconEnvironment = ["local", "dev", "staging", "production"].includes(
+  environment,
+)
   ? environment
   : "production";
 const appIcon = `build-resources/icons/${iconEnvironment}/icon.ico`;
 
-const requireEnv = (name) => {
+const requireEnv = (name: string): string => {
   const value = process.env[name];
   if (!value) {
     throw new Error(
@@ -33,7 +37,7 @@ const requireEnv = (name) => {
 // WINDOWS_SIGNING_PROVIDER and electron-builder signs every exe/dll/node in
 // the app, the NSIS uninstaller, and the installer. Unset means unsigned
 // (local packs and CI smoke).
-const resolveSigning = () => {
+const resolveSigning = (): Partial<NonNullable<Configuration["win"]>> => {
   const provider = process.env.WINDOWS_SIGNING_PROVIDER;
   const timestampUrl =
     process.env.WINDOWS_SIGNING_TIMESTAMP_URL ||
@@ -75,7 +79,18 @@ const resolveSigning = () => {
         signtoolOptions: {
           publisherName: requireEnv("WINDOWS_SIGNING_PUBLISHER_NAME"),
           signingHashAlgorithms: ["sha256"],
-          sign: async ({ path: file }) => {
+          sign: async (task) => {
+            // electron-builder's declared sign-task type omits the signed
+            // file's path even though the runtime task carries it.
+            const file =
+              "path" in task && typeof task.path === "string"
+                ? task.path
+                : undefined;
+            if (!file) {
+              throw new Error(
+                "signing task did not carry the path of the file to sign",
+              );
+            }
             const command = template.replaceAll("{file}", `"${file}"`);
             const result = spawnSync(command, {
               shell: true,
@@ -96,7 +111,7 @@ const resolveSigning = () => {
   }
 };
 
-const runBun = (args, label) => {
+const runBun = (args: string[], label: string) => {
   const result = spawnSync("bun", args, {
     cwd: __dirname,
     stdio: "inherit",
@@ -109,22 +124,22 @@ const runBun = (args, label) => {
 
 // Enumerates every packaged executable and DLL (and later the installer)
 // into dist/signing-manifest-<arch>.json for signature verification.
-const enumerateSignableFiles = (args) =>
+const enumerateSignableFiles = (args: string[]) =>
   runBun(["scripts/after-pack.ts", ...args], "after-pack enumeration");
 
 const buildElectronEntrypoints = () => {
-  if (!existsSync(path.join(__dirname, "resources", "app-dist", "index.html"))) {
+  if (
+    !existsSync(path.join(__dirname, "resources", "app-dist", "index.html"))
+  ) {
     throw new Error(
-      "resources/app-dist/index.html is missing — run `bun run build:app` before packing, else the packaged app cannot serve its renderer over app:// (white screen)",
+      "resources/app-dist/index.html is missing — run `bun run build:runtime` before packing, else the packaged app cannot serve its renderer over app:// (white screen)",
     );
   }
   return runBun(["run", "build"], "Electron build");
 };
 
-/** @type {import("electron-builder").Configuration} */
-module.exports = {
-  appId,
-  productName,
+const config: Configuration = {
+  ...electronConfig,
   toolsets: {
     winCodeSign: "1.1.0",
   },
@@ -134,21 +149,16 @@ module.exports = {
     channel: "latest",
     url: `https://storage.googleapis.com/mycadet-${bucketEnv}-releases/win-electron/${targetArch}/`,
   },
-  directories: {
-    output: "dist",
-  },
   // Only the electron-vite output belongs in app.asar. Without this allowlist
   // electron-builder packs the whole project dir, shipping resources/ (the
   // ~1GB cli-runtime included) a second time inside the asar. Production
   // node_modules are collected from the dependency tree regardless of these
   // patterns.
   files: ["out/main/**", "out/preload/**", "package.json"],
-  // Requires `bun run build:web` (resources/web-dist), `bun run build:runtime`
-  // (resources/cli-runtime), `bun run build:native-helper` (resources/
-  // native-helper/<arch>), `bun run build:preview-handler` (native COM
-  // build output), and `bun run build:app` (resources/app-dist — the app
-  // shell document app:// serves) to exist before packing. The assistant
-  // web bundle ships once, inside cli-runtime/web-dist.
+  // Requires the web frontend (resources/web-dist), the CLI runtime
+  // (resources/cli-runtime), the native helper (resources/native-helper),
+  // and the preview handler (native COM build output) to exist before
+  // packing. The assistant web bundle ships once, inside cli-runtime/web-dist.
   extraResources: [
     {
       from: `resources/native-helper/${targetArch}`,
@@ -199,18 +209,6 @@ module.exports = {
     deleteAppDataOnUninstall: false,
     include: "scripts/installer.nsh",
   },
-  protocols: [
-    {
-      name: "Cadet Deep Links",
-      schemes,
-    },
-  ],
-  fileAssociations: [
-    {
-      ext: "cadet",
-      name: "Cadet Bundle",
-    },
-  ],
   beforePack: buildElectronEntrypoints,
   afterPack: async (context) => {
     enumerateSignableFiles([
@@ -240,3 +238,5 @@ module.exports = {
     }
   },
 };
+
+export default config;

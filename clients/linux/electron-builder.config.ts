@@ -1,22 +1,20 @@
-// @ts-check
+import type { Configuration } from "electron-builder";
 
-const { bucketEnv, productName, appId, schemes } =
-  require("@mycadet/electron-desktop/electron-builder").resolveDesktopIdentity();
+import { resolveDesktopIdentity } from "@mycadet/electron-desktop/electron-builder";
 
-const targetArch =
-  process.env.ELECTRON_TARGET_ARCH ||
-  (process.arch === "arm64" ? "arm64" : "x64");
+const targetArch: "x64" | "arm64" =
+  process.env.ELECTRON_TARGET_ARCH === "arm64" ||
+  (process.env.ELECTRON_TARGET_ARCH !== "x64" && process.arch === "arm64")
+    ? "arm64"
+    : "x64";
 
-/** @type {import("electron-builder").Configuration} */
-module.exports = {
-  appId,
-  productName,
+const { bucketEnv, electronConfig } = resolveDesktopIdentity();
+
+const config: Configuration = {
+  ...electronConfig,
   publish: {
     provider: "generic",
     url: `https://storage.googleapis.com/mycadet-${bucketEnv}-releases/linux-electron/${targetArch}/`,
-  },
-  directories: {
-    output: "dist",
   },
   extraResources: [
     { from: "resources/bun", to: "bun" },
@@ -39,16 +37,6 @@ module.exports = {
     vendor: "Cadet AI",
     executableName: "cadet-linux",
   },
-  protocols: [
-    {
-      name: "Cadet Deep Links",
-      schemes,
-    },
-  ],
-  fileAssociations: [
-    {
-      ext: "cadet",
-      name: "Cadet Bundle",
-    },
-  ],
 };
+
+export default config;

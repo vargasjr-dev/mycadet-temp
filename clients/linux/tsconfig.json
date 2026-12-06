@@ -15,6 +15,6 @@
     "isolatedModules": true,
     "types": ["node", "bun", "vite/client"]
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "electron.vite.config.ts"],
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "electron.vite.config.ts", "electron-builder.config.ts"],
   "exclude": ["out/**", "dist/**", "node_modules/**"]
 }

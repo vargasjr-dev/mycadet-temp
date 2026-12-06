@@ -51,7 +51,7 @@ const isCaptureMediaRequest = (
  * a permission failure the user was never given a chance to answer. The two
  * pieces the OS side needs, `NSCameraUsageDescription` and
  * `com.apple.security.device.camera`, are already declared in
- * `electron-builder.config.cjs` and `scripts/entitlements/app.plist`.
+ * `electron-builder.config.ts` and `scripts/entitlements/app.plist`.
  */
 export const shouldGrantPermissionRequest = (
   permission: PermissionRequestName,

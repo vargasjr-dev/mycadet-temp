@@ -10,7 +10,7 @@ const path = require("path");
 const { Arch } = require("builder-util");
 const { findIdentity } = require("app-builder-lib/out/codeSign/macCodeSign");
 
-// `lipo -archs` names the x64 slice x86_64, and electron-builder.config.cjs
+// `lipo -archs` names the x64 slice x86_64, and electron-builder.config.ts
 // only ever targets one of these two.
 const NOTIFIER_SLICE = {
   arm64: "arm64",
@@ -215,7 +215,7 @@ exports.default = async function afterSign(context) {
   console.log(
     `afterSign: re-signing ${productName}.app with identity="${identity.name}"`,
   );
-  // Read back the decision electron-builder.config.cjs already made, rather
+  // Read back the decision electron-builder.config.ts already made, rather
   // than re-reading the environment: only a build configured with a
   // provisioning profile may carry the restricted Communication Notifications
   // entitlement, and this pass has to sign the same set electron-builder did.

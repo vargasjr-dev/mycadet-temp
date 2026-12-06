@@ -28,7 +28,7 @@ Electron main process over a custom
 **How:** At build time, `bun run build:app` builds `clients/app/` and copies
 `clients/app/dist/standalone/` into `resources/app-dist`; `electron-builder`
 packs it into the app's
-`extraResources` (see `electron-builder.config.cjs`). No network request is
+`extraResources` (see `electron-builder.config.ts`). No network request is
 involved at runtime — the protocol handler reads files from the local bundle
 and falls back to its `index.html` for client-side routes.
 
@@ -52,7 +52,7 @@ The packaged app updates over the wire via
 Configuration lives in `src/main/auto-update.ts`:
 
 - **Feed URL** — a cloud storage bucket per environment and architecture
-  (see `electron-builder.config.cjs`'s `publish` config).
+  (see `electron-builder.config.ts`'s `publish` config).
 - **`autoDownload: true`** — updates download silently in the background.
 - **`autoInstallOnAppQuit: true`** — installs on next quit, not mid-session.
 - **Poll interval** — checks on launch, then every 4 hours.
@@ -273,7 +273,7 @@ which `electron-builder` packs to `bin/notifier/` and `scripts/afterSign.js`
 re-signs with `inherit.plist`. `ELECTRON_TARGET_ARCH` picks the architecture,
 defaulting to the host's so a local `bun run setup` on any Mac builds an addon
 that machine's Electron can load. `pack.sh` exports the variable (arm64 unless
-it is already set, the same default `electron-builder.config.cjs` uses), so a
+it is already set, the same default `electron-builder.config.ts` uses), so a
 pack builds the addon for the app it is packaging rather than for the builder.
 The script fails when the compiled slice is
 not the one that was asked for, and `afterSign.js` fails again when the packed
@@ -282,7 +282,7 @@ not load and the app quietly falls back to plain notifications.
 
 **Provisioning profile switch.** `com.apple.developer.usernotifications.communication`
 is a restricted entitlement: an app declaring it without an authorizing
-provisioning profile is killed at launch. `electron-builder.config.cjs` sets
+provisioning profile is killed at launch. `electron-builder.config.ts` sets
 `mac.provisioningProfile` only when `CADET_MAC_PROVISIONING_PROFILE` names a
 profile that exists on disk, and throws when the variable is set to a file that
 is not there rather than quietly signing the plain entitlements under a name
@@ -294,7 +294,7 @@ packs, before exporting the variable. An unset secret is a warning saying the
 native notifier ships disabled.
 
 That build signs with an entitlements plist derived at pack time by
-`scripts/entitlements/derive-communication-entitlements.js`, which reads
+`scripts/entitlements/derive-communication-entitlements.ts`, which reads
 `scripts/entitlements/app.plist`, adds the one restricted key, and writes
 `build/entitlements/app-communication.plist` (gitignored), so `app.plist` stays
 the only place the entitlement set is edited. `scripts/afterSign.js` re-signs

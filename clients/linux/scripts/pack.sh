@@ -89,7 +89,7 @@ bash scripts/generate-cli-lockfile.sh
 bunx electron-vite build
 
 echo "Creating Linux package with electron-builder..."
-bunx electron-builder --config electron-builder.config.cjs --linux --publish never
+bunx electron-builder --config electron-builder.config.ts --linux --publish never
 
 if [ "$OPEN_AFTER_BUILD" = true ]; then
   # Newest .AppImage wins. dist/ may hold stale packages from prior envs.

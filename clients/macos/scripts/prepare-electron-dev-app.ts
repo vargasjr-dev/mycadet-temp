@@ -33,7 +33,7 @@ const DOCK_BUST_MARKER = ELECTRON_DIST_DIR
 // (notificationsNotAllowed). Stamp our own owned identifier so the dev app
 // gets a clean authorization prompt. The env rides as a subdomain of the
 // packaged prod id (`ai.mycadet.electron.<env>`); prod itself carries no
-// subdomain prefix (electron-builder.config.cjs).
+// subdomain prefix (electron-builder.config.ts).
 const CADET_ENVIRONMENT = process.env.CADET_ENVIRONMENT || "local";
 const DEV_BUNDLE_ID =
   CADET_ENVIRONMENT === "production"

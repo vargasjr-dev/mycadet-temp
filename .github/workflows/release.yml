@@ -1746,7 +1746,7 @@ jobs:
       - name: Provision the Communication Notifications profile
         env:
           MAC_PROVISIONING_PROFILE: ${{ secrets.MAC_PROVISIONING_PROFILE }}
-          # electron-builder.config.cjs derives the app id from
+          # electron-builder.config.ts derives the app id from
           # CADET_ENVIRONMENT, which the pack step below sets to production.
           EXPECTED_BUNDLE_ID: ai.mycadet.electron
         run: |

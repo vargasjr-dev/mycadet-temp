@@ -1,14 +1,15 @@
-// @ts-check
+import { existsSync } from "node:fs";
 
-const fs = require("fs");
+import type { Configuration } from "electron-builder";
 
-const {
-  deriveCommunicationEntitlements,
-} = require("./scripts/entitlements/derive-communication-entitlements");
+import { resolveDesktopIdentity } from "@mycadet/electron-desktop/electron-builder";
 
-const targetArch = process.env.ELECTRON_TARGET_ARCH || "arm64";
+import { deriveCommunicationEntitlements } from "./scripts/entitlements/derive-communication-entitlements";
 
-const { bucketEnv, productName, appId, schemes } = require("@mycadet/electron-desktop/electron-builder").resolveDesktopIdentity();
+const targetArch: "x64" | "arm64" =
+  process.env.ELECTRON_TARGET_ARCH === "x64" ? "x64" : "arm64";
+
+const { bucketEnv, productName, electronConfig } = resolveDesktopIdentity();
 
 // The helper is named exactly as the app — the same productName, and the
 // same name build-mac-helper.sh derives from getAppName() when it writes
@@ -28,7 +29,7 @@ const helperBundleName = productName;
 // to decode the profile, so the build stops rather than quietly shipping the
 // plain entitlements under a name that says otherwise.
 const provisioningProfile = process.env.CADET_MAC_PROVISIONING_PROFILE || "";
-if (provisioningProfile && !fs.existsSync(provisioningProfile)) {
+if (provisioningProfile && !existsSync(provisioningProfile)) {
   throw new Error(
     `CADET_MAC_PROVISIONING_PROFILE names ${provisioningProfile}, which does not exist`,
   );
@@ -37,16 +38,11 @@ const entitlements = provisioningProfile
   ? deriveCommunicationEntitlements()
   : "./scripts/entitlements/app.plist";
 
-/** @type {import("electron-builder").Configuration} */
-module.exports = {
-  appId,
-  productName,
+const config: Configuration = {
+  ...electronConfig,
   publish: {
     provider: "generic",
     url: `https://storage.googleapis.com/mycadet-${bucketEnv}-releases/mac-electron/${targetArch}/`,
-  },
-  directories: {
-    output: "dist",
   },
   // Only the electron-vite output belongs in app.asar. Without this allowlist
   // electron-builder packs the whole project dir: the Swift helper build tree,
@@ -76,12 +72,6 @@ module.exports = {
   ],
   afterPack: "./scripts/afterPack.js",
   afterSign: "./scripts/afterSign.js",
-  protocols: [
-    {
-      name: "Cadet Deep Links",
-      schemes,
-    },
-  ],
   fileAssociations: [
     {
       ext: "cadet",
@@ -152,3 +142,5 @@ module.exports = {
     ],
   },
 };
+
+export default config;

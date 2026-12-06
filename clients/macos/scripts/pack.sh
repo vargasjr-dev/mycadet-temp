@@ -82,7 +82,7 @@ bash scripts/build-notifier.sh
 bun run build:app
 bash scripts/generate-cli-lockfile.sh
 electron-vite build
-electron-builder --config electron-builder.config.cjs --publish always
+electron-builder --config electron-builder.config.ts --publish always
 
 if [ "$OPEN_AFTER_BUILD" = true ]; then
   # Newest .app wins — dist/ may hold stale apps from prior envs.

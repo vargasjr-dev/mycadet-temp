@@ -153,7 +153,7 @@ describe("notifier addon path in a packaged app", () => {
     });
   });
 
-  // electron-builder.config.cjs packs resources/notifier to `bin/notifier`, so
+  // electron-builder.config.ts packs resources/notifier to `bin/notifier`, so
   // a change to either side has to move with the other.
   test("resolves the addon under the packed bin/notifier/<arch>", () => {
     getNotifier();
