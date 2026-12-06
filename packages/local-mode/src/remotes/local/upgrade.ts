@@ -41,6 +41,7 @@ export interface UpgradeLocalParams {
   /** The caller's own release version — the default target. */
   cliVersion?: string;
   force: boolean;
+  skipArchive?: boolean;
   reporter: LifecycleReporter;
 }
 
@@ -154,23 +155,29 @@ export async function upgradeLocal(
   );
   await new Promise((r) => setTimeout(r, 500));
 
-  await broadcastUpgradeEvent(
-    adminUrl,
-    entry.assistantId,
-    buildProgressEvent(UPGRADE_PROGRESS.BACKING_UP),
-  );
-  log("📦 Creating pre-upgrade backup...");
-  const backupPath = await createBackup(entry.assistantId, {
-    prefix: `${entry.assistantId}-pre-upgrade`,
-    description: `Pre-upgrade snapshot before ${currentVersion ?? "unknown"} → ${targetVersion}`,
-  });
-  if (backupPath) {
-    log(`   Backup saved: ${backupPath}\n`);
-    pruneOldBackups(entry.assistantId, 3);
+  let backupPath: string | null = null;
+  if (params.skipArchive) {
+    log("Skipping pre-upgrade archive (--skip-archive).");
   } else {
-    warn(
-      "⚠️  Pre-upgrade backup failed — continuing WITHOUT a backup; this upgrade cannot be rolled back from one.",
+    await broadcastUpgradeEvent(
+      adminUrl,
+      entry.assistantId,
+      buildProgressEvent(UPGRADE_PROGRESS.BACKING_UP),
     );
+    log("📦 Creating pre-upgrade backup...");
+    backupPath = await createBackup(entry.assistantId, {
+      reporter,
+      prefix: `${entry.assistantId}-pre-upgrade`,
+      description: `Pre-upgrade snapshot before ${currentVersion ?? "unknown"} → ${targetVersion}`,
+    });
+    if (backupPath) {
+      log(`   Backup saved: ${backupPath}\n`);
+      pruneOldBackups(entry.assistantId, 3);
+    } else {
+      warn(
+        "⚠️  Pre-upgrade backup failed — continuing WITHOUT a backup; this upgrade cannot be rolled back from one.",
+      );
+    }
   }
 
   await broadcastUpgradeEvent(

@@ -137,6 +137,17 @@ describe("cadet upgrade assistant targeting", () => {
     );
   });
 
+  test("passes --skip-archive through to a local upgrade", async () => {
+    process.argv = argvFor("--skip-archive");
+    findAssistantMock.mockReturnValue(makeLocalEntry());
+
+    await upgrade();
+
+    expect(upgradeAssistantMock).toHaveBeenCalledWith(
+      expect.objectContaining({ skipArchive: true }),
+    );
+  });
+
   test("an unresolved argument fails with the not-found error", async () => {
     process.argv = argvFor("ghost");
     findAssistantMock.mockReturnValue(null);

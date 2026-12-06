@@ -23,7 +23,7 @@ cd "$(dirname "$0")/../meta"
 
 jq --arg v "$VERSION" '
   .version = $v |
-  .bin = { "cadet-dev": .bin.cadet, "cadet": "./bin/cadet-production.js", "mycadet": "./bin/cadet-production.js", "assistant": .bin.assistant, "gateway": .bin.gateway } |
+  .bin = { "cadet-dev": "./bin/cadet-dev.js", "cadet": "./bin/cadet-production.js", "mycadet": "./bin/cadet-production.js", "assistant": .bin.assistant, "gateway": .bin.gateway } |
   .dependencies["@mycadet/app"] = $v |
   .dependencies["@mycadet/assistant"] = $v |
   .dependencies["@mycadet/cli"] = $v |
@@ -33,6 +33,12 @@ jq --arg v "$VERSION" '
 ' package.json > tmp && mv tmp package.json
 
 mkdir -p bin
+cat > bin/cadet-dev.js <<'EOF'
+#!/usr/bin/env bun
+process.env.CADET_ENVIRONMENT = "dev";
+import("@mycadet/cli");
+EOF
+
 cat > bin/cadet-production.js <<'EOF'
 #!/usr/bin/env bun
 // Dev-channel launcher for the `cadet` and `mycadet` names: force the

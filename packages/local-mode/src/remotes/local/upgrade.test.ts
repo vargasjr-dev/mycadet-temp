@@ -170,13 +170,14 @@ const CLI_VERSION = "0.8.12";
 const TARGET = "v0.8.12";
 
 /** Drive the leg the way the CLI's command does for an explicit version. */
-function runLeg() {
+function runLeg(skipArchive = false) {
   const entry = makeLocalEntry();
   return upgradeLocal({
     entry,
     version: TARGET,
     cliVersion: CLI_VERSION,
     force: false,
+    skipArchive,
     reporter: consoleLifecycleReporter,
   });
 }
@@ -303,6 +304,15 @@ describe("targetVersionFromCli", () => {
 });
 
 describe("upgradeLocal", () => {
+  test("skips the backup and still stages and starts the new runtime", async () => {
+    await runLeg(true);
+
+    expect(createBackupMock).not.toHaveBeenCalled();
+    expect(pruneOldBackupsMock).not.toHaveBeenCalled();
+    expect(ensureLocalRuntimeMock).toHaveBeenCalled();
+    expect(wakeLocalMock).toHaveBeenCalled();
+  });
+
   test("restarts local assistant processes and records upgrade lifecycle", async () => {
     await runLeg();
 

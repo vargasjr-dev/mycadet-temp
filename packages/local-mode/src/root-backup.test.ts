@@ -182,7 +182,18 @@ afterEach(async () => {
 describe("root tar backup", () => {
   test("initializes a fresh stopped instance with complete roots", async () => {
     const { root, entry, file, dir } = await fixture();
-    await packRoot(root, file);
+    await writeFile(
+      join(root, "workspace", "archive-progress.bin"),
+      Buffer.alloc(2 * 1024 ** 2),
+    );
+    const progress: string[] = [];
+    await packRoot(root, file, (message) => progress.push(message));
+    expect(progress[0]).toBe(
+      "Archiving workspace and databases (0.0 MB/2.0 MB)...",
+    );
+    expect(progress.at(-1)).toBe(
+      "Archiving workspace and databases (2.0 MB/2.0 MB)...",
+    );
     const destination = join(dir, "fresh-instance");
     await mkdir(destination);
     const fresh = {

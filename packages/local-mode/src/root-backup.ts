@@ -1,19 +1,22 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
-import { readlinkSync } from "node:fs";
+import { createWriteStream, readlinkSync } from "node:fs";
 import {
   chmod,
   cp,
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   rename,
   rm,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
+import { Transform } from "node:stream";
+import { createGzip } from "node:zlib";
 import { pipeline } from "node:stream/promises";
 import * as tar from "tar";
 import { z } from "zod";
@@ -45,53 +48,102 @@ import { execOutput } from "./exec";
 import { ownerFilePath, releaseLock, tryBreakStaleLock } from "./lockfile-lock";
 
 /** Plain tar root layout; no credential decoding or logical workspace transformation. */
-export async function packRoot(root: string, output: string): Promise<void> {
+export async function packRoot(
+  root: string,
+  output: string,
+  log?: (message: string) => void,
+): Promise<void> {
   await mkdir(dirname(resolve(output)), { recursive: true });
   const partial = `${resolve(output)}.${randomUUID()}.partial`;
   // Pre-create privately: tar must never briefly create a world-readable backup.
   await writeFile(partial, "", { mode: 0o600, flag: "wx" });
   try {
-    await tar.c(
-      {
-        cwd: root,
-        file: partial,
-        gzip: true,
-        strict: true,
-        portable: true,
-        filter: (path, stat) => {
-          if (!persistent(stat)) return false;
-          if (
-            "isFile" in stat
-              ? stat.isSymbolicLink()
-              : stat.type === "SymbolicLink"
-          ) {
-            // A link the validator would reject is skipped instead of failing
-            // the whole pack: one bad store symlink in node_modules must not
-            // cost the user their pre-upgrade backup.
-            let target = "";
-            try {
-              target = readlinkSync(resolve(root, path));
-            } catch {
-              target = "";
-            }
-            if (unsafeLinkTarget(path, target)) {
-              console.warn(
-                `Backup skipped unsafe link: ${path} -> ${target || "(unreadable)"}`,
-              );
-              return false;
-            }
+    const options = {
+      cwd: root,
+      strict: true,
+      portable: true,
+      filter: (path, stat) => {
+        if (!persistent(stat)) return false;
+        if (
+          "isFile" in stat
+            ? stat.isSymbolicLink()
+            : stat.type === "SymbolicLink"
+        ) {
+          // A link the validator would reject is skipped instead of failing
+          // the whole pack: one bad store symlink in node_modules must not
+          // cost the user their pre-upgrade backup.
+          let target = "";
+          try {
+            target = readlinkSync(resolve(root, path));
+          } catch {
+            target = "";
           }
-          return true;
-        },
+          if (unsafeLinkTarget(path, target)) {
+            console.warn(
+              `Backup skipped unsafe link: ${path} -> ${target || "(unreadable)"}`,
+            );
+            return false;
+          }
+        }
+        return true;
       },
-      [...STATE_ROOTS],
-    );
+    } satisfies tar.TarOptionsWithAliasesAsyncNoFile;
+    if (log) {
+      const total = 1024 + (await estimateTarBytes(root));
+      const unit = total >= 1024 ** 3 ? "GB" : "MB";
+      const divisor = unit === "GB" ? 1024 ** 3 : 1024 ** 2;
+      let bytes = 0;
+      const report = (completed: number, expected = total) =>
+        log(
+          `Archiving workspace and databases (${(completed / divisor).toFixed(1)} ${unit}/${(expected / divisor).toFixed(1)} ${unit})...`,
+        );
+      const meter = new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+          bytes += chunk.length;
+          callback(null, chunk);
+        },
+      });
+      report(0);
+      const timer = setInterval(() => report(Math.min(bytes, total)), 5000);
+      try {
+        await pipeline(
+          tar.c(options, [...STATE_ROOTS]),
+          meter,
+          createGzip(),
+          createWriteStream(partial),
+        );
+      } finally {
+        clearInterval(timer);
+      }
+      report(bytes, bytes);
+    } else {
+      await tar.c({ ...options, file: partial, gzip: true }, [...STATE_ROOTS]);
+    }
     // Validate our own artifact before publishing it, including safe link topology.
     await validateRootArchive(partial);
     await rename(partial, resolve(output));
   } finally {
     await rm(partial, { force: true });
   }
+}
+
+/** Estimate uncompressed tar bytes: each entry has a 512-byte header and
+ * regular files pad to a full block. Extended headers can add a few bytes. */
+async function estimateTarBytes(
+  root: string,
+  paths: readonly string[] = STATE_ROOTS,
+): Promise<number> {
+  let bytes = 0;
+  for (const name of paths) {
+    const path = join(root, name);
+    const stat = await lstat(path);
+    if (!persistent(stat)) continue;
+    bytes += 512;
+    if (stat.isFile()) bytes += Math.ceil(stat.size / 512) * 512;
+    if (stat.isDirectory())
+      bytes += await estimateTarBytes(path, await readdir(path));
+  }
+  return bytes;
 }
 
 function archivePath(path: string): string {
@@ -622,7 +674,7 @@ async function captureBackup(
     if (!slept.ok) throw new Error(slept.error);
     running = slept.wasRunning;
     stopped = true;
-    log("Archiving workspace and databases (this can take a while)...");
+    log("Staging workspace and databases...");
     await captureRoot(entry, stage);
     log(`Snapshot staged at ${stage}`);
     if (running) {
@@ -630,8 +682,7 @@ async function captureBackup(
       await wakeOrFail(entry, { reporter });
       stopped = false;
     }
-    log("Packing backup archive...");
-    await packRoot(stage, output);
+    await packRoot(stage, output, log);
   } finally {
     try {
       if (running && stopped) await wakeOrFail(entry, { reporter });

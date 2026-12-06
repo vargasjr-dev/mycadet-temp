@@ -133,7 +133,16 @@ if (binName) {
   if (!originalBin) {
     die("cannot rename the bin: the manifest has no 'cadet' bin");
   }
-  manifest.bin = { [binName]: originalBin };
+  let bin = originalBin;
+  if (binName === "cadet-dev") {
+    bin = "./src/cadet-dev.ts";
+    writeFileSync(
+      join(CLI_DIR, bin),
+      '#!/usr/bin/env bun\nprocess.env.CADET_ENVIRONMENT = "dev";\nawait import("./index.js");\n',
+      { mode: 0o755 },
+    );
+  }
+  manifest.bin = { [binName]: bin };
   writeManifest(cliManifestPath, manifest);
 }
 
@@ -154,10 +163,11 @@ const canonicalTarball = join(outDir, "package.tgz");
 if (packed !== canonicalTarball) {
   renameSync(packed, canonicalTarball);
 }
-run(
-  `bun scripts/strip-bundled-field-from-tarball.mjs ${canonicalTarball}`,
-  { cwd: ROOT },
-);
+run(`bun scripts/strip-bundled-field-from-tarball.mjs ${canonicalTarball}`, {
+  cwd: ROOT,
+});
 
 const publishedName = readManifest(cliManifestPath).name;
-console.log(`packed ${publishedName} (${basename(canonicalTarball)}) into ${outDir}`);
+console.log(
+  `packed ${publishedName} (${basename(canonicalTarball)}) into ${outDir}`,
+);

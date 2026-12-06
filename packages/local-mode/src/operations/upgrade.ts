@@ -39,6 +39,7 @@ interface UpgradeAssistantParams {
   cliVersion?: string;
   /** local/docker: reinstall even when already on the target. */
   force?: boolean;
+  skipArchive?: boolean;
   /** cloud: wait for the platform to confirm completion (default true). */
   wait?: boolean;
   /** macOS pre-upgrade phase: backup + notify, no version swap. */
@@ -58,8 +59,19 @@ export async function upgradeAssistant(
   const reporter = params.reporter;
   const entry = params.entry;
   try {
+    if (params.skipArchive && !isLocalEntry(entry) && !isDockerEntry(entry)) {
+      throw new UpgradeError(
+        "UNSUPPORTED_TOPOLOGY",
+        "--skip-archive is supported only for local and Docker assistants.",
+      );
+    }
     if (params.prepare) {
-      await upgradePrepare(entry, params.version ?? null, reporter);
+      await upgradePrepare(
+        entry,
+        params.version ?? null,
+        reporter,
+        params.skipArchive,
+      );
       return { ok: true };
     }
 
@@ -78,6 +90,7 @@ export async function upgradeAssistant(
         version: params.version ?? null,
         cliVersion: params.cliVersion ?? "",
         force: params.force ?? false,
+        skipArchive: params.skipArchive,
         reporter: reporter ?? consoleLifecycleReporter,
       });
       return { ok: true, version: params.version ?? undefined };
@@ -89,6 +102,7 @@ export async function upgradeAssistant(
         version: params.version ?? null,
         cliVersion: params.cliVersion,
         force: params.force ?? false,
+        skipArchive: params.skipArchive,
         reporter: reporter ?? consoleLifecycleReporter,
       });
       return { ok: true, version: version ?? undefined };
@@ -141,6 +155,7 @@ export async function upgradePrepare(
   entry: LockfileAssistant,
   version: string | null,
   reporter?: LifecycleReporter,
+  skipArchive = false,
 ): Promise<void> {
   const log = (msg: string): void => reporter?.log(msg) ?? console.log(msg);
   const warn = (msg: string): void => reporter?.warn(msg) ?? console.warn(msg);
@@ -162,27 +177,33 @@ export async function upgradePrepare(
     `[assistant-upgrade] Starting: ${currentVersion} → ${targetVersion}`,
   );
 
-  // 3. Progress: saving backup
-  await broadcastUpgradeEvent(
-    gatewayUrl,
-    entry.assistantId,
-    buildProgressEvent("Saving a backup of your data…"),
-  );
-
-  // 4. Create backup
-  const backupPath = await createBackup(entry.assistantId, {
-    prefix: `${entry.assistantId}-pre-upgrade`,
-    description: `Pre-upgrade snapshot before ${currentVersion} → ${targetVersion}`,
-  });
-
-  if (!backupPath)
-    warn(
-      "⚠️  Pre-upgrade backup failed — continuing WITHOUT a backup; this update cannot be rolled back from one.",
+  let backupPath: string | null = null;
+  if (skipArchive) {
+    log("Skipping pre-upgrade archive (--skip-archive).");
+  } else {
+    // 3. Progress: saving backup
+    await broadcastUpgradeEvent(
+      gatewayUrl,
+      entry.assistantId,
+      buildProgressEvent("Saving a backup of your data…"),
     );
 
-  // 5. Prune old backups (keep 3)
-  if (backupPath) {
-    pruneOldBackups(entry.assistantId, 3);
+    // 4. Create backup
+    backupPath = await createBackup(entry.assistantId, {
+      prefix: `${entry.assistantId}-pre-upgrade`,
+      reporter,
+      description: `Pre-upgrade snapshot before ${currentVersion} → ${targetVersion}`,
+    });
+
+    if (!backupPath)
+      warn(
+        "⚠️  Pre-upgrade backup failed — continuing WITHOUT a backup; this update cannot be rolled back from one.",
+      );
+
+    // 5. Prune old backups (keep 3)
+    if (backupPath) {
+      pruneOldBackups(entry.assistantId, 3);
+    }
   }
 
   // 6. Progress: installing update

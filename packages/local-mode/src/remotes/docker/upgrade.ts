@@ -45,6 +45,7 @@ export interface UpgradeDockerParams {
   /** The caller's own release version — the fallback image tag. */
   cliVersion: string;
   force: boolean;
+  skipArchive?: boolean;
   reporter: LifecycleReporter;
 }
 
@@ -215,25 +216,30 @@ export async function upgradeDocker(
   }
 
   // Capture complete persistent roots before replacing any services.
-  await broadcastUpgradeEvent(
-    gatewayUrl,
-    entry.assistantId,
-    buildProgressEvent(UPGRADE_PROGRESS.BACKING_UP),
-  );
-  log("📦 Creating pre-upgrade backup...");
-  const backupPath = await createBackup(entry.assistantId, {
-    prefix: `${entry.assistantId}-pre-upgrade`,
-    description: `Pre-upgrade snapshot before ${currentVersion ?? "unknown"} → ${versionTag}`,
-    reporter,
-  });
-  if (backupPath) {
-    log(`   Backup saved: ${backupPath}\n`);
-    // Clean up old pre-upgrade backups, keep last 3
-    pruneOldBackups(entry.assistantId, 3);
+  let backupPath: string | null = null;
+  if (params.skipArchive) {
+    log("Skipping pre-upgrade archive (--skip-archive).");
   } else {
-    warn(
-      "⚠️  Pre-upgrade backup failed — continuing WITHOUT a backup; this upgrade cannot be rolled back from one.",
+    await broadcastUpgradeEvent(
+      gatewayUrl,
+      entry.assistantId,
+      buildProgressEvent(UPGRADE_PROGRESS.BACKING_UP),
     );
+    log("📦 Creating pre-upgrade backup...");
+    backupPath = await createBackup(entry.assistantId, {
+      prefix: `${entry.assistantId}-pre-upgrade`,
+      description: `Pre-upgrade snapshot before ${currentVersion ?? "unknown"} → ${versionTag}`,
+      reporter,
+    });
+    if (backupPath) {
+      log(`   Backup saved: ${backupPath}\n`);
+      // Clean up old pre-upgrade backups, keep last 3
+      pruneOldBackups(entry.assistantId, 3);
+    } else {
+      warn(
+        "⚠️  Pre-upgrade backup failed — continuing WITHOUT a backup; this upgrade cannot be rolled back from one.",
+      );
+    }
   }
 
   await broadcastUpgradeEvent(

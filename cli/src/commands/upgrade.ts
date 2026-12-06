@@ -21,10 +21,7 @@ import {
   isCliErrorCategory,
 } from "../lib/cli-error.js";
 import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
-import {
-  isAppServerRunning,
-  restartAppServer,
-} from "../lib/servers/common.js";
+import { isAppServerRunning, restartAppServer } from "../lib/servers/common.js";
 import { isTunnelRunning, restartTunnel } from "../lib/tunnel.js";
 
 interface UpgradeArgs {
@@ -35,6 +32,7 @@ interface UpgradeArgs {
   finalize: boolean;
   noWait: boolean;
   force: boolean;
+  skipArchive: boolean;
 }
 
 // Flags that consume the following argv token as a value, rather than a
@@ -51,6 +49,7 @@ function parseArgs(): UpgradeArgs {
   let finalize = false;
   let noWait = false;
   let force = false;
+  let skipArchive = false;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -87,6 +86,10 @@ function parseArgs(): UpgradeArgs {
         "  --force              Local/Docker assistants only: reinstall even when already on the target version",
       );
       console.log("");
+      console.log(
+        "  --skip-archive       Local/Docker only: skip the pre-upgrade backup",
+      );
+      console.log("");
       console.log("Examples:");
       console.log(
         "  cadet upgrade                              # Upgrade the active assistant to the CLI's version",
@@ -120,6 +123,8 @@ function parseArgs(): UpgradeArgs {
       noWait = true;
     } else if (arg === "--force") {
       force = true;
+    } else if (arg === "--skip-archive") {
+      skipArchive = true;
     } else if (!arg.startsWith("-")) {
       // Positional token, part of a possibly multi-word display name.
       // Collected up front via `parseAssistantTargetArg` above.
@@ -153,7 +158,25 @@ function parseArgs(): UpgradeArgs {
     process.exit(1);
   }
 
-  return { name, version, latest, prepare, finalize, noWait, force };
+  if (skipArchive && finalize) {
+    console.error("Error: --skip-archive cannot be combined with --finalize.");
+    emitCliError(
+      "UNKNOWN",
+      "--skip-archive cannot be combined with --finalize",
+    );
+    process.exit(1);
+  }
+
+  return {
+    name,
+    version,
+    latest,
+    prepare,
+    finalize,
+    noWait,
+    force,
+    skipArchive,
+  };
 }
 
 /**
@@ -268,7 +291,7 @@ async function resolveLatestStableTagCli(): Promise<string> {
 
 async function resolveLatestAndMaybeSelfUpdate(
   name: string | null,
-  flags: { noWait: boolean; force: boolean },
+  flags: { noWait: boolean; force: boolean; skipArchive: boolean },
 ): Promise<string> {
   const latestTag = await resolveLatestStableTagCli();
   const currentTag = cliPkg.version ? `v${cliPkg.version}` : null;
@@ -303,6 +326,7 @@ async function resolveLatestAndMaybeSelfUpdate(
     reexecArgs.push("--version", latestTag);
     if (flags.noWait) reexecArgs.push("--no-wait");
     if (flags.force) reexecArgs.push("--force");
+    if (flags.skipArchive) reexecArgs.push("--skip-archive");
 
     console.log(`🚀 Re-running upgrade with updated CLI...\n`);
     const reexecResult = spawnSync("cadet", reexecArgs, {
@@ -322,8 +346,16 @@ async function resolveLatestAndMaybeSelfUpdate(
 export const upgrade = Object.assign(
   async function upgrade(): Promise<void> {
     ignoreHangupSignals();
-    const { name, version, latest, prepare, finalize, noWait, force } =
-      parseArgs();
+    const {
+      name,
+      version,
+      latest,
+      prepare,
+      finalize,
+      noWait,
+      force,
+      skipArchive,
+    } = parseArgs();
     const entry = findAssistant(name);
     if (!entry) {
       const msg = name
@@ -334,12 +366,23 @@ export const upgrade = Object.assign(
       process.exit(1);
     }
 
+    if (skipArchive && entry.cloud !== "local" && entry.cloud !== "docker") {
+      reportUpgradeFailure({
+        ok: false,
+        code: "UNSUPPORTED_TOPOLOGY",
+        error:
+          "--skip-archive is supported only for local and Docker assistants.",
+      });
+      return;
+    }
+
     if (prepare) {
       const result = await upgradeAssistant({
         entry,
         version,
         cliVersion: cliVersionTag,
         prepare: true,
+        skipArchive,
         reporter: consoleLifecycleReporter,
       });
       reportUpgradeFailure(result);
@@ -368,6 +411,7 @@ export const upgrade = Object.assign(
           : await resolveLatestAndMaybeSelfUpdate(name, {
               noWait,
               force,
+              skipArchive,
             });
     }
 
@@ -376,6 +420,7 @@ export const upgrade = Object.assign(
       version: effectiveVersion,
       cliVersion: cliVersionTag,
       force,
+      skipArchive,
       wait: !noWait,
       reporter: consoleLifecycleReporter,
     });
