@@ -3,6 +3,14 @@ import { defineConfig } from "eslint/config";
 import simpleImportSort from "eslint-plugin-simple-import-sort";
 
 import cliNoDaemonInternals from "./eslint-rules/cli-no-daemon-internals.js";
+import cliNoIpcCall from "./eslint-rules/cli-no-ipc-call.js";
+
+const cliPlugin = {
+  rules: {
+    "no-daemon-internals": cliNoDaemonInternals,
+    "no-ipc-call": cliNoIpcCall,
+  },
+};
 
 const eslintConfig = defineConfig([
   ...baseEslintConfig(),
@@ -149,10 +157,21 @@ const eslintConfig = defineConfig([
       "src/cli/commands/**/__tests__/**",
       "src/cli/commands/**/*.test.ts",
     ],
-    plugins: {
-      cli: { rules: { "no-daemon-internals": cliNoDaemonInternals } },
-    },
+    plugins: { cli: cliPlugin },
     rules: { "cli/no-daemon-internals": "error" },
+  },
+  // `cli/no-ipc-call` bans the deprecated cliIpcCall family across src/cli —
+  // commands invoke the logic they need directly instead. Warning-severity by
+  // design: existing call sites migrate as they are touched, counted down by
+  // the --max-warnings pin in scripts/lint.ts.
+  {
+    files: ["src/cli/**/*.ts"],
+    ignores: [
+      "src/cli/commands/**/__tests__/**",
+      "src/cli/commands/**/*.test.ts",
+    ],
+    plugins: { cli: cliPlugin },
+    rules: { "cli/no-ipc-call": "warn" },
   },
   {
     // The plugin ships from baseEslintConfig; here the daemon opts into the

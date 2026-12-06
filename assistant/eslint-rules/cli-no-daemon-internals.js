@@ -84,7 +84,7 @@ const rule = {
     },
     messages: {
       hoistedDaemonImport:
-        "CLI command hoists daemon-internal module '{{source}}'. Import it lazily inside the action (`await import(...)`) so it stays out of the CLI's static graph. See src/cli/AGENTS.md.",
+        "CLI command hoists daemon-internal module '{{source}}'. Import it lazily inside the action (`await import(...)`) so it stays out of the CLI's static graph. See src/cli/commands/conversations-groups.ts for the shape.",
     },
     schema: [],
   },
