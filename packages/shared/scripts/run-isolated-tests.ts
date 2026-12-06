@@ -277,9 +277,8 @@ async function runBunTest(
   });
 
   let timedOut = false;
-  let killTimer: ReturnType<typeof setTimeout> | null = null;
   let graceTimer: ReturnType<typeof setTimeout> | null = null;
-  killTimer = setTimeout(() => {
+  const killTimer = setTimeout(() => {
     timedOut = true;
     proc.kill("SIGTERM");
     graceTimer = setTimeout(() => {
@@ -296,9 +295,7 @@ async function runBunTest(
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
-  if (killTimer) {
-    clearTimeout(killTimer);
-  }
+  clearTimeout(killTimer);
   if (graceTimer) {
     clearTimeout(graceTimer);
   }

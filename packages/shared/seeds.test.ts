@@ -12,14 +12,25 @@ import path from "node:path";
 
 import { getCloudBaseUrl, SEEDS } from "@mycadet/shared";
 
+const OWN_VERSION = "__CADET_OWN_VERSION__";
+
+const readOwnVersion = (): string | undefined => {
+  const value: unknown = Reflect.get(globalThis, OWN_VERSION);
+  return typeof value === "string" ? value : undefined;
+};
+
+const writeOwnVersion = (value: string | undefined): void => {
+  if (value === undefined) Reflect.deleteProperty(globalThis, OWN_VERSION);
+  else Reflect.set(globalThis, OWN_VERSION, value);
+};
+
 describe("getCloudBaseUrl", () => {
   const original = {
     vite: process.env.VITE_ENVIRONMENT,
     env: process.env.CADET_ENVIRONMENT,
     cloud: process.env.CADET_CLOUD_URL,
     xdg: process.env.XDG_CONFIG_HOME,
-    version: (globalThis as { __CADET_OWN_VERSION__?: string })
-      .__CADET_OWN_VERSION__,
+    version: readOwnVersion(),
   };
 
   const restoreEnv = (name: string, value: string | undefined) => {
@@ -36,8 +47,7 @@ describe("getCloudBaseUrl", () => {
   beforeEach(() => {
     configHome = mkdtempSync(path.join(os.tmpdir(), "cadet-cloud-url-"));
     process.env.XDG_CONFIG_HOME = configHome;
-    (globalThis as { __CADET_OWN_VERSION__?: string }).__CADET_OWN_VERSION__ =
-      "0.0.1";
+    writeOwnVersion("0.0.1");
   });
 
   afterEach(() => {
@@ -46,8 +56,7 @@ describe("getCloudBaseUrl", () => {
     restoreEnv("CADET_ENVIRONMENT", original.env);
     restoreEnv("CADET_CLOUD_URL", original.cloud);
     restoreEnv("XDG_CONFIG_HOME", original.xdg);
-    (globalThis as { __CADET_OWN_VERSION__?: string }).__CADET_OWN_VERSION__ =
-      original.version;
+    writeOwnVersion(original.version);
   });
 
   test("VITE_ENVIRONMENT picks its own origin (the build-time inlined var)", () => {

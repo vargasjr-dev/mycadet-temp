@@ -15,10 +15,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// NB: do NOT mock.module("../../lib/guardian-token.js") here — that mock is
-// process-global in Bun and leaks into other test files (it dropped the
-// module's other exports and broke guardian-token-paths / setup suites in CI).
-
 const testDir = mkdtempSync(join(tmpdir(), "client-token-test-"));
 const ORIGINAL_XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
 const ORIGINAL_ARGV = [...process.argv];

@@ -109,21 +109,29 @@ function isCadetEnvironment(
 ): name is CadetEnvironment {
   return (
     typeof name === "string" &&
-    (CADET_ENVIRONMENT_NAMES as readonly string[]).includes(name)
+    CADET_ENVIRONMENT_NAMES.some((candidate) => candidate === name)
   );
 }
 
 /**
- * globalThis.process reads the same env under bun/node while staying
+ * `globalThis.process` reads the same env under bun/node while staying
  * crash-free in browser bundles (no bare `process` reference) — and free
  * of import-meta syntax, which the Capacitor config loader can't transpile.
  */
+function isEnvRecord(
+  value: unknown,
+): value is Record<string, string | undefined> {
+  if (typeof value !== "object" || value === null) return false;
+  return Object.values(value).every(
+    (entry) => typeof entry === "string" || entry === undefined,
+  );
+}
+
 function processEnv(): Record<string, string | undefined> | undefined {
-  return (
-    globalThis as unknown as {
-      process?: { env?: Record<string, string | undefined> };
-    }
-  ).process?.env;
+  const proc: unknown = Reflect.get(globalThis, "process");
+  if (typeof proc !== "object" || proc === null) return undefined;
+  const env: unknown = Reflect.get(proc, "env");
+  return isEnvRecord(env) ? env : undefined;
 }
 
 /**
@@ -166,6 +174,44 @@ export function environmentFromVersion(
 }
 
 /**
+ * The node builtins `readPersistedDefault` needs, claimed through structural
+ * guards: the module objects arrive untyped (`getBuiltinModule` returns
+ * unknown, and this file keeps zero static node imports), so the guards
+ * assert by shape at the one place the modules are adopted.
+ */
+type FsLike = {
+  existsSync(path: string): boolean;
+  readFileSync(path: string, encoding: string): string;
+};
+type OsLike = { homedir(): string };
+type PathLike = {
+  win32: { join(...segments: string[]): string };
+  posix: { join(...segments: string[]): string };
+};
+
+function isFsLike(value: unknown): value is FsLike {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "existsSync" in value &&
+    "readFileSync" in value
+  );
+}
+
+function isOsLike(value: unknown): value is OsLike {
+  return typeof value === "object" && value !== null && "homedir" in value;
+}
+
+function isPathLike(value: unknown): value is PathLike {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "win32" in value &&
+    "posix" in value
+  );
+}
+
+/**
  * Read the persisted default environment — the file pre-version-tied CLIs
  * wrote so their successors honor the machine's chosen default. Node-only
  * and resolved at call time (`process.getBuiltinModule`), so this file
@@ -174,23 +220,15 @@ export function environmentFromVersion(
  * bundles (chrome extension, web renderer) never reach the call.
  */
 function readPersistedDefault(): CadetEnvironment | undefined {
-  const node = process as unknown as {
-    getBuiltinModule?: (id: string) => unknown;
-    platform: string;
-  };
-  const fs = node.getBuiltinModule?.("node:fs") as
-    | typeof import("node:fs")
-    | undefined;
-  const os = node.getBuiltinModule?.("node:os") as
-    | typeof import("node:os")
-    | undefined;
-  const path = node.getBuiltinModule?.("node:path") as
-    | typeof import("node:path")
-    | undefined;
-  if (!fs || !os || !path) return undefined;
+  const getBuiltinModule: unknown = Reflect.get(process, "getBuiltinModule");
+  if (typeof getBuiltinModule !== "function") return undefined;
+  const fs: unknown = getBuiltinModule("node:fs");
+  const os: unknown = getBuiltinModule("node:os");
+  const path: unknown = getBuiltinModule("node:path");
+  if (!isFsLike(fs) || !isOsLike(os) || !isPathLike(path)) return undefined;
 
   // Mirrors local-mode's resolveConfigHome (the same XDG/AppData derivation).
-  const isWindows = node.platform === "win32";
+  const isWindows = process.platform === "win32";
   const join = isWindows ? path.win32.join : path.posix.join;
   const configHome = isWindows
     ? process.env.APPDATA?.trim() || join(os.homedir(), "AppData", "Roaming")
@@ -220,9 +258,10 @@ export function resolveEnvironmentName(): CadetEnvironment {
     env?.VITE_ENVIRONMENT?.trim(),
   ].find(isCadetEnvironment);
   if (named) return named;
+  const ownVersion: unknown = Reflect.get(globalThis, "__CADET_OWN_VERSION__");
   return (
     environmentFromVersion(
-      (globalThis as { __CADET_OWN_VERSION__?: string }).__CADET_OWN_VERSION__,
+      typeof ownVersion === "string" ? ownVersion : undefined,
     ) ??
     readPersistedDefault() ??
     "production"

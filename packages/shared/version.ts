@@ -109,16 +109,21 @@ export function stampedVersion(
  * versions are decided by the release pipeline, never the machine.
  */
 export function resolveVersion(packageRoot: string = process.cwd()): string {
-  let base = "";
-  try {
-    const pkg = JSON.parse(
-      readFileSync(join(packageRoot, "package.json"), "utf8"),
-    ) as { version?: string };
-    base = typeof pkg.version === "string" ? pkg.version : "";
-  } catch {
-    return "";
-  }
+  const base = readPackageVersion(packageRoot);
   if (!base) return "";
   if ((process.env.CADET_ENVIRONMENT || "local") !== "local") return base;
   return stampedVersion(base, new Date(), moduleEntryPath());
+}
+
+function readPackageVersion(packageRoot: string): string {
+  try {
+    const pkg: unknown = JSON.parse(
+      readFileSync(join(packageRoot, "package.json"), "utf8"),
+    );
+    if (typeof pkg !== "object" || pkg === null) return "";
+    const version: unknown = Reflect.get(pkg, "version");
+    return typeof version === "string" ? version : "";
+  } catch {
+    return "";
+  }
 }
