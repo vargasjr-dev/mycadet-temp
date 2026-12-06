@@ -307,6 +307,8 @@ export const deepgramTtsProviderDefinition: TtsProviderDefinition = {
     "Fast, accurate text-to-speech synthesis. Uses the same API key as Deepgram speech-to-text.",
   supportsVoiceSelection: false,
   apiKeyPlaceholder: "Enter your Deepgram API key",
+  setupMode: "api-key",
+  setupHint: "Enter your Deepgram API key to enable text-to-speech.",
   credentialsGuide: {
     description:
       "Sign in to Deepgram, navigate to your API Keys page, and create or copy an existing key. This is the same key used for speech-to-text.",

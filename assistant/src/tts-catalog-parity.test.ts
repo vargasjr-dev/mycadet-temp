@@ -42,7 +42,7 @@ interface ClientCatalogEntry {
   subtitle: string;
   setupMode: string;
   setupHint: string;
-  credentialMode: "api-key" | "credential";
+  credentialMode: "api-key" | "credential" | "none";
   /** Present when credentialMode is "api-key". */
   apiKeyProviderName?: string;
   /** Present when credentialMode is "credential". */
@@ -66,6 +66,8 @@ function loadClientCatalog(): ClientCatalog {
  * catalog entry's secret requirements.
  *
  * Convention:
+ * - No secret requirements at all → the provider is keyless: the client
+ *   uses credentialMode "none" and renders no key entry.
  * - If the first secretRequirement.credentialStoreKey starts with "credential/"
  *   AND the setCommand uses "assistant keys set" (api-key flow), the client uses
  *   credentialMode "api-key" with apiKeyProviderName as the second path segment.
@@ -81,12 +83,15 @@ function deriveCredentialMetadata(daemonEntry: {
     readonly setCommand?: string;
   }[];
 }): {
-  credentialMode: "api-key" | "credential";
+  credentialMode: "api-key" | "credential" | "none";
   apiKeyProviderName?: string;
   credentialNamespace?: string;
 } {
   const req = daemonEntry.secretRequirements[0];
-  const key = req?.credentialStoreKey ?? "";
+  if (!req) {
+    return { credentialMode: "none" };
+  }
+  const key = req.credentialStoreKey;
   const cmd = req?.setCommand ?? "";
   if (key.startsWith("credential/")) {
     const parts = key.split("/");
@@ -325,10 +330,10 @@ describe("TTS catalog parity: daemon vs client", () => {
       }
       if (
         !entry.credentialMode ||
-        !["api-key", "credential"].includes(entry.credentialMode)
+        !["api-key", "credential", "none"].includes(entry.credentialMode)
       ) {
         violations.push(
-          `${entry.id}: missing or invalid 'credentialMode' (expected "api-key" or "credential")`,
+          `${entry.id}: missing or invalid 'credentialMode' (expected "api-key", "credential", or "none")`,
         );
       }
       if (entry.credentialMode === "api-key" && !entry.apiKeyProviderName) {

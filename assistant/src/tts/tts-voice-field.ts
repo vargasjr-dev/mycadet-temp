@@ -50,6 +50,11 @@ export const TTS_VOICE_FIELD_BY_PROVIDER: Record<string, TtsVoiceField> = {
     label: "Fish Audio voice",
     alphanumericOnly: false,
   },
+  "local-piper": {
+    path: "services.tts.providers.local-piper.voice",
+    label: "Piper voice",
+    alphanumericOnly: false,
+  },
 };
 
 /**

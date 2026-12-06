@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "providers": [
     {
       "id": "elevenlabs",
@@ -59,6 +59,20 @@
         "description": "Sign in to the xAI console, navigate to API Keys, and create a new key.",
         "url": "https://console.x.ai/",
         "linkLabel": "Open xAI Console"
+      }
+    },
+    {
+      "id": "local-piper",
+      "displayName": "Local Piper",
+      "subtitle": "Speech synthesis running on this machine via the Piper binary. No API key; audio never leaves your device.",
+      "setupMode": "cli",
+      "setupHint": "Install the Piper binary and a voice model, then set services.tts.providers.local-piper in your daemon config.",
+      "credentialMode": "none",
+      "supportsVoiceSelection": false,
+      "credentialsGuide": {
+        "description": "Download the Piper binary for your platform and a voice model (.onnx) from the releases page.",
+        "url": "https://github.com/rhasspy/piper",
+        "linkLabel": "Open the Piper repository"
       }
     }
   ]

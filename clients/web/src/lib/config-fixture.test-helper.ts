@@ -279,6 +279,11 @@ const MATERIALIZED_DEFAULTS: ConfigGetResponse = {
           sampleRate: 24000,
           bitRate: 128000,
         },
+        "local-piper": {
+          binaryPath: "piper",
+          voice: "",
+          voicePath: "",
+        },
       },
     },
     "google-oauth": {

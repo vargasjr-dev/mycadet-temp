@@ -455,6 +455,8 @@ export const elevenLabsTtsProviderDefinition: TtsProviderDefinition = {
     "High-quality voice synthesis for conversations and read-aloud. Requires an ElevenLabs API key.",
   supportsVoiceSelection: true,
   apiKeyPlaceholder: "sk_…",
+  setupMode: "api-key",
+  setupHint: "Enter your ElevenLabs API key to enable text-to-speech.",
   credentialsGuide: {
     description:
       "Sign in to ElevenLabs, go to your Profile, and copy your API key.",

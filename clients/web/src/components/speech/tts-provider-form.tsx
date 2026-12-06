@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { List } from "lucide-react";
+import { List, TriangleAlert } from "lucide-react";
 
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
 import {
@@ -34,7 +34,7 @@ import {
 } from "@/utils/local-settings-keys";
 import { VoicePickerField } from "@/components/speech/voice-picker-field";
 import { useUnscopedCloudVoices } from "@/lib/tts/use-cloud-voices";
-import { TTS_PROVIDERS } from "@/lib/provider-catalogs";
+import { TTS_PROVIDERS, type TTSProvider } from "@/lib/provider-catalogs";
 
 /**
  * The text-to-speech provider + API key + voice form: provider choice, key
@@ -99,19 +99,30 @@ export function TtsProviderForm({
     }),
     staleTime: Infinity,
   });
-  const providers = useMemo(() => {
+  const providers = useMemo<readonly TTSProvider[]>(() => {
     const fetched = catalogData?.providers;
     if (!fetched) {
       return TTS_PROVIDERS;
     }
+    // The generated type carries apiKeyPlaceholder as a required string; an
+    // empty value means the provider is keyless and takes no key entry.
+    const live: TTSProvider[] = fetched.map((p) => ({
+      id: p.id,
+      displayName: p.displayName,
+      subtitle: p.subtitle,
+      supportsVoiceSelection: p.supportsVoiceSelection,
+      apiKeyPlaceholder:
+        p.apiKeyPlaceholder === "" ? undefined : p.apiKeyPlaceholder,
+      credentialsGuide: p.credentialsGuide,
+    }));
     // Assistants running an older catalog omit cadet, but the cloud option
     // must still be offered (and a legacy managed config still renders as
     // Cadet) — graft the static entry on.
-    if (fetched.some((p) => p.id === "cadet")) {
-      return fetched;
+    if (live.some((p) => p.id === "cadet")) {
+      return live;
     }
     const cadet = TTS_PROVIDERS.find((p) => p.id === "cadet");
-    return cadet ? [cadet, ...fetched] : fetched;
+    return cadet ? [cadet, ...live] : live;
   }, [catalogData]);
 
   // Seed the provider from the daemon's live config so a Save doesn't clobber a
@@ -414,6 +425,9 @@ export function TtsProviderForm({
   // Cadet authenticates via the cloud connection, so it has no key to enter
   // and nothing for the client-side Test path (a direct provider call) to use.
   const isCloud = draftProvider === "cadet";
+  // Keyless providers (local engines) have no key field and no client-side
+  // test — their setup is local, guided by the setupWarning block.
+  const requiresApiKey = !!selectedProvider.apiKeyPlaceholder;
   // Cloud voice selection needs a daemon that persists
   // `services.tts.providers.cadet.model`. Old daemons (and the static
   // fallback catalog used before the live catalog loads) report
@@ -471,7 +485,7 @@ export function TtsProviderForm({
         />
       </div>
 
-      {!isCloud && (
+      {!isCloud && requiresApiKey && (
         <div className="space-y-1">
           <label className="block text-body-small-default text-[var(--content-tertiary)]">
             {t("ttsProviderForm.apiKey")}
@@ -483,6 +497,13 @@ export function TtsProviderForm({
             placeholder={apiKeyPlaceholder}
             fullWidth
           />
+        </div>
+      )}
+
+      {selectedProvider.setupWarning && (
+        <div className="flex items-start gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-sunken)] p-3 text-body-small-default text-[var(--content-tertiary)]">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--system-mid-strong)]" />
+          <span>{selectedProvider.setupWarning}</span>
         </div>
       )}
 
@@ -545,7 +566,7 @@ export function TtsProviderForm({
       )}
 
       <div className="flex items-center gap-2">
-        {!isCloud && (
+        {!isCloud && requiresApiKey && (
           <Button variant="outlined" onClick={handleTest} disabled={testing}>
             {testing ? t("ttsProviderForm.testing") : t("ttsProviderForm.test")}
           </Button>

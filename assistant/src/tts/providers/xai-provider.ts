@@ -376,6 +376,8 @@ export const xaiTtsProviderDefinition: TtsProviderDefinition = {
     "Text-to-speech from xAI with expressive voices (eve, ara, rex, sal, leo). Requires an xAI API key.",
   supportsVoiceSelection: false,
   apiKeyPlaceholder: "Enter your xAI API key",
+  setupMode: "api-key",
+  setupHint: "Enter your xAI API key to enable text-to-speech.",
   credentialsGuide: {
     description:
       "Sign in to the xAI console, navigate to API Keys, and create a new key.",

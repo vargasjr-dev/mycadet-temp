@@ -271,7 +271,7 @@ describe("TTS provider catalog / client artifact consistency", () => {
     for (const entry of clientCatalog.providers) {
       if (
         !entry.credentialMode ||
-        !["api-key", "credential"].includes(entry.credentialMode)
+        !["api-key", "credential", "none"].includes(entry.credentialMode)
       ) {
         violations.push(
           `${entry.id}: missing or invalid credentialMode (got "${entry.credentialMode}")`,

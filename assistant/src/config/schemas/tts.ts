@@ -268,6 +268,41 @@ export const TtsXaiProviderConfigSchema = z
 
 export type TtsXaiProviderConfig = z.infer<typeof TtsXaiProviderConfigSchema>;
 
+export const TtsLocalPiperProviderConfigSchema = z
+  .object({
+    binaryPath: z
+      .string({
+        error: "services.tts.providers.local-piper.binaryPath must be a string",
+      })
+      .transform((v) => v || "piper")
+      .default("piper")
+      .pipe(z.string())
+      .describe(
+        "Path to the Piper command-line binary. A bare name resolves through PATH.",
+      ),
+    voice: z
+      .string({
+        error: "services.tts.providers.local-piper.voice must be a string",
+      })
+      .default("")
+      .describe(
+        "Piper voice name (e.g. en_US-amy-medium). Resolves to <modelsDir>/piper/<voice>.onnx; voicePath overrides it.",
+      ),
+    voicePath: z
+      .string({
+        error: "services.tts.providers.local-piper.voicePath must be a string",
+      })
+      .default("")
+      .describe(
+        "Explicit path to a Piper .onnx voice model file. Overrides voice when set.",
+      ),
+  })
+  .describe("Local Piper provider configuration under services.tts");
+
+export type TtsLocalPiperProviderConfig = z.infer<
+  typeof TtsLocalPiperProviderConfigSchema
+>;
+
 const TtsProvidersSchema = z.object({
   elevenlabs: TtsElevenLabsProviderConfigSchema.default(
     TtsElevenLabsProviderConfigSchema.parse({}),
@@ -279,6 +314,9 @@ const TtsProvidersSchema = z.object({
     TtsDeepgramProviderConfigSchema.parse({}),
   ),
   xai: TtsXaiProviderConfigSchema.default(TtsXaiProviderConfigSchema.parse({})),
+  "local-piper": TtsLocalPiperProviderConfigSchema.default(
+    TtsLocalPiperProviderConfigSchema.parse({}),
+  ),
 });
 
 // ---------------------------------------------------------------------------

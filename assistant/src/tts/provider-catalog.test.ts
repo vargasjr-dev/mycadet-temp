@@ -63,8 +63,14 @@ describe("TTS provider catalog", () => {
     }
   });
 
-  test("every entry has at least one secret requirement", () => {
+  test("every api-key entry has at least one secret requirement", () => {
     for (const entry of entries) {
+      if (entry.setupMode === "cli") {
+        // Keyless: the provider runs a local binary the user installs and
+        // keeps no secret in the credential store.
+        expect(entry.secretRequirements.length).toBe(0);
+        continue;
+      }
       expect(entry.secretRequirements.length).toBeGreaterThan(0);
     }
   });

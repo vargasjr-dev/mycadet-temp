@@ -178,6 +178,8 @@ export const fishAudioTtsProviderDefinition: TtsProviderDefinition = {
     "Natural-sounding voice synthesis with custom voice cloning. Requires a Fish Audio API key and voice reference ID.",
   supportsVoiceSelection: true,
   apiKeyPlaceholder: "Enter your Fish Audio API key",
+  setupMode: "api-key",
+  setupHint: "Enter your Fish Audio API key to enable text-to-speech.",
   credentialsGuide: {
     description:
       "Sign in to Fish Audio, navigate to API Keys in your dashboard, and create a new key.",

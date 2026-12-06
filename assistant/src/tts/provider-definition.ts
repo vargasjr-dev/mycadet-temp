@@ -114,8 +114,18 @@ export interface TtsProviderCatalogEntry {
   /** Whether the provider supports user-chosen voice IDs. */
   readonly supportsVoiceSelection: boolean;
 
-  /** Placeholder text for the API-key input in settings UI. */
-  readonly apiKeyPlaceholder: string;
+  /** Placeholder text for the API-key input in settings UI. Omitted for keyless providers. */
+  readonly apiKeyPlaceholder?: string;
+
+  /**
+   * How the provider's credentials are configured: `"api-key"` stores a
+   * secret in the credential store; `"cli"` setup is local (a binary and
+   * model files the user installs) and needs no secret.
+   */
+  readonly setupMode: "api-key" | "cli";
+
+  /** Brief help text guiding the user through setup. */
+  readonly setupHint: string;
 
   /** Link to the provider's API-key management page. */
   readonly credentialsGuide: TtsCredentialsGuide;

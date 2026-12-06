@@ -24,6 +24,7 @@ import type {
 import { deepgramTtsProviderDefinition } from "./providers/deepgram-provider.js";
 import { elevenLabsTtsProviderDefinition } from "./providers/elevenlabs-provider.js";
 import { fishAudioTtsProviderDefinition } from "./providers/fish-audio-provider.js";
+import { localPiperTtsProviderDefinition } from "./providers/local-piper-provider.js";
 import { xaiTtsProviderDefinition } from "./providers/xai-provider.js";
 import type { TtsProvider, TtsProviderId } from "./types.js";
 
@@ -40,6 +41,7 @@ const DEFINITIONS = {
   "fish-audio": fishAudioTtsProviderDefinition,
   deepgram: deepgramTtsProviderDefinition,
   xai: xaiTtsProviderDefinition,
+  "local-piper": localPiperTtsProviderDefinition,
 } as const satisfies Record<TtsProviderId, TtsProviderDefinition>;
 
 /**
@@ -50,6 +52,7 @@ const CATALOG: readonly TtsProviderDefinition[] = [
   DEFINITIONS["fish-audio"],
   DEFINITIONS.deepgram,
   DEFINITIONS.xai,
+  DEFINITIONS["local-piper"],
 ];
 
 // ---------------------------------------------------------------------------
@@ -72,14 +75,18 @@ export function listCatalogProviderIds(): TtsProviderId[] {
 
 /**
  * List all catalog providers projected to client-facing display fields only.
+ * `apiKeyPlaceholder` is always present on the wire (`""` when keyless) so
+ * generated client types stay stable across keyless additions.
  */
 export function listCatalogProvidersForDisplay() {
   return CATALOG.map((e) => ({
     id: e.id,
     displayName: e.displayName,
     subtitle: e.subtitle,
+    setupMode: e.setupMode,
+    setupHint: e.setupHint,
     supportsVoiceSelection: e.supportsVoiceSelection,
-    apiKeyPlaceholder: e.apiKeyPlaceholder,
+    apiKeyPlaceholder: e.apiKeyPlaceholder ?? "",
     credentialsGuide: e.credentialsGuide,
   }));
 }

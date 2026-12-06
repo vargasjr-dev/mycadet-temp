@@ -26,8 +26,11 @@ export interface TTSProvider {
   displayName: string;
   subtitle: string;
   supportsVoiceSelection: boolean;
-  apiKeyPlaceholder: string;
+  /** Absent for keyless providers — local engines need no API key. */
+  apiKeyPlaceholder?: string;
   credentialsGuide: ProviderCredentialsGuide;
+  /** Setup help shown for keyless providers whose setup is local. */
+  setupWarning?: string;
 }
 
 export const TTS_PROVIDERS: readonly TTSProvider[] = [
@@ -104,6 +107,21 @@ export const TTS_PROVIDERS: readonly TTSProvider[] = [
       url: "https://console.x.ai/",
       linkLabel: "Open xAI Console",
     },
+  },
+  {
+    id: "local-piper",
+    displayName: "Local Piper",
+    subtitle:
+      "Speech synthesis running on this machine via the Piper binary. No API key; audio never leaves your device.",
+    supportsVoiceSelection: false,
+    credentialsGuide: {
+      description:
+        "Download the Piper binary for your platform and a voice model (.onnx) from the releases page.",
+      url: "https://github.com/rhasspy/piper",
+      linkLabel: "Open the Piper repository",
+    },
+    setupWarning:
+      "Install the Piper binary and a voice model, then set services.tts.providers.local-piper (voice or voicePath) in your daemon config. Batch synthesis only — phone-call audio falls back to a cloud provider.",
   },
 ];
 

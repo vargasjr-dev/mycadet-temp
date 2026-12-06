@@ -213,6 +213,8 @@ export const ROUTES: RouteDefinition[] = [
           id: z.string(),
           displayName: z.string(),
           subtitle: z.string(),
+          setupMode: z.string(),
+          setupHint: z.string(),
           supportsVoiceSelection: z.boolean(),
           apiKeyPlaceholder: z.string(),
           credentialsGuide: z.object({
