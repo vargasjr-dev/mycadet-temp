@@ -11,7 +11,7 @@
  * decision inside the acquire (`createConversation` /
  * `ensureConversationExists`) rather than the surrounding provider wiring.
  */
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import { setConfig } from "./__tests__/helpers/set-config.js";
 import type { Message } from "./providers/types.js";
@@ -204,7 +204,6 @@ mock.module("./plugins/defaults/compaction/window-manager.js", () => ({
   getSummaryFromContextMessage: () => null,
 }));
 
-import { Conversation } from "./daemon/conversation.js";
 import {
   conversationCount,
   findConversation,

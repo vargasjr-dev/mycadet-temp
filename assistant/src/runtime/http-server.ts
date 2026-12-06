@@ -7,10 +7,6 @@
 import type { ServerWebSocket } from "bun";
 
 import {
-  startAppPinReconcileSweep,
-  stopAppPinReconcileSweep,
-} from "../apps/app-pin-reconciler.js";
-import {
   activeMediaStreamSessions,
   MediaStreamCallSession,
 } from "../calls/media-stream-server.js";

@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { READ_ONLY_ALLOWED_TOOLS } from "./daemon/conversation-tool-setup.js";
-import { mergeSkillIds } from "./subagent/manager.js";
-import { SUBAGENT_ROLE_REGISTRY } from "./subagent/types.js";
-import { buildSubagentSystemPrompt } from "./subagent/manager.js";
+import {
+  buildSubagentSystemPrompt,
+  mergeSkillIds,
+} from "./subagent/manager.js";
 import type { SubagentConfig, SubagentRole } from "./subagent/types.js";
+import { SUBAGENT_ROLE_REGISTRY } from "./subagent/types.js";
 
 /** All roles defined in the SubagentRole union. */
 const ALL_ROLES: SubagentRole[] = ["researcher", "builder", "advisor"];
