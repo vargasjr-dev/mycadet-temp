@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, test } from "bun:test";
+
+import { z } from "zod";
 
 import {
   getProviderDefinition,
   listCatalogProviderIds,
   listCatalogProviders,
 } from "./provider-catalog.js";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { z } from "zod";
 
 // ---------------------------------------------------------------------------
 // Catalog invariants

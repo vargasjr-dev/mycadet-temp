@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { registerHubClient } from "../__tests__/helpers/hub-clients.js";
 import type { AssistantEventEnvelope } from "../api/index.js";
+import { initializeDb } from "../persistence/db-init.js";
 import {
   AssistantEventHub,
   assistantEventHub,
@@ -14,7 +15,6 @@ import {
   getReplayWindow,
 } from "./assistant-stream-state.js";
 import * as pendingInteractions from "./pending-interactions.js";
-import { initializeDb } from "../persistence/db-init.js";
 import { handleSubscribeAssistantEvents } from "./routes/events-routes.js";
 
 function makeEvent(
