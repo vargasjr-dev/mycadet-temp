@@ -271,6 +271,7 @@
       "version": "0.14.1",
       "devDependencies": {
         "@capacitor-community/camera-preview": "8.0.1",
+        "@capacitor-mlkit/barcode-scanning": "8.2.2",
         "@capacitor/app": "8.1.0",
         "@capacitor/browser": "8.0.3",
         "@capacitor/cli": "8.3.4",
@@ -293,7 +294,7 @@
     },
     "clients/linux": {
       "name": "@mycadet/linux",
-      "version": "0.13.0",
+      "version": "0.14.1",
       "dependencies": {
         "@mycadet/electron-desktop": "workspace:*",
         "@mycadet/ipc-contract": "workspace:*",
@@ -319,7 +320,7 @@
     },
     "clients/macos": {
       "name": "@mycadet/macos",
-      "version": "0.13.0",
+      "version": "0.14.1",
       "dependencies": {
         "@mycadet/electron-desktop": "workspace:*",
         "@mycadet/ipc-contract": "workspace:*",
@@ -458,7 +459,7 @@
     },
     "clients/windows": {
       "name": "@mycadet/windows",
-      "version": "0.13.0",
+      "version": "0.14.1",
       "dependencies": {
         "@mycadet/electron-desktop": "workspace:*",
         "@mycadet/ipc-contract": "workspace:*",
