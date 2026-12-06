@@ -875,6 +875,19 @@ describe("pairingStart", () => {
     expect(started.error).toContain("/v1/remote-web/");
   });
 
+  test("a 401 at the challenge stays retryable", async () => {
+    respond = () => json(401, { message: "Unauthorized" });
+
+    const started = await pairingStart("https://gw.example.com");
+
+    expect(started.ok).toBe(false);
+    if (started.ok) {
+      return;
+    }
+    expect(started.reason).toBe("gateway-retryable");
+    expect(started.error).toContain("401");
+  });
+
   test("an unreachable assistant is reported as a transport failure", async () => {
     respond = () => {
       throw new TypeError("connection refused");
@@ -1332,7 +1345,7 @@ describe("pairingPoll", () => {
     expect(fetchCalls).toHaveLength(1);
   });
 
-  test("a 404 without the gateway's envelope names the missing route", async () => {
+  test("a 404 on the exchange names the missing route", async () => {
     respond = () =>
       new Response("<html>404 Not Found</html>", {
         status: 404,
@@ -1358,27 +1371,8 @@ describe("pairingPoll", () => {
     expect(fetchCalls).toHaveLength(1);
   });
 
-  test("a proxy auth wall's 401 without the envelope is a missing route too", async () => {
+  test("a 401 reads as an expired code whatever body carries it", async () => {
     respond = () => json(401, { message: "Unauthorized" });
-    const handle = await startFromLink();
-
-    const failed = await pairingPoll({ handle });
-
-    expect(failed.ok).toBe(false);
-    if (failed.ok) {
-      return;
-    }
-    expect(failed.reason).toBe("route-missing");
-  });
-
-  test("a gateway-envelope 404 still reads as an expired code", async () => {
-    respond = () =>
-      json(404, {
-        error: {
-          code: "INVALID_OR_EXPIRED_DEVICE_CODE",
-          message: "invalid or expired pairing device code",
-        },
-      });
     const handle = await startFromLink();
 
     const failed = await pairingPoll({ handle });

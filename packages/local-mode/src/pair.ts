@@ -529,24 +529,6 @@ function expiredCode(): PairingFailure {
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * The fingerprint of a reply minted by the gateway itself: every gateway
- * error path answers `{ error: { code, message } }`. A pairing failure
- * status that arrives without it was produced by whatever sits between this
- * device and the gateway — a proxy that does not forward the pairing routes,
- * or an assistant too old to carry them.
- */
-function isGatewayErrorEnvelope(value: unknown): boolean {
-  if (!isRecord(value) || !isRecord(value.error)) {
-    return false;
-  }
-  return typeof value.error.code === "string";
-}
-
 function routeMissing(): PairingFailure {
   return {
     ok: false,
@@ -908,9 +890,9 @@ export async function pairingStart(
   }
   // A refused mint leaves nothing spent, so the same address is worth another
   // attempt; a 200 that is not a challenge is a reply this device cannot use.
-  // The gateway never answers the mint with 401/404/410, so those statuses
-  // came from something between this device and the pairing route.
-  if (posted.status === 401 || posted.status === 404 || posted.status === 410) {
+  // The gateway never answers the mint with 404, so one means the route is
+  // missing at that address rather than a reply worth retrying.
+  if (posted.status === 404) {
     return routeMissing();
   }
   if (posted.status !== 200) {
@@ -1051,14 +1033,19 @@ export async function pairingPoll({
     };
   }
 
-  // A 401/404/410 carrying the gateway's error envelope is its verdict on the
-  // code; the same statuses without one never came from the gateway, so the
-  // route is what failed. Either way the attempt is over.
-  if (posted.status === 401 || posted.status === 404 || posted.status === 410) {
-    const gatewayAnswered = isGatewayErrorEnvelope(posted.body);
+  if (posted.status === 404) {
+    // The token route never answers 404, so the exchange request never
+    // reached the gateway: the route is what failed, not the code.
     pendingPairings.delete(key);
     session.abort.abort();
-    return gatewayAnswered ? expiredCode() : routeMissing();
+    return routeMissing();
+  }
+  // The gateway's verdict on an unknown, expired, denied, or already-spent
+  // code: the attempt is over and needs a fresh one.
+  if (posted.status === 401 || posted.status === 410) {
+    pendingPairings.delete(key);
+    session.abort.abort();
+    return expiredCode();
   }
   // Anything else left the code exchangeable (the gateway releases it on a
   // repairable failure), so the session stays pollable and the failure is
