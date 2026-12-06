@@ -19,7 +19,7 @@ import {
   test,
 } from "bun:test";
 
-import "../../__tests__/test-preload.js"";
+import "../../__tests__/test-preload.js";
 
 import { generateInviteToken, hashInviteToken } from "@mycadet/gateway-client";
 

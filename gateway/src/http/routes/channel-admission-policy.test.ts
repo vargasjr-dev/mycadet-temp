@@ -18,7 +18,7 @@ import {
   isAdmissionPolicyExemptChannel,
   isAdmissionPolicyHiddenChannel,
 } from "@mycadet/gateway-client";
-import "../../__tests__/test-preload.js"";
+import "../../__tests__/test-preload.js";
 
 // Channels the GET list is expected to return: neither exempt (no runtime
 // admission model) nor hidden (`cadet`/`whatsapp`, enforced but not shown).

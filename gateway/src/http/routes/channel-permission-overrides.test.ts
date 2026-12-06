@@ -8,7 +8,7 @@ import {
   handleChannelPermissionOverrideSet,
   handleChannelPermissionResolve,
 } from "./channel-permission-overrides.js";
-import "../../__tests__/test-preload.js"";
+import "../../__tests__/test-preload.js";
 
 // ---------------------------------------------------------------------------
 // Setup / teardown

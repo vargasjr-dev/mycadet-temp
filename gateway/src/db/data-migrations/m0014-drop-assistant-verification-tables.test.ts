@@ -20,7 +20,7 @@ import {
   mock,
 } from "bun:test";
 
-import "../../__tests__/test-preload.js"";
+import "../../__tests__/test-preload.js";
 
 import { initGatewayDb, getGatewayDb, resetGatewayDb } from "../connection.js";
 import { oneTimeMigrations } from "../schema.js";

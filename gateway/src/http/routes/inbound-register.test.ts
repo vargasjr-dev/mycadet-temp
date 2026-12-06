@@ -14,7 +14,7 @@ import {
   afterAll,
 } from "bun:test";
 
-import "../../__tests__/test-preload.js"";
+import "../../__tests__/test-preload.js";
 
 import { findGuardian } from "./inbound-register.js";
 import {

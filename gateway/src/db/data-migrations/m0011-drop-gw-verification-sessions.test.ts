@@ -10,7 +10,7 @@
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 
-import "../../__tests__/test-preload.js"";
+import "../../__tests__/test-preload.js";
 
 import { initGatewayDb, getGatewayDb, resetGatewayDb } from "../connection.js";
 import { MIGRATIONS } from "./index.js";
