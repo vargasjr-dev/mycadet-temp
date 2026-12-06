@@ -1,0 +1,182 @@
+name: Performance
+
+# The performance suite never gates a PR: wall-clock numbers on shared
+# runners swing too much to gate on, so this workflow is a scheduled
+# dashboard (nightly) with a manual dispatch for on-demand comparisons
+# of a specific release. Deterministic budget checks (payload bytes, file
+# counts) belong in the PR-blocking smoke lanes instead.
+#
+# The 09:00 UTC slot starts two hours after the 02:00 Eastern dev
+# release, so the nightly measures a finished release rather than
+# racing its publish.
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to measure (defaults to the newest prerelease with a Windows installer)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance
+  cancel-in-progress: false
+
+jobs:
+  windows-install-perf:
+    name: windows install + first boot
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Resolve the release to measure
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+        run: |
+          if ($env:REQUESTED_TAG) {
+            $tag = $env:REQUESTED_TAG
+          } else {
+            $releases = gh api "repos/$env:GH_REPO/releases?per_page=30" |
+              ConvertFrom-Json
+            $tag = ($releases |
+              Where-Object { $_.prerelease } |
+              Where-Object { $_.assets | Where-Object { $_.name -eq "mycadet-windows-x64.exe" } } |
+              Select-Object -First 1).tag_name
+          }
+          if (-not $tag) { throw "No prerelease with a mycadet-windows-x64.exe asset" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "Measuring release $tag"
+
+      - name: Download the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          gh release download "$env:TAG" --pattern "mycadet-windows-x64.exe" --dir installer
+          Get-Item "installer/mycadet-windows-x64.exe" | Select-Object Name, Length
+
+      # One sample = silent install, then uninstall. The NSIS /S run is
+      # synchronous, so the wall time is extraction + shell overhead.
+      # Defender's real-time scan of every extracted file is the dominant
+      # cost on this lane, which is exactly what the AV-tax comparison
+      # exists to price.
+      - name: Silent install — Defender on (3 samples)
+        id: install-defender-on
+        run: |
+          $samples = @()
+          for ($i = 0; $i -lt 3; $i++) {
+            $t = Measure-Command {
+              Start-Process -FilePath "installer/mycadet-windows-x64.exe" -ArgumentList "/S" -Wait
+            }
+            $dir = "$env:LOCALAPPDATA\Programs\Cadet Dev"
+            if (-not (Test-Path $dir)) { throw "Install $i produced no directory — /S run failed" }
+            $files = (Get-ChildItem $dir -Recurse -File | Measure-Object).Count
+            if ($files -lt 100) { throw "Install $i looks truncated ($files files)" }
+            $samples += [math]::Round($t.TotalSeconds, 1)
+            Start-Process -FilePath "$dir\Uninstall Cadet Dev.exe" -ArgumentList "/S" -Wait
+            Start-Sleep -Seconds 2
+          }
+          "seconds=$($samples -join ',')" >> $env:GITHUB_OUTPUT
+
+      - name: Silent install — Defender off (3 samples)
+        id: install-defender-off
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          if (-not (Get-MpPreference).DisableRealtimeMonitoring) {
+            throw "Could not disable Defender real-time monitoring; the off-phase would silently re-measure the on-phase"
+          }
+          $samples = @()
+          for ($i = 0; $i -lt 3; $i++) {
+            $t = Measure-Command {
+              Start-Process -FilePath "installer/mycadet-windows-x64.exe" -ArgumentList "/S" -Wait
+            }
+            $samples += [math]::Round($t.TotalSeconds, 1)
+            Start-Process -FilePath "$env:LOCALAPPDATA\Programs\Cadet Dev\Uninstall Cadet Dev.exe" -ArgumentList "/S" -Wait
+            Start-Sleep -Seconds 2
+          }
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          "seconds=$($samples -join ',')" >> $env:GITHUB_OUTPUT
+
+      # Fresh install (the previous step uninstalls its last sample),
+      # then launch and poll the shell's log for its ready line. A
+      # timeout here is itself a signal (a nightly catch of a
+      # white-screen boot), so a DNF is recorded, not failed over — the
+      # job stays green and the number speaks.
+      - name: First boot to ready
+        id: boot
+        run: |
+          Start-Process -FilePath "installer/mycadet-windows-x64.exe" -ArgumentList "/S" -Wait
+          $log = "$env:APPDATA\@mycadet\windows\logs\cadet.log"
+          Remove-Item $log -ErrorAction SilentlyContinue
+          $exe = "$env:LOCALAPPDATA\Programs\Cadet Dev\Cadet Dev.exe"
+          $start = Get-Date
+          Start-Process -FilePath $exe
+          $ready = $null
+          for ($i = 0; $i -lt 120; $i++) {
+            Start-Sleep -Seconds 1
+            if (Test-Path $log) {
+              if (Select-String -Path $log -Pattern "\[app\] ready" -Quiet) {
+                $ready = [math]::Round(((Get-Date) - $start).TotalSeconds, 1)
+                break
+              }
+            }
+          }
+          Stop-Process -Name "Cadet Dev" -Force -ErrorAction SilentlyContinue
+          if ($null -ne $ready) { "ready_seconds=$ready" >> $env:GITHUB_OUTPUT }
+          else { "ready_seconds=dnf" >> $env:GITHUB_OUTPUT }
+
+      - name: Summarize
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          ON: ${{ steps.install-defender-on.outputs.seconds }}
+          OFF: ${{ steps.install-defender-off.outputs.seconds }}
+          BOOT: ${{ steps.boot.outputs.ready_seconds }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          $on = $env:ON.Split(",") | ForEach-Object { [double]$_ } | Sort-Object
+          $off = $env:OFF.Split(",") | ForEach-Object { [double]$_ } | Sort-Object
+          $medianOn = $on[1]
+          $medianOff = $off[1]
+          $tax = [math]::Round($medianOn - $medianOff, 1)
+          $exe = Get-Item "installer/mycadet-windows-x64.exe"
+          $payloadMb = [math]::Round($exe.Length / 1MB, 1)
+          $summary = @"
+          ## Windows install performance — $env:TAG
+
+          | metric | value |
+          | --- | --- |
+          | installer payload | $payloadMb MB |
+          | silent install, median of 3 (Defender on) | $medianOn s |
+          | silent install, median of 3 (Defender off) | $medianOff s |
+          | AV tax | $tax s |
+          | first boot to [app] ready | $env:BOOT s |
+
+          Run: $env:RUN_URL
+          "@
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          $results = @{
+            tag = $env:TAG
+            payload_mb = $payloadMb
+            install_seconds_defender_on = $on
+            install_seconds_defender_off = $off
+            av_tax_seconds = $tax
+            boot_to_ready_seconds = $env:BOOT
+            run_url = $env:RUN_URL
+          } | ConvertTo-Json
+          $results | Out-File -FilePath "windows-install-perf-results.json"
+
+      - name: Upload results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-install-perf-results
+          path: windows-install-perf-results.json
