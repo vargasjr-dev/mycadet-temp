@@ -38,9 +38,8 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { z } from "zod";
-
 import ts from "typescript";
+import { z } from "zod";
 
 const ASSISTANT_DIR = resolve(import.meta.dir, "..");
 const NODE_MODULES = join(ASSISTANT_DIR, "node_modules");
