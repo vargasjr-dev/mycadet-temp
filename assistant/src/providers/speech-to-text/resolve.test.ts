@@ -563,6 +563,10 @@ describe("telephony capability catalog alignment", () => {
    */
   const TELEPHONY_OPT_OUT: ReadonlySet<SttProviderId> = new Set([
     "deepgram-flux",
+    "local-whisper",
+    "local-whisper-tiny",
+    "local-whisper-base",
+    "local-whisper-small",
   ]);
 
   test("deepgram catalog entry has realtime-ws telephonyMode", () => {
@@ -617,7 +621,10 @@ describe("telephony capability catalog alignment", () => {
   test("telephony opt-out providers resolve as unsupported", async () => {
     for (const id of TELEPHONY_OPT_OUT) {
       const entry = getProviderEntry(id);
-      seedProviderKeys({ [entry!.credentialProvider]: `test-key-${id}` });
+      const credentialProvider = entry!.credentialProvider;
+      if (credentialProvider !== undefined) {
+        seedProviderKeys({ [credentialProvider]: `test-key-${id}` });
+      }
       applyConfig({ provider: id });
 
       const result = await resolveTelephonySttCapability();
