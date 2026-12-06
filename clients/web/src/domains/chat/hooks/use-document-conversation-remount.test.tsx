@@ -269,33 +269,19 @@ describe("document editor history remount", () => {
       expect(screen.getByRole("textbox", { name: "Document body" })).toBe(
         input,
       );
-      await act(async () => finishWrite());
-      // The debounced write fires on a real timer, then drains the held
-      // write — under CI worker starvation either leg can stall past a
-      // 2s budget (10/16/19 headroom pattern).
-      await waitFor(() => expect(saved.content).toBe("Latest local body"), {
+      // Let the debounce start the held write before releasing it, then
+      // flush the resulting editor paint in the same act scope.
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1), {
         timeout: 10000,
       });
-      // The store update that repaints the textarea trails the write by a
-      // render cycle (content prop → keyed effect). The drain completes on
-      // microtasks AFTER act()'s flush window (the held write resolves
-      // inside the write mock's continuation), so the repaint's state
-      // update can sit unflushed forever under CI worker starvation —
-      // waitFor only polls the DOM, it never makes React flush. Pump act
-      // on every poll so the pending render actually lands.
-      await waitFor(
-        async () => {
-          await act(async () => {});
-          expect((input as HTMLTextAreaElement).value).toBe(
-            "Latest local body",
-          );
-        },
-        { timeout: 10000 },
-      );
-      fireEvent.change(input, {
-        target: {
-          value: `${(input as HTMLTextAreaElement).value} with another edit`,
-        },
+      await act(async () => finishWrite());
+      expect(saved.content).toBe("Latest local body");
+      const reopenedInput = screen.getByRole("textbox", {
+        name: "Document body",
+      });
+      expect(reopenedInput).toHaveProperty("value", "Latest local body");
+      fireEvent.change(reopenedInput, {
+        target: { value: "Latest local body with another edit" },
       });
       page.unmount();
       await waitFor(
