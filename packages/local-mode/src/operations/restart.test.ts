@@ -9,15 +9,16 @@ import { restartAssistant } from "./restart";
 const sleepLeg = spyOn(sleepOps, "sleepAssistant");
 const wakeLeg = spyOn(wakeOps, "wakeAssistant");
 
-const okSleep = (overrides: Partial<SleepResult> = {}): SleepResult =>
-  ({
-    ok: true,
-    kind: "services",
-    services: { assistant: "stopped", gateway: "stopped", ces: "stopped" },
-    notes: [],
-    wasRunning: true,
-    ...overrides,
-  }) as SleepResult;
+type ServiceSleep = Extract<SleepResult, { kind: "services" }>;
+
+const okSleep = (overrides: Partial<ServiceSleep> = {}): ServiceSleep => ({
+  ok: true,
+  kind: "services",
+  services: { assistant: "stopped", gateway: "stopped", ces: "stopped" },
+  notes: [],
+  wasRunning: true,
+  ...overrides,
+});
 
 beforeEach(() => {
   sleepLeg.mockReset();
@@ -100,7 +101,7 @@ test("a user-cancelled drain stays stopped", async () => {
     ok: true,
     cancelled: true,
     wasRunning: true,
-  } as SleepResult);
+  });
 
   const result = await restartAssistant({ entry });
 
@@ -167,12 +168,12 @@ test("restart --all never blocks the other assistants on one failure", async () 
   const all = spyOn(lookup, "loadAllAssistants").mockReturnValue(allEntries);
   sleepLeg.mockImplementation(async (e: LockfileAssistant) =>
     e.assistantId === "one"
-      ? ({
+      ? {
           ok: false,
           status: 500,
           error: "refused",
           wasRunning: true,
-        } as SleepResult)
+        }
       : okSleep(),
   );
   try {
@@ -194,7 +195,7 @@ test("a cancelled drain in the all sweep fails the aggregate", async () => {
   const all = spyOn(lookup, "loadAllAssistants").mockReturnValue(allEntries);
   sleepLeg.mockImplementation(async (e: LockfileAssistant) =>
     e.assistantId === "one"
-      ? ({ ok: true, cancelled: true, wasRunning: true } as SleepResult)
+      ? { ok: true, cancelled: true, wasRunning: true }
       : okSleep(),
   );
   try {

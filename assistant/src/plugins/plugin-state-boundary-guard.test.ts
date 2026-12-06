@@ -38,7 +38,9 @@ function scanDefaultPlugins(
 ): Array<{ plugin: string; file: string }> {
   const hits: Array<{ plugin: string; file: string }> = [];
   for (const relPath of new Glob("**/*.ts").scanSync({ cwd: DEFAULTS_DIR })) {
-    if (relPath.endsWith(".test.ts")) continue;
+    if (relPath.endsWith(".test.ts")) {
+      continue;
+    }
     const content = readFileSync(join(DEFAULTS_DIR, relPath), "utf-8");
     if (pattern.test(content)) {
       hits.push({ plugin: relPath.split("/")[0]!, file: relPath });

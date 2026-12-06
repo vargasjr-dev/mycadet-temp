@@ -168,7 +168,7 @@ const writeLeaseFile = (
   );
 };
 
-const localEntry = (overrides: Record<string, unknown> = {}) => ({
+const localEntry = (overrides: { port?: number } = {}): LockfileAssistant => ({
   assistantId: "asst-local",
   cloud: "local",
   port: 7830,
@@ -181,7 +181,7 @@ const stopCalls = (): Array<[string, string, unknown, number, unknown]> =>
 
 describe("sleepAssistant — the local stop core", () => {
   test("refuses without --force while an active call lease holds the assistant", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
     isProcessAliveMock.mockReturnValue({ alive: true, pid: 12345 });
     writeLeaseFile(tmpDir, ["call-active-1", "call-active-2"]);
 
@@ -197,7 +197,7 @@ describe("sleepAssistant — the local stop core", () => {
   });
 
   test("proceeds when the assistant is not running even with a stale lease file", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
     writeLeaseFile(tmpDir, ["call-stale-1"]);
     stopProcessByPidFileMock.mockResolvedValue(false);
 
@@ -219,7 +219,7 @@ describe("sleepAssistant — the local stop core", () => {
   });
 
   test("default sleep passes the non-escalating service stopper with the right budgets", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
 
     await sleepAssistant(entry, {});
 
@@ -250,7 +250,7 @@ describe("sleepAssistant — the local stop core", () => {
   });
 
   test("force stops the assistant even when an active call lease exists", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
     isProcessAliveMock.mockReturnValue({ alive: true, pid: 4321 });
     writeLeaseFile(tmpDir, ["call-active-1"]);
 
@@ -264,10 +264,7 @@ describe("sleepAssistant — the local stop core", () => {
     const realPlatform = process.platform;
     Object.defineProperty(process, "platform", { value: "win32" });
     try {
-      const result = await sleepAssistant(
-        localEntry() as LockfileAssistant,
-        {},
-      );
+      const result = await sleepAssistant(localEntry(), {});
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.status).toBe(400);
@@ -280,7 +277,7 @@ describe("sleepAssistant — the local stop core", () => {
   });
 
   test("a failed graceful stop surfaces the stopper's message", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
     stopProcessByPidFileMock.mockRejectedValue(
       new Error("assistant did not stop gracefully."),
     );
@@ -295,9 +292,9 @@ describe("sleepAssistant — the local stop core", () => {
   });
 
   test("the local leg narrates its own verdict through the log callback", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
     stopProcessByPidFileMock.mockImplementation(
-      async (...args: unknown[]) => (args[1] as string) === "assistant",
+      async (...args: unknown[]) => args[1] === "assistant",
     );
     const lines: string[] = [];
 
@@ -317,7 +314,7 @@ describe("sleepAssistant — the local stop core", () => {
 
 describe("sleepAssistant — the --wait drain phase", () => {
   test("drains against the recorded gateway port before stopping", async () => {
-    const entry = localEntry({ port: 9999 }) as LockfileAssistant;
+    const entry = localEntry({ port: 9999 });
     isProcessAliveMock.mockReturnValue({ alive: true, pid: 4321 });
 
     const result = await sleepAssistant(entry, { wait: true });
@@ -330,12 +327,12 @@ describe("sleepAssistant — the --wait drain phase", () => {
     expect(opts.deadlineAt).toBeNull();
     expect(stopProcessByPidFileMock).toHaveBeenCalledTimes(3);
     expect(
-      (result as Extract<SleepResult, { kind: "services" }>).notes,
+      result.ok && result.kind === "services" ? result.notes : undefined,
     ).toEqual([]);
   });
 
   test("a duration bounds the wait with a deadline", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
     isProcessAliveMock.mockReturnValue({ alive: true, pid: 4321 });
 
     const before = Date.now();
@@ -347,7 +344,7 @@ describe("sleepAssistant — the --wait drain phase", () => {
   });
 
   test("a cancelled drain stops nothing and reports cancelled", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
     isProcessAliveMock.mockReturnValue({ alive: true, pid: 4321 });
     drainAssistantMock.mockResolvedValue("cancelled");
 
@@ -358,7 +355,7 @@ describe("sleepAssistant — the --wait drain phase", () => {
   });
 
   test("a cancelled drain narrates the cancel line through the log callback", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
     isProcessAliveMock.mockReturnValue({ alive: true, pid: 4321 });
     drainAssistantMock.mockResolvedValue("cancelled");
     const lines: string[] = [];
@@ -380,7 +377,7 @@ describe("sleepAssistant — the --wait drain phase", () => {
   });
 
   test("skips the drain when the assistant is not running", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
 
     await sleepAssistant(entry, { wait: true });
 
@@ -389,7 +386,7 @@ describe("sleepAssistant — the --wait drain phase", () => {
   });
 
   test("skips the drain and notes it when no guardian token is available", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
     isProcessAliveMock.mockReturnValue({ alive: true, pid: 4321 });
     loadGuardianTokenMock.mockReturnValue(null);
 
@@ -397,13 +394,15 @@ describe("sleepAssistant — the --wait drain phase", () => {
 
     expect(drainAssistantMock).not.toHaveBeenCalled();
     expect(stopProcessByPidFileMock).toHaveBeenCalledTimes(3);
-    const notes = (result as Extract<SleepResult, { kind: "services" }>).notes;
+    const notes =
+      result.ok && result.kind === "services" ? result.notes : undefined;
+    if (!notes) throw new Error("Expected service sleep notes");
     expect(notes).toHaveLength(1);
     expect(notes[0]).toContain("stopping without waiting");
   });
 
   test("a failed token lease degrades the same way", async () => {
-    const entry = localEntry() as LockfileAssistant;
+    const entry = localEntry();
     isProcessAliveMock.mockReturnValue({ alive: true, pid: 4321 });
     getGuardianAccessTokenMock.mockResolvedValue({
       ok: false,
@@ -414,18 +413,20 @@ describe("sleepAssistant — the --wait drain phase", () => {
     const result = await sleepAssistant(entry, { wait: true });
 
     expect(drainAssistantMock).not.toHaveBeenCalled();
-    const notes = (result as Extract<SleepResult, { kind: "services" }>).notes;
+    const notes =
+      result.ok && result.kind === "services" ? result.notes : undefined;
+    if (!notes) throw new Error("Expected service sleep notes");
     expect(notes).toHaveLength(1);
   });
 });
 
 describe("sleepAssistant — the dispatch", () => {
   test("docker entries stop their containers and report the pre-sleep liveness", async () => {
-    const entry = {
+    const entry: LockfileAssistant = {
       assistantId: "asst-docker",
       cloud: "docker",
       port: 7831,
-    } as LockfileAssistant;
+    };
     isAssistantHealthyMock.mockResolvedValue(true);
 
     const result = await sleepAssistant(entry, {});
@@ -447,7 +448,7 @@ describe("sleepAssistant — the dispatch", () => {
 
   test("entries this machine cannot stop come back structured", async () => {
     const result = await sleepAssistant(
-      { assistantId: "asst-cloud", cloud: "cloud" } as LockfileAssistant,
+      { assistantId: "asst-cloud", cloud: "cloud" },
       {},
     );
 
@@ -465,9 +466,12 @@ describe("the operator route table — the scoped surface's sleep arm", () => {
   test("foreign methods on the sleep path ride the proxy catch-all and never stop the entry", async () => {
     seedEntry({ assistantId: "asst-docker", cloud: "docker", port: 7831 });
     const realFetch = globalThis.fetch;
-    globalThis.fetch = mock(
-      async (input: unknown, init?: unknown) => new Response("gateway"),
-    ) as unknown as typeof fetch;
+    globalThis.fetch = Object.assign(
+      mock(async () => new Response("gateway")),
+      {
+        preconnect: realFetch.preconnect,
+      },
+    );
     try {
       // The sleep row is POST-only; other methods on its path — and other
       // paths on any method, including the malformed decode and the bare
