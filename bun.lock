@@ -293,7 +293,7 @@
     },
     "clients/linux": {
       "name": "@mycadet/linux",
-      "version": "0.13.0",
+      "version": "0.14.1",
       "dependencies": {
         "@mycadet/electron-desktop": "workspace:*",
         "@mycadet/ipc-contract": "workspace:*",
@@ -319,7 +319,7 @@
     },
     "clients/macos": {
       "name": "@mycadet/macos",
-      "version": "0.13.0",
+      "version": "0.14.1",
       "dependencies": {
         "@mycadet/electron-desktop": "workspace:*",
         "@mycadet/ipc-contract": "workspace:*",
@@ -458,7 +458,7 @@
     },
     "clients/windows": {
       "name": "@mycadet/windows",
-      "version": "0.13.0",
+      "version": "0.14.1",
       "dependencies": {
         "@mycadet/electron-desktop": "workspace:*",
         "@mycadet/ipc-contract": "workspace:*",

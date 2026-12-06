@@ -47,9 +47,10 @@ async function main(): Promise<void> {
   log.info({ pid: process.pid, pidPath }, "Memory worker process started");
 
   // Rehydrate the cloud base URL and IDs from the credential store before
-  // any job runs. The daemon does this in initializeProvidersAndTools(); this
-  // standalone process must do it itself so resolveCloudBaseUrl() resolves to
-  // the persisted platform environment instead of the CADET_ENVIRONMENT
+  // any job runs. The daemon does this in main.ts before providers
+  // initialize; this standalone process must do it itself so
+  // resolveCloudBaseUrl() resolves to the persisted platform environment
+  // instead of the CADET_ENVIRONMENT
   // default. Retrospective and consolidation passes wake real agent
   // conversations whose inference requests go through the cloud proxy —
   // without rehydration those requests hit the wrong platform and are

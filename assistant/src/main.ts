@@ -11,6 +11,7 @@ import { TwilioVoiceProvider } from "./calls/twilio-provider.js";
 import { expireInteractionBoundGuardianRequests } from "./channels/gateway-guardian-requests.js";
 import { isCloudClientConfigured } from "./cloud/client.js";
 import { syncWorkspaceIdentityToPlatform } from "./cloud/sync-identity.js";
+import { ensureCloudIdentityIds } from "./config/cloud-identity.js";
 import { setIngressPublicBaseUrl, validateEnv } from "./config/env.js";
 import { getConfig } from "./config/loader.js";
 import { seedInferenceProfiles } from "./config/seed-inference-profiles.js";
@@ -503,7 +504,10 @@ async function main(): Promise<void> {
 
   // Initialize providers before Qdrant so HTTP routes can begin accepting
   // requests while Qdrant initializes, then best-effort sync the workspace
-  // identity name and avatar to the cloud record.
+  // identity name and avatar to the cloud record. The identity rehydration
+  // must land first: it resolves the persisted platform environment, so the
+  // credentials sent during sync go to the right platform.
+  await ensureCloudIdentityIds();
   await initializeProviders();
   syncWorkspaceIdentityToPlatform();
   syncAvatarToCloud();
@@ -530,11 +534,9 @@ async function main(): Promise<void> {
   void warmLocalGuardianPrincipalCache().catch((err) =>
     log.warn({ err }, "Guardian principal cache warm failed — continuing"),
   );
-  
-  await initializeProviders();
-  
+
   writePid(process.pid);
-  
+
   const tasks: Task[] = [
     startDiskPressureGuardForLifecycle,
     startResourcePressureGuardForLifecycle,

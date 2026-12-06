@@ -205,8 +205,8 @@ export function setCloudAssistantId(value: string | undefined): void {
 /**
  * Platform assistant ID — UUID of this assistant on the cloud.
  *
- * Resolved from the in-memory override (populated by providers-setup
- * rehydration via cloud validate, or by secret-routes when the
+ * Resolved from the in-memory override (populated by the daemon boot's
+ * cloud-identity rehydration via cloud validate, or by secret-routes when the
  * platform pushes the value).
  */
 export function getCloudAssistantId(): string {
