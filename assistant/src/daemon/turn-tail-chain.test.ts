@@ -67,7 +67,6 @@ mock.module("../notifications/assistant-reply-producer.js", () => ({
   },
 }));
 
-const realCrud = await import("../persistence/conversation-crud.js");
 const { runDeferredTurnTail } = await import("./conversation-turn-finalize.js");
 
 const rlog = pino({ level: "silent" });
