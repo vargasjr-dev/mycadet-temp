@@ -1,5 +1,5 @@
 import { WEB_FETCH_PROVIDER_KEY_STORAGE } from "@/assistant/generated/web-fetch-provider-catalog.gen";
-import { WEB_SEARCH_PROVIDER_KEY_STORAGE } from "@/assistant/generated/web-search-provider-catalog.gen";
+import { WEB_SEARCH_PROVIDER_KEY_STORAGE } from "@/domains/settings/ai/web-search-provider-catalog";
 import type { ProfileEntry } from "@/generated/daemon/types.gen";
 
 import { type ProfilePickerEntry } from "@/assistant/profile-pickers";

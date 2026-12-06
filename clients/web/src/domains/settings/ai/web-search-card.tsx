@@ -9,7 +9,7 @@ import {
   WEB_SEARCH_PROVIDER_DISPLAY_NAMES,
   WEB_SEARCH_PROVIDER_IDS,
   WEB_SEARCH_PROVIDER_KEY_PLACEHOLDERS,
-} from "@/assistant/generated/web-search-provider-catalog.gen";
+} from "@/domains/settings/ai/web-search-provider-catalog";
 import { secretPlaceholder } from "@/domains/settings/ai/secret-placeholder";
 import { useTranslation } from "@/i18n";
 import { captureError } from "@/lib/error-reporting/capture-error";

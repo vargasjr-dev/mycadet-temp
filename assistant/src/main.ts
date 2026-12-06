@@ -11,7 +11,6 @@ import { TwilioVoiceProvider } from "./calls/twilio-provider.js";
 import { expireInteractionBoundGuardianRequests } from "./channels/gateway-guardian-requests.js";
 import { isCloudClientConfigured } from "./cloud/client.js";
 import { syncWorkspaceIdentityToPlatform } from "./cloud/sync-identity.js";
-import { ensureCloudIdentityIds } from "./config/cloud-identity.js";
 import { setIngressPublicBaseUrl, validateEnv } from "./config/env.js";
 import { getConfig } from "./config/loader.js";
 import { seedInferenceProfiles } from "./config/seed-inference-profiles.js";
@@ -504,10 +503,7 @@ async function main(): Promise<void> {
 
   // Initialize providers before Qdrant so HTTP routes can begin accepting
   // requests while Qdrant initializes, then best-effort sync the workspace
-  // identity name and avatar to the cloud record. The identity rehydration
-  // must land first: it resolves the persisted platform environment, so the
-  // credentials sent during sync go to the right platform.
-  await ensureCloudIdentityIds();
+  // identity name and avatar to the cloud record.
   await initializeProviders();
   syncWorkspaceIdentityToPlatform();
   syncAvatarToCloud();

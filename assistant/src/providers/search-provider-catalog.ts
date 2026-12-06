@@ -9,10 +9,11 @@
  *      in `provider-env-vars.ts`).
  *   3. The API-key provider set (`SEARCH_API_KEY_PROVIDERS` in
  *      `provider-secret-catalog.ts`).
- *   4. (Indirect) the web vendored catalog in `mycadet-platform`
+ *   4. (Indirect) the vendored catalog copy in `mycadet-platform`
  *      (`mycadet-platform/web/src/lib/generated/web-search-provider-catalog.json`,
  *      maintained by hand today; the scheduled sync workflow is a planned
- *      follow-up).
+ *      follow-up). In-repo clients import this catalog directly through
+ *      `@mycadet/assistant-api`.
  *
  * Mirrors the pattern from `model-catalog.ts` (Provider Expansion Phase 3
  * for LLM providers). When introducing a new built-in web-search provider,
