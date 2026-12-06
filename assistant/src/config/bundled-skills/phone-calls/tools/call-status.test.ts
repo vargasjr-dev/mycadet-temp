@@ -1,0 +1,100 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "bun:test";
+
+import type { z } from "zod";
+
+import {
+  expectNoSchemaDrift,
+  toolManifestSchema,
+} from "../../../../tools/__tests__/tool-schema-drift-harness.js";
+import { acpAbortInputSchema } from "../../../../tools/acp/abort.js";
+import { acpSpawnInputSchema } from "../../../../tools/acp/spawn.js";
+import { acpStatusInputSchema } from "../../../../tools/acp/status.js";
+import { acpSteerInputSchema } from "../../../../tools/acp/steer.js";
+import { toToolInputSchema } from "../../../../tools/shared/zod-tool-schema.js";
+import { callEndInputSchema } from "./call-end.js";
+import { callStartInputSchema } from "./call-start.js";
+import { callStatusInputSchema } from "./call-status.js";
+
+/**
+ * Drift guard between the phone-calls / acp skills' hand-written
+ * `TOOLS.json` `input_schema`s (the advertised contract) and the executors'
+ * runtime Zod schemas. See `tool-schema-drift-harness.ts` for what is (and
+ * deliberately is not) compared. `acp_list_agents` takes no input and has no
+ * runtime schema, so it has no entry here.
+ */
+
+function loadToolsJson(
+  skill: string,
+): Parameters<typeof expectNoSchemaDrift>[1] {
+  return toolManifestSchema.parse(
+    JSON.parse(
+      readFileSync(join(import.meta.dir, `../../${skill}/TOOLS.json`), "utf8"),
+    ),
+  );
+}
+
+const CASES: {
+  skill: string;
+  name: string;
+  schema: z.ZodType;
+  advertiseRequired?: string[];
+  passthrough?: Record<string, string>;
+}[] = [
+  {
+    skill: "phone-calls",
+    name: "call_start",
+    schema: callStartInputSchema,
+    passthrough: {
+      skip_disclosure: "deliberate `=== true` coercion owns malformed values",
+    },
+  },
+  {
+    skill: "phone-calls",
+    name: "call_status",
+    schema: callStatusInputSchema,
+  },
+  {
+    skill: "phone-calls",
+    name: "call_end",
+    schema: callEndInputSchema,
+    advertiseRequired: ["call_session_id"],
+  },
+  {
+    skill: "acp",
+    name: "acp_spawn",
+    schema: acpSpawnInputSchema,
+    advertiseRequired: ["task"],
+  },
+  { skill: "acp", name: "acp_status", schema: acpStatusInputSchema },
+  {
+    skill: "acp",
+    name: "acp_abort",
+    schema: acpAbortInputSchema,
+    advertiseRequired: ["acp_session_id"],
+  },
+  {
+    skill: "acp",
+    name: "acp_steer",
+    schema: acpSteerInputSchema,
+    advertiseRequired: ["acp_session_id", "instruction"],
+  },
+];
+
+describe("phone-calls + acp TOOLS.json ↔ runtime Zod schema drift guard", () => {
+  for (const c of CASES) {
+    test(`${c.skill}:${c.name}`, () => {
+      expectNoSchemaDrift(
+        {
+          name: c.name,
+          derived: toToolInputSchema(c.schema, {
+            advertiseRequired: c.advertiseRequired,
+          }),
+          passthrough: c.passthrough,
+        },
+        loadToolsJson(c.skill),
+      );
+    });
+  }
+});
