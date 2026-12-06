@@ -55,7 +55,6 @@ const NON_PLUGIN_JOB_TYPES = [
   "delete_message_lexical",
   "backfill_lexical_index",
   "build_conversation_summary",
-  "media_processing",
 ].sort();
 
 function captureRegisteredTypes(register: () => void): string[] {
