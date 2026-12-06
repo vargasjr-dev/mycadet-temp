@@ -144,7 +144,7 @@ export function RootLayout() {
     assistantId,
     ownerScopeId: notificationScopeId,
   });
-  useAssistantResourceSync(assistantId);
+  useAssistantResourceSync();
   useConversationSync(assistantId);
   useWorkspaceTheme(assistantId);
   // Drains the browser-local pinned-app list this assistant owns into the
