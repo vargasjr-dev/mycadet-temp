@@ -49,14 +49,19 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: "/docs/developer-guide/architecture",
+        destination: "/docs/architecture",
+        permanent: true,
+      },
+      {
         source: "/docs/hosting-options/advanced-options",
         destination: "/docs/hosting-options",
         permanent: true,
       },
       {
-        source: "/docs/developer-guide/architecture",
-        destination: "/docs/architecture",
-        permanent: true,
+        source: "/download",
+        destination: "/downloads",
+        permanent: false,
       },
     ];
   },
