@@ -144,14 +144,14 @@ describe("migrateToolCreatedItems", () => {
     );
 
     try {
-      // Insert a legacy playbook item
+      // Insert a legacy style item
       rawRun(
         "test:insertLegacyItem",
         `INSERT INTO memory_items (id, kind, subject, statement, status, confidence, importance, scope_id, first_seen_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         "legacy-item-1",
-        "playbook",
-        "Test Playbook",
+        "style",
+        "Test Style",
         "Do the thing correctly",
         "active",
         0.9,
@@ -182,14 +182,14 @@ describe("migrateToolCreatedItems", () => {
         `SELECT id, content, type, source_conversations, image_refs
          FROM memory_graph_nodes
          WHERE source_conversations LIKE ?`,
-        "%playbook:legacy-item-1%",
+        "%style:legacy-item-1%",
       );
 
       expect(node).not.toBeNull();
-      expect(node!.content).toBe("Test Playbook\nDo the thing correctly");
+      expect(node!.content).toBe("Test Style\nDo the thing correctly");
       expect(node!.type).toBe("semantic");
       expect(JSON.parse(node!.source_conversations)).toContain(
-        "playbook:legacy-item-1",
+        "style:legacy-item-1",
       );
       expect(node!.image_refs).toBeNull();
     } finally {

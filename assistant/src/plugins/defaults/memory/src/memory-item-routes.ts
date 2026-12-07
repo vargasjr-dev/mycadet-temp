@@ -138,7 +138,7 @@ function isCapabilityKind(value: string): value is CapabilityKind {
 
 /**
  * Split graph node content into subject (first line) and statement (rest).
- * Playbooks store JSON in statement; other nodes use plain prose.
+ * Some node kinds store JSON in statement; most use plain prose.
  */
 function splitContent(content: string): { subject: string; statement: string } {
   const newlineIdx = content.indexOf("\n");
