@@ -3269,13 +3269,7 @@ export function getMessagesPaginated(
         ? undefined
         : cursorMessageId === undefined
           ? lt(messages.createdAt, cursorCreatedAt)
-          : or(
-              lt(messages.createdAt, cursorCreatedAt),
-              and(
-                eq(messages.createdAt, cursorCreatedAt),
-                lt(messages.id, cursorMessageId),
-              ),
-            );
+          : sql`(${messages.createdAt}, ${messages.id}) < (${cursorCreatedAt}, ${cursorMessageId})`;
 
     const chunk = db
       .select()

@@ -22,7 +22,7 @@
 // reads as `cloning`, which is what every fork created before referential
 // forking existed is.
 
-import { and, eq, gt, lt, or, type SQL } from "drizzle-orm";
+import { and, eq, or, type SQL,sql } from "drizzle-orm";
 
 import { messages } from "./schema/conversations.js";
 
@@ -207,13 +207,7 @@ export function lineageMessageFilter(segments: LineageSegment[]): SQL {
     return and(
       owner,
       eq(messages.finalized, 1),
-      or(
-        lt(messages.createdAt, createdAt),
-        and(
-          eq(messages.createdAt, createdAt),
-          or(eq(messages.id, id), lt(messages.id, id)),
-        ),
-      ),
+      sql`(${messages.createdAt}, ${messages.id}) <= (${createdAt}, ${id})`,
     )!;
   });
   return clauses.length === 1 ? clauses[0]! : or(...clauses)!;
@@ -237,8 +231,5 @@ export function lineageMessagesAfterFilter(
  * tie-breaker so rows sharing the bound's millisecond keep their order.
  */
 export function messagesAfterBoundFilter(after: LineageBound): SQL {
-  return or(
-    gt(messages.createdAt, after.createdAt),
-    and(eq(messages.createdAt, after.createdAt), gt(messages.id, after.id)),
-  )!;
+  return sql`(${messages.createdAt}, ${messages.id}) > (${after.createdAt}, ${after.id})`;
 }
