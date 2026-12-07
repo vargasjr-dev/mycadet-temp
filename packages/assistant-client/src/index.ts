@@ -11,6 +11,7 @@ export {
   stripHopByHop,
   buildUpstreamUrl,
   prepareUpstreamHeaders,
+  CLIENT_CLOSED_REQUEST_STATUS,
   createTimeoutController,
   isTimeoutError,
   isConnectionError,

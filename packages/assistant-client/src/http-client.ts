@@ -158,16 +158,41 @@ export function prepareUpstreamHeaders(
 // ---------------------------------------------------------------------------
 
 /**
+ * Status recorded when the client closed the request before the upstream
+ * answered (nginx's 499). The client is gone, so nothing reads the response;
+ * the status keeps such requests apart from upstream failures (502/504).
+ */
+export const CLIENT_CLOSED_REQUEST_STATUS = 499;
+
+/**
  * Create an AbortController with a timeout. Returns both the controller and
  * a cleanup function that clears the timer. The timeout fires a
  * `DOMException` with name `"TimeoutError"` to match `AbortSignal.timeout()`
  * semantics.
+ *
+ * With a `parentSignal` (a proxied request's `req.signal`), the controller
+ * also aborts when the parent does, with the parent's reason, so a client
+ * that goes away stops the upstream request too. That link outlives
+ * `clear()`, which stops only the timer: a client leaving mid-stream still
+ * cancels the upstream body.
  */
-export function createTimeoutController(timeoutMs: number): {
+export function createTimeoutController(
+  timeoutMs: number,
+  parentSignal?: AbortSignal,
+): {
   controller: AbortController;
   clear: () => void;
 } {
   const controller = new AbortController();
+  if (parentSignal?.aborted) {
+    controller.abort(parentSignal.reason);
+  } else {
+    parentSignal?.addEventListener(
+      "abort",
+      () => controller.abort(parentSignal.reason),
+      { once: true },
+    );
+  }
   const id = setTimeout(() => {
     controller.abort(
       new DOMException(

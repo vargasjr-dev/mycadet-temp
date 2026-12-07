@@ -7,11 +7,14 @@
  *  2. Forwarding to the assistant runtime with forwarded-identity headers
  *  3. Mapping timeouts to 504 Gateway Timeout
  *  4. Mapping connection failures to 502 Bad Gateway
- *  5. Sanitizing response headers (hop-by-hop stripping)
+ *  5. Cancelling the upstream request when the client goes away, reported
+ *     as 499 rather than as an upstream failure
+ *  6. Sanitizing response headers (hop-by-hop stripping)
  */
 
 import {
   buildUpstreamUrl,
+  CLIENT_CLOSED_REQUEST_STATUS,
   createTimeoutController,
   GATEWAY_SERVICE_IDENTITY,
   isTimeoutError,
@@ -90,7 +93,10 @@ export async function proxyForward(
     reqHeaders.set("content-length", String(bodyBuffer.byteLength));
   }
 
-  const { controller, clear } = createTimeoutController(opts.timeoutMs);
+  const { controller, clear } = createTimeoutController(
+    opts.timeoutMs,
+    req.signal,
+  );
   const doFetch = opts.fetchImpl ?? fetch;
 
   let response: Response;
@@ -104,6 +110,16 @@ export async function proxyForward(
     clear();
   } catch (err) {
     clear();
+    // Checked first: once the client has gone, the abort it caused is not
+    // an upstream failure, whatever error the fetch surfaced.
+    if (req.signal.aborted) {
+      return {
+        status: CLIENT_CLOSED_REQUEST_STATUS,
+        headers: new Headers({ "content-type": "application/json" }),
+        body: JSON.stringify({ error: "Client Closed Request" }),
+        gatewayError: true,
+      };
+    }
     if (isTimeoutError(err)) {
       return {
         status: 504,

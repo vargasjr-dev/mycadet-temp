@@ -130,5 +130,62 @@ describe("the runtime-proxy catch-all serves every verb", () => {
   });
 });
 
+describe("the runtime-proxy catch-all and a client that goes away", () => {
+  test("cancels the forwarded request and answers 499, not 502", async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    // An upstream that answers only when its request is cancelled.
+    fetchMock = mock(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          upstreamSignal = init?.signal ?? undefined;
+          upstreamSignal?.addEventListener("abort", () =>
+            reject(upstreamSignal?.reason),
+          );
+        }),
+    );
+    const client = new AbortController();
+    const url = new URL(
+      "http://gateway.local/v1/assistants/clear-bat-gzpuwp/messages?conversationId=conv-1",
+    );
+
+    const pending = dispatchRoute(
+      new Request(url, {
+        method: "GET",
+        headers: { authorization: `Bearer ${TOKEN}` },
+        signal: client.signal,
+      }),
+      url,
+      serverStub(),
+    );
+    // Let the proxy reach the upstream fetch before the client leaves.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    client.abort();
+    const response = await pending;
+
+    expect(upstreamSignal?.aborted).toBe(true);
+    expect(response!.status).toBe(499);
+  });
+
+  test("an upstream that cannot be reached still answers 502", async () => {
+    fetchMock = mock(async () => {
+      throw new Error("ECONNREFUSED");
+    });
+    const url = new URL(
+      "http://gateway.local/v1/assistants/clear-bat-gzpuwp/messages?conversationId=conv-1",
+    );
+
+    const response = await dispatchRoute(
+      new Request(url, {
+        method: "GET",
+        headers: { authorization: `Bearer ${TOKEN}` },
+      }),
+      url,
+      serverStub(),
+    );
+
+    expect(response!.status).toBe(502);
+  });
+});
+
 /** The router now requires the Bun server; tests don't exercise peer IPs. */
 const serverStub = () => ({ requestIP: () => null }) as never;

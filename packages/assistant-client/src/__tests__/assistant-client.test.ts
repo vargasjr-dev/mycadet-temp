@@ -180,6 +180,37 @@ describe("createTimeoutController", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(controller.signal.aborted).toBe(false);
   });
+
+  test("aborts with the parent's reason when the parent aborts", () => {
+    const parent = new AbortController();
+    const { controller, clear } = createTimeoutController(5000, parent.signal);
+    const reason = new DOMException("client left", "AbortError");
+
+    parent.abort(reason);
+
+    expect(controller.signal.aborted).toBe(true);
+    expect(controller.signal.reason).toBe(reason);
+    expect(isTimeoutError(controller.signal.reason)).toBe(false);
+    clear();
+  });
+
+  test("starts aborted when the parent already has", () => {
+    const parent = new AbortController();
+    parent.abort();
+    const { controller, clear } = createTimeoutController(5000, parent.signal);
+    expect(controller.signal.aborted).toBe(true);
+    clear();
+  });
+
+  test("a parent abort after clear still aborts, so a stream can be cancelled", () => {
+    const parent = new AbortController();
+    const { controller, clear } = createTimeoutController(5000, parent.signal);
+    clear();
+
+    parent.abort();
+
+    expect(controller.signal.aborted).toBe(true);
+  });
 });
 
 describe("isTimeoutError", () => {
@@ -232,6 +263,36 @@ describe("proxyForward", () => {
     expect(result.status).toBe(504);
     expect(result.gatewayError).toBe(true);
     expect(result.body).toContain("Gateway Timeout");
+  });
+
+  test("a client that goes away cancels the upstream request and reports 499", async () => {
+    const client = new AbortController();
+    const req = new Request("http://gateway/v1/slow", {
+      method: "GET",
+      signal: client.signal,
+    });
+    let upstreamSignal: AbortSignal | undefined;
+
+    const pending = proxyForward(req, {
+      baseUrl: "http://localhost:7821",
+      path: "/v1/slow",
+      timeoutMs: 5000,
+      // An upstream that answers only when its request is cancelled.
+      fetchImpl: (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          upstreamSignal = init?.signal ?? undefined;
+          upstreamSignal?.addEventListener("abort", () =>
+            reject(upstreamSignal?.reason),
+          );
+        }),
+    });
+    client.abort();
+    const result = await pending;
+
+    expect(upstreamSignal?.aborted).toBe(true);
+    expect(result.status).toBe(499);
+    expect(result.gatewayError).toBe(true);
+    expect(result.body).toContain("Client Closed Request");
   });
 
   test("maps connection failure to 502 Bad Gateway", async () => {
