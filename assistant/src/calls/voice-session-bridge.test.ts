@@ -86,6 +86,7 @@ mock.module("../persistence/attachments-store.js", () => ({
 // real module is spread so every other export keeps its production behavior;
 // only the functions the hygiene pass (and discard) touch are recorded.
 import * as realConversationCrud from "../persistence/conversation-crud.js";
+import { resolveProcessingWaitMs } from "./voice-session-bridge.js";
 
 let getMessageByIdImpl: (
   messageId: string,
@@ -3570,5 +3571,13 @@ describe("startVoiceTurn camera-frame attachments", () => {
       expect(handle.escalationJudgement).toBeUndefined();
       expect(handle.overrule).toBeUndefined();
     });
+  });
+});
+
+describe("resolveProcessingWaitMs", () => {
+  test("sums commit window, abort unwind budget, and fixed margin", () => {
+    expect(resolveProcessingWaitMs(4000, 5000)).toBe(10000);
+    expect(resolveProcessingWaitMs(1000, 5000)).toBe(7000);
+    expect(resolveProcessingWaitMs(4000, 0)).toBe(5000);
   });
 });

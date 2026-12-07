@@ -18,10 +18,12 @@ import {
   resolveBackendDimension,
   selectEmbeddingBackend,
 } from "./embedding-backend.js";
+import { shutdownEmbeddingBackends } from "./embedding-backend.js";
 import {
   _resetEmbeddingBillingBreaker,
   recordBillingBlock,
 } from "./embedding-billing-breaker.js";
+import { LocalEmbeddingBackend } from "./embedding-local.js";
 import { OpenAIEmbeddingBackend } from "./embedding-openai.js";
 
 // The REAL secure-keys module pinned to a live memory backend; per-test
@@ -518,4 +520,33 @@ describe("custom OpenAI-compatible embedding backend selection", () => {
       ),
     ).toBeNull();
   });
+});
+
+test("shutdown reaps a busy local worker the cache has already forgotten", async () => {
+  const config = AssistantConfigSchema.parse({
+    memory: { embeddings: { provider: "local" } },
+  });
+  const { backend } = await selectEmbeddingBackend(config);
+  assert(backend instanceof LazyLocalEmbeddingBackend);
+  const delegate = await backend["getDelegate"]();
+  assert(delegate instanceof LocalEmbeddingBackend);
+  let killed = false;
+  delegate["workerProc"] = {
+    pid: 7201,
+    exited: new Promise<number>(() => {}),
+    kill() {
+      killed = true;
+    },
+    stdin: { write: () => 0, flush: () => 0 },
+    stdout: new ReadableStream(),
+  };
+  delegate["terminateGraceMs"] = 10;
+  delegate["activeEmbeds"] = 1;
+
+  clearEmbeddingBackendCache();
+  expect(killed).toBe(false);
+
+  await shutdownEmbeddingBackends();
+
+  expect(killed).toBe(true);
 });
