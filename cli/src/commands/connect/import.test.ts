@@ -25,6 +25,13 @@ import { connectImport } from "./import.js";
 import { findAssistant } from "@mycadet/local-mode";
 import { loadGuardianToken, saveLockfileAssistant } from "@mycadet/local-mode";
 import { z } from "zod";
+import { readFileSync } from "node:fs";
+
+/** The lockfile as parsed JSON, for unchanged-state assertions. */
+const readLockfileFromDisk = (): Record<string, unknown> =>
+  JSON.parse(
+    readFileSync(join(testDir, "cadet", "lockfile.json"), "utf-8"),
+  ) as Record<string, unknown>;
 import { withPreconnect } from "../../__tests__/helpers/http.js";
 
 const HOST = "https://host.example.ts.net";
@@ -503,6 +510,11 @@ describe("connect import", () => {
       return jsonResponse({});
     });
 
+    // The config dir is shared across this file's tests, so "nothing was
+    // registered" is asserted as an unchanged lockfile rather than an empty
+    // one.
+    const lockfileBefore = readLockfileFromDisk();
+
     const { exited, out } = await runExpectingExit();
 
     // A usable address never rescues an unknown one, and nothing is
@@ -510,7 +522,7 @@ describe("connect import", () => {
     expect(exited).toBe(true);
     expect(out).toContain("unknown option '--frobnicate'");
     expect(fetched).toBe(false);
-    expect(findAssistant("amber-fox")).toBeNull();
+    expect(readLockfileFromDisk()).toEqual(lockfileBefore);
   });
 
   test("does not overwrite an existing non-paired assistant", async () => {
