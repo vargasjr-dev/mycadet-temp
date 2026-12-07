@@ -10,11 +10,42 @@
  * PR is expected to chip away at it — never to raise it.
  */
 
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 
 type Step = { name: string; command: string[] };
+
+/**
+ * Every default plugin that ships skills gets its own spec walk — the
+ * documents skill is the first, but the check is the plugin convention, not
+ * a documents special case.
+ */
+const pluginSkillSteps: Step[] = existsSync(
+  resolve(packageRoot, "src/plugins/defaults"),
+)
+  ? readdirSync(resolve(packageRoot, "src/plugins/defaults"), {
+      withFileTypes: true,
+    })
+      .filter((entry) => entry.isDirectory())
+      .filter((entry) =>
+        existsSync(
+          resolve(packageRoot, "src/plugins/defaults", entry.name, "skills"),
+        ),
+      )
+      .map((entry) => entry.name)
+      .sort()
+      .map((plugin) => ({
+        name: "plugin skill specs",
+        command: [
+          "bun",
+          "../scripts/skills/lint-skill-spec.mjs",
+          "--dir",
+          `src/plugins/defaults/${plugin}/skills`,
+        ],
+      }))
+  : [];
 
 const steps: Step[] = [
   {
@@ -27,15 +58,7 @@ const steps: Step[] = [
       "--allow-tools-json",
     ],
   },
-  {
-    name: "skill specs (plugin skills)",
-    command: [
-      "bun",
-      "../scripts/skills/lint-skill-spec.mjs",
-      "--dir",
-      "src/plugins/defaults/documents/skills",
-    ],
-  },
+  ...pluginSkillSteps,
   {
     name: "eslint",
     command: ["bunx", "eslint", ".", "--max-warnings", "3591"],

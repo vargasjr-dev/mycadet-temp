@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 /**
- * Every document write bumps `revision`, read-modify-write paths retry instead
- * of losing a concurrent write, and `POST documents` with `baseRevision`
- * rejects a save made against a stale revision.
+ * Every document write bumps `revision`, and `POST documents` with
+ * `baseRevision` rejects a save made against a stale revision.
  */
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
@@ -14,22 +13,14 @@ import {
   getDocumentById,
   getDocumentsForConversation,
   listAllDocuments,
-  mutateDocumentContent,
-  replaceInDocument,
   saveDocument,
-  updateDocumentContent,
 } from "./documents/document-store.js";
 import { createConversation } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
-import { setBroadcastOverrideForTesting } from "./runtime/assistant-event-hub.js";
-import { ROUTES as DOCUMENT_SKILL_ROUTES } from "./runtime/routes/document-skill-routes.js";
 import { ROUTES as DOCUMENT_ROUTES } from "./runtime/routes/documents-routes.js";
 import { ConflictError } from "./runtime/routes/errors.js";
-import type {
-  RouteDefinition,
-  RouteHandlerArgs,
-} from "./runtime/routes/types.js";
+import type { RouteDefinition } from "./runtime/routes/types.js";
 
 await initializeDb();
 
@@ -59,21 +50,18 @@ function revisionOf(surfaceId: string): number {
   return getDocumentById(surfaceId)!.revision;
 }
 
-function skillRoute(operationId: string): RouteDefinition {
-  return DOCUMENT_SKILL_ROUTES.find((r) => r.operationId === operationId)!;
-}
-
-function skillHandler(operationId: string, args: RouteHandlerArgs): unknown {
-  return skillRoute(operationId).handler(args);
-}
-
-type SentMessage = { type: string; [key: string]: unknown };
-
-function asSentMessage(value: unknown): SentMessage | null {
-  if (typeof value === "object" && value != null && "type" in value) {
-    return { ...value, type: String(value.type) };
+function save(surfaceId: string, content: string, baseRevision?: number): void {
+  const result = saveDocument({
+    surfaceId,
+    conversationId: CONVERSATION_ID,
+    title: "Doc",
+    content,
+    wordCount: content.split(/\s+/).filter(Boolean).length,
+    baseRevision,
+  });
+  if (!result.success) {
+    throw new Error(result.error);
   }
-  return null;
 }
 
 beforeEach(() => {
@@ -82,15 +70,7 @@ beforeEach(() => {
   db.run("DELETE FROM documents");
   db.run("DELETE FROM conversations");
   createConversation({ id: CONVERSATION_ID });
-  setBroadcastOverrideForTesting((rawMessage) => {
-    const message = asSentMessage(rawMessage);
-    if (message) {
-      sent.push(message);
-    }
-  });
 });
-
-let sent: SentMessage[] = [];
 
 afterAll(() => {
   resetDbForTesting();
@@ -104,42 +84,26 @@ describe("revision counter", () => {
   test("every write path bumps the revision by one", () => {
     const surfaceId = seed("alpha");
 
-    saveDocument({
+    save(surfaceId, "beta");
+    expect(revisionOf(surfaceId)).toBe(2);
+
+    save(surfaceId, "gamma");
+    expect(revisionOf(surfaceId)).toBe(3);
+
+    const restored = saveDocument({
       surfaceId,
       conversationId: CONVERSATION_ID,
       title: "Doc",
-      content: "beta",
+      content: "delta",
       wordCount: 1,
     });
-    expect(revisionOf(surfaceId)).toBe(2);
-
-    updateDocumentContent(surfaceId, "gamma", "append");
-    expect(revisionOf(surfaceId)).toBe(3);
-
-    updateDocumentContent(surfaceId, "delta", "replace");
-    expect(revisionOf(surfaceId)).toBe(4);
-
-    replaceInDocument(surfaceId, "delta", "epsilon");
-    expect(revisionOf(surfaceId)).toBe(5);
-    expect(getDocumentById(surfaceId)?.content).toBe("epsilon");
-  });
-
-  test("a replace that matches nothing writes nothing", () => {
-    const surfaceId = seed("alpha");
-
-    const result = replaceInDocument(surfaceId, "missing", "x");
-
-    expect(result).toMatchObject({
-      success: true,
-      content_changed: false,
-      revision: 1,
-    });
-    expect(revisionOf(surfaceId)).toBe(1);
+    expect(restored).toMatchObject({ success: true, revision: 4 });
+    expect(getDocumentById(surfaceId)?.content).toBe("delta");
   });
 
   test("list and read projections carry the revision", () => {
     const surfaceId = seed();
-    updateDocumentContent(surfaceId, "two", "append");
+    save(surfaceId, "two");
 
     expect(getDocumentsForConversation(CONVERSATION_ID)[0]?.revision).toBe(2);
     expect(listAllDocuments()[0]?.revision).toBe(2);
@@ -165,7 +129,7 @@ describe("conditional save", () => {
 
   test("rejects a stale baseRevision without writing", () => {
     const surfaceId = seed("alpha");
-    updateDocumentContent(surfaceId, "assistant edit", "replace");
+    save(surfaceId, "assistant edit");
 
     const result = saveDocument({
       surfaceId,
@@ -205,70 +169,10 @@ describe("conditional save", () => {
   });
 });
 
-describe("read-modify-write under interleaving", () => {
-  test("a write landing between the read and the write is kept", () => {
-    const surfaceId = seed("base");
-    let calls = 0;
-
-    const outcome = mutateDocumentContent(surfaceId, "assistant", (current) => {
-      calls++;
-      if (calls === 1) {
-        // Another writer lands after this attempt read the row.
-        saveDocument({
-          surfaceId,
-          conversationId: CONVERSATION_ID,
-          title: "Doc",
-          content: "base\n\nuser edit",
-          wordCount: 3,
-        });
-      }
-      return { content: `${current.content}\n\nappended`, value: calls };
-    });
-
-    expect(calls).toBe(2);
-    expect(outcome).toEqual({
-      value: 2,
-      content: "base\n\nuser edit\n\nappended",
-      revision: 3,
-    });
-    expect(getDocumentById(surfaceId)?.content).toBe(
-      "base\n\nuser edit\n\nappended",
-    );
-  });
-
-  test("gives up after repeated losses instead of overwriting", () => {
-    const surfaceId = seed("base");
-    let calls = 0;
-
-    expect(() =>
-      mutateDocumentContent(surfaceId, "assistant", (current) => {
-        calls++;
-        saveDocument({
-          surfaceId,
-          conversationId: CONVERSATION_ID,
-          title: "Doc",
-          content: `interloper ${calls}`,
-          wordCount: 2,
-        });
-        return { content: `${current.content} mine`, value: null };
-      }),
-    ).toThrow(/kept changing/);
-    expect(getDocumentById(surfaceId)?.content).toBe(`interloper ${calls}`);
-  });
-
-  test("returns null for a missing document", () => {
-    expect(
-      mutateDocumentContent("doc-missing", "assistant", () => ({
-        value: null,
-      })),
-    ).toBeNull();
-  });
-});
-
 describe("POST documents", () => {
   test("without baseRevision the write is unconditional", async () => {
     const surfaceId = seed("alpha");
-    updateDocumentContent(surfaceId, "assistant edit", "replace");
+    save(surfaceId, "assistant edit");
 
     const result = await post({
       surfaceId,
@@ -284,7 +188,7 @@ describe("POST documents", () => {
 
   test("a null baseRevision is treated as omitted", async () => {
     const surfaceId = seed("alpha");
-    updateDocumentContent(surfaceId, "assistant edit", "replace");
+    save(surfaceId, "assistant edit");
 
     await expect(
       post({
@@ -315,7 +219,7 @@ describe("POST documents", () => {
 
   test("a stale baseRevision is a 409 carrying the current state", async () => {
     const surfaceId = seed("alpha");
-    updateDocumentContent(surfaceId, "assistant edit", "replace");
+    save(surfaceId, "assistant edit");
 
     const error = await post({
       surfaceId,
@@ -370,86 +274,6 @@ describe("POST documents", () => {
       .parse(await route("listDocuments").handler({}));
     expect(result.documents).toEqual([
       expect.objectContaining({ surfaceId, revision: 1 }),
-    ]);
-  });
-});
-
-describe("editor events carry the revision", () => {
-  test("create shows the editor at revision 1", () => {
-    sent = [];
-    skillHandler("createSkillDocument", {
-      body: {
-        conversationId: CONVERSATION_ID,
-        title: "Plan",
-        initialContent: "hello",
-      },
-    });
-
-    expect(sent.find((m) => m.type === "document_editor_show")).toMatchObject({
-      initialContent: "hello",
-      revision: 1,
-    });
-  });
-
-  test("open shows the stored revision", () => {
-    sent = [];
-    const surfaceId = seed();
-    updateDocumentContent(surfaceId, "more", "append");
-
-    skillHandler("openSkillDocument", {
-      pathParams: { id: surfaceId },
-      body: { conversationId: CONVERSATION_ID },
-    });
-
-    expect(sent.find((m) => m.type === "document_editor_show")).toMatchObject({
-      surfaceId,
-      revision: 2,
-    });
-  });
-
-  test("update sends the revision after the write", () => {
-    sent = [];
-    const surfaceId = seed();
-
-    skillHandler("updateSkillDocument", {
-      body: {
-        conversationId: CONVERSATION_ID,
-        surfaceId,
-        content: "two",
-        mode: "append",
-      },
-    });
-
-    expect(sent).toEqual([
-      expect.objectContaining({
-        type: "document_editor_update",
-        markdown: "two",
-        mode: "append",
-        revision: 2,
-      }),
-    ]);
-  });
-
-  test("replace-text sends the written body and its revision", () => {
-    sent = [];
-    const surfaceId = seed("hello world");
-
-    skillHandler("replaceInSkillDocument", {
-      pathParams: { id: surfaceId },
-      body: {
-        conversationId: CONVERSATION_ID,
-        find: "world",
-        replace: "there",
-      },
-    });
-
-    expect(sent).toEqual([
-      expect.objectContaining({
-        type: "document_editor_update",
-        markdown: "hello there",
-        mode: "replace",
-        revision: 2,
-      }),
     ]);
   });
 });

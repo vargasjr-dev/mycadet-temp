@@ -20,14 +20,13 @@ Write and edit long-form documents in the built-in rich text editor. Documents o
 
 All commands use the `bash` tool. The conversation id is injected for you — never guess or invent one. Every command prints one JSON line: `{ "ok": true, "data": … }` on success, `{ "ok": false, "error": "…" }` on failure.
 
-- `bun {baseDir}/scripts/documents.ts create [--title "…"] [--content "…"]` — create a document (and open the editor). `create` is the entry point for any new piece of writing; call it immediately, before conversational preamble.
-- `bun {baseDir}/scripts/documents.ts update [--surface-id <id>] --content "…"` — append a chunk to a document (`--mode replace` overwrites everything). Stream long content as MANY appends of 200-300 words: each append carries ONLY the new chunk, so never resend text the document already shows. While writing into the document you just created, omit `--surface-id` — it targets the conversation's most recent document.
-- `bun {baseDir}/scripts/documents.ts read --surface-id <id>` — print a document's full Markdown.
-- `bun {baseDir}/scripts/documents.ts find --surface-id <id> --query "…"` — list literal/regex matches with line numbers (`--regex`, `--case-sensitive`). Preview matches before replacing.
-- `bun {baseDir}/scripts/documents.ts replace-text --surface-id <id> --find "…" --replace "…"` — targeted find-and-replace (`--regex`, `--case-sensitive`, `--max-replacements N`). The default choice for edits; reserve `update --mode replace` for full rewrites.
-- `bun {baseDir}/scripts/documents.ts list [--query "…"]` — list this conversation's documents, optionally filtered by title substring. Never search the filesystem or chat history for a document.
-- `bun {baseDir}/scripts/documents.ts open --surface-id <id>` — open an existing document in the editor panel (after a device switch or refresh).
-- `bun {baseDir}/scripts/documents.ts delete --surface-id <id>` — delete a document.
-- `bun {baseDir}/scripts/comments.ts list --surface-id <id>` — list a document's open comments.
-- `bun {baseDir}/scripts/comments.ts reply --surface-id <id> --comment-id <id> --content "…"` — reply to a comment as the assistant.
-- `bun {baseDir}/scripts/comments.ts resolve --surface-id <id> --comment-id <id>` — resolve a comment after addressing its feedback (edit first, resolve second).
+- `bun {baseDir}/scripts/cli.ts documents create [--title "…"] [--content "…"]` — create a document (and open the editor). `create` is the entry point for any new piece of writing; call it immediately, before conversational preamble.
+- `bun {baseDir}/scripts/cli.ts documents update [--surface-id <id>] --content "…"` — append a chunk to a document (`--mode replace` overwrites everything). Stream long content as MANY appends of 200-300 words: each append carries ONLY the new chunk, so never resend text the document already shows. While writing into the document you just created, omit `--surface-id` — it targets the conversation's most recent document.
+- `bun {baseDir}/scripts/cli.ts documents read --surface-id <id>` — print a document's full Markdown.
+- `bun {baseDir}/scripts/cli.ts documents find --surface-id <id> --query "…"` — list literal/regex matches with line numbers (`--regex`, `--case-sensitive`). Preview matches before replacing.
+- `bun {baseDir}/scripts/cli.ts documents replace-text --surface-id <id> --find "…" --replace "…"` — targeted find-and-replace (`--regex`, `--case-sensitive`, `--max-replacements N`). The default choice for edits; reserve `update --mode replace` for full rewrites.
+- `bun {baseDir}/scripts/cli.ts documents list [--query "…"]` — list this conversation's documents, optionally filtered by title substring. Never search the filesystem or chat history for a document.
+- `bun {baseDir}/scripts/cli.ts documents delete --surface-id <id>` — delete a document.
+- `bun {baseDir}/scripts/cli.ts comments list --surface-id <id>` — list a document's open comments.
+- `bun {baseDir}/scripts/cli.ts comments reply --surface-id <id> --comment-id <id> --content "…"` — reply to a comment as the assistant.
+- `bun {baseDir}/scripts/cli.ts comments resolve --surface-id <id> --comment-id <id>` — resolve a comment after addressing its feedback (edit first, resolve second).

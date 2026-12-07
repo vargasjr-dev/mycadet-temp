@@ -7,7 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 
 import { getDb, getSqlite } from "../persistence/db-connection.js";
 import { rawChanges, rawGet } from "../persistence/raw-query.js";
@@ -76,13 +76,6 @@ interface DocumentListRow {
   revision: number;
 }
 
-/** How many times a read-modify-write retries after losing a revision race. */
-const MAX_WRITE_ATTEMPTS = 5;
-
-function escapeSqlLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, "\\$&");
-}
-
 function mapRowToSummary(row: DocumentListRow): DocumentSummary {
   return {
     surfaceId: row.surfaceId,
@@ -129,33 +122,6 @@ export function getDocumentById(surfaceId: string): DocumentRecord | null {
   } catch (error) {
     log.error({ err: error, surfaceId }, "Load error");
     return null;
-  }
-}
-
-/** Return true when a document is associated with a conversation. */
-export function isDocumentAssociatedWithConversation(
-  surfaceId: string,
-  conversationId: string,
-): boolean {
-  try {
-    const row = getDb()
-      .select({ found: sql<number>`1` })
-      .from(documentConversations)
-      .where(
-        and(
-          eq(documentConversations.surfaceId, surfaceId),
-          eq(documentConversations.conversationId, conversationId),
-        ),
-      )
-      .limit(1)
-      .get();
-    return row != null;
-  } catch (error) {
-    log.error(
-      { err: error, surfaceId, conversationId },
-      "Document association check error",
-    );
-    return false;
   }
 }
 
@@ -226,113 +192,6 @@ export function listAllDocuments(): DocumentSummary[] {
 }
 
 /**
- * Search documents by title substring (case-insensitive).
- * When `conversationId` is supplied, only documents associated with that
- * conversation are returned.
- * Returns documents ordered by most recently updated.
- */
-export function searchDocumentsByTitle(
-  query: string,
-  options: { conversationId?: string } = {},
-): DocumentSummary[] {
-  try {
-    const pattern = `%${escapeSqlLikePattern(query)}%`;
-    // `COLLATE NOCASE ... ESCAPE '\'` has no drizzle operator equivalent, so
-    // the case-insensitive match stays a raw fragment — with the column and
-    // the pattern bound through drizzle, not string interpolation.
-    const titleMatch = sql`${documents.title} COLLATE NOCASE LIKE ${pattern} ESCAPE '\\'`;
-    const rows = options.conversationId
-      ? getDb()
-          .select({
-            surfaceId: documents.surfaceId,
-            conversationId: documentConversations.conversationId,
-            title: documents.title,
-            wordCount: documents.wordCount,
-            createdAt: documents.createdAt,
-            updatedAt: documents.updatedAt,
-            revision: documents.revision,
-          })
-          .from(documents)
-          .innerJoin(
-            documentConversations,
-            eq(documentConversations.surfaceId, documents.surfaceId),
-          )
-          .where(
-            and(
-              eq(documentConversations.conversationId, options.conversationId),
-              titleMatch,
-            ),
-          )
-          .orderBy(desc(documents.updatedAt))
-          .limit(20)
-          .all()
-      : getDb()
-          .select({
-            surfaceId: documents.surfaceId,
-            conversationId: documents.conversationId,
-            title: documents.title,
-            wordCount: documents.wordCount,
-            createdAt: documents.createdAt,
-            updatedAt: documents.updatedAt,
-            revision: documents.revision,
-          })
-          .from(documents)
-          .where(titleMatch)
-          .orderBy(desc(documents.updatedAt))
-          .limit(20)
-          .all();
-
-    log.info(
-      { query, conversationId: options.conversationId, count: rows.length },
-      "Searched documents by title",
-    );
-    return rows.map(mapRowToSummary);
-  } catch (error) {
-    log.error({ err: error, query }, "Search error");
-    return [];
-  }
-}
-
-/**
- * Return the most recent empty document in the given conversation with the
- * supplied title, created within the last `withinMs` milliseconds.
- *
- * Used to dedupe a duplicate create-then-create flow after a failed update —
- * when the model can't recover a malformed update and retries by creating a
- * second same-title document, we reuse the first (still-empty) draft instead
- * of producing a duplicate row. Returns `null` when no candidate exists.
- */
-export function findRecentEmptyDocumentByTitle(
-  conversationId: string,
-  title: string,
-  withinMs: number,
-): { surfaceId: string } | null {
-  try {
-    const threshold = Date.now() - withinMs;
-    const row = rawGet<{ surface_id: string }>(
-      "documents:findRecentEmptyByTitle",
-      /*sql*/ `SELECT surface_id FROM documents
-       WHERE conversation_id = ?
-         AND title = ?
-         AND content = ''
-         AND created_at >= ?
-       ORDER BY created_at DESC
-       LIMIT 1`,
-      conversationId,
-      title,
-      threshold,
-    );
-    return row ? { surfaceId: row.surface_id } : null;
-  } catch (error) {
-    log.error(
-      { err: error, conversationId, title },
-      "Find-recent-empty-document error",
-    );
-    return null;
-  }
-}
-
-/**
  * Delete a document and its conversation associations.
  * Returns `true` if the document existed and was deleted, `false` otherwise.
  */
@@ -349,102 +208,6 @@ export function deleteDocument(surfaceId: string): boolean {
   } catch (error) {
     log.error({ err: error, surfaceId }, "Delete error");
     return false;
-  }
-}
-
-export interface FindMatch {
-  lineNumber: number;
-  lineContent: string;
-  matchStart: number;
-  matchEnd: number;
-  matchText: string;
-}
-
-export interface FindResult {
-  surfaceId: string;
-  totalMatches: number;
-  matches: FindMatch[];
-}
-
-const MAX_FIND_MATCHES = 50;
-
-/**
- * Search for text or a regex pattern within a document's content.
- * Returns matching lines with line numbers and match positions.
- * Results are capped at {@link MAX_FIND_MATCHES} to avoid oversized responses.
- */
-export function findInDocument(
-  surfaceId: string,
-  query: string,
-  options: { regex?: boolean; caseSensitive?: boolean } = {},
-): FindResult | null {
-  try {
-    const row = rawGet<{ content: string }>(
-      "documents:findInDocument:getContent",
-      /*sql*/ `SELECT content FROM documents WHERE surface_id = ?`,
-      surfaceId,
-    );
-    if (!row) {
-      return null;
-    }
-
-    const lines = row.content.split("\n");
-    const matches: FindMatch[] = [];
-    let uncappedTotal = 0;
-
-    if (options.regex) {
-      const flags = options.caseSensitive ? "g" : "gi";
-      const re = new RegExp(query, flags);
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        re.lastIndex = 0;
-        let m: RegExpExecArray | null;
-        while ((m = re.exec(line)) !== null) {
-          uncappedTotal++;
-          if (matches.length < MAX_FIND_MATCHES) {
-            matches.push({
-              lineNumber: i + 1,
-              lineContent: line,
-              matchStart: m.index,
-              matchEnd: m.index + m[0].length,
-              matchText: m[0],
-            });
-          }
-          if (m[0].length === 0) {
-            re.lastIndex++;
-          }
-        }
-      }
-    } else {
-      const needle = options.caseSensitive ? query : query.toLowerCase();
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const haystack = options.caseSensitive ? line : line.toLowerCase();
-        let startPos = 0;
-        while (startPos <= haystack.length) {
-          const idx = haystack.indexOf(needle, startPos);
-          if (idx === -1) {
-            break;
-          }
-          uncappedTotal++;
-          if (matches.length < MAX_FIND_MATCHES) {
-            matches.push({
-              lineNumber: i + 1,
-              lineContent: line,
-              matchStart: idx,
-              matchEnd: idx + needle.length,
-              matchText: line.slice(idx, idx + needle.length),
-            });
-          }
-          startPos = idx + Math.max(needle.length, 1);
-        }
-      }
-    }
-
-    return { surfaceId, totalMatches: uncappedTotal, matches };
-  } catch (error) {
-    log.error({ err: error, surfaceId }, "Find-in-document error");
-    return null;
   }
 }
 
@@ -593,9 +356,35 @@ function writeDocument(params: {
 }
 
 /**
- * Create a document, or overwrite one as a user save from the editor. An
- * overwrite may first snapshot the replaced state into the document's history
- * (see {@link snapshotBeforeUserSave}).
+ * Snapshot the state an assistant save is about to replace, when the save will
+ * land and changes something. Assistant writes always snapshot — the interval
+ * gate is a user-edit economy — and record as the assistant's edit. Runs
+ * inside the save's transaction.
+ */
+function snapshotBeforeAssistantSave(params: {
+  surfaceId: string;
+  title: string;
+  content: string;
+  baseRevision?: number;
+}): void {
+  const current = readDocumentState(params.surfaceId);
+  if (
+    !current ||
+    (params.baseRevision !== undefined &&
+      current.revision !== params.baseRevision) ||
+    (current.title === params.title && current.content === params.content)
+  ) {
+    return;
+  }
+  recordDocumentSnapshot(current, "assistant");
+}
+
+/**
+ * Create a document, or overwrite one as a save from the editor (a user save,
+ * the default) or from the document-editor skill's scripts (an assistant
+ * save). An overwrite may first snapshot the replaced state into the
+ * document's history: an assistant save always does, a user save when
+ * {@link shouldSnapshotBeforeUserSave} allows it.
  */
 export function saveDocument(params: {
   surfaceId: string;
@@ -604,11 +393,31 @@ export function saveDocument(params: {
   content: string;
   wordCount: number;
   baseRevision?: number;
+  author?: DocumentRevisionAuthor;
 }): SaveDocumentResult {
   try {
+    if (params.author === "assistant") {
+      // An edit that changes nothing writes and snapshots nothing.
+      const current = readDocumentState(params.surfaceId);
+      if (
+        current &&
+        current.title === params.title &&
+        current.content === params.content
+      ) {
+        return {
+          success: true,
+          surfaceId: params.surfaceId,
+          revision: current.revision,
+        };
+      }
+    }
     const written = getSqlite()
       .transaction(() => {
-        snapshotBeforeUserSave(params);
+        if (params.author === "assistant") {
+          snapshotBeforeAssistantSave(params);
+        } else {
+          snapshotBeforeUserSave(params);
+        }
         return writeDocument(params);
       })
       .immediate();
@@ -661,93 +470,6 @@ export function saveDocument(params: {
       error: error instanceof Error ? error.message : "Unknown error",
     };
   }
-}
-
-/** What a {@link mutateDocumentContent} callback decides for one attempt. */
-export type ContentMutation<T> =
-  | { content: string; value: T }
-  | { value: T; content?: undefined };
-
-/** Thrown inside a write transaction to roll it back after losing a race. */
-class LostRevisionRace extends Error {}
-
-/**
- * Read-modify-write a document's body without losing a concurrent write.
- *
- * `mutate` receives the current body and returns the new one, or no `content`
- * to leave the row untouched; a body equal to the current one is not written
- * either. The state being replaced is snapshotted into the document's history
- * as `author`'s edit, in the same transaction as the write. The write is a
- * compare-and-swap on `revision`: when another write lands between the read
- * and the write, the transaction rolls back and `mutate` runs again against
- * the fresh body, up to {@link MAX_WRITE_ATTEMPTS} times.
- *
- * Returns `null` when the document does not exist, otherwise the callback's
- * value, the body now stored, and the revision after the call.
- */
-export function mutateDocumentContent<T>(
-  surfaceId: string,
-  author: DocumentRevisionAuthor,
-  mutate: (current: {
-    content: string;
-    revision: number;
-  }) => ContentMutation<T>,
-): { value: T; content: string; revision: number } | null {
-  for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
-    const current = readDocumentState(surfaceId);
-    if (!current) {
-      return null;
-    }
-    const mutation = mutate(current);
-    if (
-      mutation.content === undefined ||
-      mutation.content === current.content
-    ) {
-      return {
-        value: mutation.value,
-        content: current.content,
-        revision: current.revision,
-      };
-    }
-    const newContent = mutation.content;
-    try {
-      const written = getSqlite()
-        .transaction(() => {
-          recordDocumentSnapshot(current, author);
-          const row = rawGet<{ revision: number }>(
-            "documents:mutateDocumentContent:update",
-            /*sql*/ `UPDATE documents
-             SET content = ?, word_count = ?, updated_at = ?, revision = revision + 1
-             WHERE surface_id = ? AND revision = ?
-             RETURNING revision`,
-            newContent,
-            countWords(newContent),
-            Date.now(),
-            surfaceId,
-            current.revision,
-          );
-          if (!row) {
-            throw new LostRevisionRace();
-          }
-          return row;
-        })
-        .immediate();
-      return {
-        value: mutation.value,
-        content: newContent,
-        revision: written.revision,
-      };
-    } catch (error) {
-      if (!(error instanceof LostRevisionRace)) {
-        throw error;
-      }
-    }
-    log.info(
-      { surfaceId, attempt, baseRevision: current.revision },
-      "Document changed during a read-modify-write; retrying",
-    );
-  }
-  throw new Error("Document kept changing during the write; try again");
 }
 
 /** Outcome of {@link restoreDocumentRevision}. */
@@ -819,290 +541,4 @@ export function createDocument(params: {
     content,
     wordCount: countWords(content),
   });
-}
-
-export interface ReplaceInDocumentOptions {
-  regex?: boolean;
-  caseSensitive?: boolean;
-  maxReplacements?: number;
-}
-
-export type ReplaceInDocumentResult =
-  | {
-      success: true;
-      replacements_made: number;
-      content_changed: boolean;
-      /** The body now stored. */
-      content: string;
-      /** The revision after the call. */
-      revision: number;
-    }
-  | { success: false; error: string };
-
-/**
- * Apply a find-and-replace to `content`. Returns the unchanged input and a
- * zero count when nothing matches or `maxReplacements` is not positive.
- */
-function replaceText(
-  content: string,
-  find: string,
-  replace: string,
-  options: ReplaceInDocumentOptions,
-): { content: string; replacementsMade: number } {
-  const flags = "g" + (options.caseSensitive === true ? "" : "i");
-  const pattern = options.regex
-    ? new RegExp(find, flags)
-    : new RegExp(RegExp.escape(find), flags);
-
-  const totalMatches = [...content.matchAll(pattern)].length;
-  if (
-    totalMatches === 0 ||
-    (options.maxReplacements != null && options.maxReplacements <= 0)
-  ) {
-    return { content, replacementsMade: 0 };
-  }
-
-  if (
-    options.maxReplacements == null ||
-    options.maxReplacements >= totalMatches
-  ) {
-    return {
-      content: content.replace(pattern, replace),
-      replacementsMade: totalMatches,
-    };
-  }
-
-  // Iterative replacement up to maxReplacements using manual exec loop
-  // so backreferences in the replacement string work correctly.
-  const limit = options.maxReplacements;
-  let count = 0;
-  let result = "";
-  let lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = pattern.exec(content)) !== null) {
-    if (count >= limit) {
-      break;
-    }
-    result += content.slice(lastIndex, m.index);
-    const singleMatchPattern = new RegExp(
-      pattern.source,
-      pattern.flags.replace("g", ""),
-    );
-    result += m[0].replace(singleMatchPattern, replace);
-    lastIndex = m.index + m[0].length;
-    count++;
-    if (m[0].length === 0) {
-      pattern.lastIndex++;
-    }
-  }
-  result += content.slice(lastIndex);
-  return { content: result, replacementsMade: count };
-}
-
-/**
- * Find and replace text within a document, like sed, as an assistant edit.
- * Supports literal text and regex patterns with optional backreferences.
- */
-export function replaceInDocument(
-  surfaceId: string,
-  find: string,
-  replace: string,
-  options: ReplaceInDocumentOptions = {},
-): ReplaceInDocumentResult {
-  try {
-    const outcome = mutateDocumentContent(surfaceId, "assistant", (current) => {
-      const replaced = replaceText(current.content, find, replace, options);
-      return replaced.replacementsMade === 0
-        ? { value: 0 }
-        : { content: replaced.content, value: replaced.replacementsMade };
-    });
-    if (!outcome) {
-      return { success: false, error: "Document not found" };
-    }
-    if (outcome.value > 0) {
-      log.info(
-        { surfaceId, replacementsMade: outcome.value },
-        "Replaced text in document",
-      );
-    }
-    return {
-      success: true,
-      replacements_made: outcome.value,
-      content_changed: outcome.value > 0,
-      content: outcome.content,
-      revision: outcome.revision,
-    };
-  } catch (error) {
-    log.error({ err: error, surfaceId }, "Replace-in-document error");
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    };
-  }
-}
-
-/** A blank-line-delimited block of markdown, located in its source string. */
-interface MarkdownBlock {
-  /** Whitespace-trimmed block text, the unit duplicate detection compares. */
-  text: string;
-  /** Offset of the block's first character in the source string. */
-  start: number;
-}
-
-/**
- * Split markdown into blank-line-delimited blocks, dropping empty ones but
- * keeping each surviving block's offset so a suffix of the source can be
- * recovered verbatim.
- */
-function splitIntoBlocks(content: string): MarkdownBlock[] {
-  const blocks: MarkdownBlock[] = [];
-  const separator = /\n[^\S\n]*\n/g;
-  let cursor = 0;
-  let match: RegExpExecArray | null;
-  const push = (start: number, end: number): void => {
-    const text = content.slice(start, end).trim();
-    if (text.length > 0) {
-      blocks.push({ text, start });
-    }
-  };
-  while ((match = separator.exec(content)) !== null) {
-    push(cursor, match.index);
-    cursor = match.index + match[0].length;
-  }
-  push(cursor, content.length);
-  return blocks;
-}
-
-/**
- * An append has to repeat at least this many characters of the document's tail
- * before the repetition is treated as an accident.
- *
- * The floor is what keeps legitimate repetition intact. A document can honestly
- * repeat a heading, a refrain, a table row, or a bare "TODO" back to back, and
- * those are all short. Only a substantial restatement (an opening paragraph
- * passed to both `document_create` and the first append) clears the bar.
- */
-const MIN_DUPLICATE_APPEND_CHARS = 40;
-
-/**
- * Drop a leading run of blocks from `markdown` that exactly repeats the tail of
- * `existing`, so an append that restates content already committed does not
- * write it a second time.
- *
- * The guard is deliberately narrow: the repeated run must be an exact,
- * block-aligned match, it must sit at the very start of the append and the very
- * end of the document, and it must be at least
- * {@link MIN_DUPLICATE_APPEND_CHARS} long. Anything else, including the same
- * text reappearing further down the append, is passed through untouched.
- */
-function stripDuplicateLeadingBlocks(
-  existing: string,
-  markdown: string,
-): string {
-  const existingBlocks = splitIntoBlocks(existing);
-  const incomingBlocks = splitIntoBlocks(markdown);
-  const maxOverlap = Math.min(existingBlocks.length, incomingBlocks.length);
-
-  let overlap = 0;
-  for (let candidate = maxOverlap; candidate >= 1; candidate--) {
-    const offset = existingBlocks.length - candidate;
-    let matches = true;
-    for (let i = 0; i < candidate; i++) {
-      if (existingBlocks[offset + i].text !== incomingBlocks[i].text) {
-        matches = false;
-        break;
-      }
-    }
-    if (matches) {
-      overlap = candidate;
-      break;
-    }
-  }
-  if (overlap === 0) {
-    return markdown;
-  }
-
-  const duplicatedChars = incomingBlocks
-    .slice(0, overlap)
-    .reduce((total, block) => total + block.text.length, 0);
-  if (duplicatedChars < MIN_DUPLICATE_APPEND_CHARS) {
-    return markdown;
-  }
-
-  if (overlap === incomingBlocks.length) {
-    return "";
-  }
-  return markdown
-    .slice(incomingBlocks[overlap].start)
-    .replace(/^(?:[^\S\n]*\n)+/, "");
-}
-
-/** Outcome of a successful {@link updateDocumentContent} call. */
-export interface DocumentContentUpdated {
-  success: true;
-  /**
-   * The markdown that actually landed. Equals the submitted markdown except
-   * when an append's leading blocks duplicated the document's tail, in which
-   * case it is the remainder. Clients render this so their view matches the row.
-   */
-  appliedMarkdown: string;
-  /** True when a duplicated leading run was dropped from an append. */
-  duplicateLeadingContentSkipped: boolean;
-  /** The revision after the write. */
-  revision: number;
-}
-
-/** Update persisted document content (append or replace) as an assistant edit. */
-export function updateDocumentContent(
-  surfaceId: string,
-  markdown: string,
-  mode: string,
-): DocumentContentUpdated | { success: false; error: string } {
-  try {
-    const appending = mode === "append";
-    const outcome = mutateDocumentContent(surfaceId, "assistant", (current) => {
-      const appliedMarkdown = appending
-        ? stripDuplicateLeadingBlocks(current.content, markdown)
-        : markdown;
-      const sep =
-        appending && current.content.length > 0 && appliedMarkdown.length > 0
-          ? "\n\n"
-          : "";
-      return {
-        content: appending
-          ? current.content + sep + appliedMarkdown
-          : appliedMarkdown,
-        value: appliedMarkdown,
-      };
-    });
-    if (!outcome) {
-      log.info({ surfaceId }, "No persisted document to update");
-      return { success: false, error: "Document not found" };
-    }
-    const appliedMarkdown = outcome.value;
-    const duplicateLeadingContentSkipped =
-      appending && appliedMarkdown !== markdown;
-    if (duplicateLeadingContentSkipped) {
-      log.info(
-        { surfaceId, skippedChars: markdown.length - appliedMarkdown.length },
-        "Skipped append content duplicating the document tail",
-      );
-    }
-    log.info(
-      { surfaceId, mode, revision: outcome.revision },
-      "Updated document content",
-    );
-    return {
-      success: true,
-      appliedMarkdown,
-      duplicateLeadingContentSkipped,
-      revision: outcome.revision,
-    };
-  } catch (error) {
-    log.error({ err: error, surfaceId }, "Document content update error");
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    };
-  }
 }

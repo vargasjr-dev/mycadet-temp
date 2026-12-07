@@ -10,7 +10,7 @@
     "src/plugin-api/index.ts!",
     "src/api/index.ts!",
     "src/config/bundled-skills/**/tools/**/*.ts",
-    "src/plugins/defaults/documents/skills/document-editor/scripts/**/*.ts"
+    "src/plugins/defaults/**/skills/**/scripts/cli.ts"
   ],
   "project": ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts"],
   "ignore": ["src/config/env.ts"],

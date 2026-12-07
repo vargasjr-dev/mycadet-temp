@@ -14,6 +14,7 @@ import {
   addDocumentConversation,
   createDocument,
   DEFAULT_DOCUMENT_TITLE,
+  deleteDocument,
   getDocumentById,
   getDocumentsForConversation,
   listAllDocuments,
@@ -173,6 +174,12 @@ export const ROUTES: RouteDefinition[] = [
         .describe(
           "The revision this save was edited from. When set and the stored revision differs, nothing is written and the request fails with 409. Omit for an unconditional write.",
         ),
+      author: z
+        .enum(["user", "assistant"])
+        .optional()
+        .describe(
+          'Who made this save, for the revision history\'s attribution. Defaults to "user" (the editor). The document-editor skill\'s scripts save as "assistant", which always snapshots the replaced state.',
+        ),
     }),
     responseBody: z.object({
       success: z.literal(true),
@@ -192,6 +199,7 @@ export const ROUTES: RouteDefinition[] = [
         content,
         wordCount,
         baseRevision,
+        author,
       } = body ?? {};
 
       if (!surfaceId || typeof surfaceId !== "string") {
@@ -227,6 +235,7 @@ export const ROUTES: RouteDefinition[] = [
         content,
         wordCount,
         baseRevision: baseRevision ?? undefined,
+        author: author === "assistant" ? "assistant" : "user",
       });
 
       if (!result.success) {
@@ -287,6 +296,32 @@ export const ROUTES: RouteDefinition[] = [
       }
       publishDocumentsChanged(getOriginClientId(headers));
       return { success: true, ...doc };
+    },
+  },
+
+  {
+    operationId: "deleteDocument",
+    endpoint: "documents/:id",
+    method: "DELETE",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    summary: "Delete a document",
+    description: "Delete a document and all of its comments.",
+    tags: ["documents"],
+    responseBody: z.object({
+      success: z.literal(true),
+      surfaceId: z.string(),
+    }),
+    handler: ({ pathParams, headers }) => {
+      const surfaceId = pathParams!.id;
+      if (!deleteDocument(surfaceId)) {
+        throw new NotFoundError("Document not found");
+      }
+      publishDocumentsChanged(getOriginClientId(headers));
+      log.info({ surfaceId }, "Deleted document via HTTP");
+      return { success: true as const, surfaceId };
     },
   },
 

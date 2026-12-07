@@ -19,10 +19,7 @@ import {
   createDocument,
   deleteDocument,
   getDocumentById,
-  mutateDocumentContent,
-  replaceInDocument,
   saveDocument,
-  updateDocumentContent,
 } from "./documents/document-store.js";
 import { createConversation } from "./persistence/conversation-crud.js";
 import { getDb, getSqlite } from "./persistence/db-connection.js";
@@ -73,6 +70,19 @@ function userSave(
   });
 }
 
+/** The document-editor skill's scripts write through the same save route,
+ * attributed to the assistant. */
+function assistantSave(surfaceId: string, content: string) {
+  return saveDocument({
+    surfaceId,
+    conversationId: CONVERSATION_ID,
+    title: "Doc",
+    content,
+    wordCount: content.split(/\s+/).filter(Boolean).length,
+    author: "assistant",
+  });
+}
+
 /** `[revision, author]` pairs, newest first. */
 function history(surfaceId: string): Array<[number, string]> {
   return listDocumentRevisions(surfaceId).map((r) => [r.revision, r.author]);
@@ -107,9 +117,9 @@ describe("assistant edits", () => {
   test("every assistant write snapshots the state it replaces", () => {
     const surfaceId = seed("v1");
 
-    updateDocumentContent(surfaceId, "v2", "replace");
-    updateDocumentContent(surfaceId, "more", "append");
-    replaceInDocument(surfaceId, "more", "most");
+    assistantSave(surfaceId, "v2");
+    assistantSave(surfaceId, "more");
+    assistantSave(surfaceId, "most");
 
     expect(history(surfaceId)).toEqual([
       [3, "assistant"],
@@ -125,37 +135,10 @@ describe("assistant edits", () => {
   test("an edit that changes nothing writes and snapshots nothing", () => {
     const surfaceId = seed("hello");
 
-    replaceInDocument(surfaceId, "absent", "x");
-    updateDocumentContent(surfaceId, "hello", "replace");
+    assistantSave(surfaceId, "hello");
 
     expect(history(surfaceId)).toEqual([]);
     expect(getDocumentById(surfaceId)?.revision).toBe(1);
-  });
-
-  test("a race lost mid-write rolls its snapshot back", () => {
-    const surfaceId = seed("v1");
-    userSave(surfaceId, "v2"); // snapshots revision 1 as the user's
-    let calls = 0;
-
-    mutateDocumentContent(surfaceId, "assistant", (current) => {
-      calls++;
-      if (calls === 1) {
-        // A recent user snapshot exists, so this save snapshots nothing.
-        userSave(surfaceId, "v3");
-      }
-      return { content: `${current.content} edited`, value: null };
-    });
-
-    // The first attempt's snapshot of revision 2 was rolled back with its
-    // failed write; the retry snapshotted revision 3.
-    expect(history(surfaceId)).toEqual([
-      [3, "assistant"],
-      [1, "user"],
-    ]);
-    expect(getDocumentById(surfaceId)).toMatchObject({
-      content: "v3 edited",
-      revision: 4,
-    });
   });
 });
 
@@ -195,7 +178,7 @@ describe("user saves", () => {
   test("a save after an assistant edit keeps the assistant's result", () => {
     const surfaceId = seed("v1");
     userSave(surfaceId, "v2");
-    updateDocumentContent(surfaceId, "assistant text", "replace");
+    assistantSave(surfaceId, "assistant text");
 
     userSave(surfaceId, "user rewrite");
 
@@ -230,11 +213,11 @@ describe("retention", () => {
   test(`keeps the newest ${MAX_REVISIONS_PER_DOCUMENT} snapshots per document`, () => {
     const surfaceId = seed("v0");
     const other = seed("other");
-    updateDocumentContent(other, "other edit", "replace");
+    assistantSave(other, "other edit");
 
     const writes = MAX_REVISIONS_PER_DOCUMENT + 5;
     for (let i = 1; i <= writes; i++) {
-      updateDocumentContent(surfaceId, `v${i}`, "replace");
+      assistantSave(surfaceId, `v${i}`);
     }
 
     const revisions = listDocumentRevisions(surfaceId).map((r) => r.revision);
@@ -248,7 +231,7 @@ describe("retention", () => {
 describe("history routes", () => {
   test("listing returns metadata newest first, without content", async () => {
     const surfaceId = seed("one two");
-    updateDocumentContent(surfaceId, "three", "replace");
+    assistantSave(surfaceId, "three");
 
     const result = z
       .looseObject({ revisions: z.array(jsonObjectSchema) })
@@ -277,7 +260,7 @@ describe("history routes", () => {
 
   test("a single revision includes its content", async () => {
     const surfaceId = seed("original");
-    updateDocumentContent(surfaceId, "changed", "replace");
+    assistantSave(surfaceId, "changed");
 
     expect(
       await invoke("getDocumentRevision", {
@@ -304,7 +287,7 @@ describe("history routes", () => {
 describe("restore", () => {
   test("writes the snapshot back as a new revision and snapshots the current state", async () => {
     const surfaceId = seed("original");
-    updateDocumentContent(surfaceId, "assistant rewrite", "replace");
+    assistantSave(surfaceId, "assistant rewrite");
     userSave(surfaceId, "user tweak", { title: "Renamed" });
 
     const events: AssistantEventEnvelope[] = [];
@@ -383,7 +366,7 @@ describe("restore", () => {
 describe("cascade", () => {
   test("deleting a document drops its history", () => {
     const surfaceId = seed("v1");
-    updateDocumentContent(surfaceId, "v2", "replace");
+    assistantSave(surfaceId, "v2");
     expect(history(surfaceId)).toHaveLength(1);
 
     deleteDocument(surfaceId);

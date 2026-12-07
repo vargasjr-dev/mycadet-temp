@@ -1,194 +1,97 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import { z } from "zod";
+import { pickReusableEmptyDraft } from "./plugins/defaults/documents/skills/document-editor/scripts/cli.js";
 
-import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
-import {
-  getDocumentById,
-  getDocumentsForConversation,
-} from "./documents/document-store.js";
-import { getSqlite } from "./persistence/db-connection.js";
-import { ROUTES } from "./runtime/routes/document-skill-routes.js";
-import type { RouteHandlerArgs } from "./runtime/routes/types.js";
+const WINDOW_MS = 5 * 60 * 1000;
 
-const createHandler: (args: RouteHandlerArgs) => unknown =
-  ROUTES.find((r) => r.operationId === "createSkillDocument")?.handler ??
-  (() => {
-    throw new Error("createSkillDocument route missing");
-  });
-
-function bootstrapDocumentTables(): void {
-  resetDbForTesting();
-  const raw = getSqlite();
-  raw.exec(/*sql*/ `
-    DROP TABLE IF EXISTS document_conversations;
-    DROP TABLE IF EXISTS document_revisions;
-    DROP TABLE IF EXISTS documents;
-    DROP TABLE IF EXISTS conversations;
-
-    CREATE TABLE conversations (
-      id TEXT PRIMARY KEY,
-      created_at INTEGER NOT NULL DEFAULT (strftime('%s','now') * 1000)
-    );
-
-    CREATE TABLE documents (
-      surface_id TEXT PRIMARY KEY,
-      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      content TEXT NOT NULL,
-      word_count INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      revision INTEGER NOT NULL DEFAULT 0,
-      workspace_path TEXT
-    );
-
-    CREATE TABLE document_revisions (
-      surface_id TEXT NOT NULL REFERENCES documents(surface_id) ON DELETE CASCADE,
-      revision INTEGER NOT NULL,
-      title TEXT NOT NULL,
-      content TEXT NOT NULL,
-      word_count INTEGER NOT NULL DEFAULT 0,
-      author TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      PRIMARY KEY (surface_id, revision)
-    );
-
-    CREATE TABLE document_conversations (
-      surface_id TEXT NOT NULL,
-      conversation_id TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      PRIMARY KEY (surface_id, conversation_id),
-      FOREIGN KEY (surface_id) REFERENCES documents(surface_id) ON DELETE CASCADE
-    );
-  `);
-}
-
-function seedDocument(params: {
+function summary(params: {
   surfaceId: string;
-  conversationId: string;
-  title: string;
-  content: string;
-  createdAt: number;
-}): void {
-  const raw = getSqlite();
-  raw
-    .query(`INSERT OR IGNORE INTO conversations (id, created_at) VALUES (?, ?)`)
-    .run(params.conversationId, params.createdAt);
-  raw
-    .query(
-      `INSERT INTO documents (surface_id, conversation_id, title, content, word_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      params.surfaceId,
-      params.conversationId,
-      params.title,
-      params.content,
-      params.content.split(/\s+/).filter(Boolean).length,
-      params.createdAt,
-      params.createdAt,
-    );
-  raw
-    .query(
-      `INSERT OR IGNORE INTO document_conversations (surface_id, conversation_id, created_at) VALUES (?, ?, ?)`,
-    )
-    .run(params.surfaceId, params.conversationId, params.createdAt);
-}
-
-function createDocumentRoute(body: {
   title?: string;
-  initialContent?: string;
-}): { surface_id: string; reused?: boolean } {
-  return documentReuseResultSchema.parse(
-    createHandler({ body: { conversationId: "conv-current", ...body } }),
-  );
+  wordCount?: number;
+  createdAt?: number;
+}) {
+  const createdAt = params.createdAt ?? Date.now();
+  return {
+    surfaceId: params.surfaceId,
+    title: params.title ?? "Untitled Document",
+    wordCount: params.wordCount ?? 0,
+    createdAt,
+    updatedAt: createdAt,
+  };
 }
 
-const documentReuseResultSchema = z.looseObject({
-  surface_id: z.string(),
-  reused: z.boolean().optional(),
-});
-
-describe("createSkillDocument — dedupe empty same-title document", () => {
-  beforeEach(() => {
-    bootstrapDocumentTables();
-  });
-
+describe("pickReusableEmptyDraft — the create flow's empty-draft dedupe", () => {
   test("reuses an empty same-title doc when incoming content is non-empty", () => {
-    const seededId = "doc-empty-seeded";
-    seedDocument({
-      surfaceId: seededId,
-      conversationId: "conv-current",
-      title: "My Post",
-      content: "",
-      createdAt: Date.now(),
-    });
+    const now = Date.now();
+    const documents = [
+      summary({
+        surfaceId: "doc-empty-seeded",
+        title: "My Post",
+        createdAt: now,
+      }),
+    ];
 
-    const body = createDocumentRoute({
-      title: "My Post",
-      initialContent: "Hello",
-    });
-    expect(body.surface_id).toBe(seededId);
-    expect(body.reused).toBe(true);
-
-    expect(getDocumentById(seededId)?.content).toBe("Hello");
-    expect(getDocumentsForConversation("conv-current").length).toBe(1);
-  });
-
-  test("creates a new doc when incoming initial_content is empty (no dedupe)", () => {
-    const seededId = "doc-empty-seeded";
-    seedDocument({
-      surfaceId: seededId,
-      conversationId: "conv-current",
-      title: "My Post",
-      content: "",
-      createdAt: Date.now(),
-    });
-
-    const body = createDocumentRoute({ title: "My Post", initialContent: "" });
-    expect(body.reused).toBeUndefined();
-    expect(body.surface_id).not.toBe(seededId);
-    expect(getDocumentsForConversation("conv-current").length).toBe(2);
+    expect(pickReusableEmptyDraft(documents, "My Post", now, WINDOW_MS)).toBe(
+      "doc-empty-seeded",
+    );
   });
 
   test("does not dedupe when the seeded doc already has content", () => {
-    const seededId = "doc-has-content";
-    seedDocument({
-      surfaceId: seededId,
-      conversationId: "conv-current",
-      title: "My Post",
-      content: "already drafted",
-      createdAt: Date.now(),
-    });
+    const now = Date.now();
+    const documents = [
+      summary({
+        surfaceId: "doc-has-content",
+        title: "My Post",
+        wordCount: 2,
+        createdAt: now,
+      }),
+    ];
 
-    const body = createDocumentRoute({
-      title: "My Post",
-      initialContent: "Hello",
-    });
-    expect(body.reused).toBeUndefined();
-    expect(body.surface_id).not.toBe(seededId);
-    expect(getDocumentById(seededId)?.content).toBe("already drafted");
-    expect(getDocumentsForConversation("conv-current").length).toBe(2);
+    expect(
+      pickReusableEmptyDraft(documents, "My Post", now, WINDOW_MS),
+    ).toBeNull();
   });
 
   test("does not dedupe when the seeded empty doc is outside the 5-minute window", () => {
-    const seededId = "doc-stale-empty";
-    seedDocument({
-      surfaceId: seededId,
-      conversationId: "conv-current",
-      title: "My Post",
-      content: "",
-      // 10 minutes ago — outside the 5-minute dedupe window.
-      createdAt: Date.now() - 10 * 60 * 1000,
-    });
+    const now = Date.now();
+    const documents = [
+      summary({
+        surfaceId: "doc-stale-empty",
+        title: "My Post",
+        // 10 minutes ago — outside the 5-minute dedupe window.
+        createdAt: now - 10 * 60 * 1000,
+      }),
+    ];
 
-    const body = createDocumentRoute({
-      title: "My Post",
-      initialContent: "Hello",
-    });
-    expect(body.reused).toBeUndefined();
-    expect(body.surface_id).not.toBe(seededId);
-    expect(getDocumentById(seededId)?.content).toBe("");
-    expect(getDocumentsForConversation("conv-current").length).toBe(2);
+    expect(
+      pickReusableEmptyDraft(documents, "My Post", now, WINDOW_MS),
+    ).toBeNull();
+  });
+
+  test("the title must match exactly", () => {
+    const now = Date.now();
+    const documents = [
+      summary({ surfaceId: "doc-other", title: "My Post 2", createdAt: now }),
+    ];
+
+    expect(
+      pickReusableEmptyDraft(documents, "My Post", now, WINDOW_MS),
+    ).toBeNull();
+  });
+
+  test("among several candidates, the most recently created wins", () => {
+    const now = Date.now();
+    const documents = [
+      summary({
+        surfaceId: "doc-older",
+        title: "My Post",
+        createdAt: now - 1000,
+      }),
+      summary({ surfaceId: "doc-newer", title: "My Post", createdAt: now }),
+    ];
+
+    expect(pickReusableEmptyDraft(documents, "My Post", now, WINDOW_MS)).toBe(
+      "doc-newer",
+    );
   });
 });
