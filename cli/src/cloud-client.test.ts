@@ -259,4 +259,14 @@ describe("fetchCloudAssistants reads the chooser's list union", () => {
     mockFetchJson({ detail: "boom" }, 500);
     expect(await fetchCloudAssistants(TOKEN)).toEqual([]);
   });
+
+  test.each([401, 403, 410])(
+    "an auth rejection (%i) throws the login remedy, not an empty list",
+    async (status) => {
+      mockFetchJson({ detail: "invalid or expired token" }, status);
+      await expect(fetchCloudAssistants(TOKEN)).rejects.toThrow(
+        "Invalid or expired token. Please login again.",
+      );
+    },
+  );
 });

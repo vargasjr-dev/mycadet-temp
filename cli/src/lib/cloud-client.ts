@@ -70,7 +70,8 @@ const CLOUD_FETCH_TIMEOUT_MS = 10_000;
 /**
  * Fetch the authenticated user's cloud assistants — the operator contract's
  * list union (local-mode runListRoute). Returns an empty array on failure
- * (non-fatal).
+ * (non-fatal); an auth rejection throws (401/403/410 — the remedy is a
+ * login, not an empty list).
  */
 export async function fetchCloudAssistants(
   token: string,
@@ -90,7 +91,16 @@ export async function fetchCloudAssistants(
       headers: await cloudAuthHeaders(token),
     });
 
-    if (!response.ok) return [];
+    if (!response.ok) {
+      if (
+        response.status === 401 ||
+        response.status === 403 ||
+        response.status === 410
+      ) {
+        throw new Error("Invalid or expired token. Please login again.");
+      }
+      return [];
+    }
 
     return decodeAssistantList(await response.json().catch(() => null));
   } finally {

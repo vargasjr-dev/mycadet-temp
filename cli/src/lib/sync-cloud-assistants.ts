@@ -20,7 +20,7 @@ import {
   saveLockfileAssistant,
 } from "@mycadet/local-mode";
 import { fetchCloudAssistants } from "./cloud-client.js";
-import { fetchCurrentUser } from "@mycadet/local-mode";
+import { cliCommand, fetchCurrentUser } from "@mycadet/local-mode";
 import { getCloudBaseUrl } from "@mycadet/shared";
 
 export type SyncLogger = (message: string) => void;
@@ -29,6 +29,21 @@ function isTimeoutError(err: unknown): boolean {
   return (
     err instanceof Error &&
     (err.name === "AbortError" || err.message.includes("timed out"))
+  );
+}
+
+function isAuthError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("Invalid or expired token") ||
+    msg.includes("401") ||
+    msg.includes("403")
+  );
+}
+
+function warnAuthFailure(): void {
+  console.warn(
+    `Warning: Cadet Cloud rejected the login token — run '${cliCommand()} login' to refresh.`,
   );
 }
 
@@ -78,6 +93,8 @@ export async function syncCloudAssistants(
       console.warn(
         "Warning: Cadet Cloud user lookup timed out — skipping cloud sync",
       );
+    } else if (isAuthError(err)) {
+      warnAuthFailure();
     }
   }
 
@@ -95,6 +112,8 @@ export async function syncCloudAssistants(
       console.warn(
         "Warning: Cadet Cloud assistant fetch timed out — using cached data",
       );
+    } else if (isAuthError(err)) {
+      warnAuthFailure();
     }
     return null;
   }
