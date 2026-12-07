@@ -33,6 +33,49 @@ const requireEnv = (name: string): string => {
   return value;
 };
 
+const batchSigning = process.env.WINDOWS_SIGNING_PROVIDER === "azure-batch";
+let batchAppDir: string | undefined;
+let batchSigned = false;
+let payloadSigningStarted: number;
+let nsisStarted: number;
+
+const logDuration = (phase: string, start: number) => {
+  console.log(
+    `Windows ${phase}: ${((performance.now() - start) / 1000).toFixed(1)}s`,
+  );
+};
+
+const signWithArtifactSigning = (
+  option: "-AppOutDir" | "-File",
+  target: string,
+) => {
+  const result = spawnSync(
+    "pwsh",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
+      "scripts/sign-artifacts.ps1",
+      option,
+      path.resolve(target),
+    ],
+    { cwd: __dirname, stdio: "inherit", windowsHide: true },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(
+      `Artifact Signing failed for ${target} (exit ${result.status})`,
+    );
+  }
+};
+
+const signingTaskPath = (task: object): string => {
+  if (!("path" in task) || typeof task.path !== "string" || !task.path) {
+    throw new Error("signing task did not carry the path of the file to sign");
+  }
+  return task.path;
+};
+
 // Signing is provider-neutral: the release workflow picks a provider through
 // WINDOWS_SIGNING_PROVIDER and electron-builder signs every exe/dll/node in
 // the app, the NSIS uninstaller, and the installer. Unset means unsigned
@@ -65,6 +108,39 @@ const resolveSigning = (): Partial<NonNullable<Configuration["win"]>> => {
           timestampRfc3161: timestampUrl,
         },
       };
+    case "azure-batch":
+      if (environment !== "dev") {
+        throw new Error("Batch signing is available only for dev builds");
+      }
+      return {
+        signtoolOptions: {
+          publisherName: requireEnv("WINDOWS_SIGNING_PUBLISHER_NAME"),
+          signingHashAlgorithms: ["sha256"],
+          sign: async (task) => {
+            const file = signingTaskPath(task);
+            // afterSign signs the entire unpacked application together.
+            // Keep NSIS signing in the builder's normal signing callbacks.
+            if (batchAppDir) {
+              const relative = path.relative(batchAppDir, file);
+              if (
+                relative &&
+                relative !== ".." &&
+                !relative.startsWith(`..${path.sep}`) &&
+                !path.isAbsolute(relative)
+              )
+                return;
+            }
+            if (!batchSigned) {
+              throw new Error(
+                "NSIS started before the application batch was signed",
+              );
+            }
+            const start = performance.now();
+            signWithArtifactSigning("-File", file);
+            logDuration(`signing ${path.basename(file)}`, start);
+          },
+        },
+      };
     // Any other signing CLI (DigiCert KeyLocker, AzureSignTool, ...): a shell
     // command with a {file} placeholder, run once per file. The publisher
     // name lands in app-update.yml so the updater verifies downloads.
@@ -82,15 +158,7 @@ const resolveSigning = (): Partial<NonNullable<Configuration["win"]>> => {
           sign: async (task) => {
             // electron-builder's declared sign-task type omits the signed
             // file's path even though the runtime task carries it.
-            const file =
-              "path" in task && typeof task.path === "string"
-                ? task.path
-                : undefined;
-            if (!file) {
-              throw new Error(
-                "signing task did not carry the path of the file to sign",
-              );
-            }
+            const file = signingTaskPath(task);
             const command = template.replaceAll("{file}", `"${file}"`);
             const result = spawnSync(command, {
               shell: true,
@@ -211,15 +279,27 @@ const config: Configuration = {
   },
   beforePack: buildElectronEntrypoints,
   afterPack: async (context) => {
+    if (batchSigning) batchAppDir = path.resolve(context.appOutDir);
     enumerateSignableFiles([
       "--app-out-dir",
       context.appOutDir,
       "--arch",
       targetArch,
     ]);
+    payloadSigningStarted = performance.now();
   },
   // Signing rewrites the binaries, so the manifest hashes are taken again.
   afterSign: async (context) => {
+    if (batchSigning) {
+      // Electron has finished resource edits and fuse changes at this point,
+      // and electron-builder still awaits this hook before building NSIS.
+      const start = performance.now();
+      signWithArtifactSigning("-AppOutDir", context.appOutDir);
+      logDuration("payload batch signing", start);
+      batchSigned = true;
+      batchAppDir = undefined;
+    }
+    logDuration("payload signing phase", payloadSigningStarted);
     enumerateSignableFiles([
       "--app-out-dir",
       context.appOutDir,
@@ -227,8 +307,16 @@ const config: Configuration = {
       targetArch,
     ]);
   },
+  artifactBuildStarted: (artifact) => {
+    if (artifact.targetPresentableName === "nsis") {
+      nsisStarted = performance.now();
+    }
+  },
   artifactBuildCompleted: async (artifact) => {
     if (artifact.file.endsWith(".exe")) {
+      if (artifact.target?.name === "nsis") {
+        logDuration("NSIS build and signing", nsisStarted);
+      }
       enumerateSignableFiles([
         "--arch",
         targetArch,

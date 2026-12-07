@@ -6,6 +6,7 @@ name: Build Windows release artifacts
 # External gates (repository secrets can be shared across environments):
 #   signing: secrets.AZURE_TENANT_ID, secrets.AZURE_CLIENT_ID and an Entra federated credential
 #   optional: vars.WINDOWS_SIGNING_TIMESTAMP_URL
+#   dev trial: vars.WINDOWS_BATCH_SIGNING=true
 
 on:
   workflow_call:
@@ -233,9 +234,14 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
 
+      - name: Install Microsoft Artifact Signing module
+        if: ${{ inputs.environment == 'dev' && vars.WINDOWS_BATCH_SIGNING == 'true' }}
+        shell: pwsh
+        run: Install-Module ArtifactSigning -RequiredVersion 0.1.22 -Scope CurrentUser -Repository PSGallery -Force
+
       - name: Package and sign NSIS installer
         env:
-          WINDOWS_SIGNING_PROVIDER: azure-trusted-signing
+          WINDOWS_SIGNING_PROVIDER: ${{ inputs.environment == 'dev' && vars.WINDOWS_BATCH_SIGNING == 'true' && 'azure-batch' || 'azure-trusted-signing' }}
           WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
           AZURE_TRUSTED_SIGNING_ENDPOINT: https://eus.codesigning.azure.net/
           AZURE_TRUSTED_SIGNING_ACCOUNT: mycadet
