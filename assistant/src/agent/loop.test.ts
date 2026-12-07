@@ -19,14 +19,7 @@
  * clients consume.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { afterAll, beforeAll } from "bun:test";
@@ -35,9 +28,9 @@ import type { PostCompactContext } from "@mycadet/plugin-api";
 
 import { makeCompactionResult } from "../__tests__/helpers/compaction-result.js";
 import {
-  createMockProvider as createMockProvider__m300,
-  textResponse as textResponse__m300,
-  toolUseResponse as toolUseResponse__m300,
+  createMockProvider,
+  textResponse,
+  toolUseResponse,
 } from "../__tests__/helpers/mock-provider.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { ContextWindowConfigSchema } from "../config/schemas/inference.js";
@@ -70,6 +63,7 @@ import type { ContentBlock } from "../providers/types.js";
 import { ContextOverflowError } from "../providers/types.js";
 import { ToolDefinition } from "../tools/tool-types.js";
 import { ProviderError } from "../util/errors.js";
+import { getWorkspaceDir } from "../util/layout.js";
 import type { AgentEvent } from "./loop.js";
 import type { PreparedModelCall } from "./loop.js";
 import { AgentLoop } from "./loop.js";
@@ -77,6 +71,15 @@ import { AgentLoop } from "./loop.js";
 const userMessage: Message = {
   role: "user",
   content: [{ type: "text", text: "hi" }],
+};
+const turnBodyUserMessage: Message = {
+  role: "user",
+  content: [{ type: "text", text: "Hello there, this is the turn body." }],
+};
+
+const coursePageUserMessage: Message = {
+  role: "user",
+  content: [{ type: "text", text: "finish the course page" }],
 };
 
 /** Seed the workspace `llm` config block for real; the loader schema-merges it. */
@@ -356,7 +359,7 @@ const testPostCompactPlugin = {
   },
 };
 
-function createMockProvider(responses: ProviderResponse[]): Provider {
+function createSimpleMockProvider(responses: ProviderResponse[]): Provider {
   let callIndex = 0;
   return {
     name: "mock",
@@ -371,30 +374,7 @@ function createMockProvider(responses: ProviderResponse[]): Provider {
   };
 }
 
-function textResponse(text: string): ProviderResponse {
-  return {
-    content: [{ type: "text", text }],
-    model: "mock-model",
-    usage: { inputTokens: 10, outputTokens: 5 },
-    stopReason: "end_turn",
-  };
-}
-
-function toolUseResponse(id: string): ProviderResponse {
-  return {
-    content: [{ type: "tool_use", id, name: "noop", input: {} }],
-    model: "mock-model",
-    usage: { inputTokens: 10, outputTokens: 5 },
-    stopReason: "tool_use",
-  };
-}
-
 const CONVERSATION_ID = "regrowth-conversation";
-
-const userMessage__m34: Message = {
-  role: "user",
-  content: [{ type: "text", text: "Hello there, this is the turn body." }],
-};
 
 /**
  * Register a per-conversation manager whose `maybeCompact` returns a real
@@ -421,7 +401,7 @@ function installManager(opts?: { proactiveExhausted?: boolean }): {
   });
   manager.maybeCompact = async () =>
     makeCompactionResult({
-      messages: [userMessage__m34],
+      messages: [turnBodyUserMessage],
       compacted: true,
       exhausted,
     });
@@ -430,7 +410,7 @@ function installManager(opts?: { proactiveExhausted?: boolean }): {
   // overflow branch.
   manager.recoverContextOverflow = async () =>
     makeCompactionResult({
-      messages: [userMessage__m34],
+      messages: [turnBodyUserMessage],
       compacted: true,
       exhausted: false,
     });
@@ -445,7 +425,7 @@ async function runOnce(args: {
   seedWatermark: number | null;
   overflow?: boolean;
 }): Promise<AgentEvent[]> {
-  const provider = createMockProvider([textResponse("done")]);
+  const provider = createSimpleMockProvider([textResponse("done")]);
   const loop = new AgentLoop({
     provider,
     systemPrompt: "system",
@@ -458,7 +438,7 @@ async function runOnce(args: {
   const events: AgentEvent[] = [];
   await loop.run({
     requestId: "req",
-    messages: [userMessage__m34],
+    messages: [turnBodyUserMessage],
     onEvent: (event) => {
       events.push(event);
     },
@@ -526,7 +506,7 @@ describe("AgentLoop budget-gate regrowth guard", () => {
     const events: AgentEvent[] = [];
     await loop.run({
       requestId: "req",
-      messages: [userMessage__m34],
+      messages: [turnBodyUserMessage],
       onEvent: (event) => {
         events.push(event);
       },
@@ -551,7 +531,7 @@ describe("AgentLoop budget-gate regrowth guard", () => {
   });
 
   test("records the post-compaction watermark after a productive pass", async () => {
-    const provider = createMockProvider([textResponse("done")]);
+    const provider = createSimpleMockProvider([textResponse("done")]);
     const loop = new AgentLoop({
       provider,
       systemPrompt: "system",
@@ -563,7 +543,7 @@ describe("AgentLoop budget-gate regrowth guard", () => {
 
     await loop.run({
       requestId: "req",
-      messages: [userMessage__m34],
+      messages: [turnBodyUserMessage],
       onEvent: () => {},
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
@@ -603,10 +583,10 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
   async function runTwoGatesOneTurn(opts: {
     proactiveExhausted: boolean;
   }): Promise<AgentEvent[]> {
-    const provider = createMockProvider([
+    const provider = createSimpleMockProvider([
       // First gate fires before this call; this call asks for a tool, which
       // re-arms the gate for a second pass.
-      toolUseResponse("tool-1"),
+      toolUseResponse("tool-1", "noop", {}),
       // Second gate fires before this call; then the turn ends.
       textResponse("done"),
     ]);
@@ -623,7 +603,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     const events: AgentEvent[] = [];
     await loop.run({
       requestId: "req",
-      messages: [userMessage__m34],
+      messages: [turnBodyUserMessage],
       onEvent: (event) => {
         events.push(event);
       },
@@ -667,8 +647,8 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     // Fingerprint of the exhausted path: it commits no history, so the circuit
     // watermark stays null and the regrowth guard provably cannot fire. The
     // sole reason the second gate is skipped is the futility latch.
-    const provider = createMockProvider([
-      toolUseResponse("tool-1"),
+    const provider = createSimpleMockProvider([
+      toolUseResponse("tool-1", "noop", {}),
       textResponse("done"),
     ]);
     const loop = new AgentLoop({
@@ -683,7 +663,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     const events: AgentEvent[] = [];
     await loop.run({
       requestId: "req",
-      messages: [userMessage__m34],
+      messages: [turnBodyUserMessage],
       onEvent: (e) => {
         events.push(e);
       },
@@ -707,9 +687,9 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     // Turn 1 exhausts and latches suppression (only one compaction). Turn 2 is
     // a fresh `run()` on the SAME loop instance: the latch is a run()-local, so
     // it resets, and the turn-start proactive pass compacts again.
-    const provider = createMockProvider([
+    const provider = createSimpleMockProvider([
       // Turn 1: tool round then end (two gate checks, second suppressed).
-      toolUseResponse("t1"),
+      toolUseResponse("t1", "noop", {}),
       textResponse("end turn 1"),
       // Turn 2: single end (one gate check, must fire).
       textResponse("end turn 2"),
@@ -726,7 +706,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     const turn1: AgentEvent[] = [];
     await loop.run({
       requestId: "req-1",
-      messages: [userMessage__m34],
+      messages: [turnBodyUserMessage],
       onEvent: (e) => {
         turn1.push(e);
       },
@@ -744,7 +724,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     const turn2: AgentEvent[] = [];
     await loop.run({
       requestId: "req-2",
-      messages: [userMessage__m34],
+      messages: [turnBodyUserMessage],
       onEvent: (e) => {
         turn2.push(e);
       },
@@ -779,7 +759,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     provider.sendMessage = async (): Promise<ProviderResponse> => {
       call++;
       if (call === 1) {
-        return toolUseResponse("t1");
+        return toolUseResponse("t1", "noop", {});
       }
       if (call === 2 && !overflowThrown) {
         overflowThrown = true;
@@ -802,7 +782,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     const events: AgentEvent[] = [];
     await loop.run({
       requestId: "req",
-      messages: [userMessage__m34],
+      messages: [turnBodyUserMessage],
       onEvent: (e) => {
         events.push(e);
       },
@@ -835,11 +815,6 @@ const tools: ToolDefinition[] = [
     input_schema: { type: "object", properties: { path: { type: "string" } } },
   },
 ];
-
-const userMessage__m36: Message = {
-  role: "user",
-  content: [{ type: "text", text: "finish the course page" }],
-};
 
 /** The rejection from the reported turn, thrown from inside a live stream. */
 function midStreamRejection(): ProviderError {
@@ -926,7 +901,7 @@ function runLoop(provider: Provider, callSite: LLMCallSite = "mainAgent") {
   return loop
     .run({
       requestId: "req-resume-e2e",
-      messages: [userMessage__m36],
+      messages: [coursePageUserMessage],
       callSite,
       onEvent: (event) => {
         events.push(event);
@@ -1022,11 +997,6 @@ describe("AgentLoop — a call interrupted mid-generation", () => {
   });
 });
 
-const userMessage__m38: Message = {
-  role: "user",
-  content: [{ type: "text", text: "hi" }],
-};
-
 const trust: TrustContext = {
   sourceChannel: "cadet",
   trustClass: "guardian",
@@ -1058,6 +1028,16 @@ function makeRecordingProvider(): {
   };
   return { provider, capturedSystemPrompts: () => captured };
 }
+/** Run one turn with the shared user message and swallow events. */
+async function runTurn(loop: AgentLoop): Promise<void> {
+  await loop.run({
+    requestId: "test-request",
+    messages: [userMessage],
+    onEvent: () => {},
+    trust,
+    callSite: "mainAgent",
+  });
+}
 
 function makeLoop(provider: Provider, systemPrompt: string): AgentLoop {
   return new AgentLoop({
@@ -1065,16 +1045,6 @@ function makeLoop(provider: Provider, systemPrompt: string): AgentLoop {
     systemPrompt,
     config: {},
     conversationId: "test-conv",
-  });
-}
-
-async function runOnce__m39(loop: AgentLoop): Promise<void> {
-  await loop.run({
-    requestId: "test-request",
-    messages: [userMessage__m38],
-    onEvent: () => {},
-    trust,
-    callSite: "mainAgent",
   });
 }
 
@@ -1090,7 +1060,7 @@ describe("AgentLoop.setSystemPrompt", () => {
     const loop = makeLoop(provider, "CONSTRUCTION-PERSONA");
 
     loop.setSystemPrompt("LATE-BOUND-PERSONA");
-    await runOnce__m39(loop);
+    await runTurn(loop);
 
     expect(capturedSystemPrompts()).toEqual(["LATE-BOUND-PERSONA"]);
   });
@@ -1099,7 +1069,7 @@ describe("AgentLoop.setSystemPrompt", () => {
     const { provider, capturedSystemPrompts } = makeRecordingProvider();
     const loop = makeLoop(provider, "CONSTRUCTION-PERSONA");
 
-    await runOnce__m39(loop);
+    await runTurn(loop);
 
     expect(capturedSystemPrompts()).toEqual(["CONSTRUCTION-PERSONA"]);
   });
@@ -1108,9 +1078,9 @@ describe("AgentLoop.setSystemPrompt", () => {
     const { provider, capturedSystemPrompts } = makeRecordingProvider();
     const loop = makeLoop(provider, "FIRST-PERSONA");
 
-    await runOnce__m39(loop);
+    await runTurn(loop);
     loop.setSystemPrompt("SECOND-PERSONA");
-    await runOnce__m39(loop);
+    await runTurn(loop);
 
     expect(capturedSystemPrompts()).toEqual([
       "FIRST-PERSONA",
@@ -1119,153 +1089,27 @@ describe("AgentLoop.setSystemPrompt", () => {
   });
 });
 
-const testPostCompactPlugin__m44 = {
-  manifest: { name: "test-post-compact", version: "0.0.0" },
-  hooks: {
-    [HOOKS.POST_COMPACT]: async (input: PostCompactContext): Promise<void> => {
-      void input;
-    },
-  },
-};
-
-function createMockProvider__m45(responses: ProviderResponse[]): Provider {
-  let callIndex = 0;
-  return {
-    name: "mock",
-    async sendMessage(
-      _messages: Message[],
-      _options?: SendMessageOptions,
-    ): Promise<ProviderResponse> {
-      const response = responses[callIndex] ?? responses[responses.length - 1];
-      callIndex++;
-      return response;
-    },
-  };
-}
-
-function textResponse__m46(text: string): ProviderResponse {
-  return {
-    content: [{ type: "text", text }],
-    model: "mock-model",
-    usage: { inputTokens: 10, outputTokens: 5 },
-    stopReason: "end_turn",
-  };
-}
-
-function toolUseResponse__m47(id: string): ProviderResponse {
-  return {
-    content: [{ type: "tool_use", id, name: "noop", input: {} }],
-    model: "mock-model",
-    usage: { inputTokens: 10, outputTokens: 5 },
-    stopReason: "tool_use",
-  };
-}
-
-const CONVERSATION_ID__m48 = "regrowth-conversation";
-
-const userMessage__m49: Message = {
-  role: "user",
-  content: [{ type: "text", text: "Hello there, this is the turn body." }],
-};
-
-/**
- * Register a per-conversation manager whose `maybeCompact` returns a real
- * (compacted) history so the loop records the post-compaction watermark, and
- * surface a `setWatermark` knob to seed the regrowth state before the run.
- *
- * `proactiveExhausted` flips `maybeCompact` to report `exhausted: true` (it
- * compacted but could not clear the gate — the floor-dominated case). The loop
- * then commits no history and latches the per-turn suppression.
- */
-function installManager__m50(opts?: { proactiveExhausted?: boolean }): {
-  trust: TrustContext;
-} {
-  const exhausted = opts?.proactiveExhausted ?? false;
-  const manager = createContextWindowManager({
-    provider: {
-      name: "mock-provider",
-      sendMessage: async () => {
-        throw new Error("Compaction fixture does not send model requests");
-      },
-    },
-    config: ContextWindowConfigSchema.parse({}),
-    conversationId: CONVERSATION_ID__m48,
-  });
-  manager.maybeCompact = async () =>
-    makeCompactionResult({
-      messages: [userMessage__m49],
-      compacted: true,
-      exhausted,
-    });
-  // Overflow-driven compaction routes through `recoverContextOverflow`, not
-  // `maybeCompact`. Stub it too so the overflow test exercises the gate's
-  // overflow branch.
-  manager.recoverContextOverflow = async () =>
-    makeCompactionResult({
-      messages: [userMessage__m49],
-      compacted: true,
-      exhausted: false,
-    });
-  return { trust: { sourceChannel: "cadet", trustClass: "unknown" } };
-}
-
-function countCompactions__m51(events: AgentEvent[]): number {
-  return events.filter((e) => e.type === "context_compacting").length;
-}
-
-async function runOnce__m52(args: {
-  seedWatermark: number | null;
-  overflow?: boolean;
-}): Promise<AgentEvent[]> {
-  const provider = createMockProvider__m45([textResponse__m46("done")]);
-  const loop = new AgentLoop({
-    provider,
-    systemPrompt: "system",
-    conversationId: CONVERSATION_ID__m48,
-    tools: [],
-    toolExecutor: async () => ({ content: "ok", isError: false }),
-  });
-  loop.compactionCircuit.lastPostCompactionEstimate = args.seedWatermark;
-
-  const events: AgentEvent[] = [];
-  await loop.run({
-    requestId: "req",
-    messages: [userMessage__m49],
-    onEvent: (event) => {
-      events.push(event);
-    },
-    modelProfileKey: "balanced",
-    resolveContextWindow: () => ({
-      maxInputTokens: 10,
-      overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
-    }),
-    compactInPlace: true,
-    ...installManager__m50(),
-  });
-  return events;
-}
-
 describe("AgentLoop budget-gate regrowth guard", () => {
   beforeEach(() => {
     resetPluginRegistryForTests();
-    registerPlugin(testPostCompactPlugin__m44);
+    registerPlugin(testPostCompactPlugin);
   });
 
   afterEach(() => {
-    disposeContextWindowManager(CONVERSATION_ID__m48);
+    disposeContextWindowManager(CONVERSATION_ID);
   });
 
   test("skips compaction when the history has not regrown past the watermark", async () => {
     // Watermark at 0 and a tiny real estimate → regrowth far below the
     // minRegrowth floor (2048) → the gate skips compaction.
-    const events = await runOnce__m52({ seedWatermark: 0 });
-    expect(countCompactions__m51(events)).toBe(0);
+    const events = await runOnce({ seedWatermark: 0 });
+    expect(countCompactions(events)).toBe(0);
   });
 
   test("compacts when there is no prior watermark", async () => {
     // No watermark recorded yet → the guard does not apply → compaction fires.
-    const events = await runOnce__m52({ seedWatermark: null });
-    expect(countCompactions__m51(events)).toBe(1);
+    const events = await runOnce({ seedWatermark: null });
+    expect(countCompactions(events)).toBe(1);
   });
 
   test("overflow-driven compaction bypasses the guard even with a blocking watermark", async () => {
@@ -1282,13 +1126,13 @@ describe("AgentLoop budget-gate regrowth guard", () => {
             actualTokens: 999_999,
           });
         }
-        return textResponse__m46("done after overflow recovery");
+        return textResponse("done after overflow recovery");
       },
     };
     const loop = new AgentLoop({
       provider,
       systemPrompt: "system",
-      conversationId: CONVERSATION_ID__m48,
+      conversationId: CONVERSATION_ID,
       tools: [],
       toolExecutor: async () => ({ content: "ok", isError: false }),
     });
@@ -1298,7 +1142,7 @@ describe("AgentLoop budget-gate regrowth guard", () => {
     const events: AgentEvent[] = [];
     await loop.run({
       requestId: "req",
-      messages: [userMessage__m49],
+      messages: [turnBodyUserMessage],
       onEvent: (event) => {
         events.push(event);
       },
@@ -1311,11 +1155,11 @@ describe("AgentLoop budget-gate regrowth guard", () => {
       // compact (the watermark would block it anyway); the overflow rejection
       // is what arms the gate and forces the bypassing compaction.
       compactInPlace: false,
-      ...installManager__m50(),
+      ...installManager(),
     });
 
     // Exactly the overflow-driven compaction fired — the guard did not block it.
-    expect(countCompactions__m51(events)).toBe(1);
+    expect(countCompactions(events)).toBe(1);
     const compaction = events.find((e) => e.type === "context_compacting");
     expect(
       compaction && "trigger" in compaction ? compaction.trigger : undefined,
@@ -1323,11 +1167,11 @@ describe("AgentLoop budget-gate regrowth guard", () => {
   });
 
   test("records the post-compaction watermark after a productive pass", async () => {
-    const provider = createMockProvider__m45([textResponse__m46("done")]);
+    const provider = createSimpleMockProvider([textResponse("done")]);
     const loop = new AgentLoop({
       provider,
       systemPrompt: "system",
-      conversationId: CONVERSATION_ID__m48,
+      conversationId: CONVERSATION_ID,
       tools: [],
       toolExecutor: async () => ({ content: "ok", isError: false }),
     });
@@ -1335,7 +1179,7 @@ describe("AgentLoop budget-gate regrowth guard", () => {
 
     await loop.run({
       requestId: "req",
-      messages: [userMessage__m49],
+      messages: [turnBodyUserMessage],
       onEvent: () => {},
       modelProfileKey: "balanced",
       resolveContextWindow: () => ({
@@ -1343,7 +1187,7 @@ describe("AgentLoop budget-gate regrowth guard", () => {
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
       compactInPlace: true,
-      ...installManager__m50(),
+      ...installManager(),
     });
 
     // A productive pass recorded the post-compaction estimate (a real,
@@ -1358,11 +1202,11 @@ describe("AgentLoop budget-gate regrowth guard", () => {
 describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => {
   beforeEach(() => {
     resetPluginRegistryForTests();
-    registerPlugin(testPostCompactPlugin__m44);
+    registerPlugin(testPostCompactPlugin);
   });
 
   afterEach(() => {
-    disposeContextWindowManager(CONVERSATION_ID__m48);
+    disposeContextWindowManager(CONVERSATION_ID);
   });
 
   /**
@@ -1375,17 +1219,17 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
   async function runTwoGatesOneTurn(opts: {
     proactiveExhausted: boolean;
   }): Promise<AgentEvent[]> {
-    const provider = createMockProvider__m45([
+    const provider = createSimpleMockProvider([
       // First gate fires before this call; this call asks for a tool, which
       // re-arms the gate for a second pass.
-      toolUseResponse__m47("tool-1"),
+      toolUseResponse("tool-1", "noop", {}),
       // Second gate fires before this call; then the turn ends.
-      textResponse__m46("done"),
+      textResponse("done"),
     ]);
     const loop = new AgentLoop({
       provider,
       systemPrompt: "system",
-      conversationId: CONVERSATION_ID__m48,
+      conversationId: CONVERSATION_ID,
       tools: [],
       toolExecutor: async () => ({ content: "ok", isError: false }),
     });
@@ -1395,7 +1239,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     const events: AgentEvent[] = [];
     await loop.run({
       requestId: "req",
-      messages: [userMessage__m49],
+      messages: [turnBodyUserMessage],
       onEvent: (event) => {
         events.push(event);
       },
@@ -1405,7 +1249,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
       compactInPlace: true,
-      ...installManager__m50({ proactiveExhausted: opts.proactiveExhausted }),
+      ...installManager({ proactiveExhausted: opts.proactiveExhausted }),
     });
     return events;
   }
@@ -1414,7 +1258,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     // First gate: proactive pass runs and exhausts → latch set, no history
     // committed. Second gate: suppressed. Exactly one compaction fires.
     const events = await runTwoGatesOneTurn({ proactiveExhausted: true });
-    expect(countCompactions__m51(events)).toBe(1);
+    expect(countCompactions(events)).toBe(1);
   });
 
   test("a non-exhausted proactive pass does not latch the futility suppression", async () => {
@@ -1432,21 +1276,21 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     // proves the non-exhausted branch ran and assigned the latch `false`.
     const events = await runTwoGatesOneTurn({ proactiveExhausted: false });
     // Exactly the turn-start pass fired; the regrowth guard blocked the second.
-    expect(countCompactions__m51(events)).toBe(1);
+    expect(countCompactions(events)).toBe(1);
   });
 
   test("an exhausted proactive pass commits no watermark (latch, not regrowth, suppresses)", async () => {
     // Fingerprint of the exhausted path: it commits no history, so the circuit
     // watermark stays null and the regrowth guard provably cannot fire. The
     // sole reason the second gate is skipped is the futility latch.
-    const provider = createMockProvider__m45([
-      toolUseResponse__m47("tool-1"),
-      textResponse__m46("done"),
+    const provider = createSimpleMockProvider([
+      toolUseResponse("tool-1", "noop", {}),
+      textResponse("done"),
     ]);
     const loop = new AgentLoop({
       provider,
       systemPrompt: "system",
-      conversationId: CONVERSATION_ID__m48,
+      conversationId: CONVERSATION_ID,
       tools: [],
       toolExecutor: async () => ({ content: "ok", isError: false }),
     });
@@ -1455,7 +1299,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     const events: AgentEvent[] = [];
     await loop.run({
       requestId: "req",
-      messages: [userMessage__m49],
+      messages: [turnBodyUserMessage],
       onEvent: (e) => {
         events.push(e);
       },
@@ -1465,11 +1309,11 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
       compactInPlace: true,
-      ...installManager__m50({ proactiveExhausted: true }),
+      ...installManager({ proactiveExhausted: true }),
     });
 
     // One compaction (the exhausted turn-start pass); the second gate skipped.
-    expect(countCompactions__m51(events)).toBe(1);
+    expect(countCompactions(events)).toBe(1);
     // Watermark stayed null — the exhausted path committed nothing, so regrowth
     // could not have caused the skip. The futility latch did.
     expect(loop.compactionCircuit.lastPostCompactionEstimate).toBeNull();
@@ -1479,17 +1323,17 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     // Turn 1 exhausts and latches suppression (only one compaction). Turn 2 is
     // a fresh `run()` on the SAME loop instance: the latch is a run()-local, so
     // it resets, and the turn-start proactive pass compacts again.
-    const provider = createMockProvider__m45([
+    const provider = createSimpleMockProvider([
       // Turn 1: tool round then end (two gate checks, second suppressed).
-      toolUseResponse__m47("t1"),
-      textResponse__m46("end turn 1"),
+      toolUseResponse("t1", "noop", {}),
+      textResponse("end turn 1"),
       // Turn 2: single end (one gate check, must fire).
-      textResponse__m46("end turn 2"),
+      textResponse("end turn 2"),
     ]);
     const loop = new AgentLoop({
       provider,
       systemPrompt: "system",
-      conversationId: CONVERSATION_ID__m48,
+      conversationId: CONVERSATION_ID,
       tools: [],
       toolExecutor: async () => ({ content: "ok", isError: false }),
     });
@@ -1498,7 +1342,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     const turn1: AgentEvent[] = [];
     await loop.run({
       requestId: "req-1",
-      messages: [userMessage__m49],
+      messages: [turnBodyUserMessage],
       onEvent: (e) => {
         turn1.push(e);
       },
@@ -1508,15 +1352,15 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
       compactInPlace: true,
-      ...installManager__m50({ proactiveExhausted: true }),
+      ...installManager({ proactiveExhausted: true }),
     });
     // Turn 1: first pass exhausted, second gate suppressed → one compaction.
-    expect(countCompactions__m51(turn1)).toBe(1);
+    expect(countCompactions(turn1)).toBe(1);
 
     const turn2: AgentEvent[] = [];
     await loop.run({
       requestId: "req-2",
-      messages: [userMessage__m49],
+      messages: [turnBodyUserMessage],
       onEvent: (e) => {
         turn2.push(e);
       },
@@ -1526,10 +1370,10 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
       compactInPlace: true,
-      ...installManager__m50({ proactiveExhausted: true }),
+      ...installManager({ proactiveExhausted: true }),
     });
     // Turn 2: the latch reset with the new run() → the turn-start gate compacts.
-    expect(countCompactions__m51(turn2)).toBe(1);
+    expect(countCompactions(turn2)).toBe(1);
   });
 
   test("overflow-driven compaction bypasses the per-turn suppression", async () => {
@@ -1543,7 +1387,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
         // 1st call (after the turn-start proactive pass): ask for a tool so the
         // gate re-arms. 2nd call: throw overflow once to drive recovery. 3rd:
         // succeed.
-        return textResponse__m46("unused");
+        return textResponse("unused");
       },
     };
     // Stage the responses imperatively so we can interleave a throw.
@@ -1551,7 +1395,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     provider.sendMessage = async (): Promise<ProviderResponse> => {
       call++;
       if (call === 1) {
-        return toolUseResponse__m47("t1");
+        return toolUseResponse("t1", "noop", {});
       }
       if (call === 2 && !overflowThrown) {
         overflowThrown = true;
@@ -1559,13 +1403,13 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
           actualTokens: 999_999,
         });
       }
-      return textResponse__m46("done");
+      return textResponse("done");
     };
 
     const loop = new AgentLoop({
       provider,
       systemPrompt: "system",
-      conversationId: CONVERSATION_ID__m48,
+      conversationId: CONVERSATION_ID,
       tools: [],
       toolExecutor: async () => ({ content: "ok", isError: false }),
     });
@@ -1574,7 +1418,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
     const events: AgentEvent[] = [];
     await loop.run({
       requestId: "req",
-      messages: [userMessage__m49],
+      messages: [turnBodyUserMessage],
       onEvent: (e) => {
         events.push(e);
       },
@@ -1584,7 +1428,7 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
         overflowRecovery: { enabled: true, safetyMarginRatio: 0 },
       }),
       compactInPlace: true,
-      ...installManager__m50({ proactiveExhausted: true }),
+      ...installManager({ proactiveExhausted: true }),
     });
 
     // The turn-start proactive pass (budget) fired and latched suppression; the
@@ -1600,152 +1444,34 @@ describe("AgentLoop budget-gate per-turn proactive-futility suppression", () => 
   });
 });
 
-const tools__m54: ToolDefinition[] = [
-  {
-    name: "read_file",
-    description: "Read a file",
-    input_schema: { type: "object", properties: { path: { type: "string" } } },
-  },
-];
-
-const userMessage__m55: Message = {
-  role: "user",
-  content: [{ type: "text", text: "finish the course page" }],
-};
-
-/** The rejection from the reported turn, thrown from inside a live stream. */
-function midStreamRejection__m56(): ProviderError {
-  return new ProviderError(
-    "OpenAI-compatible API error (unknown status): litellm.MidStreamFallbackError: " +
-      "litellm.APIConnectionError: OpenAIException - Decode wall clock timeout after 600s",
-    "openai-compatible",
-  );
-}
-
-/** A scripted turn: return a response, or stream `thinking` and then throw. */
-type Turn__m57 =
-  | { kind: "reply__m59"; response: ProviderResponse }
-  | { kind: "interrupt"; thinking: string }
-  | { kind: "refuse" };
-
-function scriptedProvider__m58(turns: Turn__m57[]): {
-  provider: Provider;
-  callCount: () => number;
-} {
-  let index = 0;
-  const provider: Provider = {
-    name: "openai-compatible",
-    async sendMessage(
-      _messages: Message[],
-      options?: SendMessageOptions,
-    ): Promise<ProviderResponse> {
-      const turn = turns[Math.min(index, turns.length - 1)]!;
-      index++;
-      if (turn.kind === "refuse") {
-        // Rejected before generating: nothing ever streams.
-        throw midStreamRejection__m56();
-      }
-      if (turn.kind === "interrupt") {
-        options?.onEvent?.({ type: "thinking_delta", thinking: turn.thinking });
-        throw midStreamRejection__m56();
-      }
-      for (const block of turn.response.content) {
-        if (block.type === "text") {
-          options?.onEvent?.({ type: "text_delta", text: block.text });
-        }
-      }
-      return turn.response;
-    },
-  };
-  return { provider, callCount: () => index };
-}
-
-function reply__m59(text: string): Turn__m57 {
-  return {
-    kind: "reply__m59",
-    response: {
-      content: [{ type: "text", text }],
-      model: "glm-5.2",
-      usage: { inputTokens: 10, outputTokens: 5 },
-      stopReason: "end_turn",
-    },
-  };
-}
-
-function callsTool__m60(id: string): Turn__m57 {
-  return {
-    kind: "reply__m59",
-    response: {
-      content: [
-        { type: "tool_use", id, name: "read_file", input: { path: "app.js" } },
-      ],
-      model: "glm-5.2",
-      usage: { inputTokens: 10, outputTokens: 5 },
-      stopReason: "tool_use",
-    },
-  };
-}
-
-function runLoop__m61(provider: Provider, callSite: LLMCallSite = "mainAgent") {
-  const events: AgentEvent[] = [];
-  const loop = new AgentLoop({
-    provider,
-    systemPrompt: "system",
-    conversationId: "conv-resume-e2e",
-    tools: tools__m54,
-    toolExecutor: async () => ({ content: "file data", isError: false }),
-  });
-  return loop
-    .run({
-      requestId: "req-resume-e2e",
-      messages: [userMessage__m55],
-      callSite,
-      onEvent: (event) => {
-        events.push(event);
-      },
-      trust: { sourceChannel: "cadet", trustClass: "unknown" },
-    })
-    .then((result) => ({ ...result, events }));
-}
-
-function assistantTextOf__m62(history: Message[]): string {
-  return history
-    .filter((message) => message.role === "assistant")
-    .flatMap((message) => message.content)
-    .map((block) => (block.type === "text" ? block.text : ""))
-    .join("");
-}
-
 describe("AgentLoop — a call interrupted mid-generation", () => {
   beforeEach(() => {
     resetPluginRegistryAndRegisterDefaults();
   });
 
   test("carries on instead of ending the turn", async () => {
-    const { provider, callCount } = scriptedProvider__m58([
-      callsTool__m60("call-1"),
+    const { provider, callCount } = scriptedProvider([
+      callsTool("call-1"),
       { kind: "interrupt", thinking: "Now I need to understand the layout" },
-      reply__m59("Done — the page is wired up."),
+      reply("Done — the page is wired up."),
     ]);
 
-    const { history, events } = await runLoop__m61(provider);
+    const { history, events } = await runLoop(provider);
 
     // The turn finished on its own: tool call, interrupted call, resumed call.
     expect(callCount()).toBe(3);
-    expect(assistantTextOf__m62(history)).toContain(
-      "Done — the page is wired up.",
-    );
+    expect(assistantTextOf(history)).toContain("Done — the page is wired up.");
     expect(events.filter((event) => event.type === "error")).toHaveLength(0);
   });
 
   test("keeps the tool work the interrupted turn had already done", async () => {
-    const { provider } = scriptedProvider__m58([
-      callsTool__m60("call-1"),
+    const { provider } = scriptedProvider([
+      callsTool("call-1"),
       { kind: "interrupt", thinking: "reading the file" },
-      reply__m59("Summary of the file."),
+      reply("Summary of the file."),
     ]);
 
-    const { history } = await runLoop__m61(provider);
+    const { history } = await runLoop(provider);
 
     // The resumed call re-sends the same history, so the completed tool call
     // and its result are still there rather than being replayed or dropped.
@@ -1760,11 +1486,11 @@ describe("AgentLoop — a call interrupted mid-generation", () => {
   });
 
   test("surfaces the error when the resumed call is interrupted too", async () => {
-    const { provider, callCount } = scriptedProvider__m58([
+    const { provider, callCount } = scriptedProvider([
       { kind: "interrupt", thinking: "starting" },
     ]);
 
-    const { events } = await runLoop__m61(provider);
+    const { events } = await runLoop(provider);
 
     // One resume, then the error stands rather than looping.
     expect(callCount()).toBe(2);
@@ -1775,11 +1501,11 @@ describe("AgentLoop — a call interrupted mid-generation", () => {
     // A compaction, subagent, or other background call answers to a caller
     // that owns its own failure handling; nobody is sitting there to type
     // "continue" at it.
-    const { provider, callCount } = scriptedProvider__m58([
+    const { provider, callCount } = scriptedProvider([
       { kind: "interrupt", thinking: "summarizing" },
     ]);
 
-    await runLoop__m61(provider, "compactionAgent");
+    await runLoop(provider, "compactionAgent");
 
     expect(callCount()).toBe(1);
   });
@@ -1787,70 +1513,14 @@ describe("AgentLoop — a call interrupted mid-generation", () => {
   test("does not resume a request the provider refused outright", async () => {
     // Nothing streamed, so re-sending the identical request would fail the same
     // way; the error surfaces on the first rejection.
-    const { provider, callCount } = scriptedProvider__m58([{ kind: "refuse" }]);
+    const { provider, callCount } = scriptedProvider([{ kind: "refuse" }]);
 
-    const { events } = await runLoop__m61(provider);
+    const { events } = await runLoop(provider);
 
     expect(callCount()).toBe(1);
     expect(events.filter((event) => event.type === "error")).toHaveLength(1);
   });
 });
-
-const userMessage__m64: Message = {
-  role: "user",
-  content: [{ type: "text", text: "hi" }],
-};
-
-const trust__m65: TrustContext = {
-  sourceChannel: "cadet",
-  trustClass: "guardian",
-};
-
-/**
- * Provider that records the system prompt of every send and ends the turn
- * after one call.
- */
-function makeRecordingProvider__m66(): {
-  provider: Provider;
-  capturedSystemPrompts: () => (string | undefined)[];
-} {
-  const captured: (string | undefined)[] = [];
-  const provider: Provider = {
-    name: "anthropic",
-    async sendMessage(
-      _messages: Message[],
-      options?: SendMessageOptions,
-    ): Promise<ProviderResponse> {
-      captured.push(options?.systemPrompt);
-      return {
-        content: [{ type: "text", text: "done" }],
-        model: "mock-model",
-        usage: { inputTokens: 1, outputTokens: 1 },
-        stopReason: "end_turn",
-      };
-    },
-  };
-  return { provider, capturedSystemPrompts: () => captured };
-}
-
-function makeLoop__m67(provider: Provider, systemPrompt: string): AgentLoop {
-  return new AgentLoop({
-    provider,
-    systemPrompt,
-    config: {},
-    conversationId: "test-conv",
-  });
-}
-
-async function runOnce__m68(loop: AgentLoop): Promise<void> {
-  await loop.run({
-    requestId: "test-request",
-    messages: [userMessage__m64],
-    onEvent: () => {},
-    trust: trust__m65,
-    callSite: "mainAgent",
-  });
-}
 
 beforeEach(() => {
   setConfig("llm", {
@@ -1860,31 +1530,31 @@ beforeEach(() => {
 
 describe("AgentLoop.setSystemPrompt", () => {
   test("a prompt set before the run is what the provider receives", async () => {
-    const { provider, capturedSystemPrompts } = makeRecordingProvider__m66();
-    const loop = makeLoop__m67(provider, "CONSTRUCTION-PERSONA");
+    const { provider, capturedSystemPrompts } = makeRecordingProvider();
+    const loop = makeLoop(provider, "CONSTRUCTION-PERSONA");
 
     loop.setSystemPrompt("LATE-BOUND-PERSONA");
-    await runOnce__m68(loop);
+    await runTurn(loop);
 
     expect(capturedSystemPrompts()).toEqual(["LATE-BOUND-PERSONA"]);
   });
 
   test("without a push, the construction-time prompt is used", async () => {
-    const { provider, capturedSystemPrompts } = makeRecordingProvider__m66();
-    const loop = makeLoop__m67(provider, "CONSTRUCTION-PERSONA");
+    const { provider, capturedSystemPrompts } = makeRecordingProvider();
+    const loop = makeLoop(provider, "CONSTRUCTION-PERSONA");
 
-    await runOnce__m68(loop);
+    await runTurn(loop);
 
     expect(capturedSystemPrompts()).toEqual(["CONSTRUCTION-PERSONA"]);
   });
 
   test("a prompt pushed between turns takes effect on the next run", async () => {
-    const { provider, capturedSystemPrompts } = makeRecordingProvider__m66();
-    const loop = makeLoop__m67(provider, "FIRST-PERSONA");
+    const { provider, capturedSystemPrompts } = makeRecordingProvider();
+    const loop = makeLoop(provider, "FIRST-PERSONA");
 
-    await runOnce__m68(loop);
+    await runTurn(loop);
     loop.setSystemPrompt("SECOND-PERSONA");
-    await runOnce__m68(loop);
+    await runTurn(loop);
 
     expect(capturedSystemPrompts()).toEqual([
       "FIRST-PERSONA",
@@ -1892,53 +1562,6 @@ describe("AgentLoop.setSystemPrompt", () => {
     ]);
   });
 });
-
-const userMessage__m200: Message = {
-  role: "user",
-  content: [{ type: "text", text: "hi" }],
-};
-
-const trust__m201: TrustContext = {
-  sourceChannel: "cadet",
-  trustClass: "guardian",
-};
-
-/** Seed the workspace `llm` config block for real; the loader schema-merges it. */
-function setLlmConfig__m202(raw: unknown): void {
-  setConfig("llm", raw);
-}
-
-/**
- * Provider that records the system prompt it sees on every send and short-
- * circuits the turn after one call. Stimulus via DI — the hook seam under
- * test is the pipeline's, not the provider's.
- */
-function makeRecordingProvider__m203(): {
-  provider: never;
-  capturedSystemPrompts: () => string[];
-} {
-  const captured: string[] = [];
-  let callCount = 0;
-  const provider = {
-    name: "anthropic",
-    async sendMessage(
-      _messages: Message[],
-      options?: { systemPrompt?: string },
-    ): Promise<unknown> {
-      if (options?.systemPrompt !== undefined) {
-        captured.push(options.systemPrompt);
-      }
-      callCount += 1;
-      return {
-        content: [{ type: "text", text: callCount === 1 ? "done" : "..." }],
-        model: "mock-model",
-        usage: { inputTokens: 1, outputTokens: 1 },
-        stopReason: "end_turn",
-      };
-    },
-  };
-  return { provider: provider as never, capturedSystemPrompts: () => captured };
-}
 
 /** Written once; reads its instruction sidecar on every invocation. */
 const HOOK_SOURCE = `import { readFileSync } from "node:fs";
@@ -1962,17 +1585,16 @@ export default async function (ctx: Record<string, unknown>): Promise<Record<str
 `;
 
 describe("AgentLoop system_prompt_changed event", () => {
-  let workspaceDir = "";
-  let sidecarPath = "";
-  let prevWorkspaceEnv: string | undefined;
+  // The test preload already points CADET_WORKSPACE_DIR at an ephemeral
+  // per-process workspace, so the hook lives in that workspace and this
+  // suite owns no directories of its own.
+  const workspaceDir = getWorkspaceDir();
+  const sidecarPath = join(workspaceDir, "hook-instruction.json");
 
   beforeAll(async () => {
     // Earlier tests in this file may have already dispatched hooks and
     // negative-cached the workspace owner; start discovery from a clean slate.
     resetPluginCacheForTests();
-    workspaceDir = mkdtempSync(join(tmpdir(), "cadet-pre-model-hook-"));
-    prevWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
-    process.env.CADET_WORKSPACE_DIR = workspaceDir;
     mkdirSync(join(workspaceDir, "hooks"), { recursive: true });
     writeFileSync(
       join(workspaceDir, "hooks", "pre-model-call.ts"),
@@ -1984,7 +1606,6 @@ describe("AgentLoop system_prompt_changed event", () => {
   });
 
   beforeEach(() => {
-    sidecarPath = join(workspaceDir, "hook-instruction.json");
     if (existsSync(sidecarPath)) {
       rmSync(sidecarPath);
     }
@@ -1997,17 +1618,14 @@ describe("AgentLoop system_prompt_changed event", () => {
   });
 
   afterAll(() => {
-    if (prevWorkspaceEnv === undefined) {
-      delete process.env.CADET_WORKSPACE_DIR;
-    } else {
-      process.env.CADET_WORKSPACE_DIR = prevWorkspaceEnv;
-    }
-    rmSync(workspaceDir, { recursive: true, force: true });
+    // The preload owns the workspace itself; drop only the hook so later
+    // describes rediscover a clean plugin set.
+    rmSync(join(workspaceDir, "hooks"), { recursive: true, force: true });
     resetPluginCacheForTests();
   });
 
   test("fires when the hook mutates the prompt on mainAgent", async () => {
-    setLlmConfig__m202({
+    setLlmConfig({
       default: { provider: "anthropic", model: "mock-model" },
     });
     writeFileSync(
@@ -2018,7 +1636,7 @@ describe("AgentLoop system_prompt_changed event", () => {
       }),
     );
 
-    const { provider } = makeRecordingProvider__m203();
+    const { provider } = makeRecordingProvider();
     const events: AgentEvent[] = [];
 
     const loop = new AgentLoop({
@@ -2030,11 +1648,11 @@ describe("AgentLoop system_prompt_changed event", () => {
 
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m200],
+      messages: [userMessage],
       onEvent: (e) => {
         events.push(e);
       },
-      trust: trust__m201,
+      trust: trust,
       callSite: "mainAgent",
     });
 
@@ -2048,7 +1666,7 @@ describe("AgentLoop system_prompt_changed event", () => {
   });
 
   test("fires on non-mainAgent call sites too", async () => {
-    setLlmConfig__m202({
+    setLlmConfig({
       default: { provider: "anthropic", model: "mock-model" },
     });
     writeFileSync(
@@ -2056,7 +1674,7 @@ describe("AgentLoop system_prompt_changed event", () => {
       JSON.stringify({ mode: "return-new", systemPrompt: "MUTATED-BY-HOOK" }),
     );
 
-    const { provider } = makeRecordingProvider__m203();
+    const { provider } = makeRecordingProvider();
     const events: AgentEvent[] = [];
 
     const loop = new AgentLoop({
@@ -2068,11 +1686,11 @@ describe("AgentLoop system_prompt_changed event", () => {
 
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m200],
+      messages: [userMessage],
       onEvent: (e) => {
         events.push(e);
       },
-      trust: trust__m201,
+      trust: trust,
       callSite: "subagentSpawn",
     });
 
@@ -2084,7 +1702,7 @@ describe("AgentLoop system_prompt_changed event", () => {
   });
 
   test("does not fire when hook returns the same prompt", async () => {
-    setLlmConfig__m202({
+    setLlmConfig({
       default: { provider: "anthropic", model: "mock-model" },
     });
     writeFileSync(
@@ -2092,7 +1710,7 @@ describe("AgentLoop system_prompt_changed event", () => {
       JSON.stringify({ mode: "return-new", systemPrompt: "SAME-PROMPT" }),
     );
 
-    const { provider } = makeRecordingProvider__m203();
+    const { provider } = makeRecordingProvider();
     const events: AgentEvent[] = [];
 
     const loop = new AgentLoop({
@@ -2104,11 +1722,11 @@ describe("AgentLoop system_prompt_changed event", () => {
 
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m200],
+      messages: [userMessage],
       onEvent: (e) => {
         events.push(e);
       },
-      trust: trust__m201,
+      trust: trust,
       callSite: "mainAgent",
     });
 
@@ -2119,7 +1737,7 @@ describe("AgentLoop system_prompt_changed event", () => {
   });
 
   test("fires when the hook mutates ctx.systemPrompt in place", async () => {
-    setLlmConfig__m202({
+    setLlmConfig({
       default: { provider: "anthropic", model: "mock-model" },
     });
     writeFileSync(
@@ -2130,7 +1748,7 @@ describe("AgentLoop system_prompt_changed event", () => {
       }),
     );
 
-    const { provider } = makeRecordingProvider__m203();
+    const { provider } = makeRecordingProvider();
     const events: AgentEvent[] = [];
 
     const loop = new AgentLoop({
@@ -2142,11 +1760,11 @@ describe("AgentLoop system_prompt_changed event", () => {
 
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m200],
+      messages: [userMessage],
       onEvent: (e) => {
         events.push(e);
       },
-      trust: trust__m201,
+      trust: trust,
       callSite: "mainAgent",
     });
 
@@ -2159,11 +1777,6 @@ describe("AgentLoop system_prompt_changed event", () => {
     );
   });
 });
-
-const userMessage__m300: Message = {
-  role: "user",
-  content: [{ type: "text", text: "Hello" }],
-};
 
 function collect(events: AgentEvent[]): (event: AgentEvent) => void {
   return (event) => events.push(event);
@@ -2239,9 +1852,7 @@ describe("agent loop output hooks", () => {
         );
       },
     });
-    const { provider } = createMockProvider__m300([
-      textResponse__m300("my secret value"),
-    ]);
+    const { provider } = createMockProvider([textResponse("my secret value")]);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "system",
@@ -2250,7 +1861,7 @@ describe("agent loop output hooks", () => {
     const events: AgentEvent[] = [];
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2266,9 +1877,7 @@ describe("agent loop output hooks", () => {
         ctx.content = [{ type: "text", text: "[filtered]" }];
       },
     });
-    const { provider } = createMockProvider__m300([
-      textResponse__m300("my secret value"),
-    ]);
+    const { provider } = createMockProvider([textResponse("my secret value")]);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "system",
@@ -2277,7 +1886,7 @@ describe("agent loop output hooks", () => {
     const events: AgentEvent[] = [];
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2293,9 +1902,7 @@ describe("agent loop output hooks", () => {
         ctx.content = [{ type: "text", text: "[stored]" }];
       },
     });
-    const { provider } = createMockProvider__m300([
-      textResponse__m300("live text"),
-    ]);
+    const { provider } = createMockProvider([textResponse("live text")]);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "system",
@@ -2304,7 +1911,7 @@ describe("agent loop output hooks", () => {
     const events: AgentEvent[] = [];
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2329,9 +1936,9 @@ describe("agent loop output hooks", () => {
         );
       },
     });
-    const { provider } = createMockProvider__m300([
+    const { provider } = createMockProvider([
       toolAndText,
-      textResponse__m300("done"),
+      textResponse("done"),
     ]);
     const loop = new AgentLoop({
       provider: provider,
@@ -2348,7 +1955,7 @@ describe("agent loop output hooks", () => {
     });
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2391,9 +1998,9 @@ describe("agent loop output hooks", () => {
       },
     });
     // AND a provider that streams a visible answer, then ends after re-entry.
-    const { provider } = createMockProvider__m300([
-      textResponse__m300("here is your answer"),
-      textResponse__m300("done"),
+    const { provider } = createMockProvider([
+      textResponse("here is your answer"),
+      textResponse("done"),
     ]);
     const loop = new AgentLoop({
       provider: provider,
@@ -2416,7 +2023,7 @@ describe("agent loop output hooks", () => {
     // WHEN the loop runs
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2461,7 +2068,7 @@ describe("agent loop output hooks", () => {
         ctx.content = ctx.content.filter((b) => b.type !== "tool_use");
       },
     });
-    const { provider } = createMockProvider__m300([toolAndText]);
+    const { provider } = createMockProvider([toolAndText]);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "system",
@@ -2482,7 +2089,7 @@ describe("agent loop output hooks", () => {
     // WHEN the loop runs
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2500,9 +2107,7 @@ describe("agent loop output hooks", () => {
         ctx.systemPrompt = `${ctx.systemPrompt ?? ""} [EDITED]`;
       },
     });
-    const { provider, calls } = createMockProvider__m300([
-      textResponse__m300("hi"),
-    ]);
+    const { provider, calls } = createMockProvider([textResponse("hi")]);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "base prompt",
@@ -2510,7 +2115,7 @@ describe("agent loop output hooks", () => {
     });
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2527,9 +2132,7 @@ describe("agent loop output hooks", () => {
         ctx.modelProfile = "fast-profile";
       },
     });
-    const { provider, calls } = createMockProvider__m300([
-      textResponse__m300("hi"),
-    ]);
+    const { provider, calls } = createMockProvider([textResponse("hi")]);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "system",
@@ -2539,7 +2142,7 @@ describe("agent loop output hooks", () => {
     // WHEN the loop issues the user-facing provider call
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       callSite: "mainAgent",
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
@@ -2561,9 +2164,7 @@ describe("agent loop output hooks", () => {
       description: "Dynamic",
       input_schema: { type: "object" },
     };
-    const { provider, calls } = createMockProvider__m300([
-      textResponse__m300("hi"),
-    ]);
+    const { provider, calls } = createMockProvider([textResponse("hi")]);
     Object.assign(provider, { supportsNativeWebSearch: true });
     const loop = new AgentLoop({
       provider,
@@ -2576,7 +2177,7 @@ describe("agent loop output hooks", () => {
 
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       callSite: "mainAgent",
       overrideProfile: "conversation-profile",
@@ -2604,7 +2205,7 @@ describe("agent loop output hooks", () => {
     setConfig("llm", {
       callSites: { mainAgent: { disableCache: true } },
     });
-    const { provider } = createMockProvider__m300([textResponse__m300("hi")]);
+    const { provider } = createMockProvider([textResponse("hi")]);
     const loop = new AgentLoop({
       provider,
       systemPrompt: "base prompt",
@@ -2614,7 +2215,7 @@ describe("agent loop output hooks", () => {
 
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       callSite: "mainAgent",
       onModelCallPrepared: (value) => {
@@ -2632,9 +2233,7 @@ describe("agent loop output hooks", () => {
         ctx.systemPrompt = null;
       },
     });
-    const { provider, calls } = createMockProvider__m300([
-      textResponse__m300("hi"),
-    ]);
+    const { provider, calls } = createMockProvider([textResponse("hi")]);
     const loop = new AgentLoop({
       provider,
       systemPrompt: "base prompt",
@@ -2644,7 +2243,7 @@ describe("agent loop output hooks", () => {
 
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       callSite: "mainAgent",
       onModelCallPrepared: (value) => {
@@ -2668,9 +2267,7 @@ describe("agent loop output hooks", () => {
         postModelCallSites.push(ctx.callSite);
       },
     });
-    const { provider, calls } = createMockProvider__m300([
-      textResponse__m300("hi"),
-    ]);
+    const { provider, calls } = createMockProvider([textResponse("hi")]);
     const loop = new AgentLoop({
       provider,
       systemPrompt: "system",
@@ -2681,7 +2278,7 @@ describe("agent loop output hooks", () => {
 
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       callSite: "callAgent",
       inferenceCallSite: "mainAgent",
@@ -2710,9 +2307,7 @@ describe("agent loop output hooks", () => {
         ctx.modelProfile = null;
       },
     });
-    const { provider, calls } = createMockProvider__m300([
-      textResponse__m300("hi"),
-    ]);
+    const { provider, calls } = createMockProvider([textResponse("hi")]);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "system",
@@ -2722,7 +2317,7 @@ describe("agent loop output hooks", () => {
     // WHEN the loop runs with an ad-hoc override profile
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       callSite: "mainAgent",
       overrideProfile: "seed-profile",
@@ -2755,9 +2350,7 @@ describe("agent loop output hooks", () => {
         throw new Error("boom");
       },
     });
-    const { provider } = createMockProvider__m300([
-      textResponse__m300("untouched"),
-    ]);
+    const { provider } = createMockProvider([textResponse("untouched")]);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "system",
@@ -2765,7 +2358,7 @@ describe("agent loop output hooks", () => {
     });
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2798,7 +2391,7 @@ describe("agent loop output hooks", () => {
       usage: { inputTokens: 1, outputTokens: 1 },
       stopReason: "max_tokens",
     };
-    const { provider } = createMockProvider__m300([truncated]);
+    const { provider } = createMockProvider([truncated]);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "system",
@@ -2807,7 +2400,7 @@ describe("agent loop output hooks", () => {
     const events: AgentEvent[] = [];
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2837,7 +2430,7 @@ describe("agent loop output hooks", () => {
       usage: { inputTokens: 1, outputTokens: 1 },
       stopReason: "max_tokens",
     };
-    const { provider } = createMockProvider__m300([truncated]);
+    const { provider } = createMockProvider([truncated]);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "system",
@@ -2859,7 +2452,7 @@ describe("agent loop output hooks", () => {
     // WHEN the loop runs
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2894,9 +2487,9 @@ describe("agent loop output hooks", () => {
         usage: { inputTokens: 1, outputTokens: 1 },
         stopReason: "tool_use",
       } satisfies ProviderResponse,
-      textResponse__m300(`Your code is ${placeholder}.`),
+      textResponse(`Your code is ${placeholder}.`),
     ];
-    const { provider } = createMockProvider__m300(toolThenText);
+    const { provider } = createMockProvider(toolThenText);
     const loop = new AgentLoop({
       provider: provider,
       systemPrompt: "system",
@@ -2917,7 +2510,7 @@ describe("agent loop output hooks", () => {
     const events: AgentEvent[] = [];
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -2970,9 +2563,9 @@ describe("agent loop post-model-call retry decision", () => {
       },
     });
     // AND a provider that returns a first reply then a second
-    const { provider, calls } = createMockProvider__m300([
-      textResponse__m300("first"),
-      textResponse__m300("second"),
+    const { provider, calls } = createMockProvider([
+      textResponse("first"),
+      textResponse("second"),
     ]);
     const loop = new AgentLoop({
       provider,
@@ -2983,7 +2576,7 @@ describe("agent loop post-model-call retry decision", () => {
     // WHEN the loop runs
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -3011,9 +2604,7 @@ describe("agent loop post-model-call retry decision", () => {
       },
     });
     // AND a provider that always returns a no-tool reply
-    const { provider, calls } = createMockProvider__m300([
-      textResponse__m300("loop"),
-    ]);
+    const { provider, calls } = createMockProvider([textResponse("loop")]);
     const loop = new AgentLoop({
       provider,
       systemPrompt: "system",
@@ -3023,7 +2614,7 @@ describe("agent loop post-model-call retry decision", () => {
     // WHEN the loop runs
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -3052,9 +2643,9 @@ describe("agent loop post-model-call retry decision", () => {
       },
     });
     // AND a provider whose first reply carries visible text
-    const { provider, calls } = createMockProvider__m300([
-      textResponse__m300("visible"),
-      textResponse__m300("second"),
+    const { provider, calls } = createMockProvider([
+      textResponse("visible"),
+      textResponse("second"),
     ]);
     const loop = new AgentLoop({
       provider,
@@ -3066,7 +2657,7 @@ describe("agent loop post-model-call retry decision", () => {
     const events: AgentEvent[] = [];
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -3099,9 +2690,9 @@ describe("agent loop post-model-call retry decision", () => {
     });
     // AND a provider that throws once then succeeds
     const rejection = new Error("ordering violation");
-    const { provider, calls } = createMockProvider__m300([
+    const { provider, calls } = createMockProvider([
       rejection,
-      textResponse__m300("recovered"),
+      textResponse("recovered"),
     ]);
     const loop = new AgentLoop({
       provider,
@@ -3113,7 +2704,7 @@ describe("agent loop post-model-call retry decision", () => {
     const events: AgentEvent[] = [];
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -3137,7 +2728,7 @@ describe("agent loop post-model-call retry decision", () => {
       },
     });
     // AND a provider that always throws
-    const { provider, calls } = createMockProvider__m300([new Error("boom")]);
+    const { provider, calls } = createMockProvider([new Error("boom")]);
     const loop = new AgentLoop({
       provider,
       systemPrompt: "system",
@@ -3148,7 +2739,7 @@ describe("agent loop post-model-call retry decision", () => {
     const events: AgentEvent[] = [];
     await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect(events),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
@@ -3168,9 +2759,9 @@ describe("agent loop post-model-call retry decision", () => {
       },
     });
     // AND a provider that calls a tool then returns a final reply
-    const { provider, calls } = createMockProvider__m300([
-      toolUseResponse__m300("t1", "noop", {}),
-      textResponse__m300("done"),
+    const { provider, calls } = createMockProvider([
+      toolUseResponse("t1", "noop", {}),
+      textResponse("done"),
     ]);
     let toolRuns = 0;
     const loop = new AgentLoop({
@@ -3193,7 +2784,7 @@ describe("agent loop post-model-call retry decision", () => {
     // WHEN the loop runs
     const { history } = await loop.run({
       requestId: "test-request",
-      messages: [userMessage__m300],
+      messages: [userMessage],
       onEvent: collect([]),
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
