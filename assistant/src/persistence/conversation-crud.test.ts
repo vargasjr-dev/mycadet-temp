@@ -1,7 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, test } from "bun:test";
+import { mock } from "bun:test";
 
 import { sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
 
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import {
   addMessage,
   createConversation,
@@ -12,9 +17,25 @@ import {
   getMessagesPaginated,
   setConversationEnabledPlugins,
 } from "./conversation-crud.js";
+import { getMessages } from "./conversation-crud.js";
 import { getDb } from "./db-connection.js";
+import { getMemoryDb } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
+import { conversations } from "./schema/conversations.js";
+import { messages } from "./schema/conversations.js";
+import { memoryJobs, memorySegments } from "./schema/memory-core.js";
 await initializeDb();
+
+mock.module("./embeddings/qdrant-client.js", () => ({
+  getQdrantClient: () => ({
+    searchWithFilter: async () => [],
+    hybridSearch: async () => [],
+    upsertPoints: async () => {},
+    deletePoints: async () => {},
+  }),
+  initQdrantClient: () => {},
+  resolveQdrantUrl: () => "http://127.0.0.1:6333",
+}));
 
 describe("getConversationEnabledPlugins / setConversationEnabledPlugins", () => {
   beforeEach(() => {
@@ -127,5 +148,186 @@ describe("keyset cursor semantics", () => {
       "s2",
       "f1",
     ]);
+  });
+});
+
+await initializeDb();
+
+function ensureConversation(id: string): void {
+  const db = getDb();
+  const now = Date.now();
+  db.insert(conversations)
+    .values({
+      id,
+      title: "test",
+      createdAt: now,
+      updatedAt: now,
+      lastMessageAt: now,
+    })
+    .onConflictDoNothing()
+    .run();
+}
+
+describe("addMessage pre-assigned id", () => {
+  beforeEach(() => {
+    ensureConversation("conv-preassigned-id");
+  });
+
+  test("uses the provided id as the persisted row id", async () => {
+    const customId = randomUUID();
+    const result = await addMessage("conv-preassigned-id", "user", "hello", {
+      id: customId,
+    });
+
+    expect(result.id).toBe(customId);
+    expect(result.deduplicated).toBe(false);
+
+    const msgs = getMessages("conv-preassigned-id");
+    const found = msgs.find((m) => m.id === customId);
+    expect(found).toBeDefined();
+    expect(found?.content).toEqual([{ type: "text", text: "hello" }]);
+  });
+
+  test("generates a uuid when no id is provided", async () => {
+    const result = await addMessage("conv-preassigned-id", "user", "world");
+
+    expect(result.id).toBeTruthy();
+    expect(result.deduplicated).toBe(false);
+    // Should be a UUID-like string (36 chars with hyphens)
+    expect(result.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+  });
+});
+
+// Deterministic extraction: keep the LLM out of the indexer path. Everything
+// else (including `memory.enabled: true`) is the schema default.
+setConfig("memory", { extraction: { useLLM: false } });
+
+await initializeDb();
+
+// Open the memory connection before any test mutates state so the jobs table
+// is reachable through the same path the enqueue helpers use.
+getMemoryDb();
+
+const CONVERSATION_ID = "conv-skip-indexing";
+
+const LONG_TEXT =
+  "You are running memory consolidation. Read the buffer, route each entry " +
+  "into the matching concept page, rewrite the recent file, and trim the " +
+  "buffer down to entries that arrived after the cutoff. Alice prefers " +
+  "VS Code over Vim for large projects and ships at the end of the day.";
+
+function resetTables(): void {
+  const db = getDb();
+  // memory_segments and memory_jobs live on the memory connection.
+  getMemoryDb()!.run("DELETE FROM memory_segments");
+  db.run("DELETE FROM messages");
+  db.run("DELETE FROM conversations");
+  getMemoryDb()!.run("DELETE FROM memory_jobs");
+
+  const now = Date.now();
+  db.insert(conversations)
+    .values({
+      id: CONVERSATION_ID,
+      title: null,
+      createdAt: now,
+      updatedAt: now,
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+      totalEstimatedCost: 0,
+      contextSummary: null,
+      contextCompactedMessageCount: 0,
+      contextCompactedAt: null,
+    })
+    .run();
+}
+
+function messageRow(messageId: string) {
+  return getDb()
+    .select()
+    .from(messages)
+    .where(eq(messages.id, messageId))
+    .get();
+}
+
+function segmentCountFor(messageId: string): number {
+  return getMemoryDb()!
+    .select()
+    .from(memorySegments)
+    .where(eq(memorySegments.messageId, messageId))
+    .all().length;
+}
+
+/** Memory-jobs of `type` whose payload references `messageId` (embed_segment
+ *  payloads carry segment metadata, so those are matched by conversation-wide
+ *  count instead — callers reset the table between saves). */
+function jobCount(type: (typeof memoryJobs.$inferSelect)["type"]): number {
+  return getMemoryDb()!
+    .select()
+    .from(memoryJobs)
+    .where(eq(memoryJobs.type, type))
+    .all().length;
+}
+
+function blocks(text: string): string {
+  return JSON.stringify([{ type: "text", text }]);
+}
+
+beforeEach(() => {
+  resetTables();
+});
+
+describe("addMessage skipIndexing contract", () => {
+  test("skipIndexing: true persists the row but produces zero segments and zero tickets", async () => {
+    const saved = await addMessage(CONVERSATION_ID, "user", blocks(LONG_TEXT), {
+      skipIndexing: true,
+    });
+
+    // The row exists — the message is part of the transcript.
+    expect(messageRow(saved.id)).toBeDefined();
+
+    // No indexing artifacts of any kind.
+    expect(segmentCountFor(saved.id)).toBe(0);
+    expect(jobCount("embed_segment")).toBe(0);
+    expect(jobCount("index_message_lexical")).toBe(0);
+  });
+
+  test("default save indexes: segments, embed tickets, and a lexical ticket", async () => {
+    const saved = await addMessage(CONVERSATION_ID, "user", blocks(LONG_TEXT));
+
+    expect(messageRow(saved.id)).toBeDefined();
+    expect(segmentCountFor(saved.id)).toBeGreaterThan(0);
+    expect(jobCount("embed_segment")).toBeGreaterThan(0);
+
+    const lexicalPayloads = getMemoryDb()!
+      .select({ payload: memoryJobs.payload })
+      .from(memoryJobs)
+      .where(eq(memoryJobs.type, "index_message_lexical"))
+      .all()
+      .map((row) =>
+        z
+          .looseObject({ messageId: z.string().optional() })
+          .parse(JSON.parse(row.payload)),
+      );
+    expect(lexicalPayloads).toEqual([{ messageId: saved.id }]);
+  });
+
+  test("a default-path save after a skipped save still indexes (per-message flag)", async () => {
+    const skipped = await addMessage(
+      CONVERSATION_ID,
+      "user",
+      blocks(LONG_TEXT),
+      { skipIndexing: true },
+    );
+    const reply = await addMessage(
+      CONVERSATION_ID,
+      "assistant",
+      blocks(LONG_TEXT),
+    );
+
+    expect(segmentCountFor(skipped.id)).toBe(0);
+    expect(segmentCountFor(reply.id)).toBeGreaterThan(0);
+    expect(jobCount("index_message_lexical")).toBe(1);
   });
 });
