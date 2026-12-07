@@ -126,7 +126,7 @@ final class SameOriginAPIHandlerTests: XCTestCase {
             )
         )
         UserDefaults.standard.set(
-            "http://mac.local:7840",
+            "https://mac.local:7840",
             forKey: "self_hosted_server_url"
         )
         defer { UserDefaults.standard.removeObject(forKey: "self_hosted_server_url") }
