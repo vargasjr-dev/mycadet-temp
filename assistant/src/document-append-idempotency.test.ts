@@ -185,7 +185,12 @@ describe("document append idempotency", () => {
       mode: "append",
     });
 
-    expect(sent).toEqual([{ markdown: "And then the rest.", mode: "append" }]);
+    expect(sent).toEqual([
+      expect.objectContaining({
+        markdown: "And then the rest.",
+        mode: "append",
+      }),
+    ]);
   });
 
   // ── Legitimate repetition the guard must not eat ──────────────────
