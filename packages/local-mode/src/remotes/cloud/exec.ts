@@ -298,14 +298,15 @@ export async function execViaTerminalSession(
         );
       }
 
-      // Wait for shell prompt before sending command
+      // Wait for the shell prompt before sending the command. The signal is
+      // the PTY's LAST line being a bare prompt — a `$`/`#`/`%` anywhere in
+      // the accumulated output is not: the IAP tunnel's own banner carries a
+      // URL anchor (`...#increasing_the_tcp_upload_bandwidth`), and firing on
+      // it writes the command into the tunnel's setup window where gcloud
+      // swallows it (commandSent is one-shot, so nothing retries).
       if (!commandSent) {
         const joined = Buffer.concat(output).toString("utf-8");
-        if (
-          joined.includes("$") ||
-          joined.includes("#") ||
-          joined.includes("%")
-        ) {
+        if (promptAtEnd(joined)) {
           commandSent = true;
           const shellCmd = shellEscapeArgs(command);
           const fullCmd = `echo '${startSentinel}'; ${shellCmd}; __ec=$?; echo '${endSentinel}'; echo '${exitCodeSentinel}'$__ec; exit $__ec\r`;
@@ -438,6 +439,15 @@ export async function nonInteractiveExec(
 // ---------------------------------------------------------------------------
 
 const EXIT_CODE_SENTINEL = "__CADET_EXIT_";
+
+/**
+ * The PTY's last line is a bare shell prompt (`# `, `$ `, `% ` — optional
+ * path text may precede the char) — the signal that the shell is reading
+ * stdin and the command can be sent.
+ */
+export function promptAtEnd(joined: string): boolean {
+  return /(?:^|\n)[^\n]*[$#%]\s*$/.test(joined);
+}
 
 /**
  * Strip ANSI escape sequences and carriage returns from raw PTY output.
