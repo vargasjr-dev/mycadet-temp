@@ -43,11 +43,18 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
     /// open with nothing delivered until the connection closes. The shared
     /// session can't take a delegate after creation, so the handler owns
     /// one built on the injected session's configuration; a `nil` queue
-    /// serializes the delegate callbacks.
-    init(wrapping: WKURLSchemeHandler, base: URL?, session: URLSession = .shared) {
+    /// serializes the delegate callbacks. The caller supplies the configured
+    /// self-hosted origin (the app target reads it — this file compiles
+    /// host-less in the test bundle without it).
+    init(
+        wrapping: WKURLSchemeHandler,
+        base: URL?,
+        configuredURL: URL? = nil,
+        session: URLSession = .shared
+    ) {
         self.wrapped = wrapping
         self.base = base
-        self.forwardDelegate = ForwardDelegate()
+        self.forwardDelegate = ForwardDelegate(configuredURL: configuredURL)
         self.session = URLSession(
             configuration: session.configuration,
             delegate: forwardDelegate,
@@ -268,6 +275,11 @@ private final class ForwardDelegate: NSObject, URLSessionDataDelegate {
     }
 
     private var forwards: [ObjectIdentifier: Forward] = [:]
+    private let configuredURL: URL?
+
+    init(configuredURL: URL?) {
+        self.configuredURL = configuredURL
+    }
 
     func start(_ dataTask: URLSessionDataTask, schemeTask: WKURLSchemeTask, target: URL) {
         forwards[ObjectIdentifier(dataTask)] = Forward(
@@ -307,7 +319,7 @@ private final class ForwardDelegate: NSObject, URLSessionDataDelegate {
                 if let body = SameOriginAPIHandler.composedResolutionAnswer(
                     requestURL: original,
                     statusCode: http.statusCode,
-                    configuredURL: SelfHostedServer.configuredURL()
+                    configuredURL: configuredURL
                 ) {
                     let answer = HTTPURLResponse(
                         url: original,
