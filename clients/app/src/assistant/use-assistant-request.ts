@@ -23,7 +23,7 @@ export type AssistantRequestState =
 export function useAssistantRequest({
   apiBaseUrl = "/",
   assistantId,
-}: Omit<AssistantRequest, "signal">) {
+}: Omit<AssistantRequest, "signal"> = {}) {
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([apiBaseUrl, assistantId, attempt]);
   const [result, setResult] = useState<{
