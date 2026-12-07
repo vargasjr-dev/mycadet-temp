@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { afterAll, beforeAll } from "bun:test";
 
 import type { PostCompactContext } from "@mycadet/plugin-api";
+import { z } from "zod";
 
 import { makeCompactionResult } from "../__tests__/helpers/compaction-result.js";
 import {
@@ -38,6 +39,8 @@ import type { LLMCallSite } from "../config/schemas/llm.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { PostModelCallContext } from "../hooks/types.js";
 import { PreModelCallContext } from "../hooks/types.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { rawRun } from "../persistence/raw-query.js";
 import { HOOKS } from "../plugin-api/constants.js";
 import {
   createContextWindowManager,
@@ -62,6 +65,7 @@ import type {
 import type { ContentBlock } from "../providers/types.js";
 import { ContextOverflowError } from "../providers/types.js";
 import { ToolDefinition } from "../tools/tool-types.js";
+import { resetSubagentAttributionCacheForTests } from "../usage/subagent-attribution.js";
 import { ProviderError } from "../util/errors.js";
 import { getWorkspaceDir } from "../util/layout.js";
 import type { AgentEvent } from "./loop.js";
@@ -2797,5 +2801,260 @@ describe("agent loop post-model-call retry decision", () => {
     // AND the loop continued naturally to the final reply, no extra re-query
     expect(calls.length).toBe(2);
     expect(textOf(lastAssistant(history).content)).toBe("done");
+  });
+});
+
+/**
+ * Stands in for the transport underneath `RetryProvider`, recording the config
+ * it is handed. That config is what would go on the wire, so it is also where
+ * the resolved billing headers land.
+ */
+function makeConfigRecordingProvider(name: string): {
+  provider: Provider;
+  configs: () => Array<Record<string, unknown>>;
+} {
+  const configs: Array<Record<string, unknown>> = [];
+  const provider: Provider = {
+    name,
+    async sendMessage(
+      _messages: Message[],
+      options?: SendMessageOptions,
+    ): Promise<ProviderResponse> {
+      configs.push(options?.config ?? {});
+      return {
+        content: [{ type: "text", text: "ok" }],
+        model: "gpt-sub",
+        usage: { inputTokens: 1, outputTokens: 1 },
+        stopReason: "end_turn",
+      };
+    },
+  };
+  return { provider, configs: () => configs };
+}
+
+async function seedConversation(
+  id: string,
+  subagentRole: string | null,
+  subagentSpawnMode: string | null,
+): Promise<void> {
+  await initializeDb();
+  resetSubagentAttributionCacheForTests();
+  rawRun(
+    "test:seedSubagentConversation",
+    `INSERT OR REPLACE INTO conversations (id, conversation_type, created_at, updated_at, subagent_role, subagent_spawn_mode)
+     VALUES (?, 'background', 1000, 1000, ?, ?)`,
+    id,
+    subagentRole,
+    subagentSpawnMode,
+  );
+}
+
+/** Runs one loop turn the way a subagent's conversation runner does. */
+async function runSubagentTurn(
+  provider: Provider,
+  conversationId: string,
+): Promise<void> {
+  const loop = new AgentLoop({
+    provider,
+    systemPrompt: "system",
+    conversationId,
+    config: { maxTokens: 1024 },
+  });
+  await loop.run({
+    requestId: "test-request",
+    messages: [userMessage],
+    onEvent: () => {},
+    trust: { sourceChannel: "cadet", trustClass: "unknown" },
+    callSite: "subagentSpawn",
+  });
+}
+
+describe("AgentLoop subagent billing-header attribution", () => {
+  beforeEach(() => {
+    setConfig("llm", {
+      callSites: { subagentSpawn: { provider: "openai", model: "gpt-sub" } },
+    });
+  });
+
+  test("forwards the spawning role and mode on a subagent conversation's turn", async () => {
+    // GIVEN a conversation stamped as an advisor-consult subagent
+    await seedConversation("conv-loop-advisor", "advisor", "advisor_consult");
+
+    // AND a cloud-proxy-shaped provider stack (headers forwarded)
+    const { provider, configs } = makeConfigRecordingProvider("openai");
+    const wrapped = new RetryProvider(provider, {
+      forwardUsageAttributionHeaders: true,
+    });
+
+    // WHEN that subagent's loop runs a turn
+    await runSubagentTurn(wrapped, "conv-loop-advisor");
+
+    // THEN the transport sees the delegated-work attribution
+    expect(configs()).toHaveLength(1);
+    const headers = z
+      .record(z.string(), z.string())
+      .parse(configs()[0]?.usageAttributionHeaders);
+    expect(headers["X-Cadet-Subagent-Role"]).toBe("advisor");
+    expect(headers["X-Cadet-Subagent-Spawn-Mode"]).toBe("advisor_consult");
+    expect(headers["X-Cadet-LLM-Call-Site"]).toBe("subagentSpawn");
+
+    // AND the routing-time id itself never reaches the wire config
+    expect(configs()[0]?.conversationId).toBeUndefined();
+  });
+
+  test("omits the subagent headers on a turn for a plain conversation", async () => {
+    // GIVEN a conversation that was not spawned as a subagent
+    await seedConversation("conv-loop-plain", null, null);
+
+    const { provider, configs } = makeConfigRecordingProvider("openai");
+    const wrapped = new RetryProvider(provider, {
+      forwardUsageAttributionHeaders: true,
+    });
+
+    // WHEN its loop runs a turn
+    await runSubagentTurn(wrapped, "conv-loop-plain");
+
+    // THEN the base attribution is present without the delegated-work fields
+    const headers = z
+      .record(z.string(), z.string())
+      .parse(configs()[0]?.usageAttributionHeaders);
+    expect(headers["X-Cadet-LLM-Call-Site"]).toBe("subagentSpawn");
+    expect(headers["X-Cadet-Subagent-Role"]).toBeUndefined();
+    expect(headers["X-Cadet-Subagent-Spawn-Mode"]).toBeUndefined();
+  });
+
+  test("stamps the conversation id on the provider config it sends", async () => {
+    // GIVEN a bare recording provider (no `RetryProvider` to consume the field)
+    const { provider, configs } = makeConfigRecordingProvider("openai");
+
+    // WHEN a loop with a conversation id runs a call-site turn
+    await runSubagentTurn(provider, "conv-loop-raw");
+
+    // THEN the id the header lookup depends on is on the config, alongside the
+    // mix-expansion seed
+    expect(configs()[0]?.conversationId).toBe("conv-loop-raw");
+    expect(configs()[0]?.selectionSeed).toBe("conv-loop-raw");
+  });
+});
+
+function createConfigCapturingProvider(): {
+  provider: Provider;
+  lastConfig: () => Record<string, unknown> | undefined;
+} {
+  let capturedConfig: Record<string, unknown> | undefined;
+
+  const provider: Provider = {
+    name: "mock",
+    async sendMessage(
+      _messages: Message[],
+      options?: SendMessageOptions,
+    ): Promise<ProviderResponse> {
+      capturedConfig = options?.config;
+      return {
+        content: [{ type: "text", text: "Hello" }],
+        model: "mock-model",
+        usage: { inputTokens: 10, outputTokens: 5 },
+        stopReason: "end_turn",
+      };
+    },
+  };
+
+  return { provider, lastConfig: () => capturedConfig };
+}
+
+describe("AgentLoop thinking and effort", () => {
+  test("sends adaptive thinking when thinking is enabled", async () => {
+    const { provider, lastConfig } = createConfigCapturingProvider();
+    const loop = new AgentLoop({
+      provider: provider,
+      systemPrompt: "test",
+      conversationId: "test-conversation",
+      config: {
+        maxTokens: 64000,
+        thinking: { enabled: true },
+      },
+    });
+
+    await loop.run({
+      requestId: "test-request",
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      onEvent: () => {},
+      trust: { sourceChannel: "cadet", trustClass: "unknown" },
+    });
+
+    const config = lastConfig()!;
+    const thinking = z.looseObject({ type: z.string() }).parse(config.thinking);
+    expect(thinking.type).toBe("adaptive");
+  });
+
+  test("sends disabled thinking when thinking is disabled", async () => {
+    const { provider, lastConfig } = createConfigCapturingProvider();
+    const loop = new AgentLoop({
+      provider: provider,
+      systemPrompt: "test",
+      conversationId: "test-conversation",
+      config: {
+        maxTokens: 64000,
+        thinking: { enabled: false },
+      },
+    });
+
+    await loop.run({
+      requestId: "test-request",
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      onEvent: () => {},
+      trust: { sourceChannel: "cadet", trustClass: "unknown" },
+    });
+
+    const config = lastConfig()!;
+    expect(config.thinking).toEqual({ type: "disabled" });
+  });
+
+  test("sends effort in provider config", async () => {
+    const { provider, lastConfig } = createConfigCapturingProvider();
+    const loop = new AgentLoop({
+      provider: provider,
+      systemPrompt: "test",
+      conversationId: "test-conversation",
+      config: {
+        maxTokens: 64000,
+        effort: "high",
+      },
+    });
+
+    await loop.run({
+      requestId: "test-request",
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      onEvent: () => {},
+      trust: { sourceChannel: "cadet", trustClass: "unknown" },
+    });
+
+    const config = lastConfig()!;
+    expect(config.effort).toBe("high");
+  });
+
+  test("sends effort with disabled thinking when thinking is disabled", async () => {
+    const { provider, lastConfig } = createConfigCapturingProvider();
+    const loop = new AgentLoop({
+      provider: provider,
+      systemPrompt: "test",
+      conversationId: "test-conversation",
+      config: {
+        maxTokens: 64000,
+        effort: "medium",
+        thinking: { enabled: false },
+      },
+    });
+
+    await loop.run({
+      requestId: "test-request",
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      onEvent: () => {},
+      trust: { sourceChannel: "cadet", trustClass: "unknown" },
+    });
+
+    const config = lastConfig()!;
+    expect(config.effort).toBe("medium");
+    expect(config.thinking).toEqual({ type: "disabled" });
   });
 });
