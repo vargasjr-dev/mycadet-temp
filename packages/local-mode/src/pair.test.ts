@@ -8,7 +8,6 @@ import { pairingSessionSurvives } from "@mycadet/service-contracts/remote-web-pa
 import { guardianTokenPath } from "./config";
 import { saveLockfileAssistant } from "./lockfile";
 import {
-  checkPairedAssistantName,
   pairAssistant,
   pairingCancel,
   pairingPoll,
@@ -573,6 +572,120 @@ describe("pairAssistant", () => {
     expect(result.assistantId).toBe("desk");
   });
 
+  test("the remote's disclosed id is the entry's id, slugified", () => {
+    const result = pairAssistant({
+      credentials: credentials({ remoteAssistantId: "Amber Fox!" }),
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.assistantId).toBe("amber-fox");
+    expect(result.name).toBe("amber-fox");
+  });
+
+  test("the self placeholder is no identity: the id falls back locally", () => {
+    const result = pairAssistant({
+      credentials: credentials({ remoteAssistantId: "self" }),
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.assistantId).toBe(DEFAULT_PAIRED_ID);
+  });
+
+  test("a --name is the display name over the disclosed identity", () => {
+    const result = pairAssistant({
+      credentials: credentials({
+        remoteAssistantId: "amber-fox",
+        remoteAssistantName: "Amber Fox",
+      }),
+      name: "Desk",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.assistantId).toBe("amber-fox");
+    expect(result.name).toBe("Desk");
+  });
+
+  test("the harvested name is the display default over the raw id", () => {
+    const result = pairAssistant({
+      credentials: credentials({
+        remoteAssistantId: "amber-fox",
+        remoteAssistantName: "Amber Fox",
+      }),
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.name).toBe("Amber Fox");
+  });
+
+  test("re-importing a disclosed id updates its paired entry", () => {
+    pairAndRegister(configDir, {
+      credentials: credentials({
+        remoteAssistantId: "amber-fox",
+        token: "t1",
+        deviceId: "dev-one",
+      }),
+    });
+
+    const second = pairAndRegister(configDir, {
+      credentials: credentials({
+        remoteAssistantId: "amber-fox",
+        token: "t2",
+        deviceId: "dev-two",
+      }),
+    });
+
+    expect(second.ok).toBe(true);
+    if (!second.ok) {
+      return;
+    }
+    const assistants = readLockfileFromDisk()
+      .assistants as Array<Record<string, unknown>>;
+    expect(assistants).toHaveLength(1);
+    expect(assistants[0]!.assistantId).toBe("amber-fox");
+    expect(readGuardianToken("amber-fox").accessToken).toBe("t2");
+    expect(readGuardianToken("amber-fox").deviceId).toBe("dev-two");
+  });
+
+  test("a disclosed id never takes over a locally defined assistant", () => {
+    writeLockfile({
+      assistants: [
+        {
+          assistantId: "amber-fox",
+          name: "Amber Fox",
+          cloud: "local",
+          ipAddress: "127.0.0.1",
+          port: 7830,
+        },
+      ],
+    });
+
+    const result = pairAndRegister(configDir, {
+      credentials: credentials({ remoteAssistantId: "amber-fox" }),
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      return;
+    }
+    expect(result.status).toBe(409);
+    const assistants = readLockfileFromDisk()
+      .assistants as Array<Record<string, unknown>>;
+    expect(assistants).toHaveLength(1);
+    expect(assistants[0]!.cloud).toBe("local");
+  });
+
   test("refuses to clobber an existing non-paired assistant", () => {
     writeLockfile({
       assistants: [
@@ -671,56 +784,6 @@ describe("pairAssistant", () => {
       return;
     }
     expect(result.status).toBe(422);
-  });
-});
-
-describe("checkPairedAssistantName", () => {
-  test("mirrors pairAssistant's refusal for a colliding name", () => {
-    writeLockfile({
-      assistants: [
-        {
-          assistantId: "desk",
-          cloud: "local",
-          ipAddress: "127.0.0.1",
-          port: 7830,
-        },
-      ],
-      activeAssistant: "desk",
-    });
-
-    // Same derivation as the real check: the raw name is slugified first.
-    const refusal = checkPairedAssistantName("Desk");
-    expect(refusal).not.toBeNull();
-    expect(refusal!.status).toBe(409);
-    expect(refusal!.assistantId).toBe("desk");
-
-    const real = pairAssistant({
-      credentials: credentials(),
-      name: "Desk",
-    });
-    expect(real.ok).toBe(false);
-    if (real.ok) {
-      return;
-    }
-    expect(real.status).toBe(refusal!.status);
-    expect(real.error).toBe(refusal!.error);
-  });
-
-  test("a name with no alphanumerics is refused with a 400", () => {
-    const refusal = checkPairedAssistantName("///");
-    expect(refusal?.status).toBe(400);
-  });
-
-  test("a free name passes and an existing entry refuses", () => {
-    expect(checkPairedAssistantName("fresh")).toBeNull();
-
-    const imported = pairAndRegister(configDir, {
-      credentials: credentials(),
-      name: "fresh",
-    });
-    expect(imported.ok).toBe(true);
-    // An id already held by an assistant is refused rather than clobbered.
-    expect(checkPairedAssistantName("fresh")).not.toBeNull();
   });
 });
 
@@ -1070,10 +1133,12 @@ describe("pairingPoll", () => {
       accessOnly: false,
       gatewayUrl: "https://gw.example.com",
     });
-    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls).toHaveLength(2);
     expect(fetchCalls[0]!.url).toBe(
       "https://gw.example.com/v1/remote-web/pairing-token",
     );
+    // The identity read rides the fresh credential as the display default.
+    expect(fetchCalls[1]!.url).toBe("https://gw.example.com/v1/identity");
     expect(fetchCalls[0]!.body.deviceCode).toBe("device-code-abc");
     expect(fetchCalls[0]!.body.platform).toBe("desktop");
     expect(fetchCalls[0]!.body.deviceId).toMatch(/^[A-Za-z0-9_-]{21}$/);
@@ -1207,7 +1272,7 @@ describe("pairingPoll", () => {
     }
   });
 
-  test("a colliding name is refused before the one-time code is spent", async () => {
+  test("a colliding fallback id is refused after the exchange", async () => {
     writeLockfile({
       assistants: [
         {
@@ -1231,26 +1296,101 @@ describe("pairingPoll", () => {
     if (refused.ok) {
       return;
     }
-    // The pre-check reason, not the post-exchange one: it is what tells a
-    // caller holding the handle that the session is still worth keeping.
-    expect(refused.reason).toBe("import-precheck");
-    expect(pairingSessionSurvives(refused.reason)).toBe(true);
+    // The remote said nothing beyond "self", so the id was derived from the
+    // name locally — and a locally invented id proves nothing about which
+    // assistant is behind it, so a taken one is refused rather than updated.
+    // The code is spent by now: the exchange went out before the id was
+    // knowable.
+    expect(refused.reason).toBe("import");
+    expect(pairingSessionSurvives(refused.reason)).toBe(false);
     expect(refused.status).toBe(409);
-    // The exchange never went out, so the code is still exchangeable and the
-    // user does not need a fresh pairing link.
-    expect(fetchCalls).toHaveLength(0);
+    // The exchange and the identity read both went out before the locally
+    // derived id was knowable.
+    expect(fetchCalls).toHaveLength(2);
+    // The refused pairing left the existing entry untouched.
+    expect(readLockfileFromDisk().assistants).toHaveLength(1);
+  });
 
-    // The very same session completes once the caller picks a free name.
-    const imported = await pairingPoll({
-      handle,
-      name: "spare",
+  test("an import registers under the id the remote disclosed", async () => {
+    respond = () => json(200, approvedBody({ assistantId: "amber-fox" }));
+    const handle = await startFromLink();
+
+    const result = await pollAndRegister(configDir, { handle });
+
+    expect(result).toEqual({
+      ok: true,
+      status: "imported",
+      assistantId: "amber-fox",
+      name: "amber-fox",
+      accessOnly: false,
+      gatewayUrl: "https://gw.example.com",
     });
-    expect(imported.ok).toBe(true);
-    if (!imported.ok || imported.status !== "imported") {
+    // The identity read rides the fresh credential: one exchange, one read.
+    expect(fetchCalls).toHaveLength(2);
+    expect(fetchCalls[1]!.url).toBe("https://gw.example.com/v1/identity");
+    expect(fetchCalls[1]!.body).toEqual({});
+
+    const entry = (
+      readLockfileFromDisk().assistants as Array<Record<string, unknown>>
+    )[0]!;
+    expect(entry.assistantId).toBe("amber-fox");
+    expect(readGuardianToken("amber-fox").accessToken).toBe("acc-tok");
+  });
+
+  test("the harvested identity name is the display default", async () => {
+    respond = (call) => {
+      if (call.url.endsWith("/v1/identity")) {
+        return json(200, { name: "Amber Fox" });
+      }
+      return json(200, approvedBody({ assistantId: "amber-fox" }));
+    };
+    const handle = await startFromLink();
+
+    const result = await pollAndRegister(configDir, { handle });
+
+    expect(result).toEqual({
+      ok: true,
+      status: "imported",
+      assistantId: "amber-fox",
+      name: "Amber Fox",
+      accessOnly: false,
+      gatewayUrl: "https://gw.example.com",
+    });
+  });
+
+  test("re-importing the same assistant updates its entry", async () => {
+    respond = () => json(200, approvedBody({ assistantId: "amber-fox" }));
+    const first = await pollAndRegister(configDir, {
+      handle: await startFromLink(),
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok || first.status !== "imported") {
       return;
     }
-    expect(imported.assistantId).toBe("spare");
-    expect(fetchCalls).toHaveLength(1);
+
+    // The same assistant at a new address: the entry follows it.
+    respond = (call) => {
+      if (call.url.endsWith("/v1/identity")) {
+        return json(200, { name: "Amber Fox" });
+      }
+      return json(200, approvedBody({ assistantId: "amber-fox" }));
+    };
+    const second = await pollAndRegister(configDir, {
+      handle: await startFromLink(),
+    });
+
+    expect(second).toEqual({
+      ok: true,
+      status: "imported",
+      assistantId: "amber-fox",
+      name: "Amber Fox",
+      accessOnly: false,
+      gatewayUrl: "https://gw.example.com",
+    });
+    const assistants = readLockfileFromDisk()
+      .assistants as Array<Record<string, unknown>>;
+    expect(assistants).toHaveLength(1);
+    expect(readGuardianToken("amber-fox").accessToken).toBe("acc-tok");
   });
 
   test("re-pairing the same assistant with no name is refused", async () => {
@@ -1272,7 +1412,7 @@ describe("pairingPoll", () => {
     if (second.ok) {
       return;
     }
-    expect(second.reason).toBe("import-precheck");
+    expect(second.reason).toBe("import");
     expect(second.status).toBe(409);
     expect(readLockfileFromDisk().assistants).toHaveLength(1);
     expect(readGuardianToken(first.assistantId).accessToken).toBe("acc-1");
@@ -1428,7 +1568,7 @@ describe("pairingPoll", () => {
       return;
     }
     expect(imported.status).toBe("imported");
-    expect(fetchCalls).toHaveLength(2);
+    expect(fetchCalls).toHaveLength(3);
   });
 
   test("an unusable approval body is a gateway failure", async () => {
@@ -1551,7 +1691,7 @@ describe("pairingPoll", () => {
     expect(result.reason).toBe("import");
     expect(pairingSessionSurvives(result.reason)).toBe(false);
     // The exchange did go out, so the code is spent and the session is gone.
-    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls).toHaveLength(2);
     const again = await pairingPoll({ handle });
     expect(again.ok).toBe(false);
     if (again.ok) {

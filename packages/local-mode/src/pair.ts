@@ -12,6 +12,8 @@ import {
 } from "@mycadet/service-contracts/remote-web-pairing";
 import { nanoid } from "nanoid";
 
+import { loopbackSafeFetch } from "./loopback-fetch";
+
 import { isConfidentialRefreshUrl, saveGuardianToken } from "./guardian-token";
 import { readLockfile, saveLockfileAssistant } from "./lockfile";
 
@@ -25,6 +27,19 @@ export interface PairedAssistantCredentials {
   refreshToken?: string;
   refreshTokenExpiresAt?: string | number;
   refreshAfter?: string;
+  /**
+   * The assistant id the remote disclosed at the exchange, when it named one
+   * that is not its "self" placeholder. The entry registers under it, so an
+   * import arrives as the assistant it paired with rather than under a
+   * locally invented alias.
+   */
+  remoteAssistantId?: string;
+  /**
+   * The assistant's own display name, harvested from its identity surface
+   * with the fresh credential. Best-effort: absent when the remote predates
+   * the surface or the read failed.
+   */
+  remoteAssistantName?: string;
 }
 
 /** Lowercase, collapse non-alphanumerics to single dashes, trim dashes. */
@@ -53,7 +68,11 @@ function jwtExpiryMs(token: string): number | null {
 export interface PairOptions {
   /** Credentials from a completed pairing exchange. */
   credentials: PairedAssistantCredentials;
-  /** Optional local name; its slug becomes the entry's assistantId. */
+  /**
+   * Optional local display name. It never mints the entry's id when the
+   * remote disclosed one; in the no-disclosure fallback its slug becomes the
+   * id, as it always did.
+   */
   name?: string;
 }
 
@@ -100,8 +119,9 @@ function gatewayLabel(gatewayUrl: string): string {
  * it is what stays the same across re-pairings of one assistant, so a second
  * pairing lands on the existing entry instead of adding another; the device id
  * is minted fresh per attempt and would strand every previous pairing in the
- * lockfile. Never the remote assistantId, which is typically "self" and would
- * collide across hosts.
+ * lockfile. This derivation is the FALLBACK for a remote that named nothing
+ * beyond its "self" placeholder — one that discloses its identity is adopted
+ * instead (see {@link adoptRemoteAssistantId}).
  *
  * The label carries the path prefix, so two assistants behind one host get
  * distinct ids. Keying on the host alone would make the second nameless import
@@ -127,6 +147,53 @@ function derivePairedAssistantId(name?: string, gatewayUrl?: string): string {
 /** Whether `localId` already names a lockfile entry. */
 function assistantIdTaken(localId: string): boolean {
   return readLockfile().assistants.some((a) => a.assistantId === localId);
+}
+
+/**
+ * The remote's disclosed id as a local entry id, or undefined when it names
+ * nothing usable. "self" is the gateway's placeholder for a nameless daemon —
+ * every such remote carries it, so adopting it would collide across hosts —
+ * and the id is slugified whatever it is, since it keys the guardian-token
+ * path the same way a derived id does.
+ */
+function adoptRemoteAssistantId(
+  remoteAssistantId: string | undefined,
+): string | undefined {
+  const raw = remoteAssistantId?.trim();
+  if (!raw || raw === "self") {
+    return undefined;
+  }
+  return slugify(raw) || undefined;
+}
+
+/**
+ * The assistant's own display name, read off its identity surface with the
+ * credential the exchange just minted. Best-effort by design: an unreachable
+ * surface, a non-2xx, or a nameless body all read as no name, and the import
+ * falls back to the disclosed id or the gateway label.
+ */
+async function fetchRemoteAssistantName(
+  gatewayUrl: string,
+  accessToken: string,
+): Promise<string | undefined> {
+  try {
+    const identityUrl = new URL(
+      "v1/identity",
+      gatewayUrl.endsWith("/") ? gatewayUrl : `${gatewayUrl}/`,
+    );
+    const response = await loopbackSafeFetch(identityUrl.href, {
+      headers: [["accept", "application/json"], ["authorization", `Bearer ${accessToken}`]],
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) {
+      return undefined;
+    }
+    const body = (await response.json()) as { name?: unknown };
+    const name = body.name;
+    return typeof name === "string" && name.trim() ? name.trim() : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -157,55 +224,25 @@ function refusePairedAssistantId(
   return null;
 }
 
-/** Where a pairing would land locally, and whether it may. */
-interface PairedDestination {
-  localId: string;
-  /** Why the id cannot be used, or null when it is free. */
-  refusal: PairRefusal | null;
-}
-
-/**
- * The single derivation-plus-refusal every pairing caller runs, so a
- * pre-check and the registration it precedes cannot drift apart.
- *
- * A pre-check is not a reservation: another process can claim the id in
- * between. It closes the common case; the registration the caller runs
- * after the exchange lands through the owning layer's save.
- */
-function resolvePairedDestination(
-  name: string | undefined,
-  gatewayUrl?: string,
-): PairedDestination {
-  const localId = derivePairedAssistantId(name, gatewayUrl);
-  return {
-    localId,
-    refusal: refusePairedAssistantId(localId, assistantIdTaken(localId)),
-  };
-}
-
-/**
- * The refusal {@link pairAssistant} would return for a `--name`, or null when
- * the name is usable. Lets a caller reject a colliding name BEFORE spending a
- * one-time pairing code, which the gateway records a device for even when the
- * local write then fails.
- */
-export function checkPairedAssistantName(name: string): PairRefusal | null {
-  return resolvePairedDestination(name).refusal;
-}
-
 /**
  * Pair an assistant: validate the pairing credentials and persist its
  * guardian token. Pairing does NOT touch the lockfile and does NOT define a
  * lockfile entry — imports create entries; pairs pair with a defined one —
  * so the importing caller defines and saves the entry from the returned
- * identity facts. The pre-check below refuses a colliding id BEFORE the
- * exchange spends a one-time pairing code.
+ * identity facts.
  *
- * The entry is stored under a UNIQUE LOCAL id (not the remote assistant id,
- * which is typically "self" and would collide across hosts). This is safe
- * because the gateway's runtime proxy strips the `/v1/assistants/<id>/` segment
- * before forwarding, so the local id never has to match the remote one: the
- * token (validated by signature/audience) is what authorizes requests.
+ * The entry registers under the id the remote disclosed for itself when it
+ * named one: an import arrives as the assistant it paired with, and
+ * re-importing that assistant updates its entry instead of minting a second
+ * one. A remote still speaking only its "self" placeholder (or predating the
+ * disclosure) falls back to a locally derived id — slugified from the name
+ * the caller gave, else `paired-<host>` — which is refused when taken, since
+ * a locally invented id proves nothing about which assistant is behind it.
+ *
+ * Either way the local id never has to match anything the remote scoping
+ * reads: the gateway's runtime proxy strips the `/v1/assistants/<id>/`
+ * segment before forwarding, and the token (validated by signature/audience)
+ * is what authorizes requests.
  */
 export function pairAssistant({ credentials, name }: PairOptions): PairResult {
   let label: string;
@@ -233,13 +270,36 @@ export function pairAssistant({ credentials, name }: PairOptions): PairResult {
     };
   }
 
-  const { localId, refusal } = resolvePairedDestination(
-    name,
-    credentials.gatewayUrl,
-  );
-  if (refusal) {
-    return refusal;
+  const adoptedId = adoptRemoteAssistantId(credentials.remoteAssistantId);
+  const localId = adoptedId ?? derivePairedAssistantId(name, credentials.gatewayUrl);
+  // The fallback id comes from the caller's name, which may slugify to
+  // nothing ("!!!") — unusable as a token-path key. A disclosed id is always
+  // slug-checked into something non-empty.
+  if (!localId) {
+    return refusePairedAssistantId(localId, false)!;
   }
+  const taken = assistantIdTaken(localId);
+  if (taken) {
+    if (!adoptedId) {
+      return refusePairedAssistantId(localId, true)!;
+    }
+    // The disclosed id is the assistant's own: a second pairing of the same
+    // assistant updates its entry. The one clobber that stays refused is a
+    // NON-paired assistant (a local hatch or managed kind) that happens to
+    // hold the id — a remote pairing never takes over a locally defined one.
+    const existing = readLockfile().assistants.find(
+      (a) => a.assistantId === localId,
+    );
+    if (existing && existing.cloud !== "custom") {
+      return refusePairedAssistantId(localId, true)!;
+    }
+  }
+
+  const displayName =
+    name ??
+    credentials.remoteAssistantName ??
+    adoptedId ??
+    `paired (${label})`;
 
   // The token is pairing's to write (a config-dir credential, not a lockfile
   // entry). It is written before any registration the caller performs: a
@@ -272,7 +332,7 @@ export function pairAssistant({ credentials, name }: PairOptions): PairResult {
     assistantId: localId,
     // The resolved display name, so the importing caller registers the entry
     // under the exact identity the token was saved under.
-    name: name ?? `paired (${label})`,
+    name: displayName,
     // A refresh token is only usable over a confidential channel; with
     // loopback refused above, a plaintext http gateway can never renew, so it
     // is reported access-only and gets the expiry warning.
@@ -701,6 +761,8 @@ interface ApprovedCredentials {
   refreshToken?: string;
   refreshTokenExpiresAt?: string | number;
   refreshAfter?: string;
+  /** The remote's own id; absent on replies that predate the field. */
+  assistantId?: string;
 }
 
 /**
@@ -731,6 +793,7 @@ function approvedCredentials(value: unknown): ApprovedCredentials | null {
     refreshToken,
     refreshTokenExpiresAt,
     refreshAfter,
+    assistantId,
   } = value as Record<string, unknown>;
   if (status !== "approved") {
     return null;
@@ -738,6 +801,13 @@ function approvedCredentials(value: unknown): ApprovedCredentials | null {
   if (typeof accessToken !== "string" || !accessToken) {
     return null;
   }
+  // The disclosed id is best-effort identity, not a credential: a wrong-typed
+  // or absent field degrades the import to a locally derived id rather than
+  // rejecting a pairing the gateway already approved and recorded.
+  const disclosedId =
+    typeof assistantId === "string" && assistantId.trim()
+      ? assistantId
+      : undefined;
   if (refreshAfter !== undefined && typeof refreshAfter !== "string") {
     return null;
   }
@@ -748,7 +818,7 @@ function approvedCredentials(value: unknown): ApprovedCredentials | null {
     if (refreshTokenExpiresAt !== undefined) {
       return null;
     }
-    return { accessToken, refreshAfter };
+    return { accessToken, refreshAfter, assistantId: disclosedId };
   }
   if (typeof refreshToken !== "string") {
     return null;
@@ -756,7 +826,13 @@ function approvedCredentials(value: unknown): ApprovedCredentials | null {
   if (!usableRefreshExpiry(refreshTokenExpiresAt)) {
     return null;
   }
-  return { accessToken, refreshToken, refreshTokenExpiresAt, refreshAfter };
+  return {
+    accessToken,
+    refreshToken,
+    refreshTokenExpiresAt,
+    refreshAfter,
+    assistantId: disclosedId,
+  };
 }
 
 /**
@@ -962,26 +1038,6 @@ export async function pairingPoll({
   }
 
   const localName = typeof name === "string" && name ? name : undefined;
-  // Refuse a destination this machine cannot register BEFORE the exchange.
-  // The device code is one-time and the gateway records a device the moment it
-  // is spent, so a collision found after the exchange burns the code and costs
-  // the user a fresh pairing link. Nothing is spent here: the code is
-  // untouched and the session stays pollable, so correcting the name and
-  // polling again completes the same attempt. `import-precheck` is what tells
-  // the caller that, distinguishing it from the post-exchange `import`
-  // refusal, which does spend the code.
-  const { refusal } = resolvePairedDestination(
-    localName,
-    session.publicBaseUrl,
-  );
-  if (refusal) {
-    return {
-      ok: false,
-      reason: "import-precheck",
-      status: refusal.status,
-      error: refusal.error,
-    };
-  }
 
   const posted = await postPairingRequest(
     session.publicBaseUrl,
@@ -1065,6 +1121,16 @@ export async function pairingPoll({
     return unusableGatewayCredentials();
   }
 
+  // The exchange spent the code and minted the credential, so the identity
+  // read rides the fresh token: the assistant's own name is the default
+  // display name, and its disclosed id (when it named one beyond the "self"
+  // placeholder) becomes the entry's id. Both are best-effort — an older
+  // gateway or an unreachable surface imports under a locally derived id.
+  const remoteAssistantName = await fetchRemoteAssistantName(
+    session.publicBaseUrl,
+    approved.accessToken,
+  );
+
   const result = pairAssistant({
     credentials: {
       gatewayUrl: session.publicBaseUrl,
@@ -1073,6 +1139,8 @@ export async function pairingPoll({
       refreshToken: approved.refreshToken,
       refreshTokenExpiresAt: approved.refreshTokenExpiresAt,
       refreshAfter: approved.refreshAfter,
+      remoteAssistantId: approved.assistantId,
+      remoteAssistantName,
     },
     name: localName,
   });

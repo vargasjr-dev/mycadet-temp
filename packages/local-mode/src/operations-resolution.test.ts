@@ -256,6 +256,7 @@ describe("runResolveRoute — the lockfile arms", () => {
     });
     checkHealthMock.mockResolvedValue({
       version: "0.13.0",
+      status: "healthy",
       authenticated: true,
     });
 
@@ -286,6 +287,7 @@ describe("runResolveRoute — the lockfile arms", () => {
     });
     checkHealthMock.mockResolvedValue({
       version: "1.4.0",
+      status: "healthy",
       authenticated: true,
     });
 
@@ -363,6 +365,7 @@ describe("runResolveRoute — the lockfile arms", () => {
     });
     checkHealthMock.mockResolvedValue({
       version: "0.13.0",
+      status: "healthy",
       authenticated: false,
     });
 
@@ -409,6 +412,7 @@ describe("runResolveRoute — the cloud leg", () => {
     });
     checkHealthMock.mockResolvedValue({
       version: "9.9.9",
+      status: "healthy",
       authenticated: true,
     });
 

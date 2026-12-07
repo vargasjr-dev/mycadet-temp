@@ -211,7 +211,6 @@ export {
 } from "./lifecycle-reporter";
 export { unpairAssistant } from "./unpair";
 export {
-  checkPairedAssistantName,
   pairingStart,
   pairingPoll,
   pairingCancel,

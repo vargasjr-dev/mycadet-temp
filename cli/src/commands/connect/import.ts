@@ -10,7 +10,6 @@
  */
 
 import {
-  checkPairedAssistantName,
   pairingCancel,
   pairingPoll,
   pairingStart,
@@ -48,10 +47,11 @@ ARGUMENTS:
                     website addresses are refused.
 
 OPTIONS:
-    --name <name>   Local name to register the assistant under, slugified for
-                    the id (default: paired-<assistant host>). An existing
-                    local assistant of that name is never overwritten;
-                    re-importing the same host updates its entry.
+    --name <name>   Local display name (default: the assistant's own name).
+                    The entry registers under the id the assistant disclosed
+                    for itself, and re-importing that assistant updates its
+                    entry; a remote that predates the disclosure falls back
+                    to a locally derived id, which is never overwritten.
 
 EXAMPLES:
     cadet connect import "https://your-assistant.ts.net/account/pair#device_code=abc123"
@@ -122,20 +122,6 @@ export async function connectImport(): Promise<void> {
     console.error("Error: missing assistant address.");
     printUsage();
     process.exit(1);
-  }
-
-  // Refuse a colliding --name BEFORE anything is exchanged. The device code is
-  // one-time and the gateway records a device the moment it is spent, so
-  // discovering the collision after the exchange would orphan that device and
-  // force the user to generate a fresh link. This is a pre-check, not a
-  // reservation: another process can still claim the id in between, which the
-  // real check inside the import path catches.
-  if (nameFlag) {
-    const conflict = checkPairedAssistantName(nameFlag);
-    if (conflict) {
-      console.error(formatImportFailure(conflict.status, conflict.error));
-      process.exit(1);
-    }
   }
 
   const started = await pairingStart(address);
