@@ -22,7 +22,7 @@
 // reads as `cloning`, which is what every fork created before referential
 // forking existed is.
 
-import { and, eq, or, type SQL,sql } from "drizzle-orm";
+import { and, eq, or, type SQL, sql } from "drizzle-orm";
 
 import { messages } from "./schema/conversations.js";
 
