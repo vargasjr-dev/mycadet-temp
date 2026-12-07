@@ -232,12 +232,12 @@ describe("WebSearchTool", () => {
         {
           status: 429,
           body: "Too Many Requests",
-          headers: { "Retry-After": "0" },
+          headers: { "Retry-After": "0.01" },
         },
         {
           status: 429,
           body: "Too Many Requests",
-          headers: { "Retry-After": "0" },
+          headers: { "Retry-After": "0.01" },
         },
         {
           status: 200,
@@ -266,7 +266,7 @@ describe("WebSearchTool", () => {
       http.on("api.search.brave.com", {
         status: 429,
         body: "Too Many Requests",
-        headers: { "Retry-After": "0" },
+        headers: { "Retry-After": "0.01" },
       });
 
       const result = await executeWebSearch({ query: "test" }, "brave");
@@ -282,7 +282,7 @@ describe("WebSearchTool", () => {
         {
           status: 429,
           body: "Too Many Requests",
-          headers: { "Retry-After": "0" },
+          headers: { "Retry-After": "0.01" },
         },
         { status: 200, body: { web: { results: [] } } },
       ]);
@@ -418,12 +418,12 @@ describe("WebSearchTool", () => {
         {
           status: 429,
           body: "Too Many Requests",
-          headers: { "Retry-After": "0" },
+          headers: { "Retry-After": "0.01" },
         },
         {
           status: 429,
           body: "Too Many Requests",
-          headers: { "Retry-After": "0" },
+          headers: { "Retry-After": "0.01" },
         },
         {
           status: 200,
@@ -527,12 +527,12 @@ describe("WebSearchTool", () => {
         {
           status: 429,
           body: "Too Many Requests",
-          headers: { "Retry-After": "0" },
+          headers: { "Retry-After": "0.01" },
         },
         {
           status: 429,
           body: "Too Many Requests",
-          headers: { "Retry-After": "0" },
+          headers: { "Retry-After": "0.01" },
         },
         {
           status: 200,

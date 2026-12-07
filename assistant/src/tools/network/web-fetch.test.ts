@@ -242,7 +242,7 @@ describe("executeFirecrawlScrape", () => {
       callCount++;
       return new Response("Too Many Requests", {
         status: 429,
-        headers: { "retry-after": "0" },
+        headers: { "retry-after": "0.01" },
       });
     });
 

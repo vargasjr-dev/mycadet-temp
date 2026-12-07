@@ -200,7 +200,7 @@ describe("web_search tool", () => {
       callCount++;
       return new Response("Too Many Requests", {
         status: 429,
-        headers: { "retry-after": "0" },
+        headers: { "retry-after": "0.01" },
       });
     });
 
@@ -359,7 +359,7 @@ describe("web_search tool", () => {
       if (callCount <= 3) {
         return new Response("Rate Limited", {
           status: 429,
-          headers: { "retry-after": "0" },
+          headers: { "retry-after": "0.01" },
         });
       }
       return new Response(
@@ -522,7 +522,7 @@ describe("web_search tool", () => {
       callCount++;
       return new Response("Too Many Requests", {
         status: 429,
-        headers: { "retry-after": "0" },
+        headers: { "retry-after": "0.01" },
       });
     });
 
@@ -796,7 +796,7 @@ describe("web_search tool", () => {
       callCount++;
       return new Response("Too Many Requests", {
         status: 429,
-        headers: { "retry-after": "0" },
+        headers: { "retry-after": "0.01" },
       });
     });
 

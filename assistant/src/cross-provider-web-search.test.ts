@@ -764,7 +764,7 @@ describe("Cross-Provider Web Search — app-side backend failure normalization",
       async () =>
         new Response(rawBody, {
           status: 429,
-          headers: { "retry-after": "0" },
+          headers: { "retry-after": "0.01" },
         }),
     );
 

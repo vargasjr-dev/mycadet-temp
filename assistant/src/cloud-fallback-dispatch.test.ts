@@ -101,7 +101,7 @@ function upstreamUnavailable(): Response {
     JSON.stringify({ error: { message: "upstream unavailable" } }),
     {
       status: 503,
-      headers: { "content-type": "application/json", "retry-after": "0" },
+      headers: { "content-type": "application/json", "retry-after": "0.01" },
     },
   );
 }
