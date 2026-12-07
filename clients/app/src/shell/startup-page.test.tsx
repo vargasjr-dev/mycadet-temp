@@ -1,6 +1,7 @@
 import { test, expect, afterEach, spyOn } from "bun:test";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
+import { StartupPage } from "@app/shell/startup-page";
 
 const fetchSpy = spyOn(globalThis, "fetch");
 
@@ -19,7 +20,6 @@ function mockResolution(payload: unknown, status = 200) {
 }
 
 function renderStartup() {
-  const { StartupPage } = require("@app/shell/startup-page");
   const router = createMemoryRouter([{ path: "/", Component: StartupPage }], {
     initialEntries: ["/"],
   });
