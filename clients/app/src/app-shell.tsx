@@ -168,7 +168,7 @@ function AssistantShell({
   return (
     <AssistantFrame
       onShareFeedback={onShareFeedback}
-      key={`${assistant.id}:${assistant.version}`}
+      key={`${assistant.id}:${assistant.version ?? "unknown"}`}
       onNavigate={onNavigate}
       title={title ?? t("appShell.title")}
     />

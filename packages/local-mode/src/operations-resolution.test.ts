@@ -27,8 +27,9 @@ const checkHealthMock = mock(
     _opts?: { signal?: AbortSignal; headers?: unknown },
   ): Promise<{
     version?: string;
+    status: string;
     authenticated: boolean;
-  }> => ({ version: undefined, authenticated: true }),
+  }> => ({ version: undefined, status: "healthy", authenticated: true }),
 );
 
 mock.module("./loopback-fetch", () => ({
@@ -74,6 +75,7 @@ beforeEach(() => {
   loopbackSafeFetchMock.mockResolvedValue(new Response(null, { status: 204 }));
   checkHealthMock.mockResolvedValue({
     version: undefined,
+    status: "healthy",
     authenticated: true,
   });
 });
@@ -317,13 +319,34 @@ describe("runResolveRoute — the lockfile arms", () => {
     expect(checkHealthMock).not.toHaveBeenCalled();
   });
 
-  test("a health read with no verdict and no version answers notReady", async () => {
+  test("a versionless 200 mounts ready with the version unknown", async () => {
     writeLockfile({
       assistants: [{ assistantId: "a1", cloud: "local", port: 7830 }],
       activeAssistant: null,
     });
     checkHealthMock.mockResolvedValue({
       version: undefined,
+      status: "healthy",
+      authenticated: true,
+    });
+
+    const response = await runResolution();
+
+    expect(response.status).toBe(200);
+    expect(await resolutionBody(response)).toEqual({
+      status: "ready",
+      assistant: { id: "a1", version: undefined },
+    });
+  });
+
+  test("an unreachable health read answers notReady", async () => {
+    writeLockfile({
+      assistants: [{ assistantId: "a1", cloud: "local", port: 7830 }],
+      activeAssistant: null,
+    });
+    checkHealthMock.mockResolvedValue({
+      version: undefined,
+      status: "unreachable",
       authenticated: true,
     });
 

@@ -330,8 +330,10 @@ async function gatewayAuthHeaders(
 
 /**
  * Remote-agnostic liveness for one assistant entry: the assistant is up
- * exactly when its gateway answers the health probe with a served version
- * (the detailed body always carries one while the runtime is up). The sleep
+ * when its gateway answers the health probe with a 200 that carries a
+ * positive runtime verdict. A body without a version (an older gateway, or
+ * an edge that stripped the reply) still answered, so it is up — the
+ * version is a capability signal, not a liveness one. The sleep
  * operation's was-running signal rides this — no per-cloud pid-file or
  * container inspection. Module-level export only: it stays off the
  * package's public surface.
@@ -339,7 +341,8 @@ async function gatewayAuthHeaders(
 export async function isAssistantHealthy(
   entry: LockfileAssistant,
 ): Promise<boolean> {
-  return (await checkHealth(entry)).version !== undefined;
+  const health = await checkHealth(entry);
+  return health.status === "ok" || health.status === "healthy";
 }
 
 export interface ManagedProcessEntry {

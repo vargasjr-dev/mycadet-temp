@@ -2,7 +2,7 @@ import { describe, test, expect } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { checkHealth } from "./daemon-readiness";
+import { checkHealth, isAssistantHealthy } from "./daemon-readiness";
 import { saveBasetenSandboxToken } from "./guardian-token";
 import type { LockfileAssistant } from "./lockfile-contract";
 
@@ -135,8 +135,9 @@ describe("checkHealth", () => {
   });
 
   test("reads a serving gateway's version and verdict", async () => {
-    // The detailed /healthz body always carries the version while the
-    // runtime is up — a body without one reads as down.
+    // The detailed /healthz body carries the version while the runtime
+    // stamps one; a body without it still answers healthy, with the
+    // version unknown.
     const server = Bun.serve({
       port: 0,
       fetch() {
@@ -148,6 +149,41 @@ describe("checkHealth", () => {
       const result = await checkHealth(localEntry(server.port));
       expect(result.status).toBe("healthy");
       expect(result.version).toBe("1.2.3");
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("reads a versionless 200 as healthy with the version unknown", async () => {
+    // An older gateway, or an edge that stripped the body: the answer
+    // itself is the liveness signal, not the version field.
+    const server = Bun.serve({
+      port: 0,
+      fetch() {
+        return Response.json({});
+      },
+    });
+
+    try {
+      const result = await checkHealth(localEntry(server.port));
+      expect(result.status).toBe("healthy");
+      expect(result.version).toBeUndefined();
+      expect(await isAssistantHealthy(localEntry(server.port))).toBe(true);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("a served non-healthy verdict is not liveness", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch() {
+        return Response.json({ status: "degraded", version: "0.9.0" });
+      },
+    });
+
+    try {
+      expect(await isAssistantHealthy(localEntry(server.port))).toBe(false);
     } finally {
       server.stop(true);
     }

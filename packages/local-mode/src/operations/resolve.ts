@@ -34,13 +34,16 @@ export async function runResolveRoute(
   if (!health.authenticated) {
     return resolutionResponse({ status: "unauthenticated" }, 401);
   }
-  if (!health.version) {
-    // The gateway answered nothing (unreachable, still booting, or
-    // older than the identity payload) — the assistant is not ready to
-    // mount. The 409 carries the verdict for clients that read codes;
-    // the body names the arm for clients that read the union.
+  if (health.status === "unreachable" || health.status === "timeout") {
+    // The gateway answered nothing (down, still booting, or a body nobody
+    // can parse) — the assistant is not ready to mount. The 409 carries
+    // the verdict for clients that read codes; the body names the arm for
+    // clients that read the union.
     return resolutionResponse({ status: "notReady" }, 409);
   }
+  // A 200 without a version is an older gateway, or an edge that stripped
+  // the body — the assistant is up either way, so it mounts with its
+  // version unknown and the clients' capability gates read unmet.
   return resolutionResponse({
     status: "ready",
     assistant: {

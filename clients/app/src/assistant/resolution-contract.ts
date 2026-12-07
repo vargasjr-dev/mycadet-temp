@@ -39,7 +39,12 @@ export const PublicUrlSchema = z
   );
 export const ResolvedAssistantSchema = z.object({
   id: z.string().min(1),
-  version: z.string().min(1),
+  /**
+   * Absent when the gateway's health body predates the version field, or
+   * an edge stripped the reply — the assistant mounts either way, and the
+   * clients' capability gates read an absent version as unmet.
+   */
+  version: z.string().min(1).optional(),
 });
 
 export const AssistantChoiceSchema = z.object({
