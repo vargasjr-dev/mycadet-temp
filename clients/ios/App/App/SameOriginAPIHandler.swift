@@ -319,7 +319,7 @@ private final class ForwardDelegate: NSObject, URLSessionDataDelegate {
                 if let body = SameOriginAPIHandler.composedResolutionAnswer(
                     requestURL: original,
                     statusCode: http.statusCode,
-                    configuredURL: configuredURL
+                    configuredURL: self.configuredURL
                 ) {
                     let answer = HTTPURLResponse(
                         url: original,
