@@ -1,5 +1,5 @@
 /**
- * `cadet connect import <address> [--name <localname>]`
+ * `cadet connect import <address>`
  *
  * Pair this machine with an assistant running elsewhere and register it
  * locally so `cadet client`/`message`/`events <name>` work against it. The
@@ -17,7 +17,6 @@ import {
 } from "@mycadet/local-mode";
 import { isRetryablePairingReason } from "@mycadet/service-contracts/remote-web-pairing";
 
-import { extractFlag } from "../../lib/arg-utils.js";
 import { STALE_CLI_UPDATE_HINT } from "../../lib/stale-cli-hint.js";
 
 function printUsage(): void {
@@ -27,8 +26,9 @@ USAGE:
     cadet connect import <address> [options]
 
 Registers the assistant at <address> on this machine: a lockfile entry plus a
-guardian token, both under the local name below. The pairing is a device of
-its own on the host, listed and separately revocable there.
+guardian token, both under the identity the assistant disclosed for itself.
+The pairing is a device of its own on the host, listed and separately revocable
+there.
 
 <address> is either form of pairing artifact:
 
@@ -46,17 +46,14 @@ ARGUMENTS:
                     only; loopback, private-network, and tunnel-provider
                     website addresses are refused.
 
-OPTIONS:
-    --name <name>   Local display name (default: the assistant's own name).
-                    The entry registers under the id the assistant disclosed
-                    for itself, and re-importing that assistant updates its
-                    entry; a remote that predates the disclosure falls back
-                    to a locally derived id, which is never overwritten.
+The entry registers under the id the assistant disclosed for itself, named by
+the assistant's own display name; re-importing that assistant updates its
+entry. A remote that predates the disclosure falls back to a locally derived
+id, which is never overwritten.
 
 EXAMPLES:
     cadet connect import "https://your-assistant.ts.net/account/pair#device_code=abc123"
     cadet connect import https://your-assistant.ts.net
-    cadet connect import https://your-assistant.ts.net --name desk
 `);
 }
 
@@ -64,14 +61,12 @@ EXAMPLES:
 const MAX_RETRY_BACKOFF_SECONDS = 30;
 
 /**
- * The single place a local registration refusal becomes output. A 409 is a
- * name collision, so it carries the "pick another name" guidance whether it
- * came from the pre-check below or from the import itself.
+ * The single place a local registration refusal becomes output. A 409 means
+ * the id the assistant disclosed is already held by a locally defined
+ * assistant, which a remote pairing never takes over.
  */
 function formatImportFailure(status: number, error: string): string {
-  return status === 409
-    ? `Error: ${error} locally. Choose a different --name to avoid overwriting it.`
-    : `Error: ${error}`;
+  return status === 409 ? `Error: ${error} locally.` : `Error: ${error}`;
 }
 
 /** The shared success output of both import paths. */
@@ -98,14 +93,12 @@ export async function connectImport(): Promise<void> {
     return;
   }
 
-  const [nameFlag, args] = extractFlag(rawArgs, "--name");
-
-  // Any `--`-prefixed token left after known-flag extraction is an option this
-  // CLI version doesn't support. Fail loud before any network call rather than
-  // letting it fall through: an unknown flag would otherwise be read as the
-  // address and reported as an unusable one, hiding the real mistake. Neither
-  // an https address nor a pairing link starts with `--`.
-  const unknownFlag = args.find((a) => a.startsWith("--"));
+  // Any `--`-prefixed token is an option this CLI version doesn't support.
+  // Fail loud before any network call rather than letting it fall through: an
+  // unknown flag would otherwise be read as the address and reported as an
+  // unusable one, hiding the real mistake. Neither an https address nor a
+  // pairing link starts with `--`.
+  const unknownFlag = rawArgs.find((a) => a.startsWith("--"));
   if (unknownFlag) {
     console.error(`Error: unknown option '${unknownFlag}'.`);
     console.error(
@@ -117,7 +110,7 @@ export async function connectImport(): Promise<void> {
     process.exit(1);
   }
 
-  const address = args[0];
+  const address = rawArgs[0];
   if (!address) {
     console.error("Error: missing assistant address.");
     printUsage();
@@ -166,7 +159,6 @@ export async function connectImport(): Promise<void> {
     for (;;) {
       const result = await pairingPoll({
         handle: started.handle,
-        name: nameFlag,
         platform: "cli",
       });
 

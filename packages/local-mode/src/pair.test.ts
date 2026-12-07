@@ -412,33 +412,7 @@ describe("pairAssistant", () => {
     expect(result.accessOnly).toBe(true);
   });
 
-  test("a name is slugified into the id while the entry keeps the raw name", () => {
-    const result = pairAssistant({
-      credentials: credentials(),
-      name: "Desk Box",
-    });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.assistantId).toBe("desk-box");
-    expect(result.name).toBe("Desk Box");
-  });
-
-  test("a name with no alphanumerics is refused with a 400", () => {
-    const result = pairAssistant({
-      credentials: credentials(),
-      name: "!!!",
-    });
-
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-    expect(result.status).toBe(400);
-    expect(fs.existsSync(lockfilePath)).toBe(false);
-  });
 
   test("the derived id is path-safe whatever the deviceId carries", () => {
     const result = pairAssistant({
@@ -559,22 +533,10 @@ describe("pairAssistant", () => {
     // The refusal names the id the slash-variant derives: the same deployment.
     expect(slashed.assistantId).toBe(bare.assistantId);
   });
-  test("a --name still wins over the gateway-derived default", () => {
-    const result = pairAssistant({
-      credentials: credentials(),
-      name: "Desk",
-    });
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.assistantId).toBe("desk");
-  });
 
   test("the remote's disclosed id is the entry's id, slugified", () => {
     const result = pairAssistant({
-      credentials: credentials({ remoteAssistantId: "Amber Fox!" }),
+      credentials: credentials({ assistantId: "Amber Fox!" }),
     });
 
     expect(result.ok).toBe(true);
@@ -587,7 +549,7 @@ describe("pairAssistant", () => {
 
   test("the self placeholder is no identity: the id falls back locally", () => {
     const result = pairAssistant({
-      credentials: credentials({ remoteAssistantId: "self" }),
+      credentials: credentials({ assistantId: "self" }),
     });
 
     expect(result.ok).toBe(true);
@@ -597,28 +559,12 @@ describe("pairAssistant", () => {
     expect(result.assistantId).toBe(DEFAULT_PAIRED_ID);
   });
 
-  test("a --name is the display name over the disclosed identity", () => {
+
+  test("the assistant's own name is the display default over the raw id", () => {
     const result = pairAssistant({
       credentials: credentials({
-        remoteAssistantId: "amber-fox",
-        remoteAssistantName: "Amber Fox",
-      }),
-      name: "Desk",
-    });
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.assistantId).toBe("amber-fox");
-    expect(result.name).toBe("Desk");
-  });
-
-  test("the harvested name is the display default over the raw id", () => {
-    const result = pairAssistant({
-      credentials: credentials({
-        remoteAssistantId: "amber-fox",
-        remoteAssistantName: "Amber Fox",
+        assistantId: "amber-fox",
+        assistantName: "Amber Fox",
       }),
     });
 
@@ -632,7 +578,7 @@ describe("pairAssistant", () => {
   test("re-importing a disclosed id updates its paired entry", () => {
     pairAndRegister(configDir, {
       credentials: credentials({
-        remoteAssistantId: "amber-fox",
+        assistantId: "amber-fox",
         token: "t1",
         deviceId: "dev-one",
       }),
@@ -640,7 +586,7 @@ describe("pairAssistant", () => {
 
     const second = pairAndRegister(configDir, {
       credentials: credentials({
-        remoteAssistantId: "amber-fox",
+        assistantId: "amber-fox",
         token: "t2",
         deviceId: "dev-two",
       }),
@@ -672,7 +618,7 @@ describe("pairAssistant", () => {
     });
 
     const result = pairAndRegister(configDir, {
-      credentials: credentials({ remoteAssistantId: "amber-fox" }),
+      credentials: credentials({ assistantId: "amber-fox" }),
     });
 
     expect(result.ok).toBe(false);
@@ -690,18 +636,17 @@ describe("pairAssistant", () => {
     writeLockfile({
       assistants: [
         {
-          assistantId: "desk",
+          assistantId: DEFAULT_PAIRED_ID,
           cloud: "local",
-          ipAddress: "127.0.0.1",
+          ipAddress: "10.0.0.5",
           port: 7830,
         },
       ],
-      activeAssistant: "desk",
+      activeAssistant: DEFAULT_PAIRED_ID,
     });
 
     const result = pairAssistant({
       credentials: credentials(),
-      name: "desk",
     });
 
     expect(result.ok).toBe(false);
@@ -709,48 +654,19 @@ describe("pairAssistant", () => {
       return;
     }
     expect(result.status).toBe(409);
-    expect(result.assistantId).toBe("desk");
+    expect(result.assistantId).toBe(DEFAULT_PAIRED_ID);
     // Nothing was written: the entry is untouched and no token exists.
     expect(readLockfileFromDisk().assistants).toEqual([
       {
-        assistantId: "desk",
+        assistantId: DEFAULT_PAIRED_ID,
         cloud: "local",
-        ipAddress: "127.0.0.1",
+        ipAddress: "10.0.0.5",
         port: 7830,
       },
     ]);
-    expect(fs.existsSync(guardianTokenPath("desk"))).toBe(false);
+    expect(fs.existsSync(guardianTokenPath(DEFAULT_PAIRED_ID))).toBe(false);
   });
 
-  test("re-importing under the same name is refused with the old address intact", () => {
-    const first = pairAndRegister(configDir, {
-      credentials: credentials({ deviceId: "dev-re", token: "t1" }),
-      name: "desk",
-    });
-    expect(first.ok).toBe(true);
-
-    const second = pairAndRegister(configDir, {
-      credentials: credentials({
-        deviceId: "dev-re",
-        token: "t2",
-        gatewayUrl: "https://new.example.com",
-      }),
-      name: "desk",
-    });
-
-    expect(second.ok).toBe(false);
-    if (second.ok) {
-      return;
-    }
-    expect(second.status).toBe(409);
-    const assistants = readLockfileFromDisk().assistants as Array<
-      Record<string, unknown>
-    >;
-    expect(assistants).toHaveLength(1);
-    expect(assistants[0]!.ipAddress).toBe("10.0.0.5");
-    expect(assistants[0]!.port).toBe(7830);
-    expect(readGuardianToken("desk").accessToken).toBe("t1");
-  });
   test("a guardian-token write failure surfaces as a 500 with nothing left behind", () => {
     // A config home that is a regular file makes the ambient token-path
     // resolution fail deterministically (unlike chmod, which root ignores).
@@ -1133,12 +1049,10 @@ describe("pairingPoll", () => {
       accessOnly: false,
       gatewayUrl: "https://gw.example.com",
     });
-    expect(fetchCalls).toHaveLength(2);
+    expect(fetchCalls).toHaveLength(1);
     expect(fetchCalls[0]!.url).toBe(
       "https://gw.example.com/v1/remote-web/pairing-token",
     );
-    // The identity read rides the fresh credential as the display default.
-    expect(fetchCalls[1]!.url).toBe("https://gw.example.com/v1/identity");
     expect(fetchCalls[0]!.body.deviceCode).toBe("device-code-abc");
     expect(fetchCalls[0]!.body.platform).toBe("desktop");
     expect(fetchCalls[0]!.body.deviceId).toMatch(/^[A-Za-z0-9_-]{21}$/);
@@ -1168,18 +1082,17 @@ describe("pairingPoll", () => {
 
     const result = await pairingPoll({
       handle,
-      name: "Desk Box",
     });
 
     expect(result).toEqual({
       ok: true,
       status: "imported",
-      assistantId: "desk-box",
-      name: "Desk Box",
+      assistantId: "paired-gw-example-com",
+      name: "paired (gw.example.com)",
       accessOnly: true,
       gatewayUrl: "https://gw.example.com",
     });
-    expect(readGuardianToken("desk-box").refreshToken).toBe("");
+    expect(readGuardianToken("paired-gw-example-com").refreshToken).toBe("");
   });
 
   test("stays pending until the host approves, adopting the gateway's cadence", async () => {
@@ -1276,20 +1189,19 @@ describe("pairingPoll", () => {
     writeLockfile({
       assistants: [
         {
-          assistantId: "desk",
+          assistantId: "paired-gw-example-com",
           cloud: "local",
-          ipAddress: "127.0.0.1",
-          port: 7830,
+          ipAddress: "gw.example.com",
+          port: 443,
         },
       ],
-      activeAssistant: "desk",
+      activeAssistant: "paired-gw-example-com",
     });
     respond = () => json(200, approvedBody());
     const handle = await startFromLink();
 
     const refused = await pairingPoll({
       handle,
-      name: "desk",
     });
 
     expect(refused.ok).toBe(false);
@@ -1297,16 +1209,14 @@ describe("pairingPoll", () => {
       return;
     }
     // The remote said nothing beyond "self", so the id was derived from the
-    // name locally — and a locally invented id proves nothing about which
+    // gateway label — and a locally invented id proves nothing about which
     // assistant is behind it, so a taken one is refused rather than updated.
     // The code is spent by now: the exchange went out before the id was
     // knowable.
     expect(refused.reason).toBe("import");
     expect(pairingSessionSurvives(refused.reason)).toBe(false);
     expect(refused.status).toBe(409);
-    // The exchange and the identity read both went out before the locally
-    // derived id was knowable.
-    expect(fetchCalls).toHaveLength(2);
+    expect(fetchCalls).toHaveLength(1);
     // The refused pairing left the existing entry untouched.
     expect(readLockfileFromDisk().assistants).toHaveLength(1);
   });
@@ -1325,10 +1235,8 @@ describe("pairingPoll", () => {
       accessOnly: false,
       gatewayUrl: "https://gw.example.com",
     });
-    // The identity read rides the fresh credential: one exchange, one read.
-    expect(fetchCalls).toHaveLength(2);
-    expect(fetchCalls[1]!.url).toBe("https://gw.example.com/v1/identity");
-    expect(fetchCalls[1]!.body).toEqual({});
+    // The reply alone carries the identity: one exchange, no second request.
+    expect(fetchCalls).toHaveLength(1);
 
     const entry = (
       readLockfileFromDisk().assistants as Array<Record<string, unknown>>
@@ -1337,13 +1245,12 @@ describe("pairingPoll", () => {
     expect(readGuardianToken("amber-fox").accessToken).toBe("acc-tok");
   });
 
-  test("the harvested identity name is the display default", async () => {
-    respond = (call) => {
-      if (call.url.endsWith("/v1/identity")) {
-        return json(200, { name: "Amber Fox" });
-      }
-      return json(200, approvedBody({ assistantId: "amber-fox" }));
-    };
+  test("the approved reply's assistant name is the display default", async () => {
+    respond = () =>
+      json(
+        200,
+        approvedBody({ assistantId: "amber-fox", assistantName: "Amber Fox" }),
+      );
     const handle = await startFromLink();
 
     const result = await pollAndRegister(configDir, { handle });
@@ -1359,7 +1266,11 @@ describe("pairingPoll", () => {
   });
 
   test("re-importing the same assistant updates its entry", async () => {
-    respond = () => json(200, approvedBody({ assistantId: "amber-fox" }));
+    respond = () =>
+      json(
+        200,
+        approvedBody({ assistantId: "amber-fox", assistantName: "Amber Fox" }),
+      );
     const first = await pollAndRegister(configDir, {
       handle: await startFromLink(),
     });
@@ -1369,12 +1280,11 @@ describe("pairingPoll", () => {
     }
 
     // The same assistant at a new address: the entry follows it.
-    respond = (call) => {
-      if (call.url.endsWith("/v1/identity")) {
-        return json(200, { name: "Amber Fox" });
-      }
-      return json(200, approvedBody({ assistantId: "amber-fox" }));
-    };
+    respond = () =>
+      json(
+        200,
+        approvedBody({ assistantId: "amber-fox", assistantName: "Amber Fox" }),
+      );
     const second = await pollAndRegister(configDir, {
       handle: await startFromLink(),
     });
@@ -1393,7 +1303,7 @@ describe("pairingPoll", () => {
     expect(readGuardianToken("amber-fox").accessToken).toBe("acc-tok");
   });
 
-  test("re-pairing the same assistant with no name is refused", async () => {
+  test("re-pairing the same fallback id is refused after the exchange", async () => {
     respond = () => json(200, approvedBody({ accessToken: "acc-1" }));
     const first = await pollAndRegister(configDir, {
       handle: await startFromLink(),
@@ -1568,7 +1478,7 @@ describe("pairingPoll", () => {
       return;
     }
     expect(imported.status).toBe("imported");
-    expect(fetchCalls).toHaveLength(3);
+    expect(fetchCalls).toHaveLength(2);
   });
 
   test("an unusable approval body is a gateway failure", async () => {
@@ -1636,18 +1546,17 @@ describe("pairingPoll", () => {
 
     const result = await pairingPoll({
       handle,
-      name: "Old Gateway",
     });
 
     expect(result).toEqual({
       ok: true,
       status: "imported",
-      assistantId: "old-gateway",
-      name: "Old Gateway",
+      assistantId: "paired-gw-example-com",
+      name: "paired (gw.example.com)",
       accessOnly: true,
       gatewayUrl: "https://gw.example.com",
     });
-    const token = readGuardianToken("old-gateway");
+    const token = readGuardianToken("paired-gw-example-com");
     expect(token.accessToken).toBe("acc-tok");
     expect(token.refreshToken).toBe("");
     expect(token.refreshAfter).toBe("");
@@ -1662,13 +1571,12 @@ describe("pairingPoll", () => {
 
     const result = await pairingPoll({
       handle,
-      name: "Numeric Expiry",
     });
 
     expect(result.ok).toBe(true);
-    expect(readGuardianToken("numeric-expiry").refreshTokenExpiresAt).toBe(
-      expiresAtMs,
-    );
+    expect(
+      readGuardianToken("paired-gw-example-com").refreshTokenExpiresAt,
+    ).toBe(expiresAtMs);
   });
 
   test("a local write that fails after the exchange surfaces as an import failure", async () => {
@@ -1691,7 +1599,7 @@ describe("pairingPoll", () => {
     expect(result.reason).toBe("import");
     expect(pairingSessionSurvives(result.reason)).toBe(false);
     // The exchange did go out, so the code is spent and the session is gone.
-    expect(fetchCalls).toHaveLength(2);
+    expect(fetchCalls).toHaveLength(1);
     const again = await pairingPoll({ handle });
     expect(again.ok).toBe(false);
     if (again.ok) {

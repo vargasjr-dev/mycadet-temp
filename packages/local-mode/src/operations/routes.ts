@@ -412,7 +412,6 @@ async function runPairingPollRoute(
   }
   const result = await pairingPoll({
     handle: body.handle,
-    name: body.name,
   });
   if (!result.ok) {
     return json(

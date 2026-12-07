@@ -577,7 +577,7 @@ describe("the pairing rows — POST /v1/remote-web/pairing-*", () => {
     const imported = await dispatchAnswered(
       "/v1/remote-web/pairing-poll",
       "POST",
-      { handle: "handle-1", name: "desk" },
+      { handle: "handle-1" },
     );
     expect(await imported.json()).toEqual({
       ok: true,
@@ -585,10 +585,7 @@ describe("the pairing rows — POST /v1/remote-web/pairing-*", () => {
       assistantId: "desk",
       accessOnly: true,
     });
-    expect(pairingPollMock).toHaveBeenLastCalledWith({
-      handle: "handle-1",
-      name: "desk",
-    });
+    expect(pairingPollMock).toHaveBeenLastCalledWith({ handle: "handle-1" });
   });
 
   test("pairing-cancel answers with the op's boolean", async () => {

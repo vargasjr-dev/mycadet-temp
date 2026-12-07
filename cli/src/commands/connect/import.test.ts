@@ -64,6 +64,8 @@ function approvedBody(overrides: Record<string, unknown> = {}) {
     refreshToken: "refresh-tok",
     refreshTokenExpiresAt: "2030-01-01T00:00:00.000Z",
     refreshAfter: "2029-01-01T00:00:00.000Z",
+    assistantId: "amber-fox",
+    assistantName: "Amber Fox",
     ...overrides,
   };
 }
@@ -176,15 +178,7 @@ describe("connect import", () => {
   });
 
   test("a pairing link imports on the first poll, with no approval step", async () => {
-    process.argv = [
-      "bun",
-      "cadet",
-      "connect",
-      "import",
-      PAIRING_LINK,
-      "--name",
-      "link-box",
-    ];
+    process.argv = ["bun", "cadet", "connect", "import", PAIRING_LINK];
     const calls = stubFetch(() => jsonResponse(approvedBody()));
     const { logs, restore } = captureLogs();
     try {
@@ -201,35 +195,27 @@ describe("connect import", () => {
     expect(typeof calls[0].body.deviceId).toBe("string");
     expect(calls[0].body.platform).toBe("cli");
 
-    const entry = findAssistant("link-box");
+    const entry = findAssistant("amber-fox");
     expect(entry).not.toBeNull();
     expect(entry!.cloud).toBe("custom");
     expect(entry!.cloud === "custom" ? entry!.ipAddress : undefined).toBe(
       new URL(HOST).hostname,
     );
-    const token = loadGuardianToken("link-box");
+    const token = loadGuardianToken("amber-fox");
     expect(token?.accessToken).toBe("acc-tok");
     expect(token?.refreshToken).toBe("refresh-tok");
     expect(token?.refreshTokenExpiresAt).toBe("2030-01-01T00:00:00.000Z");
 
     const output = logs.join("\n");
-    expect(output).toContain("Imported paired assistant 'link-box'");
-    expect(output).toContain("cadet client link-box");
+    expect(output).toContain("Imported paired assistant 'amber-fox'");
+    expect(output).toContain("cadet client amber-fox");
     // No intermediate output: an approved link never shows an approval code.
     expect(output).not.toContain("Code:");
     expect(output).not.toContain("Waiting for approval");
   });
 
   test("a bare address prints the approval code and polls until approved", async () => {
-    process.argv = [
-      "bun",
-      "cadet",
-      "connect",
-      "import",
-      HOST,
-      "--name",
-      "coded-box",
-    ];
+    process.argv = ["bun", "cadet", "connect", "import", HOST];
     const calls = stubFetch((call, index) => {
       if (call.url === CHALLENGE_URL) {
         return jsonResponse(challengeBody());
@@ -268,10 +254,10 @@ describe("connect import", () => {
     const output = logs.join("\n");
     expect(output).toContain("Code: ABCD-EFGH");
     expect(output).toContain("cadet pair --web-approve ABCD-EFGH");
-    expect(output).toContain("Imported paired assistant 'coded-box'");
+    expect(output).toContain("Imported paired assistant 'amber-fox'");
     // No refresh credential came back, so the import is access-only.
     expect(output).toContain("access-only");
-    expect(loadGuardianToken("coded-box")?.refreshToken).toBe("");
+    expect(loadGuardianToken("amber-fox")?.refreshToken).toBe("");
   });
 
   test("stops polling and reports expiry instead of looping", async () => {
@@ -367,15 +353,7 @@ describe("connect import", () => {
   });
 
   test("retries a transient failure and still imports", async () => {
-    process.argv = [
-      "bun",
-      "cadet",
-      "connect",
-      "import",
-      HOST,
-      "--name",
-      "flaky-box",
-    ];
+    process.argv = ["bun", "cadet", "connect", "import", HOST];
     let attempt = 0;
     globalThis.fetch = withPreconnect(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -401,20 +379,12 @@ describe("connect import", () => {
     // The stalled terminal says what it is doing, once.
     expect(output).toContain("Could not reach the assistant");
     expect(output).toContain("Still trying");
-    expect(output).toContain("Imported paired assistant 'flaky-box'");
-    expect(loadGuardianToken("flaky-box")?.accessToken).toBe("acc-tok");
+    expect(output).toContain("Imported paired assistant 'amber-fox'");
+    expect(loadGuardianToken("amber-fox")?.accessToken).toBe("acc-tok");
   });
 
   test("retries a repairable gateway refusal and still imports", async () => {
-    process.argv = [
-      "bun",
-      "cadet",
-      "connect",
-      "import",
-      HOST,
-      "--name",
-      "repairing-box",
-    ];
+    process.argv = ["bun", "cadet", "connect", "import", HOST];
     let attempt = 0;
     globalThis.fetch = withPreconnect(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -438,9 +408,9 @@ describe("connect import", () => {
 
     expect(attempt).toBe(2);
     expect(logs.join("\n")).toContain(
-      "Imported paired assistant 'repairing-box'",
+      "Imported paired assistant 'amber-fox'",
     );
-    expect(loadGuardianToken("repairing-box")?.accessToken).toBe("acc-tok");
+    expect(loadGuardianToken("amber-fox")?.accessToken).toBe("acc-tok");
   });
 
   test("reports expiry once transient failures outlast the code", async () => {
@@ -518,15 +488,13 @@ describe("connect import", () => {
     expect(fetched).toBe(false);
   });
 
-  test("rejects an unknown --flag even alongside an address and --name", async () => {
+  test("rejects an unknown --flag even alongside a usable address", async () => {
     process.argv = [
       "bun",
       "cadet",
       "connect",
       "import",
       HOST,
-      "--name",
-      "guarded-box",
       "--frobnicate",
     ];
     let fetched = false;
@@ -537,39 +505,31 @@ describe("connect import", () => {
 
     const { exited, out } = await runExpectingExit();
 
-    // Known flags and a usable address never rescue an unknown one, and
-    // nothing is registered before the refusal.
+    // A usable address never rescues an unknown one, and nothing is
+    // registered before the refusal.
     expect(exited).toBe(true);
     expect(out).toContain("unknown option '--frobnicate'");
     expect(fetched).toBe(false);
-    expect(findAssistant("guarded-box")).toBeNull();
+    expect(findAssistant("amber-fox")).toBeNull();
   });
 
   test("does not overwrite an existing non-paired assistant", async () => {
     saveLockfileAssistant({
-      assistantId: "desk",
-      name: "Desk",
+      assistantId: "amber-fox",
+      name: "Amber Fox",
       cloud: "local",
     });
-    process.argv = [
-      "bun",
-      "cadet",
-      "connect",
-      "import",
-      PAIRING_LINK,
-      "--name",
-      "desk",
-    ];
+    process.argv = ["bun", "cadet", "connect", "import", PAIRING_LINK];
     const calls = stubFetch(() => jsonResponse(approvedBody()));
 
     const { exited, out } = await runExpectingExit();
 
     expect(exited).toBe(true);
-    expect(out).toContain("Choose a different --name");
-    // Refused BEFORE the exchange: the one-time code is never spent, so the
-    // host records no orphaned device and the link stays usable.
-    expect(calls).toHaveLength(0);
-    const entry = findAssistant("desk");
+    expect(out).toContain("An assistant named 'amber-fox' already exists");
+    // The refusal comes from the registration, after the exchange: the
+    // one-time code is spent, so a retry needs a fresh link.
+    expect(calls).toHaveLength(1);
+    const entry = findAssistant("amber-fox");
     expect(entry!.cloud).toBe("local");
   });
 });

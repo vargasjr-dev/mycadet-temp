@@ -68,14 +68,13 @@ export async function startAssistantPairing(
  */
 export async function pollAssistantPairing(
   handle: string,
-  name?: string,
 ): Promise<LocalPairingPollResult> {
   let result: LocalPairingPollResult | { ok: false; error?: string };
   try {
     const res = await fetch("/v1/remote-web/pairing-poll", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ handle, name }),
+      body: JSON.stringify({ handle }),
     });
     result = (await res.json().catch(() => null)) ?? { ok: false };
   } catch {

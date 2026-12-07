@@ -12,6 +12,9 @@ import {
   mintAndRecordDeviceBoundTokenPair,
   CadetGuardianMintRefusedError,
 } from "../../auth/guardian-bootstrap.js";
+import { getAssistantRuntimeBaseUrl } from "../../config.js";
+import { fetchImpl } from "../../fetch.js";
+import { z } from "zod";
 import {
   claimRemoteWebPairingChallengeExchange,
   completeRemoteWebPairingChallengeExchange,
@@ -35,6 +38,30 @@ const REMOTE_WEB_PLATFORM = "web";
 function noStore(res: Response): Response {
   res.headers.set("Cache-Control", "no-store");
   return res;
+}
+
+const RuntimeIdentitySchema = z.object({ name: z.string().min(1) });
+
+/**
+ * The runtime's own display name, for the pairing reply that registers the
+ * assistant on another machine. Best-effort: a runtime that is down, slow,
+ * or nameless simply omits it and the importing device falls back to the
+ * disclosed id.
+ */
+async function readAssistantName(): Promise<string | undefined> {
+  try {
+    const response = await fetchImpl(`${getAssistantRuntimeBaseUrl()}/v1/identity`, {
+      headers: [["accept", "application/json"]],
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (!response.ok) {
+      return undefined;
+    }
+    const parsed = RuntimeIdentitySchema.safeParse(await response.json());
+    return parsed.success ? parsed.data.name.trim() : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function invalidDeviceCodeResponse(): Response {
@@ -150,6 +177,7 @@ export async function handleRemoteWebPairingToken(
   completeRemoteWebPairingChallengeExchange(deviceCode);
 
   const headers = new Headers({ "Cache-Control": "no-store" });
+  const assistantName = await readAssistantName();
   const approved: RemoteWebPairingTokenApprovedResponse = {
     status: "approved",
     accessToken: pair.accessToken,
@@ -157,6 +185,7 @@ export async function handleRemoteWebPairingToken(
     refreshAfter: new Date(pair.refreshAfter).toISOString(),
     guardianId: guardianPrincipalId,
     assistantId: getExternalAssistantId(),
+    ...(assistantName ? { assistantName } : {}),
   };
 
   // Delivery follows the same discriminator the mint did. A browser exchange

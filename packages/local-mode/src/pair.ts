@@ -12,8 +12,6 @@ import {
 } from "@mycadet/service-contracts/remote-web-pairing";
 import { nanoid } from "nanoid";
 
-import { loopbackSafeFetch } from "./loopback-fetch";
-
 import { isConfidentialRefreshUrl, saveGuardianToken } from "./guardian-token";
 import { readLockfile, saveLockfileAssistant } from "./lockfile";
 
@@ -27,19 +25,8 @@ export interface PairedAssistantCredentials {
   refreshToken?: string;
   refreshTokenExpiresAt?: string | number;
   refreshAfter?: string;
-  /**
-   * The assistant id the remote disclosed at the exchange, when it named one
-   * that is not its "self" placeholder. The entry registers under it, so an
-   * import arrives as the assistant it paired with rather than under a
-   * locally invented alias.
-   */
-  remoteAssistantId?: string;
-  /**
-   * The assistant's own display name, harvested from its identity surface
-   * with the fresh credential. Best-effort: absent when the remote predates
-   * the surface or the read failed.
-   */
-  remoteAssistantName?: string;
+  assistantId?: string;
+  assistantName?: string;
 }
 
 /** Lowercase, collapse non-alphanumerics to single dashes, trim dashes. */
@@ -68,18 +55,12 @@ function jwtExpiryMs(token: string): number | null {
 export interface PairOptions {
   /** Credentials from a completed pairing exchange. */
   credentials: PairedAssistantCredentials;
-  /**
-   * Optional local display name. It never mints the entry's id when the
-   * remote disclosed one; in the no-disclosure fallback its slug becomes the
-   * id, as it always did.
-   */
-  name?: string;
 }
 
 /**
- * Failure statuses: 400 the name slugifies to nothing, 409 the id names an
- * existing non-paired assistant (`assistantId` carries the refused id),
- * 422 the credentials' gatewayUrl is unusable, 500 a write failed.
+ * Failure statuses: 409 the id names an existing non-paired assistant
+ * (`assistantId` carries the refused id), 422 the credentials' gatewayUrl is
+ * unusable, 500 a write failed.
  */
 export type PairResult =
   | {
@@ -114,14 +95,13 @@ function gatewayLabel(gatewayUrl: string): string {
 }
 
 /**
- * The local id a pairing registers under: a `--name` slug, or
- * `paired-<gateway label>`. The {@link gatewayLabel} keys the default because
- * it is what stays the same across re-pairings of one assistant, so a second
- * pairing lands on the existing entry instead of adding another; the device id
- * is minted fresh per attempt and would strand every previous pairing in the
- * lockfile. This derivation is the FALLBACK for a remote that named nothing
- * beyond its "self" placeholder — one that discloses its identity is adopted
- * instead (see {@link adoptRemoteAssistantId}).
+ * The local id a pairing registers under when the remote named nothing beyond
+ * its "self" placeholder: `paired-<gateway label>`. The {@link gatewayLabel}
+ * keys the default because it is what stays the same across re-pairings of
+ * one assistant, so a second pairing lands on the existing entry instead of
+ * adding another; the device id is minted fresh per attempt and would strand
+ * every previous pairing in the lockfile. A remote that discloses its
+ * identity is adopted instead (see {@link adoptRemoteAssistantId}).
  *
  * The label carries the path prefix, so two assistants behind one host get
  * distinct ids. Keying on the host alone would make the second nameless import
@@ -131,10 +111,7 @@ function gatewayLabel(gatewayUrl: string): string {
  * slugified (no `../` traversal) and falls back to a random id when it
  * sanitizes to empty.
  */
-function derivePairedAssistantId(name?: string, gatewayUrl?: string): string {
-  if (name) {
-    return slugify(name);
-  }
+function derivePairedAssistantId(gatewayUrl?: string): string {
   let label = "";
   try {
     label = gatewayLabel(gatewayUrl ?? "");
@@ -157,9 +134,9 @@ function assistantIdTaken(localId: string): boolean {
  * path the same way a derived id does.
  */
 function adoptRemoteAssistantId(
-  remoteAssistantId: string | undefined,
+  assistantId: string | undefined,
 ): string | undefined {
-  const raw = remoteAssistantId?.trim();
+  const raw = assistantId?.trim();
   if (!raw || raw === "self") {
     return undefined;
   }
@@ -167,61 +144,17 @@ function adoptRemoteAssistantId(
 }
 
 /**
- * The assistant's own display name, read off its identity surface with the
- * credential the exchange just minted. Best-effort by design: an unreachable
- * surface, a non-2xx, or a nameless body all read as no name, and the import
- * falls back to the disclosed id or the gateway label.
- */
-async function fetchRemoteAssistantName(
-  gatewayUrl: string,
-  accessToken: string,
-): Promise<string | undefined> {
-  try {
-    const identityUrl = new URL(
-      "v1/identity",
-      gatewayUrl.endsWith("/") ? gatewayUrl : `${gatewayUrl}/`,
-    );
-    const response = await loopbackSafeFetch(identityUrl.href, {
-      headers: [["accept", "application/json"], ["authorization", `Bearer ${accessToken}`]],
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (!response.ok) {
-      return undefined;
-    }
-    const body = (await response.json()) as { name?: unknown };
-    const name = body.name;
-    return typeof name === "string" && name.trim() ? name.trim() : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Why `localId` may not be registered, or null when it is free. An id that
- * slugifies to nothing is unusable, and an id already held by an assistant is
+ * Why `localId` may not be registered. An id already held by an assistant is
  * refused rather than clobbered: overwriting would drop that assistant's
  * resources/runtime metadata.
  */
-function refusePairedAssistantId(
-  localId: string,
-  taken: boolean,
-): PairRefusal | null {
-  if (!localId) {
-    return {
-      ok: false,
-      status: 400,
-      error: "Name must contain at least one alphanumeric character",
-    };
-  }
-  if (taken) {
-    return {
-      ok: false,
-      status: 409,
-      error: `An assistant named '${localId}' already exists`,
-      assistantId: localId,
-    };
-  }
-  return null;
+function refuseTakenAssistantId(localId: string): PairRefusal {
+  return {
+    ok: false,
+    status: 409,
+    error: `An assistant named '${localId}' already exists`,
+    assistantId: localId,
+  };
 }
 
 /**
@@ -235,16 +168,16 @@ function refusePairedAssistantId(
  * named one: an import arrives as the assistant it paired with, and
  * re-importing that assistant updates its entry instead of minting a second
  * one. A remote still speaking only its "self" placeholder (or predating the
- * disclosure) falls back to a locally derived id — slugified from the name
- * the caller gave, else `paired-<host>` — which is refused when taken, since
- * a locally invented id proves nothing about which assistant is behind it.
+ * disclosure) falls back to a locally derived id, which is refused when
+ * taken, since a locally invented id proves nothing about which assistant is
+ * behind it.
  *
  * Either way the local id never has to match anything the remote scoping
  * reads: the gateway's runtime proxy strips the `/v1/assistants/<id>/`
  * segment before forwarding, and the token (validated by signature/audience)
  * is what authorizes requests.
  */
-export function pairAssistant({ credentials, name }: PairOptions): PairResult {
+export function pairAssistant({ credentials }: PairOptions): PairResult {
   let label: string;
   try {
     label = gatewayLabel(credentials.gatewayUrl);
@@ -270,18 +203,12 @@ export function pairAssistant({ credentials, name }: PairOptions): PairResult {
     };
   }
 
-  const adoptedId = adoptRemoteAssistantId(credentials.remoteAssistantId);
-  const localId = adoptedId ?? derivePairedAssistantId(name, credentials.gatewayUrl);
-  // The fallback id comes from the caller's name, which may slugify to
-  // nothing ("!!!") — unusable as a token-path key. A disclosed id is always
-  // slug-checked into something non-empty.
-  if (!localId) {
-    return refusePairedAssistantId(localId, false)!;
-  }
+  const adoptedId = adoptRemoteAssistantId(credentials.assistantId);
+  const localId = adoptedId ?? derivePairedAssistantId(credentials.gatewayUrl);
   const taken = assistantIdTaken(localId);
   if (taken) {
     if (!adoptedId) {
-      return refusePairedAssistantId(localId, true)!;
+      return refuseTakenAssistantId(localId);
     }
     // The disclosed id is the assistant's own: a second pairing of the same
     // assistant updates its entry. The one clobber that stays refused is a
@@ -291,15 +218,12 @@ export function pairAssistant({ credentials, name }: PairOptions): PairResult {
       (a) => a.assistantId === localId,
     );
     if (existing && existing.cloud !== "custom") {
-      return refusePairedAssistantId(localId, true)!;
+      return refuseTakenAssistantId(localId);
     }
   }
 
   const displayName =
-    name ??
-    credentials.remoteAssistantName ??
-    adoptedId ??
-    `paired (${label})`;
+    credentials.assistantName ?? adoptedId ?? `paired (${label})`;
 
   // The token is pairing's to write (a config-dir credential, not a lockfile
   // entry). It is written before any registration the caller performs: a
@@ -763,6 +687,8 @@ interface ApprovedCredentials {
   refreshAfter?: string;
   /** The remote's own id; absent on replies that predate the field. */
   assistantId?: string;
+  /** The remote's own display name; absent on replies that predate the field. */
+  assistantName?: string;
 }
 
 /**
@@ -794,6 +720,7 @@ function approvedCredentials(value: unknown): ApprovedCredentials | null {
     refreshTokenExpiresAt,
     refreshAfter,
     assistantId,
+    assistantName,
   } = value as Record<string, unknown>;
   if (status !== "approved") {
     return null;
@@ -808,6 +735,10 @@ function approvedCredentials(value: unknown): ApprovedCredentials | null {
     typeof assistantId === "string" && assistantId.trim()
       ? assistantId
       : undefined;
+  const disclosedName =
+    typeof assistantName === "string" && assistantName.trim()
+      ? assistantName.trim()
+      : undefined;
   if (refreshAfter !== undefined && typeof refreshAfter !== "string") {
     return null;
   }
@@ -818,7 +749,12 @@ function approvedCredentials(value: unknown): ApprovedCredentials | null {
     if (refreshTokenExpiresAt !== undefined) {
       return null;
     }
-    return { accessToken, refreshAfter, assistantId: disclosedId };
+    return {
+      accessToken,
+      refreshAfter,
+      assistantId: disclosedId,
+      assistantName: disclosedName,
+    };
   }
   if (typeof refreshToken !== "string") {
     return null;
@@ -832,6 +768,7 @@ function approvedCredentials(value: unknown): ApprovedCredentials | null {
     refreshTokenExpiresAt,
     refreshAfter,
     assistantId: disclosedId,
+    assistantName: disclosedName,
   };
 }
 
@@ -1004,8 +941,6 @@ export async function pairingStart(
 export interface PairingPollOptions {
   /** The handle {@link pairingStart} returned. */
   handle: unknown;
-  /** Optional local name; non-string or empty values are ignored. */
-  name?: unknown;
   /** Platform to record for this device; defaults to `desktop`. */
   platform?: unknown;
 }
@@ -1023,7 +958,6 @@ export interface PairingPollOptions {
  */
 export async function pairingPoll({
   handle,
-  name,
   platform,
 }: PairingPollOptions): Promise<PairingPollResult> {
   const key = typeof handle === "string" ? handle : "";
@@ -1036,8 +970,6 @@ export async function pairingPoll({
     session.abort.abort();
     return expiredCode();
   }
-
-  const localName = typeof name === "string" && name ? name : undefined;
 
   const posted = await postPairingRequest(
     session.publicBaseUrl,
@@ -1121,16 +1053,11 @@ export async function pairingPoll({
     return unusableGatewayCredentials();
   }
 
-  // The exchange spent the code and minted the credential, so the identity
-  // read rides the fresh token: the assistant's own name is the default
-  // display name, and its disclosed id (when it named one beyond the "self"
-  // placeholder) becomes the entry's id. Both are best-effort — an older
-  // gateway or an unreachable surface imports under a locally derived id.
-  const remoteAssistantName = await fetchRemoteAssistantName(
-    session.publicBaseUrl,
-    approved.accessToken,
-  );
-
+  // The exchange spent the code and minted the credential. The approved
+  // reply carries the identity the remote disclosed for itself — its id and
+  // its own display name — so the import registers under the assistant it
+  // paired with. Both are best-effort: an older gateway that omits them
+  // imports under a locally derived id and name.
   const result = pairAssistant({
     credentials: {
       gatewayUrl: session.publicBaseUrl,
@@ -1139,10 +1066,9 @@ export async function pairingPoll({
       refreshToken: approved.refreshToken,
       refreshTokenExpiresAt: approved.refreshTokenExpiresAt,
       refreshAfter: approved.refreshAfter,
-      remoteAssistantId: approved.assistantId,
-      remoteAssistantName,
+      assistantId: approved.assistantId,
+      assistantName: approved.assistantName,
     },
-    name: localName,
   });
   if (!result.ok) {
     return {

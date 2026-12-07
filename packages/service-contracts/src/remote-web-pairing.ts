@@ -177,6 +177,11 @@ export interface RemoteWebPairingTokenApprovedResponse {
   refreshAfter: string;
   guardianId: string;
   assistantId: string;
+  /**
+   * The assistant's own display name, when the gateway could read it off the
+   * runtime's identity. Absent when it could not, or on older gateways.
+   */
+  assistantName?: string;
   /** Device-bound refresh token, present only for a `deviceId` exchange. */
   refreshToken?: string;
   /** ISO-8601 instant the device-bound refresh token expires. */
