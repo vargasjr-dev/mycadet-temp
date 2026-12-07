@@ -20,6 +20,10 @@ on:
         description: "Build and test everything, publish nothing"
         type: boolean
         default: false
+      windows_batch_signing:
+        description: "Trial Microsoft batch signing for the Windows payload"
+        type: boolean
+        default: false
 
 concurrency:
   group: dev-release
@@ -1864,6 +1868,7 @@ jobs:
     with:
       environment: dev
       version: ${{ needs.compute-version.outputs.version }}
+      batch_signing: ${{ inputs.windows_batch_signing || false }}
       tolerate_failure: true
     secrets: inherit
 
