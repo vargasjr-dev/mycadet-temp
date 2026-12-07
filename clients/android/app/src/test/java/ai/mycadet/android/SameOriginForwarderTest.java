@@ -79,6 +79,45 @@ public class SameOriginForwarderTest {
         assertFalse(SameOriginForwarder.isBodyFulMethod(""));
     }
 
+    // ── the fresh-device resolution composition ───────────────────────────
+
+    @Test
+    public void unconfiguredOriginResolvesTheIdlessProbeToEmpty() {
+        URI probe = URI.create("http://cloud.example/v1/assistant");
+        assertTrue(
+            SameOriginForwarder.composesEmptyResolution(null, probe, 401)
+        );
+    }
+
+    @Test
+    public void cloudSessionVerdictsAndConfiguredServersForwardUnchanged() {
+        URI probe = URI.create("http://cloud.example/v1/assistant");
+        assertFalse(
+            SameOriginForwarder.composesEmptyResolution(null, probe, 200)
+        );
+        assertFalse(
+            SameOriginForwarder.composesEmptyResolution(
+                URI.create("http://mac.local:7840"),
+                probe,
+                401
+            )
+        );
+        assertFalse(
+            SameOriginForwarder.composesEmptyResolution(
+                null,
+                URI.create("http://cloud.example/v1/assistants/"),
+                401
+            )
+        );
+        assertFalse(
+            SameOriginForwarder.composesEmptyResolution(
+                null,
+                URI.create("http://cloud.example/v1/assistant/abc/"),
+                401
+            )
+        );
+    }
+
     // ── the local-origin gate ─────────────────────────────────────────────
 
     @Test

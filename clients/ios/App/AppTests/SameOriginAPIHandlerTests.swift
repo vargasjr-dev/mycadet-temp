@@ -102,6 +102,54 @@ final class SameOriginAPIHandlerTests: XCTestCase {
         )
     }
 
+    // ── composedResolutionAnswer — the fresh-device composition ────────────
+
+    func testComposesEmptyForAnUnconfiguredFreshDevice() throws {
+        UserDefaults.standard.removeObject(forKey: "self_hosted_server_url")
+        let probe = URL(string: "http://cloud.example/v1/assistant")!
+        let answer = try XCTUnwrap(
+            SameOriginAPIHandler.composedResolutionAnswer(
+                requestURL: probe,
+                statusCode: 401
+            )
+        )
+        XCTAssertEqual(String(data: answer, encoding: .utf8), "{\"status\":\"empty\"}")
+    }
+
+    func testForwardsStandingWhenTheCloudSessionOwnsTheVerdict() throws {
+        UserDefaults.standard.removeObject(forKey: "self_hosted_server_url")
+        let probe = URL(string: "http://cloud.example/v1/assistant")!
+        XCTAssertNil(
+            SameOriginAPIHandler.composedResolutionAnswer(
+                requestURL: probe,
+                statusCode: 200
+            )
+        )
+        UserDefaults.standard.set(
+            "http://mac.local:7840",
+            forKey: "self_hosted_server_url"
+        )
+        defer { UserDefaults.standard.removeObject(forKey: "self_hosted_server_url") }
+        XCTAssertNil(
+            SameOriginAPIHandler.composedResolutionAnswer(
+                requestURL: probe,
+                statusCode: 401
+            )
+        )
+        XCTAssertNil(
+            SameOriginAPIHandler.composedResolutionAnswer(
+                requestURL: URL(string: "http://cloud.example/v1/assistants/")!,
+                statusCode: 401
+            )
+        )
+        XCTAssertNil(
+            SameOriginAPIHandler.composedResolutionAnswer(
+                requestURL: URL(string: "http://cloud.example/v1/assistant/abc/")!,
+                statusCode: 401
+            )
+        )
+    }
+
     // ── storeCookies — the Set-Cookie persistence arm ──────────────────────
 
     func testStoresResponseCookiesAgainstTheTargetOrigin() throws {

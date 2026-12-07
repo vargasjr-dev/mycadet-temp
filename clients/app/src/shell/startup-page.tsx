@@ -4,7 +4,6 @@ import { useAssistantRequest } from "@app/assistant/use-assistant-request";
 import { assistantSelectionState } from "@app/assistant/assistant-selection";
 import { RootHydrateFallback } from "@app/components/root-hydrate-fallback";
 import { WelcomeScreen } from "@app/domains/onboarding/pages/welcome-screen";
-import { nativeConfiguredOrigin } from "@app/runtime/self-hosted-servers";
 import { routes } from "@app/utils/routes";
 
 /** "checking" while the desktop bridge probes for a pending vellum root. */
@@ -39,36 +38,7 @@ function useVellumOffer(): VellumOffer {
   return offer;
 }
 
-/** Resume the host's saved assistant. An unauthenticated resolution is a
- * pairing problem EXCEPT on a native shell with no self-hosted origin
- * configured — a fresh install (or a wiped preference) has nothing to pair
- * against, so the welcome front door owns it and its CTAs hand off. The
- * bridge call composes the difference; off native (or on a skew-degraded
- * older shell) the answer is the pair page, the pre-bridge behavior. */
-
-/** The unauthenticated landing: a native shell with no configured origin is
- * a fresh device — the welcome front door owns it (nothing to pair
- * against). Everything else keeps the pair page, the resolution arm's own
- * pairing problem. Renders nothing for the bridge call's beat, mirroring
- * the shell's PairRedirect. */
-function UnauthenticatedLanding() {
-  const [fresh, setFresh] = useState<boolean | null>(null);
-  useEffect(() => {
-    let disposed = false;
-    void nativeConfiguredOrigin().then((verdict) => {
-      if (!disposed) {
-        setFresh(verdict.kind === "native" && !verdict.configured);
-      }
-    });
-    return () => {
-      disposed = true;
-    };
-  }, []);
-  if (fresh === null) return null;
-  if (fresh) return <WelcomeScreen />;
-  return <Navigate to={routes.account.pair} replace />;
-}
-
+/** Resume the host's saved assistant; welcome is only for an empty host. */
 export function StartupPage() {
   const { state } = useAssistantRequest();
   const offer = useVellumOffer();
@@ -83,7 +53,9 @@ export function StartupPage() {
   if (state.status === "selection") {
     return <Navigate to={routes.account.selectAssistant} replace />;
   }
-  if (state.status === "unauthenticated") return <UnauthenticatedLanding />;
+  if (state.status === "unauthenticated") {
+    return <Navigate to={routes.account.pair} replace />;
+  }
   return (
     <Navigate
       to={routes.assistant}

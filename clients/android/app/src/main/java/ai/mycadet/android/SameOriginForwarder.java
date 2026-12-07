@@ -146,6 +146,29 @@ final class SameOriginForwarder {
     }
 
     /**
+     * Whether a forwarded response composes into the resolution union's
+     * {@code empty} arm. The baked cloud base serves the local-bundle boot,
+     * and the cloud's auth verdict is not the shell's truth: the cloud URL
+     * is not the user's selected origin until they log in, so a device with
+     * no configured self-hosted server has a null choice — the {@code empty}
+     * arm, not a pairing problem. A logged-in cloud session's resolution
+     * (ready/selection) never 401s and passes through; a configured server's
+     * webview loads that origin as a network URL, off this forwarder.
+     */
+    static boolean composesEmptyResolution(URI configuredServer, URI target, int status) {
+        return (
+            status == 401 &&
+            configuredServer == null &&
+            target != null &&
+            "/v1/assistant".equals(target.getPath())
+        );
+    }
+
+    /** The {@code empty} resolution arm, serialized. */
+    static final String EMPTY_RESOLUTION_BODY = "{\"status\":\"empty\"}";
+
+
+    /**
      * Whether the method needs a request body the interceptor could never
      * read — the gate that sends the method to the plugin-backed fetch patch
      * instead of this plane.
@@ -269,9 +292,26 @@ final class SameOriginForwarder {
                     continue;
                 }
             }
+            if (composesEmptyResolution(activity.effectiveServer, target, status)) {
+                connection.disconnect();
+                return emptyResolutionResponse();
+            }
             return response(connection, status);
         }
         return errorResponse();
+    }
+
+    private WebResourceResponse emptyResolutionResponse() {
+        return new WebResourceResponse(
+            "application/json",
+            "utf-8",
+            200,
+            "OK",
+            new HashMap<>(),
+            new ByteArrayInputStream(
+                EMPTY_RESOLUTION_BODY.getBytes(StandardCharsets.UTF_8)
+            )
+        );
     }
 
     private HttpURLConnection open(URI target, URI source, Map<String, String> requestHeaders)

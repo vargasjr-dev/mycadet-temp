@@ -19,7 +19,6 @@
  * a plain navigation off the app's own origin.
  */
 
-import { isNativePlatform } from "@app/runtime/native-platform";
 import { registerPlugin } from "@capacitor/core";
 
 interface SelfHostedServersPlugin {
@@ -30,13 +29,6 @@ interface SelfHostedServersPlugin {
     url?: string;
     path: string;
   }): Promise<{ ok: boolean }>;
-  /** The remembered origins plus the active preference; a null `activeUrl`
-   * means no self-hosted origin is configured. */
-  list(): Promise<{
-    servers: { name?: string; url: string }[];
-    activeUrl: string | null;
-    bakedUrl: string | null;
-  }>;
 }
 
 /**
@@ -76,28 +68,5 @@ export async function nativeSwitchToOriginPath(
   } catch (err) {
     console.debug("[self-hosted-servers] switchToPath unavailable:", err);
     return false;
-  }
-}
-
-/**
- * Whether the shell has a self-hosted origin configured, asked on the
- * native bridge both shells already carry (`list` returns a null
- * `activeUrl` when the preference is unset). Skew-degraded: off native, or
- * on an older shell without the bridge, there is no native preference to
- * read — the caller's fallback is the pre-bridge behavior, not the fresh
- * verdict.
- */
-export async function nativeConfiguredOrigin(): Promise<
-  { kind: "notNative" } | { kind: "native"; configured: boolean }
-> {
-  if (!isNativePlatform()) {
-    return { kind: "notNative" };
-  }
-  try {
-    const result = await SelfHostedServers.list();
-    return { kind: "native", configured: result.activeUrl != null };
-  } catch (err) {
-    console.debug("[self-hosted-servers] list unavailable:", err);
-    return { kind: "notNative" };
   }
 }

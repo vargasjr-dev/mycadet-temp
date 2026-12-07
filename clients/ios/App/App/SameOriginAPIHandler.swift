@@ -106,6 +106,28 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
             || path.hasPrefix("/assistant/assets/")
     }
 
+    /// The resolution probe's locally composed answer, or `nil` when the
+    /// forward should stand. The baked cloud base serves the local-bundle
+    /// boot, and the cloud's auth verdict is not the shell's truth: the
+    /// cloud URL is not the user's selected origin until they log in, so a
+    /// fresh device (no configured self-hosted origin) has a null choice —
+    /// the resolution union's `empty` arm, not a pairing problem. A logged
+    /// -in cloud session's resolution (ready/selection) never 401s and
+    /// passes through; a configured origin's boot doesn't route here at
+    /// all (the webview loads that origin as a network URL).
+    static func composedResolutionAnswer(
+        requestURL: URL?, statusCode: Int
+    ) -> Data? {
+        guard statusCode == 401,
+            SelfHostedServer.configuredURL() == nil,
+            let url = requestURL,
+            url.path == "/v1/assistant"
+        else {
+            return nil
+        }
+        return Data("{\"status\":\"empty\"}".utf8)
+    }
+
     /// Persist the response's cookies against the TARGET origin — the jar
     /// the next forward reads. Parsed from the raw header fields rather
     /// than left to URLSession's implicit path so the storage contract is
@@ -278,6 +300,23 @@ private final class ForwardDelegate: NSObject, URLSessionDataDelegate {
             }
             if let http = response as? HTTPURLResponse {
                 SameOriginAPIHandler.storeCookies(from: http, for: forward.target)
+                if let body = SameOriginAPIHandler.composedResolutionAnswer(
+                    requestURL: original,
+                    statusCode: http.statusCode
+                ) {
+                    let answer = HTTPURLResponse(
+                        url: original,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: ["Content-Type": "application/json"]
+                    )
+                    forward.schemeTask.didReceive(answer ?? response)
+                    forward.schemeTask.didReceive(body)
+                    forward.schemeTask.didFinish()
+                    forwards.removeValue(forKey: ObjectIdentifier(dataTask))
+                    completionHandler(.cancel)
+                    return
+                }
             }
             // Report against the URL the page asked for, not the forwarded
             // one — the web layer validates same-origin responses.

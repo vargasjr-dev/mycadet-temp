@@ -15,6 +15,7 @@ import { ExternalAnchor } from "@app/components/external-anchor";
 import { NEW_ASSISTANT_PARAM } from "@app/domains/onboarding/onboarding-destination";
 import { SETUP_NAVIGATE } from "@app/domains/onboarding/onboarding-navigation";
 import { setPendingProviderKey } from "@app/domains/onboarding/provider-key";
+import { isNativePlatform } from "@app/runtime/native-platform";
 import { useAuthStore } from "@app/stores/auth-store";
 import { useTranslation } from "@app/i18n";
 import { docsUrl, routes } from "@app/utils/routes";
@@ -64,22 +65,30 @@ const HOSTING_OPTIONS: HostingOption[] = [
  * `/assistant/onboarding/hosting` — now `/account/onboarding/hosting`, rendered
  * with the account screens' compact chrome. Without a live cloud session the
  * cloud card doesn't render at all: the account-less funnel has no cloud to
- * offer, so the choice is local or docker and nothing else.
+ * offer, so the choice is local or docker and nothing else. A native shell
+ * (the mobile apps) can't run an assistant at all, so the run-here options
+ * drop out of its funnel entirely — the choice is cloud (when a session
+ * backs it) or connecting to an existing assistant.
  */
 export function HostingScreen() {
   const { t } = useTranslation("account");
   const navigate = useNavigate();
   // The resolver's funnel fork reads the same verdict: a live cloud session.
   const hasCloudSession = useAuthStore((s) => s.cloudSession === "present");
+  const native = isNativePlatform();
   const [selected, setSelected] = useState<Remote>(
-    hasCloudSession ? "cloud" : "local",
+    hasCloudSession ? "cloud" : native ? "custom" : "local",
   );
 
   // The cloud card only exists when a live session can back it: without one
-  // the card is absent, not merely de-selected.
-  const options = hasCloudSession
-    ? HOSTING_OPTIONS
-    : HOSTING_OPTIONS.filter((opt) => opt.mode !== "cloud");
+  // the card is absent, not merely de-selected. A native shell's cards lose
+  // the run-here modes (nothing can run on the device).
+  const options = HOSTING_OPTIONS.filter((opt) => {
+    if (native && (opt.mode === "local" || opt.mode === "docker")) {
+      return false;
+    }
+    return hasCloudSession || opt.mode !== "cloud";
+  });
 
   const onContinue = () => {
     if (selected === "custom") {
