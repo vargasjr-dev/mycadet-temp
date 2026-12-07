@@ -14,9 +14,8 @@ export const LLM_PROVIDER_ENV_VAR_NAMES: Record<string, string> =
 
 /**
  * Search-provider env var names. Mirrors `SEARCH_PROVIDER_CATALOG` BYOK
- * entries — locally-maintained mirror of the canonical catalog in
- * `assistant/src/providers/` (the web-search catalog still ships via the
- * meta package shim).
+ * entries from the canonical catalog in `assistant/src/providers/`. The
+ * parity test checks this mirror without adding a runtime dependency.
  */
 export const SEARCH_PROVIDER_ENV_VAR_NAMES: Record<string, string> = {
   perplexity: "PERPLEXITY_API_KEY",
