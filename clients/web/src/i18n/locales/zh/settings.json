@@ -992,7 +992,8 @@
     "heartbeatRunFailed": "运行心跳失败。",
     "heartbeatSkipped": "心跳已跳过。",
     "heartbeatStarted": "心跳已启动。",
-    "heartbeatToggleFailed": "切换心跳失败。"
+    "heartbeatToggleFailed": "切换心跳失败。",
+    "heartbeatLimitChangeFailed": "更改心跳的花费上限失败。"
   },
   "voicePage": {
     "activationKeyLabel": "激活键：",

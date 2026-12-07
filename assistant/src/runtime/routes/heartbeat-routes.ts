@@ -19,6 +19,7 @@ import { listHeartbeatRuns } from "../../heartbeat/heartbeat-run-store.js";
 import { HeartbeatService } from "../../heartbeat/heartbeat-service.js";
 import { getConversation } from "../../persistence/conversation-crud.js";
 import { getUsageCostForConversationWindow } from "../../persistence/llm-usage-store.js";
+import { validateMaxRunCostUsd } from "../../schedule/run-cost-guard.js";
 import { resolveScheduleTimezone } from "../../schedule/schedule-timezone.js";
 import { readTextFileSync } from "../../util/fs.js";
 import { getWorkspacePromptPath } from "../../util/layout.js";
@@ -50,6 +51,12 @@ const HeartbeatConfigResponseSchema = z.object({
     .describe(
       "Timezone used for cron and active-hours evaluation after resolving heartbeat.timezone, then the user's configured or detected zone",
     ),
+  maxRunCostUsd: z
+    .number()
+    .nullable()
+    .describe(
+      "Most a single heartbeat run may spend on LLM calls, in USD; null means no limit",
+    ),
   nextRunAt: z.number().nullable(),
   lastRunAt: z.number().nullable(),
   success: z.boolean(),
@@ -66,6 +73,7 @@ function heartbeatConfigResponse() {
     cronExpression: heartbeat.cronExpression ?? null,
     timezone: heartbeat.timezone ?? null,
     effectiveTimezone: resolveScheduleTimezone(heartbeat.timezone),
+    maxRunCostUsd: heartbeat.maxRunCostUsd ?? null,
     nextRunAt: svc?.nextRunAt ?? null,
     lastRunAt: svc?.lastRunAt ?? null,
     success: true,
@@ -271,6 +279,13 @@ export const ROUTES: RouteDefinition[] = [
         .nullable()
         .optional()
         .describe("Timezone for cron and active-hours evaluation"),
+      maxRunCostUsd: z
+        .number()
+        .nullable()
+        .optional()
+        .describe(
+          "Most a single heartbeat run may spend on LLM calls, in USD (at least 0.01). A run that goes over is stopped. null removes the limit.",
+        ),
     }),
     responseBody: HeartbeatConfigResponseSchema,
     handler: async ({ body = {} }: RouteHandlerArgs) => {
@@ -302,6 +317,13 @@ export const ROUTES: RouteDefinition[] = [
       if ("timezone" in body) {
         heartbeatPatch.timezone =
           typeof body.timezone === "string" ? body.timezone : null;
+      }
+      if ("maxRunCostUsd" in body) {
+        const limitError = validateMaxRunCostUsd(body.maxRunCostUsd);
+        if (limitError) {
+          throw new BadRequestError(limitError);
+        }
+        heartbeatPatch.maxRunCostUsd = body.maxRunCostUsd;
       }
 
       try {

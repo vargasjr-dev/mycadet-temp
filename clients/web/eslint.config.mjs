@@ -355,6 +355,7 @@ const designLibraryEnforcedPaths = [
   // stay that way while the audit's leftovers are migrated elsewhere.
   "src/*.tsx",
   "src/components/external-anchor.tsx",
+  "src/components/optional-usd-field.tsx",
   "src/components/icons/**/*.tsx",
   "src/components/ios-widget-previews/**/*.tsx",
   "src/components/local-file/**/*.tsx",

@@ -1007,7 +1007,8 @@
     "heartbeatRunFailed": "No se pudo ejecutar el latido.",
     "heartbeatSkipped": "Latido omitido.",
     "heartbeatStarted": "Latido iniciado.",
-    "heartbeatToggleFailed": "No se pudo cambiar el latido."
+    "heartbeatToggleFailed": "No se pudo cambiar el latido.",
+    "heartbeatLimitChangeFailed": "No se pudo cambiar el límite de gasto del latido."
   },
   "voicePage": {
     "activationKeyLabel": "Tecla de activación:",

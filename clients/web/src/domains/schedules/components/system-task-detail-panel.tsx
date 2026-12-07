@@ -3,6 +3,7 @@ import { Play } from "lucide-react";
 
 import { DetailShellHeader } from "@/components/detail-shell";
 import { InsetDetailCard } from "@/components/inset-detail-card";
+import { OptionalUsdField } from "@/components/optional-usd-field";
 import { useTranslation } from "@/i18n";
 import { SCHEDULE_RUNS_PAGE_SIZE } from "@/domains/settings/api/schedules";
 import { ModelProfileRow } from "@/domains/settings/components/model-profile-row";
@@ -10,6 +11,7 @@ import { RecentRunsCard } from "@/domains/settings/components/recent-runs-card";
 import {
   consolidationSubtitle,
   flattenRunPages,
+  formatScheduleCost,
   formatTimestamp,
   heartbeatSubtitle,
   isBookkeepingRun,
@@ -17,6 +19,7 @@ import {
   retrospectiveSubtitle,
 } from "@/domains/settings/utils/schedule-formatters";
 import { toScheduleRun } from "@/domains/settings/utils/system-task-run-transforms";
+import { MIN_SPEND_AMOUNT_USD } from "@/utils/spending";
 import {
   consolidationRunsGetInfiniteOptions,
   heartbeatRunsGetInfiniteOptions,
@@ -244,6 +247,28 @@ export function SystemTaskDetailPanel({
                 <InfoRow
                   label={t("scheduleDetail.timezone")}
                   value={<span className="truncate">{heartbeatTimezone}</span>}
+                />
+              ) : null}
+              {/* Older assistants leave the limit out of the heartbeat config
+                  and cannot enforce it, so the row is offered only when the
+                  field is present. */}
+              {kind === "heartbeat" &&
+              heartbeatConfig?.maxRunCostUsd !== undefined ? (
+                <InfoRow
+                  label={t("scheduleDetail.spendLimit")}
+                  value={
+                    <OptionalUsdField
+                      value={heartbeatConfig.maxRunCostUsd}
+                      formatValue={formatScheduleCost}
+                      emptyLabel={t("scheduleDetail.noSpendLimit")}
+                      inputLabel={t("scheduleDetail.spendLimit")}
+                      editLabel={t("scheduleDetail.spendLimitEditAria")}
+                      invalidMessage={t("scheduleDetail.spendLimitInvalid")}
+                      min={MIN_SPEND_AMOUNT_USD}
+                      isSaving={systemTasks.isHeartbeatLimitSaving}
+                      onChange={systemTasks.setHeartbeatMaxRunCost}
+                    />
+                  }
                 />
               ) : null}
               {!isRetrospective ? (

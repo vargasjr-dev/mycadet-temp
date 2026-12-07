@@ -1083,7 +1083,8 @@
     "heartbeatRunFailed": "Failed to run heartbeat.",
     "heartbeatSkipped": "Heartbeat skipped.",
     "heartbeatStarted": "Heartbeat started.",
-    "heartbeatToggleFailed": "Failed to toggle heartbeat."
+    "heartbeatToggleFailed": "Failed to toggle heartbeat.",
+    "heartbeatLimitChangeFailed": "Failed to change the heartbeat's spending limit."
   },
   "voicePage": {
     "activationKeyLabel": "Activation Key:",

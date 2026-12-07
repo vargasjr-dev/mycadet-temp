@@ -992,7 +992,8 @@
     "heartbeatRunFailed": "Не удалось запустить пульс.",
     "heartbeatSkipped": "Пульс пропущен.",
     "heartbeatStarted": "Пульс запущен.",
-    "heartbeatToggleFailed": "Не удалось переключить пульс."
+    "heartbeatToggleFailed": "Не удалось переключить пульс.",
+    "heartbeatLimitChangeFailed": "Не удалось изменить лимит расходов пульса."
   },
   "voicePage": {
     "activationKeyLabel": "Клавиша активации:",

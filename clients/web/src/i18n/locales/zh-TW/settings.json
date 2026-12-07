@@ -985,7 +985,8 @@
     "heartbeatRunFailed": "執行心跳失敗。",
     "heartbeatSkipped": "心跳已跳過。",
     "heartbeatStarted": "心跳已啟動。",
-    "heartbeatToggleFailed": "切換心跳失敗。"
+    "heartbeatToggleFailed": "切換心跳失敗。",
+    "heartbeatLimitChangeFailed": "變更心跳的花費上限失敗。"
   },
   "voicePage": {
     "activationKeyLabel": "啟用金鑰：",
