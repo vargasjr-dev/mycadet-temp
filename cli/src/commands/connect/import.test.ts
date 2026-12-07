@@ -26,12 +26,6 @@ import { findAssistant } from "@mycadet/local-mode";
 import { loadGuardianToken, saveLockfileAssistant } from "@mycadet/local-mode";
 import { z } from "zod";
 import { readFileSync } from "node:fs";
-
-/** The lockfile as parsed JSON, for unchanged-state assertions. */
-const readLockfileFromDisk = (): Record<string, unknown> =>
-  JSON.parse(
-    readFileSync(join(testDir, "cadet", "lockfile.json"), "utf-8"),
-  ) as Record<string, unknown>;
 import { withPreconnect } from "../../__tests__/helpers/http.js";
 
 const HOST = "https://host.example.ts.net";
@@ -79,6 +73,12 @@ function approvedBody(overrides: Record<string, unknown> = {}) {
 
 /** The commands always send flat string-keyed JSON bodies. */
 const JsonRecord = z.record(z.string(), z.unknown());
+
+/** The lockfile as parsed JSON, for unchanged-state assertions. */
+const readLockfileFromDisk = (): Record<string, unknown> =>
+  JsonRecord.parse(
+    JSON.parse(readFileSync(join(testDir, "cadet", "lockfile.json"), "utf-8")),
+  );
 
 interface FetchCall {
   url: string;
