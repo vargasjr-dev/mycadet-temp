@@ -37,7 +37,7 @@ const listQuerySchema = z.object({
 const createBodySchema = z.object({
   content: z.string().min(1).describe("Comment text content"),
   author: z
-    .literal("user")
+    .enum(["user", "assistant"])
     .optional()
     .default("user")
     .describe("Comment author"),

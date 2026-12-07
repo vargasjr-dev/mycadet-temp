@@ -28,6 +28,15 @@ const steps: Step[] = [
     ],
   },
   {
+    name: "skill specs (plugin skills)",
+    command: [
+      "bun",
+      "../scripts/skills/lint-skill-spec.mjs",
+      "--dir",
+      "src/plugins/defaults/documents/skills",
+    ],
+  },
+  {
     name: "eslint",
     command: ["bunx", "eslint", ".", "--max-warnings", "3610"],
   },

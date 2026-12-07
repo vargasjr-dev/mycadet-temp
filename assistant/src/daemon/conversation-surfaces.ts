@@ -85,7 +85,6 @@ import { computerUseTarget } from "../tools/computer-use/target.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import { getLogger } from "../util/logger.js";
 import { isPlainObject } from "../util/object.js";
-import { safeStringSlice } from "../util/unicode.js";
 import type { Conversation } from "./conversation.js";
 import { buildConversationErrorMessage } from "./conversation-error.js";
 import { launchConversation } from "./conversation-launch.js";
@@ -1475,92 +1474,6 @@ export function openChannelSetupPanel(
 }
 
 /**
- * Handle content_changed action from document editor.
- * Auto-saves the document content to the app store.
- */
-function handleDocumentContentChanged(
-  ctx: Conversation,
-  surfaceId: string,
-  data?: Record<string, unknown>,
-): void {
-  if (!data) {
-    log.warn({ surfaceId }, "content_changed action missing data");
-    return;
-  }
-
-  const parsed = z
-    .object({
-      title: z.string().optional(),
-      content: z.string().optional(),
-      wordCount: z.number().optional(),
-    })
-    .safeParse(data);
-  if (!parsed.success) {
-    log.warn({ surfaceId }, "content_changed action has malformed data");
-    return;
-  }
-  const { title, content, wordCount } = parsed.data;
-
-  if (!title && !content) {
-    log.warn({ surfaceId }, "content_changed action missing title or content");
-    return;
-  }
-
-  // Find the app ID from the surface state
-  const surfaceState = ctx.surfaceState.get(surfaceId);
-  if (!surfaceState || surfaceState.surfaceType !== "dynamic_page") {
-    log.warn({ surfaceId }, "Surface not found or not a dynamic page");
-    return;
-  }
-
-  const appId = surfaceState.data.appId;
-
-  if (typeof appId !== "string" || !appId.startsWith("doc-")) {
-    // Not a document app, ignore
-    log.debug({ surfaceId, appId }, "Not a document app, skipping auto-save");
-    return;
-  }
-
-  try {
-    const app = getApp(appId);
-    if (!app) {
-      log.warn({ appId }, "Document app not found");
-      return;
-    }
-
-    // Regenerate the editor HTML with updated content
-    // We need to import the editor template dynamically
-    import("../tools/document/editor-template.js")
-      .then(({ generateEditorHTML }) => {
-        const updatedHtml = generateEditorHTML(
-          title || app.name,
-          content || "",
-        );
-
-        updateApp(appId, {
-          name: title || app.name,
-          description: `Document with ${wordCount ?? 0} words`,
-          preview:
-            content === undefined
-              ? undefined
-              : safeStringSlice(content, 0, 200),
-          htmlDefinition: updatedHtml,
-        });
-
-        log.info({ appId, wordCount }, "Document auto-saved");
-      })
-      .catch((err) => {
-        log.error(
-          { err, appId },
-          "Failed to import editor template for auto-save",
-        );
-      });
-  } catch (err) {
-    log.error({ err, appId }, "Failed to auto-save document");
-  }
-}
-
-/**
  * Handle state_update action from a dynamic page.
  * Accumulates state via shallow merge without triggering an LLM turn.
  */
@@ -2153,13 +2066,6 @@ export async function handleSurfaceAction(
       );
       return;
     }
-    if (actionId === "content_changed") {
-      log.debug(
-        { surfaceId },
-        "Content changed (history-restored, no surface state — skipping)",
-      );
-      return;
-    }
     if (actionId === "state_update") {
       if (data) {
         const existing = ctx.accumulatedSurfaceState.get(surfaceId) ?? {};
@@ -2371,13 +2277,6 @@ export async function handleSurfaceAction(
       { surfaceId, data },
       "Selection changed (non-terminal, not forwarding)",
     );
-    return;
-  }
-
-  // content_changed is a non-terminal state update for document auto-save
-  // Save the document content and don't forward to the conversation
-  if (actionId === "content_changed") {
-    handleDocumentContentChanged(ctx, surfaceId, data);
     return;
   }
 

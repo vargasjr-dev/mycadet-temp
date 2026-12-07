@@ -9,7 +9,8 @@
     "src/windows-compiled-worker-entry.ts!",
     "src/plugin-api/index.ts!",
     "src/api/index.ts!",
-    "src/config/bundled-skills/**/tools/**/*.ts"
+    "src/config/bundled-skills/**/tools/**/*.ts",
+    "src/plugins/defaults/documents/skills/document-editor/scripts/**/*.ts"
   ],
   "project": ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts"],
   "ignore": ["src/config/env.ts"],

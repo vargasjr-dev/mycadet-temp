@@ -5,11 +5,9 @@ import { z } from "zod";
 import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
 import { getDocumentById } from "./documents/document-store.js";
 import { getSqlite } from "./persistence/db-connection.js";
-import {
-  executeDocumentCreate,
-  executeDocumentUpdate,
-} from "./tools/document/document-tool.js";
-import type { ToolContext, ToolExecutionResult } from "./tools/types.js";
+import { setBroadcastOverrideForTesting } from "./runtime/assistant-event-hub.js";
+import { ROUTES } from "./runtime/routes/document-skill-routes.js";
+import type { RouteHandlerArgs } from "./runtime/routes/types.js";
 
 const CONVERSATION_ID = "conv-current";
 
@@ -17,20 +15,17 @@ const CONVERSATION_ID = "conv-current";
 const OPENING =
   "Remote work reshaped the office long before anyone had a name for it.";
 
-function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
-  return {
-    workingDir: "/tmp/project",
-    conversationId: CONVERSATION_ID,
-    trustClass: "trusted_contact",
-    executionChannel: "slack",
-    sendToClient: () => {},
-    ...overrides,
-  };
-}
+const createHandler: (args: RouteHandlerArgs) => unknown =
+  ROUTES.find((r) => r.operationId === "createSkillDocument")?.handler ??
+  (() => {
+    throw new Error("createSkillDocument route missing");
+  });
 
-function parseResult<T>(schema: z.ZodType<T>, result: ToolExecutionResult): T {
-  return schema.parse(JSON.parse(result.content));
-}
+const updateHandler: (args: RouteHandlerArgs) => unknown =
+  ROUTES.find((r) => r.operationId === "updateSkillDocument")?.handler ??
+  (() => {
+    throw new Error("updateSkillDocument route missing");
+  });
 
 function bootstrapDocumentTables(): void {
   resetDbForTesting();
@@ -105,31 +100,53 @@ function seedDocument(surfaceId: string, content: string): void {
     .run(surfaceId, CONVERSATION_ID, now);
 }
 
+const createdSchema = z.looseObject({ surface_id: z.string() });
+const updatedSchema = z.looseObject({
+  success: z.boolean(),
+  surface_id: z.string(),
+});
+
+function createDocumentRoute(body: {
+  title?: string;
+  initialContent?: string;
+}): { surface_id: string } {
+  return createdSchema.parse(
+    createHandler({
+      body: { conversationId: CONVERSATION_ID, ...body },
+    }),
+  );
+}
+
+function updateDocumentRoute(body: {
+  surfaceId?: string;
+  content: string;
+  mode?: string;
+}): { success: boolean; surface_id: string } {
+  return updatedSchema.parse(
+    updateHandler({
+      body: { conversationId: CONVERSATION_ID, ...body },
+    }),
+  );
+}
+
 describe("document append idempotency", () => {
   beforeEach(() => {
     bootstrapDocumentTables();
+    setBroadcastOverrideForTesting(() => {});
   });
 
-  test("an opening passed to both document_create and the first append lands once", () => {
-    const created = executeDocumentCreate(
-      { title: "Draft", initial_content: `# Draft\n\n${OPENING}` },
-      makeContext(),
-    );
-    const surfaceId = parseResult(
-      z.looseObject({ surface_id: z.string() }),
-      created,
-    ).surface_id;
+  test("an opening passed to both create and the first append lands once", () => {
+    const { surface_id: surfaceId } = createDocumentRoute({
+      title: "Draft",
+      initialContent: `# Draft\n\n${OPENING}`,
+    });
 
-    const result = executeDocumentUpdate(
-      {
-        surface_id: surfaceId,
-        content: `# Draft\n\n${OPENING}\n\nThe second paragraph carries the argument forward.`,
-        mode: "append",
-      },
-      makeContext(),
-    );
+    updateDocumentRoute({
+      surfaceId,
+      content: `# Draft\n\n${OPENING}\n\nThe second paragraph carries the argument forward.`,
+      mode: "append",
+    });
 
-    expect(result.isError).toBe(false);
     expect(getDocumentById(surfaceId)?.content).toBe(
       `# Draft\n\n${OPENING}\n\nThe second paragraph carries the argument forward.`,
     );
@@ -138,20 +155,13 @@ describe("document append idempotency", () => {
   test("an append that only restates the tail writes nothing", () => {
     seedDocument("doc-restate", `# Draft\n\n${OPENING}`);
 
-    const result = executeDocumentUpdate(
-      { surface_id: "doc-restate", content: OPENING, mode: "append" },
-      makeContext(),
-    );
+    const body = updateDocumentRoute({
+      surfaceId: "doc-restate",
+      content: OPENING,
+      mode: "append",
+    });
 
-    expect(result.isError).toBe(false);
-    const body = parseResult(
-      z.looseObject({ success: z.boolean(), message: z.string() }),
-      result,
-    );
     expect(body.success).toBe(true);
-    expect(body.message).toBe(
-      "Nothing appended: the content is already at the end of the document",
-    );
     expect(getDocumentById("doc-restate")?.content).toBe(
       `# Draft\n\n${OPENING}`,
     );
@@ -159,22 +169,21 @@ describe("document append idempotency", () => {
 
   test("the client is told what landed, not what was submitted", () => {
     seedDocument("doc-client", OPENING);
-    const sent: { markdown: unknown; mode: unknown }[] = [];
+    const sent: {
+      markdown: unknown;
+      mode: unknown;
+    }[] = [];
+    setBroadcastOverrideForTesting((message) => {
+      if (message.type === "document_editor_update") {
+        sent.push(message);
+      }
+    });
 
-    executeDocumentUpdate(
-      {
-        surface_id: "doc-client",
-        content: `${OPENING}\n\nAnd then the rest.`,
-        mode: "append",
-      },
-      makeContext({
-        sendToClient: (message) => {
-          if (message.type === "document_editor_update") {
-            sent.push({ markdown: message.markdown, mode: message.mode });
-          }
-        },
-      }),
-    );
+    updateDocumentRoute({
+      surfaceId: "doc-client",
+      content: `${OPENING}\n\nAnd then the rest.`,
+      mode: "append",
+    });
 
     expect(sent).toEqual([{ markdown: "And then the rest.", mode: "append" }]);
   });
@@ -184,10 +193,11 @@ describe("document append idempotency", () => {
   test("keeps a short repeated line, even back to back", () => {
     seedDocument("doc-refrain", "## Checklist\n\nTODO");
 
-    executeDocumentUpdate(
-      { surface_id: "doc-refrain", content: "TODO\n\nTODO", mode: "append" },
-      makeContext(),
-    );
+    updateDocumentRoute({
+      surfaceId: "doc-refrain",
+      content: "TODO\n\nTODO",
+      mode: "append",
+    });
 
     expect(getDocumentById("doc-refrain")?.content).toBe(
       "## Checklist\n\nTODO\n\nTODO\n\nTODO",
@@ -197,14 +207,11 @@ describe("document append idempotency", () => {
   test("keeps a repeated heading followed by new prose", () => {
     seedDocument("doc-heading", "# Weekly Notes\n\n## Monday");
 
-    executeDocumentUpdate(
-      {
-        surface_id: "doc-heading",
-        content: "## Monday\n\nShipped the importer.",
-        mode: "append",
-      },
-      makeContext(),
-    );
+    updateDocumentRoute({
+      surfaceId: "doc-heading",
+      content: "## Monday\n\nShipped the importer.",
+      mode: "append",
+    });
 
     expect(getDocumentById("doc-heading")?.content).toBe(
       "# Weekly Notes\n\n## Monday\n\n## Monday\n\nShipped the importer.",
@@ -214,10 +221,11 @@ describe("document append idempotency", () => {
   test("keeps a long paragraph that repeats something other than the tail", () => {
     seedDocument("doc-midway", `${OPENING}\n\nA later paragraph ends the doc.`);
 
-    executeDocumentUpdate(
-      { surface_id: "doc-midway", content: OPENING, mode: "append" },
-      makeContext(),
-    );
+    updateDocumentRoute({
+      surfaceId: "doc-midway",
+      content: OPENING,
+      mode: "append",
+    });
 
     expect(getDocumentById("doc-midway")?.content).toBe(
       `${OPENING}\n\nA later paragraph ends the doc.\n\n${OPENING}`,
@@ -227,14 +235,11 @@ describe("document append idempotency", () => {
   test("keeps content whose repetition starts partway into the append", () => {
     seedDocument("doc-partway", `# Draft\n\n${OPENING}`);
 
-    executeDocumentUpdate(
-      {
-        surface_id: "doc-partway",
-        content: `A fresh lead-in.\n\n${OPENING}`,
-        mode: "append",
-      },
-      makeContext(),
-    );
+    updateDocumentRoute({
+      surfaceId: "doc-partway",
+      content: `A fresh lead-in.\n\n${OPENING}`,
+      mode: "append",
+    });
 
     expect(getDocumentById("doc-partway")?.content).toBe(
       `# Draft\n\n${OPENING}\n\nA fresh lead-in.\n\n${OPENING}`,
@@ -244,10 +249,11 @@ describe("document append idempotency", () => {
   test("replace mode is never deduplicated", () => {
     seedDocument("doc-replace", OPENING);
 
-    executeDocumentUpdate(
-      { surface_id: "doc-replace", content: OPENING, mode: "replace" },
-      makeContext(),
-    );
+    updateDocumentRoute({
+      surfaceId: "doc-replace",
+      content: OPENING,
+      mode: "replace",
+    });
 
     expect(getDocumentById("doc-replace")?.content).toBe(OPENING);
   });

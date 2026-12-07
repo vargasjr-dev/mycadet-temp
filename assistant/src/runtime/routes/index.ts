@@ -65,6 +65,7 @@ import { ROUTES as DESKTOP_SETUP_ROUTES } from "./desktop-setup-routes.js";
 import { ROUTES as DIAGNOSTICS_ROUTES } from "./diagnostics-routes.js";
 import { ROUTES as DISK_PRESSURE_ROUTES } from "./disk-pressure-routes.js";
 import { ROUTES as DOCUMENT_COMMENT_ROUTES } from "./document-comments-routes.js";
+import { ROUTES as DOCUMENT_SKILL_ROUTES } from "./document-skill-routes.js";
 import { ROUTES as DOCUMENT_ROUTES } from "./documents-routes.js";
 import { ROUTES as DOMAIN_ROUTES } from "./domain-routes.js";
 import { ROUTES as EMAIL_ROUTES } from "./email-routes.js";
@@ -212,6 +213,7 @@ export const ROUTES: RouteDefinition[] = [
   ...DOMAIN_ROUTES,
   ...DOCUMENT_COMMENT_ROUTES,
   ...DOCUMENT_ROUTES,
+  ...DOCUMENT_SKILL_ROUTES,
   ...EMAIL_ROUTES,
   ...EVENTS_ROUTES,
   ...FILING_ROUTES,

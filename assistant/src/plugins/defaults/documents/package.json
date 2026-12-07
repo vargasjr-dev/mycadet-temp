@@ -1,7 +1,7 @@
 {
   "name": "default-documents",
   "version": "1.0.0",
-  "description": "First-party default plugin contributing the open-document runtime injectors (active documents and their open comments).",
+  "description": "First-party default plugin contributing the open-document runtime injectors (active documents and their open comments) and the document-editor skill, whose scripts drive the daemon's document routes.",
   "private": true,
   "license": "MIT",
   "type": "module",

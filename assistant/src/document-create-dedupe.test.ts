@@ -8,28 +8,14 @@ import {
   getDocumentsForConversation,
 } from "./documents/document-store.js";
 import { getSqlite } from "./persistence/db-connection.js";
-import { executeDocumentCreate } from "./tools/document/document-tool.js";
-import type { ToolContext, ToolExecutionResult } from "./tools/types.js";
+import { ROUTES } from "./runtime/routes/document-skill-routes.js";
+import type { RouteHandlerArgs } from "./runtime/routes/types.js";
 
-function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
-  return {
-    workingDir: "/tmp/project",
-    conversationId: "conv-current",
-    trustClass: "trusted_contact",
-    executionChannel: "slack",
-    sendToClient: () => {},
-    ...overrides,
-  };
-}
-
-function parseResult<T>(schema: z.ZodType<T>, result: ToolExecutionResult): T {
-  return schema.parse(JSON.parse(result.content));
-}
-
-const documentReuseResultSchema = z.looseObject({
-  surface_id: z.string(),
-  reused: z.boolean().optional(),
-});
+const createHandler: (args: RouteHandlerArgs) => unknown =
+  ROUTES.find((r) => r.operationId === "createSkillDocument")?.handler ??
+  (() => {
+    throw new Error("createSkillDocument route missing");
+  });
 
 function bootstrapDocumentTables(): void {
   resetDbForTesting();
@@ -109,7 +95,21 @@ function seedDocument(params: {
     .run(params.surfaceId, params.conversationId, params.createdAt);
 }
 
-describe("executeDocumentCreate — dedupe empty same-title document", () => {
+function createDocumentRoute(body: {
+  title?: string;
+  initialContent?: string;
+}): { surface_id: string; reused?: boolean } {
+  return documentReuseResultSchema.parse(
+    createHandler({ body: { conversationId: "conv-current", ...body } }),
+  );
+}
+
+const documentReuseResultSchema = z.looseObject({
+  surface_id: z.string(),
+  reused: z.boolean().optional(),
+});
+
+describe("createSkillDocument — dedupe empty same-title document", () => {
   beforeEach(() => {
     bootstrapDocumentTables();
   });
@@ -124,22 +124,12 @@ describe("executeDocumentCreate — dedupe empty same-title document", () => {
       createdAt: Date.now(),
     });
 
-    const result = executeDocumentCreate(
-      { title: "My Post", initial_content: "Hello" },
-      makeContext(),
-    );
-    expect(result.isError).toBe(false);
-    const body = parseResult(
-      z.looseObject({
-        surface_id: z.string(),
-        reused: z.boolean().optional(),
-        message: z.string().optional(),
-      }),
-      result,
-    );
+    const body = createDocumentRoute({
+      title: "My Post",
+      initialContent: "Hello",
+    });
     expect(body.surface_id).toBe(seededId);
     expect(body.reused).toBe(true);
-    expect(body.message).toBe("Document editor reopened (deduped empty draft)");
 
     expect(getDocumentById(seededId)?.content).toBe("Hello");
     expect(getDocumentsForConversation("conv-current").length).toBe(1);
@@ -155,12 +145,7 @@ describe("executeDocumentCreate — dedupe empty same-title document", () => {
       createdAt: Date.now(),
     });
 
-    const result = executeDocumentCreate(
-      { title: "My Post", initial_content: "" },
-      makeContext(),
-    );
-    expect(result.isError).toBe(false);
-    const body = parseResult(documentReuseResultSchema, result);
+    const body = createDocumentRoute({ title: "My Post", initialContent: "" });
     expect(body.reused).toBeUndefined();
     expect(body.surface_id).not.toBe(seededId);
     expect(getDocumentsForConversation("conv-current").length).toBe(2);
@@ -176,12 +161,10 @@ describe("executeDocumentCreate — dedupe empty same-title document", () => {
       createdAt: Date.now(),
     });
 
-    const result = executeDocumentCreate(
-      { title: "My Post", initial_content: "Hello" },
-      makeContext(),
-    );
-    expect(result.isError).toBe(false);
-    const body = parseResult(documentReuseResultSchema, result);
+    const body = createDocumentRoute({
+      title: "My Post",
+      initialContent: "Hello",
+    });
     expect(body.reused).toBeUndefined();
     expect(body.surface_id).not.toBe(seededId);
     expect(getDocumentById(seededId)?.content).toBe("already drafted");
@@ -199,12 +182,10 @@ describe("executeDocumentCreate — dedupe empty same-title document", () => {
       createdAt: Date.now() - 10 * 60 * 1000,
     });
 
-    const result = executeDocumentCreate(
-      { title: "My Post", initial_content: "Hello" },
-      makeContext(),
-    );
-    expect(result.isError).toBe(false);
-    const body = parseResult(documentReuseResultSchema, result);
+    const body = createDocumentRoute({
+      title: "My Post",
+      initialContent: "Hello",
+    });
     expect(body.reused).toBeUndefined();
     expect(body.surface_id).not.toBe(seededId);
     expect(getDocumentById(seededId)?.content).toBe("");

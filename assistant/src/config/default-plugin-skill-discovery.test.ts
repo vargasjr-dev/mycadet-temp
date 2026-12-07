@@ -147,12 +147,19 @@ describe("default plugin resident skills", () => {
     expect(skills.map((skill) => skill.id)).toEqual(["qa-valid-skill"]);
   });
 
-  test("getDefaultPluginSkillRoots reports no roots until a default plugin ships skills", () => {
-    // Every root it reports must be a `default-`-prefixed plugin name; today no
-    // default plugin ships a `skills/` directory, so the set is empty.
-    for (const root of getDefaultPluginSkillRoots()) {
+  test("getDefaultPluginSkillRoots reports the plugins that ship skills", () => {
+    // Every root it reports must be a `default-`-prefixed plugin name. The
+    // documents plugin ships the document-editor skill, so the set is no
+    // longer empty.
+    const roots = getDefaultPluginSkillRoots();
+    for (const root of roots) {
       expect(root.pluginName).toMatch(/^default-[a-z0-9-]+$/);
     }
-    expect(getDefaultPluginSkillRoots()).toEqual([]);
+    expect(roots).toEqual([
+      {
+        pluginName: "default-documents",
+        skillsDir: expect.stringMatching(/defaults\/documents\/skills$/),
+      },
+    ]);
   });
 });

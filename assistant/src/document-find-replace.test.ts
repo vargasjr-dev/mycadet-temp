@@ -5,49 +5,21 @@ import { z } from "zod";
 import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
 import { getDocumentById } from "./documents/document-store.js";
 import { getSqlite } from "./persistence/db-connection.js";
-import {
-  executeDocumentFind,
-  executeDocumentReplaceText,
-} from "./tools/document/document-tool.js";
-import type { ToolContext, ToolExecutionResult } from "./tools/types.js";
+import { setBroadcastOverrideForTesting } from "./runtime/assistant-event-hub.js";
+import { ROUTES } from "./runtime/routes/document-skill-routes.js";
+import type { RouteHandlerArgs } from "./runtime/routes/types.js";
 
-function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
-  return {
-    workingDir: "/tmp/project",
-    conversationId: "conv-current",
-    trustClass: "trusted_contact",
-    executionChannel: "slack",
-    ...overrides,
-  };
-}
+const findHandler: (args: RouteHandlerArgs) => unknown =
+  ROUTES.find((r) => r.operationId === "findInSkillDocument")?.handler ??
+  (() => {
+    throw new Error("findInSkillDocument route missing");
+  });
 
-function parseResult<T>(schema: z.ZodType<T>, result: ToolExecutionResult): T {
-  return schema.parse(JSON.parse(result.content));
-}
-
-const findResultSchema = z.looseObject({
-  success: z.boolean(),
-  surface_id: z.string().optional(),
-  query: z.string().optional(),
-  total_matches: z.number().optional(),
-  matches: z
-    .array(
-      z.looseObject({
-        line_number: z.number(),
-        line_content: z.string(),
-        match_start: z.number(),
-        match_end: z.number(),
-        match_text: z.string(),
-      }),
-    )
-    .optional(),
-  error: z.string().optional(),
-});
-const operationResultSchema = z.looseObject({
-  success: z.boolean(),
-  replacements_made: z.number(),
-  content_changed: z.boolean(),
-});
+const replaceHandler: (args: RouteHandlerArgs) => unknown =
+  ROUTES.find((r) => r.operationId === "replaceInSkillDocument")?.handler ??
+  (() => {
+    throw new Error("replaceInSkillDocument route missing");
+  });
 
 function bootstrapDocumentTables(): void {
   resetDbForTesting();
@@ -127,6 +99,58 @@ function seedDocument(params: {
     .run(params.surfaceId, params.conversationId, params.updatedAt);
 }
 
+interface FindBody {
+  query: string;
+  regex?: boolean;
+  caseSensitive?: boolean;
+}
+
+const findResultSchema = z.looseObject({
+  success: z.boolean(),
+  total_matches: z.number(),
+  matches: z.array(
+    z.looseObject({
+      line_number: z.number(),
+      line_content: z.string(),
+      match_start: z.number(),
+      match_end: z.number(),
+      match_text: z.string(),
+    }),
+  ),
+});
+
+function findDocumentRoute(surfaceId: string, body: FindBody) {
+  return findResultSchema.parse(
+    findHandler({
+      pathParams: { id: surfaceId },
+      body: { conversationId: "conv-current", ...body },
+    }),
+  );
+}
+
+interface ReplaceBody {
+  find: string;
+  replace?: string;
+  regex?: boolean;
+  caseSensitive?: boolean;
+  maxReplacements?: number;
+}
+
+const replaceResultSchema = z.looseObject({
+  success: z.boolean(),
+  replacements_made: z.number(),
+  content_changed: z.boolean(),
+});
+
+function replaceDocumentRoute(surfaceId: string, body: ReplaceBody) {
+  return replaceResultSchema.parse(
+    replaceHandler({
+      pathParams: { id: surfaceId },
+      body: { conversationId: "conv-current", ...body },
+    }),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // document_find tests
 // ---------------------------------------------------------------------------
@@ -139,9 +163,10 @@ const MULTILINE_CONTENT = [
   "Final line with special chars: foo-bar_baz",
 ].join("\n");
 
-describe("document_find", () => {
+describe("findInSkillDocument", () => {
   beforeEach(() => {
     bootstrapDocumentTables();
+    setBroadcastOverrideForTesting(() => {});
     seedDocument({
       surfaceId: "doc-find-test",
       conversationId: "conv-current",
@@ -159,100 +184,88 @@ describe("document_find", () => {
   });
 
   test("literal search finds exact matches with correct line numbers", () => {
-    const result = executeDocumentFind(
-      { surface_id: "doc-find-test", query: "Hello" },
-      makeContext(),
-    );
-    const body = parseResult(findResultSchema, result);
+    const body = findDocumentRoute("doc-find-test", { query: "Hello" });
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(3);
-    expect(body.matches![0].line_number).toBe(1);
-    expect(body.matches![0].match_text).toBe("Hello");
-    expect(body.matches![1].line_number).toBe(3);
-    expect(body.matches![1].match_text).toBe("hello");
-    expect(body.matches![2].line_number).toBe(4);
-    expect(body.matches![2].match_text).toBe("HELLO");
+    expect(body.matches[0].line_number).toBe(1);
+    expect(body.matches[0].match_text).toBe("Hello");
+    expect(body.matches[1].line_number).toBe(3);
+    expect(body.matches[1].match_text).toBe("hello");
+    expect(body.matches[2].line_number).toBe(4);
+    expect(body.matches[2].match_text).toBe("HELLO");
   });
 
   test("case-insensitive search (default) matches regardless of case", () => {
-    const result = executeDocumentFind(
-      { surface_id: "doc-find-test", query: "hello" },
-      makeContext(),
-    );
-    const body = parseResult(findResultSchema, result);
+    const body = findDocumentRoute("doc-find-test", { query: "hello" });
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(3);
-    const lineNumbers = body.matches!.map((m) => m.line_number);
+    const lineNumbers = body.matches.map((m) => m.line_number);
     expect(lineNumbers).toEqual([1, 3, 4]);
   });
 
   test("case-sensitive search only matches exact case", () => {
-    const result = executeDocumentFind(
-      { surface_id: "doc-find-test", query: "Hello", case_sensitive: true },
-      makeContext(),
-    );
-    const body = parseResult(findResultSchema, result);
+    const body = findDocumentRoute("doc-find-test", {
+      query: "Hello",
+      caseSensitive: true,
+    });
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(1);
-    expect(body.matches![0].line_number).toBe(1);
-    expect(body.matches![0].match_text).toBe("Hello");
+    expect(body.matches[0].line_number).toBe(1);
+    expect(body.matches[0].match_text).toBe("Hello");
   });
 
   test("regex search works", () => {
-    const result = executeDocumentFind(
-      { surface_id: "doc-find-test", query: "\\d+", regex: true },
-      makeContext(),
-    );
-    const body = parseResult(findResultSchema, result);
+    const body = findDocumentRoute("doc-find-test", {
+      query: "\\d+",
+      regex: true,
+    });
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(2);
-    expect(body.matches![0].match_text).toBe("42");
-    expect(body.matches![0].line_number).toBe(2);
-    expect(body.matches![1].match_text).toBe("100");
-    expect(body.matches![1].line_number).toBe(2);
+    expect(body.matches[0].match_text).toBe("42");
+    expect(body.matches[0].line_number).toBe(2);
+    expect(body.matches[1].match_text).toBe("100");
+    expect(body.matches[1].line_number).toBe(2);
   });
 
-  test("invalid regex returns error gracefully", () => {
-    const result = executeDocumentFind(
-      { surface_id: "doc-find-test", query: "[invalid", regex: true },
-      makeContext(),
-    );
-    const body = parseResult(findResultSchema, result);
-
-    expect(result.isError).toBe(true);
-    expect(body.success).toBe(false);
-    expect(body.error).toMatch(/Invalid regex/);
+  test("invalid regex fails with a clean error", () => {
+    expect(() =>
+      findDocumentRoute("doc-find-test", { query: "[invalid", regex: true }),
+    ).toThrow(/Invalid regex/);
   });
 
   test("no matches returns success with empty array", () => {
-    const result = executeDocumentFind(
-      { surface_id: "doc-find-test", query: "nonexistent-text-xyz" },
-      makeContext(),
-    );
-    const body = parseResult(findResultSchema, result);
+    const body = findDocumentRoute("doc-find-test", {
+      query: "nonexistent-text-xyz",
+    });
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(0);
     expect(body.matches).toEqual([]);
   });
 
-  test("access control blocks non-guardian from searching documents outside their conversation", () => {
-    const result = executeDocumentFind(
-      { surface_id: "doc-other-conv", query: "secret" },
-      makeContext({
-        trustClass: "trusted_contact",
-        executionChannel: "slack",
-        conversationId: "conv-current",
+  test("a contained principal cannot search documents outside its conversation", () => {
+    expect(() =>
+      findHandler({
+        pathParams: { id: "doc-other-conv" },
+        body: { conversationId: "conv-current", query: "secret" },
+        headers: {},
       }),
-    );
+    ).toThrow(/Document not found/);
+  });
 
-    expect(result.isError).toBe(true);
-    const body = parseResult(findResultSchema, result);
-    expect(body.error).toBe("Document not found");
+  test("a local principal searches across conversations", () => {
+    const result = findHandler({
+      pathParams: { id: "doc-other-conv" },
+      body: { conversationId: "conv-current", query: "secret" },
+      headers: { "x-cadet-principal-type": "local" },
+    });
+    const body = findResultSchema.parse(result);
+    expect(body.success).toBe(true);
+    expect(body.total_matches).toBe(1);
   });
 
   test("results are capped at 50 matches", () => {
@@ -265,25 +278,22 @@ describe("document_find", () => {
       updatedAt: 3000,
     });
 
-    const result = executeDocumentFind(
-      { surface_id: "doc-many-matches", query: "match" },
-      makeContext(),
-    );
-    const body = parseResult(findResultSchema, result);
+    const body = findDocumentRoute("doc-many-matches", { query: "match" });
 
     expect(body.success).toBe(true);
     expect(body.total_matches).toBe(100);
-    expect(body.matches!.length).toBe(50);
+    expect(body.matches.length).toBe(50);
   });
 });
 
 // ---------------------------------------------------------------------------
-// document_replace_text tests
+// replaceInSkillDocument tests
 // ---------------------------------------------------------------------------
 
-describe("document_replace_text", () => {
+describe("replaceInSkillDocument", () => {
   beforeEach(() => {
     bootstrapDocumentTables();
+    setBroadcastOverrideForTesting(() => {});
     seedDocument({
       surfaceId: "doc-replace",
       conversationId: "conv-current",
@@ -301,11 +311,10 @@ describe("document_replace_text", () => {
   });
 
   test("literal replace replaces all occurrences", () => {
-    const result = executeDocumentReplaceText(
-      { surface_id: "doc-replace", find: "foo", replace: "qux" },
-      makeContext({ sendToClient: () => {} }),
-    );
-    const body = parseResult(operationResultSchema, result);
+    const body = replaceDocumentRoute("doc-replace", {
+      find: "foo",
+      replace: "qux",
+    });
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(3);
     expect(body.content_changed).toBe(true);
@@ -320,14 +329,10 @@ describe("document_replace_text", () => {
       content: "Foo FOO foo",
       updatedAt: 3000,
     });
-    const result = executeDocumentReplaceText(
-      { surface_id: "doc-case", find: "foo", replace: "x" },
-      makeContext({ sendToClient: () => {} }),
-    );
-    const body = parseResult(
-      z.looseObject({ success: z.boolean(), replacements_made: z.number() }),
-      result,
-    );
+    const body = replaceDocumentRoute("doc-case", {
+      find: "foo",
+      replace: "x",
+    });
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(3);
     expect(getDocumentById("doc-case")?.content).toBe("x x x");
@@ -341,19 +346,11 @@ describe("document_replace_text", () => {
       content: "Foo FOO foo",
       updatedAt: 3000,
     });
-    const result = executeDocumentReplaceText(
-      {
-        surface_id: "doc-case-sensitive",
-        find: "foo",
-        replace: "x",
-        case_sensitive: true,
-      },
-      makeContext({ sendToClient: () => {} }),
-    );
-    const body = parseResult(
-      z.looseObject({ success: z.boolean(), replacements_made: z.number() }),
-      result,
-    );
+    const body = replaceDocumentRoute("doc-case-sensitive", {
+      find: "foo",
+      replace: "x",
+      caseSensitive: true,
+    });
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(1);
     expect(getDocumentById("doc-case-sensitive")?.content).toBe("Foo FOO x");
@@ -367,20 +364,12 @@ describe("document_replace_text", () => {
       content: "user1@example user2@test",
       updatedAt: 3000,
     });
-    const result = executeDocumentReplaceText(
-      {
-        surface_id: "doc-regex",
-        find: "(\\w+)@(\\w+)",
-        replace: "$2/$1",
-        regex: true,
-        case_sensitive: true,
-      },
-      makeContext({ sendToClient: () => {} }),
-    );
-    const body = parseResult(
-      z.looseObject({ success: z.boolean(), replacements_made: z.number() }),
-      result,
-    );
+    const body = replaceDocumentRoute("doc-regex", {
+      find: "(\\w+)@(\\w+)",
+      replace: "$2/$1",
+      regex: true,
+      caseSensitive: true,
+    });
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(2);
     expect(getDocumentById("doc-regex")?.content).toBe(
@@ -388,36 +377,22 @@ describe("document_replace_text", () => {
     );
   });
 
-  test("invalid regex returns clean error", () => {
-    const result = executeDocumentReplaceText(
-      {
-        surface_id: "doc-replace",
+  test("invalid regex fails with a clean error", () => {
+    expect(() =>
+      replaceDocumentRoute("doc-replace", {
         find: "[invalid",
         replace: "x",
         regex: true,
-      },
-      makeContext({ sendToClient: () => {} }),
-    );
-    const body = parseResult(
-      z.looseObject({ success: z.boolean(), error: z.string() }),
-      result,
-    );
-    expect(body.success).toBe(false);
-    expect(body.error).toMatch(/Invalid regex/);
-    expect(result.isError).toBe(true);
+      }),
+    ).toThrow(/Invalid regex/);
   });
 
   test("max_replacements limits substitutions", () => {
-    const result = executeDocumentReplaceText(
-      {
-        surface_id: "doc-replace",
-        find: "foo",
-        replace: "qux",
-        max_replacements: 1,
-      },
-      makeContext({ sendToClient: () => {} }),
-    );
-    const body = parseResult(operationResultSchema, result);
+    const body = replaceDocumentRoute("doc-replace", {
+      find: "foo",
+      replace: "qux",
+      maxReplacements: 1,
+    });
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(1);
     expect(body.content_changed).toBe(true);
@@ -432,18 +407,13 @@ describe("document_replace_text", () => {
       content: "a@b c@d e@f",
       updatedAt: 3000,
     });
-    const result = executeDocumentReplaceText(
-      {
-        surface_id: "doc-regex-limit",
-        find: "(\\w+)@(\\w+)",
-        replace: "$2/$1",
-        regex: true,
-        case_sensitive: true,
-        max_replacements: 2,
-      },
-      makeContext({ sendToClient: () => {} }),
-    );
-    const body = parseResult(operationResultSchema, result);
+    const body = replaceDocumentRoute("doc-regex-limit", {
+      find: "(\\w+)@(\\w+)",
+      replace: "$2/$1",
+      regex: true,
+      caseSensitive: true,
+      maxReplacements: 2,
+    });
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(2);
     expect(body.content_changed).toBe(true);
@@ -451,11 +421,10 @@ describe("document_replace_text", () => {
   });
 
   test("no matches returns success with zero replacements", () => {
-    const result = executeDocumentReplaceText(
-      { surface_id: "doc-replace", find: "nonexistent", replace: "x" },
-      makeContext({ sendToClient: () => {} }),
-    );
-    const body = parseResult(operationResultSchema, result);
+    const body = replaceDocumentRoute("doc-replace", {
+      find: "nonexistent",
+      replace: "x",
+    });
     expect(body.success).toBe(true);
     expect(body.replacements_made).toBe(0);
     expect(body.content_changed).toBe(false);
@@ -466,51 +435,48 @@ describe("document_replace_text", () => {
     const before = getDocumentById("doc-replace");
     expect(before?.wordCount).toBe(5);
 
-    executeDocumentReplaceText(
-      { surface_id: "doc-replace", find: "foo", replace: "one two" },
-      makeContext({ sendToClient: () => {} }),
-    );
+    replaceDocumentRoute("doc-replace", { find: "foo", replace: "one two" });
     const after = getDocumentById("doc-replace");
     expect(after?.wordCount).toBe(8);
   });
 
-  test("access control blocks non-guardian from other conversations", () => {
-    const remoteContext = makeContext({
-      trustClass: "trusted_contact",
-      executionChannel: "slack",
-      sendToClient: () => {},
-    });
-    const result = executeDocumentReplaceText(
-      { surface_id: "doc-other", find: "other", replace: "x" },
-      remoteContext,
-    );
-    expect(result.isError).toBe(true);
-    const body = parseResult(z.looseObject({ error: z.string() }), result);
-    expect(body.error).toBe("Document not found");
+  test("a contained principal cannot replace in another conversation's document", () => {
+    expect(() =>
+      replaceHandler({
+        pathParams: { id: "doc-other" },
+        body: { conversationId: "conv-current", find: "other", replace: "x" },
+        headers: {},
+      }),
+    ).toThrow(/Document not found/);
     expect(getDocumentById("doc-other")?.content).toBe("other content");
   });
 
-  test("client is notified via sendToClient with updated content", () => {
-    const messages: unknown[] = [];
-    const sendToClient = (msg: unknown) => {
-      messages.push(msg);
-    };
-    executeDocumentReplaceText(
-      { surface_id: "doc-replace", find: "foo", replace: "qux" },
-      makeContext({ sendToClient }),
-    );
+  test("the client is told the content that landed", () => {
+    const messages: {
+      type: string;
+      surfaceId: string;
+      markdown: string;
+      mode: string;
+    }[] = [];
+    setBroadcastOverrideForTesting((message) => {
+      const captured = z
+        .looseObject({
+          type: z.string(),
+          surfaceId: z.string(),
+          markdown: z.string(),
+          mode: z.string(),
+        })
+        .safeParse(message);
+      if (captured.success) {
+        messages.push(captured.data);
+      }
+    });
+
+    replaceDocumentRoute("doc-replace", { find: "foo", replace: "qux" });
     expect(messages).toHaveLength(1);
-    const msg = z
-      .looseObject({
-        type: z.string(),
-        surfaceId: z.string(),
-        markdown: z.string(),
-        mode: z.string(),
-      })
-      .parse(messages[0]);
-    expect(msg.type).toBe("document_editor_update");
-    expect(msg.surfaceId).toBe("doc-replace");
-    expect(msg.mode).toBe("replace");
-    expect(msg.markdown).toBe("qux bar qux baz qux");
+    expect(messages[0].type).toBe("document_editor_update");
+    expect(messages[0].surfaceId).toBe("doc-replace");
+    expect(messages[0].mode).toBe("replace");
+    expect(messages[0].markdown).toBe("qux bar qux baz qux");
   });
 });

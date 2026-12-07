@@ -5,25 +5,14 @@ import { z } from "zod";
 import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
 import { getDocumentById } from "./documents/document-store.js";
 import { getSqlite } from "./persistence/db-connection.js";
-import { executeDocumentUpdate } from "./tools/document/document-tool.js";
-import type { ToolContext, ToolExecutionResult } from "./tools/types.js";
+import { ROUTES } from "./runtime/routes/document-skill-routes.js";
+import type { RouteHandlerArgs } from "./runtime/routes/types.js";
 
-function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
-  return {
-    workingDir: "/tmp/project",
-    conversationId: "conv-current",
-    trustClass: "trusted_contact",
-    executionChannel: "slack",
-    sendToClient: () => {},
-    ...overrides,
-  };
-}
-
-function parseResult<T>(schema: z.ZodType<T>, result: ToolExecutionResult): T {
-  return schema.parse(JSON.parse(result.content));
-}
-
-const surfaceResultSchema = z.looseObject({ surface_id: z.string() });
+const updateHandler: (args: RouteHandlerArgs) => unknown =
+  ROUTES.find((r) => r.operationId === "updateSkillDocument")?.handler ??
+  (() => {
+    throw new Error("updateSkillDocument route missing");
+  });
 
 function bootstrapDocumentTables(): void {
   resetDbForTesting();
@@ -104,7 +93,22 @@ function seedDocument(params: {
     .run(params.surfaceId, params.conversationId, params.createdAt);
 }
 
-describe("executeDocumentUpdate — default surface_id resolution", () => {
+const surfaceResultSchema = z.looseObject({
+  success: z.boolean().optional(),
+  surface_id: z.string(),
+});
+
+function updateDocumentRoute(body: {
+  surfaceId?: string;
+  content?: string;
+  mode?: string;
+}): { success?: boolean; surface_id: string } {
+  return surfaceResultSchema.parse(
+    updateHandler({ body: { conversationId: "conv-current", ...body } }),
+  );
+}
+
+describe("updateSkillDocument — default surface_id resolution", () => {
   beforeEach(() => {
     bootstrapDocumentTables();
   });
@@ -119,16 +123,11 @@ describe("executeDocumentUpdate — default surface_id resolution", () => {
       createdAt: Date.now(),
     });
 
-    const result = executeDocumentUpdate(
-      { content: "## Section two", mode: "append" },
-      makeContext(),
-    );
+    const body = updateDocumentRoute({
+      content: "## Section two",
+      mode: "append",
+    });
 
-    expect(result.isError).toBe(false);
-    const body = parseResult(
-      z.looseObject({ surface_id: z.string(), success: z.boolean() }),
-      result,
-    );
     expect(body.success).toBe(true);
     expect(body.surface_id).toBe(surfaceId);
     expect(getDocumentById(surfaceId)?.content).toBe(
@@ -155,10 +154,8 @@ describe("executeDocumentUpdate — default surface_id resolution", () => {
       updatedAt: now,
     });
 
-    const result = executeDocumentUpdate({ content: "more" }, makeContext());
+    const body = updateDocumentRoute({ content: "more" });
 
-    expect(result.isError).toBe(false);
-    const body = parseResult(surfaceResultSchema, result);
     expect(body.surface_id).toBe("doc-fresh");
     expect(getDocumentById("doc-fresh")?.content).toBe("fresh\n\nmore");
     expect(getDocumentById("doc-old")?.content).toBe("old");
@@ -183,59 +180,25 @@ describe("executeDocumentUpdate — default surface_id resolution", () => {
       updatedAt: now,
     });
 
-    const result = executeDocumentUpdate(
-      { surface_id: "doc-target", content: "hit" },
-      makeContext(),
-    );
+    const body = updateDocumentRoute({
+      surfaceId: "doc-target",
+      content: "hit",
+    });
 
-    expect(result.isError).toBe(false);
-    expect(parseResult(surfaceResultSchema, result).surface_id).toBe(
-      "doc-target",
-    );
+    expect(body.surface_id).toBe("doc-target");
     expect(getDocumentById("doc-target")?.content).toBe("target\n\nhit");
     expect(getDocumentById("doc-fresh")?.content).toBe("fresh");
   });
 
   test("errors helpfully when the conversation has no document", () => {
-    const result = executeDocumentUpdate(
-      { content: "orphan chunk" },
-      makeContext(),
+    getSqlite()
+      .query(
+        `INSERT OR IGNORE INTO conversations (id, created_at) VALUES (?, ?)`,
+      )
+      .run("conv-current", Date.now());
+    expect(() => updateDocumentRoute({ content: "orphan chunk" })).toThrow(
+      /no document is open/,
     );
-
-    expect(result.isError).toBe(true);
-    expect(result.content).toContain("no document is open");
-    expect(result.content).toContain("document_create");
-  });
-
-  test("reports success when no client is connected to render the edit", () => {
-    // A headless turn (a schedule, or an SMS or Telegram channel) has no
-    // client, but the row is written all the same. Reporting an error would
-    // skip the post-execution hooks, so the documents-changed broadcast that
-    // tells clients about the edit would never fire, and the model would be
-    // told to retry a write that already succeeded.
-    seedDocument({
-      surfaceId: "doc-headless",
-      conversationId: "conv-current",
-      title: "X",
-      content: "start",
-      createdAt: Date.now(),
-    });
-
-    const result = executeDocumentUpdate(
-      { content: "appended", mode: "append" },
-      makeContext({ sendToClient: undefined }),
-    );
-
-    expect(result.isError).toBe(false);
-    const body = parseResult(
-      z.looseObject({ success: z.boolean(), surface_id: z.string() }),
-      result,
-    );
-    expect(body.success).toBe(true);
-    // Web anchors its changed-document chip on this id, so a headless write
-    // that omitted it would surface nothing.
-    expect(body.surface_id).toBe("doc-headless");
-    expect(getDocumentById("doc-headless")?.content).toBe("start\n\nappended");
   });
 
   test("still requires content", () => {
@@ -247,8 +210,8 @@ describe("executeDocumentUpdate — default surface_id resolution", () => {
       createdAt: Date.now(),
     });
 
-    const result = executeDocumentUpdate({ mode: "append" }, makeContext());
-    expect(result.isError).toBe(true);
-    expect(result.content).toContain("content is required");
+    expect(() => updateDocumentRoute({ mode: "append" })).toThrow(
+      /content is required/,
+    );
   });
 });

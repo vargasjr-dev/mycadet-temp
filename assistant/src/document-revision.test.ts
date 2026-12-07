@@ -22,16 +22,14 @@ import {
 import { createConversation } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
+import { setBroadcastOverrideForTesting } from "./runtime/assistant-event-hub.js";
+import { ROUTES as DOCUMENT_SKILL_ROUTES } from "./runtime/routes/document-skill-routes.js";
 import { ROUTES as DOCUMENT_ROUTES } from "./runtime/routes/documents-routes.js";
 import { ConflictError } from "./runtime/routes/errors.js";
-import type { RouteDefinition } from "./runtime/routes/types.js";
-import {
-  executeDocumentCreate,
-  executeDocumentOpen,
-  executeDocumentReplaceText,
-  executeDocumentUpdate,
-} from "./tools/document/document-tool.js";
-import type { ToolContext } from "./tools/types.js";
+import type {
+  RouteDefinition,
+  RouteHandlerArgs,
+} from "./runtime/routes/types.js";
 
 await initializeDb();
 
@@ -61,18 +59,21 @@ function revisionOf(surfaceId: string): number {
   return getDocumentById(surfaceId)!.revision;
 }
 
+function skillRoute(operationId: string): RouteDefinition {
+  return DOCUMENT_SKILL_ROUTES.find((r) => r.operationId === operationId)!;
+}
+
+function skillHandler(operationId: string, args: RouteHandlerArgs): unknown {
+  return skillRoute(operationId).handler(args);
+}
+
 type SentMessage = { type: string; [key: string]: unknown };
 
-function makeContext(sent: SentMessage[]): ToolContext {
-  return {
-    workingDir: "/tmp/project",
-    conversationId: CONVERSATION_ID,
-    trustClass: "guardian",
-    executionChannel: "cadet",
-    sendToClient: (message) => {
-      sent.push(message);
-    },
-  };
+function asSentMessage(value: unknown): SentMessage | null {
+  if (typeof value === "object" && value != null && "type" in value) {
+    return { ...value, type: String(value.type) };
+  }
+  return null;
 }
 
 beforeEach(() => {
@@ -81,7 +82,15 @@ beforeEach(() => {
   db.run("DELETE FROM documents");
   db.run("DELETE FROM conversations");
   createConversation({ id: CONVERSATION_ID });
+  setBroadcastOverrideForTesting((rawMessage) => {
+    const message = asSentMessage(rawMessage);
+    if (message) {
+      sent.push(message);
+    }
+  });
 });
+
+let sent: SentMessage[] = [];
 
 afterAll(() => {
   resetDbForTesting();
@@ -366,12 +375,15 @@ describe("POST documents", () => {
 });
 
 describe("editor events carry the revision", () => {
-  test("document_create shows the editor at revision 1", () => {
-    const sent: SentMessage[] = [];
-    executeDocumentCreate(
-      { title: "Plan", initial_content: "hello" },
-      makeContext(sent),
-    );
+  test("create shows the editor at revision 1", () => {
+    sent = [];
+    skillHandler("createSkillDocument", {
+      body: {
+        conversationId: CONVERSATION_ID,
+        title: "Plan",
+        initialContent: "hello",
+      },
+    });
 
     expect(sent.find((m) => m.type === "document_editor_show")).toMatchObject({
       initialContent: "hello",
@@ -379,12 +391,15 @@ describe("editor events carry the revision", () => {
     });
   });
 
-  test("document_open shows the stored revision", () => {
+  test("open shows the stored revision", () => {
+    sent = [];
     const surfaceId = seed();
     updateDocumentContent(surfaceId, "more", "append");
-    const sent: SentMessage[] = [];
 
-    executeDocumentOpen({ surface_id: surfaceId }, makeContext(sent));
+    skillHandler("openSkillDocument", {
+      pathParams: { id: surfaceId },
+      body: { conversationId: CONVERSATION_ID },
+    });
 
     expect(sent.find((m) => m.type === "document_editor_show")).toMatchObject({
       surfaceId,
@@ -392,14 +407,18 @@ describe("editor events carry the revision", () => {
     });
   });
 
-  test("document_update sends the revision after the write", () => {
+  test("update sends the revision after the write", () => {
+    sent = [];
     const surfaceId = seed();
-    const sent: SentMessage[] = [];
 
-    executeDocumentUpdate(
-      { surface_id: surfaceId, content: "two", mode: "append" },
-      makeContext(sent),
-    );
+    skillHandler("updateSkillDocument", {
+      body: {
+        conversationId: CONVERSATION_ID,
+        surfaceId,
+        content: "two",
+        mode: "append",
+      },
+    });
 
     expect(sent).toEqual([
       expect.objectContaining({
@@ -411,14 +430,18 @@ describe("editor events carry the revision", () => {
     ]);
   });
 
-  test("document_replace_text sends the written body and its revision", () => {
+  test("replace-text sends the written body and its revision", () => {
+    sent = [];
     const surfaceId = seed("hello world");
-    const sent: SentMessage[] = [];
 
-    executeDocumentReplaceText(
-      { surface_id: surfaceId, find: "world", replace: "there" },
-      makeContext(sent),
-    );
+    skillHandler("replaceInSkillDocument", {
+      pathParams: { id: surfaceId },
+      body: {
+        conversationId: CONVERSATION_ID,
+        find: "world",
+        replace: "there",
+      },
+    });
 
     expect(sent).toEqual([
       expect.objectContaining({

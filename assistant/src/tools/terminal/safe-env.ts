@@ -68,6 +68,8 @@ export const SAFE_ENV_VARS = [
   // (127.0.0.1:<port>). `QDRANT_URL` is intentionally excluded: it flips
   // QdrantManager into external mode and bypasses the local managed lifecycle.
   "QDRANT_HTTP_PORT",
+  // Daemon HTTP port, so skill scripts dial the same instance over loopback.
+  "RUNTIME_HTTP_PORT",
   "IS_CONTAINERIZED",
   "IS_CLOUD",
   "CADET_CLOUD",
