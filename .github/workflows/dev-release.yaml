@@ -17,11 +17,11 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Build and test everything, publish nothing"
+        description: "Dry Run"
         type: boolean
         default: false
       windows_batch_signing:
-        description: "Trial Microsoft batch signing for the Windows payload"
+        description: "Windows Batch Signing"
         type: boolean
         default: false
 
