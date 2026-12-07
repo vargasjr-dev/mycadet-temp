@@ -114,12 +114,16 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
     /// the resolution union's `empty` arm, not a pairing problem. A logged
     /// -in cloud session's resolution (ready/selection) never 401s and
     /// passes through; a configured origin's boot doesn't route here at
-    /// all (the webview loads that origin as a network URL).
+    /// all (the webview loads that origin as a network URL). The caller
+    /// supplies the configured origin so this stays Foundation-only (the
+    /// host-less test bundle compiles this file without the app target).
     static func composedResolutionAnswer(
-        requestURL: URL?, statusCode: Int
+        requestURL: URL?,
+        statusCode: Int,
+        configuredURL: URL?
     ) -> Data? {
         guard statusCode == 401,
-            SelfHostedServer.configuredURL() == nil,
+            configuredURL == nil,
             let url = requestURL,
             url.path == "/v1/assistant"
         else {
@@ -302,7 +306,8 @@ private final class ForwardDelegate: NSObject, URLSessionDataDelegate {
                 SameOriginAPIHandler.storeCookies(from: http, for: forward.target)
                 if let body = SameOriginAPIHandler.composedResolutionAnswer(
                     requestURL: original,
-                    statusCode: http.statusCode
+                    statusCode: http.statusCode,
+                    configuredURL: SelfHostedServer.configuredURL()
                 ) {
                     let answer = HTTPURLResponse(
                         url: original,
@@ -313,7 +318,7 @@ private final class ForwardDelegate: NSObject, URLSessionDataDelegate {
                     forward.schemeTask.didReceive(answer ?? response)
                     forward.schemeTask.didReceive(body)
                     forward.schemeTask.didFinish()
-                    forwards.removeValue(forKey: ObjectIdentifier(dataTask))
+                    self.forwards.removeValue(forKey: ObjectIdentifier(dataTask))
                     completionHandler(.cancel)
                     return
                 }
