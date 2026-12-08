@@ -56,7 +56,7 @@ import {
 import { initializeDb } from "../../persistence/db-init.js";
 import { getWorkspaceDir } from "../../util/layout.js";
 import { resolveAllowedFileBackedAttachmentPath } from "./attachment-routes.js";
-import { attachmentMetadataSchema,ROUTES } from "./attachment-routes.js";
+import { attachmentMetadataSchema, ROUTES } from "./attachment-routes.js";
 import { RouteError } from "./errors.js";
 import type { RouteHandlerArgs } from "./types.js";
 
