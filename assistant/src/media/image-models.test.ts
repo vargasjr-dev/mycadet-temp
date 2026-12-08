@@ -16,10 +16,10 @@ describe("image model registry", () => {
     expect(resolveRequestedImageModel("sd_xl_base_1.0", "local")).toEqual({
       model: "sd_xl_base_1.0",
     });
-    expect(resolveRequestedImageModel("juggernautXL.safetensors", "local")).
-      toEqual({ model: "juggernautXL.safetensors" });
+    expect(
+      resolveRequestedImageModel("juggernautXL.safetensors", "local"),
+    ).toEqual({ model: "juggernautXL.safetensors" });
   });
-
 
   test("aliases resolve to concrete model IDs", () => {
     expect(resolveImageModel("fast")?.id).toBe(
