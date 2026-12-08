@@ -250,7 +250,7 @@ export async function basetenGatewayCommand(
     assistantId: entry.assistantId,
     sandboxUrl: entry.sandboxUrl,
     name: entry.name,
-    command: ["bun", "run", "src/cli/index.ts", ...args],
+    command: ["bun", "--smol", "run", "src/cli/index.ts", ...args],
     service: "gateway",
     timeoutSeconds: 30,
     onOutput: (chunk, stream) => {

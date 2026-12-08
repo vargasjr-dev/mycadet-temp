@@ -33,7 +33,16 @@ export async function pairDocker(
   device?: PairDeviceIdentity,
 ): Promise<string | PairOperationResult<GuardianTokenData>> {
   const container = dockerResourceNames(entry.assistantId).gatewayContainer;
-  const args = ["exec", container, "bun", "run", "gateway", "pairing", "mint"];
+  const args = [
+    "exec",
+    container,
+    "bun",
+    "--smol",
+    "run",
+    "gateway",
+    "pairing",
+    "mint",
+  ];
   if (device) {
     args.push(
       "--platform",

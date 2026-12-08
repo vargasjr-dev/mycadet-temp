@@ -45,7 +45,7 @@ export async function appleContainerGatewayCommand(
   const chunks: Buffer[] = [];
   await runAppleContainerExec(
     entry,
-    ["bun", "run", "src/cli/index.ts", ...args],
+    ["bun", "--smol", "run", "src/cli/index.ts", ...args],
     "cadet-gateway",
     (data) => chunks.push(data),
   );
