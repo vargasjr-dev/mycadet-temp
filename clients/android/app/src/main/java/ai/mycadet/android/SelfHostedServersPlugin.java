@@ -65,7 +65,7 @@ public class SelfHostedServersPlugin extends Plugin {
     /**
      * Forgetting a url that is not (or cannot be) in the list is a no-op, so
      * this never rejects. Removing the active server clears the active slot,
-     * so the shell recreates back to the baked origin like {@code switchTo({})}.
+     * so the shell recreates with no chosen origin, like {@code switchTo({})}.
      */
     @PluginMethod
     public void remove(PluginCall call) {
@@ -116,8 +116,8 @@ public class SelfHostedServersPlugin extends Plugin {
     }
 
     /**
-     * Shared switchTo/switchToPath url handling: absent or empty returns to
-     * the baked origin; a valid url is stored and remembered nameless,
+     * Shared switchTo/switchToPath url handling: absent or empty clears the
+     * chosen origin; a valid url is stored and remembered nameless,
      * keeping any stored label; invalid rejects and returns false.
      */
     private boolean applySwitchUrl(PluginCall call) {
