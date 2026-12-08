@@ -17,7 +17,15 @@
  * in `wakeConvRegistry` keyed by `conversationId` so those module mocks can
  * route captured calls back to the originating conversation's probe arrays.
  */
-import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
@@ -36,6 +44,21 @@ import {
   __resetWakeChainForTests,
   wakeAgentForOpportunity,
 } from "./agent-wake.js";
+import { beforeAll } from "bun:test";
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import {
+  ensureConversationExists,
+  setConversationInferenceProfile,
+} from "../persistence/conversation-crud.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { AgentLoopRunOptions } from "../agent/loop.js";
+import { RetryProvider } from "../providers/retry.js";
+import type {
+  Provider,
+  ProviderResponse,
+  SendMessageOptions,
+} from "../providers/types.js";
 
 let scheduleRunStatus: "running" | "ok" | "error" | undefined;
 mock.module("../schedule/schedule-store.js", () => ({
@@ -181,9 +204,11 @@ mock.module("../notifications/background-result-producer.js", () => ({
 // it records into the originating conversation's probe.
 // Overridable per test (e.g. to simulate a throwing DB read); reset in
 // beforeEach.
+const mockConversationOverrideProfiles = new Map<string, string>();
 let mockGetConversationOverrideProfile: (
   conversationId: string,
-) => string | undefined = () => undefined;
+) => string | undefined = (conversationId) =>
+  mockConversationOverrideProfiles.get(conversationId);
 const wakeOutcomeStamps: Array<{
   messageId: string;
   metadata: Record<string, unknown>;
@@ -198,6 +223,19 @@ mock.module("../persistence/conversation-crud.js", () => ({
   },
   getConversationOverrideProfile: (conversationId: string) =>
     mockGetConversationOverrideProfile(conversationId),
+  ensureConversationExists: async () => ({}),
+  setConversationInferenceProfile: async (
+    conversationId: string,
+    profile: string | null,
+  ) => {
+    // The real crud stores an SQL NULL for a cleared pin and reads it back
+    // as undefined; mirror that so "no pinned profile" stays undefined.
+    if (profile === null || profile === undefined) {
+      mockConversationOverrideProfiles.delete(conversationId);
+    } else {
+      mockConversationOverrideProfiles.set(conversationId, profile);
+    }
+  },
   getConversation: () => ({
     archivedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -291,10 +329,23 @@ mock.module("../daemon/conversation-store.js", () => ({
   },
 }));
 
+const realLlmContextResolution = {
+  ...(await import("../config/llm-context-resolution.js")),
+};
+let mockEffectiveContextWindow: { maxInputTokens: number } = {
+  maxInputTokens: 200_000,
+};
 mock.module("../config/llm-context-resolution.js", () => ({
-  resolveEffectiveContextWindow: () => ({
-    maxInputTokens: 200_000,
-  }),
+  resolveEffectiveContextWindow: (
+    ...args: Parameters<
+      typeof realLlmContextResolution.resolveEffectiveContextWindow
+    >
+  ) => {
+    if (mockEffectiveContextWindow) {
+      return mockEffectiveContextWindow;
+    }
+    return realLlmContextResolution.resolveEffectiveContextWindow(...args);
+  },
 }));
 
 let mockDiskPressureStatus: DiskPressureStatus = {
@@ -705,7 +756,10 @@ beforeEach(() => {
   publishMessagesChangedCalls.length = 0;
   mockGetOrCreateConversationCalls.length = 0;
   mockResolverTarget = null;
-  mockGetConversationOverrideProfile = () => undefined;
+  mockConversationOverrideProfiles.clear();
+  mockGetConversationOverrideProfile = (conversationId) =>
+    mockConversationOverrideProfiles.get(conversationId);
+  mockEffectiveContextWindow = { maxInputTokens: 200_000 };
   mockDiskPressureStatus = {
     enabled: false,
     state: "disabled",
@@ -4242,3 +4296,335 @@ mock.module("../daemon/disk-pressure-policy.js", () => ({
     return realClassifyDiskPressureTurnPolicy(_status, metadata);
   },
 }));
+
+/**
+ * Regression test for the wake-driven override-profile gap.
+ *
+ * `wakeAgentForOpportunity` invokes `agentLoop.run(...)` directly, bypassing
+ * `runAgentLoopImpl`. Without an explicit row read, scheduled-task wakes and
+ * other opportunity wakes targeting a user conversation with a pinned profile
+ * would execute under workspace defaults — silently violating the user's
+ * pinned preference.
+ *
+ * The wake also has to pass `callSite: "mainAgent"` explicitly. The agent loop
+ * threads `callSite` and `overrideProfile` onto the per-call provider config,
+ * but `RetryProvider.normalizeSendMessageOptions` only invokes
+ * `resolveCallSiteConfig` when `config.callSite !== undefined` and
+ * `CallSiteRoutingProvider.selectProvider` short-circuits to the default
+ * provider when `callSite` is absent. So a wake that only set
+ * `overrideProfile` (with `callSite: undefined`) would still execute under
+ * workspace defaults — the pinned profile would be silently dropped.
+ *
+ * This file pins `getConversationOverrideProfile` to a fixed profile name and
+ * asserts that:
+ *   1. The wake forwards `overrideProfile` to `agentLoop.run`.
+ *   2. The wake forwards `callSite: "mainAgent"` to `agentLoop.run`.
+ *   3. The wake resolves and forwards the effective max input token budget.
+ *   4. With both routing keys set, `RetryProvider.normalizeSendMessageOptions` actually
+ *      invokes the resolver and replaces workspace defaults with the
+ *      pinned-profile values.
+ */
+
+beforeAll(async () => {
+  await initializeDb();
+});
+
+/**
+ * Seed the workspace `llm` config block for real. The loader schema-merges
+ * it, so `RetryProvider`'s resolver path reads the seeded values on its next
+ * `getConfig()` call.
+ */
+function setLlmConfig(raw: unknown): void {
+  setConfig("llm", raw);
+}
+
+interface RunArgs {
+  messages: Message[];
+  options: AgentLoopRunOptions | undefined;
+}
+
+function makeOverrideProfileTarget(): {
+  target: Conversation;
+  runArgs: RunArgs[];
+} {
+  const runArgs: RunArgs[] = [];
+  const messages: Message[] = [
+    { role: "user", content: [{ type: "text", text: "hi" }] },
+  ];
+  let processing = false;
+
+  const target = {
+    conversationId: "conv-wake-override",
+    agentLoop: Object.assign(Object.create(AgentLoop.prototype), {
+      run: async (options: AgentLoopRunOptions) => {
+        runArgs.push({
+          messages: [...options.messages],
+          options,
+        });
+        // Return the input verbatim → silent no-op (no assistant tail).
+        // Wake never yields at a checkpoint, so the pause-reason is null.
+        return { history: options.messages, exitReason: null };
+      },
+    }),
+    messages,
+    // The wake trims its own run input; no row here is tagged as a camera
+    // frame, so the real pass would return the array unchanged too.
+    trimAgedSightFrames: (msgs: Message[]) => msgs,
+    getMessages: () => messages,
+    isProcessing: () => processing,
+    waitForIdle: async () => !processing,
+    setProcessing: (on: boolean) => {
+      processing = on;
+    },
+    setTrustContext: () => {},
+    getTurnChannelContext: () => null,
+    getTurnInterfaceContext: () => null,
+    drainQueue: async () => {},
+    kickDrainQueue: async () => {},
+    // Pre-run auto-compaction gate — no-op for these tests.
+    maybeCompact: async () => null,
+    // The wake rebuilds the loop prompt under its per-turn stamps.
+    syncLoopSystemPrompt: () => {},
+    buildCurrentSystemPrompt: () => "mock-system-prompt",
+    modelOverride: undefined,
+  };
+  return { target: asConversation(target), runArgs };
+}
+
+beforeEach(() => {
+  __resetWakeChainForTests();
+  setLlmConfig({});
+  // The wake reads the pinned profile from the REAL conversation row; real
+  // rows persist across tests in this file, so reset the pin each test and
+  // let individual tests set their own.
+  ensureConversationExists("conv-wake-override", "cadet");
+  setConversationInferenceProfile("conv-wake-override", null);
+});
+
+describe("wakeAgentForOpportunity — overrideProfile forwarding", () => {
+  beforeEach(() => {
+    mockEffectiveContextWindow = null;
+  });
+  afterEach(() => {
+    mockEffectiveContextWindow = { maxInputTokens: 200_000 };
+  });
+
+  test("forwards the conversation's pinned overrideProfile + mainAgent callSite to agentLoop.run", async () => {
+    setConversationInferenceProfile("conv-wake-override", "frontier");
+    setLlmConfig({
+      profiles: {
+        // Complete (provider + model) so the pinned profile is a usable
+        // winner; its context window is what the wake must resolve.
+        frontier: {
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          contextWindow: { maxInputTokens: 150000 },
+        },
+      },
+      callSites: {
+        mainAgent: {},
+      },
+    });
+    const { target, runArgs } = makeOverrideProfileTarget();
+
+    const result = await wakeAgentForOpportunity(
+      {
+        conversationId: target.conversationId,
+        hint: "test hint",
+        source: "scheduler",
+      },
+      { resolveTarget: async () => target },
+    );
+
+    expect(result.invoked).toBe(true);
+    expect(runArgs).toHaveLength(1);
+    expect(runArgs[0]!.options?.overrideProfile).toBe("frontier");
+    // Wakes resume a user-facing conversation, so route through the same
+    // `mainAgent` call site as a normal user turn — without it the resolver
+    // and routing layers would short-circuit and silently drop both the
+    // call-site config and the pinned override profile.
+    expect(runArgs[0]!.options?.callSite).toBe("mainAgent");
+    expect(runArgs[0]!.options?.resolveContextWindow?.().maxInputTokens).toBe(
+      150000,
+    );
+    // Sanity: the wake-source tag still propagates as requestId.
+    expect(runArgs[0]!.options?.requestId).toBe("wake:scheduler");
+  });
+
+  test("forceOverrideProfile replaces the pinned-profile lookup and forwards the force flag to agentLoop.run", async () => {
+    // The conversation's own pinned profile must be ignored — the caller's
+    // forced profile (e.g. a fork-based retrospective matching the source
+    // conversation) takes its place and, as the override rung of the
+    // single-winner chain, beats the call site's own pinned profile.
+    setConversationInferenceProfile("conv-wake-override", "pinned-ignored");
+    setLlmConfig({
+      profiles: {
+        forced: {
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          contextWindow: { maxInputTokens: 120000 },
+        },
+        "retrospective-pinned": {
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          contextWindow: { maxInputTokens: 180000 },
+        },
+      },
+      callSites: {
+        memoryRetrospective: { profile: "retrospective-pinned" },
+      },
+    });
+    const { target, runArgs } = makeOverrideProfileTarget();
+
+    const result = await wakeAgentForOpportunity(
+      {
+        conversationId: target.conversationId,
+        hint: "test hint",
+        source: "memory-retrospective",
+        callSite: "memoryRetrospective",
+        forceOverrideProfile: "forced",
+      },
+      { resolveTarget: async () => target },
+    );
+
+    expect(result.invoked).toBe(true);
+    expect(runArgs).toHaveLength(1);
+    expect(runArgs[0]!.options?.overrideProfile).toBe("forced");
+    expect(runArgs[0]!.options?.forceOverrideProfile).toBe(true);
+    expect(runArgs[0]!.options?.callSite).toBe("memoryRetrospective");
+    // The effective context window resolves under the FORCED profile, which
+    // wins selection over the call site's own pinned profile (the forced
+    // profile's 120k beats the call-site profile's 180k).
+    expect(runArgs[0]!.options?.resolveContextWindow?.().maxInputTokens).toBe(
+      120000,
+    );
+  });
+
+  test("without forceOverrideProfile the wake never sets the force flag", async () => {
+    setConversationInferenceProfile("conv-wake-override", "frontier");
+    setLlmConfig({
+      profiles: {
+        frontier: { provider: "anthropic", model: "claude-sonnet-4-6" },
+      },
+      callSites: { mainAgent: {} },
+    });
+    const { target, runArgs } = makeOverrideProfileTarget();
+
+    await wakeAgentForOpportunity(
+      {
+        conversationId: target.conversationId,
+        hint: "test hint",
+        source: "scheduler",
+      },
+      { resolveTarget: async () => target },
+    );
+
+    expect(runArgs).toHaveLength(1);
+    expect(runArgs[0]!.options?.overrideProfile).toBe("frontier");
+    expect(runArgs[0]!.options?.forceOverrideProfile).toBe(false);
+  });
+
+  test("passes undefined overrideProfile when the conversation has no pinned profile, but still forwards mainAgent callSite", async () => {
+    setConversationInferenceProfile("conv-wake-override", null);
+    const { target, runArgs } = makeOverrideProfileTarget();
+
+    await wakeAgentForOpportunity(
+      {
+        conversationId: target.conversationId,
+        hint: "test hint",
+        source: "unit-test",
+      },
+      { resolveTarget: async () => target },
+    );
+
+    expect(runArgs).toHaveLength(1);
+    expect(runArgs[0]!.options?.overrideProfile).toBeUndefined();
+    // Even without an override profile, we still need callSite="mainAgent"
+    // so the resolver picks up `llm.callSites.mainAgent` config (model,
+    // maxTokens, effort, etc.). Otherwise the wake silently runs under
+    // workspace defaults regardless of any per-call-site configuration.
+    expect(runArgs[0]!.options?.callSite).toBe("mainAgent");
+    expect(
+      runArgs[0]!.options?.resolveContextWindow?.().maxInputTokens,
+    ).toBeGreaterThan(0);
+  });
+});
+
+describe("wakeAgentForOpportunity — resolver actually engages", () => {
+  beforeEach(() => {
+    mockEffectiveContextWindow = null;
+  });
+  afterEach(() => {
+    mockEffectiveContextWindow = { maxInputTokens: 200_000 };
+  });
+
+  // The unit tests above only assert positional argument forwarding. They
+  // do not exercise the real provider chain, which is exactly the gap that
+  // let the original bug ship: the wake forwarded `overrideProfile` but
+  // passed `callSite: undefined`, and `RetryProvider.normalizeSendMessageOptions`
+  // only invokes `resolveCallSiteConfig` when `config.callSite !== undefined`.
+  // This test wires the same `(callSite, overrideProfile)` pair the wake now
+  // produces into a real `RetryProvider.sendMessage` call to confirm the
+  // resolver fires and the pinned-profile values replace workspace defaults.
+
+  function makeProvider(
+    name: string,
+    onCall: (options: SendMessageOptions | undefined) => void,
+  ): Provider {
+    return {
+      name,
+      async sendMessage(_messages: Message[], options?: SendMessageOptions) {
+        onCall(options);
+        const response: ProviderResponse = {
+          content: [{ type: "text", text: "ok" }],
+          model: "stub",
+          usage: { inputTokens: 1, outputTokens: 1 },
+          stopReason: "end_turn",
+        };
+        return response;
+      },
+    };
+  }
+
+  test("with callSite='mainAgent' + overrideProfile, RetryProvider resolves the pinned-profile model/maxTokens", async () => {
+    // Workspace defaults intentionally differ from the pinned-profile values
+    // so we can detect whether the resolver engaged. If `callSite` were
+    // undefined (the original bug), the retry layer would skip the resolver
+    // entirely and the downstream provider would see only the wire defaults.
+    setLlmConfig({
+      profiles: {
+        frontier: {
+          provider: "anthropic",
+          model: "claude-opus-4-7",
+          maxTokens: 32000,
+        },
+      },
+      callSites: {
+        mainAgent: {},
+      },
+    });
+
+    let seen: SendMessageOptions | undefined;
+    const wrapped = new RetryProvider(
+      makeProvider("anthropic", (options) => {
+        seen = options;
+      }),
+    );
+
+    // Mirror exactly what `agentLoop.run` puts on `providerConfig` when
+    // `callSite` and `overrideProfile` are both set (see `agent/loop.ts`).
+    await wrapped.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { config: { callSite: "mainAgent", overrideProfile: "frontier" } },
+    );
+
+    const config = jsonObjectSchema.parse(seen?.config);
+    // Resolver engaged → pinned-profile values applied.
+    expect(config.model).toBe("claude-opus-4-7");
+    expect(config.max_tokens).toBe(32000);
+    // Both routing keys are stripped before delegating downstream so they
+    // never leak into provider request bodies.
+    expect(config.callSite).toBeUndefined();
+    expect(config.overrideProfile).toBeUndefined();
+  });
+});
