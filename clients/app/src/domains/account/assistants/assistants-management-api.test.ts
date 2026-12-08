@@ -45,7 +45,8 @@ test("selects the newest dev release and submits the exact version shown", async
     const target = latestReleaseForRuntime(rows, "v0.14.2-dev.1")?.version;
     expect(target).toBe("0.14.2-dev.10");
     expect(latestReleaseForRuntime(rows, "0.14.1")?.version).toBe("0.15.0");
-    await createUpgrade("a", target!);
+    if (!target) throw new Error("Missing dev release");
+    await createUpgrade("a", target);
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({ version: target }),
     );
