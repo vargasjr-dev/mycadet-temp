@@ -233,6 +233,9 @@ export async function generateImage(
   }
 
   // Direct Gemini API path — use the SDK with API key auth.
+  if (credentials.type !== "direct") {
+    throw new Error("Local credentials cannot serve the Gemini API");
+  }
   const client = new GoogleGenAI({ apiKey: credentials.apiKey });
 
   const makeSingleCall = async () => {

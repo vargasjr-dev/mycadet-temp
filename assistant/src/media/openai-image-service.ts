@@ -104,7 +104,11 @@ export async function generateImageOpenAI(
           apiKey: credentials.assistantApiKey,
           baseURL: credentials.baseUrl,
         })
-      : new OpenAI({ apiKey: credentials.apiKey });
+      : credentials.type === "direct"
+        ? new OpenAI({ apiKey: credentials.apiKey })
+        : (() => {
+            throw new Error("Local credentials cannot serve the OpenAI API");
+          })();
 
   const title = deriveTitleFromPrompt(request.prompt);
 

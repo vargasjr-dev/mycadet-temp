@@ -154,7 +154,7 @@ export const ROUTES: RouteDefinition[] = [
     },
     summary: "Generate or edit images using AI",
     description:
-      "Calls the configured image-generation provider (Gemini, OpenAI, or OpenRouter) to produce one or more images.",
+      "Calls the configured image-generation provider (Cadet, Gemini, OpenAI, OpenRouter, or a local A1111-compatible server) to produce one or more images.",
     tags: ["image-generation"],
     requestBody: ImageGenerationRequestSchema,
     responseBody: ImageGenerationResponseSchema,

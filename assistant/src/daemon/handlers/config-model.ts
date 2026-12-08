@@ -101,16 +101,20 @@ export function setImageGenModel(modelId: string, ctx: ModelSetContext): void {
   // Keep the derived provider in sync with the selected model so downstream
   // routing never sends a Gemini request to an OpenAI model (or vice versa).
   // The prefix logic is shared with workspace migration 006-services-config
-  // via providerForImageModelPrefix(). Providers "cadet" and "openrouter"
-  // are exempt: cadet is managed for every model, and openrouter owns every
-  // selected slug (including google/ and openai/ prefixes). Rewriting either
-  // would silently move the user onto a BYOK provider they may hold no key
-  // for.
+  // via providerForImageModelPrefix(). Providers "cadet", "openrouter", and
+  // "local" are exempt: cadet is managed for every model, openrouter owns
+  // every selected slug (including google/ and openai/ prefixes), and a
+  // local server owns its own checkpoint list. Rewriting any of them would
+  // silently move the user onto a BYOK provider they may hold no key for.
   const currentProvider = getObjectProperty(
     getObjectProperty(raw.services, "image-generation"),
     "provider",
   );
-  if (currentProvider !== "cadet" && currentProvider !== "openrouter") {
+  if (
+    currentProvider !== "cadet" &&
+    currentProvider !== "openrouter" &&
+    currentProvider !== "local"
+  ) {
     setServiceField(
       raw,
       "image-generation",

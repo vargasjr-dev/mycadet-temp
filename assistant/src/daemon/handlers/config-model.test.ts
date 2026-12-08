@@ -257,6 +257,38 @@ describe("setImageGenModel with provider openrouter", () => {
   });
 });
 
+describe("setImageGenModel with provider local", () => {
+  test("a checkpoint id leaves provider local untouched", () => {
+    writeConfig({
+      services: {
+        "image-generation": {
+          provider: "local",
+          model: "sd_xl_base_1.0",
+        },
+      },
+    });
+
+    setImageGenModel("juggernautXL.safetensors", makeCtx());
+
+    const imageGen = readImageGenerationConfig();
+    expect(imageGen.model).toBe("juggernautXL.safetensors");
+    expect(imageGen.provider).toBe("local");
+  });
+
+  test("a gemini-prefixed id does not rewrite provider to gemini", () => {
+    writeConfig({
+      services: {
+        "image-generation": { provider: "local", model: "server default" },
+      },
+    });
+
+    setImageGenModel("gemini-3.1-flash-image-preview", makeCtx());
+
+    const imageGen = readImageGenerationConfig();
+    expect(imageGen.provider).toBe("local");
+  });
+});
+
 describe("setImageGenModel with provider cadet", () => {
   test("a model change leaves provider cadet untouched", () => {
     writeConfig({

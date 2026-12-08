@@ -76,7 +76,7 @@ export function ImageGenerationCard() {
   const provisionProviderKey = useProvisionProviderKey();
 
   const imageGenService = daemonConfig?.services?.["image-generation"] as
-    | { provider?: string; mode?: string; model?: string }
+    | { provider?: string; mode?: string; model?: string; apiBase?: string }
     | undefined;
 
   // Server value derived from daemon config, falling back to localStorage.
@@ -119,10 +119,27 @@ export function ImageGenerationCard() {
   // not just on a provider change — a stale stored model (e.g. gpt-image-2
   // under a Gemini config) must never reach a save or a key provisioning.
   const isOpenRouter = provider === "openrouter";
+  const isLocal = provider === "local";
+  const serverLocalApiBase =
+    serverProvider === "local" &&
+    typeof imageGenService?.apiBase === "string"
+      ? imageGenService.apiBase
+      : undefined;
+  const [localApiBaseDraft, setLocalApiBaseDraft] = useState<string | null>(
+    null,
+  );
+  const localApiBaseValue = localApiBaseDraft ?? serverLocalApiBase ?? "";
+  const serverLocalModel =
+    serverProvider === "local" && typeof imageGenService?.model === "string"
+      ? imageGenService.model
+      : undefined;
+  const [localModelDraft, setLocalModelDraft] = useState<string | null>(null);
   const providerModels = imageGenModelsForProvider(provider);
   const effectiveModel = isOpenRouter
     ? openrouterModelValue.trim() || DEFAULT_OPENROUTER_IMAGE_MODEL
-    : providerModels.includes(imageGenModel)
+    : isLocal
+      ? (localModelDraft ?? serverLocalModel ?? "").trim()
+      : providerModels.includes(imageGenModel)
       ? imageGenModel
       : (providerModels[0] ?? DEFAULT_IMAGE_GEN_MODEL);
   const [imageGenApiKey, setImageGenApiKey] = useState("");
@@ -188,11 +205,13 @@ export function ImageGenerationCard() {
       const imageGenServiceBody: {
         provider?: string;
         mode: "managed" | "your-own";
+        apiBase?: string;
       } = cadetUnsupported
         ? { mode: "managed" }
         : {
             provider,
             mode: provider === "cadet" ? "managed" : "your-own",
+            ...(isLocal ? { apiBase: localApiBaseValue.trim() } : {}),
           };
       await configMutation
         .mutateAsync({
@@ -205,11 +224,15 @@ export function ImageGenerationCard() {
           throw error;
         });
       try {
-        await modelImagegenPut({
-          path: { assistant_id: assistantId },
-          body: { modelId: effectiveModel },
-          throwOnError: true,
-        });
+        // A local server names its own loaded checkpoint; an empty field
+        // means "whatever the server has" and nothing is sent.
+        if (!isLocal || effectiveModel) {
+          await modelImagegenPut({
+            path: { assistant_id: assistantId },
+            body: { modelId: effectiveModel },
+            throwOnError: true,
+          });
+        }
       } catch (error) {
         toast.error(t("imageGenerationCard.modelUpdateFailedToast"));
         captureError(error, { context: "set_image_gen_model" });
@@ -249,6 +272,8 @@ export function ImageGenerationCard() {
     provider,
     requiresApiKey,
     effectiveModel,
+    isLocal,
+    localApiBaseValue,
     assistantId,
     configMutation,
     provisionProviderKey,
@@ -258,6 +283,11 @@ export function ImageGenerationCard() {
 
   const handleReset = useCallback(() => {
     setImageGenApiKey("");
+    if (provider === "local") {
+      setLocalApiBaseDraft("");
+      setLocalModelDraft("");
+      return;
+    }
     if (provider === "openrouter") {
       setOpenrouterModelDraft(DEFAULT_OPENROUTER_IMAGE_MODEL);
       setLocalSetting(LS_IMAGE_GEN_MODEL, DEFAULT_OPENROUTER_IMAGE_MODEL);
@@ -298,6 +328,22 @@ export function ImageGenerationCard() {
           </p>
         )}
 
+        {isLocal && (
+          <p className="text-body-medium-lighter text-[var(--content-tertiary)]">
+            {t("imageGenerationCard.localNote")}
+          </p>
+        )}
+
+        {isLocal && (
+          <Input
+            label={t("imageGenerationCard.localServerUrlLabel")}
+            value={localApiBaseValue}
+            onChange={(e) => setLocalApiBaseDraft(e.target.value)}
+            placeholder={t("imageGenerationCard.localServerUrlPlaceholder")}
+            fullWidth
+          />
+        )}
+
         {requiresApiKey && (
           <Input
             label={t("imageGenerationCard.apiKeyLabel")}
@@ -316,12 +362,20 @@ export function ImageGenerationCard() {
           <label className="block text-body-small-default text-[var(--content-tertiary)]">
             {t("imageGenerationCard.activeModelLabel")}
           </label>
-          {isOpenRouter ? (
+          {isOpenRouter || isLocal ? (
             <Input
               aria-label={t("imageGenerationCard.modelAriaLabel")}
-              value={openrouterModelValue}
-              onChange={(e) => setOpenrouterModelDraft(e.target.value)}
-              placeholder={t("imageGenerationCard.openrouterModelPlaceholder")}
+              value={isOpenRouter ? openrouterModelValue : (localModelDraft ?? serverLocalModel ?? "")}
+              onChange={(e) =>
+                isOpenRouter
+                  ? setOpenrouterModelDraft(e.target.value)
+                  : setLocalModelDraft(e.target.value)
+              }
+              placeholder={
+                isOpenRouter
+                  ? t("imageGenerationCard.openrouterModelPlaceholder")
+                  : t("imageGenerationCard.localModelPlaceholder")
+              }
               fullWidth
             />
           ) : (

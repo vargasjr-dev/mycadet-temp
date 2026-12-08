@@ -285,6 +285,7 @@ export const IMAGE_GEN_PROVIDERS = [
   "gemini",
   "openai",
   "openrouter",
+  "local",
 ] as const;
 
 export const IMAGE_GEN_PROVIDER_DISPLAY_NAMES: Record<string, string> = {
@@ -292,6 +293,7 @@ export const IMAGE_GEN_PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   gemini: "Gemini",
   openai: "OpenAI",
   openrouter: "OpenRouter",
+  local: "Local server",
 };
 
 export const DEFAULT_OPENROUTER_IMAGE_MODEL =
@@ -303,7 +305,7 @@ export const DEFAULT_OPENROUTER_IMAGE_MODEL =
  * the models their key can serve.
  */
 export function imageGenModelsForProvider(provider: string): string[] {
-  if (provider === "openrouter") {
+  if (provider === "openrouter" || provider === "local") {
     return [];
   }
   if (provider === "cadet") {

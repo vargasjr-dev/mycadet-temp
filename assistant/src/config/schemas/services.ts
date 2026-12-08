@@ -12,11 +12,13 @@ export const ServiceModeSchema = z
 
 // `cadet` generates through the cloud runtime proxy; the backend
 // (gemini/openai) derives from the selected model's prefix at request time.
+// `local` talks to the user's own A1111-compatible server (apiBase).
 const VALID_IMAGE_GEN_PROVIDERS = [
   "cadet",
   "gemini",
   "openai",
   "openrouter",
+  "local",
 ] as const;
 
 /**
@@ -41,12 +43,16 @@ const BaseServiceSchema = z.object({
  * Image generation carries no `mode`: `provider` is the only axis. `"cadet"`
  * generates through the cloud runtime proxy for the model-appropriate
  * backend, billed to Cadet credits; `"gemini"`/`"openai"`/`"openrouter"`
- * use the user's key. A `mode` key sent by an older client is stripped at
- * parse.
+ * use the user's key; `"local"` posts to the user's own A1111-compatible
+ * server (`apiBase`, no key required). A `mode` key sent by an older client
+ * is stripped at parse.
  */
 const ImageGenerationServiceSchema = z.object({
   provider: z.enum(VALID_IMAGE_GEN_PROVIDERS).default("gemini"),
   model: z.string().default(DEFAULT_IMAGE_MODEL),
+  // Origin of the user's local server for the `local` provider (e.g.
+  // http://127.0.0.1:7860). Empty / omitted means the slot is unconfigured.
+  apiBase: z.string().optional(),
 });
 
 /**

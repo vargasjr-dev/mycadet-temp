@@ -13,12 +13,19 @@ const secureKeys = useMemorySecureKeyMap();
 
 let mockCloudBaseUrl = "";
 let mockAssistantApiKey = "";
+const mockImageGenService: { apiBase?: string } = {};
 
 mock.module("../providers/cloud-proxy/context.js", () => ({
   resolveCloudProxyContext: async () => ({
     enabled: !!mockCloudBaseUrl && !!mockAssistantApiKey,
     cloudBaseUrl: mockCloudBaseUrl,
     assistantApiKey: mockAssistantApiKey,
+  }),
+}));
+
+mock.module("../config/loader.js", () => ({
+  getConfig: () => ({
+    services: { "image-generation": mockImageGenService },
   }),
 }));
 
@@ -33,6 +40,7 @@ describe("resolveImageGenCredentials", () => {
     secureKeys.clear(); // no provider keys configured
     mockCloudBaseUrl = "";
     mockAssistantApiKey = "";
+    delete mockImageGenService.apiBase;
   });
 
   describe("managed mode", () => {
@@ -172,6 +180,55 @@ describe("resolveImageGenCredentials", () => {
   });
 });
 
+describe("resolveImageGenCredentials — local", () => {
+  beforeEach(() => {
+    secureKeys.clear();
+    delete mockImageGenService.apiBase;
+  });
+
+  test("local credentials come from the configured apiBase; key optional", async () => {
+    mockImageGenService.apiBase = "http://127.0.0.1:7860";
+
+    const result = await resolveImageGenCredentials({
+      provider: "local",
+      managed: false,
+    });
+
+    expect(result.errorHint).toBeUndefined();
+    expect(result.credentials).toEqual({
+      type: "local",
+      baseUrl: "http://127.0.0.1:7860",
+      apiKey: undefined,
+    });
+  });
+
+  test("a stored local credential rides along as the basic-auth pair", async () => {
+    mockImageGenService.apiBase = "http://127.0.0.1:7860";
+    secureKeys.set(credentialKey("local", "api_key"), "user:pass");
+
+    const result = await resolveImageGenCredentials({
+      provider: "local",
+      managed: false,
+    });
+
+    expect(result.credentials).toEqual({
+      type: "local",
+      baseUrl: "http://127.0.0.1:7860",
+      apiKey: "user:pass",
+    });
+  });
+
+  test("a missing apiBase is a configuration hint, not a key error", async () => {
+    const result = await resolveImageGenCredentials({
+      provider: "local",
+      managed: false,
+    });
+
+    expect(result.credentials).toBeUndefined();
+    expect(result.errorHint).toContain("No local image server configured");
+  });
+});
+
 describe("resolveImageGenRouting", () => {
   test("provider cadet is managed with a gemini backend for gemini models", () => {
     expect(
@@ -204,6 +261,15 @@ describe("resolveImageGenRouting", () => {
         "gpt-image-2",
       ),
     ).toEqual({ backendProvider: "openai", managed: false });
+  });
+
+  test("local keeps ownership even under a cloud-shaped model override", () => {
+    expect(
+      resolveImageGenRouting(
+        { provider: "local", model: "server default" },
+        "gpt-image-2",
+      ),
+    ).toEqual({ backendProvider: "local", managed: false });
   });
 
   test("OpenRouter keeps ownership for google/ and openai/ slugs", () => {

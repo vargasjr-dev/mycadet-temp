@@ -252,7 +252,11 @@
     "savedToast": "图像生成设置已保存。",
     "subtitle": "配置您的助手用于生成图像的模型",
     "title": "图像生成",
-    "cadetNote": "图像生成通过您的 Cadet 账户运行。"
+    "cadetNote": "图像生成通过您的 Cadet 账户运行。",
+    "localNote": "在你自己的机器上运行。将 Cadet 指向 A1111 兼容的服务器（以 --api 启动的 Stable Diffusion WebUI、Forge 或 SD.Next）。",
+    "localServerUrlLabel": "服务器地址",
+    "localServerUrlPlaceholder": "http://127.0.0.1:7860",
+    "localModelPlaceholder": "已加载的模型（可选）"
   },
   "integrationRow": {
     "configureLabel": "配置 {name}",

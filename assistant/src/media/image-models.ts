@@ -98,6 +98,11 @@ export function resolveRequestedImageModel(
   if (configuredProvider === "openrouter") {
     return { model: qualifyImageModelForOpenRouter(trimmed) };
   }
+  // A local server owns its checkpoint list; pass the id through and let the
+  // server resolve (or ignore) it.
+  if (configuredProvider === "local") {
+    return { model: trimmed };
+  }
   const entry = resolveImageModel(trimmed);
   if (!entry) {
     return {

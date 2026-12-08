@@ -195,7 +195,7 @@ describe("ImageGenerationCard — provider-only configuration", () => {
     expect(trigger("Image generation provider")).toBeTruthy();
   });
 
-  test("the provider picker offers Cadet, Gemini, OpenAI and OpenRouter", () => {
+  test("the provider picker offers Cadet, Gemini, OpenAI, OpenRouter and Local server", () => {
     renderCard();
 
     fireEvent.click(trigger("Image generation provider"));
@@ -204,6 +204,7 @@ describe("ImageGenerationCard — provider-only configuration", () => {
       "Gemini",
       "OpenAI",
       "OpenRouter",
+      "Local server",
     ]);
   });
 
@@ -513,5 +514,63 @@ describe("ImageGenerationCard — provider-only configuration", () => {
       services: { "image-generation": Record<string, unknown> };
     };
     expect(body.services["image-generation"]).toEqual({ mode: "managed" });
+  });
+});
+
+describe("ImageGenerationCard — local server", () => {
+  beforeEach(() => {
+    configPatchCalls.length = 0;
+    modelPutCalls.length = 0;
+    provisionedKeys.length = 0;
+    localStorage.clear();
+  });
+
+  test("Local server shows a URL field, no key field, and saves provider + apiBase", async () => {
+    renderCard();
+
+    fireEvent.click(trigger("Image generation provider"));
+    selectOption("Local server");
+
+    expect(screen.queryByText("API Key")).toBeNull();
+    expect(
+      screen.getByText(/Point Cadet at an A1111-compatible server/),
+    ).toBeTruthy();
+
+    const urlInput = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Server URL"], input[placeholder="http://127.0.0.1:7860"]',
+    );
+    if (!urlInput) {
+      throw new Error("expected the local server URL input");
+    }
+    fireEvent.input(urlInput, {
+      target: { value: "http://127.0.0.1:7860" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(configPatchCalls.length).toBe(1));
+    expect(configPatchCalls[0]!.body).toMatchObject({
+      services: {
+        "image-generation": {
+          provider: "local",
+          mode: "your-own",
+          apiBase: "http://127.0.0.1:7860",
+        },
+      },
+    });
+    expect(provisionedKeys).toHaveLength(0);
+    expect(localStorage.getItem(LS_IMAGE_GEN_PROVIDER)).toBe("local");
+  });
+
+  test("an empty checkpoint id sends no model write", async () => {
+    renderCard();
+
+    fireEvent.click(trigger("Image generation provider"));
+    selectOption("Local server");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(configPatchCalls.length).toBe(1));
+    expect(modelPutCalls).toHaveLength(0);
   });
 });

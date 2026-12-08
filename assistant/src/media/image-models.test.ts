@@ -12,6 +12,15 @@ import {
 import { providerForModel } from "./types.js";
 
 describe("image model registry", () => {
+  test("a local provider passes any checkpoint id through", () => {
+    expect(resolveRequestedImageModel("sd_xl_base_1.0", "local")).toEqual({
+      model: "sd_xl_base_1.0",
+    });
+    expect(resolveRequestedImageModel("juggernautXL.safetensors", "local")).
+      toEqual({ model: "juggernautXL.safetensors" });
+  });
+
+
   test("aliases resolve to concrete model IDs", () => {
     expect(resolveImageModel("fast")?.id).toBe(
       "gemini-3.1-flash-image-preview",

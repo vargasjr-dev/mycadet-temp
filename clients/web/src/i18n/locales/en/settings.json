@@ -258,7 +258,11 @@
     "savedToast": "Image generation settings saved.",
     "subtitle": "Configure which model your assistant uses to generate images",
     "title": "Image Generation",
-    "cadetNote": "Image generation runs through your Cadet account."
+    "cadetNote": "Image generation runs through your Cadet account.",
+    "localNote": "Runs on your own machine. Point Cadet at an A1111-compatible server (Stable Diffusion WebUI, Forge, or SD.Next started with --api).",
+    "localServerUrlLabel": "Server URL",
+    "localServerUrlPlaceholder": "http://127.0.0.1:7860",
+    "localModelPlaceholder": "Loaded checkpoint (optional)"
   },
   "integrationConnect": {
     "attemptConnecting": "Connecting to {name}...",

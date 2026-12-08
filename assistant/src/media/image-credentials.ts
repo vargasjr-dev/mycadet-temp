@@ -8,6 +8,7 @@
  * credentials are unavailable.
  */
 
+import { getConfig } from "../config/loader.js";
 import { resolveCloudProxyContext } from "../providers/cloud-proxy/context.js";
 import { PLATFORM_PROVIDER_META } from "../providers/cloud-proxy/provider-meta.js";
 import { getProviderKeyAsync } from "../security/secure-keys.js";
@@ -39,6 +40,11 @@ export function resolveImageGenRouting(
   }
   if (svc.provider === "openrouter") {
     return { backendProvider: "openrouter", managed: false };
+  }
+  // A local server owns its checkpoint list: a model override must never
+  // re-route it to a cloud backend.
+  if (svc.provider === "local") {
+    return { backendProvider: "local", managed: false };
   }
   return {
     backendProvider: providerForModel(modelOverride, svc.provider),
@@ -88,6 +94,21 @@ export async function resolveImageGenCredentials(opts: {
     };
   }
 
+  if (provider === "local") {
+    const apiBase = getConfig()
+      .services["image-generation"]?.apiBase?.trim();
+    if (!apiBase) {
+      return {
+        errorHint:
+          "No local image server configured. Set the server URL (e.g. http://127.0.0.1:7860) in Settings → Models & Services.",
+      };
+    }
+    // The key is optional: A1111's --api-auth. A stored local credential is
+    // reused as its HTTP Basic pair when present.
+    const apiKey = await getProviderKeyAsync("local");
+    return { credentials: { type: "local", baseUrl: apiBase, apiKey } };
+  }
+
   const apiKey = await getProviderKeyAsync(provider);
   if (apiKey) {
     return { credentials: { type: "direct", apiKey } };
@@ -103,5 +124,7 @@ function providerKeyHint(provider: ImageGenProvider): string {
       return "No OpenAI API key configured. Please set your OpenAI API key in Settings → Models & Services.";
     case "openrouter":
       return "No OpenRouter API key configured. Please set your OpenRouter API key in Settings → Models & Services.";
+    case "local":
+      return "No local image server configured. Set the server URL (e.g. http://127.0.0.1:7860) in Settings → Models & Services.";
   }
 }

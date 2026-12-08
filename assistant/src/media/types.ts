@@ -1,4 +1,4 @@
-export type ImageGenProvider = "gemini" | "openai" | "openrouter";
+export type ImageGenProvider = "gemini" | "openai" | "openrouter" | "local";
 
 export interface DirectCredentials {
   type: "direct";
@@ -9,7 +9,17 @@ export interface CloudProxyCredentials {
   assistantApiKey: string;
   baseUrl: string;
 }
-export type ImageGenCredentials = DirectCredentials | CloudProxyCredentials;
+/** Credentials for the user's own local image server: just its origin.
+ * The optional key covers A1111's `--api-auth user:pass`. */
+export interface LocalCredentials {
+  type: "local";
+  baseUrl: string;
+  apiKey?: string;
+}
+export type ImageGenCredentials =
+  | DirectCredentials
+  | CloudProxyCredentials
+  | LocalCredentials;
 
 export interface ImageGenerationRequest {
   prompt: string;

@@ -238,7 +238,11 @@
     "savedToast": "Настройки генерации изображений сохранены.",
     "subtitle": "Настройка модели, которой ассистент генерирует изображения",
     "title": "Генерация изображений",
-    "cadetNote": "Генерация изображений идёт через аккаунт Cadet."
+    "cadetNote": "Генерация изображений идёт через аккаунт Cadet.",
+    "localNote": "Работает на вашей машине. Укажите Cadet на A1111-совместимый сервер (Stable Diffusion WebUI, Forge или SD.Next с ключом --api).",
+    "localServerUrlLabel": "URL сервера",
+    "localServerUrlPlaceholder": "http://127.0.0.1:7860",
+    "localModelPlaceholder": "Загруженная модель (необязательно)"
   },
   "integrationRow": {
     "configureLabel": "Настроить {name}",
