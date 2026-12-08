@@ -35,6 +35,14 @@ import {
 } from "./doctor";
 import { runMigrationsSignedUrlRoute } from "./migrations";
 import { runResolveRoute } from "./resolve";
+import { restartAssistant } from "./restart";
+import {
+  cloudOrigin,
+  operatorCloudHeaders,
+  operatorError,
+  readOperatorCloudToken,
+} from "./cloud-proxy";
+import { loopbackSafeFetch } from "../loopback-fetch";
 import { sleepAssistant } from "./sleep";
 import { wakeAssistant } from "./wake";
 import { z } from "zod";
@@ -503,9 +511,53 @@ async function runDevicesRoute(
   }
 }
 
-// The in-flight upgrade set: a second upgrade POST for the same assistant
-// refuses while the CLI run is still settling, instead of stacking.
-const upgradingLocalAssistantIds = new Set<string>();
+// Serialize restarts and upgrades for each assistant on this host.
+const busyLocalAssistantIds = new Set<string>();
+
+async function runRestartRoute(
+  request: OperatorRequest,
+): Promise<Response | null> {
+  const entry = request.assistant;
+  if (!entry) return null;
+  if (entry.cloud === "cloud") {
+    const token = readOperatorCloudToken();
+    if (!token)
+      return operatorError(
+        "Sign in to Cadet Cloud to restart the assistant.",
+        401,
+      );
+    try {
+      return await loopbackSafeFetch(
+        `${cloudOrigin()}/v1/assistants/${encodeURIComponent(entry.assistantId)}/restart/`,
+        {
+          method: "POST",
+          headers: operatorCloudHeaders(entry, token),
+          signal: request.signal ?? AbortSignal.timeout(180_000),
+        },
+      );
+    } catch {
+      return operatorError("Cadet Cloud did not confirm the restart.", 502);
+    }
+  }
+  if (busyLocalAssistantIds.has(entry.assistantId)) {
+    return operatorError(
+      "The assistant is already restarting or upgrading.",
+      409,
+    );
+  }
+  busyLocalAssistantIds.add(entry.assistantId);
+  try {
+    const result = await restartAssistant({ entry });
+    if (result.ok) return new Response(null, { status: 204 });
+    const report = result.reports[0];
+    const failure = !report?.sleep.ok ? report?.sleep : report.wake;
+    if (failure && !failure.ok)
+      return operatorError(failure.error, failure.status);
+    return operatorError("The restart did not complete.", 409);
+  } finally {
+    busyLocalAssistantIds.delete(entry.assistantId);
+  }
+}
 
 /**
  * Upgrade the active local assistant's runtime through the CLI. The
@@ -530,13 +582,13 @@ async function runUpgradeRoute(
       error: "Can only upgrade the active local assistant",
     });
   }
-  if (upgradingLocalAssistantIds.has(entry.assistantId)) {
+  if (busyLocalAssistantIds.has(entry.assistantId)) {
     return json({
       ok: false,
       error: "An upgrade is already in progress for this assistant.",
     });
   }
-  upgradingLocalAssistantIds.add(entry.assistantId);
+  busyLocalAssistantIds.add(entry.assistantId);
   try {
     const result = await upgradeAssistant({
       entry,
@@ -553,7 +605,7 @@ async function runUpgradeRoute(
       result.version ? { ok: true, version: result.version } : { ok: true },
     );
   } finally {
-    upgradingLocalAssistantIds.delete(entry.assistantId);
+    busyLocalAssistantIds.delete(entry.assistantId);
   }
 }
 
@@ -800,6 +852,11 @@ export const OPERATOR_ROUTES: readonly OperatorRoute[] = [
     method: "POST",
     pattern: scopedAssistant(/^unpair$/),
     run: runUnpairRoute,
+  },
+  {
+    method: "POST",
+    pattern: scopedAssistant(/^restart$/),
+    run: runRestartRoute,
   },
   {
     method: "POST",

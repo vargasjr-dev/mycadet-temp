@@ -287,7 +287,12 @@
   },
   "assistantsPage": {
     "title": "Manage assistants",
-    "subtitle": "Backups, upgrades, and exports for each assistant on this account.",
+    "manageTitle": "Manage {name}",
+    "backToAssistant": "Back to assistant",
+    "restart": "Restart",
+    "restartConfirm": "Restart this assistant? It will be briefly unavailable.",
+    "restartSuccess": "Assistant restarted.",
+    "restartFailed": "Couldn’t restart the assistant. Try again.",
     "loading": "Loading your assistants...",
     "loadFailed": "The assistant list failed to load.",
     "retry": "Try again",

@@ -1,6 +1,6 @@
-import { Loader2 } from "lucide-react";
-import { useParams } from "react-router";
-import { useState } from "react";
+import { ArrowLeft, Loader2, RotateCw } from "lucide-react";
+import { useNavigate, useParams } from "react-router";
+import { useState, type ReactNode } from "react";
 
 import { AssistantAdminAccessPanel } from "@app/domains/account/assistants/assistant-admin-access-panel";
 import { AssistantBackupsTable } from "@app/domains/account/assistants/assistant-backups-table";
@@ -14,6 +14,95 @@ import { useAssistantChoices } from "@app/assistant/use-assistant-choices";
 import { useTranslation } from "@app/i18n";
 import { Button } from "@design/components/button";
 
+import { assistantSelectionState } from "@app/assistant/assistant-selection";
+import { restartAssistant } from "@app/domains/account/assistants/assistants-management-api";
+import { routes } from "@app/utils/routes";
+import { ConfirmDialog } from "@design/components/confirm-dialog";
+import { toast } from "@design/components/toast";
+
+function ManagementSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="min-w-0 rounded-xl border border-[var(--border-base)] bg-[var(--surface-overlay)] p-4 sm:p-5">
+      <h2 className="mb-3 text-body-large-default text-[var(--content-default)]">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function AssistantManagement({
+  assistant,
+}: {
+  assistant: { id: string; allow_admin_access?: boolean | null };
+}) {
+  const { t } = useTranslation("account");
+  const [confirmRestart, setConfirmRestart] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [healthCheck, setHealthCheck] = useState(0);
+
+  const restart = async () => {
+    setConfirmRestart(false);
+    setRestarting(true);
+    try {
+      const result = await restartAssistant(assistant.id);
+      if (!result.ok) {
+        toast.error(t("assistantsPage.restartFailed"));
+        return;
+      }
+      toast.success(t("assistantsPage.restartSuccess"));
+    } finally {
+      setRestarting(false);
+      setHealthCheck((count) => count + 1);
+    }
+  };
+
+  return (
+    <>
+      <ManagementSection title={t("assistantsPage.healthSection")}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <AssistantHealthBadge key={healthCheck} assistantId={assistant.id} />
+          <Button
+            variant="outlined"
+            loading={restarting}
+            disabled={restarting}
+            leftIcon={<RotateCw />}
+            onClick={() => setConfirmRestart(true)}
+          >
+            {t("assistantsPage.restart")}
+          </Button>
+        </div>
+      </ManagementSection>
+      <ManagementSection title={t("assistantsPage.upgradesSection")}>
+        <AssistantUpgradesPanel assistantId={assistant.id} />
+      </ManagementSection>
+      <ManagementSection title={t("assistantsPage.backupsSection")}>
+        <AssistantBackupsTable assistantId={assistant.id} />
+      </ManagementSection>
+      <ManagementSection title={t("assistantsPage.adminAccessSection")}>
+        <AssistantAdminAccessPanel
+          assistantId={assistant.id}
+          adminAccessEnabled={assistant.allow_admin_access}
+        />
+      </ManagementSection>
+      <ConfirmDialog
+        open={confirmRestart}
+        title={t("assistantsPage.restart")}
+        message={t("assistantsPage.restartConfirm")}
+        confirmLabel={t("assistantsPage.restart")}
+        onConfirm={() => void restart()}
+        onCancel={() => setConfirmRestart(false)}
+      />
+    </>
+  );
+}
+
 /**
  * The account's assistants-management page: backups, upgrades, and the
  * export flow for each assistant the operator account holds. The
@@ -23,6 +112,7 @@ import { Button } from "@design/components/button";
  */
 export function AssistantsPage() {
   const { t } = useTranslation("account");
+  const navigate = useNavigate();
   const { state, retry } = useAssistantChoices();
   // A deep link (`/account/assistants/:assistantId`, e.g. from the settings
   // page's Manage Assistant button) preselects that assistant; an explicit
@@ -96,87 +186,66 @@ export function AssistantsPage() {
   const assistants = state.status === "selection" ? state.assistants : [];
 
   const selected =
-    selectedId != null
-      ? (assistants.find((a) => a.id === selectedId) ?? null)
-      : (assistants[0] ?? null);
+    assistants.find((assistant) => assistant.id === selectedId) ??
+    assistants[0];
 
   return (
-    <AccountShell>
-      <AccountHeading
-        title={t("assistantsPage.title")}
-        subtitle={t("assistantsPage.subtitle")}
-      />
-      {assistants.length === 0 ? (
-        <p className="text-body-medium-lighter text-[var(--content-tertiary)]">
-          {t("assistantsPage.empty")}
-        </p>
-      ) : (
-        <div className="flex flex-col gap-6">
+    <main className="mx-auto w-full max-w-3xl px-5 py-8 sm:px-8 sm:py-12">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="min-w-0 break-words font-serif text-[2rem] font-bold italic text-[var(--content-default)]">
+          {selected
+            ? t("assistantsPage.manageTitle", { name: selected.name })
+            : t("assistantsPage.title")}
+        </h1>
+        {selected && (
+          <Button
+            variant="outlined"
+            leftIcon={<ArrowLeft />}
+            onClick={() =>
+              void navigate(routes.assistant, {
+                state: assistantSelectionState(selected.id),
+              })
+            }
+          >
+            {t("assistantsPage.backToAssistant")}
+          </Button>
+        )}
+      </header>
+      {selected ? (
+        <div className="flex flex-col gap-4">
           {assistants.length > 1 && (
             <div className="flex flex-wrap gap-2">
               {assistants.map((assistant) => (
-                <button
+                <Button
                   key={assistant.id}
-                  type="button"
+                  variant={
+                    selected.id === assistant.id ? "primary" : "outlined"
+                  }
+                  aria-pressed={selected.id === assistant.id}
                   onClick={() => setClickedId(assistant.id)}
-                  className={[
-                    "cursor-pointer rounded-lg border px-3 py-1.5 text-sm transition-colors",
-                    selected?.id === assistant.id
-                      ? "border-[var(--primary-base)] bg-[var(--primary-base)] text-[var(--content-inset)]"
-                      : "border-[var(--border-base)] text-[var(--content-default)] hover:bg-[var(--surface-lift)]",
-                  ].join(" ")}
                 >
                   {assistant.name}
-                </button>
+                </Button>
               ))}
             </div>
           )}
-          {selected && (
-            <>
-              <section>
-                <h3 className="mb-3 text-body-large-default text-[var(--content-default)]">
-                  {t("assistantsPage.healthSection")}
-                </h3>
-                <AssistantHealthBadge assistantId={selected.id} />
-              </section>
-              <section>
-                <h3 className="mb-3 text-body-large-default text-[var(--content-default)]">
-                  {t("assistantsPage.upgradesSection")}
-                </h3>
-                <AssistantUpgradesPanel assistantId={selected.id} />
-              </section>
-              <section>
-                <h3 className="mb-3 text-body-large-default text-[var(--content-default)]">
-                  {t("assistantsPage.backupsSection")}
-                </h3>
-                <AssistantBackupsTable assistantId={selected.id} />
-              </section>
-              <section>
-                <h3 className="mb-3 text-body-large-default text-[var(--content-default)]">
-                  {t("assistantsPage.adminAccessSection")}
-                </h3>
-                <AssistantAdminAccessPanel
-                  assistantId={selected.id}
-                  adminAccessEnabled={selected.allow_admin_access}
-                />
-              </section>
-              <section>
-                <h3 className="mb-3 text-body-large-default text-[var(--content-default)]">
-                  {t("assistantsPage.retireSection")}
-                </h3>
-                <p className="mb-3 text-body-medium-lighter text-[var(--content-tertiary)]">
-                  {t("assistantsPage.retireHint")}
-                </p>
-                <Button
-                  variant="outlined"
-                  onClick={() => setRetireTarget(selected.id)}
-                >
-                  {t("assistantsPage.retire")}
-                </Button>
-              </section>
-            </>
-          )}
+          <AssistantManagement key={selected.id} assistant={selected} />
+          <ManagementSection title={t("assistantsPage.retireSection")}>
+            <p className="mb-3 text-body-medium-lighter text-[var(--content-tertiary)]">
+              {t("assistantsPage.retireHint")}
+            </p>
+            <Button
+              variant="outlined"
+              onClick={() => setRetireTarget(selected.id)}
+            >
+              {t("assistantsPage.retire")}
+            </Button>
+          </ManagementSection>
         </div>
+      ) : (
+        <p className="text-body-medium-lighter text-[var(--content-tertiary)]">
+          {t("assistantsPage.empty")}
+        </p>
       )}
       <RetireConfirmDialog
         open={retireTarget != null}
@@ -185,6 +254,6 @@ export function AssistantsPage() {
         onConfirm={() => void handleRetireConfirm()}
         onCancel={closeRetireDialog}
       />
-    </AccountShell>
+    </main>
   );
 }

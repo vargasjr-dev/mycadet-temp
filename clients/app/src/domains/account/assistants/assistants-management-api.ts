@@ -12,6 +12,7 @@
  * doctor panel is the precedent).
  */
 
+import { isDevVersion } from "@mycadet/shared";
 import { z } from "zod";
 
 import { toErrorObject } from "@app/utils/api-errors";
@@ -43,21 +44,21 @@ const BackupsSchema = z.object({
   ),
 });
 
-/** A release as the cloud's `/v1/releases/` row offers it. */
-export interface ReleaseListItem {
-  version: string;
-  released_at: string;
-  is_stable?: boolean;
-}
+const ReleaseSchema = z.object({
+  version: z.string(),
+  is_stable: z.boolean().optional(),
+});
+export type ReleaseListItem = z.infer<typeof ReleaseSchema>;
 
-export interface UpgradeDetail {
-  detail?: string;
-  version?: string;
-}
+const UpgradeSchema = z.object({
+  ok: z.boolean().optional(),
+  detail: z.string().optional(),
+  version: z.string().optional(),
+});
 
-/** The assistant's own record, read for its release version. */
 const AssistantRuntimeSchema = z.object({
-  current_release_version: z.string().nullable(),
+  current_release_version: z.string().nullish(),
+  assistant: z.object({ version: z.string().optional() }).optional(),
 });
 
 const SignedUrlSchema = z.object({ url: z.string().url() });
@@ -234,35 +235,80 @@ export async function getAssistantHealth(
 export async function fetchRuntimeVersion(
   assistantId: string,
 ): Promise<string | null> {
-  const response = await fetch(scoped(assistantId, "/"));
-  if (!response.ok) {
-    throw new Error(`The assistant read failed (${response.status})`);
+  const result = await dial(
+    scoped(assistantId, "/"),
+    "Failed to read the assistant.",
+  );
+  if (!result.ok) {
+    throw new Error(`The assistant read failed (${result.status})`);
   }
-  return AssistantRuntimeSchema.parse(await response.json())
-    .current_release_version;
+  const detail = AssistantRuntimeSchema.parse(result.data);
+  return detail.assistant?.version ?? detail.current_release_version ?? null;
 }
 
-export async function fetchReleases(): Promise<ReleaseListItem[]> {
-  const response = await fetch("/v1/releases/");
-  if (!response.ok) {
-    throw new Error(`The releases read failed (${response.status})`);
+export async function fetchReleases(dev: boolean): Promise<ReleaseListItem[]> {
+  const query = dev ? "?channel=preview&limit=100" : "?channel=stable";
+  const result = await dial(
+    `/v1/releases/${query}`,
+    "Failed to load releases.",
+  );
+  if (!result.ok) {
+    throw new Error(`The releases read failed (${result.status})`);
   }
-  return (await response.json()) as ReleaseListItem[];
+  return z.array(ReleaseSchema).parse(result.data);
 }
 
-export async function createUpgrade(
-  assistantId: string,
-  body: { version?: string },
-): Promise<UpgradeDetail> {
-  const response = await fetch(scoped(assistantId, "/upgrade/"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    throw new Error(`The upgrade dial failed (${response.status})`);
+export function latestReleaseForRuntime(
+  releases: ReleaseListItem[],
+  runtimeVersion: string,
+): ReleaseListItem | undefined {
+  const dev = isDevVersion(runtimeVersion);
+  let latest: { release: ReleaseListItem; version: ParsedSemver } | undefined;
+  for (const release of releases) {
+    const version = parseSemver(release.version);
+    if (
+      !version ||
+      (dev
+        ? !isDevVersion(release.version)
+        : version.pre !== null || release.is_stable === false)
+    ) {
+      continue;
+    }
+    if (!latest || compareParsed(version, latest.version) > 0) {
+      latest = { release, version };
+    }
   }
-  return (await response.json()) as UpgradeDetail;
+  return latest?.release;
+}
+
+export async function createUpgrade(assistantId: string, version: string) {
+  const result = await dial(
+    scoped(assistantId, "/upgrade/"),
+    "Failed to update the assistant.",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version }),
+    },
+  );
+  if (!result.ok) {
+    throw new Error(`The upgrade dial failed (${result.status})`);
+  }
+  const parsed = UpgradeSchema.parse(result.data);
+  if (parsed.ok === false) {
+    throw new Error("The assistant refused the update.");
+  }
+  return parsed;
+}
+
+export function restartAssistant(assistantId: string) {
+  return dial(
+    scoped(assistantId, "/restart/"),
+    "Failed to restart the assistant.",
+    {
+      method: "POST",
+    },
+  );
 }
 
 /**
