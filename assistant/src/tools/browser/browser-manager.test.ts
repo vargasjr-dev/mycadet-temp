@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { it } from "bun:test";
 
 import {
   browserManager,
   sanitizeDownloadFilename,
   setLaunchFn,
 } from "./browser-manager.js";
+import { withTimeout } from "./browser-manager.js";
 
 function createMockPage(closed = false) {
   let _closed = closed;
@@ -248,5 +250,30 @@ describe("BrowserManager", () => {
         browserManager.resolveSnapshotBackendNodeId("s1", "e1"),
       ).toBeNull();
     });
+  });
+});
+
+describe("withTimeout", () => {
+  it("resolves normally for a fast promise", async () => {
+    const result = await withTimeout(Promise.resolve("ok"), 1_000, "fast");
+    expect(result).toBe("ok");
+  });
+
+  it("rejects with timeout error for a hanging promise", async () => {
+    const hanging = new Promise<string>(() => {
+      // never resolves
+    });
+
+    await expect(withTimeout(hanging, 50, "slow op")).rejects.toThrow(
+      "slow op timed out after 50ms",
+    );
+  });
+
+  it("propagates the original rejection if it happens before the timeout", async () => {
+    const failing = Promise.reject(new Error("original error"));
+
+    await expect(withTimeout(failing, 1_000, "failing")).rejects.toThrow(
+      "original error",
+    );
   });
 });

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { beforeEach, mock } from "bun:test";
 
 // Mock playwright before importing runtime-check.
 // Use real filesystem paths so we don't need to mock node:fs
@@ -6,24 +7,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 let mockExecPath = "/bin/sh"; // a path that always exists
 let mockExecThrows = false;
 
-mock.module("playwright", () => {
-  return {
-    chromium: {
-      launch: mock(),
-      launchPersistentContext: mock(),
-      executablePath: () => {
-        if (mockExecThrows) {
-          throw new Error("Browser not found");
-        }
-        return mockExecPath;
-      },
-    },
-  };
-});
-
 // Re-import after mocks
-const { checkBrowserRuntime } =
-  await import("./tools/browser/runtime-check.js");
+const { checkBrowserRuntime } = await import("./runtime-check.js");
 
 describe("browser runtime check", () => {
   beforeEach(() => {
@@ -57,4 +42,19 @@ describe("browser runtime check", () => {
     expect(status.chromiumPath).toBeNull();
     expect(status.error).toBe("Browser not found");
   });
+});
+
+mock.module("playwright", () => {
+  return {
+    chromium: {
+      launch: mock(),
+      launchPersistentContext: mock(),
+      executablePath: () => {
+        if (mockExecThrows) {
+          throw new Error("Browser not found");
+        }
+        return mockExecPath;
+      },
+    },
+  };
 });
