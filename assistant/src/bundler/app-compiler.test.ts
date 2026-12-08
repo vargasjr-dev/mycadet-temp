@@ -5,6 +5,8 @@
  * implementations unless this file's tests are running.
  */
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -17,13 +19,12 @@ import {
   mock,
   test,
 } from "bun:test";
+import { setDefaultTimeout } from "bun:test";
 
 import { z } from "zod";
 
+import { ensureBun } from "../util/bun-runtime.js";
 import type { CompileResult } from "./app-compiler.js";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { setDefaultTimeout } from "bun:test";
 import { compileApp as compileAppReal } from "./app-compiler.js";
 import { ensureCompilerTools } from "./compiler-tools.js";
 import {
@@ -33,7 +34,6 @@ import {
   packageName,
   resolvePackage,
 } from "./package-resolver.js";
-import { ensureBun } from "../util/bun-runtime.js";
 
 let mockActive = false;
 

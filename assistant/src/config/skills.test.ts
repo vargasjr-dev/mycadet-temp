@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
-import { filterSkillsByEnabledPlugins, type SkillSummary } from "./skills.js";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { APP_ICON_NAMES } from "@mycadet/app-icons";
-import { readdir, readFile } from "node:fs/promises";
+
+import { filterSkillsByEnabledPlugins, type SkillSummary } from "./skills.js";
 
 function makeSkill(
   id: string,
