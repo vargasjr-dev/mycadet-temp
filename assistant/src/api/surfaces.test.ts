@@ -1,17 +1,28 @@
 import assert from "node:assert/strict";
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 
 import { ensureConversationExists } from "../persistence/conversation-crud.js";
 import { initializeDb } from "../persistence/db-init.js";
 import type { AssistantEvent } from "./index.js";
 beforeAll(async () => {
   await initializeDb();
+  setBroadcastOverrideForTesting((msg: AssistantEvent) =>
+    broadcastedMessages.push(msg),
+  );
+});
+
+afterAll(() => {
+  setBroadcastOverrideForTesting();
 });
 
 let broadcastedMessages: AssistantEvent[] = [];
-setBroadcastOverrideForTesting((msg: AssistantEvent) =>
-  broadcastedMessages.push(msg),
-);
 
 // These surfaces are shown live and asserted through their client messages, so
 // history holds nothing — the real store starts empty too.
@@ -24,6 +35,7 @@ import type { Conversation } from "../daemon/conversation.js";
 import type { UserMessageAttachment } from "../daemon/message-types/shared.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { SurfaceType } from "./surfaces.js";
+import { CardSurfaceDataSchema } from "./surfaces.js";
 
 function findSurfaceShow(events: AssistantEvent[]) {
   const show = events.find((message) => message.type === "ui_surface_show");
@@ -475,5 +487,62 @@ describe("surface action delivery to assistant", () => {
       (m) => m.type === "ui_surface_complete",
     );
     expect(completeMsg).toBeUndefined();
+  });
+});
+
+// The wire keeps surface `data` opaque and the stream drops events that fail to
+// parse, so the canonical card schema must never reject a real payload: every
+// field is optional and unknown keys are stripped. The daemon's `ui_show`
+// normalizer parses against this schema and logs the stripped keys — that is
+// how unsupported shapes are surfaced rather than silently swallowed.
+describe("CardSurfaceDataSchema", () => {
+  test("parses an empty object", () => {
+    expect(CardSurfaceDataSchema.safeParse({}).success).toBe(true);
+  });
+
+  test("parses a title-less card and strips unknown keys", () => {
+    const parsed = CardSurfaceDataSchema.safeParse({
+      body: "hi",
+      surfaceWidgetHint: "ignored",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).toEqual({ body: "hi" });
+    }
+  });
+
+  test("a body-less, title-only card is still valid (renders its title)", () => {
+    expect(CardSurfaceDataSchema.safeParse({ title: "Heads up" }).success).toBe(
+      true,
+    );
+  });
+
+  test("coerces primitive metadata values to strings", () => {
+    const parsed = CardSurfaceDataSchema.safeParse({
+      metadata: [
+        { label: "Docs", value: 12 },
+        { label: "Passed", value: true },
+        { label: "Status", value: "OK" },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.metadata).toEqual([
+        { label: "Docs", value: "12" },
+        { label: "Passed", value: "true" },
+        { label: "Status", value: "OK" },
+      ]);
+    }
+  });
+
+  test("the schema's keys define what the normalizer supports", () => {
+    expect(Object.keys(CardSurfaceDataSchema.shape).sort()).toEqual([
+      "body",
+      "metadata",
+      "subtitle",
+      "template",
+      "templateData",
+      "title",
+    ]);
   });
 });

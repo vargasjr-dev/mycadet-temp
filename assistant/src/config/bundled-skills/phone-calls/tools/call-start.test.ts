@@ -1,14 +1,7 @@
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, mock } from "bun:test";
 
-import type { ToolContext } from "./tools/types.js";
+import type { ToolContext } from "../../../../tools/types.js";
 
 const startCallInputs: Array<Record<string, unknown>> = [];
 let activeVoiceSession: {
@@ -16,52 +9,14 @@ let activeVoiceSession: {
   expectedPhoneE164: string | null;
 } | null = null;
 
-mock.module("./calls/call-domain.js", () => ({
-  startCall: async (input: Record<string, unknown>) => {
-    startCallInputs.push(input);
-    return {
-      ok: true,
-      session: {
-        id: "call-session-1",
-        toNumber: String(input.phoneNumber ?? ""),
-        fromNumber: "+14155550000",
-      },
-      callSid: "CA-mock",
-      callerIdentityMode: "assistant_number",
-    };
-  },
-}));
-
 // Process-global mock — spread the real module and delegate unless this
 // file's tests are active, so sibling test files keep real behavior.
 let findActiveSessionMockActive = false;
 const realGatewaySessionsModule = {
-  ...(await import("./channels/gateway-verification-sessions.js")),
+  ...(await import("../../../../channels/gateway-verification-sessions.js")),
 };
-mock.module("./channels/gateway-verification-sessions.js", () => ({
-  ...realGatewaySessionsModule,
-  // Honours the caller's filter: the guard asks for the number it is about
-  // to dial, so a session for a different number must read as absent.
-  findActiveSession: async (
-    channel: string,
-    filter?: { expectedExternalUserId?: string },
-  ) => {
-    if (!findActiveSessionMockActive) {
-      return realGatewaySessionsModule.findActiveSession(channel, filter);
-    }
-    const wanted = filter?.expectedExternalUserId;
-    if (
-      wanted !== undefined &&
-      activeVoiceSession?.expectedPhoneE164 !== wanted
-    ) {
-      return null;
-    }
-    return activeVoiceSession;
-  },
-}));
 
-const { run: executeCallStart } =
-  await import("./config/bundled-skills/phone-calls/tools/call-start.js");
+const { run: executeCallStart } = await import("./call-start.js");
 
 function makeContext(): ToolContext {
   return {
@@ -153,3 +108,40 @@ describe("call tools — model-input schema validation (LUM-2856)", () => {
     expect(result.content).toContain("caller_identity_mode");
   });
 });
+
+mock.module("../../../../calls/call-domain.js", () => ({
+  startCall: async (input: Record<string, unknown>) => {
+    startCallInputs.push(input);
+    return {
+      ok: true,
+      session: {
+        id: "call-session-1",
+        toNumber: String(input.phoneNumber ?? ""),
+        fromNumber: "+14155550000",
+      },
+      callSid: "CA-mock",
+      callerIdentityMode: "assistant_number",
+    };
+  },
+}));
+mock.module("../../../../channels/gateway-verification-sessions.js", () => ({
+  ...realGatewaySessionsModule,
+  // Honours the caller's filter: the guard asks for the number it is about
+  // to dial, so a session for a different number must read as absent.
+  findActiveSession: async (
+    channel: string,
+    filter?: { expectedExternalUserId?: string },
+  ) => {
+    if (!findActiveSessionMockActive) {
+      return realGatewaySessionsModule.findActiveSession(channel, filter);
+    }
+    const wanted = filter?.expectedExternalUserId;
+    if (
+      wanted !== undefined &&
+      activeVoiceSession?.expectedPhoneE164 !== wanted
+    ) {
+      return null;
+    }
+    return activeVoiceSession;
+  },
+}));

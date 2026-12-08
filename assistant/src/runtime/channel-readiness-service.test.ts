@@ -47,8 +47,12 @@ mock.module("./channel-invite-transports/whatsapp.js", () => ({
   resolveWhatsAppDisplayNumber: () => "",
 }));
 
+import { afterEach } from "bun:test";
+
 import { ChannelId } from "@mycadet/service-contracts/channels";
 
+import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
+import type { TelegramWebhookHealthResult } from "../telegram/webhook-health.js";
 import {
   ChannelReadinessService,
   createReadinessService,
@@ -693,3 +697,559 @@ describe("setup progress and operational health are separate axes", () => {
     expect(snapshot.health).toBe("ok");
   });
 });
+
+// Spread the real module: mocks are shared across files in a combined run,
+
+type SocketHealth = {
+  channel: string;
+  status: "connected" | "disconnected" | "not_configured" | "unsupported";
+  lastLivenessAt?: number;
+};
+let socketHealth: SocketHealth | Error;
+
+const originalFetch = globalThis.fetch;
+let fetchCalls: Array<{ url: string; init?: RequestInit }>;
+let fetchHandler: (
+  url: string,
+  init?: RequestInit,
+) => { ok: boolean; body: unknown; scopes?: string };
+
+beforeEach(() => {
+  reseedMemorySecureKeys(mockSecureKeys);
+  // Reset the seeded slack section to its empty (all-defaults) state.
+  setConfig("slack", {});
+  mockHasTwilioCredentials = false;
+  fetchCalls = [];
+  fetchHandler = () => ({ ok: true, body: { ok: true } });
+  socketHealth = { channel: "slack", status: "connected" };
+  globalThis.fetch = fetchMock(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      fetchCalls.push({ url, init });
+      const { ok, body, scopes } = fetchHandler(url, init);
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+      };
+      // Slack stamps the granted scopes on every Web API response.
+      if (scopes !== undefined) {
+        headers["x-oauth-scopes"] = scopes;
+      }
+      return new Response(JSON.stringify(body), {
+        status: ok ? 200 : 500,
+        headers,
+      });
+    },
+  );
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+async function runSlackRemoteProbe() {
+  const { createReadinessService } =
+    await import("./channel-readiness-service.js");
+  const service = createReadinessService();
+  return service.getReadiness("slack", true);
+}
+
+describe("slack remote probe (auth.test)", () => {
+  test("reports skipped when no bot_token is stored", async () => {
+    const [snapshot] = await runSlackRemoteProbe();
+    const remote = snapshot.remoteChecks ?? [];
+    expect(remote.length).toBeGreaterThan(0);
+    expect(remote[0].name).toBe("auth_test");
+    expect(remote[0].passed).toBe(false);
+    expect(remote[0].message).toMatch(/no bot_token/i);
+    // fetch must not be called when there is no token
+    expect(fetchCalls.length).toBe(0);
+  });
+
+  test("passes when Slack auth.test returns ok and workspaces match", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    setConfig("slack", { teamId: "T123" });
+    fetchHandler = () => ({
+      ok: true,
+      body: { ok: true, team_id: "T123", team: "acme", user: "apollobot" },
+    });
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const remote = snapshot.remoteChecks ?? [];
+    const authTest = remote.find((c) => c.name === "auth_test")!;
+    const wsMatch = remote.find((c) => c.name === "workspace_match")!;
+
+    expect(authTest.passed).toBe(true);
+    expect(authTest.message).toContain("acme");
+    expect(wsMatch.passed).toBe(true);
+
+    // The first slack fetch should hit auth.test
+    expect(fetchCalls[0].url).toBe("https://slack.com/api/auth.test");
+    expect(fetchCalls[0].init?.headers).toHaveProperty(
+      "Authorization",
+      "Bearer xoxb-fake",
+    );
+  });
+
+  test("fails when Slack auth.test rejects the bot_token", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-stale";
+    fetchHandler = () => ({
+      ok: true,
+      body: { ok: false, error: "invalid_auth" },
+    });
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const authTest = snapshot.remoteChecks!.find(
+      (c) => c.name === "auth_test",
+    )!;
+    expect(authTest.passed).toBe(false);
+    expect(authTest.message).toMatch(/invalid_auth/);
+  });
+
+  test("flags workspace mismatch between stored config and live token", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    setConfig("slack", { teamId: "T_old" });
+    fetchHandler = () => ({
+      ok: true,
+      body: { ok: true, team_id: "T_new", team: "newco", user: "apollobot" },
+    });
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const wsMatch = snapshot.remoteChecks!.find(
+      (c) => c.name === "workspace_match",
+    )!;
+    expect(wsMatch.passed).toBe(false);
+    expect(wsMatch.message).toContain("T_old");
+    expect(wsMatch.message).toContain("T_new");
+    expect(wsMatch.message).toContain("reconnect");
+  });
+
+  test("reports network failure as a failed check", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    globalThis.fetch = fetchMock(async () => {
+      throw new Error("ECONNREFUSED");
+    });
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const authTest = snapshot.remoteChecks!.find(
+      (c) => c.name === "auth_test",
+    )!;
+    expect(authTest.passed).toBe(false);
+    expect(authTest.message).toMatch(/ECONNREFUSED/);
+  });
+});
+
+/**
+ * Slack can install an app with a fraction of the manifest's scopes while
+ * auth.test still succeeds, leaving the first real API call to fail with
+ * missing_scope. auth.test passing is therefore not evidence the install is
+ * usable.
+ */
+describe("slack auth.test response validation", () => {
+  test("reports an unexpected shape instead of trusting the field types", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    // `ok` as a string slips past a cast and makes `!data.ok` decide on a
+    // truthy string rather than a boolean.
+    fetchHandler = () => ({ ok: true, body: { ok: "yes" } });
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const authTest = snapshot.remoteChecks!.find(
+      (c) => c.name === "auth_test",
+    )!;
+
+    expect(authTest.passed).toBe(false);
+    expect(authTest.message).toMatch(/unexpected response shape/i);
+  });
+
+  test("tolerates unknown fields Slack adds over time", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    fetchHandler = () => ({
+      ok: true,
+      body: { ok: true, team: "acme", user: "bot", some_new_field: 42 },
+    });
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const authTest = snapshot.remoteChecks!.find(
+      (c) => c.name === "auth_test",
+    )!;
+
+    expect(authTest.passed).toBe(true);
+  });
+});
+
+describe("slack scope-grant check", () => {
+  const ALL_REQUIRED = [
+    "app_mentions:read",
+    "assistant:write",
+    "channels:history",
+    "channels:read",
+    "chat:write",
+    "groups:history",
+    "groups:read",
+    "im:history",
+    "im:read",
+    "im:write",
+    "mpim:history",
+    "mpim:read",
+    "users:read",
+  ];
+
+  function okWithScopes(scopes: string) {
+    return () => ({
+      ok: true,
+      body: { ok: true, team_id: "T123", team: "acme", user: "apollobot" },
+      scopes,
+    });
+  }
+
+  test("passes when every required scope was granted", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    fetchHandler = okWithScopes(ALL_REQUIRED.join(","));
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const scopeCheck = snapshot.remoteChecks!.find(
+      (c) => c.name === "scopes_granted",
+    )!;
+
+    expect(scopeCheck.passed).toBe(true);
+  });
+
+  test("ignores declinable scopes the workspace opted out of", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    // No files:read / reactions:* / channels:join — all marked optional in the
+    // manifest, so declining them is a choice, not a fault.
+    fetchHandler = okWithScopes(ALL_REQUIRED.join(","));
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const scopeCheck = snapshot.remoteChecks!.find(
+      (c) => c.name === "scopes_granted",
+    )!;
+
+    expect(scopeCheck.passed).toBe(true);
+  });
+
+  test("catches the silent drop that auth.test reports as healthy", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    // The live symptom: token came back with a couple of scopes.
+    fetchHandler = okWithScopes("channels:history,chat:write");
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const authTest = snapshot.remoteChecks!.find(
+      (c) => c.name === "auth_test",
+    )!;
+    const scopeCheck = snapshot.remoteChecks!.find(
+      (c) => c.name === "scopes_granted",
+    )!;
+
+    // auth.test is happy — that is exactly why this check has to exist.
+    expect(authTest.passed).toBe(true);
+    expect(scopeCheck.passed).toBe(false);
+    expect(scopeCheck.message).toContain("assistant:write");
+    expect(scopeCheck.message).not.toContain("chat:write,");
+    // Recovery order matters: the update prompt gates the reinstall.
+    expect(scopeCheck.message).toMatch(/update prompt/i);
+    expect(scopeCheck.message).toMatch(/Reinstall to Workspace/i);
+  });
+
+  test("stays passing when Slack sends no scope header", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    fetchHandler = () => ({
+      ok: true,
+      body: { ok: true, team_id: "T123", team: "acme", user: "apollobot" },
+    });
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const scopeCheck = snapshot.remoteChecks!.find(
+      (c) => c.name === "scopes_granted",
+    )!;
+
+    expect(scopeCheck.passed).toBe(true);
+    expect(scopeCheck.message).toMatch(/skipped/i);
+  });
+
+  test("tolerates whitespace in the comma-separated header", async () => {
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    fetchHandler = okWithScopes(` ${ALL_REQUIRED.join(" , ")} ,, `);
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const scopeCheck = snapshot.remoteChecks!.find(
+      (c) => c.name === "scopes_granted",
+    )!;
+
+    expect(scopeCheck.passed).toBe(true);
+  });
+});
+
+describe("slack inbound delivery", () => {
+  /**
+   * Credential health and delivery health are different claims. Valid tokens,
+   * a reachable `auth.test` and a matching workspace all hold while a socket
+   * sits open and delivers nothing, so the delivery verdict must not ride on
+   * any of them.
+   */
+  test("fails on a dead socket even while auth.test passes", async () => {
+    // Both tokens, or the channel is not fully configured and "incomplete" is
+    // the correct answer rather than the one under test.
+    mockSecureKeys[credentialKey("slack_channel", "bot_token")] = "xoxb-fake";
+    mockSecureKeys[credentialKey("slack_channel", "app_token")] = "xapp-fake";
+    setConfig("slack", { teamId: "T123" });
+    fetchHandler = () => ({
+      ok: true,
+      body: { ok: true, team_id: "T123", team: "acme", user: "apollobot" },
+    });
+    socketHealth = { channel: "slack", status: "disconnected" };
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const authTest = (snapshot.remoteChecks ?? []).find(
+      (c) => c.name === "auth_test",
+    )!;
+    const delivery = snapshot.localChecks.find(
+      (c) => c.name === "inbound_delivery",
+    )!;
+
+    expect(authTest.passed).toBe(true);
+    expect(delivery.passed).toBe(false);
+    expect(delivery.indeterminate).toBeFalsy();
+    expect(delivery.message).toMatch(/not reaching this assistant/i);
+    // The point of declaring it operational: a configured channel whose
+    // socket is dead is down, not half set up.
+    expect(snapshot.setupStatus).toBe("ready");
+    expect(snapshot.health).toBe("failing");
+    expect(snapshot.ready).toBe(false);
+  });
+
+  test("passes on a live socket and reports the last keepalive", async () => {
+    socketHealth = {
+      channel: "slack",
+      status: "connected",
+      lastLivenessAt: Date.parse("2026-08-21T17:00:00.000Z"),
+    };
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const delivery = snapshot.localChecks.find(
+      (c) => c.name === "inbound_delivery",
+    )!;
+
+    expect(delivery.passed).toBe(true);
+    expect(delivery.message).toContain("2026-08-21T17:00:00.000Z");
+  });
+
+  test("a freshly opened socket passes before its first keepalive", async () => {
+    // The first probe is a full interval after open, so requiring a keepalive
+    // would report every healthy reconnect as broken.
+    socketHealth = { channel: "slack", status: "connected" };
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const delivery = snapshot.localChecks.find(
+      (c) => c.name === "inbound_delivery",
+    )!;
+
+    expect(delivery.passed).toBe(true);
+    expect(delivery.message).toMatch(/no keepalive answered yet/i);
+  });
+
+  test("an unconfigured channel is indeterminate, not broken", async () => {
+    socketHealth = { channel: "slack", status: "not_configured" };
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const delivery = snapshot.localChecks.find(
+      (c) => c.name === "inbound_delivery",
+    )!;
+
+    expect(delivery.indeterminate).toBe(true);
+    expect(delivery.passed).toBe(true);
+  });
+
+  test("an unreachable gateway is indeterminate, not an outage", async () => {
+    // A gateway we cannot reach is a fact about the gateway. Rendering it as
+    // "Slack is disconnected" would invent an outage.
+    socketHealth = new Error("gateway socket refused");
+
+    const [snapshot] = await runSlackRemoteProbe();
+    const delivery = snapshot.localChecks.find(
+      (c) => c.name === "inbound_delivery",
+    )!;
+
+    expect(delivery.indeterminate).toBe(true);
+    expect(delivery.passed).toBe(true);
+    expect(delivery.message).toMatch(/could not reach the gateway/i);
+    // Unknown, not failing: an unreachable gateway is a fact about the
+    // gateway, and the channel must be neither vouched for nor condemned.
+    expect(snapshot.health).toBe("unknown");
+    expect(snapshot.ready).toBe(false);
+  });
+
+  test("runs on every request rather than riding the remote-check cache", async () => {
+    // Remote checks are cached for five minutes, which is far longer than a
+    // socket takes to die and recover, so a cached verdict would report a
+    // state the connection has already left. One service instance across both
+    // reads, or the cache under test is never populated in the first place.
+    const { createReadinessService } =
+      await import("./channel-readiness-service.js");
+    const service = createReadinessService();
+    const delivery = (
+      snapshots: Awaited<ReturnType<typeof service.getReadiness>>,
+    ) => snapshots[0].localChecks.find((c) => c.name === "inbound_delivery")!;
+
+    socketHealth = { channel: "slack", status: "connected" };
+    expect(delivery(await service.getReadiness("slack", true)).passed).toBe(
+      true,
+    );
+
+    // Same service, so the remote checks beside this one are now cached.
+    socketHealth = { channel: "slack", status: "disconnected" };
+    expect(delivery(await service.getReadiness("slack", true)).passed).toBe(
+      false,
+    );
+  });
+});
+
+mock.module("../channels/gateway-channel-socket-health.js", () => ({
+  readChannelSocketHealth: async () => {
+    if (socketHealth instanceof Error) {
+      throw socketHealth;
+    }
+    return socketHealth;
+  },
+}));
+
+/**
+ * The Telegram probe's remote check.
+ *
+ * Local checks establish that credentials exist. That is a different claim
+ * from "messages arrive": a registration that never landed leaves every
+ * credential in place and the channel dark, which is how the readiness
+ * indicator went green on a channel nobody could reach.
+ *
+ * The classification lives in `checkTelegramWebhookHealth`, which already
+ * handles error recency and the cloud-versus-self-hosted recovery text.
+ * These tests pin how the probe maps its verdicts across three outcomes, not
+ * two: verified pass, hard failure, and the no-evidence statuses that are
+ * neither. A probe that cannot see the answer must not report a fault, and
+ * must not be counted as proof either.
+ */
+
+let health: TelegramWebhookHealthResult;
+
+async function runTelegramRemoteProbe() {
+  const { createReadinessService } =
+    await import("./channel-readiness-service.js");
+  const service = createReadinessService();
+  return service.getReadiness("telegram", true);
+}
+
+async function deliveryCheck() {
+  const [snapshot] = await runTelegramRemoteProbe();
+  const remote = snapshot.remoteChecks ?? [];
+  const result = remote.find((c) => c.name === "webhook_delivery");
+  if (!result) {
+    throw new Error(
+      `no webhook_delivery check ran; got: ${remote.map((c) => c.name).join(", ") || "(none)"}`,
+    );
+  }
+  return result;
+}
+
+beforeEach(() => {
+  health = { status: "healthy", detail: "ok" };
+});
+
+afterEach(() => {
+  mock.restore();
+});
+
+describe("telegram remote probe (webhook delivery)", () => {
+  test("passes when Telegram reports a healthy webhook", async () => {
+    health = { status: "healthy", detail: "delivering" };
+
+    expect((await deliveryCheck()).passed).toBe(true);
+  });
+
+  test("fails when no webhook is registered, carrying the recovery text", async () => {
+    health = {
+      status: "not_registered",
+      detail: "Telegram has no webhook registered. Contact support.",
+    };
+
+    const result = await deliveryCheck();
+    expect(result.passed).toBe(false);
+    // The detail carries fixPath()'s managed-versus-self-hosted guidance, so
+    // the probe relays it rather than substituting wording of its own.
+    expect(result.message).toBe(health.detail);
+  });
+
+  test("fails when Telegram reports a recent delivery error", async () => {
+    health = {
+      status: "delivery_failing",
+      detail: 'Telegram reported "Connection refused"',
+    };
+
+    const result = await deliveryCheck();
+    expect(result.passed).toBe(false);
+    expect(result.message).toBe(health.detail);
+  });
+
+  test("fails when Telegram holds a webhook this deployment did not register", async () => {
+    // The case last_error_date cannot see: on a quiet channel a stale tunnel
+    // address or another deployment's callback never produces a delivery
+    // error, so before the URL comparison this read as healthy.
+    health = {
+      status: "url_mismatch",
+      detail: "Telegram is registered at a different address",
+      registeredUrl: "https://stale.example/webhooks/telegram",
+      expectedUrl: "https://current.example/webhooks/telegram",
+    };
+
+    const result = await deliveryCheck();
+    expect(result.passed).toBe(false);
+    expect(result.message).toBe(health.detail);
+  });
+
+  // The three indeterminate statuses. Each must satisfy BOTH halves: no fault
+  // reported (so a network blip does not paint a working channel broken), and
+  // not counted as evidence (so nothing can claim delivery from a check that
+  // never established it). Asserting only `passed` would let a regression that
+  // drops `indeterminate` through, which is exactly the false-success this
+  // contract exists to prevent.
+  const indeterminateCases = [
+    ["skipped", "no bot token stored"],
+    ["unknown", "could not reach Telegram"],
+    ["unverified", "no record of registering this webhook"],
+  ] as const;
+
+  for (const [status, detail] of indeterminateCases) {
+    test(`${status} is indeterminate: no fault reported, but not proof of delivery`, async () => {
+      health = { status, detail };
+
+      const result = await deliveryCheck();
+      expect(result.passed).toBe(true);
+      expect(result.indeterminate).toBe(true);
+    });
+  }
+
+  test("an untouched install stays not_configured rather than incomplete", async () => {
+    // setupStatus separates not_configured from incomplete by asking whether
+    // any check passed. Counting an indeterminate check there reported a
+    // workspace with no Telegram credentials at all as half-finished, which is
+    // what routes the Channels UI to the "finish setup" prompt instead of the
+    // normal setup flow.
+    health = { status: "skipped", detail: "no bot token stored" };
+
+    const [snapshot] = await runTelegramRemoteProbe();
+    expect(snapshot.setupStatus).toBe("not_configured");
+    expect(snapshot.ready).toBe(false);
+  });
+
+  test("a verified healthy result is not marked indeterminate", async () => {
+    // Sensitivity check for the cases above: if `indeterminate` were set
+    // unconditionally they would pass while proving nothing.
+    health = { status: "healthy", detail: "registered where we set it" };
+
+    const result = await deliveryCheck();
+    expect(result.passed).toBe(true);
+    expect(result.indeterminate).toBeFalsy();
+  });
+});
+
+mock.module("../telegram/webhook-health.js", () => ({
+  checkTelegramWebhookHealth: async () => health,
+}));
