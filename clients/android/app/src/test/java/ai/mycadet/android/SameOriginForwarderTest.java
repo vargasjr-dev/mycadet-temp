@@ -245,16 +245,6 @@ public class SameOriginForwarderTest {
         assertEquals(List.of(), SameOriginForwarder.setCookies(headers));
     }
 
-    // ── the control-plane base short-circuit ──────────────────────────────
-
-    @Test
-    public void theChosenOriginIsTheOnlyBase() {
-        URI configured = URI.create("https://selfhosted.example");
-
-        assertEquals(configured, SameOriginForwarder.controlPlaneBase(configured));
-        assertNull(SameOriginForwarder.controlPlaneBase(null));
-    }
-
     // ── the injected patch's contract pins ────────────────────────────────
 
     @Test

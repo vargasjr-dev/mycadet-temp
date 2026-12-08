@@ -91,7 +91,7 @@ final class SameOriginForwarder {
      */
     WebResourceResponse intercept(WebResourceRequest request) {
         try {
-            URI base = controlPlaneBase(activity.effectiveServer);
+            URI base = activity.effectiveServer;
             URI source = parse(request.getUrl());
             if (source == null || !isLocalOrigin(source, bridge.getConfig())) return null;
             if (base == null) {
@@ -110,12 +110,7 @@ final class SameOriginForwarder {
         }
     }
 
-    // ── the control-plane base ────────────────────────────────────────────
-
-    /** The shell's one chosen origin, or {@code null} when nothing is chosen. */
-    static URI controlPlaneBase(URI configured) {
-        return configured;
-    }
+    // ── the webview's local origin ────────────────────────────────────────
 
     // ── the pure gates (unit-tested) ──────────────────────────────────────
 
