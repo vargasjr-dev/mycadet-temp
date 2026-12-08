@@ -41,7 +41,6 @@ describe("DiskPressureBanner warning variant", () => {
       <DiskPressureBanner
         status={warningStatus}
         mode="warning"
-        onAcknowledge={() => {}}
         onReviewWorkspaceData={onReviewWorkspaceData}
       />,
     );
@@ -61,7 +60,6 @@ describe("DiskPressureBanner warning variant", () => {
       <DiskPressureBanner
         status={warningStatus}
         mode="warning"
-        onAcknowledge={() => {}}
         onReviewWorkspaceData={() => {}}
       />,
     );
@@ -70,13 +68,13 @@ describe("DiskPressureBanner warning variant", () => {
   });
 });
 
-test("Review opens the critical storage dialog and Acknowledge acknowledges it", async () => {
-  const onAcknowledge = mock(() => {});
+test("Review opens Workspace directly from the critical banner", () => {
+  const onReviewWorkspaceData = mock(() => {});
   render(
     <DiskPressureBanner
       status={{ ...warningStatus, usagePercent: 98 }}
       mode="acknowledgement-required"
-      onAcknowledge={onAcknowledge}
+      onReviewWorkspaceData={onReviewWorkspaceData}
     />,
   );
 
@@ -89,9 +87,6 @@ test("Review opens the critical storage dialog and Acknowledge acknowledges it",
   ).toBeNull();
   fireEvent.click(within(banner).getByRole("button", { name: "Review" }));
 
-  const dialog = await screen.findByRole("dialog", {
-    name: "Storage is critically low",
-  });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Acknowledge" }));
-  expect(onAcknowledge).toHaveBeenCalledTimes(1);
+  expect(onReviewWorkspaceData).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

@@ -176,9 +176,6 @@ export function DiskPressureBannerSlot({
       <DiskPressureBanner
         status={diskPressure.status}
         mode={visibleMode}
-        isAcknowledging={diskPressure.isAcknowledging}
-        acknowledgeError={diskPressure.acknowledgeError?.message ?? null}
-        onAcknowledge={() => void diskPressure.acknowledge()}
         onDismissWarning={dismissWarning}
         onReviewWorkspaceData={() =>
           void navigate(`${routes.workspace}?sort=size`)

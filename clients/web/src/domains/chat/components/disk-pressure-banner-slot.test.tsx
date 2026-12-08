@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 
 import type { UseDiskPressureMonitorResult } from "@/assistant/use-disk-pressure-monitor";
 import type { DiskPressureStatus } from "@mycadet/assistant-api";
@@ -73,12 +73,18 @@ const acknowledgementRequired: UseDiskPressureMonitorResult = {
   mode: "acknowledgement-required",
 };
 
+function CurrentRoute() {
+  const { pathname, search } = useLocation();
+  return <output>{pathname + search}</output>;
+}
+
 // Mirrors the chat route: one visibility instance feeds the slot.
 function SlotHarness({ monitor }: { monitor: UseDiskPressureMonitorResult }) {
   const visibility = useDiskPressureBannerVisibility(monitor, "assistant-1");
   return (
     <MemoryRouter>
       <DiskPressureBannerSlot diskPressure={monitor} visibility={visibility} />
+      <CurrentRoute />
     </MemoryRouter>
   );
 }
@@ -116,6 +122,14 @@ afterEach(() => {
 });
 
 describe("DiskPressureBannerSlot", () => {
+  test("Review opens Workspace sorted by size even while chat is locked", () => {
+    render(<SlotHarness monitor={acknowledgementRequired} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+
+    expect(screen.getByText("/assistant/workspace?sort=size")).toBeTruthy();
+  });
+
   test("native Android keeps the storage upgrade action, same as iOS", () => {
     nativeAndroid = true;
     renderSlot();

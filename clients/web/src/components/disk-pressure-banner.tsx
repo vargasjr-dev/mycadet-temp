@@ -1,4 +1,4 @@
-import { AlertTriangle, Package } from "lucide-react";
+import { Package } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { formatDiskPressureUsage } from "@/assistant/disk-pressure";
@@ -6,7 +6,7 @@ import { cloudAccountBillingUrl } from "@/lib/cloud-runtime-url";
 import { openExternalUrl } from "@/runtime/browser";
 import { useTranslation } from "@/i18n";
 import type { DiskPressureStatus } from "@mycadet/assistant-api";
-import { Button, Checkbox, Modal, Notice } from "@mycadet/design-library";
+import { Button, Checkbox, Notice } from "@mycadet/design-library";
 
 export type DiskPressureBannerMode =
   "warning" | "acknowledgement-required" | "cleanup";
@@ -14,9 +14,6 @@ export type DiskPressureBannerMode =
 export interface DiskPressureBannerProps {
   status: DiskPressureStatus;
   mode: DiskPressureBannerMode;
-  isAcknowledging?: boolean;
-  acknowledgeError?: string | null;
-  onAcknowledge: () => void;
   /**
    * Called when the user dismisses the warning banner. The `permanent` flag is
    * true when the user also checked "Don't show again" — in that case the
@@ -28,17 +25,8 @@ export interface DiskPressureBannerProps {
 }
 
 export function DiskPressureBanner(props: DiskPressureBannerProps) {
-  const {
-    status,
-    mode,
-    isAcknowledging = false,
-    acknowledgeError,
-    onAcknowledge,
-    onDismissWarning,
-    onReviewWorkspaceData,
-  } = props;
+  const { status, mode, onDismissWarning, onReviewWorkspaceData } = props;
   const { t } = useTranslation();
-  const [showAcknowledgeModal, setShowAcknowledgeModal] = useState(false);
   const handleUpgradeStorage = useCallback(() => {
     void openExternalUrl(cloudAccountBillingUrl());
   }, []);
@@ -162,87 +150,44 @@ export function DiskPressureBanner(props: DiskPressureBannerProps) {
   const criticalPercent = status.usagePercent ?? 0;
 
   return (
-    <Modal.Root
-      open={showAcknowledgeModal}
-      onOpenChange={setShowAcknowledgeModal}
+    <Notice
+      tone="error"
+      title={
+        <span className="flex items-start justify-between gap-3">
+          <span>{t("diskPressureBanner.criticalTitle")}</span>
+          {onReviewWorkspaceData && (
+            <Button
+              type="button"
+              onClick={onReviewWorkspaceData}
+              variant="primary"
+              size="compact"
+              className="shrink-0"
+            >
+              {t("diskPressureBanner.review")}
+            </Button>
+          )}
+        </span>
+      }
+      icon={<Package className="h-4 w-4" aria-hidden="true" />}
+      className="p-4"
+      data-testid="disk-pressure-banner"
     >
-      <Notice
-        tone="error"
-        title={
-          <span className="flex items-start justify-between gap-3">
-            <span>{t("diskPressureBanner.criticalTitle")}</span>
-            <Modal.Trigger asChild>
-              <Button
-                type="button"
-                variant="primary"
-                size="compact"
-                className="shrink-0"
-              >
-                {t("diskPressureBanner.review")}
-              </Button>
-            </Modal.Trigger>
-          </span>
-        }
-        icon={<Package className="h-4 w-4" aria-hidden="true" />}
-        className="p-4"
-        data-testid="disk-pressure-banner"
-      >
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-3">
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-active)]">
-              <div
-                className="h-full rounded-full transition-[width] duration-300"
-                style={{
-                  width: `${criticalPercent}%`,
-                  backgroundColor: "var(--system-negative-strong)",
-                }}
-              />
-            </div>
-            <span className="text-body-medium-default shrink-0 tabular-nums text-[color:var(--system-negative-strong)]">
-              {formattedUsage}
-            </span>
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center gap-3">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-active)]">
+            <div
+              className="h-full rounded-full transition-[width] duration-300"
+              style={{
+                width: `${criticalPercent}%`,
+                backgroundColor: "var(--system-negative-strong)",
+              }}
+            />
           </div>
-          {acknowledgeError ? (
-            <span className="text-[var(--system-negative-strong)]" role="alert">
-              {acknowledgeError}
-            </span>
-          ) : null}
+          <span className="text-body-medium-default shrink-0 tabular-nums text-[color:var(--system-negative-strong)]">
+            {formattedUsage}
+          </span>
         </div>
-      </Notice>
-
-      <Modal.Content size="sm">
-        <Modal.Header icon={AlertTriangle}>
-          <Modal.Title>{t("diskPressureBanner.criticalTitle")}</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          <Modal.Description>
-            {t("diskPressureBanner.criticalModalDescription")}
-          </Modal.Description>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button
-            variant="outlined"
-            onClick={() => {
-              setShowAcknowledgeModal(false);
-              handleUpgradeStorage();
-            }}
-          >
-            {t("diskPressureBanner.upgrade")}
-          </Button>
-          <Button
-            variant="primary"
-            disabled={isAcknowledging}
-            onClick={() => {
-              onAcknowledge();
-              setShowAcknowledgeModal(false);
-            }}
-          >
-            {isAcknowledging
-              ? t("diskPressureBanner.acknowledging")
-              : t("diskPressureBanner.acknowledge")}
-          </Button>
-        </Modal.Footer>
-      </Modal.Content>
-    </Modal.Root>
+      </div>
+    </Notice>
   );
 }

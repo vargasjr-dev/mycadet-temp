@@ -69,9 +69,6 @@ export function GeneralPage() {
         <DiskPressureBanner
           status={diskPressure.status}
           mode={diskPressure.mode as DiskPressureBannerMode}
-          isAcknowledging={diskPressure.isAcknowledging}
-          acknowledgeError={diskPressure.acknowledgeError?.message ?? null}
-          onAcknowledge={() => void diskPressure.acknowledge()}
           onReviewWorkspaceData={() =>
             void navigate(`${routes.workspace}?sort=size`)
           }

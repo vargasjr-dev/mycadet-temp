@@ -15,7 +15,6 @@
  * no "Don't show again" checkbox. Both variants are storied below.
  */
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
 
 import type { DiskPressureStatus } from "@mycadet/assistant-api";
 
@@ -55,7 +54,6 @@ const meta: Meta<typeof DiskPressureBanner> = {
   args: {
     status: makeStatus(),
     mode: "warning",
-    onAcknowledge: () => {},
     onDismissWarning: () => {},
     onReviewWorkspaceData: () => {},
   },
@@ -113,46 +111,11 @@ export const Cleanup: Story = {
   },
 };
 
-/**
- * Critical: the banner turns `tone="error"` and collapses to a single
- * **Review** button. There is deliberately no inline Upgrade here, because the
- * upgrade path lives inside the acknowledgement modal.
- */
-export const CriticalAcknowledgementRequired: Story = {
-  name: "Critical · Review (opens modal)",
+/** Critical storage offers a direct route to Workspace. */
+export const CriticalReview: Story = {
+  name: "Critical · Review in Workspace",
   args: {
     mode: "acknowledgement-required",
     status: makeStatus({ state: "critical", usagePercent: 99 }),
-  },
-};
-
-/**
- * Critical with a failed acknowledgement. The error renders inline above the
- * Review button as an alert.
- */
-export const CriticalWithAcknowledgeError: Story = {
-  name: "Critical · acknowledge failed",
-  args: {
-    mode: "acknowledgement-required",
-    status: makeStatus({ state: "critical", usagePercent: 99 }),
-    acknowledgeError: "Could not acknowledge. Please try again.",
-  },
-};
-
-/**
- * The acknowledgement modal is where the critical-state **Upgrade** CTA
- * actually lives, beside **Acknowledge**. The interaction below opens it on
- * the canvas; on this docs page play functions do not run, so open the canvas
- * (or click **Review**) to see it.
- */
-export const CriticalModalUpgradeCta: Story = {
-  name: "Critical · modal holds the Upgrade CTA",
-  args: {
-    mode: "acknowledgement-required",
-    status: makeStatus({ state: "critical", usagePercent: 99 }),
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Review" }));
   },
 };
