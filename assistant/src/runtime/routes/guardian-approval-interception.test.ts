@@ -30,6 +30,14 @@ import * as approvalMessageComposer from "../approval-message-composer.js";
 import * as gatewayClient from "../gateway-client.js";
 import * as pendingInteractions from "../pending-interactions.js";
 import { handleApprovalInterception } from "./guardian-approval-interception.js";
+import * as providers from "../../messaging/providers/index.js";
+import { z } from "zod";
+import type { TrustVerdict } from "@mycadet/gateway-client";
+import {
+  handleChannelInbound,
+  setAdapterProcessMessage,
+} from "../../__tests__/helpers/channel-test-adapter.js";
+import { getDb } from "../../persistence/db-connection.js";
 
 await initializeDb();
 
@@ -365,5 +373,319 @@ describe("approval interception trust-class gates", () => {
 
     deliverSpy.mockRestore();
     composeSpy.mockRestore();
+  });
+});
+
+mock.module("../../daemon/conversation-registry.js", () => ({
+  findConversation: (id: string) => _conversationMocks.get(id),
+}));
+mock.module("../local-actor-identity.js", () => ({
+  findLocalGuardianPrincipalId: async () => _anchorPrincipalId,
+}));
+/**
+ * Approval-card editing after a button decision, across channels.
+ *
+ * The card edit is routed by the reply callback URL through the channel edit
+ * capability, so the same interception path serves every channel whose
+ * transport implements `edit`. These tests drive the Telegram shape end to
+ * end at this seam: the gateway forwards the id of the message holding the
+ * inline keyboard, and a decision or a stale press must edit exactly that
+ * message.
+ */
+
+await initializeDb();
+
+const CARD_EDIT_CONVERSATION_ID = "conv-card-edit-1";
+const TELEGRAM_REQUESTER_CHAT = "5550100";
+const TELEGRAM_CALLBACK_URL = "https://gateway.test/deliver/telegram?chat=1";
+const BUTTON_MESSAGE_ID = "4242";
+
+function guardianParams(callbackData: string) {
+  return {
+    conversationId: CARD_EDIT_CONVERSATION_ID,
+    callbackData,
+    content: "",
+    conversationExternalId: TELEGRAM_REQUESTER_CHAT,
+    sourceChannel: "telegram" as const,
+    actorExternalId: "guardian-user-1",
+    replyCallbackUrl: TELEGRAM_CALLBACK_URL,
+    trustCtx: {
+      sourceChannel: "telegram" as const,
+      trustClass: "guardian" as const,
+      requesterExternalUserId: "guardian-user-1",
+      guardianExternalUserId: "guardian-user-1",
+      guardianPrincipalId: "guardian-principal-1",
+    },
+    assistantId: ASSISTANT_ID,
+    approvalMessageId: BUTTON_MESSAGE_ID,
+  };
+}
+
+describe("approval card edit after a button decision", () => {
+  let editSpy: ReturnType<typeof spyOn>;
+  let deliverSpy: ReturnType<typeof spyOn>;
+
+  beforeEach(() => {
+    pendingInteractions.clear();
+    _anchorPrincipalId = "guardian-principal-1";
+    editSpy = spyOn(providers, "editChannelMessage").mockResolvedValue({
+      ok: true,
+    });
+    deliverSpy = spyOn(gatewayClient, "deliverChannelReply").mockResolvedValue({
+      ok: true,
+    });
+  });
+
+  test("a Telegram approve button edits exactly the card message", async () => {
+    registerPendingInteractionFor("req-card-edit-approve");
+
+    const result = await handleApprovalInterception(
+      guardianParams("apr:req-card-edit-approve:approve_once"),
+    );
+
+    expect(result).toEqual({ handled: true, type: "decision_applied" });
+    expect(editSpy).toHaveBeenCalledTimes(1);
+    const [callbackUrl, payload] = editSpy.mock.calls[0];
+    expect(callbackUrl).toBe(TELEGRAM_CALLBACK_URL);
+    expect(payload.chatId).toBe(TELEGRAM_REQUESTER_CHAT);
+    expect(payload.messageId).toBe(BUTTON_MESSAGE_ID);
+    expect(payload.text).toContain("Approved");
+
+    editSpy.mockRestore();
+    deliverSpy.mockRestore();
+  });
+
+  test("a Telegram reject button edits the card to Denied", async () => {
+    registerPendingInteractionFor("req-card-edit-reject");
+
+    const result = await handleApprovalInterception(
+      guardianParams("apr:req-card-edit-reject:reject"),
+    );
+
+    expect(result).toEqual({ handled: true, type: "decision_applied" });
+    expect(editSpy).toHaveBeenCalledTimes(1);
+    const [, payload] = editSpy.mock.calls[0];
+    expect(payload.messageId).toBe(BUTTON_MESSAGE_ID);
+    expect(payload.text).toContain("Denied");
+
+    editSpy.mockRestore();
+    deliverSpy.mockRestore();
+  });
+
+  test("a stale Telegram button press marks the card resolved", async () => {
+    // Pending interaction exists, but the button belongs to a different,
+    // already-settled request: the card must lose its buttons rather than
+    // apply to the wrong interaction.
+    registerPendingInteractionFor("req-card-edit-live");
+
+    const result = await handleApprovalInterception(
+      guardianParams("apr:req-card-edit-settled:approve_once"),
+    );
+
+    expect(result).toEqual({ handled: true, type: "stale_ignored" });
+    expect(editSpy).toHaveBeenCalledTimes(1);
+    const [callbackUrl, payload] = editSpy.mock.calls[0];
+    expect(callbackUrl).toBe(TELEGRAM_CALLBACK_URL);
+    expect(payload.messageId).toBe(BUTTON_MESSAGE_ID);
+    expect(payload.text).toBe("This approval request has been resolved.");
+    expect(payload.emphasis).toBe("muted");
+
+    editSpy.mockRestore();
+    deliverSpy.mockRestore();
+  });
+});
+
+mock.module("../../daemon/conversation-registry.js", () => ({
+  findConversation: (id: string) => _conversationMocks.get(id),
+}));
+/**
+ * The inbound handoff of the approval-card message id, driven through the
+ * real handler.
+ *
+ * The companion suite (approval-card-edit.test.ts) pins the interception
+ * seam but injects `approvalMessageId` directly, so it stays green if the
+ * inbound handler stops reading `sourceMetadata.messageId` off the wire.
+ * This suite closes that gap: a Telegram button decision enters through
+ * `handleChannelInbound` exactly as the gateway forwards it, and the edit
+ * must address the message id the wire carried.
+ */
+
+process.env.DISABLE_HTTP_AUTH = "true";
+
+await initializeDb();
+
+const CHAT_ID = "chat-123";
+const GUARDIAN = "user-1";
+const CALLBACK_URL = "https://gateway.test/deliver/telegram";
+
+function resetTables(): void {
+  const db = getDb();
+  db.run("DELETE FROM channel_inbound_events");
+  db.run("DELETE FROM conversation_keys");
+  db.run("DELETE FROM messages");
+  db.run("DELETE FROM conversations");
+  db.run("DELETE FROM external_conversation_bindings");
+  db.run("DELETE FROM contact_channels");
+  db.run("DELETE FROM contacts");
+}
+
+function guardianVerdict(): TrustVerdict {
+  return {
+    trustClass: "guardian",
+    canonicalSenderId: GUARDIAN,
+    contactId: "contact-1",
+    channelId: "channel-1",
+    type: "telegram",
+    address: GUARDIAN,
+    externalChatId: CHAT_ID,
+    status: "active",
+    policy: "allow",
+    guardianExternalUserId: GUARDIAN,
+    guardianDeliveryChatId: CHAT_ID,
+    guardianPrincipalId: "cadet-principal-1",
+  } satisfies TrustVerdict;
+}
+
+function makeInboundRequest(overrides: Record<string, unknown> = {}): Request {
+  return new Request("http://localhost/channels/inbound", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Gateway-Origin": "test-token",
+    },
+    body: JSON.stringify({
+      sourceChannel: "telegram",
+      interface: "telegram",
+      conversationExternalId: CHAT_ID,
+      externalMessageId: `msg-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}`,
+      content: "hello",
+      actorExternalId: GUARDIAN,
+      replyCallbackUrl: CALLBACK_URL,
+      sourceMetadata: { trustVerdict: guardianVerdict() },
+      ...overrides,
+    }),
+  });
+}
+
+function conversationIdFromInboundEvents(): string {
+  const rows = getDb()
+    .$client.prepare<
+      { conversation_id: string },
+      []
+    >("SELECT conversation_id FROM channel_inbound_events")
+    .all();
+  expect(rows.length).toBeGreaterThan(0);
+  return rows[0].conversation_id;
+}
+
+function registerPendingInteractionFor(
+  requestId: string,
+  conversationId: string = CARD_EDIT_CONVERSATION_ID,
+): void {
+  const _mockSession = asConversation({
+    handleConfirmationResponse: mock(() => {}),
+    ensureActorScopedHistory: async () => {},
+  });
+  _conversationMocks.set(conversationId, _mockSession);
+
+  pendingInteractions.register(requestId, {
+    conversationId,
+    kind: "confirmation",
+    confirmationDetails: {
+      toolName: "execute_shell",
+      input: { command: "ls" },
+      riskLevel: "high",
+      allowlistOptions: [
+        { label: "test", description: "test", pattern: "test" },
+      ],
+      scopeOptions: [{ label: "everywhere", scope: "everywhere" }],
+    },
+  });
+}
+
+describe("approval-card edit: inbound message-id handoff", () => {
+  beforeEach(() => {
+    _anchorPrincipalId = "cadet-principal-1";
+  });
+
+  afterEach(() => {
+    _anchorPrincipalId = undefined;
+  });
+
+  let editSpy: ReturnType<typeof spyOn>;
+
+  beforeEach(() => {
+    resetTables();
+    pendingInteractions.clear();
+    _conversationMocks.clear();
+    setAdapterProcessMessage(undefined);
+    editSpy = spyOn(providers, "editChannelMessage").mockResolvedValue({
+      ok: true,
+    });
+  });
+
+  test("a Telegram button press edits the message id the wire carried", async () => {
+    // First inbound materializes the conversation the pending approval
+    // will hang off, the way a real approval prompt's conversation exists
+    // before its buttons are pressed.
+    const first = await handleChannelInbound(makeInboundRequest());
+    expect(
+      z
+        .looseObject({ accepted: z.boolean().optional() })
+        .parse(await first.json()).accepted,
+    ).toBe(true);
+    const conversationId = conversationIdFromInboundEvents();
+    registerPendingInteractionFor("req-handoff-1", conversationId);
+
+    // The gateway forwards a button press with the keyboard message's id on
+    // sourceMetadata.messageId; nothing in this request names the id any
+    // other way, so the edit below proves the handler read it off the wire.
+    const res = await handleChannelInbound(
+      makeInboundRequest({
+        content: "",
+        callbackData: "apr:req-handoff-1:approve_once",
+        sourceMetadata: {
+          trustVerdict: guardianVerdict(),
+          messageId: BUTTON_MESSAGE_ID,
+        },
+      }),
+    );
+    expect(res.status).toBe(200);
+
+    expect(editSpy).toHaveBeenCalledTimes(1);
+    const [callbackUrl, payload] = editSpy.mock.calls[0];
+    expect(callbackUrl).toBe(CALLBACK_URL);
+    expect(payload.chatId).toBe(CHAT_ID);
+    expect(payload.messageId).toBe(BUTTON_MESSAGE_ID);
+    expect(payload.text).toContain("Approved");
+
+    editSpy.mockRestore();
+  });
+
+  test("a button press whose wire carries no message id edits nothing", async () => {
+    // The inverse pin: the edit is driven by the wire's id and only by it.
+    const first = await handleChannelInbound(makeInboundRequest());
+    expect(
+      z
+        .looseObject({ accepted: z.boolean().optional() })
+        .parse(await first.json()).accepted,
+    ).toBe(true);
+    const conversationId = conversationIdFromInboundEvents();
+    registerPendingInteractionFor("req-handoff-2", conversationId);
+
+    const res = await handleChannelInbound(
+      makeInboundRequest({
+        content: "",
+        callbackData: "apr:req-handoff-2:approve_once",
+        sourceMetadata: { trustVerdict: guardianVerdict() },
+      }),
+    );
+    expect(res.status).toBe(200);
+
+    expect(editSpy).not.toHaveBeenCalled();
+
+    editSpy.mockRestore();
   });
 });
