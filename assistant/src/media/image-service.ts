@@ -2,7 +2,10 @@ import {
   generateImage as generateImageGemini,
   mapGeminiError,
 } from "./gemini-image-service.js";
-import { generateImageLocal, mapLocalImageGenError } from "./local-image-service.js";
+import {
+  generateImageLocal,
+  mapLocalImageGenError,
+} from "./local-image-service.js";
 import type { LocalCredentials } from "./types.js";
 import { generateImageOpenAI, mapOpenAIError } from "./openai-image-service.js";
 import {

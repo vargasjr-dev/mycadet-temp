@@ -121,8 +121,7 @@ export function ImageGenerationCard() {
   const isOpenRouter = provider === "openrouter";
   const isLocal = provider === "local";
   const serverLocalApiBase =
-    serverProvider === "local" &&
-    typeof imageGenService?.apiBase === "string"
+    serverProvider === "local" && typeof imageGenService?.apiBase === "string"
       ? imageGenService.apiBase
       : undefined;
   const [localApiBaseDraft, setLocalApiBaseDraft] = useState<string | null>(
@@ -140,8 +139,8 @@ export function ImageGenerationCard() {
     : isLocal
       ? (localModelDraft ?? serverLocalModel ?? "").trim()
       : providerModels.includes(imageGenModel)
-      ? imageGenModel
-      : (providerModels[0] ?? DEFAULT_IMAGE_GEN_MODEL);
+        ? imageGenModel
+        : (providerModels[0] ?? DEFAULT_IMAGE_GEN_MODEL);
   const [imageGenApiKey, setImageGenApiKey] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -365,7 +364,11 @@ export function ImageGenerationCard() {
           {isOpenRouter || isLocal ? (
             <Input
               aria-label={t("imageGenerationCard.modelAriaLabel")}
-              value={isOpenRouter ? openrouterModelValue : (localModelDraft ?? serverLocalModel ?? "")}
+              value={
+                isOpenRouter
+                  ? openrouterModelValue
+                  : (localModelDraft ?? serverLocalModel ?? "")
+              }
               onChange={(e) =>
                 isOpenRouter
                   ? setOpenrouterModelDraft(e.target.value)

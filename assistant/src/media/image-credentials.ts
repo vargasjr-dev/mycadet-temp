@@ -95,8 +95,7 @@ export async function resolveImageGenCredentials(opts: {
   }
 
   if (provider === "local") {
-    const apiBase = getConfig()
-      .services["image-generation"]?.apiBase?.trim();
+    const apiBase = getConfig().services["image-generation"]?.apiBase?.trim();
     if (!apiBase) {
       return {
         errorHint:
