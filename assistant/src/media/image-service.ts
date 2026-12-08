@@ -11,7 +11,6 @@ import {
   generateImageOpenRouter,
   mapOpenRouterError,
 } from "./openrouter-image-service.js";
-import type { LocalCredentials } from "./types.js";
 import type {
   ImageGenCredentials,
   ImageGenerationRequest,
