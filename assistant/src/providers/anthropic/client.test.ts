@@ -1,23 +1,23 @@
+import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
+import { beforeEach, mock } from "bun:test";
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 
-import { AnthropicProvider, MAX_PAUSE_TURN_CONTINUATIONS } from "./client.js";
-import { beforeEach, mock } from "bun:test";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import type { ContentBlock, Message } from "../types.js";
-import { ToolDefinition } from "../../tools/tool-types.js";
 import { SYSTEM_PROMPT_CACHE_BOUNDARY } from "../../prompts/cache-boundary.js";
-import {
-  PLACEHOLDER_BLOCKS_OMITTED,
-  PLACEHOLDER_EMPTY_TURN,
-  isPlaceholderSentinelText,
-} from "../placeholder-sentinels.js";
-import assert from "node:assert/strict";
-import { ContextOverflowError } from "../types.js";
+import { ToolDefinition } from "../../tools/tool-types.js";
 import { createAbortReason } from "../../util/abort-reasons.js";
 import { ProviderError, ProviderErrorReason } from "../../util/errors.js";
+import {
+  isPlaceholderSentinelText,
+  PLACEHOLDER_BLOCKS_OMITTED,
+  PLACEHOLDER_EMPTY_TURN,
+} from "../placeholder-sentinels.js";
+import type { ContentBlock, Message } from "../types.js";
+import { ContextOverflowError } from "../types.js";
+import { AnthropicProvider, MAX_PAUSE_TURN_CONTINUATIONS } from "./client.js";
 
 function makeMessage(overrides: {
   stop_reason: Anthropic.Message["stop_reason"];

@@ -19,12 +19,14 @@
  * clients consume.
  */
 
+import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { afterAll, beforeAll } from "bun:test";
 
 import type { PostCompactContext } from "@mycadet/plugin-api";
+import { REFUSAL_FALLBACK_TEXT } from "@mycadet/plugin-api";
 import { z } from "zod";
 
 import { makeCompactionResult } from "../__tests__/helpers/compaction-result.js";
@@ -39,6 +41,8 @@ import type { LLMCallSite } from "../config/schemas/llm.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { PostModelCallContext } from "../hooks/types.js";
 import { PreModelCallContext } from "../hooks/types.js";
+import { PostToolUseContext } from "../hooks/types.js";
+import { StopContext } from "../hooks/types.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { rawRun } from "../persistence/raw-query.js";
 import { HOOKS } from "../plugin-api/constants.js";
@@ -64,22 +68,18 @@ import type {
 } from "../providers/types.js";
 import type { ContentBlock } from "../providers/types.js";
 import { ContextOverflowError } from "../providers/types.js";
+import {
+  CANCELLED_TOOL_RESULT,
+  CANCELLED_UNSETTLED_TOOL_RESULT,
+} from "../tools/execution-timeout.js";
 import { ToolDefinition } from "../tools/tool-types.js";
 import { resetSubagentAttributionCacheForTests } from "../usage/subagent-attribution.js";
 import { ProviderError } from "../util/errors.js";
 import { getWorkspaceDir } from "../util/layout.js";
 import type { AgentEvent } from "./loop.js";
 import type { PreparedModelCall } from "./loop.js";
-import { AgentLoop } from "./loop.js";
-import assert from "node:assert/strict";
-import { REFUSAL_FALLBACK_TEXT } from "@mycadet/plugin-api";
 import type { CheckpointDecision, CheckpointInfo } from "./loop.js";
-import { PostToolUseContext } from "../hooks/types.js";
-import { StopContext } from "../hooks/types.js";
-import {
-  CANCELLED_TOOL_RESULT,
-  CANCELLED_UNSETTLED_TOOL_RESULT,
-} from "../tools/execution-timeout.js";
+import { AgentLoop } from "./loop.js";
 
 const userMessage: Message = {
   role: "user",

@@ -26,39 +26,34 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { beforeAll } from "bun:test";
 
 import { z } from "zod";
 
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { AgentLoop } from "../agent/loop.js";
+import { AgentLoopRunOptions } from "../agent/loop.js";
 import { DiskPressureStatus } from "../api/events/disk-pressure-status-changed.js";
-import { desktopAutomationLease } from "../desktop/desktop-automation-lease.js";
-import { hasPendingAgentWake } from "./agent-wake-queue.js";
 import type {
   DiskPressureTurnMetadata,
   DiskPressureTurnPolicyDecision,
 } from "../daemon/disk-pressure-policy.js";
-import type { Message } from "../providers/types.js";
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import { AgentLoop } from "../agent/loop.js";
-import type { Conversation } from "../daemon/conversation.js";
-import {
-  __resetWakeChainForTests,
-  wakeAgentForOpportunity,
-} from "./agent-wake.js";
-import { beforeAll } from "bun:test";
-import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { desktopAutomationLease } from "../desktop/desktop-automation-lease.js";
 import {
   ensureConversationExists,
   setConversationInferenceProfile,
 } from "../persistence/conversation-crud.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { setConfig } from "../__tests__/helpers/set-config.js";
-import { AgentLoopRunOptions } from "../agent/loop.js";
 import { RetryProvider } from "../providers/retry.js";
+import type { Message } from "../providers/types.js";
 import type {
   Provider,
   ProviderResponse,
   SendMessageOptions,
 } from "../providers/types.js";
+import { hasPendingAgentWake } from "./agent-wake-queue.js";
 
 let scheduleRunStatus: "running" | "ok" | "error" | undefined;
 mock.module("../schedule/schedule-store.js", () => ({
@@ -332,7 +327,7 @@ mock.module("../daemon/conversation-store.js", () => ({
 const realLlmContextResolution = {
   ...(await import("../config/llm-context-resolution.js")),
 };
-let mockEffectiveContextWindow: { maxInputTokens: number } = {
+let mockEffectiveContextWindow: { maxInputTokens: number } | null = {
   maxInputTokens: 200_000,
 };
 mock.module("../config/llm-context-resolution.js", () => ({
@@ -449,18 +444,14 @@ mock.module("../persistence/llm-request-log-store.js", () => ({
   backfillMessageIdOnLogs: () => {},
 }));
 
-import type {
-  AgentEvent,
-  AgentLoopRunOptions,
-  AgentLoopRunResult,
-} from "../agent/loop.js";
+import { AgentEvent, AgentLoopRunResult } from "../agent/loop.js";
 import type { Conversation } from "../daemon/conversation.js";
 import {
   deleteConversation,
   setConversation,
 } from "../daemon/conversation-registry.js";
 import { stripAgedSightFrames } from "../daemon/conversation-sight-frames.js";
-import { ContextOverflowError, type Message } from "../providers/types.js";
+import { ContextOverflowError } from "../providers/types.js";
 import {
   __resetWakeChainForTests,
   wakeAgentForOpportunity,
@@ -4289,7 +4280,7 @@ describe("wakeAgentForOpportunity — disk-pressure callSite forwarding", () => 
 
 mock.module("../daemon/disk-pressure-policy.js", () => ({
   classifyDiskPressureTurnPolicy: (
-    _status: unknown,
+    _status: DiskPressureStatus,
     metadata: DiskPressureTurnMetadata,
   ): DiskPressureTurnPolicyDecision => {
     classifyCalls.push(metadata);

@@ -10,7 +10,15 @@
  *    guardian and receives a "pending" notice.
  */
 
-import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 const _conversationMocks = new Map<string, unknown>();
 mock.module("../../daemon/conversation-registry.js", () => ({
@@ -24,20 +32,21 @@ mock.module("../local-actor-identity.js", () => ({
   findLocalGuardianPrincipalId: async () => _anchorPrincipalId,
 }));
 
+import type { TrustVerdict } from "@mycadet/gateway-client";
+import { z } from "zod";
+
+import {
+  handleChannelInbound,
+  setAdapterProcessMessage,
+} from "../../__tests__/helpers/channel-test-adapter.js";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
+import * as providers from "../../messaging/providers/index.js";
+import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import * as approvalMessageComposer from "../approval-message-composer.js";
 import * as gatewayClient from "../gateway-client.js";
 import * as pendingInteractions from "../pending-interactions.js";
 import { handleApprovalInterception } from "./guardian-approval-interception.js";
-import * as providers from "../../messaging/providers/index.js";
-import { z } from "zod";
-import type { TrustVerdict } from "@mycadet/gateway-client";
-import {
-  handleChannelInbound,
-  setAdapterProcessMessage,
-} from "../../__tests__/helpers/channel-test-adapter.js";
-import { getDb } from "../../persistence/db-connection.js";
 
 await initializeDb();
 
