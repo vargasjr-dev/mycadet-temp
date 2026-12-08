@@ -1,6 +1,6 @@
 /**
- * Shared credential resolver for image-generation call sites (image-studio
- * tool, CLI `image-generation` command, app-icon generator).
+ * Shared credential resolver for image-generation call sites (the
+ * CLI `image-generation` command, the runtime route, app-icon generator).
  *
  * Each call site picks between the cloud-proxy path (routes through the
  * platform) and the "your own" path (direct provider API key). This module
