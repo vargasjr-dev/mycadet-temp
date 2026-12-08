@@ -29,14 +29,18 @@ function installFetch(handler: (call: Call) => Response | Promise<Response>): {
   calls: Call[];
 } {
   const calls: Call[] = [];
-  globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
-    const url = String(
-      typeof input === "string" ? input : (input as Request).url,
-    );
-    const call: Call = { url, init };
+  const stub = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    const call: Call = { url, init: init ?? {} };
     calls.push(call);
-    return handler(call);
-  }) as typeof fetch;
+    return Promise.resolve(handler(call));
+  };
+  globalThis.fetch = Object.assign(stub, { preconnect: () => {} });
   return { calls };
 }
 
@@ -72,7 +76,7 @@ describe("generateImageLocal", () => {
   });
 
   test("a data-URL prefixed image is stripped to raw base64", async () => {
-    const fetch = installFetch(() =>
+    installFetch(() =>
       jsonResponse({ images: [`data:image/png;base64,${PNG_B64}`] }),
     );
 
@@ -137,7 +141,7 @@ describe("generateImageLocal", () => {
   });
 
   test("an unreachable server names the URL", async () => {
-    const fetch = installFetch(() => {
+    installFetch(() => {
       throw new Error("fetch failed");
     });
 
@@ -153,7 +157,7 @@ describe("generateImageLocal", () => {
   });
 
   test("a server error response carries the status and body", async () => {
-    const fetch = installFetch(() => jsonResponse({ error: "OOM" }, 500));
+    installFetch(() => jsonResponse({ error: "OOM" }, 500));
 
     const err = await generateImageLocal(credentials, {
       prompt: "x",
@@ -166,7 +170,7 @@ describe("generateImageLocal", () => {
   });
 
   test("an empty image list is an error, not a silent success", async () => {
-    const fetch = installFetch(() => jsonResponse({ images: [] }));
+    installFetch(() => jsonResponse({ images: [] }));
 
     const err = await generateImageLocal(credentials, {
       prompt: "x",
@@ -177,7 +181,7 @@ describe("generateImageLocal", () => {
   });
 
   test("an abort passes through unmapped", async () => {
-    const fetch = installFetch(() => {
+    installFetch(() => {
       throw new DOMException("aborted", "AbortError");
     });
     const controller = new AbortController();

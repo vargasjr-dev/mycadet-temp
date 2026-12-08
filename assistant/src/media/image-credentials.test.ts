@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import { credentialKey } from "../security/credential-key.js";
 
 // The REAL secure-keys module pinned to a live memory backend; tests seed
@@ -13,19 +14,12 @@ const secureKeys = useMemorySecureKeyMap();
 
 let mockCloudBaseUrl = "";
 let mockAssistantApiKey = "";
-const mockImageGenService: { apiBase?: string } = {};
 
 mock.module("../providers/cloud-proxy/context.js", () => ({
   resolveCloudProxyContext: async () => ({
     enabled: !!mockCloudBaseUrl && !!mockAssistantApiKey,
     cloudBaseUrl: mockCloudBaseUrl,
     assistantApiKey: mockAssistantApiKey,
-  }),
-}));
-
-mock.module("../config/loader.js", () => ({
-  getConfig: () => ({
-    services: { "image-generation": mockImageGenService },
   }),
 }));
 
@@ -40,7 +34,6 @@ describe("resolveImageGenCredentials", () => {
     secureKeys.clear(); // no provider keys configured
     mockCloudBaseUrl = "";
     mockAssistantApiKey = "";
-    delete mockImageGenService.apiBase;
   });
 
   describe("managed mode", () => {
@@ -183,11 +176,16 @@ describe("resolveImageGenCredentials", () => {
 describe("resolveImageGenCredentials — local", () => {
   beforeEach(() => {
     secureKeys.clear();
-    delete mockImageGenService.apiBase;
   });
 
   test("local credentials come from the configured apiBase; key optional", async () => {
-    mockImageGenService.apiBase = "http://127.0.0.1:7860";
+    setConfig("services", {
+      "image-generation": {
+        provider: "local",
+        model: "server default",
+        apiBase: "http://127.0.0.1:7860",
+      },
+    });
 
     const result = await resolveImageGenCredentials({
       provider: "local",
@@ -203,7 +201,13 @@ describe("resolveImageGenCredentials — local", () => {
   });
 
   test("a stored local credential rides along as the basic-auth pair", async () => {
-    mockImageGenService.apiBase = "http://127.0.0.1:7860";
+    setConfig("services", {
+      "image-generation": {
+        provider: "local",
+        model: "server default",
+        apiBase: "http://127.0.0.1:7860",
+      },
+    });
     secureKeys.set(credentialKey("local", "api_key"), "user:pass");
 
     const result = await resolveImageGenCredentials({
@@ -219,6 +223,12 @@ describe("resolveImageGenCredentials — local", () => {
   });
 
   test("a missing apiBase is a configuration hint, not a key error", async () => {
+    // setConfig composes by read-modify-write, so the apiBase-less case must
+    // seed the whole services key rather than rely on absence.
+    setConfig("services", {
+      "image-generation": { provider: "local", model: "server default" },
+    });
+
     const result = await resolveImageGenCredentials({
       provider: "local",
       managed: false,

@@ -18,11 +18,9 @@ interface GenerateCall {
 let geminiCalls: GenerateCall[] = [];
 let openaiCalls: GenerateCall[] = [];
 let openrouterCalls: GenerateCall[] = [];
-let localCalls: GenerateCall[] = [];
 let geminiErrorCalls: unknown[] = [];
 let openaiErrorCalls: unknown[] = [];
 let openrouterErrorCalls: unknown[] = [];
-let localErrorCalls: unknown[] = [];
 
 let geminiResult: ImageGenerationResult = {
   images: [],
@@ -35,10 +33,6 @@ let openaiResult: ImageGenerationResult = {
 let openrouterResult: ImageGenerationResult = {
   images: [],
   resolvedModel: "openrouter-mock",
-};
-let localResult: ImageGenerationResult = {
-  images: [],
-  resolvedModel: "local-mock",
 };
 
 // ---------------------------------------------------------------------------
@@ -87,20 +81,6 @@ mock.module("./openrouter-image-service.js", () => ({
   },
 }));
 
-mock.module("./local-image-service.js", () => ({
-  generateImageLocal: async (
-    credentials: ImageGenCredentials,
-    request: ImageGenerationRequest,
-  ): Promise<ImageGenerationResult> => {
-    localCalls.push({ credentials, request });
-    return localResult;
-  },
-  mapLocalImageGenError: (error: unknown): string => {
-    localErrorCalls.push(error);
-    return "local-mapped";
-  },
-}));
-
 // Import after mocking
 import { generateImage, mapImageGenError } from "./image-service.js";
 import { providerForModel } from "./types.js";
@@ -128,11 +108,9 @@ describe("image-service dispatcher", () => {
     geminiCalls = [];
     openaiCalls = [];
     openrouterCalls = [];
-    localCalls = [];
     geminiErrorCalls = [];
     openaiErrorCalls = [];
     openrouterErrorCalls = [];
-    localErrorCalls = [];
     geminiResult = {
       images: [{ mimeType: "image/png", dataBase64: "gemini-bytes" }],
       resolvedModel: "gemini-3.1-flash-image-preview",
@@ -204,28 +182,39 @@ describe("image-service dispatcher", () => {
     expect(mapped).toBe("openrouter-mapped");
   });
 
-  test("generateImage('local', ...) delegates to the local implementation", async () => {
-    const localCreds: ImageGenCredentials = {
-      type: "local",
-      baseUrl: "http://127.0.0.1:7860",
-    };
-    const result = await generateImage("local", localCreds, request);
+  test("generateImage('local', ...) routes to the real local backend", async () => {
+    // The local backend has no module mock: the dispatch is proven by the
+    // REAL service answering through a swapped fetch.
+    const calls: Array<{ url: string; body: string }> = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({
+          url: typeof input === "string" ? input : input.toString(),
+          body: String(init?.body ?? ""),
+        });
+        return Response.json({
+          images: [Buffer.from("png").toString("base64")],
+        });
+      },
+      { preconnect: () => {} },
+    );
+    try {
+      const localCreds: ImageGenCredentials = {
+        type: "local",
+        baseUrl: "http://127.0.0.1:7860",
+      };
+      const result = await generateImage("local", localCreds, request);
 
-    expect(localCalls).toHaveLength(1);
-    expect(localCalls[0]?.credentials).toBe(localCreds);
-    expect(localCalls[0]?.request).toBe(request);
-    expect(geminiCalls).toHaveLength(0);
-    expect(openaiCalls).toHaveLength(0);
-    expect(openrouterCalls).toHaveLength(0);
-    expect(result).toEqual(localResult);
-  });
-
-  test("mapImageGenError('local', err) delegates to mapLocalImageGenError", () => {
-    const err = new Error("local-boom");
-    const mapped = mapImageGenError("local", err);
-
-    expect(localErrorCalls).toEqual([err]);
-    expect(mapped).toBe("local-mapped");
+      expect(geminiCalls).toHaveLength(0);
+      expect(openaiCalls).toHaveLength(0);
+      expect(openrouterCalls).toHaveLength(0);
+      expect(calls[0]!.url).toBe("http://127.0.0.1:7860/sdapi/v1/txt2img");
+      expect(result.images[0]!.dataBase64).toBeTruthy();
+      expect(mapImageGenError("local", new Error("boom"))).toContain("boom");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 

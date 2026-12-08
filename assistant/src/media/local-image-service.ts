@@ -1,5 +1,8 @@
+import { z } from "zod";
+
 import type {
   GeneratedImage,
+  ImageGenCredentials,
   ImageGenerationRequest,
   ImageGenerationResult,
   LocalCredentials,
@@ -22,6 +25,11 @@ const DEFAULT_STEPS = 20;
 const DEFAULT_CFG_SCALE = 7;
 const DEFAULT_DENOISING_STRENGTH = 0.75;
 const DEFAULT_SAMPLER = "Euler a";
+
+/** The one field this backend reads off the wire. */
+const ImageListResponse = z.object({
+  images: z.array(z.string()).optional(),
+});
 
 /** Strip a data-URL prefix a server may or may not include. */
 function normalizeBase64(raw: string): string {
@@ -85,9 +93,14 @@ function buildHeaders(credentials: LocalCredentials): Record<string, string> {
 }
 
 export async function generateImageLocal(
-  credentials: LocalCredentials,
+  credentials: ImageGenCredentials,
   request: ImageGenerationRequest,
 ): Promise<ImageGenerationResult> {
+  if (credentials.type !== "local") {
+    throw new LocalImageError(
+      "Non-local credentials cannot serve the local image server.",
+    );
+  }
   if (request.mode === "edit" && !request.sourceImages?.length) {
     throw new LocalImageError("Edit mode requires a source image.");
   }
@@ -115,18 +128,18 @@ export async function generateImageLocal(
     response = await fetch(
       `${baseUrl}/sdapi/v1/${request.mode === "edit" ? "img2img" : "txt2img"}`,
       {
-      method: "POST",
-      headers: buildHeaders(credentials),
-      body: JSON.stringify({
-        ...body,
-        negative_prompt: "",
-        steps: DEFAULT_STEPS,
-        cfg_scale: DEFAULT_CFG_SCALE,
-        width: DEFAULT_WIDTH,
-        height: DEFAULT_HEIGHT,
-        seed: -1,
-        sampler_name: DEFAULT_SAMPLER,
-      }),
+        method: "POST",
+        headers: buildHeaders(credentials),
+        body: JSON.stringify({
+          ...body,
+          negative_prompt: "",
+          steps: DEFAULT_STEPS,
+          cfg_scale: DEFAULT_CFG_SCALE,
+          width: DEFAULT_WIDTH,
+          height: DEFAULT_HEIGHT,
+          seed: -1,
+          sampler_name: DEFAULT_SAMPLER,
+        }),
         signal: request.signal,
       },
     );
@@ -148,17 +161,19 @@ export async function generateImageLocal(
     );
   }
 
-  const data = (await response.json()) as { images?: unknown };
-  const rawImages = Array.isArray(data.images) ? data.images : [];
+  const data = ImageListResponse.safeParse(await response.json());
+  const rawImages = data.success ? (data.data.images ?? []) : [];
   const images: GeneratedImage[] = rawImages
     .filter((raw): raw is string => typeof raw === "string" && raw.length > 0)
-    .map((raw) => ({ mimeType: "image/png", dataBase64: normalizeBase64(raw) }));
+    .map((raw) => ({
+      mimeType: "image/png",
+      dataBase64: normalizeBase64(raw),
+    }));
 
   if (!images.length) {
-    throw new LocalImageError(
-      "The local image server returned no images.",
-      { baseUrl },
-    );
+    throw new LocalImageError("The local image server returned no images.", {
+      baseUrl,
+    });
   }
 
   return {

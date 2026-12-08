@@ -6,14 +6,13 @@ import {
   generateImageLocal,
   mapLocalImageGenError,
 } from "./local-image-service.js";
-import type { LocalCredentials } from "./types.js";
 import { generateImageOpenAI, mapOpenAIError } from "./openai-image-service.js";
 import {
   generateImageOpenRouter,
   mapOpenRouterError,
 } from "./openrouter-image-service.js";
+import type { LocalCredentials } from "./types.js";
 import type {
-  DirectCredentials,
   ImageGenCredentials,
   ImageGenerationRequest,
   ImageGenerationResult,
@@ -36,7 +35,7 @@ export function generateImage(
     case "openrouter":
       return generateImageOpenRouter(credentials, request);
     case "local":
-      return generateImageLocal(credentials as LocalCredentials, request);
+      return generateImageLocal(credentials, request);
     default: {
       const _exhaustive: never = provider;
       throw new Error(`Unknown image generation provider: ${_exhaustive}`);
