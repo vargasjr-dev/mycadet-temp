@@ -9,9 +9,7 @@ import type { DiskPressureStatus } from "@mycadet/assistant-api";
 import { Button, Checkbox, Modal, Notice } from "@mycadet/design-library";
 
 export type DiskPressureBannerMode =
-  | "warning"
-  | "acknowledgement-required"
-  | "cleanup";
+  "warning" | "acknowledgement-required" | "cleanup";
 
 export interface DiskPressureBannerProps {
   status: DiskPressureStatus;
@@ -164,10 +162,27 @@ export function DiskPressureBanner(props: DiskPressureBannerProps) {
   const criticalPercent = status.usagePercent ?? 0;
 
   return (
-    <>
+    <Modal.Root
+      open={showAcknowledgeModal}
+      onOpenChange={setShowAcknowledgeModal}
+    >
       <Notice
         tone="error"
-        title={t("diskPressureBanner.criticalTitle")}
+        title={
+          <span className="flex items-start justify-between gap-3">
+            <span>{t("diskPressureBanner.criticalTitle")}</span>
+            <Modal.Trigger asChild>
+              <Button
+                type="button"
+                variant="primary"
+                size="compact"
+                className="shrink-0"
+              >
+                {t("diskPressureBanner.review")}
+              </Button>
+            </Modal.Trigger>
+          </span>
+        }
         icon={<Package className="h-4 w-4" aria-hidden="true" />}
         className="p-4"
         data-testid="disk-pressure-banner"
@@ -187,66 +202,47 @@ export function DiskPressureBanner(props: DiskPressureBannerProps) {
               {formattedUsage}
             </span>
           </div>
-          <p className="m-0">{t("diskPressureBanner.criticalBody")}</p>
           {acknowledgeError ? (
             <span className="text-[var(--system-negative-strong)]" role="alert">
               {acknowledgeError}
             </span>
           ) : null}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="primary"
-              size="compact"
-              onClick={() => setShowAcknowledgeModal(true)}
-            >
-              {t("diskPressureBanner.review")}
-            </Button>
-          </div>
         </div>
       </Notice>
 
-      <Modal.Root
-        open={showAcknowledgeModal}
-        onOpenChange={(open) => {
-          if (!open) {
-            setShowAcknowledgeModal(false);
-          }
-        }}
-      >
-        <Modal.Content size="sm">
-          <Modal.Header icon={AlertTriangle}>
-            <Modal.Title>{t("diskPressureBanner.criticalTitle")}</Modal.Title>
-          </Modal.Header>
-          <Modal.Body>
-            <Modal.Description>
-              {t("diskPressureBanner.criticalModalDescription")}
-            </Modal.Description>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button
-              variant="outlined"
-              onClick={() => {
-                setShowAcknowledgeModal(false);
-                handleUpgradeStorage();
-              }}
-            >
-              {t("diskPressureBanner.upgrade")}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={isAcknowledging}
-              onClick={() => {
-                onAcknowledge();
-                setShowAcknowledgeModal(false);
-              }}
-            >
-              {isAcknowledging
-                ? t("diskPressureBanner.acknowledging")
-                : t("diskPressureBanner.acknowledge")}
-            </Button>
-          </Modal.Footer>
-        </Modal.Content>
-      </Modal.Root>
-    </>
+      <Modal.Content size="sm">
+        <Modal.Header icon={AlertTriangle}>
+          <Modal.Title>{t("diskPressureBanner.criticalTitle")}</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <Modal.Description>
+            {t("diskPressureBanner.criticalModalDescription")}
+          </Modal.Description>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            variant="outlined"
+            onClick={() => {
+              setShowAcknowledgeModal(false);
+              handleUpgradeStorage();
+            }}
+          >
+            {t("diskPressureBanner.upgrade")}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={isAcknowledging}
+            onClick={() => {
+              onAcknowledge();
+              setShowAcknowledgeModal(false);
+            }}
+          >
+            {isAcknowledging
+              ? t("diskPressureBanner.acknowledging")
+              : t("diskPressureBanner.acknowledge")}
+          </Button>
+        </Modal.Footer>
+      </Modal.Content>
+    </Modal.Root>
   );
 }
