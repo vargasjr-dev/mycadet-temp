@@ -12,6 +12,11 @@ import { describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 
+// Spread the real module into the mock: `mock.module` is process-wide, so
+// a namespace holding only `configGetOptions` would starve sibling suites
+// that load the real generated client's other exports.
+import * as generatedClient from "@/generated/daemon/@tanstack/react-query.gen";
+
 const CONFIG_TEST_KEY = ["configGet", "test"];
 
 mock.module("@/assistant/use-active-assistant-id", () => ({
@@ -19,6 +24,7 @@ mock.module("@/assistant/use-active-assistant-id", () => ({
 }));
 
 mock.module("@/generated/daemon/@tanstack/react-query.gen", () => ({
+  ...generatedClient,
   configGetOptions: () => ({
     queryKey: CONFIG_TEST_KEY,
     queryFn: () => Promise.resolve(undefined),

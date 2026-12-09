@@ -1,12 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ArrowLeft, Download, MessageSquare } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Download } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
 import {
   isLlmRequestLogsDisabledError,
-  useConversationCallNumbering,
   useConversationMessageList,
   useLlmContext,
 } from "@/domains/chat/inspector/inspector-api";
@@ -16,247 +15,260 @@ import {
   buildInspectorExportFilename,
   buildInspectorExportZipBlobBatched,
 } from "@/domains/chat/inspector/inspector-export";
-import {
-  llmCallDetailQueryOptions,
-  useLlmCallDetail,
-} from "@/domains/chat/inspector/inspector-detail-api";
+import { llmCallDetailQueryOptions } from "@/domains/chat/inspector/inspector-detail-api";
 import { llmLogPayloadQueryOptions } from "@/domains/chat/inspector/inspector-payload-api";
-import { normalizeContentBlocks } from "@/domains/chat/api/messages";
+import { inspectorColors as c } from "@/domains/chat/inspector/inspector-tokens";
+import { buildTurnTimeline } from "@/domains/chat/inspector/timeline/timeline-model";
+import { TurnTimeline } from "@/domains/chat/inspector/timeline/turn-timeline";
+import { LoadOlderTurns } from "@/domains/chat/inspector/timeline/load-older-turns";
+import { CallDetailPane } from "@/domains/chat/inspector/detail/call-detail-pane";
+import { ConversationPanel } from "@/domains/chat/inspector/detail/conversation-panel";
 import {
-  supportsLlmContextSummaryView,
-  useSupportsLlmContextSummaryView,
-} from "@/lib/backwards-compat/llm-context-summary-view";
+  ExportProgressModal,
+  type ExportPhase,
+} from "@/domains/chat/inspector/components/export-progress-modal";
+import { supportsLlmContextSummaryView } from "@/lib/backwards-compat/llm-context-summary-view";
 import { isElectron } from "@/runtime/is-electron";
 import { routes } from "@/utils/routes";
-import { t, useTranslation } from "@/i18n";
+import { useDisplayConversationTitle } from "@/utils/conversation-title";
+import { useActiveConversation } from "@/domains/chat/hooks/use-active-conversation";
+import { t } from "@/i18n";
 import type {
-  ConversationMessage,
-  ConversationTextBlock,
   LlmContextResponse,
   LLMRequestLogEntry,
 } from "@mycadet/assistant-api";
 import { Button } from "@mycadet/design-library";
 import { toast } from "@mycadet/design-library/components/toast";
-import { Tabs } from "@mycadet/design-library/components/tabs";
 import { Toggle } from "@mycadet/design-library/components/toggle";
+import { AlertCircle } from "lucide-react";
 
-import { CallRail } from "./components/call-rail";
-import {
-  ExportProgressModal,
-  type ExportPhase,
-} from "./components/export-progress-modal";
-import { MobileCallSelector } from "./components/mobile-call-selector";
-import {
-  TABS,
-  TabBar,
-  isInspectorTab,
-  type InspectorTab,
-} from "./components/tab-bar";
-import { CompactionTab } from "./components/tabs/compaction-tab";
-import { MemoryTab } from "./components/tabs/memory-tab";
-import { OverviewTab } from "./components/tabs/overview-tab";
-import { PromptTab } from "./components/tabs/prompt-tab";
-import { RawTab } from "./components/tabs/raw-tab";
-import { ResponseTab } from "./components/tabs/response-tab";
-import { SkillsTab } from "./components/tabs/skills-tab";
+/** Turns rendered before the explicit "load older" affordance fires. */
+const TURN_WINDOW = 20;
 
 /**
- * `/assistant/conversations/:conversationId/inspect` page. The conversation
- * lives in the URL path; the page supports two scopes layered on top:
- *
- * - **Conversation mode** — path only. Shows every LLM call recorded for
- *   the conversation. Header carries a "Filter to message" dropdown that
- *   switches into message mode for a specific message in the transcript.
- *
- * - **Message mode** — `?messageId=...`. Shows only the calls produced by
- *   the turn containing that message. The same dropdown stays visible;
- *   selecting "All messages" drops back into conversation mode.
- *
- * The selected call is encoded as `?callId=...` in the URL so each row in
- * the rail is a real hyperlink — sharable, right-click-openable, and
- * back/forward navigable. Falls back to the most recent call when `callId`
- * is absent or no longer points to a known log.
+ * `/assistant/conversations/:conversationId/inspect` — the timeline
+ * inspector (approved mockups: boards 03/06/07/08). The transcript and the
+ * conversation's LLM call logs interleave into turn cards; the right pane
+ * shows either the conversation summary (no selection) or the selected
+ * call's detail. Selection is `?callId=` in the URL — every row is a real
+ * link state, back/forward navigable.
  */
 export function InspectPage(): ReactNode {
-  const { t: tChat } = useTranslation("chat");
-  // React Router's :conversationId segment is the source of truth; the
-  // route definition guarantees it's present, but useParams still types
-  // it as optional so we narrow defensively.
   const { conversationId } = useParams<{ conversationId: string }>();
-  const [searchParams] = useSearchParams();
-  const messageId = searchParams.get("messageId");
 
   if (!conversationId) {
-    // Defensive only — React Router would render NotFound before reaching
-    // this branch, but we keep a graceful fallback rather than crashing.
     return (
       <CenteredMessage tone="muted">
-        {tChat("inspectPage.loading")}
+        {t("chat:inspectPage.loading")}
       </CenteredMessage>
     );
   }
 
-  return <Inspector conversationId={conversationId} messageId={messageId} />;
+  return <Inspector conversationId={conversationId} />;
 }
 
 interface InspectorProps {
   conversationId: string;
-  messageId: string | null;
 }
 
-function Inspector({ conversationId, messageId }: InspectorProps): ReactNode {
-  const { t: tChat } = useTranslation("chat");
+function Inspector({ conversationId }: InspectorProps): ReactNode {
   const assistantId = useActiveAssistantId();
   const electron = isElectron();
-  const {
-    data,
-    isLoading: isLoadingContext,
-    isError,
-    error,
-    refetch,
-  } = useLlmContext(assistantId, conversationId, messageId);
-
-  const logs = useMemo(() => data?.logs ?? [], [data?.logs]);
-  // Best-effort conversation-wide log list (message mode only) so a
-  // scoped turn keeps showing "Call 12" instead of renumbering from 1.
-  // Resolves to null on daemons without the conversation endpoint, in
-  // which case the rail falls back to subset-relative numbering.
-  const { data: conversationLogs } = useConversationCallNumbering(
-    assistantId,
-    conversationId,
-    Boolean(messageId),
-  );
-  const callNumbers = useMemo<ReadonlyMap<string, number> | undefined>(() => {
-    if (!messageId || !conversationLogs?.length) {
-      return undefined;
-    }
-    return new Map(conversationLogs.map((log, index) => [log.id, index + 1]));
-  }, [messageId, conversationLogs]);
-  const conversationCallCount =
-    messageId && conversationLogs ? conversationLogs.length : undefined;
   const [searchParams] = useSearchParams();
   const callIdParam = searchParams.get("callId");
 
-  // Derive the selected log at render time. The URL's `callId` wins
-  // when it still exists in the latest log set; otherwise we fall back
-  // to the most recent call so the page never renders empty.
-  const selectedLogId = useMemo<string | undefined>(() => {
-    if (!logs.length) {
-      return undefined;
-    }
-    if (callIdParam && logs.some((log) => log.id === callIdParam)) {
-      return callIdParam;
-    }
-    return logs[logs.length - 1]!.id;
-  }, [logs, callIdParam]);
-
-  const selectedLog = useMemo<LLMRequestLogEntry | null>(
-    () => logs.find((log) => log.id === selectedLogId) ?? null,
-    [logs, selectedLogId],
+  const { data, isLoading, isError, error, refetch } = useLlmContext(
+    assistantId,
+    conversationId,
+    null,
+  );
+  const logs = useMemo(() => data?.logs ?? [], [data?.logs]);
+  const { data: messages } = useConversationMessageList(
+    assistantId,
+    conversationId,
   );
 
-  // The call immediately preceding the selected one in conversation
-  // order — the anchor the Prompt tab's cache diff compares against.
-  // In message mode `logs` holds only the selected turn's calls, so the
-  // conversation-wide list is the correct ordering; falling back to it
-  // keeps the first call of a scoped turn diffing against the prior
-  // turn instead of a same-turn sibling (or nothing at all).
-  const previousLog = useMemo<LLMRequestLogEntry | null>(() => {
-    if (!selectedLogId) {
+  const timeline = useMemo(
+    () => buildTurnTimeline(messages ?? [], logs),
+    [messages, logs],
+  );
+
+  const selectedLog = useMemo<LLMRequestLogEntry | null>(() => {
+    if (!callIdParam) {
       return null;
     }
-    const ordered =
-      messageId && conversationLogs?.length ? conversationLogs : logs;
-    const index = ordered.findIndex((log) => log.id === selectedLogId);
-    if (index > 0) {
-      return ordered[index - 1] ?? null;
-    }
-    if (index === -1 && ordered !== logs) {
-      const scopedIndex = logs.findIndex((log) => log.id === selectedLogId);
-      return scopedIndex > 0 ? (logs[scopedIndex - 1] ?? null) : null;
-    }
-    return null;
-  }, [selectedLogId, messageId, conversationLogs, logs]);
+    return logs.find((log) => log.id === callIdParam) ?? null;
+  }, [logs, callIdParam]);
 
-  const buildCallHref = useMemo(
-    () =>
-      (logId: string): string => {
-        const params = new URLSearchParams();
-        if (messageId) {
-          params.set("messageId", messageId);
-        }
-        params.set("callId", logId);
-        return `${routes.inspect(conversationId)}?${params.toString()}`;
-      },
-    [conversationId, messageId],
-  );
+  const navigate = useNavigate();
+  const selectLog = (logId: string | null): void => {
+    const params = new URLSearchParams();
+    if (logId) {
+      params.set("callId", logId);
+    }
+    const qs = params.toString();
+    const base = routes.inspect(conversationId);
+    navigate(qs ? `${base}?${qs}` : base);
+  };
 
-  // On the Electron macOS shell the window runs with a hidden title bar, so a
-  // global `WindowDragRegion` drag strip and the traffic lights occupy the top
-  // of the renderer. This standalone route has no inline title bar to claim that
-  // band (only chat does), so — like `SidebarShell` — reserve top space to clear
-  // the controls. Without it the header's back button sits under the drag strip
-  // and its clicks are swallowed by window dragging. Off Electron the layout is
-  // unchanged.
+  // Turn windowing (board 06): the newest TURN_WINDOW turns render; the
+  // chip above the timeline extends the window 20 turns at a time.
+  const [visibleTurns, setVisibleTurns] = useState(TURN_WINDOW);
+  const turns = useMemo(() => {
+    const start = Math.max(0, timeline.turns.length - visibleTurns);
+    return timeline.turns.slice(start);
+  }, [timeline.turns, visibleTurns]);
+  const hiddenTurns = Math.max(0, timeline.turns.length - visibleTurns);
+  const olderRange = useMemo(() => {
+    if (hiddenTurns === 0) {
+      return null;
+    }
+    const oldestVisibleIndex = turns[0]?.index ?? timeline.turns.length + 1;
+    const from = Math.max(
+      1,
+      oldestVisibleIndex - Math.min(hiddenTurns, TURN_WINDOW),
+    );
+    return t("chat:inspectPage.turnsWindow", {
+      from,
+      to: oldestVisibleIndex - 1,
+    });
+  }, [hiddenTurns, turns, timeline.turns.length]);
+
+  // Newest turns land at the bottom; anchor the first paint there. Only
+  // the initial settle scrolls — windowed loading and reads above the
+  // fold must not fight the user's scroll position.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const didInitialScroll = useRef(false);
+  useEffect(() => {
+    if (didInitialScroll.current || logs.length === 0) {
+      return;
+    }
+    didInitialScroll.current = true;
+    const node = scrollRef.current;
+    if (node) {
+      node.scrollTop = node.scrollHeight;
+    }
+  }, [logs.length]);
+
+  if (isLoading) {
+    return (
+      <CenteredMessage tone="muted">
+        {t("chat:inspectPage.loading")}
+      </CenteredMessage>
+    );
+  }
+  if (isError) {
+    return isLlmRequestLogsDisabledError(error) ? (
+      <LoggingDisabledState
+        assistantId={assistantId}
+        onEnabled={() => void refetch()}
+      />
+    ) : (
+      <ErrorState error={error} onRetry={() => void refetch()} />
+    );
+  }
+  if (!logs.length) {
+    return <EmptyState />;
+  }
+
   return (
     <div
       className="flex h-full min-h-0 flex-col"
-      style={electron ? { paddingTop: "2.75rem" } : undefined}
+      style={{
+        background: c.inset,
+        ...(electron ? { paddingTop: "2.75rem" } : {}),
+      }}
     >
-      <Header
+      <TopBar
         assistantId={assistantId}
         conversationId={conversationId}
-        messageId={messageId}
         context={data}
-        callCount={data ? logs.length : null}
+        turnCount={timeline.turns.length}
+        callCount={timeline.totalCalls}
       />
       <div
-        className="flex min-h-0 flex-1"
-        style={{ borderTop: "1px solid var(--border-base)" }}
+        className="flex min-h-0 flex-1 gap-4 p-4"
+        style={{ borderTop: `1px solid ${c.border}` }}
       >
-        {isLoadingContext ? (
-          <CenteredMessage tone="muted">
-            {tChat("inspectPage.loading")}
-          </CenteredMessage>
-        ) : isError ? (
-          isLlmRequestLogsDisabledError(error) ? (
-            <LoggingDisabledState
-              assistantId={assistantId}
-              onEnabled={() => void refetch()}
+        <main
+          ref={scrollRef}
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+        >
+          {hiddenTurns > 0 ? (
+            <div className="mx-auto mb-6 w-full max-w-[660px]">
+              <LoadOlderTurns
+                olderTurns={hiddenTurns}
+                windowRange={olderRange}
+                onLoad={() => setVisibleTurns((count) => count + TURN_WINDOW)}
+              />
+            </div>
+          ) : null}
+          <div className="mx-auto w-full max-w-[660px]">
+            <TurnTimeline
+              turns={turns}
+              selectedLogId={selectedLog?.id}
+              onSelectLog={selectLog}
             />
+          </div>
+        </main>
+        {/* Desktop detail column (boards 03/06). No selection shows the
+            conversation summary. */}
+        <aside className="hidden w-[400px] shrink-0 lg:block xl:w-[476px]">
+          {selectedLog ? (
+            <CallDetailPane log={selectedLog} assistantId={assistantId} />
           ) : (
-            <ErrorState error={error} onRetry={() => void refetch()} />
-          )
-        ) : !logs.length ? (
-          <EmptyState messageId={messageId} />
-        ) : (
-          <Loaded
-            logs={logs}
-            previousLog={previousLog}
-            context={data}
-            selectedLog={selectedLog}
-            selectedLogId={selectedLogId}
-            buildCallHref={buildCallHref}
-            assistantId={assistantId}
-            conversationId={conversationId}
-            callNumbers={callNumbers}
-            conversationCallCount={conversationCallCount}
-          />
-        )}
+            <ConversationPanel
+              conversationId={conversationId}
+              turns={timeline.turns.length}
+              calls={timeline.totalCalls}
+              costUsd={data?.conversationTotalEstimatedCostUsd}
+              startedMs={logs[0]?.createdAt}
+            />
+          )}
+        </aside>
       </div>
+      {/* Mobile detail: the pane as a bottom sheet (board 08). */}
+      {selectedLog ? (
+        <div
+          className="fixed inset-x-0 bottom-0 z-40 flex max-h-[70vh] flex-col rounded-t-2xl lg:hidden"
+          style={{
+            background: c.panel,
+            boxShadow: "0 -4px 12px rgba(0,0,0,0.25)",
+          }}
+        >
+          <div className="flex items-center justify-between px-4 pt-3">
+            <span
+              aria-hidden
+              className="h-1 w-12 rounded-full"
+              style={{ background: c.active }}
+            />
+            <button
+              type="button"
+              onClick={() => selectLog(null)}
+              aria-label={t("chat:inspectPage.closeDetailAria")}
+              className="text-[11px]"
+              style={{ color: c.text3 }}
+            >
+              ✕
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            <CallDetailPane log={selectedLog} assistantId={assistantId} />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-interface HeaderProps {
+interface TopBarProps {
   assistantId: string | undefined;
   conversationId: string;
-  messageId: string | null;
   context: LlmContextResponse | undefined;
-  callCount: number | null;
+  turnCount: number;
+  callCount: number;
 }
 
-/** Drives the {@link ExportProgressModal}; `null` means no export in flight. */
 interface ExportRun {
   phase: ExportPhase;
   completed: number;
@@ -264,27 +276,17 @@ interface ExportRun {
   error: string | null;
 }
 
-function Header({
+function TopBar({
   assistantId,
   conversationId,
-  messageId,
   context,
+  turnCount,
   callCount,
-}: HeaderProps): ReactNode {
-  const { t: tChat } = useTranslation("chat");
+}: TopBarProps): ReactNode {
   const queryClient = useQueryClient();
   const [exportRun, setExportRun] = useState<ExportRun | null>(null);
   const exportAbortRef = useRef<AbortController | null>(null);
   const isExporting = exportRun?.phase === "running";
-
-  const { data: scopeMessages } = useConversationMessageList(
-    assistantId,
-    conversationId,
-  );
-  const turnPosition = useMemo(
-    () => (messageId ? findTurnPosition(scopeMessages ?? [], messageId) : null),
-    [scopeMessages, messageId],
-  );
 
   const canExport = Boolean(assistantId && context && context.logs.length > 0);
 
@@ -304,8 +306,7 @@ function Header({
 
     try {
       // Batched fetch (10 in flight) so a long conversation doesn't fire
-      // thousands of simultaneous requests at the daemon. Progress drives
-      // the modal's determinate progress bar.
+      // thousands of simultaneous requests at the daemon.
       const blob = await buildInspectorExportZipBlobBatched(context, {
         fetchPayload: (logId) =>
           queryClient.fetchQuery(llmLogPayloadQueryOptions(assistantId, logId)),
@@ -335,7 +336,7 @@ function Header({
     } catch (err) {
       if (controller.signal.aborted) {
         return;
-      } // user cancelled
+      }
       setExportRun((prev) => ({
         phase: "error",
         completed: prev?.completed ?? 0,
@@ -358,63 +359,41 @@ function Header({
     setExportRun(null);
   }
 
-  // Mobile-responsive layout:
-  // - Desktop (≥md): Back · Title block · Export+count on one row.
-  // - Mobile (<md): Back · Export collapse to row 1; Title block wraps
-  //   to its own row via `order-3 w-full`. Avoids the title squeeze that
-  //   forced "LLM Context Inspector" to wrap inside ~120px on phones.
-  // The redundant call-count label is hidden on mobile — the
-  // `MobileCallSelector` pill in the content area already shows it.
   return (
     <div className="flex flex-col gap-2 px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          asChild
-          variant="ghost"
-          size="compact"
-          leftIcon={<ArrowLeft size={16} aria-hidden />}
+        <TopBarTitle
+          assistantId={assistantId}
+          conversationId={conversationId}
+        />
+        <span
+          className="hidden text-[9.5px] font-semibold tracking-[0.8px] sm:inline"
+          style={{ color: c.text3 }}
         >
-          <Link
-            to={routes.conversation(conversationId)}
-            aria-label={tChat("inspectPage.backToConversationAria")}
-          >
-            {tChat("inspectPage.back")}
-          </Link>
-        </Button>
-        <div className="order-3 flex w-full min-w-0 flex-col md:order-2 md:w-auto md:flex-1">
-          <h1
-            className="truncate text-title-small md:text-title-medium"
-            style={{ color: "var(--content-default)" }}
-          >
-            {tChat("inspectPage.title")}
-          </h1>
-          <ScopeSubtitle
-            conversationId={conversationId}
-            messageId={messageId}
-            turnPosition={turnPosition}
-          />
-        </div>
-        <div className="order-2 ml-auto flex items-center gap-3 md:order-3 md:ml-0">
+          {t("chat:inspectPage.timelineLabel")}
+        </span>
+        <span
+          className="hidden text-[10px] sm:inline"
+          style={{ color: c.text3 }}
+        >
+          {t("chat:inspectPage.timelineStats", {
+            calls: callCount,
+            turns: turnCount,
+          })}
+        </span>
+        <div className="ml-auto">
           <Button
             variant="outlined"
             size="compact"
             leftIcon={<Download size={16} aria-hidden />}
             disabled={!canExport || isExporting}
             onClick={() => void handleExport()}
-            aria-label={tChat("inspectPage.exportZipAria")}
+            aria-label={t("chat:inspectPage.exportZipAria")}
           >
             {isExporting
-              ? tChat("inspectPage.exporting")
-              : tChat("inspectPage.exportZip")}
+              ? t("chat:inspectPage.exporting")
+              : t("chat:inspectPage.exportZip")}
           </Button>
-          {callCount != null ? (
-            <span
-              className="hidden text-label-medium-default md:inline"
-              style={{ color: "var(--content-secondary)" }}
-            >
-              {tChat("inspectPage.llmCallCount", { count: callCount })}
-            </span>
-          ) : null}
         </div>
       </div>
       {exportRun ? (
@@ -429,464 +408,43 @@ function Header({
           onClose={() => setExportRun(null)}
         />
       ) : null}
-      <ScopeControls
-        assistantId={assistantId}
-        conversationId={conversationId}
-        messageId={messageId}
-      />
     </div>
   );
 }
 
-interface ScopeSubtitleProps {
-  conversationId: string;
-  messageId: string | null;
-  turnPosition: TurnPosition | null;
-}
-
-function ScopeSubtitle({
-  conversationId,
-  messageId,
-  turnPosition,
-}: ScopeSubtitleProps): ReactNode {
-  const { t: tChat } = useTranslation("chat");
-  void conversationId;
-  if (messageId) {
-    return (
-      <p
-        className="text-label-medium-default"
-        style={{ color: "var(--content-secondary)" }}
-      >
-        <span
-          className="inline-flex flex-wrap items-center gap-1"
-          style={{ color: "var(--content-default)" }}
-        >
-          <MessageSquare size={12} aria-hidden />
-          {turnPosition
-            ? tChat("inspectPage.scopedToTurn", {
-                index: turnPosition.index,
-                count: turnPosition.count,
-              })
-            : tChat("inspectPage.scopedToOneMessage")}
-          <code>{messageId}</code>
-        </span>
-      </p>
-    );
-  }
-  return (
-    <p
-      className="text-body-small-lighter"
-      style={{ color: "var(--content-secondary)" }}
-    >
-      {tChat("inspectPage.conversationScopeSubtitle")}
-    </p>
-  );
-}
-
-interface ScopeControlsProps {
-  assistantId: string | undefined;
-  conversationId: string;
-  messageId: string | null;
-}
-
-function ScopeControls({
+function TopBarTitle({
   assistantId,
   conversationId,
-  messageId,
-}: ScopeControlsProps): ReactNode {
-  const { t: tChat } = useTranslation("chat");
-  const navigate = useNavigate();
-  const { data: messages } = useConversationMessageList(
-    assistantId,
+}: {
+  assistantId: string | undefined;
+  conversationId: string;
+}): ReactNode {
+  const conversation = useActiveConversation(
+    assistantId ?? null,
     conversationId,
   );
-  const options = useMemo(() => {
-    const built = buildMessageScopeOptions(messages ?? []);
-    // Deep links and older entry points may scope to a message that
-    // isn't a turn head (e.g. an assistant message). Keep the select
-    // honest by surfacing that scope as a selectable option.
-    if (messageId && !built.some((opt) => opt.value === messageId)) {
-      built.push({
-        value: messageId,
-        label: t("chat:inspectPage.messageOptionDeepLink", { messageId }),
-      });
-    }
-    return built;
-  }, [messages, messageId]);
-
-  const navigateToScope = (nextMessageId: string | null) => {
-    const params = new URLSearchParams();
-    if (nextMessageId) {
-      params.set("messageId", nextMessageId);
-    }
-    const qs = params.toString();
-    const base = routes.inspect(conversationId);
-    navigate(qs ? `${base}?${qs}` : base);
-  };
-
-  // A native select's intrinsic minimum width is its widest option, so
-  // long message previews would otherwise push it past the viewport on
-  // phones. `w-full min-w-0 truncate` lets it shrink to the container
-  // and ellipsize the selected label instead.
+  const displayTitle = useDisplayConversationTitle();
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      <label
-        htmlFor="inspector-scope-select"
-        className="text-label-medium-default"
-        style={{ color: "var(--content-secondary)" }}
-      >
-        {tChat("inspectPage.filterToMessage")}
-      </label>
-      <select
-        id="inspector-scope-select"
-        className="w-full min-w-0 truncate rounded-md border px-2 py-1 text-label-medium-default sm:w-auto sm:max-w-md"
-        style={{
-          borderColor: "var(--border-base)",
-          background: "var(--surface-base)",
-          color: "var(--content-default)",
-        }}
-        value={messageId ?? ""}
-        onChange={(event) => {
-          const next = event.target.value;
-          navigateToScope(next || null);
-        }}
-        disabled={options.length === 0 && !messageId}
-      >
-        <option value="">{tChat("inspectPage.allMessages")}</option>
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-    </div>
+    <h1
+      className="min-w-0 truncate text-[15px] font-semibold"
+      style={{ color: c.text }}
+    >
+      {displayTitle(conversation?.title)}
+    </h1>
   );
-}
-
-interface ScopeOption {
-  value: string;
-  label: string;
-}
-
-// A "turn" is headed by a user message: the user message plus every
-// assistant response it produced map to the same group of LLM calls,
-// so only user messages are offered as scope options.
-function buildMessageScopeOptions(
-  messages: ConversationMessage[],
-): ScopeOption[] {
-  const seen = new Set<string>();
-  const options: ScopeOption[] = [];
-  let index = 1;
-  for (const m of messages) {
-    const id = m.id;
-    if (!id || seen.has(id) || m.role !== "user") {
-      continue;
-    }
-    seen.add(id);
-    const firstTextBlock = normalizeContentBlocks(m)?.find(
-      (b): b is ConversationTextBlock => b.type === "text",
-    );
-    const preview = previewContent(firstTextBlock?.text);
-    const label = preview
-      ? t("chat:inspectPage.messageOptionWithPreview", { index, preview })
-      : t("chat:inspectPage.messageOptionNoText", { index });
-    options.push({ value: id, label });
-    index += 1;
-  }
-  return options;
-}
-
-function previewContent(content: string | undefined | null): string {
-  if (!content) {
-    return "";
-  }
-  const collapsed = content.replace(/\s+/g, " ").trim();
-  if (collapsed.length <= 60) {
-    return collapsed;
-  }
-  return `${collapsed.slice(0, 57)}…`;
-}
-
-interface TurnPosition {
-  /** 1-based position of the turn among the conversation's user turns. */
-  index: number;
-  /** Total number of user turns in the conversation. */
-  count: number;
-}
-
-/**
- * Locates the turn containing `messageId` within the transcript. The
- * scoped id is normally a turn-head user message, but deep links may
- * carry an assistant message id — those resolve to the user message
- * that heads their turn. Returns `null` when the id isn't in the list.
- */
-function findTurnPosition(
-  messages: ConversationMessage[],
-  messageId: string,
-): TurnPosition | null {
-  const seen = new Set<string>();
-  const userIds: string[] = [];
-  let headId: string | null = null;
-  for (const m of messages) {
-    const id = m.id;
-    if (id && m.role === "user" && !seen.has(id)) {
-      seen.add(id);
-      userIds.push(id);
-    }
-    if (id === messageId && !headId) {
-      headId = m.role === "user" ? id : (userIds[userIds.length - 1] ?? null);
-    }
-  }
-  if (!headId) {
-    return null;
-  }
-  const index = userIds.indexOf(headId);
-  return index === -1 ? null : { index: index + 1, count: userIds.length };
-}
-
-interface LoadedProps {
-  logs: LLMRequestLogEntry[];
-  previousLog: LLMRequestLogEntry | null;
-  context: LlmContextResponse | undefined;
-  selectedLog: LLMRequestLogEntry | null;
-  selectedLogId: string | undefined;
-  buildCallHref: (logId: string) => string;
-  assistantId: string | undefined;
-  conversationId: string;
-  callNumbers: ReadonlyMap<string, number> | undefined;
-  conversationCallCount: number | undefined;
-}
-
-function Loaded({
-  logs,
-  previousLog,
-  context,
-  selectedLog,
-  selectedLogId,
-  buildCallHref,
-  assistantId,
-  conversationId,
-  callNumbers,
-  conversationCallCount,
-}: LoadedProps): ReactNode {
-  const { t: tChat } = useTranslation("chat");
-  const [tab, setTab] = useState<InspectorTab>("overview");
-
-  // On assistants with summary-view support, the list omits per-log
-  // sections, so the selected call's request/response sections are
-  // loaded lazily here and merged into the entry. Older assistants
-  // return sections inline and the list entry is used as-is.
-  const supportsSummaryView = useSupportsLlmContextSummaryView();
-  const selectedLogHasSections = Boolean(
-    selectedLog &&
-    (selectedLog.requestSections || selectedLog.responseSections),
-  );
-  const shouldFetchDetail = supportsSummaryView && !selectedLogHasSections;
-  const {
-    data: detail,
-    isPending: isDetailPending,
-    isError: isDetailError,
-  } = useLlmCallDetail(
-    shouldFetchDetail ? assistantId : undefined,
-    selectedLogId,
-  );
-  const selectedEntry = useMemo<LLMRequestLogEntry | null>(() => {
-    if (!selectedLog) {
-      return null;
-    }
-    if (!shouldFetchDetail || !detail) {
-      return selectedLog;
-    }
-    return {
-      ...selectedLog,
-      requestSections: detail.requestSections,
-      responseSections: detail.responseSections,
-    };
-  }, [selectedLog, shouldFetchDetail, detail]);
-  const detailState: DetailState = !shouldFetchDetail
-    ? "loaded"
-    : isDetailError
-      ? "error"
-      : detail
-        ? "loaded"
-        : isDetailPending
-          ? "loading"
-          : "loaded";
-
-  return (
-    <>
-      <aside
-        className="hidden w-64 shrink-0 overflow-y-auto md:block"
-        style={{
-          background: "var(--surface-base)",
-          borderRight: "1px solid var(--border-base)",
-        }}
-      >
-        <CallRail
-          logs={logs}
-          selectedLogId={selectedLogId}
-          buildCallHref={buildCallHref}
-          callNumbers={callNumbers}
-        />
-      </aside>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Mobile counterpart to the desktop aside. The wrapper hides
-            both the trigger button and the BottomSheet portal mount on
-            ≥md viewports — the aside above takes over there. */}
-        <div className="md:hidden">
-          <MobileCallSelector
-            logs={logs}
-            selectedLogId={selectedLogId}
-            buildCallHref={buildCallHref}
-            callNumbers={callNumbers}
-            conversationCallCount={conversationCallCount}
-          />
-        </div>
-        <Tabs.Root
-          value={tab}
-          onValueChange={(next) => {
-            if (isInspectorTab(next)) {
-              setTab(next);
-            }
-          }}
-          className="flex min-h-0 min-w-0 flex-1 flex-col"
-        >
-          <TabBar />
-          {/* One panel per tab, so each trigger points at the pane it drives.
-              Radix fills only the selected one and hides the rest, so the map
-              still renders a single call's worth of content. */}
-          {TABS.map(({ id }) => (
-            <Tabs.Panel
-              key={id}
-              value={id}
-              className="min-h-0 min-w-0 flex-1 overflow-y-auto"
-            >
-              {selectedEntry ? (
-                <TabContent
-                  tab={id}
-                  entry={selectedEntry}
-                  previousLog={previousLog}
-                  detailState={detailState}
-                  logs={logs}
-                  buildCallHref={buildCallHref}
-                  assistantId={assistantId}
-                  conversationId={conversationId}
-                  context={context}
-                  conversationTotalEstimatedCostUsd={
-                    context?.conversationTotalEstimatedCostUsd
-                  }
-                />
-              ) : (
-                <CenteredMessage tone="muted">
-                  {tChat("inspectPage.chooseCall")}
-                </CenteredMessage>
-              )}
-            </Tabs.Panel>
-          ))}
-        </Tabs.Root>
-      </main>
-    </>
-  );
-}
-
-type DetailState = "loading" | "loaded" | "error";
-
-interface TabContentProps {
-  tab: InspectorTab;
-  entry: LLMRequestLogEntry;
-  previousLog: LLMRequestLogEntry | null;
-  detailState: DetailState;
-  logs: LLMRequestLogEntry[];
-  buildCallHref: (logId: string) => string;
-  assistantId: string | undefined;
-  conversationId: string;
-  context: LlmContextResponse | undefined;
-  conversationTotalEstimatedCostUsd: number | null | undefined;
-}
-
-function TabContent({
-  tab,
-  entry,
-  previousLog,
-  detailState,
-  logs,
-  buildCallHref,
-  assistantId,
-  conversationId,
-  context,
-  conversationTotalEstimatedCostUsd,
-}: TabContentProps): ReactNode {
-  switch (tab) {
-    case "overview":
-      return (
-        <OverviewTab
-          entry={entry}
-          conversationTotalEstimatedCostUsd={conversationTotalEstimatedCostUsd}
-        />
-      );
-    case "prompt": {
-      if (detailState !== "loaded") {
-        return <DetailPlaceholder state={detailState} />;
-      }
-      return (
-        <PromptTab
-          entry={entry}
-          previous={previousLog}
-          assistantId={assistantId}
-        />
-      );
-    }
-    case "response":
-      if (detailState !== "loaded") {
-        return <DetailPlaceholder state={detailState} />;
-      }
-      return <ResponseTab entry={entry} />;
-    case "raw":
-      return <RawTab entry={entry} assistantId={assistantId} />;
-    case "compaction":
-      return (
-        <CompactionTab
-          assistantId={assistantId}
-          conversationId={conversationId}
-          entry={entry}
-        />
-      );
-    case "skills":
-      return <SkillsTab logs={logs} buildCallHref={buildCallHref} />;
-    case "memory":
-      return <MemoryTab context={context} assistantId={assistantId} />;
-  }
-}
-
-function DetailPlaceholder({ state }: { state: DetailState }): ReactNode {
-  const { t: tChat } = useTranslation("chat");
-
-  if (state === "error") {
-    return (
-      <CenteredMessage>{tChat("inspectPage.detailLoadFailed")}</CenteredMessage>
-    );
-  }
-  return (
-    <CenteredMessage tone="muted">
-      {tChat("inspectPage.loading")}
-    </CenteredMessage>
-  );
-}
-
-interface CenteredMessageProps {
-  children: ReactNode;
-  tone?: "muted" | "default";
 }
 
 function CenteredMessage({
   children,
   tone = "default",
-}: CenteredMessageProps): ReactNode {
-  const color =
-    tone === "muted" ? "var(--content-tertiary)" : "var(--content-secondary)";
+}: {
+  children: ReactNode;
+  tone?: "muted" | "default";
+}): ReactNode {
+  const color = tone === "muted" ? c.text3 : c.text2;
   return (
     <div
-      className="flex h-full w-full items-center justify-center p-8 text-label-medium-default"
+      className="flex h-full w-full items-center justify-center p-8 text-[12px]"
       style={{ color }}
     >
       {children}
@@ -894,58 +452,30 @@ function CenteredMessage({
   );
 }
 
-interface EmptyStateProps {
-  messageId: string | null;
-}
-
-function EmptyState({ messageId }: EmptyStateProps): ReactNode {
-  const { t: tChat } = useTranslation("chat");
-  const title = messageId
-    ? tChat("inspectPage.emptyTitleMessage")
-    : tChat("inspectPage.emptyTitleConversation");
-  const body = messageId
-    ? tChat("inspectPage.emptyBodyMessage")
-    : tChat("inspectPage.emptyBodyConversation");
+function EmptyState(): ReactNode {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-8 text-center">
-      <h2
-        className="text-body-medium-default"
-        style={{ color: "var(--content-default)" }}
-      >
-        {title}
+      <h2 className="text-[13px]" style={{ color: c.text }}>
+        {t("chat:inspectPage.emptyTitleConversation")}
       </h2>
-      <p
-        className="max-w-md text-label-medium-default"
-        style={{ color: "var(--content-secondary)" }}
-      >
-        {body}
+      <p className="max-w-md text-[12px]" style={{ color: c.text3 }}>
+        {t("chat:inspectPage.emptyBodyConversation")}
       </p>
     </div>
   );
 }
 
-interface LoggingDisabledStateProps {
-  assistantId: string | undefined;
-  onEnabled: () => void;
-}
-
-/**
- * Rendered when the daemon reports that LLM request logging is turned off
- * (`llmRequestLogs.enabled === false`). There's nothing to inspect, so instead
- * of the generic error state we explain the situation and offer a toggle that
- * flips the setting back on for future calls. Enabling patches the daemon
- * config, invalidates the cached config view, and re-runs the inspector query.
- */
 function LoggingDisabledState({
   assistantId,
   onEnabled,
-}: LoggingDisabledStateProps): ReactNode {
-  const { t: tChat } = useTranslation("chat");
+}: {
+  assistantId: string | undefined;
+  onEnabled: () => void;
+}): ReactNode {
   const queryClient = useQueryClient();
   const [enabling, setEnabling] = useState(false);
 
   async function handleEnable(next: boolean): Promise<void> {
-    // The toggle starts off; only act on the off → on transition.
     if (!next || enabling || !assistantId) {
       return;
     }
@@ -962,15 +492,15 @@ function LoggingDisabledState({
       void queryClient.invalidateQueries({
         queryKey: configGetQueryKey({ path: { assistant_id: assistantId } }),
       });
-      toast.success(tChat("inspectPage.loggingEnabledToast"));
+      toast.success(t("chat:inspectPage.loggingEnabledToast"));
       onEnabled();
     } catch (err) {
       toast.error(
         err instanceof Error
-          ? tChat("inspectPage.enableLoggingFailedWithMessage", {
+          ? t("chat:inspectPage.enableLoggingFailedWithMessage", {
               message: err.message,
             })
-          : tChat("inspectPage.enableLoggingFailed"),
+          : t("chat:inspectPage.enableLoggingFailed"),
       );
     } finally {
       setEnabling(false);
@@ -979,22 +509,12 @@ function LoggingDisabledState({
 
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-8 text-center">
-      <AlertCircle
-        size={32}
-        aria-hidden
-        style={{ color: "var(--content-secondary)" }}
-      />
-      <h2
-        className="text-body-medium-default"
-        style={{ color: "var(--content-default)" }}
-      >
-        {tChat("inspectPage.loggingDisabledTitle")}
+      <AlertCircle size={32} aria-hidden style={{ color: c.text3 }} />
+      <h2 className="text-[13px]" style={{ color: c.text }}>
+        {t("chat:inspectPage.loggingDisabledTitle")}
       </h2>
-      <p
-        className="max-w-md text-label-medium-default"
-        style={{ color: "var(--content-secondary)" }}
-      >
-        {tChat("inspectPage.loggingDisabledBody")}
+      <p className="max-w-md text-[12px]" style={{ color: c.text3 }}>
+        {t("chat:inspectPage.loggingDisabledBody")}
       </p>
       <Toggle
         checked={false}
@@ -1002,46 +522,36 @@ function LoggingDisabledState({
         onChange={(next) => void handleEnable(next)}
         label={
           enabling
-            ? tChat("inspectPage.enabling")
-            : tChat("inspectPage.enableLogging")
+            ? t("chat:inspectPage.enabling")
+            : t("chat:inspectPage.enableLogging")
         }
       />
     </div>
   );
 }
 
-interface ErrorStateProps {
+function ErrorState({
+  error,
+  onRetry,
+}: {
   error: unknown;
   onRetry: () => void;
-}
-
-function ErrorState({ error, onRetry }: ErrorStateProps): ReactNode {
-  const { t: tChat } = useTranslation("chat");
+}): ReactNode {
   const message =
     error && typeof error === "object" && "message" in error
       ? String(error.message)
-      : tChat("inspectPage.loadContextFailed");
+      : t("chat:inspectPage.loadContextFailed");
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-8 text-center">
-      <AlertCircle
-        size={32}
-        aria-hidden
-        style={{ color: "var(--content-secondary)" }}
-      />
-      <h2
-        className="text-body-medium-default"
-        style={{ color: "var(--content-default)" }}
-      >
-        {tChat("inspectPage.loadFailedTitle")}
+      <AlertCircle size={32} aria-hidden style={{ color: c.text3 }} />
+      <h2 className="text-[13px]" style={{ color: c.text }}>
+        {t("chat:inspectPage.loadFailedTitle")}
       </h2>
-      <p
-        className="max-w-md text-label-medium-default"
-        style={{ color: "var(--content-secondary)" }}
-      >
+      <p className="max-w-md text-[12px]" style={{ color: c.text3 }}>
         {message}
       </p>
       <Button variant="outlined" size="compact" onClick={onRetry}>
-        {tChat("inspectPage.retry")}
+        {t("chat:inspectPage.retry")}
       </Button>
     </div>
   );

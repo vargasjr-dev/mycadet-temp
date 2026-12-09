@@ -10,16 +10,9 @@
  * carrying full sections) and 404 the detail endpoint, so the web app
  * skips it entirely and uses the inline sections.
  */
-import {
-  assistantSupports,
-  useAssistantSupports,
-} from "@/lib/backwards-compat/utils";
+import { assistantSupports } from "@/lib/backwards-compat/utils";
 
 const MIN_VERSION = "0.8.12";
-
-export function useSupportsLlmContextSummaryView(): boolean {
-  return useAssistantSupports(MIN_VERSION);
-}
 
 export function supportsLlmContextSummaryView(): boolean {
   return assistantSupports(MIN_VERSION);

@@ -1623,16 +1623,8 @@
     "trigger": "觸發器"
   },
   "inspectPage": {
-    "allMessages": "所有訊息",
-    "back": "返回",
-    "backToConversationAria": "返回對話",
-    "chooseCall": "從側邊欄選擇一個呼叫以檢查其上下文。",
-    "conversationScopeSubtitle": "顯示此對話中記錄的所有 LLM 呼叫。",
-    "detailLoadFailed": "載入此呼叫的標準化上下文失敗。",
     "emptyBodyConversation": "此對話中沒有訊息是由 LLM 呼叫產生，或者請求日誌因保留策略而被截斷。",
-    "emptyBodyMessage": "此訊息不是由 LLM 呼叫產生，或者其請求日誌因保留策略而被截斷。",
     "emptyTitleConversation": "此對話沒有記錄 LLM 呼叫。",
-    "emptyTitleMessage": "此訊息沒有記錄 LLM 呼叫。",
     "enableLogging": "啟用日誌記錄",
     "enableLoggingFailed": "啟用日誌記錄失敗",
     "enableLoggingFailedWithMessage": "啟用日誌記錄失敗 ({message})",
@@ -1641,21 +1633,13 @@
     "exportZip": "匯出 ZIP",
     "exportZipAria": "將檢查器資料匯出為 ZIP",
     "exporting": "正在匯出…",
-    "filterToMessage": "篩選至訊息：",
-    "llmCallCount": "{count, plural, other {# 個 LLM 呼叫}}",
     "loadContextFailed": "載入 LLM 上下文失敗。",
     "loadFailedTitle": "載入失敗",
     "loading": "正在載入…",
     "loggingDisabledBody": "請求和回應酬載未被記錄，因此無可檢查內容。請啟用日誌記錄以擷取未來的 LLM 呼叫。",
     "loggingDisabledTitle": "LLM 請求日誌記錄已關閉",
     "loggingEnabledToast": "LLM 請求日誌記錄已啟用",
-    "messageOptionDeepLink": "訊息 {messageId}",
-    "messageOptionNoText": "{index}. (無文字)",
-    "messageOptionWithPreview": "{index}. {preview}",
-    "retry": "重試",
-    "scopedToOneMessage": "範圍限定為一則訊息 · ",
-    "scopedToTurn": "範圍限定為第 {index} 個回合（共 {count} 個） · ",
-    "title": "LLM 上下文檢查器"
+    "retry": "重試"
   },
   "llmCallErrorCard": {
     "chipCode": "程式碼",
@@ -1893,8 +1877,7 @@
   "sidebarFooterActions": {
     "settings": "設定",
     "shareFeedback": "分享意見回饋"
-  }
-,
+  },
   "sendFailure": {
     "unreachableTitle": "無法連線至你的助理",
     "unreachableMessage": "無法連線至你的助理。",

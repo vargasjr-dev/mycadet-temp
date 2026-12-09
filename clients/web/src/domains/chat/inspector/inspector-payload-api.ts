@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 
 import { llmrequestlogsByIdPayloadGet } from "@/generated/daemon/sdk.gen";
 import type { LlmrequestlogsByIdPayloadGetResponse } from "@/generated/daemon/types.gen";
@@ -61,11 +61,4 @@ export function llmLogPayloadQueryOptions(
     enabled,
     staleTime: 5 * 60 * 1000, // payloads are immutable
   });
-}
-
-export function useLlmLogPayload(
-  assistantId: string | undefined,
-  logId: string | undefined,
-) {
-  return useQuery(llmLogPayloadQueryOptions(assistantId, logId));
 }
