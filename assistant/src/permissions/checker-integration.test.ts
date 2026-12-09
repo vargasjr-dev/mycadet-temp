@@ -107,7 +107,7 @@ const mockSkillTool: Tool = {
 registerSkillTools("test-skill", [mockSkillTool]);
 
 // Register a mock bundled skill-origin tool for testing strict mode + bundled
-// policy. `app-builder` is a real entry under `bundled-skills/`, so
+// policy. `messaging` is a real entry under `bundled-skills/`, so
 // `loadSkillCatalog()` reports it as `bundled: true` and the permission
 // checker derives `isSkillBundled = true` from the registry's ownersByName
 // map (populated by `registerSkillTools`) without any per-tool stamp.
@@ -120,7 +120,7 @@ const mockBundledSkillTool: Tool = {
   input_schema: { type: "object" as const, properties: {} },
   execute: async () => ({ content: "ok", isError: false }),
 };
-registerSkillTools("app-builder", [mockBundledSkillTool]);
+registerSkillTools("messaging", [mockBundledSkillTool]);
 
 // Register CU tools so check() can look them up in the tool registry
 // instead of falling through to Medium (unknown tool).
