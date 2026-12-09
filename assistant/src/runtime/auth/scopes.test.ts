@@ -14,6 +14,7 @@ import type { AuthContext, Scope, ScopeProfile } from "./types.js";
 const profileCoverage = {
   actor_client_v1: true,
   contact_client_v1: true,
+  daemon_calls_v1: true,
   gateway_ingress_v1: true,
   gateway_service_v1: true,
   local_v1: true,
@@ -82,6 +83,15 @@ describe("resolveScopeProfile", () => {
     expect(scopes.size).toBe(7);
   });
 
+  test("daemon_calls_v1 includes only the calls scopes (sandbox tool least-privilege)", () => {
+    const scopes = resolveScopeProfile("daemon_calls_v1");
+    expect(scopes.has("calls.read")).toBe(true);
+    expect(scopes.has("calls.write")).toBe(true);
+    expect(scopes.has("chat.read")).toBe(false);
+    expect(scopes.has("settings.read")).toBe(false);
+    expect(scopes.size).toBe(2);
+  });
+
   test("speech_relay_v1 includes only speech.relay (ATL-1033 least-privilege)", () => {
     const scopes = resolveScopeProfile("speech_relay_v1");
     expect(scopes.has("speech.relay")).toBe(true);
@@ -132,6 +142,7 @@ describe("isNarrowScopeProfile", () => {
     const narrow: Record<ScopeProfile, boolean> = {
       actor_client_v1: false,
       contact_client_v1: true,
+      daemon_calls_v1: true,
       gateway_ingress_v1: false,
       gateway_service_v1: false,
       local_v1: false,
@@ -166,6 +177,7 @@ describe("isTrustCheckedScopeProfile", () => {
     const checked: Record<ScopeProfile, boolean> = {
       actor_client_v1: false,
       contact_client_v1: true,
+      daemon_calls_v1: false,
       gateway_ingress_v1: false,
       gateway_service_v1: false,
       local_v1: false,

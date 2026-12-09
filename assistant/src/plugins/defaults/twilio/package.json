@@ -1,0 +1,14 @@
+{
+  "name": "default-twilio",
+  "version": "1.0.0",
+  "description": "First-party default plugin contributing the phone-calls skill, whose sandbox tools place, inspect, and cancel outbound AI voice calls through the daemon's calls routes.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.12.0"
+  },
+  "peerDependencies": {
+    "@mycadet/plugin-api": "^0.12.7"
+  }
+}
