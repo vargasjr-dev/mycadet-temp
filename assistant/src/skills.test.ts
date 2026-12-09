@@ -39,9 +39,11 @@ mock.module("./util/logger.js", () => ({
 const { loadSkillCatalog, loadSkillBySelector, resolveSkillSelector } =
   await import("./config/skills.js");
 
-/** Return only user-installed skills (filters out bundled skills that ship with the source tree). */
+/** Return only user-installed skills — the workspace source. Bundled skills and
+ * plugin-resident skills (e.g. the documents plugin's document-editor) ship with
+ * the product and are excluded. */
 function loadUserSkillCatalog() {
-  return loadSkillCatalog().filter((s) => !s.bundled);
+  return loadSkillCatalog().filter((s) => s.source === "workspace");
 }
 
 function writeSkill(
