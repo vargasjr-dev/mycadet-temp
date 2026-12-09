@@ -1,5 +1,5 @@
 import { describe, test } from "bun:test";
-import { beforeEach, expect, mock } from "bun:test";
+import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { AssistantConfig, AssistantConfigSchema } from "../../../../../config/schema.js";
 import type { RecallEvidence, RecallSearchContext, RecallSearchResult } from "../types.js";
 import type { MemoryNode } from "../../graph/types.js";
@@ -7,10 +7,6 @@ import type { MemoryNode } from "../../graph/types.js";
 describe("src/plugins/defaults/memory/context-search/sources/memory.test.ts", () => {
   test("folded in batch 39", () => {});
 });
-
-
-
-
 
 const loggerModule = import.meta.resolve("../../../../../util/logger.js");
 const embedModule = import.meta.resolve("../../../../../persistence/embeddings/embed.js");
@@ -33,8 +29,6 @@ const embedCalls: Array<{
   opts?: { signal?: AbortSignal };
 }> = [];
 
-
-
 type SearchCall = {
   vector: number[];
   limit: number;
@@ -45,10 +39,8 @@ let searchShouldThrow = false;
 let searchHits: Array<{ nodeId: string; score: number; text: string }> = [];
 const searchCalls: SearchCall[] = [];
 
-
 let hydratedNodes: MemoryNode[] = [];
 const getNodesByIdsCalls: string[][] = [];
-
 
 const v2Calls: Array<{
   query: string;
@@ -57,6 +49,9 @@ const v2Calls: Array<{
 }> = [];
 let v2EvidenceReturn: RecallEvidence[] = [];
 
+// Snapshots of the real modules, taken before the registrations: the afterAll
+// hands them back so the combined test run (which shares mock.module state
+// across files) leaves later suites the real seams.
 
 mock.module(loggerModule, () => ({
   getLogger: () => ({
@@ -411,3 +406,4 @@ function makeNode(overrides: Partial<MemoryNode> = {}): MemoryNode {
     ...overrides,
   };
 }
+
