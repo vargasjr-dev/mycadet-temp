@@ -1,7 +1,12 @@
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
+
 import type { Command } from "commander";
+import { z } from "zod";
 
 import { cliIpcCall, exitCodeFromIpcResult } from "../../ipc/cli-client.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
+import { confirmPrompt } from "../lib/confirm-prompt.js";
 import { registerCommand } from "../lib/register-command.js";
 import { log } from "../logger.js";
 import { shouldOutputJson, writeError, writeOutput } from "../output.js";
@@ -26,6 +31,34 @@ interface AppsRefreshResponse {
     text: string;
     location?: { file: string; line: number; column: number };
   }>;
+}
+
+interface AppsCreateResponse {
+  ok: true;
+  app_id: string;
+  payload: Record<string, unknown>;
+}
+
+interface AppsUpdateResponse {
+  ok: true;
+  app_id: string;
+  payload: Record<string, unknown>;
+}
+
+interface AppsIconResponse {
+  ok: true;
+}
+
+interface AppsOpenResponse {
+  appId: string;
+  dirName: string;
+  name: string;
+  html: string;
+  origin: string;
+}
+
+interface AppsDeleteResponse {
+  success: boolean;
 }
 
 function refreshHint(appId: string): string {
@@ -223,6 +256,288 @@ export function registerAppsCommand(program: Command): void {
           );
         },
       );
+
+      subcommand(apps, "create").action(
+        async (
+          name: string,
+          opts: {
+            description?: string;
+            icon?: string;
+            schemaJson?: string;
+            file?: string[];
+            sourceFiles?: string;
+            conversation?: string;
+            json?: boolean;
+          },
+          cmd: Command,
+        ) => {
+          if (!name?.trim()) {
+            writeError(cmd, "App name is required");
+            process.exitCode = 1;
+            return;
+          }
+
+          let sourceFiles: Record<string, string> | undefined;
+          try {
+            sourceFiles = await collectSourceFiles(opts);
+          } catch (err) {
+            writeError(cmd, err instanceof Error ? err.message : String(err));
+            process.exitCode = 1;
+            return;
+          }
+          if (opts.sourceFiles) {
+            try {
+              sourceFiles = {
+                ...sourceFiles,
+                ...JSON.parse(opts.sourceFiles),
+              };
+            } catch {
+              writeError(cmd, "--source-files must be a JSON object");
+              process.exitCode = 1;
+              return;
+            }
+          }
+
+          const result = await cliIpcCall<AppsCreateResponse>("apps_create", {
+            body: {
+              name: name.trim(),
+              ...(opts.description ? { description: opts.description } : {}),
+              ...(opts.icon ? { icon: opts.icon } : {}),
+              ...(opts.schemaJson ? { schema_json: opts.schemaJson } : {}),
+              ...(sourceFiles && Object.keys(sourceFiles).length > 0
+                ? { source_files: sourceFiles }
+                : {}),
+              ...(opts.conversation
+                ? { conversation_id: opts.conversation }
+                : {}),
+            },
+          });
+
+          if (!result.ok || !result.result) {
+            writeError(cmd, result.error ?? "App create failed");
+            process.exitCode = exitCodeFromIpcResult(result);
+            return;
+          }
+
+          if (opts.json || shouldOutputJson(cmd)) {
+            writeOutput(cmd, result.result.payload);
+            return;
+          }
+
+          const { app, compile_errors: compileErrors } = z
+            .object({
+              app: z.looseObject({ name: z.string().optional() }),
+              compile_errors: z.array(z.unknown()).optional(),
+            })
+            .parse(result.result.payload);
+          log.info(
+            `Created app "${app.name ?? name.trim()}" (${result.result.app_id}).`,
+          );
+          if (Array.isArray(compileErrors)) {
+            log.warn("Compile finished with errors; check 'apps inspect'.");
+          }
+        },
+      );
+
+      subcommand(apps, "update").action(
+        async (
+          appName: string,
+          opts: {
+            name?: string;
+            description?: string;
+            schemaJson?: string;
+            file?: string[];
+            json?: boolean;
+          },
+          cmd: Command,
+        ) => {
+          const resolved = await resolveAppOrExit(appName, cmd);
+          if (!resolved) {
+            return;
+          }
+
+          let sourceFiles: Record<string, string>;
+          try {
+            sourceFiles = await collectSourceFiles(opts);
+          } catch (err) {
+            writeError(cmd, err instanceof Error ? err.message : String(err));
+            process.exitCode = 1;
+            return;
+          }
+
+          const result = await cliIpcCall<AppsUpdateResponse>("apps_update", {
+            pathParams: { id: resolved.app.id },
+            body: {
+              ...(opts.name ? { name: opts.name } : {}),
+              ...(opts.description ? { description: opts.description } : {}),
+              ...(opts.schemaJson ? { schema_json: opts.schemaJson } : {}),
+              ...(Object.keys(sourceFiles).length > 0
+                ? { source_files: sourceFiles }
+                : {}),
+            },
+          });
+
+          if (!result.ok || !result.result) {
+            writeError(cmd, result.error ?? "App update failed");
+            process.exitCode = exitCodeFromIpcResult(result);
+            return;
+          }
+
+          if (opts.json || shouldOutputJson(cmd)) {
+            writeOutput(cmd, result.result.payload);
+            return;
+          }
+
+          log.info(`Updated app ${result.result.app_id}.`);
+        },
+      );
+
+      subcommand(apps, "icon").action(
+        async (
+          appName: string,
+          opts: { description?: string; json?: boolean },
+          cmd: Command,
+        ) => {
+          const resolved = await resolveAppOrExit(appName, cmd);
+          if (!resolved) {
+            return;
+          }
+
+          const result = await cliIpcCall<AppsIconResponse>(
+            "apps_generate_icon",
+            {
+              pathParams: { id: resolved.app.id },
+              body: opts.description ? { description: opts.description } : {},
+            },
+          );
+
+          if (!result.ok) {
+            writeError(cmd, result.error ?? "Icon generation failed");
+            process.exitCode = exitCodeFromIpcResult(result);
+            return;
+          }
+
+          if (opts.json || shouldOutputJson(cmd)) {
+            writeOutput(cmd, result.result);
+            return;
+          }
+
+          log.info(`Generated icon for "${resolved.app.name}".`);
+        },
+      );
+
+      subcommand(apps, "open").action(
+        async (appName: string, opts: { json?: boolean }, cmd: Command) => {
+          const resolved = await resolveAppOrExit(appName, cmd);
+          if (!resolved) {
+            return;
+          }
+
+          const result = await cliIpcCall<AppsOpenResponse>("apps_open", {
+            pathParams: { id: resolved.app.id },
+          });
+
+          if (!result.ok || !result.result) {
+            writeError(cmd, result.error ?? "Open failed");
+            process.exitCode = exitCodeFromIpcResult(result);
+            return;
+          }
+
+          if (opts.json || shouldOutputJson(cmd)) {
+            writeOutput(cmd, result.result);
+            return;
+          }
+
+          log.info(
+            `Opened "${result.result.name}". Open surfaces show it on next refresh.`,
+          );
+        },
+      );
+
+      subcommand(apps, "delete").action(
+        async (
+          appName: string,
+          opts: { force?: boolean; json?: boolean },
+          cmd: Command,
+        ) => {
+          const resolved = await resolveAppOrExit(appName, cmd);
+          if (!resolved) {
+            return;
+          }
+
+          if (!opts.force) {
+            const decision = await confirmPrompt({
+              question: `Delete app "${resolved.app.name}"? [y/N] `,
+              isTTY: Boolean(process.stdin.isTTY),
+              refuseNonInteractiveMessage: `Refusing to delete app "${resolved.app.name}" non-interactively. Pass --force to confirm.`,
+            });
+            if (decision === "non-interactive") {
+              process.exitCode = 1;
+              return;
+            }
+            if (decision === "denied") {
+              log.info("Delete cancelled.");
+              return;
+            }
+          }
+
+          const result = await cliIpcCall<AppsDeleteResponse>("apps_delete", {
+            pathParams: { id: resolved.app.id },
+          });
+
+          if (!result.ok) {
+            writeError(cmd, result.error ?? "App delete failed");
+            process.exitCode = exitCodeFromIpcResult(result);
+            return;
+          }
+
+          if (opts.json || shouldOutputJson(cmd)) {
+            writeOutput(cmd, result.result);
+            return;
+          }
+
+          log.info(`Deleted app "${resolved.app.name}".`);
+        },
+      );
     },
   });
+}
+
+/** Resolve a CLI app query to an app, writing the error and exiting on miss. */
+async function resolveAppOrExit(
+  query: string,
+  cmd: Command,
+): Promise<{ app: { id: string; name: string } } | null> {
+  const { resolveAppQuery, appNotFoundMessage, appAmbiguousMessage } =
+    await import("../../apps/resolve-app.js");
+
+  const resolved = resolveAppQuery(query);
+  if (!resolved.ok) {
+    const message =
+      resolved.reason === "ambiguous"
+        ? appAmbiguousMessage(resolved.query, resolved.matches)
+        : appNotFoundMessage(resolved.query);
+    writeError(cmd, message);
+    process.exitCode = 1;
+    return null;
+  }
+  return { app: { id: resolved.app.id, name: resolved.app.name } };
+}
+
+/**
+ * Collect `--file <local-path[:app-path]>` repeatable flags into a
+ * source_files record (the app tool contract: `{ "src/App.tsx": "..." }`).
+ * A bare path lands under `src/<basename>`; a `local:app` pair lands at the
+ * exact app path.
+ */
+async function collectSourceFiles(opts: {
+  file?: string[];
+}): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  for (const spec of opts.file ?? []) {
+    const [localPath, appPath] = spec.split("=", 2);
+    const dest = appPath ?? `src/${basename(localPath)}`;
+    files[dest] = await readFile(localPath, "utf8");
+  }
+  return files;
 }

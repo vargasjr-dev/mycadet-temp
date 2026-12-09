@@ -4,9 +4,11 @@
  * the web client derive their tool sets from, so a new mutating app tool is
  * added here once and every consumer picks it up.
  *
- * Tool names are the ones the runner sees. Calls arriving through the bundled
- * `app-builder` skill reach the daemon already unwrapped to the inner tool
- * name, and the web client unwraps the `skill_execute` envelope itself.
+ * Tool names are the ones the runner sees. The bundled `app-builder` skill that
+ * emitted these is gone (the CLI's `assistant apps` verbs are the surface
+ * now); the names remain the wire contract for rendering historical tool calls
+ * in transcripts, and the web client unwraps the `skill_execute` envelope
+ * itself when replaying old history.
  */
 
 export interface AppMutationTool {

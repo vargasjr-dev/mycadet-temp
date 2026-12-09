@@ -28,11 +28,7 @@ beforeEach(() => {
 });
 
 import type { AppDefinition } from "../../apps/app-store.js";
-import {
-  executeAppCreate,
-  executeAppRefresh,
-  executeAppUpdate,
-} from "./executors.js";
+import { executeAppCreate, executeAppUpdate } from "./executors.js";
 
 // ---------------------------------------------------------------------------
 // Mocked app-store module
@@ -399,37 +395,6 @@ describe("executeAppCreate", () => {
     expect(parsed.error).toContain("app_create no longer accepts pages");
     expect(files["src/index.html"]).toBeUndefined();
     expect(files["src/main.tsx"]).toBeUndefined();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// executeAppRefresh
-// ---------------------------------------------------------------------------
-
-describe("executeAppRefresh", () => {
-  test("multifile app: compiles src/ and returns result", async () => {
-    const app = makeMultifileApp();
-    setMockStore(app);
-
-    const result = await executeAppRefresh({ app_id: app.id });
-
-    expect(result.isError).toBe(false);
-    const parsed = JSON.parse(result.content);
-    expect(parsed.refreshed).toBe(true);
-    expect(parsed.appId).toBe(app.id);
-    expect(parsed.compiled).toBe(true);
-    expect(parsed.compile_duration_ms).toBeDefined();
-  });
-
-  test("returns error for unknown app", async () => {
-    const app = makeMultifileApp();
-    setMockStore(app);
-
-    const result = await executeAppRefresh({ app_id: "nonexistent" });
-
-    expect(result.isError).toBe(true);
-    const parsed = JSON.parse(result.content);
-    expect(parsed.error).toContain("not found");
   });
 });
 

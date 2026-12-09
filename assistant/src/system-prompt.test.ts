@@ -281,7 +281,7 @@ describe("buildSystemPrompt", () => {
   test("omits user skills from catalog when none are configured", () => {
     const result = buildSystemPrompt();
     // No user skill directories exist, so no user skills should appear.
-    // Bundled skills (e.g. app-builder) may still be present.
+    // Bundled skills may still be present.
     expect(result).not.toContain("release-checklist");
     expect(result).not.toContain("incident-response");
   });

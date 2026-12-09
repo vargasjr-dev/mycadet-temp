@@ -294,11 +294,11 @@ describe("file_write artifact-HTML guard", () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(result.content).toContain('skill: "app-builder"');
+    expect(result.content).toContain("assistant apps create");
     expect(existsSync(join(dir, "food-market-stats.html"))).toBe(false);
   });
 
-  test("allows app-builder's thin shell index.html (external module script)", async () => {
+  test("allows a thin shell index.html (external module script)", async () => {
     const dir = makeTempDir();
     const shell =
       "<!doctype html><html><head>" +

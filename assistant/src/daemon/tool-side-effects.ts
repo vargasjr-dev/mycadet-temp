@@ -9,9 +9,7 @@
 
 import { isAbsolute, resolve, sep } from "node:path";
 
-import { getApp, linkAppToConversationLineage } from "../apps/app-store.js";
 import { getConfig } from "../config/loader.js";
-import { generateAppIcon } from "../media/app-icon-generator.js";
 import { invalidateEdgeIndex } from "../plugins/defaults/memory/substrate/edge-index.js";
 import { invalidatePageIndex } from "../plugins/defaults/memory/substrate/page-index.js";
 import { getConceptsDir } from "../plugins/defaults/memory/substrate/page-store.js";
@@ -19,10 +17,6 @@ import { broadcastMessage } from "../runtime/assistant-event-hub.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import { getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
-import {
-  broadcastAppFilesChanged,
-  notifyAppSurfacesChanged,
-} from "./app-change-notify.js";
 import type { Conversation } from "./conversation.js";
 import { isDoordashCommand, updateDoordashProgress } from "./doordash-steps.js";
 
@@ -43,47 +37,6 @@ export type PostExecutionHook = (
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
-/**
- * Propagate an app change to connected clients and the publish pipeline.
- *
- * Compilation is the responsibility of the tool executor (see
- * `executeAppCreate`, `executeAppRefresh`): executors own the source→dist
- * transform and surface `compile_errors` in their result when it fails.
- * Post-execution hooks only observe the outcome and notify. They must
- * not re-run a compile because `compileApp()` begins with `rm -rf dist/`
- * and would race with the executor's own output (LUM-1153).
- */
-function notifyAppChanged(
-  ctx: Conversation,
-  appId: string,
-  opts?: { fileChange?: boolean; status?: string },
-): void {
-  notifyAppSurfacesChanged(appId, opts, ctx);
-}
-
-/**
- * Resolve the app id a post-execution hook should act on.
- *
- * `app_id` is optional for the app-builder fallback tools (`app_update`,
- * `app_refresh`, `app_generate_icon`): when the model omits it, the skill
- * script resolves the conversation's active app and the executor operates on
- * that id. Prefer the explicit tool input; otherwise use the id the executor
- * reports through the typed `resolvedAppId` side channel, so an omitted-id call
- * still refreshes surfaces, rebroadcasts, and re-deploys instead of silently
- * no-op'ing. The hook must not infer the id by re-parsing the LLM-facing
- * `result.content` (see assistant/AGENTS.md § Post-execution hooks).
- */
-function resolveHookAppId(
-  input: Record<string, unknown>,
-  result: ToolExecutionResult,
-): string | undefined {
-  const explicit = input.app_id;
-  if (typeof explicit === "string" && explicit.trim().length > 0) {
-    return explicit;
-  }
-  return result.resolvedAppId;
-}
-
 // ── Registry ─────────────────────────────────────────────────────────
 
 /**
@@ -101,71 +54,6 @@ function registerHook(
     postExecutionHooks.set(name, hook);
   }
 }
-
-// Broadcast app_files_changed when a new app is created so clients
-// (e.g. macOS "Things" sidebar) refresh their app list immediately.
-// Also kicks off async icon generation via Gemini.
-registerHook("app_create", (_name, _input, result, { ctx }) => {
-  const appId = result.resolvedAppId;
-  if (!appId) {
-    return;
-  }
-  try {
-    linkAppToConversationLineage(appId, ctx.conversationId);
-  } catch (err) {
-    log.warn({ err, appId }, "Failed to track conversation ID on app_create");
-  }
-
-  notifyAppChanged(ctx, appId);
-
-  // Seed background icon generation from the created app's canonical record
-  // (its name/description) rather than the LLM-facing result payload.
-  const app = getApp(appId);
-  if (app?.name) {
-    void generateAppIcon(appId, app.name, app.description)
-      .then(() => {
-        broadcastAppFilesChanged(appId);
-      })
-      .catch((err) => {
-        log.warn({ err, appId }, "Background icon generation failed");
-      });
-  }
-});
-
-registerHook("app_generate_icon", (_name, input, result) => {
-  const appId = resolveHookAppId(input, result);
-  if (appId) {
-    broadcastAppFilesChanged(appId);
-  }
-});
-
-registerHook("app_delete", (_name, input) => {
-  const appId = typeof input.app_id === "string" ? input.app_id : undefined;
-  if (appId) {
-    broadcastAppFilesChanged(appId);
-  }
-});
-
-// app_refresh and app_update mutate an app's source but emit no events of their
-// own, so without a hook an updated app leaves open surfaces rendering the stale
-// dist and never re-deploys or invalidates the Library. The executor owns the
-// compile; notifyAppChanged only refreshes surfaces and broadcasts.
-function registerAppSurfaceRefreshHook(toolName: string): void {
-  registerHook(toolName, (name, input, result, { ctx }) => {
-    const appId = resolveHookAppId(input, result);
-    if (!appId) {
-      return;
-    }
-    try {
-      linkAppToConversationLineage(appId, ctx.conversationId);
-    } catch (err) {
-      log.warn({ err, appId }, `Failed to track conversation ID on ${name}`);
-    }
-    notifyAppChanged(ctx, appId, { fileChange: true });
-  });
-}
-registerAppSurfaceRefreshHook("app_refresh");
-registerAppSurfaceRefreshHook("app_update");
 
 registerHook("voice_config_update", (_name, input) => {
   const setting = typeof input.setting === "string" ? input.setting : undefined;

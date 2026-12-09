@@ -207,20 +207,6 @@ describe("baseline characterization: core app tool surface", () => {
       expect(definitionNames).not.toContain(name);
     }
   });
-
-  test("bundled app-builder skill has TOOLS.json manifest", async () => {
-    const path = await import("node:path");
-    const fs = await import("node:fs");
-
-    // Resolve the bundled skill directory relative to the source config
-    const skillDir = path.resolve(
-      import.meta.dirname,
-      "./config/bundled-skills/app-builder",
-    );
-    const toolsJsonPath = path.join(skillDir, "TOOLS.json");
-
-    expect(fs.existsSync(toolsJsonPath)).toBe(true);
-  });
 });
 
 describe("tool ownership metadata", () => {

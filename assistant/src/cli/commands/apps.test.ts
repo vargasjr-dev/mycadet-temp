@@ -211,3 +211,193 @@ describe("assistant apps refresh", () => {
     expect(body.compiled).toBe(false);
   });
 });
+
+describe("assistant apps create", () => {
+  test("sends apps_create IPC with the given fields", async () => {
+    ipc.on("apps_create", {
+      ok: true,
+      app_id: "app-new",
+      payload: { app: { name: "Notes" }, compiled: true },
+    });
+
+    const result = await runCliCommand(registerAppsCommand, [
+      "apps",
+      "create",
+      "Notes",
+      "--description",
+      "Scratch notes",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(ipc.lastCall("apps_create")).toEqual({
+      method: "apps_create",
+      params: {
+        body: {
+          name: "Notes",
+          description: "Scratch notes",
+        },
+      },
+    });
+    const body = parseJson(result.stdout);
+    expect(body.app).toEqual({ name: "Notes" });
+  });
+
+  test("surfaces the daemon's error and exits 1", async () => {
+    ipc.on("apps_create", { ok: false, error: "source_files invalid" });
+
+    const result = await runCliCommand(registerAppsCommand, [
+      "apps",
+      "create",
+      "Broken",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(10);
+    const body = parseJson(result.stdout);
+    expect(body.ok).toBe(false);
+    expect(String(body.error)).toContain("source_files invalid");
+  });
+});
+
+describe("assistant apps update", () => {
+  test("sends apps_update IPC resolved by name", async () => {
+    const name = uniqueAppName("Update");
+    const created = createApp({
+      name,
+      schemaJson: "{}",
+      htmlDefinition: "<h1>Update</h1>",
+    });
+    ipc.on("apps_update", {
+      ok: true,
+      app_id: created.id,
+      payload: { updated: true },
+    });
+
+    const result = await runCliCommand(registerAppsCommand, [
+      "apps",
+      "update",
+      name,
+      "--name",
+      "Renamed",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(ipc.lastCall("apps_update")).toEqual({
+      method: "apps_update",
+      params: {
+        pathParams: { id: created.id },
+        body: { name: "Renamed" },
+      },
+    });
+  });
+});
+
+describe("assistant apps icon", () => {
+  test("sends apps_generate_icon IPC", async () => {
+    const name = uniqueAppName("Icon");
+    const created = createApp({
+      name,
+      schemaJson: "{}",
+      htmlDefinition: "<h1>Icon</h1>",
+    });
+    ipc.on("apps_generate_icon", { ok: true });
+
+    const result = await runCliCommand(registerAppsCommand, [
+      "apps",
+      "icon",
+      name,
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(ipc.lastCall("apps_generate_icon")).toEqual({
+      method: "apps_generate_icon",
+      params: {
+        pathParams: { id: created.id },
+        body: {},
+      },
+    });
+  });
+});
+
+describe("assistant apps open", () => {
+  test("sends apps_open IPC", async () => {
+    const name = uniqueAppName("Open");
+    const created = createApp({
+      name,
+      schemaJson: "{}",
+      htmlDefinition: "<h1>Open</h1>",
+    });
+    ipc.on("apps_open", {
+      appId: created.id,
+      dirName: created.id,
+      name,
+      html: "<html></html>",
+      origin: "workspace",
+    });
+
+    const result = await runCliCommand(registerAppsCommand, [
+      "apps",
+      "open",
+      name,
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(ipc.lastCall("apps_open")).toEqual({
+      method: "apps_open",
+      params: { pathParams: { id: created.id } },
+    });
+    const body = parseJson(result.stdout);
+    expect(body.appId).toBe(created.id);
+  });
+});
+
+describe("assistant apps delete", () => {
+  test("sends apps_delete IPC with --force", async () => {
+    const name = uniqueAppName("Delete");
+    const created = createApp({
+      name,
+      schemaJson: "{}",
+      htmlDefinition: "<h1>Delete</h1>",
+    });
+    ipc.on("apps_delete", { success: true });
+
+    const result = await runCliCommand(registerAppsCommand, [
+      "apps",
+      "delete",
+      name,
+      "--force",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(ipc.lastCall("apps_delete")).toEqual({
+      method: "apps_delete",
+      params: { pathParams: { id: created.id } },
+    });
+    const body = parseJson(result.stdout);
+    expect(body.success).toBe(true);
+  });
+
+  test("refuses to delete non-interactively without --force", async () => {
+    const name = uniqueAppName("Delete Guard");
+    createApp({
+      name,
+      schemaJson: "{}",
+      htmlDefinition: "<h1>Delete Guard</h1>",
+    });
+
+    const result = await runCliCommand(registerAppsCommand, [
+      "apps",
+      "delete",
+      name,
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(1);
+    expect(ipc.lastCall("apps_delete")).toBeUndefined();
+  });
+});

@@ -14,7 +14,6 @@ import {
   addAppConversationId,
   appFileExists,
   createApp,
-  deleteApp,
   getApp,
   getAppDirPath,
   updateApp,
@@ -351,58 +350,6 @@ render(<App />, document.getElementById('app')!);
 // ---------------------------------------------------------------------------
 // app_delete
 // ---------------------------------------------------------------------------
-
-export interface AppDeleteInput {
-  app_id: string;
-}
-
-export function executeAppDelete(input: AppDeleteInput): ExecutorResult {
-  deleteApp(input.app_id);
-  return {
-    content: JSON.stringify({ deleted: true, appId: input.app_id }),
-    isError: false,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// app_refresh
-// ---------------------------------------------------------------------------
-
-export interface AppRefreshInput {
-  app_id: string;
-}
-
-export async function executeAppRefresh(
-  input: AppRefreshInput,
-): Promise<ExecutorResult> {
-  const app = getApp(input.app_id);
-  if (!app) {
-    return {
-      content: JSON.stringify({ error: `App '${input.app_id}' not found` }),
-      isError: true,
-    };
-  }
-
-  // Empty update bumps updatedAt timestamp, triggering surface refresh on
-  // the client side.
-  const updated = updateApp(input.app_id, {});
-
-  // Compile explicitly so the LLM sees any errors (bad imports, syntax
-  // issues, etc.) instead of silently serving the stale scaffold placeholder
-  // from the initial app_create.
-  const appDir = getAppDirPath(input.app_id);
-  const compileResult = await compileApp(appDir);
-  return {
-    content: JSON.stringify({
-      refreshed: true,
-      appId: updated.id,
-      name: updated.name,
-      ...compileResultPayload(compileResult),
-    }),
-    isError: false,
-    resolvedAppId: updated.id,
-  };
-}
 
 // ---------------------------------------------------------------------------
 // app_update

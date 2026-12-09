@@ -33,6 +33,7 @@ import {
   deleteApp,
   deleteAppRecord,
   type EnumeratedApp,
+  getApp,
   getAppDirPath,
   getAppPreview,
   isPluginAppId,
@@ -51,8 +52,17 @@ import { compileApp, runCompile } from "../../bundler/app-compiler.js";
 import { scanBundle } from "../../bundler/bundle-scanner.js";
 import type { SignatureJson } from "../../bundler/bundle-signer.js";
 import { verifyBundleSignature } from "../../bundler/signature-verifier.js";
-import { notifyAppSurfacesChanged } from "../../daemon/app-change-notify.js";
+import {
+  broadcastAppFilesChanged,
+  notifyAppSurfacesChanged,
+} from "../../daemon/app-change-notify.js";
 import { compareSemver } from "../../daemon/handlers/shared.js";
+import { generateAppIcon } from "../../media/app-icon-generator.js";
+import {
+  executeAppCreate,
+  executeAppGenerateIcon,
+  executeAppUpdate,
+} from "../../tools/apps/executors.js";
 import { computeContentId } from "../../util/content-id.js";
 import { getLogger } from "../../util/logger.js";
 import { getUserAppDataDir } from "../../util/os.js";
@@ -64,6 +74,7 @@ import {
 } from "../sync/resource-sync-events.js";
 import {
   BadRequestError,
+  InternalError,
   NotFoundError,
   PayloadTooLargeError,
 } from "./errors.js";
@@ -992,6 +1003,142 @@ function assertNotPluginApp(appId: string, action: string): void {
   }
 }
 
+/** Executor failures carry a JSON `{ error }` payload — surface it as a 400. */
+function executorPayloadOrThrow(result: {
+  content: string;
+  isError: boolean;
+}): Record<string, unknown> {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(result.content);
+  } catch {
+    throw new InternalError("App executor returned an unparseable result");
+  }
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    Array.isArray(payload)
+  ) {
+    throw new InternalError("App executor returned an unparseable result");
+  }
+  const record: Record<string, unknown> = { ...payload };
+  if (result.isError && record.error !== undefined) {
+    throw new BadRequestError(String(record.error));
+  }
+  if (result.isError) {
+    throw new InternalError(String(result.content));
+  }
+  return record;
+}
+
+/**
+ * The app-builder skill's `app_create` tool carried post-execution side
+ * effects (surface refresh, broadcast, background icon seeding, conversation
+ * lineage); the skill is gone and the CLI creates apps through here, so the
+ * route owns that behavior now.
+ */
+const appCreateBodySchema = z.object({
+  name: z.string().optional(),
+  description: z.string().optional(),
+  schema_json: z.string().optional(),
+  source_files: z.record(z.string(), z.string()).optional(),
+  preview: z.record(z.string(), z.unknown()).optional(),
+  icon: z.unknown().optional(),
+  auto_open: z.boolean().optional(),
+  html: z.unknown().optional(),
+  pages: z.unknown().optional(),
+  conversation_id: z.string().optional(),
+});
+
+async function handleCreateApp({ body }: RouteHandlerArgs) {
+  const input = body ? parseBody(appCreateBodySchema, body) : {};
+  const result = await executeAppCreate(
+    {
+      name: input.name,
+      description: input.description,
+      schema_json: input.schema_json,
+      source_files: input.source_files,
+      preview: input.preview,
+      icon: input.icon,
+      auto_open: input.auto_open,
+      html: input.html,
+      pages: input.pages,
+    },
+    undefined,
+    input.conversation_id,
+  );
+
+  const payload = executorPayloadOrThrow(result);
+  const appId = result.resolvedAppId;
+  if (!appId) {
+    throw new InternalError("App create did not report an app id");
+  }
+  notifyAppSurfacesChanged(appId);
+
+  // Seed background icon generation from the created app's canonical record
+  // (its name/description) — the create path's icon kick, minus the
+  // tool-runner hook it used to live behind.
+  const app = getApp(appId);
+  if (app?.name) {
+    void generateAppIcon(appId, app.name, app.description)
+      .then(() => broadcastAppFilesChanged(appId))
+      .catch((err) => {
+        log.warn({ err, appId }, "Background icon generation failed");
+      });
+  }
+
+  return { ok: true as const, app_id: appId, payload };
+}
+
+const appUpdateBodySchema = z.object({
+  name: z.string().optional(),
+  description: z.string().optional(),
+  schema_json: z.string().optional(),
+  source_files: z.record(z.string(), z.string()).optional(),
+});
+
+async function handleUpdateApp({ pathParams, body }: RouteHandlerArgs) {
+  const appId = stringParam(pathParams?.id);
+  if (!appId) {
+    throw new NotFoundError("App not found: no id given");
+  }
+  const input = body ? parseBody(appUpdateBodySchema, body) : {};
+  const result = await executeAppUpdate({
+    app_id: appId,
+    name: input.name,
+    description: input.description,
+    schema_json: input.schema_json,
+    source_files: input.source_files,
+  });
+
+  const payload = executorPayloadOrThrow(result);
+  notifyAppSurfacesChanged(result.resolvedAppId ?? appId, {
+    fileChange: true,
+  });
+  return { ok: true as const, app_id: result.resolvedAppId ?? appId, payload };
+}
+
+const appGenerateIconBodySchema = z.object({
+  description: z.string().optional(),
+});
+
+async function handleGenerateAppIcon({ pathParams, body }: RouteHandlerArgs) {
+  const appId = stringParam(pathParams?.id);
+  if (!appId) {
+    throw new NotFoundError("App not found: no id given");
+  }
+  const { description } = body
+    ? parseBody(appGenerateIconBodySchema, body)
+    : { description: undefined };
+  const result = await executeAppGenerateIcon({
+    app_id: appId,
+    ...(description ? { description } : {}),
+  });
+  executorPayloadOrThrow(result);
+  broadcastAppFilesChanged(appId);
+  return { ok: true as const };
+}
+
 function handleDeleteApp({ pathParams, headers }: RouteHandlerArgs) {
   const appId = stringParam(pathParams?.id);
   if (!appId) {
@@ -1402,6 +1549,82 @@ export const ROUTES: RouteDefinition[] = [
     description: "Permanently remove an app and its data.",
     tags: ["apps"],
     responseBody: z.object({ success: z.boolean() }),
+  },
+  {
+    operationId: "apps_create",
+    endpoint: "apps/create",
+    method: "POST",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    handler: handleCreateApp,
+    summary: "Create an app",
+    description:
+      "Scaffold a multi-file TSX app in the workspace app store, compile it, " +
+      "and broadcast the change. Seeds background icon generation from the " +
+      "app's canonical record.",
+    tags: ["apps"],
+    requestBody: z.object({
+      name: z.string().optional(),
+      description: z.string().optional(),
+      schema_json: z.string().optional(),
+      source_files: z.record(z.string(), z.string()).optional(),
+      preview: z.record(z.string(), z.unknown()).optional(),
+      icon: z.unknown().optional(),
+      auto_open: z.boolean().optional(),
+      conversation_id: z.string().optional(),
+    }),
+    responseBody: z.object({
+      ok: z.literal(true),
+      app_id: z.string(),
+      payload: z.record(z.string(), z.unknown()),
+    }),
+  },
+  {
+    operationId: "apps_update",
+    endpoint: "apps/:id/update",
+    method: "POST",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    handler: handleUpdateApp,
+    summary: "Update an app",
+    description:
+      "Write new source files and metadata for an app, recompile, and " +
+      "refresh open surfaces and broadcasts.",
+    tags: ["apps"],
+    requestBody: z.object({
+      name: z.string().optional(),
+      description: z.string().optional(),
+      schema_json: z.string().optional(),
+      source_files: z.record(z.string(), z.string()).optional(),
+    }),
+    responseBody: z.object({
+      ok: z.literal(true),
+      app_id: z.string(),
+      payload: z.record(z.string(), z.unknown()),
+    }),
+  },
+  {
+    operationId: "apps_generate_icon",
+    endpoint: "apps/:id/generate-icon",
+    method: "POST",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    handler: handleGenerateAppIcon,
+    summary: "Generate an app icon",
+    description:
+      "Generate a new icon for an app from its name and description, " +
+      "swapping it in only on success, then broadcast the change.",
+    tags: ["apps"],
+    requestBody: z.object({
+      description: z.string().optional(),
+    }),
+    responseBody: z.object({ ok: z.literal(true) }),
   },
   {
     operationId: "apps_pin",

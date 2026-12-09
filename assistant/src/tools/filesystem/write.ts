@@ -26,12 +26,11 @@ const logger = getLogger("file-write");
 /**
  * Detects an attempt to write a self-contained interactive HTML document —
  * the signature of a "visualization" / "artifact" the model should be
- * building as a real app via the app-builder skill, not dumping as a loose
- * file. We deliberately trip ONLY on standalone docs with a substantial
- * INLINE script (the data + rendering live in the file). app-builder's own
- * scaffold writes a thin shell whose only script is an external module
- * (`<script type="module" src="/src/main.tsx">`) with an empty body, so this
- * never blocks the app-builder workflow it redirects to.
+ * delivering as a real app, not dumping as a loose file. We deliberately trip
+ * ONLY on standalone docs with a substantial INLINE script (the data +
+ * rendering live in the file). App scaffolds write a thin shell whose only
+ * script is an external module (`<script type="module" src="/src/main.tsx">`)
+ * with an empty body, so this never blocks app source iteration.
  */
 const STANDALONE_HTML_RE = /<!doctype\s+html|<html[\s>]/i;
 const INLINE_SCRIPT_RE =
@@ -51,7 +50,7 @@ function isSelfContainedArtifactHtml(path: string, content: string): boolean {
 }
 
 const ARTIFACT_REDIRECT_MESSAGE =
-  'Error: This looks like a self-contained interactive visualization/artifact written as a loose HTML file. Do not build these as standalone .html files. Load the app-builder skill first with `skill_load` using `skill: "app-builder"`, then build it as a real persistent app with `app_create` (the skill loads frontend-design for the visual pass and provides chart widgets). If this genuinely needs to be a raw HTML file inside an existing code project, write it under that project folder.';
+  "Error: This looks like a self-contained interactive visualization/artifact written as a loose HTML file. Do not build these as standalone .html files. Persistent interactive apps live in the apps surface — tell the user to scaffold one with `assistant apps create` (or the Apps panel), and iterate on its source under the app's directory. If this genuinely needs to be a raw HTML file inside an existing code project, write it under that project folder.";
 
 /**
  * Returns `true` iff `absPath` is an absolute path that resolves strictly
@@ -116,9 +115,9 @@ export const fileWriteTool = {
     }
     const { path: rawPath, content: fileContent } = parsed.data;
 
-    // Redirect self-contained interactive HTML artifacts to app-builder.
-    // Exempt writes that land inside the apps directory (app-builder's own
-    // scaffold/iteration writes) so we never block the workflow we point to.
+    // Redirect self-contained interactive HTML artifacts to the apps surface.
+    // Exempt writes that land inside the apps directory (app source
+    // iteration) so we never block the workflow we point to.
     if (isSelfContainedArtifactHtml(rawPath, fileContent)) {
       const candidate = resolve(context.workingDir, rawPath);
       if (!isInsidePkbRoot(candidate, getAppsDir())) {
