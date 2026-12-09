@@ -373,6 +373,19 @@
     "selfHostedUnreachable": "Couldn't reach your self-hosted assistant. Make sure your assistant is running, then try again.",
     "tryAgain": "Try again"
   },
+  "sendFailure": {
+    "unreachableTitle": "Failed to reach your assistant",
+    "unreachableMessage": "Failed to reach your assistant.",
+    "unavailableTitle": "Assistant unavailable",
+    "unavailableMessage": "Your assistant is starting up or temporarily busy. Try again in a moment.",
+    "internalErrorTitle": "Unexpected assistant error",
+    "internalErrorMessage": "Something unexpected went wrong when sending a message to your assistant. Reach out to support if the issue continues.",
+    "timeoutTitle": "Message confirmation timed out",
+    "timeoutMessage": "Sending a message to your assistant timed out. Reach out to support if the issue continues.",
+    "withHttpStatus": "{message} (HTTP {status})",
+    "blockedTitle": "Message blocked",
+    "fallbackMessage": "Something went wrong. Please try again."
+  },
   "chatRouteContent": {
     "askTheDoctor": "Ask the Doctor",
     "goToDoctor": "Go to Doctor",

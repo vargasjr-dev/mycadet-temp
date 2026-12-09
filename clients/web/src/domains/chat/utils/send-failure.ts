@@ -1,5 +1,9 @@
 import { resolvePostError } from "@/domains/chat/utils/send-message-utils";
 
+import { fixedT } from "@/i18n";
+
+const t = fixedT("chat");
+
 export interface SendFailureClassification {
   title: string;
   message: string;
@@ -14,37 +18,36 @@ export function classifySendFailure(
     // The unreachable-assistant framing Vargas asked for: just say it —
     // no "check that it's awake" instructions on top.
     return {
-      title: "Failed to reach your assistant",
-      message: "Failed to reach your assistant.",
+      title: t("sendFailure.unreachableTitle"),
+      message: t("sendFailure.unreachableMessage"),
     };
   }
   if (status === 503) {
     return {
-      title: "Assistant unavailable",
-      message:
-        "Your assistant is starting up or temporarily busy. Try again in a moment.",
+      title: t("sendFailure.unavailableTitle"),
+      message: t("sendFailure.unavailableMessage"),
     };
   }
   if (status === 500) {
     return {
-      title: "Unexpected assistant error",
-      message:
-        "The send request returned an internal error (HTTP 500). Check the conversation before sending again.",
+      title: t("sendFailure.internalErrorTitle"),
+      message: t("sendFailure.withHttpStatus", {
+        message: t("sendFailure.internalErrorMessage"),
+        status,
+      }),
     };
   }
   if (status === 504) {
     return {
-      title: "Message confirmation timed out",
-      message:
-        "The send request timed out (HTTP 504). Your message may still have gone through. Check the conversation before sending again.",
+      title: t("sendFailure.timeoutTitle"),
+      message: t("sendFailure.withHttpStatus", {
+        message: t("sendFailure.timeoutMessage"),
+        status,
+      }),
     };
   }
   return {
-    title: "Message blocked",
-    message: resolvePostError(
-      code,
-      detail,
-      "Something went wrong. Please try again.",
-    ),
+    title: t("sendFailure.blockedTitle"),
+    message: resolvePostError(code, detail, t("sendFailure.fallbackMessage")),
   };
 }

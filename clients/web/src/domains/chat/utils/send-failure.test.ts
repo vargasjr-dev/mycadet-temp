@@ -18,18 +18,16 @@ describe("classifySendFailure", () => {
   it("shows HTTP 500 as an internal error", () => {
     const failure = classifySendFailure(500, undefined, undefined);
     expect(failure.title).toBe("Unexpected assistant error");
-    expect(failure.message).toContain("internal error (HTTP 500)");
-    expect(failure.message).toContain(
-      "Check the conversation before sending again.",
+    expect(failure.message).toBe(
+      "Something unexpected went wrong when sending a message to your assistant. Reach out to support if the issue continues. (HTTP 500)",
     );
   });
 
   it("shows HTTP 504 as a timeout with uncertain delivery", () => {
     const failure = classifySendFailure(504, undefined, undefined);
     expect(failure.title).toBe("Message confirmation timed out");
-    expect(failure.message).toContain("timed out (HTTP 504)");
-    expect(failure.message).toContain(
-      "Your message may still have gone through.",
+    expect(failure.message).toBe(
+      "Sending a message to your assistant timed out. Reach out to support if the issue continues. (HTTP 504)",
     );
   });
 
