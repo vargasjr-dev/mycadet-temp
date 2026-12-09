@@ -25,7 +25,7 @@ import {
   installIpcMock,
   lastIpcParams,
   mockIpcResponse,
-} from "./__tests__/helpers/gateway-classify-mock.js";
+} from "../__tests__/helpers/gateway-classify-mock.js";
 installIpcMock();
 
 // ── Per-test IPC mock helper ────────────────────────────────────────────────
@@ -58,24 +58,24 @@ let mockGuardianPersonaPath: string | null = null;
 // (persona-resolver.test.ts) when run in the same bun test invocation.
 // `spyOn` with `mockRestore()` in afterAll restores the original
 // implementation so other test files see the real exports.
-import * as personaResolver from "./prompts/persona-resolver.js";
+import * as personaResolver from "../prompts/persona-resolver.js";
 const guardianPathSpy = spyOn(
   personaResolver,
   "resolveGuardianPersonaPath",
 ).mockImplementation(() => mockGuardianPersonaPath);
 
-import * as envRegistry from "./config/env-registry.js";
+import * as envRegistry from "../config/env-registry.js";
 import {
   check,
   classifyRisk,
   generateScopeOptions,
   SCOPE_AWARE_TOOLS,
-} from "./permissions/checker.js";
-import { _clearGlobalCacheForTesting } from "./permissions/gateway-threshold-reader.js";
-import { registerSkillTools, registerTool } from "./tools/registry.js";
-import { RiskLevel } from "./tools/tool-types.js";
-import type { Tool } from "./tools/types.js";
-import * as platformModule from "./util/layout.js";
+} from "../permissions/checker.js";
+import { _clearGlobalCacheForTesting } from "../permissions/gateway-threshold-reader.js";
+import { registerSkillTools, registerTool } from "../tools/registry.js";
+import { RiskLevel } from "../tools/tool-types.js";
+import type { Tool } from "../tools/types.js";
+import * as platformModule from "../util/layout.js";
 
 /** Default gateway thresholds matching the old config fallback defaults. */
 const DEFAULT_GATEWAY_THRESHOLDS = {
@@ -124,7 +124,7 @@ registerSkillTools("app-builder", [mockBundledSkillTool]);
 
 // Register CU tools so check() can look them up in the tool registry
 // instead of falling through to Medium (unknown tool).
-import { COMPUTER_USE_TOOL_NAMES } from "./__tests__/test-support/computer-use-skill-harness.js";
+import { COMPUTER_USE_TOOL_NAMES } from "../__tests__/test-support/computer-use-skill-harness.js";
 for (const name of COMPUTER_USE_TOOL_NAMES) {
   registerTool({
     name,
@@ -588,7 +588,7 @@ describe("Permission Checker", () => {
 
   describe("PolicyContext type (PR 3)", () => {
     test("PolicyContext carries executionTarget", () => {
-      const ctx: import("./permissions/types.js").PolicyContext = {
+      const ctx: import("../permissions/types.js").PolicyContext = {
         executionTarget: "sandbox",
       };
       expect(ctx.executionTarget).toBe("sandbox");

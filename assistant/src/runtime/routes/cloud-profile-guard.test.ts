@@ -16,11 +16,19 @@
  */
 import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
-import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 
 // The config routes under test read and write the workspace config.json via
 // the real loader (`loadRawConfig`/`saveRawConfig`). Tests seed the raw file
@@ -88,29 +96,72 @@ function makeDefaultRawConfig(): {
   };
 }
 
-mock.module("./providers/registry.js", () => ({
+const realRegistry = { ...(await import("../../providers/registry.js")) };
+const realEmbeddingBackend = {
+  ...(await import("../../persistence/embeddings/embedding-backend.js")),
+};
+const realConnections = {
+  ...(await import("../../providers/inference/connections.js")),
+};
+let cloudProfileGuardSuiteActive = false;
+
+beforeAll(() => {
+  cloudProfileGuardSuiteActive = true;
+});
+
+afterAll(() => {
+  cloudProfileGuardSuiteActive = false;
+});
+
+mock.module("../../providers/registry.js", () => ({
+  ...realRegistry,
   initializeProviders: async () => {
+    if (!cloudProfileGuardSuiteActive) {
+      return realRegistry.initializeProviders();
+    }
     initializeProvidersCalls += 1;
   },
 }));
 
-mock.module("./persistence/embeddings/embedding-backend.js", () => ({
-  clearEmbeddingBackendCache: () => {},
+mock.module("../../persistence/embeddings/embedding-backend.js", () => ({
+  ...realEmbeddingBackend,
+  clearEmbeddingBackendCache: (
+    ...args: Parameters<typeof realEmbeddingBackend.clearEmbeddingBackendCache>
+  ) =>
+    cloudProfileGuardSuiteActive
+      ? undefined
+      : realEmbeddingBackend.clearEmbeddingBackendCache(...args),
 }));
 
 // The replace-profile handler auto-derives `provider_connection` from the
 // first active connection matching the requested provider when the body
 // omits it. That path queries the `provider_connections` table, which the
 // test doesn't migrate — stub it out so the guard logic stays the focus.
-mock.module("./providers/inference/connections.js", () => ({
-  listConnections: () => [],
-  createConnection: () => ({ ok: false, error: { code: "already_exists" } }),
-  getConnection: () => null,
+mock.module("../../providers/inference/connections.js", () => ({
+  ...realConnections,
+  listConnections: (
+    ...args: Parameters<typeof realConnections.listConnections>
+  ) =>
+    cloudProfileGuardSuiteActive
+      ? []
+      : realConnections.listConnections(...args),
+  createConnection: (
+    ...args: Parameters<typeof realConnections.createConnection>
+  ) =>
+    cloudProfileGuardSuiteActive
+      ? ({ ok: false, error: { code: "already_exists" } } satisfies Awaited<
+          ReturnType<typeof realConnections.createConnection>
+        >)
+      : realConnections.createConnection(...args),
+  getConnection: (...args: Parameters<typeof realConnections.getConnection>) =>
+    cloudProfileGuardSuiteActive
+      ? null
+      : realConnections.getConnection(...args),
   CADET_CLOUD_CONNECTION_NAME: "cadet",
 }));
 
-import { ROUTES } from "./runtime/routes/conversation-query-routes.js";
-import { BadRequestError } from "./runtime/routes/errors.js";
+import { ROUTES } from "./conversation-query-routes.js";
+import { BadRequestError } from "./errors.js";
 
 const replaceRoute = ROUTES.find(
   (r) => r.operationId === "config_llm_profiles_replace",

@@ -1,21 +1,108 @@
 import { existsSync } from "node:fs";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
+
+// Real modules, captured before the stubs below register — the
+// computer-use screenshot suite (run after this file) needs them real.
+const realVideoThumbnail = { ...(await import("./video-thumbnail.js")) };
+const realChecker = { ...(await import("../permissions/checker.js")) };
+const realAssistantAttachments = {
+  ...(await import("./assistant-attachments.js")),
+};
+let attachmentsSuiteActive = false;
+
+beforeAll(() => {
+  attachmentsSuiteActive = true;
+});
+
+afterAll(() => {
+  attachmentsSuiteActive = false;
+});
+
+// Wrap assistant-attachments stubs so they apply only while THIS file's
+// tests run; the computer-use screenshot suite (run beside it) needs the
+// real module. Plain object only: bun wires mock factories by property
+// snapshot, so a Proxy here never reaches the consumer.
+type AssistantAttachmentsStubs = Pick<
+  typeof realAssistantAttachments,
+  | "resolveDirectives"
+  | "contentBlocksToDrafts"
+  | "deduplicateDrafts"
+  | "validateDrafts"
+>;
+
+function gatedAttachments(
+  stubs: AssistantAttachmentsStubs,
+): typeof realAssistantAttachments {
+  return {
+    ...realAssistantAttachments,
+    resolveDirectives: (...args) =>
+      attachmentsSuiteActive
+        ? stubs.resolveDirectives(...args)
+        : realAssistantAttachments.resolveDirectives(...args),
+    contentBlocksToDrafts: (...args) =>
+      attachmentsSuiteActive
+        ? stubs.contentBlocksToDrafts(...args)
+        : realAssistantAttachments.contentBlocksToDrafts(...args),
+    deduplicateDrafts: (...args) =>
+      attachmentsSuiteActive
+        ? stubs.deduplicateDrafts(...args)
+        : realAssistantAttachments.deduplicateDrafts(...args),
+    validateDrafts: (...args) =>
+      attachmentsSuiteActive
+        ? stubs.validateDrafts(...args)
+        : realAssistantAttachments.validateDrafts(...args),
+  };
+}
 
 // Stub out video thumbnail generation (requires ffmpeg)
 mock.module("./video-thumbnail.js", () => ({
-  generateVideoThumbnail: () => Promise.resolve(null),
-  generateVideoThumbnailFromPath: () => Promise.resolve(null),
+  generateVideoThumbnail: (
+    ...args: Parameters<typeof realVideoThumbnail.generateVideoThumbnail>
+  ) =>
+    attachmentsSuiteActive
+      ? Promise.resolve(null)
+      : realVideoThumbnail.generateVideoThumbnail(...args),
+  generateVideoThumbnailFromPath: (
+    ...args: Parameters<
+      typeof realVideoThumbnail.generateVideoThumbnailFromPath
+    >
+  ) =>
+    attachmentsSuiteActive
+      ? Promise.resolve(null)
+      : realVideoThumbnail.generateVideoThumbnailFromPath(...args),
 }));
 
 // Stub out permission checker / trust store
-const checkSpy = mock(() => Promise.resolve({ decision: "allow" }));
+const checkSpy = mock((..._args: Parameters<typeof realChecker.check>) =>
+  Promise.resolve({ decision: "allow" }),
+);
 const addRuleSpy = mock(() => {});
 
 mock.module("../permissions/checker.js", () => ({
-  isDynamicSkillLoadInvocation: () => false,
-  check: checkSpy,
-  classifyRisk: () => Promise.resolve({ level: "low" }),
-  generateScopeOptions: () => [],
+  isDynamicSkillLoadInvocation: (
+    ...args: Parameters<typeof realChecker.isDynamicSkillLoadInvocation>
+  ) =>
+    attachmentsSuiteActive
+      ? false
+      : realChecker.isDynamicSkillLoadInvocation(...args),
+  check: (...args: Parameters<typeof realChecker.check>) =>
+    attachmentsSuiteActive ? checkSpy(...args) : realChecker.check(...args),
+  classifyRisk: (...args: Parameters<typeof realChecker.classifyRisk>) =>
+    attachmentsSuiteActive
+      ? Promise.resolve({ level: "low" })
+      : realChecker.classifyRisk(...args),
+  generateScopeOptions: (
+    ...args: Parameters<typeof realChecker.generateScopeOptions>
+  ) =>
+    attachmentsSuiteActive ? [] : realChecker.generateScopeOptions(...args),
 }));
 
 mock.module("../permissions/types.js", () => ({
@@ -53,38 +140,6 @@ function makeBase64(bytes: number): string {
   return buf.toString("base64");
 }
 
-function estimateBase64Bytes(
-  value: string | { data?: unknown; sizeBytes?: unknown } | null | undefined,
-): number {
-  if (value == null) {
-    return 0;
-  }
-  if (typeof value !== "string") {
-    if (typeof value.sizeBytes === "number") {
-      return value.sizeBytes;
-    }
-    return typeof value.data === "string" ? estimateBase64Bytes(value.data) : 0;
-  }
-  const trimmed = value.replace(/\s/g, "");
-  const padding = trimmed.endsWith("==") ? 2 : trimmed.endsWith("=") ? 1 : 0;
-  return Math.max(0, Math.floor((trimmed.length * 3) / 4) - padding);
-}
-
-function toolImageFilename(
-  mediaType: string,
-  toolName?: string,
-  title?: string,
-): string {
-  const prefix =
-    title ||
-    toolName
-      ?.replace(/([a-z])([A-Z])/g, "$1-$2")
-      .replace(/_/g, "-")
-      .toLowerCase() ||
-    "tool-output";
-  return `${prefix}.${mediaType.split("/")[1] ?? "png"}`;
-}
-
 // ---------------------------------------------------------------------------
 // resolveAssistantAttachments — all attachments are now file-backed
 // ---------------------------------------------------------------------------
@@ -112,18 +167,18 @@ describe("resolveAssistantAttachments", () => {
       kind: "image",
     };
 
-    mock.module("./assistant-attachments.js", () => ({
-      resolveDirectives: () =>
-        Promise.resolve({ drafts: [draft], warnings: [] }),
-      contentBlocksToDrafts: () => [],
-      deduplicateDrafts: (d: AssistantAttachmentDraft[]) => d,
-      validateDrafts: (d: AssistantAttachmentDraft[]) => ({
-        accepted: d,
-        warnings: [],
+    mock.module("./assistant-attachments.js", () =>
+      gatedAttachments({
+        resolveDirectives: () =>
+          Promise.resolve({ drafts: [draft], warnings: [] }),
+        contentBlocksToDrafts: () => [],
+        deduplicateDrafts: <T extends AssistantAttachmentDraft>(d: T[]) => d,
+        validateDrafts: <T extends AssistantAttachmentDraft>(d: T[]) => ({
+          accepted: d,
+          warnings: [],
+        }),
       }),
-      estimateBase64Bytes,
-      toolImageFilename,
-    }));
+    );
 
     // Re-import to pick up mocks
     const { resolveAssistantAttachments: resolve } =
@@ -175,18 +230,18 @@ describe("resolveAssistantAttachments", () => {
       kind: "video",
     };
 
-    mock.module("./assistant-attachments.js", () => ({
-      resolveDirectives: () =>
-        Promise.resolve({ drafts: [draft], warnings: [] }),
-      contentBlocksToDrafts: () => [],
-      deduplicateDrafts: (d: AssistantAttachmentDraft[]) => d,
-      validateDrafts: (d: AssistantAttachmentDraft[]) => ({
-        accepted: d,
-        warnings: [],
+    mock.module("./assistant-attachments.js", () =>
+      gatedAttachments({
+        resolveDirectives: () =>
+          Promise.resolve({ drafts: [draft], warnings: [] }),
+        contentBlocksToDrafts: () => [],
+        deduplicateDrafts: <T extends AssistantAttachmentDraft>(d: T[]) => d,
+        validateDrafts: <T extends AssistantAttachmentDraft>(d: T[]) => ({
+          accepted: d,
+          warnings: [],
+        }),
       }),
-      estimateBase64Bytes,
-      toolImageFilename,
-    }));
+    );
 
     const { resolveAssistantAttachments: resolve } =
       await import("./conversation-attachments.js");
@@ -253,24 +308,24 @@ describe("resolveAssistantAttachments", () => {
       kind: "image",
     };
 
-    mock.module("./assistant-attachments.js", () => ({
-      // The missing file's directive produces a warning and no draft.
-      resolveDirectives: () =>
-        Promise.resolve({
-          drafts: [accepted, oversized],
-          warnings: [
-            'Skipped sandbox attachment "notes/missing.md": file not found.',
-          ],
+    mock.module("./assistant-attachments.js", () =>
+      gatedAttachments({
+        // The missing file's directive produces a warning and no draft.
+        resolveDirectives: () =>
+          Promise.resolve({
+            drafts: [accepted, oversized],
+            warnings: [
+              'Skipped sandbox attachment "notes/missing.md": file not found.',
+            ],
+          }),
+        contentBlocksToDrafts: () => [toolBlock],
+        deduplicateDrafts: <T extends AssistantAttachmentDraft>(d: T[]) => d,
+        validateDrafts: <T extends AssistantAttachmentDraft>(d: T[]) => ({
+          accepted: d.filter((draft) => draft.filename !== "huge.bin"),
+          warnings: ['Skipped attachment "huge.bin": too large.'],
         }),
-      contentBlocksToDrafts: () => [toolBlock],
-      deduplicateDrafts: (d: AssistantAttachmentDraft[]) => d,
-      validateDrafts: (d: AssistantAttachmentDraft[]) => ({
-        accepted: d.filter((draft) => draft.filename !== "huge.bin"),
-        warnings: ['Skipped attachment "huge.bin": too large.'],
       }),
-      estimateBase64Bytes,
-      toolImageFilename,
-    }));
+    );
 
     const { resolveAssistantAttachments: resolve } =
       await import("./conversation-attachments.js");
@@ -334,18 +389,18 @@ describe("resolveAssistantAttachments", () => {
       sourcePath: "notes/plan.md",
     };
 
-    mock.module("./assistant-attachments.js", () => ({
-      resolveDirectives: () =>
-        Promise.resolve({ drafts: [accepted], warnings: [] }),
-      contentBlocksToDrafts: () => [],
-      deduplicateDrafts: (d: AssistantAttachmentDraft[]) => d,
-      validateDrafts: (d: AssistantAttachmentDraft[]) => ({
-        accepted: d,
-        warnings: [],
+    mock.module("./assistant-attachments.js", () =>
+      gatedAttachments({
+        resolveDirectives: () =>
+          Promise.resolve({ drafts: [accepted], warnings: [] }),
+        contentBlocksToDrafts: () => [],
+        deduplicateDrafts: <T extends AssistantAttachmentDraft>(d: T[]) => d,
+        validateDrafts: <T extends AssistantAttachmentDraft>(d: T[]) => ({
+          accepted: d,
+          warnings: [],
+        }),
       }),
-      estimateBase64Bytes,
-      toolImageFilename,
-    }));
+    );
 
     const { resolveAssistantAttachments: resolve } =
       await import("./conversation-attachments.js");
@@ -393,18 +448,19 @@ describe("resolveAssistantAttachments", () => {
       kind: "document",
     };
 
-    mock.module("./assistant-attachments.js", () => ({
-      resolveDirectives: () =>
-        Promise.resolve({ drafts: [valid, invalid], warnings: [] }),
-      contentBlocksToDrafts: () => [],
-      deduplicateDrafts: (drafts: AssistantAttachmentDraft[]) => drafts,
-      validateDrafts: (drafts: AssistantAttachmentDraft[]) => ({
-        accepted: drafts,
-        warnings: [],
+    mock.module("./assistant-attachments.js", () =>
+      gatedAttachments({
+        resolveDirectives: () =>
+          Promise.resolve({ drafts: [valid, invalid], warnings: [] }),
+        contentBlocksToDrafts: () => [],
+        deduplicateDrafts: <T extends AssistantAttachmentDraft>(drafts: T[]) =>
+          drafts,
+        validateDrafts: <T extends AssistantAttachmentDraft>(drafts: T[]) => ({
+          accepted: drafts,
+          warnings: [],
+        }),
       }),
-      estimateBase64Bytes,
-      toolImageFilename,
-    }));
+    );
 
     const { resolveAssistantAttachments: resolve } =
       await import("./conversation-attachments.js");

@@ -5,30 +5,30 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { setConfig } from "./__tests__/helpers/set-config.js";
-import { collectImageManifest } from "./context/compactor.js";
-import { resolveAssistantAttachments } from "./daemon/conversation-attachments.js";
-import { settleTurnContent } from "./daemon/conversation-turn-finalize.js";
+import { getLogger } from "..//util/logger.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { collectImageManifest } from "../context/compactor.js";
 import {
   createInlineAttachment,
   getAttachmentsForMessage,
   linkAttachmentToMessage,
-} from "./persistence/attachments-store.js";
+} from "../persistence/attachments-store.js";
 import {
   addMessage,
   createConversation,
   getMessageById,
   parseMessageMetadata,
-} from "./persistence/conversation-crud.js";
-import { getConversationDirPath } from "./persistence/conversation-directories.js";
-import { syncMessageToDisk } from "./persistence/conversation-disk-view.js";
-import { computerUseScreenshotAttachmentIdsFromMetadata } from "./persistence/conversation-types.js";
-import { getDb } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import { rawGet } from "./persistence/raw-query.js";
-import type { ImageContent } from "./providers/types.js";
-import { getLogger } from "./util/logger.js";
-import { recoverConversationsFromDiskViewMigration } from "./workspace/migrations/028-recover-conversations-from-disk-view.js";
+} from "../persistence/conversation-crud.js";
+import { getConversationDirPath } from "../persistence/conversation-directories.js";
+import { syncMessageToDisk } from "../persistence/conversation-disk-view.js";
+import { computerUseScreenshotAttachmentIdsFromMetadata } from "../persistence/conversation-types.js";
+import { getDb } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { rawGet } from "../persistence/raw-query.js";
+import type { ImageContent } from "../providers/types.js";
+import { recoverConversationsFromDiskViewMigration } from "../workspace/migrations/028-recover-conversations-from-disk-view.js";
+import { resolveAssistantAttachments } from "./conversation-attachments.js";
+import { settleTurnContent } from "./conversation-turn-finalize.js";
 
 setConfig("memory", { enabled: false });
 await initializeDb();

@@ -4,11 +4,13 @@ import pino from "pino";
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import type { AssistantEvent } from "../api/index.js";
+import type { ImageContent } from "../providers/types.js";
 import {
   createEventHandlerState,
   type EventHandlerDeps,
   handleMaxTokensReached,
 } from "./conversation-agent-loop-handlers.js";
+import { selectFinalComputerUseScreenshotCandidate } from "./conversation-agent-loop-handlers.js";
 
 describe("max tokens reached handler", () => {
   test("emits and stores an inline continuation card", () => {
@@ -54,5 +56,51 @@ describe("max tokens reached handler", () => {
     expect(show.actions?.[0]?.data?._completeSurface).toBe(true);
     expect(ctx.currentTurnSurfaces).toHaveLength(1);
     expect(ctx.surfaceState.has(show.surfaceId)).toBe(true);
+  });
+});
+
+function screenshot(attachmentId: string): ImageContent {
+  return {
+    type: "image",
+    source: {
+      type: "workspace_ref",
+      media_type: "image/png",
+      attachmentId,
+      sizeBytes: 10,
+    },
+  };
+}
+
+describe("final computer-use screenshot selection", () => {
+  test("uses invocation order across interleaved results and skips screenshot-free calls", () => {
+    const first = screenshot("first-image");
+    const second = screenshot("second-image");
+    const state = {
+      computerUseToolUseIds: ["first", "second", "third"],
+      computerUseToolNames: new Map([
+        ["first", "computer_use_click"],
+        ["second", "computer_use_scroll"],
+        ["third", "computer_use_key"],
+      ]),
+      computerUseScreenshotBlocks: new Map([
+        ["second", second],
+        ["first", first],
+      ]),
+    };
+
+    expect(selectFinalComputerUseScreenshotCandidate(state)).toEqual({
+      toolName: "computer_use_scroll",
+      block: second,
+    });
+  });
+
+  test("fresh turn state has no screenshot candidate", () => {
+    expect(
+      selectFinalComputerUseScreenshotCandidate({
+        computerUseToolUseIds: [],
+        computerUseToolNames: new Map(),
+        computerUseScreenshotBlocks: new Map(),
+      }),
+    ).toBeUndefined();
   });
 });

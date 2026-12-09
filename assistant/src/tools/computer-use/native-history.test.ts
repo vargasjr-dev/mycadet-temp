@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 test("native targeted observations reset but never overwrite desktop history", () => {
   const source = readFileSync(
     new URL(
-      "../../clients/macos/native/mac-helper/Sources/MacHelperExecutable/ComputerUse/HostCuExecutor.swift",
+      "../../../../clients/macos/native/mac-helper/Sources/MacHelperExecutable/ComputerUse/HostCuExecutor.swift",
       import.meta.url,
     ),
     "utf8",
