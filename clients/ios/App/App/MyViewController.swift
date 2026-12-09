@@ -228,10 +228,7 @@ class MyViewController: CAPBridgeViewController {
             configuration.limitsNavigationsToAppBoundDomains
         fresh.defaultWebpagePreferences = configuration.defaultWebpagePreferences
         fresh.setURLSchemeHandler(
-            SameOriginAPIHandler(
-                wrapping: stock,
-                base: SelfHostedServer.configuredURL()
-            ),
+            SameOriginAPIHandler(wrapping: stock),
             forURLScheme: scheme
         )
         return fresh

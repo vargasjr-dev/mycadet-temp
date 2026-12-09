@@ -131,7 +131,7 @@ public class MainActivity extends BridgeActivity {
             if (bridge != null) {
                 webChromeClient = new SafeWebChromeClient(bridge);
                 bridge.getWebView().setWebChromeClient(webChromeClient);
-                sameOriginForwarder = new SameOriginForwarder(bridge, this);
+                sameOriginForwarder = new SameOriginForwarder(bridge);
                 bridge.setWebViewClient(new SelfHostedWebViewClient(bridge, this));
             }
         });
