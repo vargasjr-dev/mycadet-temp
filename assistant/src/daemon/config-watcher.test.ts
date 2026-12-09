@@ -10,9 +10,9 @@ import {
   test,
 } from "bun:test";
 
-import { AssistantConfigSchema } from "../config/schema.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { getConfig } from "../config/loader.js";
+import { AssistantConfigSchema } from "../config/schema.js";
 import type { MemoryCleanupConfig } from "../config/schemas/memory-lifecycle.js";
 import { cleanupSettingsChanged } from "./config-watcher.js";
 
@@ -129,11 +129,9 @@ mock.module("./mcp-reload-service.js", () => ({
   },
 }));
 
-
 mock.module("../signals/user-message.js", () => ({
   handleUserMessageSignal: async () => {},
 }));
-
 
 // The watcher reacts to file changes by calling these directly; capture the
 // reaction counts so tests can assert dispatch without driving real eviction
@@ -496,8 +494,6 @@ describe("ConfigWatcher fingerprinting", () => {
   });
 });
 
-
-
 /**
  * Regression test for Gap D: ConfigWatcher.refreshConfigFromSources must
  * reset the cleanup-scheduler throttle when memory.cleanup retention
@@ -521,7 +517,6 @@ describe("ConfigWatcher fingerprinting", () => {
  * memory-jobs-worker-backoff.test.ts covers the jobs-worker throttle
  * semantics directly.
  */
-
 
 // ---------------------------------------------------------------------------
 // 1. Pure helper test — cleanupSettingsChanged
@@ -607,7 +602,6 @@ describe("cleanupSettingsChanged", () => {
 // Track calls from config-watcher into the (mocked) cleanup-schedule-state.
 let resetCleanupScheduleThrottleCalls = 0;
 
-
 // Seed `memory.cleanup` in the real workspace config.json. Each call replaces
 // the whole `memory` key, so tests simulate a user writing a new config.json
 // by re-seeding with different cleanup values; the real loader cache picks the
@@ -632,14 +626,9 @@ function seedCleanup(
   });
 }
 
-
-
-
-
-
-
 // Import ConfigWatcher AFTER mocks are declared.
-const { ConfigWatcher: ThrottleResetConfigWatcher } = await import("./config-watcher.js");
+const { ConfigWatcher: ThrottleResetConfigWatcher } =
+  await import("./config-watcher.js");
 
 describe("ThrottleResetConfigWatcher.refreshConfigFromSources cleanup throttle reset", () => {
   beforeEach(() => {

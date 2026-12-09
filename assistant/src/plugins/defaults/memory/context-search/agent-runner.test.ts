@@ -8,21 +8,31 @@
  * untouched — those sources contain intentionally stored user content.
  */
 
-import { describe, expect, test } from "bun:test";
-
-import { redactWorkspaceEvidence } from "./agent-runner.js";
-import type { RecallEvidence } from "./types.js";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { describe, expect, test } from "bun:test";
 import { afterEach, beforeEach, mock } from "bun:test";
+
 import { z } from "zod";
+
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
+import type { RecallSource } from "../../../../api/events/tool-result.js";
 import { RecallMetadataSchema } from "../../../../api/events/tool-result.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
-import type { Provider, ProviderResponse } from "../../../../providers/types.js";
-import type { RecallSource } from "../../../../api/events/tool-result.js";
+import type {
+  Provider,
+  ProviderResponse,
+} from "../../../../providers/types.js";
+import { redactWorkspaceEvidence } from "./agent-runner.js";
 import { runAgenticRecall } from "./agent-runner.js";
+import type { RecallEvidence } from "./types.js";
 import type { RecallSearchContext, RecallSourceAdapter } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -155,15 +165,8 @@ describe("redactWorkspaceEvidence", () => {
   });
 });
 
-
-
-
-
-
 let configuredProvider: Provider | null = null;
 const getConfiguredProviderCallSites: string[] = [];
-
-
 
 interface SearchCall {
   source: RecallSource;
@@ -291,7 +294,11 @@ describe("runAgenticRecall", () => {
         searchOptions: {
           adapters: [
             makeAdapter(
-              { "launch notes": [makeEvidenceContextSearchAgentRunner("workspace:launch")] },
+              {
+                "launch notes": [
+                  makeEvidenceContextSearchAgentRunner("workspace:launch"),
+                ],
+              },
               searchCalls,
             ),
           ],
@@ -328,7 +335,9 @@ describe("runAgenticRecall", () => {
         searchOptions: {
           adapters: [
             makeAdapter({
-              "launch notes": [makeEvidenceContextSearchAgentRunner("workspace:launch")],
+              "launch notes": [
+                makeEvidenceContextSearchAgentRunner("workspace:launch"),
+              ],
             }),
           ],
         },
@@ -373,17 +382,20 @@ describe("runAgenticRecall", () => {
             makeAdapter(
               {
                 "alice lives residence": [
-                  makeEvidenceContextSearchAgentRunner("conversations:alice-home", {
-                    source: "conversations",
-                    title: "people/alice.md",
-                    locator: "people/alice.md:6",
-                    excerpt:
-                      "6: Lives at Bob's parents' house in Katy and has her own room there.",
-                    metadata: {
-                      retrieval: "lexical",
-                      path: "people/alice.md",
+                  makeEvidenceContextSearchAgentRunner(
+                    "conversations:alice-home",
+                    {
+                      source: "conversations",
+                      title: "people/alice.md",
+                      locator: "people/alice.md:6",
+                      excerpt:
+                        "6: Lives at Bob's parents' house in Katy and has her own room there.",
+                      metadata: {
+                        retrieval: "lexical",
+                        path: "people/alice.md",
+                      },
                     },
-                  }),
+                  ),
                 ],
               },
               searchCalls,
@@ -433,17 +445,20 @@ describe("runAgenticRecall", () => {
             makeAdapter(
               {
                 "bob april 24 letter": [
-                  makeEvidenceContextSearchAgentRunner("conversations:bob-letter-chain", {
-                    source: "conversations",
-                    title: "archive/2026-04-24.md",
-                    locator: "archive/2026-04-24.md:42",
-                    excerpt:
-                      "42: The day moved from the PROUD beat to the 1/99 hypothetical, then into Bob's letter and the direct disclosure.",
-                    metadata: {
-                      retrieval: "lexical",
-                      path: "archive/2026-04-24.md",
+                  makeEvidenceContextSearchAgentRunner(
+                    "conversations:bob-letter-chain",
+                    {
+                      source: "conversations",
+                      title: "archive/2026-04-24.md",
+                      locator: "archive/2026-04-24.md:42",
+                      excerpt:
+                        "42: The day moved from the PROUD beat to the 1/99 hypothetical, then into Bob's letter and the direct disclosure.",
+                      metadata: {
+                        retrieval: "lexical",
+                        path: "archive/2026-04-24.md",
+                      },
                     },
-                  }),
+                  ),
                 ],
               },
               searchCalls,
@@ -498,8 +513,12 @@ describe("runAgenticRecall", () => {
           adapters: [
             makeAdapter(
               {
-                "launch notes": [makeEvidenceContextSearchAgentRunner("workspace:seed")],
-                "decision notes": [makeEvidenceContextSearchAgentRunner("workspace:decision")],
+                "launch notes": [
+                  makeEvidenceContextSearchAgentRunner("workspace:seed"),
+                ],
+                "decision notes": [
+                  makeEvidenceContextSearchAgentRunner("workspace:decision"),
+                ],
               },
               searchCalls,
             ),
@@ -658,7 +677,9 @@ describe("runAgenticRecall", () => {
         searchOptions: {
           adapters: [
             makeAdapter({
-              "unsafe handoff": [makeEvidenceContextSearchAgentRunner("workspace:seed")],
+              "unsafe handoff": [
+                makeEvidenceContextSearchAgentRunner("workspace:seed"),
+              ],
             }),
           ],
         },
@@ -772,10 +793,13 @@ describe("runAgenticRecall", () => {
                   excerpt:
                     "Property of Example Assistant shirt: black shirt with pink Cormorant wordmark.",
                 }),
-                makeEvidenceContextSearchAgentRunner("workspace:shirt-context", {
-                  excerpt:
-                    "The Apr 24 deployment included Bob and the parents reveal context.",
-                }),
+                makeEvidenceContextSearchAgentRunner(
+                  "workspace:shirt-context",
+                  {
+                    excerpt:
+                      "The Apr 24 deployment included Bob and the parents reveal context.",
+                  },
+                ),
               ],
             }),
           ],
@@ -817,8 +841,12 @@ describe("runAgenticRecall", () => {
         searchOptions: {
           adapters: [
             makeAdapter({
-              "launch notes": [makeEvidenceContextSearchAgentRunner("workspace:seed")],
-              "more notes": [makeEvidenceContextSearchAgentRunner("workspace:more")],
+              "launch notes": [
+                makeEvidenceContextSearchAgentRunner("workspace:seed"),
+              ],
+              "more notes": [
+                makeEvidenceContextSearchAgentRunner("workspace:more"),
+              ],
             }),
           ],
         },
@@ -889,11 +917,14 @@ describe("runAgenticRecall", () => {
             makeAdapter(
               {
                 "launch notes": [
-                  makeEvidenceContextSearchAgentRunner("conversations:included", {
-                    source: "conversations",
-                    excerpt: longExcerpt,
-                    score: 0.8,
-                  }),
+                  makeEvidenceContextSearchAgentRunner(
+                    "conversations:included",
+                    {
+                      source: "conversations",
+                      excerpt: longExcerpt,
+                      score: 0.8,
+                    },
+                  ),
                 ],
               },
               [],
@@ -955,7 +986,9 @@ describe("runAgenticRecall", () => {
         searchOptions: {
           adapters: [
             makeAdapter({
-              "launch notes": [makeEvidenceContextSearchAgentRunner("workspace:seed")],
+              "launch notes": [
+                makeEvidenceContextSearchAgentRunner("workspace:seed"),
+              ],
             }),
           ],
         },
@@ -980,7 +1013,9 @@ describe("runAgenticRecall", () => {
         searchOptions: {
           adapters: [
             makeAdapter({
-              "launch notes": [makeEvidenceContextSearchAgentRunner("workspace:seed")],
+              "launch notes": [
+                makeEvidenceContextSearchAgentRunner("workspace:seed"),
+              ],
             }),
           ],
         },
@@ -1015,7 +1050,9 @@ describe("runAgenticRecall", () => {
         searchOptions: {
           adapters: [
             makeAdapter({
-              "launch notes": [makeEvidenceContextSearchAgentRunner("workspace:seed")],
+              "launch notes": [
+                makeEvidenceContextSearchAgentRunner("workspace:seed"),
+              ],
             }),
           ],
         },
@@ -1068,8 +1105,12 @@ describe("runAgenticRecall", () => {
         searchOptions: {
           adapters: [
             makeAdapter({
-              "launch notes": [makeEvidenceContextSearchAgentRunner("workspace:seed")],
-              "more notes": [makeEvidenceContextSearchAgentRunner("workspace:more")],
+              "launch notes": [
+                makeEvidenceContextSearchAgentRunner("workspace:seed"),
+              ],
+              "more notes": [
+                makeEvidenceContextSearchAgentRunner("workspace:more"),
+              ],
             }),
           ],
         },
@@ -1256,7 +1297,11 @@ describe("runAgenticRecall activity", () => {
                 if (query === "decision notes") {
                   throw new Error("index unavailable");
                 }
-                return { evidence: [makeEvidenceContextSearchAgentRunner("workspace:seed")] };
+                return {
+                  evidence: [
+                    makeEvidenceContextSearchAgentRunner("workspace:seed"),
+                  ],
+                };
               },
             },
           ],
@@ -1302,7 +1347,11 @@ describe("runAgenticRecall activity", () => {
                 if (query === "launch notes") {
                   throw new Error("index warming up");
                 }
-                return { evidence: [makeEvidenceContextSearchAgentRunner("workspace:decision")] };
+                return {
+                  evidence: [
+                    makeEvidenceContextSearchAgentRunner("workspace:decision"),
+                  ],
+                };
               },
             },
           ],

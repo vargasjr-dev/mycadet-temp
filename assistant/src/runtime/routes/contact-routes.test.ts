@@ -38,24 +38,29 @@ const ipcCallPersistentMock = mock(
 
 const debugLogs: string[] = [];
 const realLogger = await import("../../util/logger.js");
+const realGetLogger = realLogger.getLogger;
 mock.module("../../util/logger.js", () => ({
   ...realLogger,
-  getLogger: () =>
-    new Proxy<Record<string, unknown>>(
-      {},
-      {
-        get:
-          (_target, prop: string) =>
-          (...args: unknown[]) => {
-            if (prop === "debug") {
-              const msg = args.find((a) => typeof a === "string");
-              if (typeof msg === "string") {
-                debugLogs.push(msg);
-              }
+  // Wrap the real logger rather than replacing it: consumers downstream of
+  // this file's load (the loop suites) call log.child(), which a bare
+  // capture proxy would return undefined for.
+  getLogger: (name: string) => {
+    const real = realGetLogger(name);
+    return new Proxy(real, {
+      get: (target, prop) => {
+        if (prop === "debug") {
+          return (...args: unknown[]) => {
+            const msg = args.find((a) => typeof a === "string");
+            if (typeof msg === "string") {
+              debugLogs.push(msg);
             }
-          },
+          };
+        }
+        const value = Reflect.get(target, prop);
+        return typeof value === "function" ? value.bind(target) : value;
       },
-    ),
+    });
+  },
 }));
 
 const actualGatewayClient = await import("../../ipc/gateway-client.js");
@@ -577,19 +582,22 @@ function expectOnlyIdsScopedTelemetryHydration(expectedIds: string[]) {
 function telemetryHydrationStub(id: string, interactionCount: number): IpcStub {
   return (method) => {
     if (method === "contacts_list_rich") {
-      return { ok: true, contacts: [relayGatewayContact({ id, interactionCount })] };
+      return {
+        ok: true,
+        contacts: [relayGatewayContact({ id, interactionCount })],
+      };
     }
     return undefined;
   };
 }
 
 describe("handleListContacts relay", () => {
-    beforeEach(() => {
-      relayReadsActive = true;
-    });
-    afterEach(() => {
-      relayReadsActive = false;
-    });
+  beforeEach(() => {
+    relayReadsActive = true;
+  });
+  afterEach(() => {
+    relayReadsActive = false;
+  });
   test("non-search read serves gateway contacts and does NOT read assistant DB", async () => {
     ipcStub = (method) => {
       if (method === "contacts_list_rich") {
@@ -687,12 +695,12 @@ describe("handleListContacts relay", () => {
 });
 
 describe("search_contacts route relay boundary", () => {
-    beforeEach(() => {
-      relayReadsActive = true;
-    });
-    afterEach(() => {
-      relayReadsActive = false;
-    });
+  beforeEach(() => {
+    relayReadsActive = true;
+  });
+  afterEach(() => {
+    relayReadsActive = false;
+  });
   test("real query stays daemon-native; query stays local while ids-scoped telemetry is overlaid", async () => {
     // Query resolved locally; boundary note logged. The gateway is only asked
     // for the ids-scoped telemetry overlay, never to resolve the query.
@@ -861,12 +869,12 @@ describe("search_contacts route relay boundary", () => {
 });
 
 describe("handleGetContact relay", () => {
-    beforeEach(() => {
-      relayReadsActive = true;
-    });
-    afterEach(() => {
-      relayReadsActive = false;
-    });
+  beforeEach(() => {
+    relayReadsActive = true;
+  });
+  afterEach(() => {
+    relayReadsActive = false;
+  });
   test("serves the gateway contact and does NOT read the assistant DB", async () => {
     ipcStub = (method) => {
       if (method === "contacts_get_rich") {
@@ -894,7 +902,10 @@ describe("handleGetContact relay", () => {
     relayGuardianIds = new Set();
     ipcStub = () => ({
       ok: true,
-      contact: relayGatewayContact({ role: "guardian", displayName: "Real Name" }),
+      contact: relayGatewayContact({
+        role: "guardian",
+        displayName: "Real Name",
+      }),
     });
 
     const result = await handleGetContact("gw-1");
@@ -952,7 +963,6 @@ describe("handleGetContact relay", () => {
   });
 });
 
-
 // ---------------------------------------------------------------------------
 // Relay-reads integration coverage (folded from src/contacts-relay-reads.test.ts)
 //
@@ -965,7 +975,10 @@ describe("handleGetContact relay", () => {
 
 type IpcStub = (method: string, params?: Record<string, unknown>) => unknown;
 let relayReadsActive = false;
-const relayIpcCalls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+const relayIpcCalls: Array<{
+  method: string;
+  params?: Record<string, unknown>;
+}> = [];
 let ipcStub: IpcStub = () => undefined;
 const localCalls: string[] = [];
 const listContactsArgs: Array<{ limit?: number; contactType?: string }> = [];
@@ -1001,7 +1014,7 @@ mock.module("../../contacts/contact-store.js", () => ({
   ...actualContactStore,
   getContact: (id: string) => {
     if (!relayReadsActive) {
-      return contactStoreReadGuard(id);
+      return contactStoreReadGuard();
     }
     localCalls.push("getContact");
     if (id === "missing") {
@@ -1018,7 +1031,7 @@ mock.module("../../contacts/contact-store.js", () => ({
   },
   listContacts: (limit?: number, contactType?: string) => {
     if (!relayReadsActive) {
-      return contactStoreReadGuard(limit, contactType);
+      return contactStoreReadGuard();
     }
     localCalls.push("listContacts");
     listContactsArgs.push({ limit, contactType });

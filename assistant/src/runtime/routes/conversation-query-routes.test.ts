@@ -76,6 +76,8 @@ mock.module("../../persistence/embeddings/embedding-backend.js", () => ({
   },
 }));
 
+import { spyOn } from "bun:test";
+
 import type { AssistantEventEnvelope } from "../../api/index.js";
 import {
   getConfig,
@@ -107,10 +109,9 @@ import {
   createConnection,
   getConnection,
 } from "../../providers/inference/connections.js";
+import * as allowlistModule from "../../security/secret-allowlist.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
 import { commitConfigWrite, ROUTES } from "./conversation-query-routes.js";
-import { spyOn } from "bun:test";
-import * as allowlistModule from "../../security/secret-allowlist.js";
 import { handleSetConfigByKey } from "./conversation-query-routes.js";
 import { BadRequestError } from "./errors.js";
 
@@ -2145,20 +2146,15 @@ describe("persisted chat settings", () => {
   });
 });
 
-
-
 /**
  * Daemon-side tests for the `config_set` and `config_allowlist_validate`
  * IPC routes. Exercises input validation + error handling on the route
  * handlers directly (Codex review feedback on PR #30262).
  */
 
-
 // ---------------------------------------------------------------------------
 // Mocks for handleSetConfig's transitive deps
 // ---------------------------------------------------------------------------
-
-
 
 // ---------------------------------------------------------------------------
 // Spy on the allowlist module so we can drive throw / return paths
@@ -2180,7 +2176,6 @@ spyOn(allowlistModule, "validateAllowlistFile").mockImplementation(() => {
   }
   return mockAllowlistResult.value;
 });
-
 
 /**
  * Replace the workspace config.json with exactly `config`. The route under
@@ -2220,7 +2215,9 @@ describe("config_set route - request validation", () => {
   });
 
   test("accepts body with explicit null value", async () => {
-    seedRawConfigConfigSetRoute({ heartbeat: { timezone: "America/New_York" } });
+    seedRawConfigConfigSetRoute({
+      heartbeat: { timezone: "America/New_York" },
+    });
     const result = await configSetRoute.handler({
       body: { path: "heartbeat.timezone", value: null },
     });
@@ -2372,4 +2369,3 @@ describe("config_allowlist_validate route - error handling", () => {
     expect(result.errors).toMatchObject([{ message: "Unterminated group" }]);
   });
 });
-

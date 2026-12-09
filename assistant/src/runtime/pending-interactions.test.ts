@@ -8,26 +8,27 @@
  * - host_transfer interactions survive removeByConversation (not auto-denied)
  */
 import { beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, mock } from "bun:test";
 
+import { eq } from "drizzle-orm";
+
+import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
+import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.js";
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 import type {
   HostTransferCancelEvent,
   HostTransferRequestEvent,
 } from "../api/events/host-transfer.js";
 import type { AssistantEvent } from "../api/index.js";
-import * as pendingInteractions from "./pending-interactions.js";
-import { afterAll, mock } from "bun:test";
-import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import { eq } from "drizzle-orm";
-import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
-import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.js";
-import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import * as deliveryChannels from "../persistence/delivery-channels.js";
 import { resetTestTables } from "../persistence/raw-query.js";
 import { attachments } from "../persistence/schema/conversations.js";
 import { conversationAttentionEvents } from "../persistence/schema/notifications.js";
+import * as pendingInteractions from "./pending-interactions.js";
 
 // ---------------------------------------------------------------------------
 // Message type compilation checks
@@ -154,10 +155,6 @@ describe("host_transfer pending interactions", () => {
   });
 });
 
-
-
-
-
 process.env.DISABLE_HTTP_AUTH = "true";
 
 const _conversationMocks = new Map<string, unknown>();
@@ -167,8 +164,6 @@ const _conversationMocks = new Map<string, unknown>();
 // ---------------------------------------------------------------------------
 
 // Mock render to return the raw content as text
-
-
 
 await initializeDb();
 

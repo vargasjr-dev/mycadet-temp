@@ -1,14 +1,11 @@
 import { describe, test } from "bun:test";
 import { beforeEach, expect, mock } from "bun:test";
+
 import { Command } from "commander";
 
 describe("src/cli/commands/config.test.ts", () => {
   test("folded in batch 39", () => {});
 });
-
-
-
-
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -40,16 +37,13 @@ let mockIpcResult: {
 // Mocks - platform/client (controls requirePlatformConnection)
 // ---------------------------------------------------------------------------
 
-
 // ---------------------------------------------------------------------------
 // Mocks - ipc/cli-client (the CLI's only write path)
 // ---------------------------------------------------------------------------
 
-
 // ---------------------------------------------------------------------------
 // Mocks - oauth/oauth-store (transitive dep guard for oauth/shared.ts)
 // ---------------------------------------------------------------------------
-
 
 // ---------------------------------------------------------------------------
 // Import the module under test (after mocks are registered)

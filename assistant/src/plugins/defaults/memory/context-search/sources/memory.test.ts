@@ -1,23 +1,29 @@
-import { describe, test } from "bun:test";
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
-import { AssistantConfig, AssistantConfigSchema } from "../../../../../config/schema.js";
-import type { RecallEvidence, RecallSearchContext, RecallSearchResult } from "../types.js";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import {
+  AssistantConfig,
+  AssistantConfigSchema,
+} from "../../../../../config/schema.js";
 import type { MemoryNode } from "../../graph/types.js";
+import type {
+  RecallEvidence,
+  RecallSearchContext,
+  RecallSearchResult,
+} from "../types.js";
 
 describe("src/plugins/defaults/memory/context-search/sources/memory.test.ts", () => {
   test("folded in batch 39", () => {});
 });
 
 const loggerModule = import.meta.resolve("../../../../../util/logger.js");
-const embedModule = import.meta.resolve("../../../../../persistence/embeddings/embed.js");
+const embedModule = import.meta
+  .resolve("../../../../../persistence/embeddings/embed.js");
 const embeddingBackendModule = import.meta
   .resolve("../../../../../persistence/embeddings/embedding-backend.js");
 const graphSearchModule = import.meta
   .resolve("../../../memory/v1/graph/graph-search.js");
-const graphStoreModule = import.meta
-  .resolve("../../graph/store.js");
-const memoryV2SourceModule = import.meta
-  .resolve("./memory-v2.js");
+const graphStoreModule = import.meta.resolve("../../graph/store.js");
+const memoryV2SourceModule = import.meta.resolve("./memory-v2.js");
 
 const warnCalls: unknown[][] = [];
 
@@ -123,8 +129,7 @@ mock.module(memoryV2SourceModule, () => ({
   },
 }));
 
-const { searchMemorySource } =
-  await import("./memory.js");
+const { searchMemorySource } = await import("./memory.js");
 
 describe("searchMemorySource", () => {
   beforeEach(() => {
@@ -406,4 +411,3 @@ function makeNode(overrides: Partial<MemoryNode> = {}): MemoryNode {
     ...overrides,
   };
 }
-

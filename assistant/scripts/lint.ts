@@ -33,7 +33,11 @@ const steps: Step[] = [
   },
   {
     name: "eslint",
+<<<<<<< HEAD
     command: ["bunx", "eslint", ".", "--max-warnings", "3477"],
+=======
+    command: ["bunx", "eslint", ".", "--max-warnings", "3434"],
+>>>>>>> 17456640dd (lint: fold 15 root orphans into co-located suites (batch 39))
   },
   {
     name: "knip",

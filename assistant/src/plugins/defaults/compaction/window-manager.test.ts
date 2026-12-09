@@ -6,7 +6,6 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-
 // ── Module-level mock state ───────────────────────────────────────────
 // Per-test mocks key off these — keeps closures simple and avoids the
 // "declared after mockImplementation references it" TDZ trap.
@@ -58,7 +57,7 @@ mock.module("../../../context/token-estimator.js", () => ({
   // Deterministic per-tool budget so the overflow-rung tests can assert the
   // manager fed the turn's resolved tool set into the overflow estimate.
   estimateToolsTokens: (tools: unknown[]): number => tools.length * 1_000,
-}))
+}));
 
 mock.module("../../../context/compactor.js", () => ({
   isSyntheticCompactionMessage: () => false,
@@ -97,8 +96,8 @@ mock.module("../../../context/compactor.js", () => ({
 }));
 
 import type { Message, Provider } from "../../../providers/types.js";
-import { ContextWindowManager } from "./window-manager.js";
 import { ToolDefinition } from "../../../tools/tool-types.js";
+import { ContextWindowManager } from "./window-manager.js";
 
 function makeProvider(): Provider {
   return {
@@ -554,8 +553,6 @@ describe("ContextWindowManager.emergencyCompact", () => {
   });
 });
 
-
-
 /**
  * Coverage for the turn-scoped overflow-recovery state machine that lives on
  * `ContextWindowManager.reduceOverflowOneRung`. The manager holds the reducer
@@ -565,7 +562,6 @@ describe("ContextWindowManager.emergencyCompact", () => {
  * it. `reduceContextOverflow` is mocked so these tests pin the manager's own
  * orchestration without exercising the full reduction ladder.
  */
-
 
 // ── Module-level mock state ───────────────────────────────────────────
 // The reducer call is captured so tests can assert which state and config the
@@ -591,9 +587,6 @@ let reduceCalls: Array<{
   state: ReducerState | undefined;
 }> = [];
 let reduceSteps: ReducerStepResult[] = [];
-
-
-
 
 function makeStep(
   appliedTiers: string[],
@@ -798,28 +791,25 @@ mock.module("../../../daemon/conversation-registry.js", () => ({
     systemPrompt: "you are a test assistant",
   }),
 }));
-mock.module(
-  "./context-overflow-reducer.js",
-  () => ({
-    createInitialReducerState: (): ReducerState => ({
-      appliedTiers: [],
-      injectionMode: "full",
-      exhausted: false,
-    }),
-    reduceContextOverflow: async (
-      messages: unknown,
-      config: Record<string, unknown>,
-      state: ReducerState | undefined,
-    ): Promise<ReducerStepResult> => {
-      reduceCalls.push({ messages, config, state });
-      const idx = reduceCalls.length - 1;
-      const step = reduceSteps[idx];
-      if (!step) {
-        throw new Error(
-          `Mock reducer called ${reduceCalls.length} time(s) but only ${reduceSteps.length} step(s) seeded`,
-        );
-      }
-      return step;
-    },
+mock.module("./context-overflow-reducer.js", () => ({
+  createInitialReducerState: (): ReducerState => ({
+    appliedTiers: [],
+    injectionMode: "full",
+    exhausted: false,
   }),
-);
+  reduceContextOverflow: async (
+    messages: unknown,
+    config: Record<string, unknown>,
+    state: ReducerState | undefined,
+  ): Promise<ReducerStepResult> => {
+    reduceCalls.push({ messages, config, state });
+    const idx = reduceCalls.length - 1;
+    const step = reduceSteps[idx];
+    if (!step) {
+      throw new Error(
+        `Mock reducer called ${reduceCalls.length} time(s) but only ${reduceSteps.length} step(s) seeded`,
+      );
+    }
+    return step;
+  },
+}));

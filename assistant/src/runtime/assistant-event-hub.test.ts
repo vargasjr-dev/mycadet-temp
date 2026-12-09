@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { registerHubClient } from "../__tests__/helpers/hub-clients.js";
 import type { AssistantEventEnvelope } from "../api/index.js";
+import { SYNC_TAGS } from "../daemon/message-types/sync.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { buildAssistantEvent } from "./assistant-event.js";
@@ -23,8 +24,12 @@ import {
   SseShedReason,
   SseSubscriberInstrumentation,
 } from "./routes/events-routes.js";
-import { SYNC_TAGS } from "../daemon/message-types/sync.js";
-import { publishConfigChanged, publishMcpChanged, publishSchedulesChanged, publishSoundsConfigUpdated } from "./sync/resource-sync-events.js";
+import {
+  publishConfigChanged,
+  publishMcpChanged,
+  publishSchedulesChanged,
+  publishSoundsConfigUpdated,
+} from "./sync/resource-sync-events.js";
 
 function makeEvent(
   overrides: Partial<AssistantEventEnvelope> = {},
@@ -1124,10 +1129,6 @@ describe("buildSseShedReportContext", () => {
     });
   });
 });
-
-
-
-
 
 async function waitFor(predicate: () => boolean): Promise<void> {
   const deadline = Date.now() + 500;

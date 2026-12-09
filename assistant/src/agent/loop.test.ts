@@ -21,6 +21,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
   afterAll,
@@ -32,30 +33,57 @@ import {
   mock,
   test,
 } from "bun:test";
+import { spyOn } from "bun:test";
 
 import type { PostCompactContext } from "@mycadet/plugin-api";
 import { REFUSAL_FALLBACK_TEXT } from "@mycadet/plugin-api";
 import { z } from "zod";
 
 import { makeCompactionResult } from "../__tests__/helpers/compaction-result.js";
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import {
   createMockProvider,
   textResponse,
   toolUseResponse,
 } from "../__tests__/helpers/mock-provider.js";
+import { ScriptedResponse } from "../__tests__/helpers/mock-provider.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { DiskPressureStatus } from "../api/events/disk-pressure-status-changed.js";
+import type { AssistantEvent } from "../api/index.js";
 import { ContextWindowConfigSchema } from "../config/schemas/inference.js";
 import type { LLMCallSite } from "../config/schemas/llm.js";
+import { estimatePromptTokens } from "../context/token-estimator.js";
+import type { Conversation } from "../daemon/conversation.js";
+import { runAgentLoopImpl } from "../daemon/conversation-agent-loop.js";
+import type { QueueDrainReason } from "../daemon/conversation-queue-manager.js";
+import { MessageQueue } from "../daemon/conversation-queue-manager.js";
+import * as conversationUsage from "../daemon/conversation-usage.js";
+import * as diskPressureGuard from "../daemon/disk-pressure-guard.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { PostModelCallContext } from "../hooks/types.js";
 import { PreModelCallContext } from "../hooks/types.js";
 import { PostToolUseContext } from "../hooks/types.js";
 import { StopContext } from "../hooks/types.js";
+import { PermissionPrompter } from "../permissions/prompter.js";
+import {
+  ensureConversationExists,
+  setConversationInferenceProfile,
+} from "../persistence/conversation-crud.js";
+import * as conversationCrud from "../persistence/conversation-crud.js";
 import { initializeDb } from "../persistence/db-init.js";
+import * as llmRequestLogStore from "../persistence/llm-request-log-store.js";
 import { rawRun } from "../persistence/raw-query.js";
 import { HOOKS } from "../plugin-api/constants.js";
-import { createContextWindowManager, disposeContextWindowManager, getContextWindowManager } from "../plugins/defaults/compaction/manager-store.js";
+import { computeCorrectedOverflowTarget } from "../plugins/defaults/compaction/corrected-target.js";
+import {
+  createContextWindowManager,
+  disposeContextWindowManager,
+  getContextWindowManager,
+} from "../plugins/defaults/compaction/manager-store.js";
+import { ContextWindowManager } from "../plugins/defaults/compaction/window-manager.js";
+import { ContextWindowResult } from "../plugins/defaults/compaction/window-manager.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
+import { ConversationGraphMemory } from "../plugins/defaults/memory/graph/conversation-graph-memory.js";
 import {
   reconcilePluginSourcesNow,
   resetPluginCacheForTests,
@@ -84,30 +112,9 @@ import { getWorkspaceDir } from "../util/layout.js";
 import type { AgentEvent } from "./loop.js";
 import type { PreparedModelCall } from "./loop.js";
 import type { CheckpointDecision, CheckpointInfo } from "./loop.js";
+import type { LoopToolExecutor } from "./loop.js";
 import { AgentLoop } from "./loop.js";
 import { AgentLoopRunOptions, AgentLoopRunResult } from "./loop.js";
-import { MessageQueue } from "../daemon/conversation-queue-manager.js";
-import { PermissionPrompter } from "../permissions/prompter.js";
-import { ContextWindowManager } from "../plugins/defaults/compaction/window-manager.js";
-import { ConversationGraphMemory } from "../plugins/defaults/memory/graph/conversation-graph-memory.js";
-import * as diskPressureGuard from "../daemon/disk-pressure-guard.js";
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import type { Conversation } from "../daemon/conversation.js";
-import { runAgentLoopImpl } from "../daemon/conversation-agent-loop.js";
-import type { QueueDrainReason } from "../daemon/conversation-queue-manager.js";
-import { ensureConversationExists, setConversationInferenceProfile } from "../persistence/conversation-crud.js";
-import { createRequire } from "node:module";
-import { spyOn } from "bun:test";
-import type { LoopToolExecutor } from "./loop.js";
-import type { AssistantEvent } from "../api/index.js";
-import { ContextWindowResult } from "../plugins/defaults/compaction/window-manager.js";
-import { estimatePromptTokens } from "../context/token-estimator.js";
-import * as conversationUsage from "../daemon/conversation-usage.js";
-import * as conversationCrud from "../persistence/conversation-crud.js";
-import * as llmRequestLogStore from "../persistence/llm-request-log-store.js";
-import { computeCorrectedOverflowTarget } from "../plugins/defaults/compaction/corrected-target.js";
-import { ScriptedResponse } from "../__tests__/helpers/mock-provider.js";
-import { DiskPressureStatus } from "../api/events/disk-pressure-status-changed.js";
 
 const userMessage: Message = {
   role: "user",
@@ -6265,7 +6272,8 @@ const actualRequestLogStore =
 const realRecordRequestLog = actualRequestLogStore.recordRequestLog;
 const realBackfillMessageIdOnLogs =
   actualRequestLogStore.backfillMessageIdOnLogs;
-const actualLlmRequestLogStore = await import("../persistence/llm-request-log-store.js");
+const actualLlmRequestLogStore =
+  await import("../persistence/llm-request-log-store.js");
 mock.module("../persistence/llm-request-log-store.js", () => ({
   ...actualLlmRequestLogStore,
   recordRequestLog: (...args: Parameters<typeof realRecordRequestLog>) =>
@@ -6647,9 +6655,7 @@ describe("chat reveal guard priming (live reveal-guard barrier)", () => {
 
 import pino from "pino";
 
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { SYNTHETIC_OPAQUE_CREDENTIAL } from "../__tests__/secret-fixtures.js";
-import type { AssistantEvent } from "../api/index.js";
 import type { EventHandlerDeps } from "../daemon/conversation-agent-loop-handlers.js";
 import {
   createEventHandlerState,
@@ -6664,8 +6670,6 @@ import {
   _resetRevealSuccessRegistryForTest,
   recordRevealSuccess,
 } from "../runtime/reveal-success-registry.js";
-
-
 
 /**
  * Verifies that `runAgentLoopImpl` reads the conversation row's
@@ -6686,9 +6690,6 @@ import {
  * all persist to the per-process test DB — and the only fake is the ctx
  * object itself (the loop's own parameter, not a module mock).
  */
-
-
-
 
 beforeAll(async () => {
   await initializeDb();
@@ -7036,8 +7037,6 @@ describe("runAgentLoopImpl — subagent call site default", () => {
   });
 });
 
-
-
 /**
  * Overflow recovery test suite for JARVIS-110.
  *
@@ -7058,8 +7057,6 @@ describe("runAgentLoopImpl — subagent call site default", () => {
  * usage, request logs, and the disk view land in the per-process test DB,
  * observed via pass-through spies on the real module namespaces.
  */
-
-
 
 const tokenEstimatorModule: unknown = createRequire(import.meta.url)(
   "../context/token-estimator.js",
@@ -7216,7 +7213,10 @@ function makeOverflowLadderStub(stubOpts: { maxInputTokens?: number } = {}): {
 let mockOverflowAction: string = "fail_gracefully";
 
 afterAll(() => {
-  mock.module("../context/token-estimator.js", () => tokenEstimatorRealSnapshot);
+  mock.module(
+    "../context/token-estimator.js",
+    () => tokenEstimatorRealSnapshot,
+  );
 });
 
 // Observation hooks: pass-through spies on the REAL module namespaces — the
@@ -7229,7 +7229,6 @@ const setAgentLoopExitReasonOnLatestLogMock = spyOn(
 const addMessageMock = spyOn(conversationCrud, "addMessage");
 
 // ── Imports (after mocks) ────────────────────────────────────────────
-
 
 beforeAll(async () => {
   await initializeDb();
@@ -8201,7 +8200,9 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
         { actualTokens: 250_000, maxTokens: 200_000 },
       ),
     ]);
-    const ctx = makeCtxConversationAgentLoopOverflow({ loopProvider: provider });
+    const ctx = makeCtxConversationAgentLoopOverflow({
+      loopProvider: provider,
+    });
 
     // WHEN the turn runs
     await runAgentLoopImpl(ctx, "hello", "msg-1", (msg) => events.push(msg));
@@ -8260,7 +8261,9 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
       ),
       textResponse("recovered answer"),
     ]);
-    const ctx = makeCtxConversationAgentLoopOverflow({ loopProvider: provider });
+    const ctx = makeCtxConversationAgentLoopOverflow({
+      loopProvider: provider,
+    });
 
     // WHEN the turn runs
     await runAgentLoopImpl(ctx, "hello", "msg-1", (msg) => events.push(msg));
@@ -8327,7 +8330,9 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
       ),
       textResponse("recovered answer"),
     ]);
-    const ctx = makeCtxConversationAgentLoopOverflow({ loopProvider: provider });
+    const ctx = makeCtxConversationAgentLoopOverflow({
+      loopProvider: provider,
+    });
 
     // WHEN the turn runs
     await runAgentLoopImpl(ctx, "hello", "msg-1", (msg) => events.push(msg));
@@ -8389,7 +8394,9 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
         { actualTokens: 250_000, maxTokens: 200_000 },
       ),
     ]);
-    const ctx = makeCtxConversationAgentLoopOverflow({ loopProvider: provider });
+    const ctx = makeCtxConversationAgentLoopOverflow({
+      loopProvider: provider,
+    });
 
     // WHEN the turn runs
     await runAgentLoopImpl(ctx, "hello", "msg-1", (msg) => events.push(msg));
@@ -8444,8 +8451,9 @@ const realCreateContextWindowManager = createContextWindowManager;
 const realGetContextWindowManager = getContextWindowManager;
 const realDisposeContextWindowManager = disposeContextWindowManager;
 mock.module("../plugins/defaults/compaction/manager-store.js", () => ({
-  createContextWindowManager: (...args: Parameters<typeof createContextWindowManager>) =>
-    realCreateContextWindowManager(...args),
+  createContextWindowManager: (
+    ...args: Parameters<typeof createContextWindowManager>
+  ) => realCreateContextWindowManager(...args),
   // The overflow describes register ladder stubs in the map; every other
   // suite (and the real managers the loop suite constructs) resolve through
   // the real registry.
@@ -8500,11 +8508,7 @@ mock.module("../plugins/defaults/compaction/overflow-policy.js", () => ({
   resolveOverflowAction: () => mockOverflowAction,
 }));
 
-
-
-
 type Context = Conversation;
-
 
 // Keep the turn-boundary commit wait short and skip second-pass retitling so
 // the blocked-turn cleanup path stays fast and deterministic.
@@ -8543,10 +8547,9 @@ const disabledDiskPressureStatus: DiskPressureStatus = {
 };
 let diskPressureStatus = lockedDiskPressureStatus;
 
-
-
-
-function makeCtxConversationAgentLoopDiskPressure(overrides: Partial<Context> = {}): Conversation {
+function makeCtxConversationAgentLoopDiskPressure(
+  overrides: Partial<Context> = {},
+): Conversation {
   let processing = true;
   const graphMemory = new ConversationGraphMemory("test-conv");
   graphMemory.dispose();
@@ -8702,45 +8705,87 @@ let diskPressureMocksActive = false;
 let fixtureConversationId = "conv-123";
 mock.module("../daemon/disk-pressure-guard.js", () => ({
   ...guardLive,
-  getDiskPressureStatus: (...args: Parameters<typeof guardLive.getDiskPressureStatus>) =>
+  getDiskPressureStatus: (
+    ...args: Parameters<typeof guardLive.getDiskPressureStatus>
+  ) =>
     diskPressureMocksActive
       ? diskPressureStatus
       : guardLive.getDiskPressureStatus(...args),
 }));
 mock.module("../persistence/conversation-crud.js", () => ({
   ...crudLive,
-  setConversationProcessingStartedAt: (...args: Parameters<typeof crudLive.setConversationProcessingStartedAt>) => {
-    if (diskPressureMocksActive) return;
+  setConversationProcessingStartedAt: (
+    ...args: Parameters<typeof crudLive.setConversationProcessingStartedAt>
+  ) => {
+    if (diskPressureMocksActive) {
+      return;
+    }
     return crudLive.setConversationProcessingStartedAt(...args);
   },
-  isConversationProcessing: (...args: Parameters<typeof crudLive.isConversationProcessing>) =>
-    diskPressureMocksActive ? false : crudLive.isConversationProcessing(...args),
+  isConversationProcessing: (
+    ...args: Parameters<typeof crudLive.isConversationProcessing>
+  ) =>
+    diskPressureMocksActive
+      ? false
+      : crudLive.isConversationProcessing(...args),
   getConversation: (...args: Parameters<typeof crudLive.getConversation>) =>
     diskPressureMocksActive
-      ? ({ id: fixtureConversationId, conversationType: "background", source: "memory" } as never)
+      ? ({
+          id: fixtureConversationId,
+          conversationType: "background",
+          source: "memory",
+        } as never)
       : crudLive.getConversation(...args),
-  getLastUserTimestampBefore: (...args: Parameters<typeof crudLive.getLastUserTimestampBefore>) =>
+  getLastUserTimestampBefore: (
+    ...args: Parameters<typeof crudLive.getLastUserTimestampBefore>
+  ) =>
     diskPressureMocksActive ? 0 : crudLive.getLastUserTimestampBefore(...args),
   getMessageById: (...args: Parameters<typeof crudLive.getMessageById>) =>
     diskPressureMocksActive ? null : crudLive.getMessageById(...args),
-  getConversationOriginChannel: (...args: Parameters<typeof crudLive.getConversationOriginChannel>) =>
-    diskPressureMocksActive ? null : crudLive.getConversationOriginChannel(...args),
-  getConversationOriginInterface: (...args: Parameters<typeof crudLive.getConversationOriginInterface>) =>
-    diskPressureMocksActive ? null : crudLive.getConversationOriginInterface(...args),
-  resolveOverrideProfile: (...args: Parameters<typeof crudLive.resolveOverrideProfile>) =>
+  getConversationOriginChannel: (
+    ...args: Parameters<typeof crudLive.getConversationOriginChannel>
+  ) =>
+    diskPressureMocksActive
+      ? null
+      : crudLive.getConversationOriginChannel(...args),
+  getConversationOriginInterface: (
+    ...args: Parameters<typeof crudLive.getConversationOriginInterface>
+  ) =>
+    diskPressureMocksActive
+      ? null
+      : crudLive.getConversationOriginInterface(...args),
+  resolveOverrideProfile: (
+    ...args: Parameters<typeof crudLive.resolveOverrideProfile>
+  ) =>
     diskPressureMocksActive ? null : crudLive.resolveOverrideProfile(...args),
-  provenanceFromTrustContext: (...args: Parameters<typeof crudLive.provenanceFromTrustContext>) =>
-    diskPressureMocksActive ? ({} as never) : crudLive.provenanceFromTrustContext(...args),
-  setConversationHistoryStrippedAt: (...args: Parameters<typeof crudLive.setConversationHistoryStrippedAt>) => {
-    if (diskPressureMocksActive) return;
+  provenanceFromTrustContext: (
+    ...args: Parameters<typeof crudLive.provenanceFromTrustContext>
+  ) =>
+    diskPressureMocksActive
+      ? ({} as never)
+      : crudLive.provenanceFromTrustContext(...args),
+  setConversationHistoryStrippedAt: (
+    ...args: Parameters<typeof crudLive.setConversationHistoryStrippedAt>
+  ) => {
+    if (diskPressureMocksActive) {
+      return;
+    }
     return crudLive.setConversationHistoryStrippedAt(...args);
   },
-  updateConversationContextWindow: (...args: Parameters<typeof crudLive.updateConversationContextWindow>) => {
-    if (diskPressureMocksActive) return;
+  updateConversationContextWindow: (
+    ...args: Parameters<typeof crudLive.updateConversationContextWindow>
+  ) => {
+    if (diskPressureMocksActive) {
+      return;
+    }
     return crudLive.updateConversationContextWindow(...args);
   },
-  updateConversationSlackContextWatermark: (...args: Parameters<typeof crudLive.updateConversationSlackContextWatermark>) => {
-    if (diskPressureMocksActive) return;
+  updateConversationSlackContextWatermark: (
+    ...args: Parameters<typeof crudLive.updateConversationSlackContextWatermark>
+  ) => {
+    if (diskPressureMocksActive) {
+      return;
+    }
     return crudLive.updateConversationSlackContextWatermark(...args);
   },
   reserveMessage: (...args: Parameters<typeof crudLive.reserveMessage>) =>
@@ -8748,7 +8793,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
       ? ({ id: "msg-reserve" } as never)
       : crudLive.reserveMessage(...args),
 }));
-
 
 /**
  * Regression test for ATL-1009: clear `processing_started_at` on fatal
@@ -8766,7 +8810,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
  * itself throws afterward.
  */
 
-
 // Short turn-boundary commit wait and no second-pass retitling keep the loop
 // teardown fast and deterministic.
 setConfig("workspaceGit", { turnCommitMaxWaitMs: 10 });
@@ -8775,9 +8818,9 @@ setConfig("conversations", { skipAutoRetitling: true });
 // Disk pressure is disabled so the loop proceeds past the gate, marks the turn
 // started, and runs the real `finally` (including the turn-boundary commit).
 
-
-
-function makeCtxConversationAgentLoopFatalCleanup(overrides: Partial<Context> = {}): Conversation {
+function makeCtxConversationAgentLoopFatalCleanup(
+  overrides: Partial<Context> = {},
+): Conversation {
   let processing = true;
   const graphMemory = new ConversationGraphMemory("test-conv");
   graphMemory.dispose();
@@ -8969,4 +9012,3 @@ describe("runAgentLoopImpl per-turn view state", () => {
     expect(ctx.currentTurnVisibleAppId).toBeUndefined();
   });
 });
-

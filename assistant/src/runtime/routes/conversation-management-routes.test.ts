@@ -21,9 +21,17 @@ import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 
 const secureKeys = useMemorySecureKeyMap();
 
+import { mock } from "bun:test";
+
 import { eq } from "drizzle-orm";
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import {
+  addMessage,
+  clearAll,
+  createConversation,
+  getConversation,
+} from "../../persistence/conversation-crud.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { conversations } from "../../persistence/schema/conversations.js";
@@ -38,11 +46,14 @@ import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
 } from "../assistant-event-hub.js";
+import { enforcePolicy } from "../auth/route-policy.js";
+import type { AuthContext, Scope } from "../auth/types.js";
 import {
   createConversationResponseSchema,
-  ROUTES,
   ROUTES as CONVERSATION_MANAGEMENT_ROUTES,
+  ROUTES,
 } from "./conversation-management-routes.js";
+import { BadRequestError } from "./errors.js";
 import {
   closeInferenceProfileSessionResponseSchema,
   listInferenceProfileSessionsResponseSchema,
@@ -50,11 +61,6 @@ import {
 } from "./inference-profile-session-routes.js";
 import { inferenceProfileSessionResponseSchema } from "./inference-profile-session-schema.js";
 import type { RouteDefinition } from "./types.js";
-import { mock } from "bun:test";
-import { addMessage, clearAll, createConversation, getConversation } from "../../persistence/conversation-crud.js";
-import { enforcePolicy } from "../auth/route-policy.js";
-import type { AuthContext, Scope } from "../auth/types.js";
-import { BadRequestError } from "./errors.js";
 
 // ---------------------------------------------------------------------------
 // DB bootstrap
@@ -524,8 +530,6 @@ describe("DELETE /v1/conversations/:id (deleteConversation)", () => {
   });
 });
 
-
-
 /**
  * Safety tests for DELETE /v1/conversations (clear all conversations).
  *
@@ -536,11 +540,8 @@ describe("DELETE /v1/conversations/:id (deleteConversation)", () => {
  * - Correct header clears data
  */
 
-
 // Auth is NOT disabled — we need enforcePolicy to actually check scopes.
 let authDisabled = false;
-
-
 
 /** Look up a route's policy by endpoint+method on the route module's ROUTES. */
 function routePolicy(endpoint: string, method?: string) {

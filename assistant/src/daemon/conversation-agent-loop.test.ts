@@ -1,24 +1,20 @@
-import { afterAll, describe, mock, test } from "bun:test";
-import { expect, mock } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
+
 import { z } from "zod";
+
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { CompactionCircuit } from "../agent/compaction-circuit.js";
 import type { AgentEvent, AgentLoopRunResult } from "../agent/loop.js";
-import type { ContentBlock, Message, ProviderResponse } from "../providers/types.js";
+import type {
+  ContentBlock,
+  Message,
+  ProviderResponse,
+} from "../providers/types.js";
 import { Conversation } from "./conversation.js";
 
 describe("src/daemon/conversation-agent-loop.test.ts", () => {
   test("folded in batch 39", () => {});
 });
-
-
-
-
-
-
-
-
-
 
 // Track all messages persisted to DB via addMessage (single-shot writes).
 let persistedMessages: Array<{ role: string; content: string }> = [];
@@ -28,11 +24,7 @@ let persistedMessages: Array<{ role: string; content: string }> = [];
 let reservedRowContent: Map<string, string> = new Map();
 let reserveCounter = 0;
 
-
-
-
 // Mock AgentLoop that simulates abort after first of multiple tool calls
-
 
 function makeConversation(): Conversation {
   const provider = {
@@ -171,19 +163,30 @@ describe("abort tool result persistence", () => {
   });
 });
 
-
 // Snapshot the real namespaces before registering the fakes: this file drives
 // the ORCHESTRATOR through a canned AgentLoop, and the combined test run shares
 // mock.module state across files — the afterAll below hands the real modules
 // back so the co-located suites (which test the real loop) stay untouched.
-const realAgentLoopModule = { ...await import("../agent/loop.js") };
-const realWindowManagerModule = { ...await import("../plugins/defaults/compaction/window-manager.js") };
-const realCrudModule = { ...await import("../persistence/conversation-crud.js") };
-const realQueriesModule = { ...await import("../persistence/conversation-queries.js") };
-const realRegistryModule = { ...await import("../providers/registry.js") };
-const realSystemPromptModule = { ...await import("../prompts/system-prompt.js") };
-const realTurnCommitModule = { ...await import("../workspace/turn-commit.js") };
-const realGitServiceModule = { ...await import("../workspace/git-service.js") };
+const realAgentLoopModule = { ...(await import("../agent/loop.js")) };
+const realWindowManagerModule = {
+  ...(await import("../plugins/defaults/compaction/window-manager.js")),
+};
+const realCrudModule = {
+  ...(await import("../persistence/conversation-crud.js")),
+};
+const realQueriesModule = {
+  ...(await import("../persistence/conversation-queries.js")),
+};
+const realRegistryModule = { ...(await import("../providers/registry.js")) };
+const realSystemPromptModule = {
+  ...(await import("../prompts/system-prompt.js")),
+};
+const realTurnCommitModule = {
+  ...(await import("../workspace/turn-commit.js")),
+};
+const realGitServiceModule = {
+  ...(await import("../workspace/git-service.js")),
+};
 
 mock.module("../providers/registry.js", () => ({
   getProvider: () => ({ name: "mock-provider" }),
@@ -357,9 +360,15 @@ mock.module("../agent/loop.js", () => ({
 
 afterAll(() => {
   mock.module("../agent/loop.js", () => realAgentLoopModule);
-  mock.module("../plugins/defaults/compaction/window-manager.js", () => realWindowManagerModule);
+  mock.module(
+    "../plugins/defaults/compaction/window-manager.js",
+    () => realWindowManagerModule,
+  );
   mock.module("../persistence/conversation-crud.js", () => realCrudModule);
-  mock.module("../persistence/conversation-queries.js", () => realQueriesModule);
+  mock.module(
+    "../persistence/conversation-queries.js",
+    () => realQueriesModule,
+  );
   mock.module("../providers/registry.js", () => realRegistryModule);
   mock.module("../prompts/system-prompt.js", () => realSystemPromptModule);
   mock.module("../workspace/turn-commit.js", () => realTurnCommitModule);
