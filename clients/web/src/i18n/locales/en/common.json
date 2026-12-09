@@ -368,12 +368,8 @@
     "copyError": "Could not copy the name. Type it into Discord instead."
   },
   "diskPressureBanner": {
-    "acknowledge": "Acknowledge",
-    "acknowledging": "Acknowledging...",
     "cleanupBody": "Prompt your assistant to free up space before it runs out and enters a locked state.",
     "cleanupTitle": "Cleanup mode is active",
-    "criticalBody": "Your assistant will enter a locked state if it runs out of storage.",
-    "criticalModalDescription": "Your assistant will enter a locked state if it runs out of storage. You should either prompt your assistant to free up space or increase your storage.",
     "criticalTitle": "Storage is critically low",
     "dontShowAgain": "Don't show again",
     "manageStorage": "Manage Storage",

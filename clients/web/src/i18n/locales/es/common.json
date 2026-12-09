@@ -366,12 +366,8 @@
     "copyError": "No se pudo copiar el nombre. Escríbelo en Discord en su lugar."
   },
   "diskPressureBanner": {
-    "acknowledge": "Reconocer",
-    "acknowledging": "Reconociendo...",
     "cleanupBody": "Pide a tu asistente que libere espacio antes de que se agote y entre en un estado bloqueado.",
     "cleanupTitle": "El modo de limpieza está activo",
-    "criticalBody": "Tu asistente entrará en un estado bloqueado si se queda sin almacenamiento.",
-    "criticalModalDescription": "Tu asistente entrará en un estado bloqueado si se queda sin almacenamiento. Debes pedir a tu asistente que libere espacio o aumentar tu almacenamiento.",
     "criticalTitle": "El almacenamiento está críticamente bajo",
     "dontShowAgain": "No mostrar de nuevo",
     "manageStorage": "Gestionar almacenamiento",
