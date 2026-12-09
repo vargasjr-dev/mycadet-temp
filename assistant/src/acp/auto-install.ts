@@ -2,7 +2,7 @@
  * Sandboxed auto-install for known ACP adapter binaries.
  *
  * When a spawn fails preflight with `binary_not_found`, callers (the
- * `acp_spawn` tool and the `/v1/acp/spawn` route) call
+ * `/v1/acp/spawn` route and the CLI's `acp spawn` command through it) call
  * `resolveAgentWithAutoInstall(agentId)`, which performs a ONE-TIME global
  * install of the mapped adapter package via `bun`, then re-resolves and
  * continues. After the install the adapter is a normal trusted binary on
@@ -200,9 +200,9 @@ export interface ResolveWithAutoInstallResult {
 /**
  * Resolve an ACP agent id, silently auto-installing the mapped adapter
  * package when (and only when) the failure is a missing allowlisted binary.
- * Shared by the `acp_spawn` tool and the `/v1/acp/spawn` route so the
- * resolve-install-re-resolve flow has a single implementation; callers map
- * the result to their transport (tool error result vs. HTTP error class).
+ * Shared by every spawn path (the `/v1/acp/spawn` route and the CLI's
+ * `acp spawn` command through it) so the resolve-install-re-resolve flow has
+ * a single implementation; callers map the result to their transport.
  */
 export async function resolveAgentWithAutoInstall(
   agentId: string,

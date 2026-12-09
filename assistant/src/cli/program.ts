@@ -6,6 +6,7 @@ import { Command } from "commander";
 
 import { getWorkspaceDir } from "../util/layout.js";
 import { APP_VERSION } from "../version.js";
+import { registerAcpCommand } from "./commands/acp.js";
 import { registerAppsCommand } from "./commands/apps.js";
 import { registerAttachmentCommand } from "./commands/attachment.js";
 import { registerAuditCommand } from "./commands/audit.js";
@@ -93,6 +94,7 @@ Examples:
   registerAuditCommand(program);
   registerAuthCommand(program);
   registerAvatarCommand(program);
+  registerAcpCommand(program);
   registerBashCommand(program);
   registerBrowserCommand(program);
   registerCacheCommand(program);

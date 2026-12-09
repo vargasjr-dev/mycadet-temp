@@ -185,27 +185,6 @@ export async function withCurrentAuthMarkers<
   return judged;
 }
 
-export function getAcpSessionSnapshot(
-  acpSessionId: string,
-  opts: SnapshotOptions = {},
-): AcpSessionSnapshot | undefined {
-  const manager = getAcpSessionManager();
-  const snapshotOptions = {
-    includeEventLog: opts.includeEventLog ?? true,
-  };
-  const live = manager.getStatus().find((state) => state.id === acpSessionId);
-  if (live) {
-    return fromLiveState(live, manager, snapshotOptions);
-  }
-
-  const row = getDb()
-    .select()
-    .from(acpSessionHistory)
-    .where(eq(acpSessionHistory.id, acpSessionId))
-    .get();
-  return row ? snapshotHistoryRow(row, snapshotOptions) : undefined;
-}
-
 export function listAcpSessionSnapshots(opts: {
   limit: number;
   conversationId?: string;

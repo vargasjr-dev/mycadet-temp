@@ -2,10 +2,10 @@
  * Inject required env vars for an ACP agent and preflight that they're set.
  *
  * Called by every code path that hands an `AcpAgentConfig` to
- * `AcpSessionManager.spawn`. There are TWO such paths today — the HTTP
- * route `/v1/acp/spawn` (`runtime/routes/acp-routes.ts:spawnSession`) and
- * the skill tool `acp_spawn` (`tools/acp/spawn.ts:executeAcpSpawn`) — and
- * before this helper existed the env-injection logic lived inline in the
+ * `AcpSessionManager.spawn` — the HTTP route `/v1/acp/spawn`
+ * (`runtime/routes/acp-routes.ts:spawnSession`) and the assistant CLI's
+ * `acp spawn` command, which dials that route over IPC — and before this
+ * helper existed the env-injection logic lived inline in the
  * route only. The skill-tool path bypassed it entirely, so spawns landed
  * with no `CLAUDE_CODE_OAUTH_TOKEN`, the SDK rejected the first prompt
  * with "Authentication required", and the subprocess died as a zombie
