@@ -1,6 +1,736 @@
-import { describe, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { filterSkillsByEnabledPlugins, type SkillSummary } from "./skills.js";
+import { z } from "zod";
+
+import type { SkillSummary } from "./skills.js";
+
+const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
+
+const noopLogger = {
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+  debug: () => {},
+  trace: () => {},
+  fatal: () => {},
+  child: () => noopLogger,
+};
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const realLogger = require("../util/logger.js");
+mock.module("../util/logger.js", () => ({
+  ...realLogger,
+  getLogger: () => noopLogger,
+  getCliLogger: () => noopLogger,
+  truncateForLog: (v: string) => v,
+  initLogger: () => {},
+  pruneOldLogFiles: () => 0,
+}));
+
+const {
+  filterSkillsByEnabledPlugins,
+  loadSkillCatalog,
+  loadSkillBySelector,
+  resolveSkillSelector,
+} = await import("./skills.js");
+
+/** Return only user-installed skills — the workspace source. Bundled skills and
+ * plugin-resident skills (e.g. the documents plugin's document-editor) ship with
+ * the product and are excluded. */
+function loadUserSkillCatalog() {
+  return loadSkillCatalog().filter((s) => s.source === "workspace");
+}
+
+function writeSkill(
+  skillId: string,
+  name: string,
+  description: string,
+  body: string = "Skill body",
+): void {
+  const skillDir = join(TEST_DIR, "skills", skillId);
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(
+    join(skillDir, "SKILL.md"),
+    `---\nname: "${name}"\ndescription: "${description}"\n---\n\n${body}\n`,
+  );
+}
+
+describe("skills catalog loading", () => {
+  beforeEach(() => {
+    mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
+  });
+
+  afterEach(() => {
+    const skillsDir = join(TEST_DIR, "skills");
+    if (existsSync(skillsDir)) {
+      rmSync(skillsDir, { recursive: true, force: true });
+    }
+  });
+
+  test("discovers valid skill directories alphabetically", () => {
+    writeSkill("zeta", "Zeta Skill", "Zeta");
+    writeSkill("alpha", "Alpha Skill", "Alpha");
+
+    const catalog = loadUserSkillCatalog();
+    expect(catalog.map((skill) => skill.id)).toEqual(["alpha", "zeta"]);
+  });
+
+  test("parses supported host platforms from Cadet metadata", () => {
+    const skillDir = join(TEST_DIR, "skills", "platform-skill");
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(
+      join(skillDir, "SKILL.md"),
+      `---
+name: platform-skill
+description: Platform-specific skill
+metadata:
+  cadet:
+    platforms:
+      - macos
+      - linux
+---
+
+Skill body
+`,
+    );
+
+    const skill = loadUserSkillCatalog().find(
+      (entry) => entry.id === "platform-skill",
+    );
+    expect(skill?.platforms).toEqual(["macos", "linux"]);
+  });
+
+  test("ignores stale SKILLS.md while discovering valid skill directories", () => {
+    writeSkill("first", "First Skill", "First");
+    writeSkill("second", "Second Skill", "Second");
+    writeFileSync(
+      join(TEST_DIR, "skills", "SKILLS.md"),
+      "- second\n- missing\n",
+    );
+
+    const catalog = loadUserSkillCatalog();
+    expect(catalog.map((skill) => skill.id)).toEqual(["first", "second"]);
+  });
+
+  test("workspace skill overrides bundled skill with the same id", () => {
+    writeSkill(
+      "skill-management",
+      "Custom Skill Management",
+      "Workspace override",
+    );
+
+    const skill = loadSkillCatalog().find((s) => s.id === "skill-management");
+    expect(skill).toBeDefined();
+    expect(skill!.source).toBe("workspace");
+    expect(skill!.name).toBe("Custom Skill Management");
+    expect(skill!.bundled).toBeUndefined();
+  });
+
+  test("discovers symlinked skill directories that point inside $CADET_WORKSPACE_DIR/skills", () => {
+    const internalSkillDir = join(
+      TEST_DIR,
+      "skills",
+      ".linked-targets",
+      "internal-skill",
+    );
+    mkdirSync(internalSkillDir, { recursive: true });
+    writeFileSync(
+      join(internalSkillDir, "SKILL.md"),
+      '---\nname: "Internal Linked Skill"\ndescription: "Inside skills root."\n---\n\nLoad me.\n',
+    );
+
+    symlinkSync(internalSkillDir, join(TEST_DIR, "skills", "linked-skill"));
+
+    const catalog = loadUserSkillCatalog();
+    expect(catalog).toHaveLength(1);
+    expect(catalog[0].id).toBe("linked-skill");
+    expect(catalog[0].name).toBe("Internal Linked Skill");
+  });
+
+  test("does not discover symlinked skill directories that point outside $CADET_WORKSPACE_DIR/skills", () => {
+    const externalSkillDir = join(TEST_DIR, "outside", "external-skill");
+    mkdirSync(externalSkillDir, { recursive: true });
+    writeFileSync(
+      join(externalSkillDir, "SKILL.md"),
+      '---\nname: "External Skill"\ndescription: "Outside skills root."\n---\n\nDo not load.\n',
+    );
+
+    symlinkSync(externalSkillDir, join(TEST_DIR, "skills", "linked-skill"));
+
+    const catalog = loadUserSkillCatalog();
+    expect(catalog).toHaveLength(0);
+  });
+
+  test("rejects symlinked SKILL.md files that point outside $CADET_WORKSPACE_DIR/skills", () => {
+    const linkedSkillDir = join(TEST_DIR, "skills", "linked-file-skill");
+    mkdirSync(linkedSkillDir, { recursive: true });
+
+    const outsideDir = join(TEST_DIR, "outside");
+    mkdirSync(outsideDir, { recursive: true });
+    const externalSkillFile = join(outsideDir, "external-skill.md");
+    writeFileSync(
+      externalSkillFile,
+      '---\nname: "External File Skill"\ndescription: "Outside skills root."\n---\n\nDo not load.\n',
+    );
+
+    symlinkSync(externalSkillFile, join(linkedSkillDir, "SKILL.md"));
+
+    const catalog = loadUserSkillCatalog();
+    expect(catalog).toHaveLength(0);
+  });
+});
+
+describe("workspace skills", () => {
+  function writeWorkspaceSkill(
+    skillId: string,
+    name: string,
+    description: string,
+    body: string = "Workspace skill body",
+  ): void {
+    const skillDir = join(TEST_DIR, "skills", skillId);
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(
+      join(skillDir, "SKILL.md"),
+      `---\nname: "${name}"\ndescription: "${description}"\n---\n\n${body}\n`,
+    );
+  }
+
+  beforeEach(() => {
+    mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
+  });
+
+  afterEach(() => {
+    const skillsDir = join(TEST_DIR, "skills");
+    if (existsSync(skillsDir)) {
+      rmSync(skillsDir, { recursive: true, force: true });
+    }
+    const outsideDir = join(TEST_DIR, "outside");
+    if (existsSync(outsideDir)) {
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  test("resolveSkillSelector finds workspace skills", () => {
+    writeWorkspaceSkill(
+      "ws-resolve",
+      "Workspace Resolve",
+      "Resolvable workspace skill",
+    );
+
+    const result = resolveSkillSelector("ws-resolve");
+    expect(result.skill).toBeDefined();
+    expect(result.skill!.id).toBe("ws-resolve");
+    expect(result.skill!.source).toBe("workspace");
+  });
+
+  test("loadSkillBySelector loads workspace skill body without isOutsideSkillsRoot rejection", () => {
+    writeWorkspaceSkill(
+      "ws-load",
+      "Loadable Workspace",
+      "Can be loaded",
+      "Full workspace body here",
+    );
+
+    const result = loadSkillBySelector("ws-load");
+    expect(result.error).toBeUndefined();
+    expect(result.skill).toBeDefined();
+    expect(result.skill!.id).toBe("ws-load");
+    expect(result.skill!.body).toBe("Full workspace body here");
+    expect(result.skill!.source).toBe("workspace");
+  });
+});
+
+describe("plugin-resident skills", () => {
+  const pluginsDir = join(TEST_DIR, "plugins");
+
+  /**
+   * Materialize a skill on disk inside an installed plugin directory:
+   * `plugins/<plugin>/skills/<skillId>/SKILL.md`. A `package.json` is written
+   * for the plugin by default since that is the install gate the discovery
+   * scan keys on; pass `withPackageJson: false` to simulate a stray directory.
+   */
+  function writePluginSkill(
+    pluginName: string,
+    skillId: string,
+    name: string,
+    description: string,
+    body: string = "Plugin skill body",
+    {
+      withPackageJson = true,
+      packageName,
+    }: { withPackageJson?: boolean; packageName?: string } = {},
+  ): void {
+    const pluginDir = join(pluginsDir, pluginName);
+    mkdirSync(pluginDir, { recursive: true });
+    if (withPackageJson) {
+      writeFileSync(
+        join(pluginDir, "package.json"),
+        JSON.stringify({ name: packageName ?? pluginName, version: "1.0.0" }),
+      );
+    }
+    const skillDir = join(pluginDir, "skills", skillId);
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(
+      join(skillDir, "SKILL.md"),
+      `---\nname: "${name}"\ndescription: "${description}"\n---\n\n${body}\n`,
+    );
+  }
+
+  beforeEach(() => {
+    mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
+  });
+
+  afterEach(() => {
+    for (const dir of [join(TEST_DIR, "skills"), pluginsDir]) {
+      if (existsSync(dir)) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("discovers skills shipped inside an installed plugin, attributed to it", () => {
+    writePluginSkill("demo", "demo", "Demo", "Demo mode");
+
+    const skill = loadSkillCatalog().find((s) => s.id === "demo");
+    expect(skill).toBeDefined();
+    expect(skill!.source).toBe("plugin");
+    expect(skill!.owner).toEqual({ kind: "plugin", id: "demo" });
+  });
+
+  test("loadSkillBySelector loads a plugin-resident skill body", () => {
+    writePluginSkill(
+      "demo",
+      "demo",
+      "Demo",
+      "Terse mode",
+      "Full plugin skill body",
+    );
+
+    const result = loadSkillBySelector("demo");
+    expect(result.error).toBeUndefined();
+    expect(result.skill).toBeDefined();
+    expect(result.skill!.source).toBe("plugin");
+    expect(result.skill!.body).toBe("Full plugin skill body");
+    expect(result.skill!.owner).toEqual({ kind: "plugin", id: "demo" });
+  });
+
+  test("ignores plugin directories without a package.json (staging/stray dirs)", () => {
+    writePluginSkill(
+      "half-installed",
+      "ghost",
+      "Ghost",
+      "Should be skipped",
+      "body",
+      { withPackageJson: false },
+    );
+
+    const skill = loadSkillCatalog().find((s) => s.id === "ghost");
+    expect(skill).toBeUndefined();
+  });
+
+  test("surfaces plugin skills when package.json name differs from the directory", () => {
+    // A plugin is installed under its slug (marketplace name or GitHub path
+    // leaf), which routinely differs from its authored `package.json` name —
+    // e.g. cognee installs to `cognee`/`mycadet` while its package is
+    // named `cognee-memory`. The skill must still surface, attributed to the
+    // install directory (the identity every other surface uses).
+    writePluginSkill("demo", "demo", "Demo", "Demo mode", "body", {
+      packageName: "demo-installer",
+    });
+
+    const skill = loadSkillCatalog().find((s) => s.id === "demo");
+    expect(skill).toBeDefined();
+    expect(skill!.source).toBe("plugin");
+    expect(skill!.owner).toEqual({ kind: "plugin", id: "demo" });
+  });
+
+  test("warns when a plugin directory is missing package.json", () => {
+    const warnings: unknown[][] = [];
+    const originalWarn = noopLogger.warn;
+    noopLogger.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      writePluginSkill(
+        "the-force",
+        "software-engineering",
+        "Software Engineering",
+        "Engineering workflow",
+        "body",
+        { withPackageJson: false },
+      );
+
+      const skill = loadSkillCatalog().find(
+        (s) => s.id === "software-engineering",
+      );
+      expect(skill).toBeUndefined();
+
+      const warnedForDir = warnings.some(
+        (args) =>
+          typeof args[0] === "object" &&
+          args[0] !== null &&
+          "pluginDir" in args[0] &&
+          z
+            .looseObject({ pluginDir: z.string() })
+            .parse(args[0])
+            .pluginDir.endsWith("the-force") &&
+          typeof args[1] === "string" &&
+          args[1].includes("missing package.json"),
+      );
+      expect(warnedForDir).toBe(true);
+    } finally {
+      noopLogger.warn = originalWarn;
+    }
+  });
+
+  test("does not load resident skills from a plugin disabled via .disabled", () => {
+    writePluginSkill("demo", "demo", "Demo", "Demo mode");
+    writeFileSync(join(pluginsDir, "demo", ".disabled"), "");
+
+    const skill = loadSkillCatalog().find((s) => s.id === "demo");
+    expect(skill).toBeUndefined();
+  });
+
+  test("workspace skill overrides a plugin-resident skill with the same id", () => {
+    const wsSkillDir = join(TEST_DIR, "skills", "shared-id");
+    mkdirSync(wsSkillDir, { recursive: true });
+    writeFileSync(
+      join(wsSkillDir, "SKILL.md"),
+      `---\nname: "Workspace Wins"\ndescription: "Workspace version"\n---\n\nbody\n`,
+    );
+    writePluginSkill("demo", "shared-id", "Plugin Loses", "Plugin version");
+
+    const skill = loadSkillCatalog().find((s) => s.id === "shared-id");
+    expect(skill).toBeDefined();
+    expect(skill!.source).toBe("workspace");
+    expect(skill!.name).toBe("Workspace Wins");
+  });
+});
+
+describe("tool manifest detection", () => {
+  beforeEach(() => {
+    mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
+  });
+
+  afterEach(() => {
+    const skillsDir = join(TEST_DIR, "skills");
+    if (existsSync(skillsDir)) {
+      rmSync(skillsDir, { recursive: true, force: true });
+    }
+  });
+
+  test("attaches toolManifest metadata when valid TOOLS.json is present", () => {
+    writeSkill("with-tools", "Tool Skill", "Skill with tools");
+    const toolsJson = {
+      version: 1,
+      tools: [
+        {
+          name: "run-lint",
+          description: "Runs linting",
+          category: "quality",
+          risk: "low",
+          input_schema: { type: "object", properties: {} },
+          executor: "lint.sh",
+          execution_target: "host",
+        },
+        {
+          name: "run-test",
+          description: "Runs tests",
+          category: "quality",
+          risk: "medium",
+          input_schema: { type: "object", properties: {} },
+          executor: "test.sh",
+          execution_target: "sandbox",
+        },
+      ],
+    };
+    writeFileSync(
+      join(TEST_DIR, "skills", "with-tools", "TOOLS.json"),
+      JSON.stringify(toolsJson),
+    );
+
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "with-tools");
+    expect(skill).toBeDefined();
+    expect(skill!.toolManifest).toEqual({
+      present: true,
+      valid: true,
+      toolCount: 2,
+      toolNames: ["run-lint", "run-test"],
+      versionHash: expect.stringMatching(/^v1:[0-9a-f]{64}$/),
+    });
+  });
+
+  test("marks toolManifest as invalid when TOOLS.json fails to parse", () => {
+    writeSkill("bad-tools", "Bad Tool Skill", "Skill with invalid tools");
+    writeFileSync(
+      join(TEST_DIR, "skills", "bad-tools", "TOOLS.json"),
+      "{ not valid json !!!",
+    );
+
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "bad-tools");
+    expect(skill).toBeDefined();
+    expect(skill!.toolManifest).toEqual({
+      present: true,
+      valid: false,
+      toolCount: 0,
+      toolNames: [],
+      versionHash: expect.stringMatching(/^v1:[0-9a-f]{64}$/),
+    });
+  });
+
+  test("marks toolManifest as invalid when TOOLS.json has schema errors", () => {
+    writeSkill(
+      "schema-error",
+      "Schema Error Skill",
+      "Skill with schema errors",
+    );
+    // Valid JSON but missing required fields
+    writeFileSync(
+      join(TEST_DIR, "skills", "schema-error", "TOOLS.json"),
+      JSON.stringify({ version: 1, tools: [{ name: "incomplete" }] }),
+    );
+
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "schema-error");
+    expect(skill).toBeDefined();
+    expect(skill!.toolManifest).toEqual({
+      present: true,
+      valid: false,
+      toolCount: 0,
+      toolNames: [],
+      versionHash: expect.stringMatching(/^v1:[0-9a-f]{64}$/),
+    });
+  });
+
+  test("does not set toolManifest when TOOLS.json is absent", () => {
+    writeSkill("no-tools", "No Tool Skill", "Skill without tools");
+
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "no-tools");
+    expect(skill).toBeDefined();
+    expect(skill!.toolManifest).toBeUndefined();
+  });
+
+  test("versionHash is a v1: prefixed string when TOOLS.json is valid", () => {
+    writeSkill(
+      "hash-valid",
+      "Hash Valid Skill",
+      "Skill with valid tools for hash check",
+    );
+    const toolsJson = {
+      version: 1,
+      tools: [
+        {
+          name: "hash-tool",
+          description: "A tool for hash testing",
+          category: "test",
+          risk: "low",
+          input_schema: { type: "object", properties: {} },
+          executor: "run.sh",
+          execution_target: "host",
+        },
+      ],
+    };
+    writeFileSync(
+      join(TEST_DIR, "skills", "hash-valid", "TOOLS.json"),
+      JSON.stringify(toolsJson),
+    );
+
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "hash-valid");
+    expect(skill).toBeDefined();
+    expect(skill!.toolManifest).toBeDefined();
+    expect(typeof skill!.toolManifest!.versionHash).toBe("string");
+    expect(skill!.toolManifest!.versionHash).toMatch(/^v1:[0-9a-f]{64}$/);
+  });
+
+  test("versionHash is computed even when TOOLS.json is invalid", () => {
+    writeSkill(
+      "hash-invalid",
+      "Hash Invalid Skill",
+      "Skill with invalid tools for hash check",
+    );
+    writeFileSync(
+      join(TEST_DIR, "skills", "hash-invalid", "TOOLS.json"),
+      "{ broken json",
+    );
+
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "hash-invalid");
+    expect(skill).toBeDefined();
+    expect(skill!.toolManifest).toBeDefined();
+    expect(skill!.toolManifest!.valid).toBe(false);
+    // Hash is based on the directory content, not manifest validity
+    expect(typeof skill!.toolManifest!.versionHash).toBe("string");
+    expect(skill!.toolManifest!.versionHash).toMatch(/^v1:[0-9a-f]{64}$/);
+  });
+
+  test("toolManifest is undefined when TOOLS.json is absent (no hash computed)", () => {
+    writeSkill(
+      "hash-absent",
+      "Hash Absent Skill",
+      "Skill without tools for hash check",
+    );
+
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "hash-absent");
+    expect(skill).toBeDefined();
+    expect(skill!.toolManifest).toBeUndefined();
+  });
+});
+
+describe("includes frontmatter parsing", () => {
+  beforeEach(() => {
+    mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
+  });
+
+  afterEach(() => {
+    const skillsDir = join(TEST_DIR, "skills");
+    if (existsSync(skillsDir)) {
+      rmSync(skillsDir, { recursive: true, force: true });
+    }
+  });
+
+  function writeSkillWithIncludes(skillId: string, includes: string): void {
+    const skillDir = join(TEST_DIR, "skills", skillId);
+    mkdirSync(skillDir, { recursive: true });
+    // includes lives inside metadata.cadet, matching buildSkillMarkdown output.
+    // The raw includes string is interpolated directly so tests can pass both
+    // valid and intentionally malformed values.
+    const metadata = `{"cadet":{"includes":${includes}}}`;
+    writeFileSync(
+      join(skillDir, "SKILL.md"),
+      `---\nname: "${skillId}"\ndescription: "test"\nmetadata: ${metadata}\n---\n\nBody.\n`,
+    );
+  }
+
+  test("parses valid includes array", () => {
+    writeSkillWithIncludes("parent", '["child-a", "child-b"]');
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "parent");
+    expect(skill).toBeDefined();
+    expect(skill!.includes).toEqual(["child-a", "child-b"]);
+  });
+
+  test("trims whitespace in includes entries", () => {
+    writeSkillWithIncludes("parent", '["  child-a  ", " child-b "]');
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "parent");
+    expect(skill!.includes).toEqual(["child-a", "child-b"]);
+  });
+
+  test("removes empty strings from includes", () => {
+    writeSkillWithIncludes("parent", '["child-a", "", "  ", "child-b"]');
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "parent");
+    expect(skill!.includes).toEqual(["child-a", "child-b"]);
+  });
+
+  test("deduplicates includes preserving first-seen order", () => {
+    writeSkillWithIncludes("parent", '["child-a", "child-b", "child-a"]');
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "parent");
+    expect(skill!.includes).toEqual(["child-a", "child-b"]);
+  });
+
+  test("returns undefined for invalid JSON", () => {
+    writeSkillWithIncludes("parent", "not-json");
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "parent");
+    expect(skill!.includes).toBeUndefined();
+  });
+
+  test("returns undefined for non-array JSON", () => {
+    writeSkillWithIncludes("parent", '"just-a-string"');
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "parent");
+    expect(skill!.includes).toBeUndefined();
+  });
+
+  test("returns undefined for array with non-string elements", () => {
+    writeSkillWithIncludes("parent", "[123, true]");
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "parent");
+    expect(skill!.includes).toBeUndefined();
+  });
+
+  test("returns undefined for empty array", () => {
+    writeSkillWithIncludes("parent", "[]");
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "parent");
+    expect(skill!.includes).toBeUndefined();
+  });
+
+  test("skill without includes has undefined includes", () => {
+    writeSkill("no-includes", "No Includes", "Test");
+    const catalog = loadUserSkillCatalog();
+    const skill = catalog.find((s) => s.id === "no-includes");
+    expect(skill!.includes).toBeUndefined();
+  });
+});
+
+describe("category frontmatter parsing", () => {
+  beforeEach(() => {
+    mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
+  });
+
+  afterEach(() => {
+    const skillsDir = join(TEST_DIR, "skills");
+    if (existsSync(skillsDir)) {
+      rmSync(skillsDir, { recursive: true, force: true });
+    }
+  });
+
+  function writeSkillWithCategory(skillId: string, category: string): void {
+    const skillDir = join(TEST_DIR, "skills", skillId);
+    mkdirSync(skillDir, { recursive: true });
+    const metadata = `{"cadet":{"category":${category}}}`;
+    writeFileSync(
+      join(skillDir, "SKILL.md"),
+      `---\nname: "${skillId}"\ndescription: "test"\nmetadata: ${metadata}\n---\n\nBody.\n`,
+    );
+  }
+
+  test("parses category from metadata.cadet", () => {
+    writeSkillWithCategory("categorized", '"productivity"');
+    const skill = loadUserSkillCatalog().find((s) => s.id === "categorized");
+    expect(skill!.category).toBe("productivity");
+  });
+
+  test("trims whitespace in category", () => {
+    writeSkillWithCategory("padded", '"  email  "');
+    const skill = loadUserSkillCatalog().find((s) => s.id === "padded");
+    expect(skill!.category).toBe("email");
+  });
+
+  test("returns undefined for empty category", () => {
+    writeSkillWithCategory("empty", '"  "');
+    const skill = loadUserSkillCatalog().find((s) => s.id === "empty");
+    expect(skill!.category).toBeUndefined();
+  });
+
+  test("returns undefined for non-string category", () => {
+    writeSkillWithCategory("numeric", "42");
+    const skill = loadUserSkillCatalog().find((s) => s.id === "numeric");
+    expect(skill!.category).toBeUndefined();
+  });
+
+  test("skill without category has undefined category", () => {
+    writeSkill("no-category", "No Category", "Test");
+    const skill = loadUserSkillCatalog().find((s) => s.id === "no-category");
+    expect(skill!.category).toBeUndefined();
+  });
+});
 
 function makeSkill(
   id: string,

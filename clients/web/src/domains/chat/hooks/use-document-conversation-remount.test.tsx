@@ -3,6 +3,7 @@ import {
   beforeEach,
   describe,
   expect,
+  jest,
   mock,
   spyOn,
   test,
@@ -14,7 +15,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
 } from "@testing-library/react";
 import { useEffect, useRef } from "react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
@@ -161,6 +161,7 @@ const selection = useResolvedAssistantStore.getState();
 const viewer = useViewerStore.getState();
 let queryClient: QueryClient;
 beforeEach(() => {
+  jest.useFakeTimers();
   saved = { ...original };
   pendingWrite = undefined;
   finishPendingWrite = undefined;
@@ -204,6 +205,7 @@ afterEach(async () => {
   viewport.restore();
   queryClient.clear();
   mock.restore();
+  jest.useRealTimers();
   useResolvedAssistantStore.setState(selection, true);
   useViewerStore.setState(viewer, true);
 });
@@ -245,14 +247,16 @@ describe("document editor history remount", () => {
     async (stage) => {
       const { resolve: finishWrite } = holdWrite();
       const page = renderSession();
-      const input = await screen.findByRole("textbox", {
+      await act(async () => {});
+      const input = screen.getByRole("textbox", {
         name: "Document body",
       });
       fireEvent.change(input, { target: { value: "Latest local body" } });
       if (stage === "in flight") {
-        await waitFor(() => expect(write).toHaveBeenCalledTimes(1), {
-          timeout: 10000,
+        await act(async () => {
+          jest.advanceTimersByTime(2_000);
         });
+        expect(write).toHaveBeenCalledTimes(1);
       }
       fireEvent.click(
         screen.getByRole("button", { name: "View conversation" }),
@@ -269,11 +273,12 @@ describe("document editor history remount", () => {
       expect(screen.getByRole("textbox", { name: "Document body" })).toBe(
         input,
       );
-      // Let the debounce start the held write before releasing it, then
-      // flush the resulting editor paint in the same act scope.
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1), {
-        timeout: 10000,
+      // The held write's 1s debounce fires deterministically under fake
+      // timers; release it and flush the resulting editor paint in one act.
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
       });
+      expect(write).toHaveBeenCalledTimes(1);
       await act(async () => finishWrite());
       expect(saved.content).toBe("Latest local body");
       const reopenedInput = screen.getByRole("textbox", {
@@ -284,10 +289,10 @@ describe("document editor history remount", () => {
         target: { value: "Latest local body with another edit" },
       });
       page.unmount();
-      await waitFor(
-        () => expect(saved.content).toBe("Latest local body with another edit"),
-        { timeout: 10000 },
-      );
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(saved.content).toBe("Latest local body with another edit");
     },
   );
 
@@ -296,7 +301,8 @@ describe("document editor history remount", () => {
     async (mode) => {
       const { resolve: finishWrite } = holdWrite();
       const page = renderSession(mode);
-      const first = await screen.findByRole("textbox", {
+      await act(async () => {});
+      const first = screen.getByRole("textbox", {
         name: "Document body",
       });
       if (mode === "recovery") {
@@ -306,9 +312,10 @@ describe("document editor history remount", () => {
       }
       fireEvent.change(first, { target: { value: "Latest saved body" } });
       fireEvent.click(screen.getByRole("button", { name: "Close document" }));
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1), {
-        timeout: 10000,
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
       });
+      expect(write).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole("button", { name: "Open document" }));
       await act(async () => {});
       expect(
@@ -316,7 +323,8 @@ describe("document editor history remount", () => {
       ).toBeNull();
       expect(load).toHaveBeenCalledTimes(1);
       await act(async () => finishWrite());
-      const input = await screen.findByRole("textbox", {
+      await act(async () => {});
+      const input = screen.getByRole("textbox", {
         name: "Document body",
       });
       expect((input as HTMLTextAreaElement).value).toBe("Latest saved body");
@@ -327,10 +335,10 @@ describe("document editor history remount", () => {
         },
       });
       page.unmount();
-      await waitFor(
-        () => expect(saved.content).toBe("Latest saved body with another edit"),
-        { timeout: 10000 },
-      );
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(saved.content).toBe("Latest saved body with another edit");
       expect(write).toHaveBeenCalledTimes(2);
     },
   );
@@ -340,27 +348,26 @@ describe("document editor history remount", () => {
     async (mode) => {
       const { reject: failWrite } = holdWrite();
       renderSession(mode);
-      fireEvent.change(
-        await screen.findByRole("textbox", { name: "Document body" }),
-        {
-          target: { value: "Unsaved edit" },
-        },
-      );
+      await act(async () => {});
+      fireEvent.change(screen.getByRole("textbox", { name: "Document body" }), {
+        target: { value: "Unsaved edit" },
+      });
       fireEvent.click(
         screen.getByRole("button", {
           name: mode === "conversation" ? "Leave session" : "Close document",
         }),
       );
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1), {
-        timeout: 10000,
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
       });
+      expect(write).toHaveBeenCalledTimes(1);
       fireEvent.click(
         screen.getByRole("button", {
           name: mode === "conversation" ? "Back" : "Open document",
         }),
       );
       await act(async () => failWrite(new Error("offline")));
-      const retry = await screen.findByRole("button", {
+      const retry = screen.getByRole("button", {
         name: mode === "conversation" ? "Retry" : "Try again",
       });
       expect(
@@ -374,7 +381,8 @@ describe("document editor history remount", () => {
       expect(load).toHaveBeenCalledTimes(1);
       pendingWrite = undefined;
       fireEvent.click(retry);
-      const input = await screen.findByRole("textbox", {
+      await act(async () => {});
+      const input = screen.getByRole("textbox", {
         name: "Document body",
       });
       expect((input as HTMLTextAreaElement).value).toBe("Unsaved edit");
@@ -387,16 +395,15 @@ describe("document editor history remount", () => {
   test("leaving while waiting for a prior save cannot load or reopen the document", async () => {
     const { resolve: finishWrite } = holdWrite();
     renderSession();
-    fireEvent.change(
-      await screen.findByRole("textbox", { name: "Document body" }),
-      {
-        target: { value: "Latest saved body" },
-      },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Leave session" }));
-    await waitFor(() => expect(write).toHaveBeenCalledTimes(1), {
-      timeout: 10000,
+    await act(async () => {});
+    fireEvent.change(screen.getByRole("textbox", { name: "Document body" }), {
+      target: { value: "Latest saved body" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Leave session" }));
+    await act(async () => {
+      jest.advanceTimersByTime(2_000);
+    });
+    expect(write).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     fireEvent.click(screen.getByRole("button", { name: "Leave session" }));
     await act(async () => finishWrite());
@@ -410,16 +417,15 @@ describe("document editor history remount", () => {
     async (outcome) => {
       const { resolve: finishWrite } = holdWrite();
       const page = renderSession();
-      fireEvent.change(
-        await screen.findByRole("textbox", { name: "Document body" }),
-        {
-          target: { value: "Latest saved body" },
-        },
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Leave session" }));
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1), {
-        timeout: 10000,
+      await act(async () => {});
+      fireEvent.change(screen.getByRole("textbox", { name: "Document body" }), {
+        target: { value: "Latest saved body" },
       });
+      fireEvent.click(screen.getByRole("button", { name: "Leave session" }));
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(write).toHaveBeenCalledTimes(1);
       if (outcome === "completed") {
         await act(async () => finishWrite());
       }
@@ -432,7 +438,8 @@ describe("document editor history remount", () => {
         expect(load).toHaveBeenCalledTimes(1);
         await act(async () => finishWrite());
       }
-      const input = await screen.findByRole("textbox", {
+      await act(async () => {});
+      const input = screen.getByRole("textbox", {
         name: "Document body",
       });
       expect((input as HTMLTextAreaElement).value).toBe("Latest saved body");
@@ -443,10 +450,10 @@ describe("document editor history remount", () => {
         },
       });
       page.unmount();
-      await waitFor(
-        () => expect(saved.content).toBe("Latest saved body with another edit"),
-        { timeout: 10000 },
-      );
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(saved.content).toBe("Latest saved body with another edit");
       expect(write).toHaveBeenCalledTimes(2);
     },
   );

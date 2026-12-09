@@ -107,10 +107,12 @@ const mockSkillTool: Tool = {
 registerSkillTools("test-skill", [mockSkillTool]);
 
 // Register a mock bundled skill-origin tool for testing strict mode + bundled
-// policy. `app-builder` is a real entry under `bundled-skills/`, so
-// `loadSkillCatalog()` reports it as `bundled: true` and the permission
-// checker derives `isSkillBundled = true` from the registry's ownersByName
-// map (populated by `registerSkillTools`) without any per-tool stamp.
+// policy. The owning skill id `test-bundled-skill` does not exist on disk —
+// the loadSkillCatalog spy below appends a synthetic `bundled: true` catalog
+// entry for it, so the permission checker derives `isSkillBundled = true`
+// from the registry's ownersByName map (populated by `registerSkillTools`)
+// without any per-tool stamp or any real bundled skill. This file must not
+// depend on bundled-skills/ contents: the bundled set is headed for removal.
 const mockBundledSkillTool: Tool = {
   name: "skill_bundled_test_tool",
   description: "A test bundled skill tool",
@@ -120,7 +122,31 @@ const mockBundledSkillTool: Tool = {
   input_schema: { type: "object" as const, properties: {} },
   execute: async () => ({ content: "ok", isError: false }),
 };
-registerSkillTools("app-builder", [mockBundledSkillTool]);
+registerSkillTools("test-bundled-skill", [mockBundledSkillTool]);
+
+// Append a synthetic bundled skill to the real catalog so the fixture above
+// classifies as bundled without anchoring on a real bundled-skills/ entry.
+// Spy on the namespace import (same pattern as the persona resolver spy
+// above) rather than `mock.module`, and append instead of replacing so every
+// other check() in this file still sees the real catalog.
+import * as skillsModule from "../config/skills.js";
+const realLoadSkillCatalog = skillsModule.loadSkillCatalog;
+const loadSkillCatalogSpy = spyOn(
+  skillsModule,
+  "loadSkillCatalog",
+).mockImplementation(() => [
+  ...realLoadSkillCatalog(),
+  {
+    id: "test-bundled-skill",
+    name: "test-bundled-skill",
+    displayName: "Test Bundled Skill",
+    description: "A synthetic bundled skill for the strict-mode fixture",
+    directoryPath: "/synthetic/test-bundled-skill",
+    skillFilePath: "/synthetic/test-bundled-skill/SKILL.md",
+    bundled: true,
+    source: "bundled",
+  },
+]);
 
 // Register CU tools so check() can look them up in the tool registry
 // instead of falling through to Medium (unknown tool).
@@ -155,6 +181,7 @@ function writeSkill(
 // implementation when they import from the module namespace.
 afterAll(() => {
   guardianPathSpy.mockRestore();
+  loadSkillCatalogSpy.mockRestore();
 });
 
 describe("Permission Checker", () => {

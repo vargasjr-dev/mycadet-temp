@@ -27,6 +27,16 @@ import type { HostCuProxy } from "../daemon/host-cu-proxy.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import * as gatewayClient from "../ipc/gateway-client.js";
 import {
+  AssistantEventHub,
+  assistantEventHub,
+} from "../runtime/assistant-event-hub.js";
+import type { AuthContext } from "../runtime/auth/types.js";
+import * as pendingInteractions from "../runtime/pending-interactions.js";
+import {
+  handleSendMessage,
+  sendMessageResponseSchema,
+} from "../runtime/routes/conversation-routes.js";
+import {
   addMessage,
   findMessageIdByClientMessageId,
   getConversation,
@@ -47,16 +57,6 @@ import {
   conversations,
   messages,
 } from "./schema/conversations.js";
-import {
-  AssistantEventHub,
-  assistantEventHub,
-} from "../runtime/assistant-event-hub.js";
-import type { AuthContext } from "../runtime/auth/types.js";
-import * as pendingInteractions from "../runtime/pending-interactions.js";
-import {
-  handleSendMessage,
-  sendMessageResponseSchema,
-} from "../runtime/routes/conversation-routes.js";
 
 const testDir = process.env.CADET_WORKSPACE_DIR!;
 const conversationsDir = join(testDir, "conversations");
