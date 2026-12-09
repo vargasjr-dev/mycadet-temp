@@ -45,6 +45,7 @@ mock.module("./jobs-store.js", () => ({
 }));
 
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 
 import {
   deleteMemoryCheckpoint,
@@ -52,6 +53,7 @@ import {
   setMemoryCheckpoint,
 } from "./checkpoints.js";
 import { createConversation } from "./conversation-crud.js";
+import { batchSetConversationPlacement } from "./conversation-crud.js";
 import { ensureGroupMigration } from "./conversation-group-migration.js";
 import { searchConversations } from "./conversation-queries.js";
 import {
@@ -1611,5 +1613,250 @@ describe("conversation list ordering ignores display_order", () => {
       "pin-new",
       "pin-old",
     ]);
+  });
+});
+
+await initializeDb();
+ensureGroupMigration();
+
+/**
+ * `originChannel` is what lets each sidebar channel card fetch its own rows,
+ * and what lets the Chats card ask for the ones no channel claimed.
+ *
+ * The asymmetry under test: `origin_channel` is deliberately NULL at insert so
+ * an inbound message can claim the conversation for its channel, and migration
+ * 288 settles the unclaimed ones to 'cadet' at daemon startup. So NULL means
+ * "not yet attributed", and between one boot and the next it is what most rows
+ * carry. Reading `cadet` strictly would leave every one of them in no section
+ * at all: not native, not any channel.
+ */
+describe("listConversations originChannel filter", () => {
+  beforeEach(() => {
+    getDb().delete(conversations).run();
+  });
+
+  /** Set `origin_channel` directly; `createConversation` leaves it unset. */
+  function stamp(id: string, originChannel: string | null): void {
+    getDb()
+      .update(conversations)
+      .set({ originChannel })
+      .where(eq(conversations.id, id))
+      .run();
+  }
+
+  function listedIds(originChannel: string): string[] {
+    return listConversations({ originChannel }).map((c) => c.id);
+  }
+
+  test("cadet matches rows that were never attributed", () => {
+    createConversation({ id: "conv-unattributed", source: "user" });
+    stamp("conv-unattributed", null);
+
+    expect(listedIds("cadet")).toEqual(["conv-unattributed"]);
+  });
+
+  test("cadet matches rows explicitly stamped cadet", () => {
+    createConversation({ id: "conv-native", source: "user" });
+    stamp("conv-native", "cadet");
+
+    expect(listedIds("cadet")).toEqual(["conv-native"]);
+  });
+
+  /* The whole point: an unattributed row and a stamped native row are the same
+     section. Asserting both are returned together, rather than each alone,
+     is what fails if the predicate goes back to a strict equality. */
+  test("cadet returns unattributed and stamped rows together", () => {
+    createConversation({ id: "conv-native", source: "user" });
+    stamp("conv-native", "cadet");
+    createConversation({ id: "conv-unattributed", source: "user" });
+    stamp("conv-unattributed", null);
+
+    expect(listedIds("cadet").sort()).toEqual([
+      "conv-native",
+      "conv-unattributed",
+    ]);
+  });
+
+  test("cadet does not claim a row belonging to a channel", () => {
+    createConversation({ id: "conv-slack", source: "user" });
+    stamp("conv-slack", "slack");
+
+    expect(listedIds("cadet")).toEqual([]);
+  });
+
+  /* Only `cadet` is tolerant. A row is claimed for a channel by that channel
+     alone, so there is no ambiguity for the others to absorb - and a tolerant
+     `slack` would pull every unattributed row into the Slack card. */
+  test("a channel matches exactly and never absorbs unattributed rows", () => {
+    createConversation({ id: "conv-slack", source: "user" });
+    stamp("conv-slack", "slack");
+    createConversation({ id: "conv-unattributed", source: "user" });
+    stamp("conv-unattributed", null);
+
+    expect(listedIds("slack")).toEqual(["conv-slack"]);
+  });
+});
+
+/**
+ * Filing a background or scheduled conversation into a section the user reads
+ * promotes it durably.
+ *
+ * Placement into Pinned or a custom group stamps `surfaced_at`, so the
+ * promotion outlives the placement that caused it: taking the conversation
+ * back out returns it to Recents rather than hiding it. Demotion is the
+ * mirror image, and filing into `system:background` / `system:scheduled`
+ * clears the stamp.
+ *
+ * The cases below pin both edges. Under-promoting hides a conversation the
+ * user deliberately filed somewhere; over-promoting drags hidden automation
+ * into the sidebar, so the "what promotion must not do" block is as
+ * load-bearing as the rest.
+ */
+
+await initializeDb();
+
+function seedRoutedBackground(title: string, type: "background" | "scheduled") {
+  const conv = createConversation({ title, conversationType: type });
+  rawRun(
+    "test:routeToSystemBucket",
+    "UPDATE conversations SET group_id = ? WHERE id = ?",
+    type === "scheduled" ? "system:scheduled" : "system:background",
+    conv.id,
+  );
+  return conv;
+}
+
+/** Titles the sidebar's standard listing would render. */
+function visibleTitles(): string[] {
+  return listConversations({ limit: 100 }).map((c) => c.title ?? "");
+}
+
+function titlesInGroup(groupId: string): string[] {
+  return listConversations({ limit: 100, groupId }).map((c) => c.title ?? "");
+}
+
+beforeEach(() => {
+  getDb().delete(conversations).run();
+});
+
+describe("pinning a background conversation", () => {
+  test("shows it in Pinned", () => {
+    const conv = seedRoutedBackground("bg-job", "background");
+    expect(visibleTitles()).toEqual([]);
+
+    batchSetConversationPlacement([{ id: conv.id, groupId: "system:pinned" }]);
+
+    expect(titlesInGroup("system:pinned")).toEqual(["bg-job"]);
+  });
+
+  test("unpinning lands it in Recents rather than hiding it again", () => {
+    const conv = seedRoutedBackground("bg-job", "background");
+    batchSetConversationPlacement([{ id: conv.id, groupId: "system:pinned" }]);
+
+    batchSetConversationPlacement([{ id: conv.id, groupId: "system:all" }]);
+
+    expect(titlesInGroup("system:all")).toEqual(["bg-job"]);
+  });
+});
+
+describe("filing a background conversation into a custom group", () => {
+  test("shows it in that group", () => {
+    const group = createGroup("Car Chat");
+    const conv = seedRoutedBackground("bg-job", "background");
+
+    batchSetConversationPlacement([{ id: conv.id, groupId: group.id }]);
+
+    expect(titlesInGroup(group.id)).toEqual(["bg-job"]);
+  });
+
+  test("removing it from the group lands it in Recents rather than losing it", () => {
+    const group = createGroup("Car Chat");
+    const conv = seedRoutedBackground("bg-job", "background");
+    batchSetConversationPlacement([{ id: conv.id, groupId: group.id }]);
+
+    batchSetConversationPlacement([{ id: conv.id, groupId: "system:all" }]);
+
+    expect(titlesInGroup("system:all")).toEqual(["bg-job"]);
+    expect(visibleTitles()).toEqual(["bg-job"]);
+  });
+
+  test("applies to scheduled conversations too", () => {
+    const group = createGroup("Morning Briefs");
+    const conv = seedRoutedBackground("sched-job", "scheduled");
+
+    batchSetConversationPlacement([{ id: conv.id, groupId: group.id }]);
+    batchSetConversationPlacement([{ id: conv.id, groupId: "system:all" }]);
+
+    expect(titlesInGroup("system:all")).toEqual(["sched-job"]);
+  });
+});
+
+describe("what promotion must not do", () => {
+  test("filing into system:background still demotes", () => {
+    const conv = seedRoutedBackground("bg-job", "background");
+    // Promote first, so the demotion has something to undo.
+    batchSetConversationPlacement([{ id: conv.id, groupId: "system:pinned" }]);
+    expect(titlesInGroup("system:pinned")).toEqual(["bg-job"]);
+
+    batchSetConversationPlacement([
+      { id: conv.id, groupId: "system:background" },
+    ]);
+
+    expect(visibleTitles()).toEqual([]);
+  });
+
+  test("a background conversation nobody placed anywhere stays hidden", () => {
+    seedRoutedBackground("untouched", "background");
+
+    expect(visibleTitles()).toEqual([]);
+  });
+
+  test("moving to system:all does not by itself promote", () => {
+    // Removal is not a promotion: a row that was never filed into a section
+    // the user reads must not become visible just by being moved out of its
+    // system bucket.
+    const conv = seedRoutedBackground("bg-job", "background");
+
+    batchSetConversationPlacement([{ id: conv.id, groupId: "system:all" }]);
+
+    expect(visibleTitles()).toEqual([]);
+  });
+
+  test("unpinning through the legacy isPinned path still lands in Recents", () => {
+    // Old clients send `isPinned: false` with no `groupId`, and that branch
+    // restores the row's original system bucket to keep its provenance. It
+    // deliberately does not clear the promotion: unpinning is not a demotion,
+    // so the conversation belongs in Recents afterwards, the same as the
+    // modern path that sends `groupId: "system:all"`.
+    //
+    // The row therefore sits in `system:background` while remaining visible.
+    // That is the intended split: the bucket records where the conversation
+    // came from, `surfaced_at` records that the user promoted it, and only
+    // an explicit demotion clears the latter.
+    const conv = seedRoutedBackground("bg-job", "background");
+    batchSetConversationPlacement([{ id: conv.id, groupId: "system:pinned" }]);
+
+    batchSetConversationPlacement([{ id: conv.id, isPinned: false }]);
+
+    expect(visibleTitles()).toEqual(["bg-job"]);
+    expect(titlesInGroup("system:all")).toEqual(["bg-job"]);
+  });
+
+  test("standard conversations are not stamped as surfaced", () => {
+    // They are already visible, so stamping them would leave `surfaced_at`
+    // meaning nothing.
+    const group = createGroup("Car Chat");
+    const conv = createConversation("plain-chat");
+
+    batchSetConversationPlacement([{ id: conv.id, groupId: group.id }]);
+
+    const row = z
+      .looseObject({ surfaced_at: z.union([z.number(), z.null()]) })
+      .parse(
+        getDb()
+          .all(`SELECT surfaced_at FROM conversations WHERE id = '${conv.id}'`)
+          .at(0),
+      );
+    expect(row.surfaced_at).toBeNull();
   });
 });

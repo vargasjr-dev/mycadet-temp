@@ -9,6 +9,12 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import {
+  markActivationTurnComplete,
+  readActivationProgress,
+  startActivationTask,
+} from "../activation/progress-store.js";
+import type { ActivationTaskProgress } from "../api/responses/activation.js";
 import type {
   TurnChannelContext,
   TurnInterfaceContext,
@@ -29,6 +35,14 @@ import {
 import { getMessages } from "./conversation-crud.js";
 import { clearAll } from "./conversation-crud.js";
 import { ensureConversationExists } from "./conversation-crud.js";
+import {
+  deleteConversation,
+  deleteConversationGently,
+} from "./conversation-crud.js";
+import {
+  getConversationOriginChannel,
+  setConversationOriginChannelIfUnset,
+} from "./conversation-crud.js";
 import { getDb } from "./db-connection.js";
 import { getMemoryDb } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
@@ -712,5 +726,283 @@ describe("conversation & message ids use UUIDv7", () => {
       skipIndexing: true,
     });
     expect(m.id).toBe(requestId);
+  });
+});
+
+/**
+ * The activation checklist records which task was launched into which
+ * conversation in a workspace file no database cascade reaches. A delete that
+ * skipped it would leave the task's row stuck on Working, pointing at a
+ * conversation the user can no longer open and offering no way to launch the
+ * task again.
+ *
+ * The cleanup hangs off the shared delete primitives rather than the route, so
+ * every caller (route, retrospective GC, cleanup jobs) cleans up, and it is
+ * best-effort like the rest of the post-transaction cleanup: these tests wait
+ * for it rather than awaiting it.
+ */
+
+// Keep the rest of the module real; only the Qdrant collection drop is
+// replaced, so `clearAll` does not reach for a lexical index that is not
+// running here.
+
+await initializeDb();
+
+function taskRecord(taskId: string): ActivationTaskProgress | undefined {
+  return readActivationProgress().tasks[taskId];
+}
+
+async function waitFor(predicate: () => boolean): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    if (predicate()) {
+      return;
+    }
+    await Bun.sleep(10);
+  }
+  throw new Error("Timed out waiting for the activation checklist to settle");
+}
+
+/** A conversation with a `started` checklist task pointing at it. */
+async function seedStartedTask(taskId: string): Promise<string> {
+  const conversation = createConversation(`activation-${taskId}`);
+  await startActivationTask({ taskId, conversationId: conversation.id });
+  expect(taskRecord(taskId)).toMatchObject({
+    status: "started",
+    conversationId: conversation.id,
+  });
+  return conversation.id;
+}
+
+/** A conversation whose checklist task already finished in it. */
+async function seedDoneTask(taskId: string): Promise<string> {
+  const conversationId = await seedStartedTask(taskId);
+  await markActivationTurnComplete({
+    conversationId,
+    toolCallCount: 2,
+    endedAwaitingUser: false,
+    artifacts: [],
+  });
+  expect(taskRecord(taskId)).toMatchObject({ status: "done", stepCount: 2 });
+  return conversationId;
+}
+
+describe("deleteConversation releases the checklist task", () => {
+  test("a started task returns to Todo and can be launched again", async () => {
+    const taskId = "delete-started";
+    const conversationId = await seedStartedTask(taskId);
+    const other = await seedStartedTask("delete-started-other");
+
+    deleteConversation(conversationId);
+    await waitFor(() => taskRecord(taskId) === undefined);
+
+    // Scoped to the conversation being deleted.
+    expect(taskRecord("delete-started-other")).toMatchObject({
+      status: "started",
+      conversationId: other,
+    });
+
+    // Todo again, so the row is launchable.
+    const relaunched = createConversation("activation-relaunch");
+    await startActivationTask({ taskId, conversationId: relaunched.id });
+    expect(taskRecord(taskId)).toMatchObject({
+      status: "started",
+      conversationId: relaunched.id,
+    });
+  });
+
+  test("a finished task keeps its history and loses only the dead link", async () => {
+    const taskId = "delete-done";
+    const conversationId = await seedDoneTask(taskId);
+
+    deleteConversation(conversationId);
+    await waitFor(() => taskRecord(taskId)?.conversationId === "");
+
+    expect(taskRecord(taskId)).toMatchObject({
+      status: "done",
+      stepCount: 2,
+      conversationId: "",
+    });
+  });
+});
+
+describe("deleteConversationGently releases the checklist task", () => {
+  test("the off-loop path clears the same state as the synchronous one", async () => {
+    const taskId = "delete-gently";
+    const conversationId = await seedStartedTask(taskId);
+
+    await deleteConversationGently(conversationId);
+    await waitFor(() => taskRecord(taskId) === undefined);
+  });
+});
+
+describe("clearAll releases every checklist task", () => {
+  test("started tasks go, finished ones keep their history", async () => {
+    await seedStartedTask("clear-all-started");
+    await seedDoneTask("clear-all-done");
+
+    await clearAll();
+    await waitFor(
+      () => readActivationProgress().tasks["clear-all-started"] === undefined,
+    );
+
+    expect(taskRecord("clear-all-done")).toMatchObject({
+      status: "done",
+      stepCount: 2,
+      conversationId: "",
+    });
+  });
+});
+
+/**
+ * Conversation provenance is stated at creation.
+ *
+ * `createConversation` accepts the origin so the row is attributed from the
+ * moment it exists, rather than being patched afterward by
+ * `setConversationOriginChannelIfUnset` on the first inbound message. See
+ * JARVIS-1466 for why the post-hoc path leaves the column in a third
+ * "not yet attributed" state that different readers resolve in opposite
+ * directions.
+ *
+ * The omitted-origin case is pinned deliberately: while call sites are being
+ * migrated, omitting the argument has to behave exactly as it did before the
+ * parameter existed, or migrating them stops being safe to do piecemeal.
+ */
+
+await initializeDb();
+
+describe("stating the origin at creation (folded scope)", () => {
+  /** The raw column, not the parsed accessor, so NULL stays distinguishable. */
+  function rawOriginChannel(id: string): string | null {
+    const row = z
+      .looseObject({ origin_channel: z.union([z.null(), z.string()]) })
+      .optional()
+      .parse(
+        getDb()
+          .all(`SELECT origin_channel FROM conversations WHERE id = '${id}'`)
+          .at(0),
+      );
+    return row?.origin_channel ?? null;
+  }
+
+  beforeEach(() => {
+    getDb().delete(conversations).run();
+  });
+
+  describe("stating the origin at creation", () => {
+    test("stamps a native conversation", () => {
+      const conv = createConversation({ title: "in-app", origin: "cadet" });
+
+      expect(rawOriginChannel(conv.id)).toBe("cadet");
+    });
+
+    test("stamps an external channel", () => {
+      const conv = createConversation({ title: "from-slack", origin: "slack" });
+
+      expect(rawOriginChannel(conv.id)).toBe("slack");
+    });
+
+    test("a stamped row is attributed before any message arrives", () => {
+      // The point of the change: the row is already correct, so nothing has to
+      // run afterward to make it so.
+      const conv = createConversation({ title: "from-slack", origin: "slack" });
+
+      expect(getConversationOriginChannel(conv.id)).toBe("slack");
+    });
+  });
+
+  describe("inheriting the origin from a parent", () => {
+    test("a fork lands on its parent's channel", () => {
+      const parent = createConversation({
+        title: "parent",
+        origin: "telegram",
+      });
+
+      const fork = createConversation({
+        title: "fork",
+        origin: { inheritFrom: parent.id },
+      });
+
+      expect(rawOriginChannel(fork.id)).toBe("telegram");
+    });
+
+    test("inheriting from a native parent stays native", () => {
+      const parent = createConversation({ title: "parent", origin: "cadet" });
+
+      const fork = createConversation({
+        title: "fork",
+        origin: { inheritFrom: parent.id },
+      });
+
+      expect(rawOriginChannel(fork.id)).toBe("cadet");
+    });
+
+    test("a parent whose own origin is unset yields an unset origin", () => {
+      // Faithful inheritance, not an error. Most rows sit unattributed until a
+      // message claims them or startup sweeps them, so treating this as a
+      // failure would break the majority of forks and subagent spawns.
+      const parent = createConversation({ title: "unattributed-parent" });
+
+      const fork = createConversation({
+        title: "fork",
+        origin: { inheritFrom: parent.id },
+      });
+
+      expect(rawOriginChannel(fork.id)).toBeNull();
+    });
+
+    test("a parent that does not exist fails the insert rather than defaulting", () => {
+      // Defaulting here would be a trust grant, not a cosmetic guess:
+      // `recoverRestingTrustContext` recovers INTERNAL_GUARDIAN_TRUST_CONTEXT
+      // for the native channel, so a fork of a remote conversation whose parent
+      // we failed to read would come back as the guardian's own on every later
+      // wake and boot-resume.
+      expect(() =>
+        createConversation({
+          title: "orphan",
+          origin: { inheritFrom: "no-such-conversation" },
+        }),
+      ).toThrow(/Cannot inherit conversation origin/);
+    });
+
+    test("a remote parent's fork does not become native", () => {
+      // The property that matters for trust, stated directly.
+      const parent = createConversation({ title: "parent", origin: "slack" });
+
+      const fork = createConversation({
+        title: "fork",
+        origin: { inheritFrom: parent.id },
+      });
+
+      expect(rawOriginChannel(fork.id)).not.toBe("cadet");
+      expect(rawOriginChannel(fork.id)).toBe("slack");
+    });
+  });
+
+  describe("callers that have not been migrated yet", () => {
+    test("omitting the origin leaves the column unset", () => {
+      const conv = createConversation({ title: "unmigrated" });
+
+      expect(rawOriginChannel(conv.id)).toBeNull();
+    });
+
+    test("attribution still claims an unstamped row", () => {
+      const conv = createConversation({ title: "unmigrated" });
+
+      setConversationOriginChannelIfUnset(conv.id, "slack");
+
+      expect(rawOriginChannel(conv.id)).toBe("slack");
+    });
+
+    test("attribution does not overwrite an origin stated at creation", () => {
+      // The `isNull` guard is what makes stamping and attribution able to
+      // coexist during the migration: a row that already knows its origin is
+      // never re-claimed by a later message.
+      const conv = createConversation({ title: "from-slack", origin: "slack" });
+
+      setConversationOriginChannelIfUnset(conv.id, "telegram");
+
+      expect(rawOriginChannel(conv.id)).toBe("slack");
+    });
   });
 });

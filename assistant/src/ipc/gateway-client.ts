@@ -14,12 +14,10 @@ import {
   type ClassifyRiskIpcParams,
   type ClassifyRiskIpcResponse,
   ClassifyRiskIpcResponseSchema,
-  ListWebhookRoutesIpcResponseSchema,
   type RegisterWebhookRouteIpcParams,
   RegisterWebhookRouteIpcResponseSchema,
   type TunnelStatusIpcResponse,
   TunnelStatusIpcResponseSchema,
-  UnregisterWebhookRouteIpcResponseSchema,
   type WebhookIngressRoute,
 } from "@mycadet/gateway-client";
 import {
@@ -170,14 +168,6 @@ export type IpcRegisterWebhookRouteResult =
   | { ok: true; disabled: false; route: WebhookIngressRoute }
   | { ok: false; reason: WebhookRouteIpcFailureReason };
 
-export type IpcUnregisterWebhookRouteResult =
-  | { ok: true; removed: boolean }
-  | { ok: false; reason: WebhookRouteIpcFailureReason };
-
-export type IpcListWebhookRoutesResult =
-  | { ok: true; routes: WebhookIngressRoute[] }
-  | { ok: false; reason: WebhookRouteIpcFailureReason };
-
 function webhookRouteFailure(
   method: string,
   result: unknown,
@@ -210,31 +200,6 @@ export async function ipcRegisterWebhookRoute(
   return parsed.data.disabled
     ? { ok: true, disabled: true }
     : { ok: true, disabled: false, route: parsed.data.route };
-}
-
-/**
- * Drop a webhook subpath from the gateway registry. A successful call reports
- * whether a route was actually removed.
- */
-export async function ipcUnregisterWebhookRoute(
-  path: string,
-): Promise<IpcUnregisterWebhookRouteResult> {
-  const result = await ipcCall("unregister_webhook_route", { path });
-  const parsed = UnregisterWebhookRouteIpcResponseSchema.safeParse(result);
-  if (!parsed.success) {
-    return webhookRouteFailure("ipcUnregisterWebhookRoute", result, { path });
-  }
-  return { ok: true, removed: parsed.data.removed };
-}
-
-/** List every webhook subpath the gateway currently answers. */
-export async function ipcListWebhookRoutes(): Promise<IpcListWebhookRoutesResult> {
-  const result = await ipcCall("list_webhook_routes");
-  const parsed = ListWebhookRoutesIpcResponseSchema.safeParse(result);
-  if (!parsed.success) {
-    return webhookRouteFailure("ipcListWebhookRoutes", result);
-  }
-  return { ok: true, routes: parsed.data.routes };
 }
 
 // classify_risk is an idempotent, side-effect-free read, so a transient gateway

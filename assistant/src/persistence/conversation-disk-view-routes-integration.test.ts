@@ -10,53 +10,53 @@ import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { z } from "zod";
 
-import { assertNotLiveDb } from "./__tests__/assert-not-live-db.js";
-import { callHandler } from "./__tests__/helpers/call-route-handler.js";
-import { asConversation } from "./__tests__/helpers/mock-conversation.js";
-import { setConfig } from "./__tests__/helpers/set-config.js";
-import { createAssistantMessage } from "./agent/message-types.js";
-import type { AssistantEventEnvelope } from "./api/index.js";
+import { assertNotLiveDb } from "../__tests__/assert-not-live-db.js";
+import { callHandler } from "../__tests__/helpers/call-route-handler.js";
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { createAssistantMessage } from "../agent/message-types.js";
+import type { AssistantEventEnvelope } from "../api/index.js";
 import type {
   TurnChannelContext,
   TurnInterfaceContext,
-} from "./channels/types.js";
-import type { Conversation } from "./daemon/conversation.js";
-import type { EnqueueMessageOptions } from "./daemon/conversation-messaging.js";
-import { persistUserMessage } from "./daemon/conversation-messaging.js";
-import type { HostCuProxy } from "./daemon/host-cu-proxy.js";
-import type { TrustContext } from "./daemon/trust-context-types.js";
-import * as gatewayClient from "./ipc/gateway-client.js";
+} from "../channels/types.js";
+import type { Conversation } from "../daemon/conversation.js";
+import type { EnqueueMessageOptions } from "../daemon/conversation-messaging.js";
+import { persistUserMessage } from "../daemon/conversation-messaging.js";
+import type { HostCuProxy } from "../daemon/host-cu-proxy.js";
+import type { TrustContext } from "../daemon/trust-context-types.js";
+import * as gatewayClient from "../ipc/gateway-client.js";
 import {
   addMessage,
   findMessageIdByClientMessageId,
   getConversation,
   getMessages as readPersistedMessages,
   provenanceFromTrustContext,
-} from "./persistence/conversation-crud.js";
-import { getConversationDirPath } from "./persistence/conversation-directories.js";
-import { syncMessageToDisk } from "./persistence/conversation-disk-view.js";
+} from "./conversation-crud.js";
+import { getConversationDirPath } from "./conversation-directories.js";
+import { syncMessageToDisk } from "./conversation-disk-view.js";
 import {
   _resetFirstConversationSeenForTesting,
   getConversationByKey,
   getOrCreateConversation as getOrCreateConversationMapping,
-} from "./persistence/conversation-key-store.js";
-import { getDb } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
+} from "./conversation-key-store.js";
+import { getDb } from "./db-connection.js";
+import { initializeDb } from "./db-init.js";
 import {
   conversationKeys,
   conversations,
   messages,
-} from "./persistence/schema/conversations.js";
+} from "./schema/conversations.js";
 import {
   AssistantEventHub,
   assistantEventHub,
-} from "./runtime/assistant-event-hub.js";
-import type { AuthContext } from "./runtime/auth/types.js";
-import * as pendingInteractions from "./runtime/pending-interactions.js";
+} from "../runtime/assistant-event-hub.js";
+import type { AuthContext } from "../runtime/auth/types.js";
+import * as pendingInteractions from "../runtime/pending-interactions.js";
 import {
   handleSendMessage,
   sendMessageResponseSchema,
-} from "./runtime/routes/conversation-routes.js";
+} from "../runtime/routes/conversation-routes.js";
 
 const testDir = process.env.CADET_WORKSPACE_DIR!;
 const conversationsDir = join(testDir, "conversations");
