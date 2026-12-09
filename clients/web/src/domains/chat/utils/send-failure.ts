@@ -25,11 +25,18 @@ export function classifySendFailure(
         "Your assistant is starting up or temporarily busy. Try again in a moment.",
     };
   }
-  if (status === 500 || status === 504) {
+  if (status === 500) {
     return {
       title: "Unexpected assistant error",
       message:
-        "Something unexpected went wrong at your assistant. Please try again.",
+        "The send request returned an internal error (HTTP 500). Check the conversation before sending again.",
+    };
+  }
+  if (status === 504) {
+    return {
+      title: "Message confirmation timed out",
+      message:
+        "The send request timed out (HTTP 504). Your message may still have gone through. Check the conversation before sending again.",
     };
   }
   return {

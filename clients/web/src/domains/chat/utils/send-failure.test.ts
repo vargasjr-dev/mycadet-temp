@@ -15,12 +15,22 @@ describe("classifySendFailure", () => {
     expect(failure.message).toMatch(/starting up or temporarily busy/);
   });
 
-  it("gives 500/504 an unexpected-error framing", () => {
-    for (const status of [500, 504]) {
-      const failure = classifySendFailure(status, undefined, undefined);
-      expect(failure.title).toBe("Unexpected assistant error");
-      expect(failure.message).toMatch(/unexpected/i);
-    }
+  it("shows HTTP 500 as an internal error", () => {
+    const failure = classifySendFailure(500, undefined, undefined);
+    expect(failure.title).toBe("Unexpected assistant error");
+    expect(failure.message).toContain("internal error (HTTP 500)");
+    expect(failure.message).toContain(
+      "Check the conversation before sending again.",
+    );
+  });
+
+  it("shows HTTP 504 as a timeout with uncertain delivery", () => {
+    const failure = classifySendFailure(504, undefined, undefined);
+    expect(failure.title).toBe("Message confirmation timed out");
+    expect(failure.message).toContain("timed out (HTTP 504)");
+    expect(failure.message).toContain(
+      "Your message may still have gone through.",
+    );
   });
 
   it("keeps the blocked framing for 4xx rejections", () => {
