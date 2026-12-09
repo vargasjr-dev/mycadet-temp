@@ -31,6 +31,7 @@ import {
   join,
   relative,
   resolve,
+  sep,
 } from "node:path";
 
 import { bridgeEmojiAppIcon } from "@mycadet/app-icons";
@@ -137,35 +138,53 @@ export function resolveEffectiveAppHtmlFromDir(sourceDir: string): string {
 }
 
 /**
- * Inline dist assets (main.js, main.css) into the compiled HTML so it can be
- * delivered as a self-contained string via loadHTMLString/SSE without needing
- * the client to resolve external script/stylesheet URLs.
+ * Read one dist asset for inlining. Returns null for external URLs
+ * (scheme or protocol-relative), paths escaping the dist directory, and
+ * missing files — the caller leaves the original tag untouched in those
+ * cases.
+ */
+function readDistAsset(distDir: string, href: string): string | null {
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) {
+    return null;
+  }
+  const resolved = resolve(distDir, href);
+  if (!resolved.startsWith(distDir + sep) || !existsSync(resolved)) {
+    return null;
+  }
+  return readFileSync(resolved, "utf-8");
+}
+
+/**
+ * Inline every local asset reference from the dist directory into the
+ * compiled HTML so it can be delivered as a self-contained string via
+ * loadHTMLString/SSE — that surface has no base URL, so external
+ * references like `./main.js` can't resolve and the app renders blank.
+ * Accepts both `main.js` and `./main.js` spellings and handles any dist
+ * asset (apps may ship data bundles like `data.js` alongside the entry
+ * module). Script tags keep their remaining attributes, so module vs
+ * classic type and document-order execution survive inlining.
  */
 export function inlineDistAssets(appDir: string, html: string): string {
-  const distDir = join(appDir, "dist");
+  const distDir = resolve(appDir, "dist");
 
-  // Inline main.js
-  const jsPath = join(distDir, "main.js");
-  if (existsSync(jsPath)) {
-    const js = readFileSync(jsPath, "utf-8").replace(
-      /<\/script>/g,
-      "<\\/script>",
-    );
-    html = html.replace(
-      /<script\s+type="module"\s+src="main\.js"\s*><\/script>/,
-      () => `<script type="module">${js}</script>`,
-    );
-  }
+  html = html.replace(
+    /<link\s+rel="stylesheet"\s+href="([^"]+)"\s*\/?>\s*/g,
+    (tag, href: string) => {
+      const css = readDistAsset(distDir, href);
+      return css === null ? tag : `<style>${css}</style>`;
+    },
+  );
 
-  // Inline main.css
-  const cssPath = join(distDir, "main.css");
-  if (existsSync(cssPath)) {
-    const css = readFileSync(cssPath, "utf-8");
-    html = html.replace(
-      /<link\s+rel="stylesheet"\s+href="main\.css"\s*>/,
-      () => `<style>${css}</style>`,
-    );
-  }
+  html = html.replace(
+    /<script([^>]*)\s+src="([^"]+)"([^>]*)>\s*<\/script>/g,
+    (tag, pre: string, src: string, post: string) => {
+      const js = readDistAsset(distDir, src);
+      if (js === null) {
+        return tag;
+      }
+      return `<script${pre}${post}>${js.replace(/<\/script>/g, "<\\/script>")}</script>`;
+    },
+  );
 
   return html;
 }

@@ -22,7 +22,12 @@ import {
   setConversation,
   setSubagentConversation,
 } from "../daemon/conversation-registry.js";
-import { createApp, getAppDirPath, readAppFileBytes } from "./app-store.js";
+import {
+  createApp,
+  getAppDirPath,
+  inlineDistAssets,
+  readAppFileBytes,
+} from "./app-store.js";
 import {
   addAppConversationId,
   getApp,
@@ -415,5 +420,113 @@ describe("isDirectAppConversation", () => {
     expect(loaded.conversationIds).toEqual(["conv-visible", "conv-fork"]);
     expect(loaded.inheritedConversationIds).toBeUndefined();
     expect(isDirectAppConversation(loaded, "conv-visible")).toBe(true);
+  });
+});
+
+let appDir: string;
+
+beforeEach(() => {
+  appDir = join(
+    tmpdir(),
+    `cadet-inline-dist-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
+  mkdirSync(join(appDir, "dist"), { recursive: true });
+});
+
+afterEach(() => {
+  rmSync(appDir, { recursive: true, force: true });
+});
+
+function writeDist(files: Record<string, string>): void {
+  for (const [name, contents] of Object.entries(files)) {
+    writeFileSync(join(appDir, "dist", name), contents);
+  }
+}
+
+describe("inlineDistAssets", () => {
+  test("inlines ./-prefixed module, data bundle, and stylesheet", () => {
+    writeDist({
+      "main.js": "paint(document.getElementById('app'));",
+      "data.js": "window.DATA = { n: 1 };",
+      "main.css": "body { color: red; }",
+    });
+    const html = inlineDistAssets(
+      appDir,
+      `<html><head><link rel="stylesheet" href="./main.css"/></head>` +
+        `<body><div id="app"></div>` +
+        `<script src="./data.js"></script>` +
+        `<script type="module" src="./main.js"></script></body></html>`,
+    );
+
+    expect(html).not.toContain("<link");
+    expect(html).not.toContain('src="');
+    expect(html).toContain("<style>body { color: red; }</style>");
+    expect(html).toContain("<script>window.DATA = { n: 1 };</script>");
+    expect(html).toContain(
+      "<script type=\"module\">paint(document.getElementById('app'));</script>",
+    );
+  });
+
+  test("still inlines the unprefixed main.js / main.css spelling", () => {
+    writeDist({ "main.js": "console.log(1);", "main.css": "h1 {}" });
+    const html = inlineDistAssets(
+      appDir,
+      `<link rel="stylesheet" href="main.css"/>` +
+        `<script type="module" src="main.js"></script>`,
+    );
+
+    expect(html).toContain("<style>h1 {}</style>");
+    expect(html).toContain('<script type="module">console.log(1);</script>');
+  });
+
+  test("preserves script order and classic-vs-module types", () => {
+    writeDist({ "a.js": "A;", "b.js": "B;" });
+    const html = inlineDistAssets(
+      appDir,
+      `<script src="./a.js"></script><script type="module" src="./b.js"></script>`,
+    );
+
+    expect(html.indexOf("A;")).toBeLessThan(html.indexOf("B;"));
+    expect(html).toContain("<script>A;</script>");
+    expect(html).toContain('<script type="module">B;</script>');
+  });
+
+  test("escapes closing script tags inside inlined JS", () => {
+    writeDist({ "main.js": "const s = '</script>';" });
+    const html = inlineDistAssets(
+      appDir,
+      `<script type="module" src="./main.js"></script>`,
+    );
+
+    expect(html).toContain("<\\/script>");
+    expect(html).not.toContain("'</script>'");
+  });
+
+  test("leaves external URLs and unresolvable assets untouched", () => {
+    writeDist({ "main.js": "OK;" });
+    const html = inlineDistAssets(
+      appDir,
+      `<link rel="stylesheet" href="https://cdn.example.com/x.css"/>` +
+        `<script src="./missing.js"></script>` +
+        `<script src="./main.js"></script>`,
+    );
+
+    expect(html).toContain("https://cdn.example.com/x.css");
+    expect(html).toContain('src="./missing.js"');
+    expect(html).toContain("<script>OK;</script>");
+  });
+
+  test("does not inline paths escaping the dist directory", () => {
+    writeDist({ "main.js": "OK;" });
+    mkdirSync(join(appDir, "secret"), { recursive: true });
+    writeFileSync(join(appDir, "secret", "leak.js"), "LEAK;");
+    const html = inlineDistAssets(
+      appDir,
+      `<script src="../secret/leak.js"></script><script src="./main.js"></script>`,
+    );
+
+    expect(html).toContain('src="../secret/leak.js"');
+    expect(html).not.toContain("LEAK;");
+    expect(html).toContain("<script>OK;</script>");
   });
 });
