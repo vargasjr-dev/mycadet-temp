@@ -109,6 +109,10 @@ import {
 } from "../../providers/inference/connections.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
 import { commitConfigWrite, ROUTES } from "./conversation-query-routes.js";
+import { spyOn } from "bun:test";
+import * as allowlistModule from "../../security/secret-allowlist.js";
+import { handleSetConfigByKey } from "./conversation-query-routes.js";
+import { BadRequestError } from "./errors.js";
 
 // Local subset: this test only exercises a single concept row.
 const sampleConcepts: MemoryV2ConceptRowRecord[] = sharedSampleConcepts.slice(
@@ -2140,3 +2144,232 @@ describe("persisted chat settings", () => {
     expect(initializeProvidersCalls).toBe(0);
   });
 });
+
+
+
+/**
+ * Daemon-side tests for the `config_set` and `config_allowlist_validate`
+ * IPC routes. Exercises input validation + error handling on the route
+ * handlers directly (Codex review feedback on PR #30262).
+ */
+
+
+// ---------------------------------------------------------------------------
+// Mocks for handleSetConfig's transitive deps
+// ---------------------------------------------------------------------------
+
+
+
+// ---------------------------------------------------------------------------
+// Spy on the allowlist module so we can drive throw / return paths
+// ---------------------------------------------------------------------------
+
+let mockAllowlistResult:
+  | {
+      kind: "ok";
+      value: Array<{ index: number; pattern: string; message: string }> | null;
+    }
+  | { kind: "throw"; error: Error } = { kind: "ok", value: null };
+
+// Spy on the REAL module so the route's import binding hits the spy; the
+// implementation reads `mockAllowlistResult` live, so per-test edits land
+// without resetting the spy.
+spyOn(allowlistModule, "validateAllowlistFile").mockImplementation(() => {
+  if (mockAllowlistResult.kind === "throw") {
+    throw mockAllowlistResult.error;
+  }
+  return mockAllowlistResult.value;
+});
+
+
+/**
+ * Replace the workspace config.json with exactly `config`. The route under
+ * test edits the raw file wholesale, so each test starts from a complete
+ * known file state rather than composing per-key seeds. Bumps the mtime
+ * monotonically so the loader's file-signature cache re-reads (same trick as
+ * helpers/set-config.ts).
+ */
+let mtimeSeq = 0;
+function seedRawConfigConfigSetRoute(config: Record<string, unknown>): void {
+  const path = join(process.env.CADET_WORKSPACE_DIR!, "config.json");
+  writeFileSync(path, JSON.stringify(config));
+  mtimeSeq += 1;
+  const stamp = new Date(Date.now() + mtimeSeq);
+  utimesSync(path, stamp, stamp);
+}
+
+const configSetRoute = ROUTES.find((r) => r.operationId === "config_set")!;
+const allowlistRoute = ROUTES.find(
+  (r) => r.operationId === "config_allowlist_validate",
+)!;
+
+// ---------------------------------------------------------------------------
+// config_set request validation
+// ---------------------------------------------------------------------------
+
+describe("config_set route - request validation", () => {
+  test("rejects body with missing value field (P2 - Codex)", async () => {
+    // Body has a path but no value key — would otherwise pass `undefined`
+    // through setNestedValue and silently drop the key on save.
+    await expect(
+      configSetRoute.handler({ body: { path: "foo.bar" } }),
+    ).rejects.toThrow(BadRequestError);
+    await expect(
+      configSetRoute.handler({ body: { path: "foo.bar" } }),
+    ).rejects.toThrow("`value` is required");
+  });
+
+  test("accepts body with explicit null value", async () => {
+    seedRawConfigConfigSetRoute({ heartbeat: { timezone: "America/New_York" } });
+    const result = await configSetRoute.handler({
+      body: { path: "heartbeat.timezone", value: null },
+    });
+    expect(result).toEqual({ ok: true });
+    const heartbeat = jsonObjectSchema.parse(loadRawConfig().heartbeat);
+    expect(heartbeat.timezone).toBeNull();
+  });
+
+  test("rejects body missing path field", async () => {
+    await expect(
+      configSetRoute.handler({ body: { value: "foo" } }),
+    ).rejects.toThrow(BadRequestError);
+  });
+
+  test("rejects body that is not a plain object", async () => {
+    await expect(
+      handleSetConfigByKey({
+        body: null,
+      }),
+    ).rejects.toThrow(BadRequestError);
+    await expect(
+      handleSetConfigByKey({
+        body: [],
+      }),
+    ).rejects.toThrow(BadRequestError);
+  });
+
+  test("accepts a normal scalar set and writes to raw config", async () => {
+    seedRawConfigConfigSetRoute({});
+    const result = await configSetRoute.handler({
+      body: { path: "calls.enabled", value: true },
+    });
+    expect(result).toEqual({ ok: true });
+    const calls = jsonObjectSchema.parse(loadRawConfig().calls);
+    expect(calls.enabled).toBe(true);
+  });
+
+  test("preserves user profiles and custom settings when setting unrelated key", async () => {
+    seedRawConfigConfigSetRoute({
+      llm: {
+        activeProfile: "my-custom-profile",
+        profiles: {
+          balanced: {
+            provider: "cadet",
+            model: "claude-sonnet-4-6",
+          },
+          "my-custom-profile": {
+            provider: "anthropic",
+            model: "claude-opus-4-6",
+            maxTokens: 32000,
+          },
+        },
+      },
+      memory: {
+        embeddings: { provider: "openai" },
+      },
+    });
+    const result = await configSetRoute.handler({
+      body: {
+        path: "memory.cleanup.llmRequestLogRetentionMs",
+        value: 86400000,
+      },
+    });
+    expect(result).toEqual({ ok: true });
+
+    const saved = loadRawConfig();
+    const llm = jsonObjectSchema.parse(saved.llm);
+    expect(llm.activeProfile).toBe("my-custom-profile");
+
+    const profiles = jsonObjectSchema.parse(llm.profiles);
+    expect(profiles["my-custom-profile"]).toEqual({
+      provider: "anthropic",
+      model: "claude-opus-4-6",
+      maxTokens: 32000,
+    });
+    expect(profiles.balanced).toEqual({
+      provider: "cadet",
+      model: "claude-sonnet-4-6",
+    });
+
+    const memory = jsonObjectSchema.parse(saved.memory);
+    expect(jsonObjectSchema.parse(memory.embeddings).provider).toBe("openai");
+    expect(
+      jsonObjectSchema.parse(memory.cleanup).llmRequestLogRetentionMs,
+    ).toBe(86400000);
+  });
+
+  test("preserves all top-level keys when setting a nested path", async () => {
+    seedRawConfigConfigSetRoute({
+      llm: { default: { provider: "anthropic" } },
+      calls: { enabled: true },
+      heartbeat: { activeHoursStart: 9, activeHoursEnd: 22 },
+    });
+    await configSetRoute.handler({
+      body: { path: "memory.cleanup.conversationRetentionDays", value: 30 },
+    });
+    const saved = loadRawConfig();
+    // The write is schema-canonical: the parse materializes section defaults
+    // around what the user set. The contract under test — a nested set may
+    // not drop or mangle unrelated top-level keys — is asserted leaf-wise.
+    expect(jsonObjectSchema.parse(saved.llm).default).toEqual({
+      provider: "anthropic",
+    });
+    expect(jsonObjectSchema.parse(saved.calls).enabled).toBe(true);
+    const heartbeat = jsonObjectSchema.parse(saved.heartbeat);
+    expect(heartbeat.activeHoursStart).toBe(9);
+    expect(heartbeat.activeHoursEnd).toBe(22);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// config_allowlist_validate error handling
+// ---------------------------------------------------------------------------
+
+describe("config_allowlist_validate route - error handling", () => {
+  test("returns parseError when validateAllowlistFile throws (P3 - Codex)", () => {
+    mockAllowlistResult = {
+      kind: "throw",
+      error: new SyntaxError("Unexpected token } in JSON at position 42"),
+    };
+
+    const result = jsonObjectSchema.parse(allowlistRoute.handler({}));
+    expect(result.exists).toBe(true);
+    expect(result.parseError).toContain("Unexpected token");
+    expect(result.errors).toEqual([]);
+  });
+
+  test("returns { exists: false } when file is absent", () => {
+    mockAllowlistResult = { kind: "ok", value: null };
+    const result = jsonObjectSchema.parse(allowlistRoute.handler({}));
+    expect(result.exists).toBe(false);
+  });
+
+  test("returns { exists: true, errors } when file is valid", () => {
+    mockAllowlistResult = { kind: "ok", value: [] };
+    const result = jsonObjectSchema.parse(allowlistRoute.handler({}));
+    expect(result.exists).toBe(true);
+    expect(result.errors).toEqual([]);
+  });
+
+  test("returns { exists: true, errors } with details when patterns are invalid", () => {
+    mockAllowlistResult = {
+      kind: "ok",
+      value: [{ index: 0, pattern: "(", message: "Unterminated group" }],
+    };
+    const result = jsonObjectSchema.parse(allowlistRoute.handler({}));
+    expect(result.exists).toBe(true);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors).toMatchObject([{ message: "Unterminated group" }]);
+  });
+});
+

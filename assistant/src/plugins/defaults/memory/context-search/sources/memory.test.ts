@@ -1,35 +1,29 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, test } from "bun:test";
+import { beforeEach, expect, mock } from "bun:test";
+import { AssistantConfig, AssistantConfigSchema } from "../../../../../config/schema.js";
+import type { RecallEvidence, RecallSearchContext, RecallSearchResult } from "../types.js";
+import type { MemoryNode } from "../../graph/types.js";
 
-import {
-  type AssistantConfig,
-  AssistantConfigSchema,
-} from "./config/schema.js";
-import type {
-  RecallEvidence,
-  RecallSearchContext,
-  RecallSearchResult,
-} from "./plugins/defaults/memory/context-search/types.js";
-import type { MemoryNode } from "./plugins/defaults/memory/graph/types.js";
+describe("src/plugins/defaults/memory/context-search/sources/memory.test.ts", () => {
+  test("folded in batch 39", () => {});
+});
 
-const loggerModule = import.meta.resolve("./util/logger.js");
-const embedModule = import.meta.resolve("./persistence/embeddings/embed.js");
+
+
+
+
+const loggerModule = import.meta.resolve("../../../../../util/logger.js");
+const embedModule = import.meta.resolve("../../../../../persistence/embeddings/embed.js");
 const embeddingBackendModule = import.meta
-  .resolve("./persistence/embeddings/embedding-backend.js");
+  .resolve("../../../../../persistence/embeddings/embedding-backend.js");
 const graphSearchModule = import.meta
-  .resolve("./plugins/defaults/memory/v1/graph/graph-search.js");
+  .resolve("../../../memory/v1/graph/graph-search.js");
 const graphStoreModule = import.meta
-  .resolve("./plugins/defaults/memory/graph/store.js");
+  .resolve("../../graph/store.js");
 const memoryV2SourceModule = import.meta
-  .resolve("./plugins/defaults/memory/context-search/sources/memory-v2.js");
+  .resolve("./memory-v2.js");
 
 const warnCalls: unknown[][] = [];
-mock.module(loggerModule, () => ({
-  getLogger: () => ({
-    warn: (...args: unknown[]) => {
-      warnCalls.push(args);
-    },
-  }),
-}));
 
 let embedShouldThrow = false;
 let embedVectors: number[][] = [[0.1, 0.2, 0.3]];
@@ -38,6 +32,39 @@ const embedCalls: Array<{
   texts: unknown[];
   opts?: { signal?: AbortSignal };
 }> = [];
+
+
+
+type SearchCall = {
+  vector: number[];
+  limit: number;
+  sparseVector?: { indices: number[]; values: number[] };
+};
+
+let searchShouldThrow = false;
+let searchHits: Array<{ nodeId: string; score: number; text: string }> = [];
+const searchCalls: SearchCall[] = [];
+
+
+let hydratedNodes: MemoryNode[] = [];
+const getNodesByIdsCalls: string[][] = [];
+
+
+const v2Calls: Array<{
+  query: string;
+  context: RecallSearchContext;
+  limit: number;
+}> = [];
+let v2EvidenceReturn: RecallEvidence[] = [];
+
+
+mock.module(loggerModule, () => ({
+  getLogger: () => ({
+    warn: (...args: unknown[]) => {
+      warnCalls.push(args);
+    },
+  }),
+}));
 
 mock.module(embedModule, () => ({
   embedWithRetry: async (
@@ -69,16 +96,6 @@ mock.module(embeddingBackendModule, () => ({
       : { indices: [1], values: [1] },
 }));
 
-type SearchCall = {
-  vector: number[];
-  limit: number;
-  sparseVector?: { indices: number[]; values: number[] };
-};
-
-let searchShouldThrow = false;
-let searchHits: Array<{ nodeId: string; score: number; text: string }> = [];
-const searchCalls: SearchCall[] = [];
-
 mock.module(graphSearchModule, () => ({
   searchGraphNodes: async (
     vector: number[],
@@ -93,22 +110,12 @@ mock.module(graphSearchModule, () => ({
   },
 }));
 
-let hydratedNodes: MemoryNode[] = [];
-const getNodesByIdsCalls: string[][] = [];
-
 mock.module(graphStoreModule, () => ({
   getNodesByIds: (ids: string[]) => {
     getNodesByIdsCalls.push(ids);
     return hydratedNodes;
   },
 }));
-
-const v2Calls: Array<{
-  query: string;
-  context: RecallSearchContext;
-  limit: number;
-}> = [];
-let v2EvidenceReturn: RecallEvidence[] = [];
 
 mock.module(memoryV2SourceModule, () => ({
   searchMemoryV2Source: async (
@@ -122,7 +129,7 @@ mock.module(memoryV2SourceModule, () => ({
 }));
 
 const { searchMemorySource } =
-  await import("./plugins/defaults/memory/context-search/sources/memory.js");
+  await import("./memory.js");
 
 describe("searchMemorySource", () => {
   beforeEach(() => {
