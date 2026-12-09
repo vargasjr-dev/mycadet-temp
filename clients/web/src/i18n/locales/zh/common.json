@@ -368,12 +368,8 @@
     "copyError": "无法复制名称。请改为在 Discord 中输入。"
   },
   "diskPressureBanner": {
-    "acknowledge": "确认",
-    "acknowledging": "正在确认...",
     "cleanupBody": "提示您的助手释放空间，以免空间耗尽并进入锁定状态。",
     "cleanupTitle": "清理模式已激活",
-    "criticalBody": "如果存储空间耗尽，您的助手将进入锁定状态。",
-    "criticalModalDescription": "如果存储空间耗尽，您的助手将进入锁定状态。您应该提示您的助手释放空间或增加存储空间。",
     "criticalTitle": "存储空间严重不足",
     "dontShowAgain": "不再显示",
     "manageStorage": "管理存储",

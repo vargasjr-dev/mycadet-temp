@@ -368,12 +368,8 @@
     "copyError": "無法複製名稱。請改為在 Discord 中輸入。"
   },
   "diskPressureBanner": {
-    "acknowledge": "確認",
-    "acknowledging": "正在確認...",
     "cleanupBody": "提示您的助理釋出空間，以免空間用盡並進入鎖定狀態。",
     "cleanupTitle": "清理模式已啟用",
-    "criticalBody": "如果儲存空間用盡，您的助理將進入鎖定狀態。",
-    "criticalModalDescription": "如果儲存空間用盡，您的助理將進入鎖定狀態。您應該提示您的助理釋出空間或增加儲存空間。",
     "criticalTitle": "儲存空間嚴重不足",
     "dontShowAgain": "不再顯示",
     "manageStorage": "管理儲存空間",
