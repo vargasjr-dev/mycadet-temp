@@ -1894,4 +1894,18 @@
     "settings": "设置",
     "shareFeedback": "分享反馈"
   }
+,
+  "sendFailure": {
+    "unreachableTitle": "无法连接你的助手",
+    "unreachableMessage": "无法连接你的助手。",
+    "unavailableTitle": "助手暂时不可用",
+    "unavailableMessage": "你的助手正在启动或暂时忙碌。请稍后重试。",
+    "internalErrorTitle": "助手发生意外错误",
+    "internalErrorMessage": "向你的助手发送消息时发生意外错误。如果问题持续，请联系支持团队。",
+    "timeoutTitle": "等待发送确认超时",
+    "timeoutMessage": "向你的助手发送消息时超时。如果问题持续，请联系支持团队。",
+    "withHttpStatus": "{message}（HTTP {status}）",
+    "blockedTitle": "消息已被拦截",
+    "fallbackMessage": "出了点问题。请重试。"
+  }
 }

@@ -1894,4 +1894,18 @@
     "settings": "設定",
     "shareFeedback": "分享意見回饋"
   }
+,
+  "sendFailure": {
+    "unreachableTitle": "無法連線至你的助理",
+    "unreachableMessage": "無法連線至你的助理。",
+    "unavailableTitle": "助理暫時無法使用",
+    "unavailableMessage": "你的助理正在啟動或暫時忙碌。請稍後再試。",
+    "internalErrorTitle": "助理發生非預期錯誤",
+    "internalErrorMessage": "傳送訊息給你的助理時發生非預期錯誤。如果問題持續發生，請聯絡支援團隊。",
+    "timeoutTitle": "等待傳送確認逾時",
+    "timeoutMessage": "傳送訊息給你的助理時逾時。如果問題持續發生，請聯絡支援團隊。",
+    "withHttpStatus": "{message}（HTTP {status}）",
+    "blockedTitle": "訊息已遭封鎖",
+    "fallbackMessage": "發生錯誤。請再試一次。"
+  }
 }
