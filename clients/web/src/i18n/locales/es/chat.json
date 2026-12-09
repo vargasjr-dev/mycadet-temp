@@ -366,6 +366,19 @@
     "selfHostedUnreachable": "No se pudo contactar con tu asistente autoalojado. Asegúrate de que el asistente esté en ejecución e inténtalo de nuevo.",
     "tryAgain": "Intentar de nuevo"
   },
+  "sendFailure": {
+    "unreachableTitle": "No se pudo contactar con tu asistente",
+    "unreachableMessage": "No se pudo contactar con tu asistente.",
+    "unavailableTitle": "Asistente no disponible",
+    "unavailableMessage": "Tu asistente se está iniciando o está ocupado temporalmente. Inténtalo de nuevo en un momento.",
+    "internalErrorTitle": "Error inesperado del asistente",
+    "internalErrorMessage": "Se produjo un error inesperado al enviar un mensaje a tu asistente. Contacta con el equipo de soporte si el problema persiste.",
+    "timeoutTitle": "Se agotó el tiempo de espera de la confirmación",
+    "timeoutMessage": "Se agotó el tiempo de espera al enviar un mensaje a tu asistente. Contacta con el equipo de soporte si el problema persiste.",
+    "withHttpStatus": "{message} (HTTP {status})",
+    "blockedTitle": "Mensaje bloqueado",
+    "fallbackMessage": "Algo salió mal. Inténtalo de nuevo."
+  },
   "chatRouteContent": {
     "askTheDoctor": "Preguntar al Doctor",
     "goToDoctor": "Ir al Doctor",
