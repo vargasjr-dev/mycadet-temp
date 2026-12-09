@@ -142,14 +142,11 @@ describe("readLocalCatalog normalization", () => {
   });
 });
 
-
-
 /**
  * Tests that cadet-self-knowledge loads correctly and contains the expected
  * routing structure — pointers to sources of truth (CLI, docs, source code)
  * rather than static content.
  */
-
 
 // ── Paths ──────────────────────────────────────────────────────────────────
 
