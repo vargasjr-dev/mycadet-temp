@@ -699,7 +699,7 @@ describe("ui_show visual emission", () => {
   });
 });
 
-function makeContext__m1(sent: AssistantEvent[] = []): Conversation {
+function makeSurfaceContext(sent: AssistantEvent[] = []): Conversation {
   return asConversation({
     conversationId: "session-1",
     emit: (msg) => sent.push(msg),
@@ -730,7 +730,7 @@ function showEvent(sent: AssistantEvent[]) {
 describe("voice_picker never blocks a turn", () => {
   test("shows with an empty payload and awaits nothing", async () => {
     const sent: AssistantEvent[] = [];
-    const ctx = makeContext__m1(sent);
+    const ctx = makeSurfaceContext(sent);
 
     const result = await surfaceProxyResolver(ctx, "ui_show", {
       surface_type: "voice_picker",
@@ -748,7 +748,7 @@ describe("voice_picker never blocks a turn", () => {
 
   test("strips actions the model attached", async () => {
     const sent: AssistantEvent[] = [];
-    const ctx = makeContext__m1(sent);
+    const ctx = makeSurfaceContext(sent);
 
     const result = await surfaceProxyResolver(ctx, "ui_show", {
       surface_type: "voice_picker",
@@ -769,7 +769,7 @@ describe("voice_picker never blocks a turn", () => {
 
   test("ignores an explicit await_action", async () => {
     const sent: AssistantEvent[] = [];
-    const ctx = makeContext__m1(sent);
+    const ctx = makeSurfaceContext(sent);
 
     const result = await surfaceProxyResolver(ctx, "ui_show", {
       surface_type: "voice_picker",
@@ -784,7 +784,7 @@ describe("voice_picker never blocks a turn", () => {
   });
 
   test("a pending picker does not hold the one-interactive-surface lock", async () => {
-    const ctx = makeContext__m1();
+    const ctx = makeSurfaceContext();
     ctx.pendingSurfaceActions.set("surface-picker", {
       surfaceType: "voice_picker",
     });

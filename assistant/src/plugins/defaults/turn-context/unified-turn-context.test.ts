@@ -75,12 +75,12 @@ describe("unified-turn-context chat_id and thread_id", () => {
   });
 });
 
-const TS__m1 = "2026-06-29T12:00:00.000Z";
+const TURN_TS = "2026-06-29T12:00:00.000Z";
 
 describe("unified-turn-context visible_app", () => {
   test("renders the app name and both identifiers, and no host path", () => {
     const block = buildUnifiedTurnContextBlock({
-      timestamp: TS__m1,
+      timestamp: TURN_TS,
       interfaceName: "web",
       visibleApp: {
         appId: "app-123",
@@ -101,7 +101,7 @@ describe("unified-turn-context visible_app", () => {
 
   test("names the owning plugin for a plugin-bundled app", () => {
     const block = buildUnifiedTurnContextBlock({
-      timestamp: TS__m1,
+      timestamp: TURN_TS,
       interfaceName: "web",
       visibleApp: {
         appId: "plugins~acme~acme-dashboard",
@@ -115,7 +115,7 @@ describe("unified-turn-context visible_app", () => {
 
   test("says nothing about plugins for a sandbox-built app", () => {
     const block = buildUnifiedTurnContextBlock({
-      timestamp: TS__m1,
+      timestamp: TURN_TS,
       interfaceName: "web",
       visibleApp: {
         appId: "app-123",
@@ -128,7 +128,7 @@ describe("unified-turn-context visible_app", () => {
 
   test("omits visible_app when no app is in view", () => {
     const block = buildUnifiedTurnContextBlock({
-      timestamp: TS__m1,
+      timestamp: TURN_TS,
       interfaceName: "web",
     });
     expect(block).not.toContain("visible_app:");
@@ -136,7 +136,7 @@ describe("unified-turn-context visible_app", () => {
 
   test("omits visible_app when the resolver reports null", () => {
     const block = buildUnifiedTurnContextBlock({
-      timestamp: TS__m1,
+      timestamp: TURN_TS,
       interfaceName: "web",
       visibleApp: null,
     });
@@ -145,7 +145,7 @@ describe("unified-turn-context visible_app", () => {
 
   test("escapes app names that would otherwise break out of the block", () => {
     const block = buildUnifiedTurnContextBlock({
-      timestamp: TS__m1,
+      timestamp: TURN_TS,
       interfaceName: "web",
       visibleApp: {
         appId: "app-123",

@@ -447,13 +447,7 @@ describe("searchConversations · qdrant lexical index", () => {
 
 await initializeDb();
 
-function resetTables__m1(): void {
-  const db = getDb();
-  db.run(`DELETE FROM messages`);
-  db.run(`DELETE FROM conversations`);
-}
-
-function setConversationType__m2(conversationId: string, type: string): void {
+function setConversationTypeDirect(conversationId: string, type: string): void {
   const db = getDb();
   db.update(conversations)
     .set({ conversationType: type })
@@ -795,7 +789,7 @@ describe("buildRecallEvidenceExcerpt", () => {
 
 describe("countConversations", () => {
   beforeEach(() => {
-    resetTables__m1();
+    resetTables();
   });
 
   test("excludes 'private', 'background', and 'scheduled' rows from the foreground count", () => {
@@ -803,7 +797,7 @@ describe("countConversations", () => {
     createConversation("foreground-2");
 
     const priv = createConversation("private-1");
-    setConversationType__m2(priv.id, "private");
+    setConversationTypeDirect(priv.id, "private");
 
     createConversation({ title: "bg-1", conversationType: "background" });
     createConversation({ title: "sched-1", conversationType: "scheduled" });
@@ -817,7 +811,7 @@ describe("countConversations", () => {
     createConversation({ title: "sched-1", conversationType: "scheduled" });
 
     const priv = createConversation("private-1");
-    setConversationType__m2(priv.id, "private");
+    setConversationTypeDirect(priv.id, "private");
 
     expect(countConversations({ conversationType: "background" })).toBe(2);
   });
@@ -926,7 +920,7 @@ describe("countConversations", () => {
 
 describe("listConversations", () => {
   beforeEach(() => {
-    resetTables__m1();
+    resetTables();
   });
 
   test("background fetch includes conversations with group_id system:background regardless of conversationType", () => {
@@ -1170,7 +1164,7 @@ describe("listConversations", () => {
 
 describe("listConversationsBySource", () => {
   beforeEach(() => {
-    resetTables__m1();
+    resetTables();
   });
 
   test("returns only conversations whose source matches exactly", () => {
@@ -1302,7 +1296,7 @@ describe("listConversationsBySource", () => {
 // lexical index; this suite covers the title arm's surfacing rules.
 describe("searchConversations · surfaced conversations", () => {
   beforeEach(() => {
-    resetTables__m1();
+    resetTables();
   });
 
   function setSurfaced(conversationId: string): void {
@@ -1337,7 +1331,7 @@ describe("searchConversations · surfaced conversations", () => {
 
   test("private conversations are never included, even with surfaced_at set", async () => {
     const priv = createConversation("Quarterly metrics rollup");
-    setConversationType__m2(priv.id, "private");
+    setConversationTypeDirect(priv.id, "private");
     setSurfaced(priv.id);
 
     expect(await searchConversations("Quarterly metrics")).toEqual([]);
@@ -1357,7 +1351,7 @@ describe("searchConversations · surfaced conversations", () => {
 
 describe("listPinnedConversations · surfaced conversations", () => {
   beforeEach(() => {
-    resetTables__m1();
+    resetTables();
   });
 
   function setSurfaced(conversationId: string): void {
@@ -1402,7 +1396,7 @@ describe("listPinnedConversations · surfaced conversations", () => {
 
   test("pinned private conversations are never included, even with surfaced_at set", () => {
     const priv = createConversation("private-pinned");
-    setConversationType__m2(priv.id, "private");
+    setConversationTypeDirect(priv.id, "private");
     setSurfaced(priv.id);
     setPinned(priv.id);
 
@@ -1424,7 +1418,7 @@ describe("listPinnedConversations · surfaced conversations", () => {
 
 describe("getMessageRoleStatsByConversation", () => {
   beforeEach(() => {
-    resetTables__m1();
+    resetTables();
   });
 
   function insertMessage(

@@ -663,8 +663,6 @@ describe("resolveDefaultProfileForProvider", () => {
   });
 });
 
-const capturedStringSchema__m1 = z.string();
-
 const cadet = { provider: "cadet" as const };
 
 describe("fallbackProfile pointers on the cadet column", () => {
@@ -704,10 +702,10 @@ describe("cross-provider rule", () => {
       const primary = CODE_DEFAULT_PROFILE_ENTRIES[key];
       const backup = CODE_DEFAULT_PROFILE_ENTRIES[FALLBACK_PROFILE_BY_KEY[key]];
       const primaryUpstream = getCloudUpstream(
-        capturedStringSchema__m1.parse(primary.model),
+        capturedStringSchema.parse(primary.model),
       );
       const backupUpstream = getCloudUpstream(
-        capturedStringSchema__m1.parse(backup.model),
+        capturedStringSchema.parse(backup.model),
       );
       expect(primaryUpstream).not.toBeNull();
       expect(backupUpstream).not.toBeNull();
@@ -717,13 +715,13 @@ describe("cross-provider rule", () => {
 
   test("every backup model is a catalog member of its upstream (liveness-probe coverage)", () => {
     for (const key of BACKUP_PROFILE_KEYS) {
-      const model = capturedStringSchema__m1.parse(
+      const model = capturedStringSchema.parse(
         CODE_DEFAULT_PROFILE_ENTRIES[key].model,
       );
       const upstream = getCloudUpstream(model);
       expect(upstream).not.toBeNull();
       expect(
-        isModelInCatalog(capturedStringSchema__m1.parse(upstream), model),
+        isModelInCatalog(capturedStringSchema.parse(upstream), model),
       ).toBe(true);
     }
   });

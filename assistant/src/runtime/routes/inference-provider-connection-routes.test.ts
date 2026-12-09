@@ -1773,18 +1773,6 @@ await initializeDb();
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function findHandler__m1(operationId: string): RouteDefinition["handler"] {
-  const route = ROUTES.find((r) => r.operationId === operationId);
-  if (!route) {
-    throw new Error(`Route ${operationId} not found`);
-  }
-  return route.handler;
-}
-
-function clearConnections__m2(): void {
-  getDb().delete(providerConnections).run();
-}
-
 function normalizeTimestamps<
   T extends { createdAt?: unknown; updatedAt?: unknown },
 >(obj: T): Omit<T, "createdAt" | "updatedAt"> {
@@ -1795,7 +1783,7 @@ function normalizeTimestamps<
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 beforeEach(() => {
-  clearConnections__m2();
+  clearConnections();
 });
 
 describe("CLI vs HTTP route parity", () => {
@@ -1816,7 +1804,7 @@ describe("CLI vs HTTP route parity", () => {
     expect(cliRow).not.toBeNull();
 
     // Clean up CLI row before HTTP create so names don't collide.
-    clearConnections__m2();
+    clearConnections();
 
     // ── HTTP route path ───────────────────────────────────────────────────────
     const httpResult = z
@@ -1826,7 +1814,7 @@ describe("CLI vs HTTP route parity", () => {
         auth: z.object({}).passthrough(),
       })
       .parse(
-        await findHandler__m1("inference_provider_connections_create")({
+        await findHandler("inference_provider_connections_create")({
           body: {
             name: payload.name,
             provider: payload.provider,
@@ -1858,9 +1846,9 @@ describe("CLI vs HTTP route parity", () => {
     }
     const cliRow = getConnection(getDb(), payload.name);
 
-    clearConnections__m2();
+    clearConnections();
 
-    await findHandler__m1("inference_provider_connections_create")({
+    await findHandler("inference_provider_connections_create")({
       body: {
         name: payload.name,
         provider: payload.provider,
@@ -1886,9 +1874,9 @@ describe("CLI vs HTTP route parity", () => {
     }
     const cliRow = getConnection(getDb(), payload.name);
 
-    clearConnections__m2();
+    clearConnections();
 
-    await findHandler__m1("inference_provider_connections_create")({
+    await findHandler("inference_provider_connections_create")({
       body: {
         name: payload.name,
         provider: payload.provider,

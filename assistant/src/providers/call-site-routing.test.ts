@@ -523,7 +523,7 @@ describe("CallSiteRoutingProvider", () => {
 
 let connectionRows: Array<Record<string, unknown>> = [];
 
-function makeProvider__m12(name: string, onCall: () => void): Provider {
+function makeNamedProvider(name: string, onCall: () => void): Provider {
   return {
     name,
     async sendMessage(
@@ -572,10 +572,10 @@ describe("CallSiteRoutingProvider connection auto-resolve", () => {
     connectionRows = [PERSONAL_CONNECTION];
 
     const calls = { default: 0, personal: 0 };
-    const defaultProvider = makeProvider__m12("anthropic", () => {
+    const defaultProvider = makeNamedProvider("anthropic", () => {
       calls.default++;
     });
-    const personalProvider = makeProvider__m12("anthropic", () => {
+    const personalProvider = makeNamedProvider("anthropic", () => {
       calls.personal++;
     });
 
@@ -603,7 +603,7 @@ describe("CallSiteRoutingProvider connection auto-resolve", () => {
     connectionRows = [];
 
     const calls = { default: 0 };
-    const defaultProvider = makeProvider__m12("anthropic", () => {
+    const defaultProvider = makeNamedProvider("anthropic", () => {
       calls.default++;
     });
 
@@ -628,7 +628,7 @@ describe("CallSiteRoutingProvider connection auto-resolve", () => {
     connectionRows = [PERSONAL_CONNECTION];
 
     const calls = { default: 0 };
-    const defaultProvider = makeProvider__m12("anthropic", () => {
+    const defaultProvider = makeNamedProvider("anthropic", () => {
       calls.default++;
     });
 

@@ -604,7 +604,7 @@ describe("reconcileEmbeddingIdentity default side-effecting deps", () => {
   });
 });
 
-function fakeConfig__m1(): AssistantConfig {
+function makeFakeConfig(): AssistantConfig {
   return AssistantConfigSchema.parse({
     memory: {
       embeddings: { provider: "auto" },
@@ -663,7 +663,7 @@ async function runQdrantStartedWiring(
 
 describe("lifecycle embedding-reconcile wiring", () => {
   test("invokes reconcileEmbeddingIdentity with the live config on the startup path", async () => {
-    const config = fakeConfig__m1();
+    const config = makeFakeConfig();
     const reconcile = mock(async (_c: AssistantConfig) => undefined);
 
     await runQdrantStartedWiring(config, reconcile);
@@ -673,7 +673,7 @@ describe("lifecycle embedding-reconcile wiring", () => {
   });
 
   test("a thrown reconcile does NOT abort startup — downstream step still runs", async () => {
-    const config = fakeConfig__m1();
+    const config = makeFakeConfig();
     const reconcile = mock(async (_c: AssistantConfig) => {
       throw new Error("reconcile exploded");
     });
@@ -685,7 +685,7 @@ describe("lifecycle embedding-reconcile wiring", () => {
   });
 
   test("the real reconcile rejects when a destructive op throws — proving the try/catch is load-bearing", async () => {
-    const config = fakeConfig__m1();
+    const config = makeFakeConfig();
 
     // Without the surrounding catch, this would propagate and abort startup.
     await expect(

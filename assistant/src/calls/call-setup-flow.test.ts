@@ -556,7 +556,9 @@ function unverifiedOutcome(isGuardian: boolean): SetupOutcome {
   };
 }
 
-function makeResolved__m2(trustClass: TrustClass = "unknown"): SetupResolved {
+function makeNameCaptureResolved(
+  trustClass: TrustClass = "unknown",
+): SetupResolved {
   return {
     assistantId: "self",
     isInbound: true,
@@ -586,7 +588,7 @@ function makeResolved__m2(trustClass: TrustClass = "unknown"): SetupResolved {
  * admission floor is inactive; see `routeSetup`).
  */
 function makeResolvedWithMemberStatus(status: ChannelStatus): SetupResolved {
-  const base = makeResolved__m2(
+  const base = makeNameCaptureResolved(
     status === "revoked" || status === "blocked"
       ? "unknown"
       : "unverified_contact",
@@ -679,7 +681,7 @@ type NotifyResult = Awaited<
   ReturnType<NonNullable<CallSetupFlowDeps["notifyGuardianOfAccessRequest"]>>
 >;
 
-function createFlow__m3(opts?: {
+function createNameCaptureFlow(opts?: {
   deps?: Partial<CallSetupFlowDeps>;
   notifyResult?: NotifyResult | Error;
 }) {
@@ -782,13 +784,13 @@ function createFlow__m3(opts?: {
   };
 }
 
-const sleep__m4 = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleepMs = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Start name capture and speak the caller's name, returning the fake wait. */
-async function startWait(f: ReturnType<typeof createFlow__m3>) {
-  await f.flow.start(nameCaptureOutcome, makeResolved__m2());
+async function startWait(f: ReturnType<typeof createNameCaptureFlow>) {
+  await f.flow.start(nameCaptureOutcome, makeNameCaptureResolved());
   f.flow.pushTranscriptFinal(CALLER_NAME);
-  await sleep__m4();
+  await sleepMs();
   const wait = f.waits[0];
   if (!wait) {
     throw new Error("expected a guardian wait controller to be created");
@@ -806,9 +808,9 @@ function eventTypes(events: Array<{ eventType: string }>): string[] {
 
 describe("CallSetupFlow name capture", () => {
   test("start records the started event, speaks the intro greeting, and captures the name", async () => {
-    const f = createFlow__m3();
+    const f = createNameCaptureFlow();
 
-    await f.flow.start(nameCaptureOutcome, makeResolved__m2());
+    await f.flow.start(nameCaptureOutcome, makeNameCaptureResolved());
 
     expect(f.flow.getState()).toBe("capturing_name");
     expect(f.events).toEqual([
@@ -823,9 +825,11 @@ describe("CallSetupFlow name capture", () => {
   });
 
   test("intro greeting omits the assistant name when unavailable", async () => {
-    const f = createFlow__m3({ deps: { resolveAssistantLabel: () => null } });
+    const f = createNameCaptureFlow({
+      deps: { resolveAssistantLabel: () => null },
+    });
 
-    await f.flow.start(nameCaptureOutcome, makeResolved__m2());
+    await f.flow.start(nameCaptureOutcome, makeNameCaptureResolved());
 
     expect(f.spoken).toEqual([
       "Hi, this is Alex's assistant. Sorry, I don't recognize this number. I'll let Alex know you called and see if I have permission to speak with you. Can I get your name?",
@@ -833,21 +837,21 @@ describe("CallSetupFlow name capture", () => {
   });
 
   test("blank transcripts and DTMF are ignored while capturing the name", async () => {
-    const f = createFlow__m3();
-    await f.flow.start(nameCaptureOutcome, makeResolved__m2());
+    const f = createNameCaptureFlow();
+    await f.flow.start(nameCaptureOutcome, makeNameCaptureResolved());
 
     f.flow.pushTranscriptFinal("   ");
     for (const digit of "123456") {
       f.flow.pushDtmfDigit(digit);
     }
-    await sleep__m4();
+    await sleepMs();
 
     expect(f.notifyCalls).toHaveLength(0);
     expect(f.flow.getState()).toBe("capturing_name");
   });
 
   test("the caller's name creates the access request and hands off to the wait controller", async () => {
-    const f = createFlow__m3();
+    const f = createNameCaptureFlow();
 
     const wait = await startWait(f);
 
@@ -877,7 +881,7 @@ describe("CallSetupFlow name capture", () => {
   });
 
   test("wait-state utterances are routed to the controller", async () => {
-    const f = createFlow__m3();
+    const f = createNameCaptureFlow();
     const wait = await startWait(f);
 
     f.flow.pushTranscriptFinal("hello are you still there");
@@ -893,7 +897,7 @@ describe("CallSetupFlow name capture", () => {
   });
 
   test("approval runs the activation continuation and completes with proceed-handoff-spoken", async () => {
-    const f = createFlow__m3();
+    const f = createNameCaptureFlow();
     const wait = await startWait(f);
 
     await wait.deps.onApproved({
@@ -945,7 +949,7 @@ describe("CallSetupFlow name capture", () => {
   });
 
   test("denial speaks the goodbye copy, fails the session, and ends", async () => {
-    const f = createFlow__m3();
+    const f = createNameCaptureFlow();
     const wait = await startWait(f);
 
     await wait.deps.onDenied({
@@ -970,12 +974,12 @@ describe("CallSetupFlow name capture", () => {
     expect(f.results).toEqual([
       { kind: "ended", reason: "Access request denied" },
     ]);
-    await sleep__m4();
+    await sleepMs();
     expect(f.endReasons).toEqual(["Access request denied"]);
   });
 
   test("timeout without callback opt-in speaks the base copy and ends", async () => {
-    const f = createFlow__m3();
+    const f = createNameCaptureFlow();
     const wait = await startWait(f);
 
     await wait.deps.onTimeout({
@@ -1004,12 +1008,12 @@ describe("CallSetupFlow name capture", () => {
     expect(f.results).toEqual([
       { kind: "ended", reason: "Access request timed out" },
     ]);
-    await sleep__m4();
+    await sleepMs();
     expect(f.endReasons).toEqual(["Access request timed out"]);
   });
 
   test("timeout with callback opt-in appends the callback note", async () => {
-    const f = createFlow__m3();
+    const f = createNameCaptureFlow();
     const wait = await startWait(f);
 
     await wait.deps.onTimeout({
@@ -1033,10 +1037,10 @@ describe("CallSetupFlow name capture", () => {
   });
 
   test("name-capture timeout fails the session, speaks the timeout copy, and ends", async () => {
-    const f = createFlow__m3({ deps: { nameCaptureTimeoutMs: 5 } });
-    await f.flow.start(nameCaptureOutcome, makeResolved__m2());
+    const f = createNameCaptureFlow({ deps: { nameCaptureTimeoutMs: 5 } });
+    await f.flow.start(nameCaptureOutcome, makeNameCaptureResolved());
 
-    await sleep__m4(15);
+    await sleepMs(15);
 
     expect(
       f.events.find((e) => e.eventType === "inbound_acl_name_capture_timeout")
@@ -1052,29 +1056,31 @@ describe("CallSetupFlow name capture", () => {
     expect(f.results).toEqual([
       { kind: "ended", reason: "Name capture timed out" },
     ]);
-    await sleep__m4();
+    await sleepMs();
     expect(f.endReasons).toEqual(["Name capture timed out"]);
   });
 
   test("a name arriving after capture completes does not double-handle", async () => {
-    const f = createFlow__m3({ deps: { nameCaptureTimeoutMs: 5 } });
-    await f.flow.start(nameCaptureOutcome, makeResolved__m2());
-    await sleep__m4(15);
+    const f = createNameCaptureFlow({ deps: { nameCaptureTimeoutMs: 5 } });
+    await f.flow.start(nameCaptureOutcome, makeNameCaptureResolved());
+    await sleepMs(15);
     expect(f.results).toHaveLength(1);
 
     f.flow.pushTranscriptFinal(CALLER_NAME);
-    await sleep__m4();
+    await sleepMs();
 
     expect(f.notifyCalls).toHaveLength(0);
     expect(f.results).toHaveLength(1);
   });
 
   test("access-request creation failure fails closed to the timeout copy", async () => {
-    const f = createFlow__m3({ notifyResult: new Error("gateway down") });
-    await f.flow.start(nameCaptureOutcome, makeResolved__m2());
+    const f = createNameCaptureFlow({
+      notifyResult: new Error("gateway down"),
+    });
+    await f.flow.start(nameCaptureOutcome, makeNameCaptureResolved());
 
     f.flow.pushTranscriptFinal(CALLER_NAME);
-    await sleep__m4();
+    await sleepMs();
 
     expect(f.waits).toHaveLength(0);
     expect(
@@ -1090,13 +1096,13 @@ describe("CallSetupFlow name capture", () => {
   });
 
   test("a notified:false result (no sender id) also fails closed", async () => {
-    const f = createFlow__m3({
+    const f = createNameCaptureFlow({
       notifyResult: { notified: false, reason: "no_sender_id" },
     });
-    await f.flow.start(nameCaptureOutcome, makeResolved__m2());
+    await f.flow.start(nameCaptureOutcome, makeNameCaptureResolved());
 
     f.flow.pushTranscriptFinal(CALLER_NAME);
-    await sleep__m4();
+    await sleepMs();
 
     expect(f.waits).toHaveLength(0);
     expect(f.results).toEqual([
@@ -1112,7 +1118,7 @@ describe("CallSetupFlow name capture", () => {
     // (contact_kept_out) and the caller hears the denial copy, not the timeout
     // copy. Asserting the threaded param (not just the mocked reply) proves the
     // wiring is live, not defensive dead code.
-    const f = createFlow__m3({
+    const f = createNameCaptureFlow({
       notifyResult: { notified: false, reason: "contact_kept_out" },
     });
     await f.flow.start(
@@ -1121,7 +1127,7 @@ describe("CallSetupFlow name capture", () => {
     );
 
     f.flow.pushTranscriptFinal(CALLER_NAME);
-    await sleep__m4();
+    await sleepMs();
 
     // The caller's durable status is threaded into the guardian-notify call.
     expect(f.notifyCalls).toHaveLength(1);
@@ -1144,7 +1150,7 @@ describe("CallSetupFlow name capture", () => {
 
   describe("dispose", () => {
     test("disconnect mid-wait disposes the controller and never emits a result", async () => {
-      const f = createFlow__m3();
+      const f = createNameCaptureFlow();
       const wait = await startWait(f);
 
       f.flow.dispose("transport_closed");
@@ -1162,11 +1168,11 @@ describe("CallSetupFlow name capture", () => {
     });
 
     test("disconnect mid-capture clears the name-capture timer", async () => {
-      const f = createFlow__m3({ deps: { nameCaptureTimeoutMs: 5 } });
-      await f.flow.start(nameCaptureOutcome, makeResolved__m2());
+      const f = createNameCaptureFlow({ deps: { nameCaptureTimeoutMs: 5 } });
+      await f.flow.start(nameCaptureOutcome, makeNameCaptureResolved());
 
       f.flow.dispose("transport_closed");
-      await sleep__m4(15);
+      await sleepMs(15);
 
       // No timeout copy, no terminal result, no session teardown after dispose.
       expect(
@@ -1181,16 +1187,16 @@ describe("CallSetupFlow name capture", () => {
       const gated = new Promise<NotifyResult>((resolve) => {
         releaseNotify = resolve;
       });
-      const f = createFlow__m3({
+      const f = createNameCaptureFlow({
         deps: { notifyGuardianOfAccessRequest: () => gated },
       });
-      await f.flow.start(nameCaptureOutcome, makeResolved__m2());
+      await f.flow.start(nameCaptureOutcome, makeNameCaptureResolved());
       f.flow.pushTranscriptFinal(CALLER_NAME);
-      await sleep__m4();
+      await sleepMs();
 
       f.flow.dispose("transport_closed");
       releaseNotify({ notified: true, created: true, requestId: REQUEST_ID });
-      await sleep__m4();
+      await sleepMs();
 
       expect(f.waits).toHaveLength(0);
       expect(f.results).toHaveLength(0);
@@ -1201,7 +1207,7 @@ describe("CallSetupFlow name capture", () => {
       const gated = new Promise<TrustContext>((resolve) => {
         releaseTrust = resolve;
       });
-      const f = createFlow__m3({
+      const f = createNameCaptureFlow({
         deps: { resolveMidCallTrustContext: () => gated },
       });
       const wait = await startWait(f);
@@ -1213,7 +1219,7 @@ describe("CallSetupFlow name capture", () => {
         callerName: CALLER_NAME,
         callbackOptIn: false,
       });
-      await sleep__m4();
+      await sleepMs();
 
       // Caller hangs up while trust re-resolution is still in flight.
       f.flow.dispose("transport_closed");
@@ -1235,7 +1241,7 @@ describe("CallSetupFlow name capture", () => {
 
     test("hasFinalized reports flow-side finalization so the close handler can skip", async () => {
       // Drive a sub-flow that finalizes inside the flow (invite failure).
-      const f = createFlow__m3({
+      const f = createNameCaptureFlow({
         deps: {
           attemptInviteCodeRedemption: async () => ({
             outcome: "failure" as const,
@@ -1250,12 +1256,12 @@ describe("CallSetupFlow name capture", () => {
           fromNumber: PHONE_NUMBER,
           inviteeName: null,
         },
-        makeResolved__m2(),
+        makeNameCaptureResolved(),
       );
       for (const digit of "123456") {
         f.flow.pushDtmfDigit(digit);
       }
-      await sleep__m4();
+      await sleepMs();
 
       expect(f.finalized).toEqual([
         { callSessionId: CALL_SESSION_ID, conversationId: "conv-1" },
@@ -1271,9 +1277,9 @@ describe("CallSetupFlow name capture", () => {
 
 describe("CallSetupFlow unverified caller", () => {
   test("guardian variant speaks the self-service verification guidance and ends", async () => {
-    const f = createFlow__m3();
+    const f = createNameCaptureFlow();
 
-    await f.flow.start(unverifiedOutcome(true), makeResolved__m2());
+    await f.flow.start(unverifiedOutcome(true), makeNameCaptureResolved());
 
     expect(f.events).toEqual([
       {
@@ -1293,16 +1299,16 @@ describe("CallSetupFlow unverified caller", () => {
     expect(f.results).toEqual([
       { kind: "ended", reason: "Inbound voice ACL: caller channel unverified" },
     ]);
-    await sleep__m4();
+    await sleepMs();
     expect(f.endReasons).toEqual([
       "Inbound voice ACL: caller channel unverified",
     ]);
   });
 
   test("non-guardian variant directs the caller to the guardian", async () => {
-    const f = createFlow__m3();
+    const f = createNameCaptureFlow();
 
-    await f.flow.start(unverifiedOutcome(false), makeResolved__m2());
+    await f.flow.start(unverifiedOutcome(false), makeNameCaptureResolved());
 
     expect(f.spoken).toEqual([
       "This number is registered as Sam Example's phone but has not been verified yet. " +
@@ -1321,13 +1327,13 @@ describe("CallSetupFlow unverified caller", () => {
 
 const CORRECT_CODE = "123456";
 
-const UPGRADED_TRUST__m6: TrustContext = {
+const VERIFICATION_TRUST: TrustContext = {
   sourceChannel: "phone",
   trustClass: "guardian",
   requesterChatId: PHONE_NUMBER,
 };
 
-function makeResolved__m7(
+function makeVerificationResolved(
   trustClass: TrustClass = "unknown",
   overrides?: Partial<SetupResolved>,
 ): SetupResolved {
@@ -1354,7 +1360,9 @@ function makeResolved__m7(
   };
 }
 
-function makeSession__m8(overrides?: Partial<CallSession>): CallSession {
+function makeVerificationSession(
+  overrides?: Partial<CallSession>,
+): CallSession {
   return {
     id: CALL_SESSION_ID,
     conversationId: "conv-1",
@@ -1440,7 +1448,7 @@ function fakeAttemptVerification(opts: {
   };
 }
 
-function createFlow__m9(opts?: {
+function createVerificationFlow(opts?: {
   deps?: Partial<CallSetupFlowDeps>;
   session?: CallSession | null;
 }) {
@@ -1486,7 +1494,8 @@ function createFlow__m9(opts?: {
   const trustResolutions: Array<{ assistantId: string; fromNumber: string }> =
     [];
 
-  const session = opts && "session" in opts ? opts.session! : makeSession__m8();
+  const session =
+    opts && "session" in opts ? opts.session! : makeVerificationSession();
   const attempt = fakeAttemptVerification({ correctCode: CORRECT_CODE });
 
   const deps: CallSetupFlowDeps = {
@@ -1547,7 +1556,7 @@ function createFlow__m9(opts?: {
     },
     resolveMidCallTrustContext: async (assistantId, fromNumber) => {
       trustResolutions.push({ assistantId, fromNumber });
-      return UPGRADED_TRUST__m6;
+      return VERIFICATION_TRUST;
     },
     ...opts?.deps,
   };
@@ -1569,9 +1578,6 @@ function createFlow__m9(opts?: {
   };
 }
 
-const sleep__m10 = (ms = 0) =>
-  new Promise((resolve) => setTimeout(resolve, ms));
-
 function pushCode(flow: CallSetupFlow, code: string): void {
   for (const digit of code) {
     flow.pushDtmfDigit(digit);
@@ -1585,9 +1591,9 @@ function pushCode(flow: CallSetupFlow, code: string): void {
 describe("CallSetupFlow verification sub-flows", () => {
   describe("inbound guardian verification", () => {
     test("start records the started event and prompts for the code", async () => {
-      const { flow, events, spoken } = createFlow__m9();
+      const { flow, events, spoken } = createVerificationFlow();
 
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       expect(flow.getState()).toBe("collecting_code");
       expect(events).toEqual([
@@ -1603,11 +1609,11 @@ describe("CallSetupFlow verification sub-flows", () => {
 
     test("correct DTMF code proceeds to initial greeting under re-resolved trust", async () => {
       const { flow, results, events, attemptCalls, trustResolutions } =
-        createFlow__m9();
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+        createVerificationFlow();
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       pushCode(flow, CORRECT_CODE);
-      await sleep__m10();
+      await sleepMs();
 
       expect(attemptCalls).toHaveLength(1);
       expect(attemptCalls[0]).toMatchObject({
@@ -1630,29 +1636,29 @@ describe("CallSetupFlow verification sub-flows", () => {
         {
           kind: "proceed-initial-greeting",
           assistantId: "self",
-          trustContext: UPGRADED_TRUST__m6,
+          trustContext: VERIFICATION_TRUST,
           deferredTranscripts: undefined,
         },
       ]);
     });
 
     test("spoken digits are parsed and verified", async () => {
-      const { flow, results, attemptCalls } = createFlow__m9();
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+      const { flow, results, attemptCalls } = createVerificationFlow();
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       flow.pushTranscriptFinal("one two three four five six");
-      await sleep__m10();
+      await sleepMs();
 
       expect(attemptCalls[0]?.enteredCode).toBe(CORRECT_CODE);
       expect(results[0]?.kind).toBe("proceed-initial-greeting");
     });
 
     test("partial spoken digits re-prompt without attempting", async () => {
-      const { flow, spoken, attemptCalls } = createFlow__m9();
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+      const { flow, spoken, attemptCalls } = createVerificationFlow();
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       flow.pushTranscriptFinal("one two three");
-      await sleep__m10();
+      await sleepMs();
 
       expect(attemptCalls).toHaveLength(0);
       expect(spoken).toContain(
@@ -1662,18 +1668,18 @@ describe("CallSetupFlow verification sub-flows", () => {
     });
 
     test("wrong code under max attempts re-prompts, then a correct code proceeds", async () => {
-      const { flow, results, spoken, attemptCalls } = createFlow__m9();
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+      const { flow, results, spoken, attemptCalls } = createVerificationFlow();
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       pushCode(flow, "000000");
-      await sleep__m10();
+      await sleepMs();
 
       expect(spoken).toContain("That code was incorrect. Please try again.");
       expect(flow.getState()).toBe("collecting_code");
       expect(results).toHaveLength(0);
 
       pushCode(flow, CORRECT_CODE);
-      await sleep__m10();
+      await sleepMs();
 
       // The retry attempt counter carries into the second validation call.
       expect(attemptCalls[1]?.verificationAttempts).toBe(1);
@@ -1682,12 +1688,12 @@ describe("CallSetupFlow verification sub-flows", () => {
 
     test("exhausted attempts fail the session, finalize, speak goodbye, and end", async () => {
       const { flow, results, spoken, events, sessionUpdates, finalized } =
-        createFlow__m9();
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+        createVerificationFlow();
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       for (const code of ["000000", "111111", "222222"]) {
         pushCode(flow, code);
-        await sleep__m10();
+        await sleepMs();
       }
 
       expect(
@@ -1708,22 +1714,22 @@ describe("CallSetupFlow verification sub-flows", () => {
     });
 
     test("further input after completion is ignored", async () => {
-      const { flow, attemptCalls } = createFlow__m9();
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+      const { flow, attemptCalls } = createVerificationFlow();
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       pushCode(flow, CORRECT_CODE);
-      await sleep__m10();
+      await sleepMs();
       expect(flow.getState()).toBe("completed");
 
       pushCode(flow, CORRECT_CODE);
       flow.pushTranscriptFinal("one two three four five six");
-      await sleep__m10();
+      await sleepMs();
       expect(attemptCalls).toHaveLength(1);
     });
 
     test("trusted-contact success runs the activation continuation and hands off", async () => {
       const { flow, results, spoken, events, sessionUpdates, notified } =
-        createFlow__m9({
+        createVerificationFlow({
           deps: {
             attemptVerificationCode: fakeAttemptVerification({
               correctCode: CORRECT_CODE,
@@ -1731,10 +1737,10 @@ describe("CallSetupFlow verification sub-flows", () => {
             }),
           },
         });
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       pushCode(flow, CORRECT_CODE);
-      await sleep__m10();
+      await sleepMs();
 
       const handoff = "Great! Alex said I can speak with you. How can I help?";
       expect(sessionUpdates).toContainEqual({ status: "in_progress" });
@@ -1754,7 +1760,7 @@ describe("CallSetupFlow verification sub-flows", () => {
         {
           kind: "proceed-handoff-spoken",
           assistantId: "self",
-          trustContext: UPGRADED_TRUST__m6,
+          trustContext: VERIFICATION_TRUST,
           deferredTranscripts: undefined,
         },
       ]);
@@ -1765,37 +1771,37 @@ describe("CallSetupFlow verification sub-flows", () => {
       const gated = new Promise<TrustContext>((resolve) => {
         releaseTrust = resolve;
       });
-      const { flow, results, spoken } = createFlow__m9({
+      const { flow, results, spoken } = createVerificationFlow({
         deps: { resolveMidCallTrustContext: () => gated },
       });
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       pushCode(flow, CORRECT_CODE);
-      await sleep__m10();
+      await sleepMs();
 
       // Re-resolution is in flight — a final transcript must be buffered,
       // not treated as spoken digits and not answered under stale trust.
       expect(results).toHaveLength(0);
       flow.pushTranscriptFinal("hello are you there");
-      await sleep__m10();
+      await sleepMs();
       expect(results).toHaveLength(0);
       expect(spoken.some((t) => t.startsWith("I heard"))).toBe(false);
 
-      releaseTrust(UPGRADED_TRUST__m6);
-      await sleep__m10();
+      releaseTrust(VERIFICATION_TRUST);
+      await sleepMs();
 
       expect(results).toEqual([
         {
           kind: "proceed-initial-greeting",
           assistantId: "self",
-          trustContext: UPGRADED_TRUST__m6,
+          trustContext: VERIFICATION_TRUST,
           deferredTranscripts: ["hello are you there"],
         },
       ]);
     });
 
     test("trust re-resolution failure falls back to the setup-time trust", async () => {
-      const { flow, results } = createFlow__m9({
+      const { flow, results } = createVerificationFlow({
         deps: {
           resolveMidCallTrustContext: async () => {
             throw new Error("gateway blip");
@@ -1804,11 +1810,11 @@ describe("CallSetupFlow verification sub-flows", () => {
       });
       await flow.start(
         inboundVerificationOutcome,
-        makeResolved__m7("guardian"),
+        makeVerificationResolved("guardian"),
       );
 
       pushCode(flow, CORRECT_CODE);
-      await sleep__m10();
+      await sleepMs();
 
       expect(results).toHaveLength(1);
       const result = results[0];
@@ -1821,11 +1827,11 @@ describe("CallSetupFlow verification sub-flows", () => {
 
   describe("outbound guardian verification", () => {
     test("start records the started event and speaks the call intro", async () => {
-      const { flow, events, spoken } = createFlow__m9();
+      const { flow, events, spoken } = createVerificationFlow();
 
       await flow.start(
         outboundVerificationOutcome,
-        makeResolved__m7("unknown", {
+        makeVerificationResolved("unknown", {
           isInbound: false,
           otherPartyNumber: TO_NUMBER,
         }),
@@ -1856,17 +1862,17 @@ describe("CallSetupFlow verification sub-flows", () => {
         pointerMessages,
         attemptCalls,
         trustResolutions,
-      } = createFlow__m9();
+      } = createVerificationFlow();
       await flow.start(
         outboundVerificationOutcome,
-        makeResolved__m7("unknown", {
+        makeVerificationResolved("unknown", {
           isInbound: false,
           otherPartyNumber: TO_NUMBER,
         }),
       );
 
       pushCode(flow, CORRECT_CODE);
-      await sleep__m10();
+      await sleepMs();
 
       expect(attemptCalls[0]).toMatchObject({
         isOutbound: true,
@@ -1891,7 +1897,7 @@ describe("CallSetupFlow verification sub-flows", () => {
         {
           kind: "proceed-post-verification-greeting",
           assistantId: "self",
-          trustContext: UPGRADED_TRUST__m6,
+          trustContext: VERIFICATION_TRUST,
           deferredTranscripts: undefined,
         },
       ]);
@@ -1899,10 +1905,10 @@ describe("CallSetupFlow verification sub-flows", () => {
 
     test("exhausted attempts post the failed pointer, finalize, and end", async () => {
       const { flow, results, events, pointerMessages, finalized, endReasons } =
-        createFlow__m9();
+        createVerificationFlow();
       await flow.start(
         outboundVerificationOutcome,
-        makeResolved__m7("unknown", {
+        makeVerificationResolved("unknown", {
           isInbound: false,
           otherPartyNumber: TO_NUMBER,
         }),
@@ -1910,7 +1916,7 @@ describe("CallSetupFlow verification sub-flows", () => {
 
       for (const code of ["000000", "111111", "222222"]) {
         pushCode(flow, code);
-        await sleep__m10();
+        await sleepMs();
       }
 
       expect(
@@ -1934,14 +1940,14 @@ describe("CallSetupFlow verification sub-flows", () => {
       expect(results).toEqual([
         { kind: "ended", reason: "Verification failed — challenge rejected" },
       ]);
-      await sleep__m10();
+      await sleepMs();
       expect(endReasons).toEqual(["Verification failed — challenge rejected"]);
     });
   });
 
   describe("callee verification", () => {
     const calleeResolved = () =>
-      makeResolved__m7("unknown", {
+      makeVerificationResolved("unknown", {
         isInbound: false,
         otherPartyNumber: TO_NUMBER,
       });
@@ -1962,7 +1968,7 @@ describe("CallSetupFlow verification sub-flows", () => {
     }
 
     test("start posts the code to the origin conversation and prompts with spoken digits", async () => {
-      const { flow, events, spoken, addedMessages } = createFlow__m9();
+      const { flow, events, spoken, addedMessages } = createVerificationFlow();
 
       await flow.start(calleeOutcome(3, 4), calleeResolved());
 
@@ -1988,8 +1994,8 @@ describe("CallSetupFlow verification sub-flows", () => {
     });
 
     test("no code message is posted without an origin conversation", async () => {
-      const { flow, addedMessages } = createFlow__m9({
-        session: makeSession__m8({ initiatedFromConversationId: null }),
+      const { flow, addedMessages } = createVerificationFlow({
+        session: makeVerificationSession({ initiatedFromConversationId: null }),
       });
 
       await flow.start(calleeOutcome(), calleeResolved());
@@ -1998,12 +2004,12 @@ describe("CallSetupFlow verification sub-flows", () => {
 
     test("correct DTMF code proceeds under the setup-time trust without re-resolution", async () => {
       const { flow, results, events, addedMessages, trustResolutions } =
-        createFlow__m9();
+        createVerificationFlow();
       await flow.start(calleeOutcome(3, 4), calleeResolved());
       const code = postedCode(addedMessages, 4);
 
       pushCode(flow, code);
-      await sleep__m10();
+      await sleepMs();
 
       expect(eventTypes(events)).toContain("callee_verification_succeeded");
       expect(trustResolutions).toEqual([]);
@@ -2018,14 +2024,14 @@ describe("CallSetupFlow verification sub-flows", () => {
     });
 
     test("speech is ignored — the callee flow is DTMF-only", async () => {
-      const { flow, results, spoken, addedMessages } = createFlow__m9();
+      const { flow, results, spoken, addedMessages } = createVerificationFlow();
       await flow.start(calleeOutcome(3, 4), calleeResolved());
       const code = postedCode(addedMessages, 4);
       const promptCount = spoken.length;
 
       // Speaking the correct code out loud must not verify or re-prompt.
       flow.pushTranscriptFinal(code.split("").join(" "));
-      await sleep__m10();
+      await sleepMs();
 
       expect(results).toHaveLength(0);
       expect(spoken).toHaveLength(promptCount);
@@ -2033,18 +2039,18 @@ describe("CallSetupFlow verification sub-flows", () => {
     });
 
     test("a wrong code re-prompts, and a subsequent correct code succeeds", async () => {
-      const { flow, results, spoken, addedMessages } = createFlow__m9();
+      const { flow, results, spoken, addedMessages } = createVerificationFlow();
       await flow.start(calleeOutcome(3, 4), calleeResolved());
       const code = postedCode(addedMessages, 4);
       const wrong = code === "0000" ? "1111" : "0000";
 
       pushCode(flow, wrong);
-      await sleep__m10();
+      await sleepMs();
       expect(spoken).toContain("That code was incorrect. Please try again.");
       expect(results).toHaveLength(0);
 
       pushCode(flow, code);
-      await sleep__m10();
+      await sleepMs();
       expect(results[0]?.kind).toBe("proceed-initial-greeting");
     });
 
@@ -2059,15 +2065,15 @@ describe("CallSetupFlow verification sub-flows", () => {
         pointerMessages,
         endReasons,
         addedMessages,
-      } = createFlow__m9();
+      } = createVerificationFlow();
       await flow.start(calleeOutcome(2, 4), calleeResolved());
       const code = postedCode(addedMessages, 4);
       const wrong = code === "0000" ? "1111" : "0000";
 
       pushCode(flow, wrong);
-      await sleep__m10();
+      await sleepMs();
       pushCode(flow, wrong);
-      await sleep__m10();
+      await sleepMs();
 
       expect(
         events.find((e) => e.eventType === "callee_verification_failed")
@@ -2092,14 +2098,14 @@ describe("CallSetupFlow verification sub-flows", () => {
       expect(results).toEqual([
         { kind: "ended", reason: "Verification failed" },
       ]);
-      await sleep__m10();
+      await sleepMs();
       expect(endReasons).toEqual(["Verification failed"]);
     });
   });
 
   describe("dep validation", () => {
     test("start throws a descriptive error when verification deps are missing", async () => {
-      const { flow } = createFlow__m9({
+      const { flow } = createVerificationFlow({
         deps: {
           getCallSession: undefined,
           finalizeCall: undefined,
@@ -2112,7 +2118,7 @@ describe("CallSetupFlow verification sub-flows", () => {
       });
 
       expect(
-        flow.start(inboundVerificationOutcome, makeResolved__m7()),
+        flow.start(inboundVerificationOutcome, makeVerificationResolved()),
       ).rejects.toThrow(/verification deps missing: getCallSession/);
     });
   });
@@ -2125,7 +2131,7 @@ describe("CallSetupFlow verification sub-flows", () => {
       });
       const attempt = fakeAttemptVerification({ correctCode: CORRECT_CODE });
       const calls: AttemptParams[] = [];
-      const { flow, results } = createFlow__m9({
+      const { flow, results } = createVerificationFlow({
         deps: {
           attemptVerificationCode: async (params) => {
             calls.push(params);
@@ -2134,17 +2140,17 @@ describe("CallSetupFlow verification sub-flows", () => {
           },
         },
       });
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       // Duplicated DTMF burst: the correct code arrives twice back-to-back.
       pushCode(flow, CORRECT_CODE + CORRECT_CODE);
-      await sleep__m10();
+      await sleepMs();
 
       expect(calls).toHaveLength(1);
       expect(calls[0]?.enteredCode).toBe(CORRECT_CODE);
 
       release();
-      await sleep__m10();
+      await sleepMs();
 
       expect(calls).toHaveLength(1);
       expect(results).toHaveLength(1);
@@ -2158,7 +2164,7 @@ describe("CallSetupFlow verification sub-flows", () => {
       });
       const attempt = fakeAttemptVerification({ correctCode: CORRECT_CODE });
       const calls: AttemptParams[] = [];
-      const { flow, results } = createFlow__m9({
+      const { flow, results } = createVerificationFlow({
         deps: {
           attemptVerificationCode: async (params) => {
             calls.push(params);
@@ -2167,20 +2173,20 @@ describe("CallSetupFlow verification sub-flows", () => {
           },
         },
       });
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       pushCode(flow, CORRECT_CODE);
-      await sleep__m10();
+      await sleepMs();
       expect(calls).toHaveLength(1);
 
       // The same code re-spoken while the validation is pending must not
       // launch a second attempt.
       flow.pushTranscriptFinal("one two three four five six");
-      await sleep__m10();
+      await sleepMs();
       expect(calls).toHaveLength(1);
 
       release();
-      await sleep__m10();
+      await sleepMs();
       expect(calls).toHaveLength(1);
       expect(results).toHaveLength(1);
     });
@@ -2192,7 +2198,7 @@ describe("CallSetupFlow verification sub-flows", () => {
       });
       const attempt = fakeAttemptVerification({ correctCode: CORRECT_CODE });
       const calls: AttemptParams[] = [];
-      const { flow } = createFlow__m9({
+      const { flow } = createVerificationFlow({
         deps: {
           attemptVerificationCode: async (params) => {
             calls.push(params);
@@ -2201,21 +2207,21 @@ describe("CallSetupFlow verification sub-flows", () => {
           },
         },
       });
-      await flow.start(inboundVerificationOutcome, makeResolved__m7());
+      await flow.start(inboundVerificationOutcome, makeVerificationResolved());
 
       // Duplicated wrong code: only the first submission validates.
       pushCode(flow, "000000" + "000000");
       flow.pushTranscriptFinal("zero zero zero zero zero zero");
-      await sleep__m10();
+      await sleepMs();
       expect(calls).toHaveLength(1);
       expect(calls[0]?.verificationAttempts).toBe(0);
 
       release();
-      await sleep__m10();
+      await sleepMs();
 
       // The next submission sees a counter advanced exactly once.
       pushCode(flow, "111111");
-      await sleep__m10();
+      await sleepMs();
       expect(calls).toHaveLength(2);
       expect(calls[1]?.verificationAttempts).toBe(1);
     });

@@ -1717,18 +1717,18 @@ const anthropicDp = {
   },
 };
 
-type Fallback__m1 = {
+type FallbackInfo = {
   callSite: string;
   requested: string;
   reason: ResolutionFallbackReason;
 };
 
-const collect__m2 = () => {
-  const fallbacks: Fallback__m1[] = [];
+const collectFallbacks = () => {
+  const fallbacks: FallbackInfo[] = [];
   return {
     fallbacks,
     opts: {
-      onResolutionFallback: (info: Fallback__m1) => fallbacks.push(info),
+      onResolutionFallback: (info: FallbackInfo) => fallbacks.push(info),
     },
   };
 };
@@ -1802,7 +1802,7 @@ describe("selection chain", () => {
 describe("fallback and completeness", () => {
   test("a deleted override pin falls back to the call-site default with a report", () => {
     const llm = LLMSchema.parse(anthropicDp);
-    const { fallbacks, opts } = collect__m2();
+    const { fallbacks, opts } = collectFallbacks();
     const resolved = resolveCallSiteConfig("conversationSummarization", llm, {
       overrideProfile: "deleted-profile",
       ...opts,
@@ -1823,7 +1823,7 @@ describe("fallback and completeness", () => {
       ...anthropicDp,
       activeProfile: "partial",
     });
-    const { fallbacks, opts } = collect__m2();
+    const { fallbacks, opts } = collectFallbacks();
     const resolved = resolveCallSiteConfig("mainAgent", llm, opts);
     // The base's schema-default identity must not stand in for "partial":
     // resolution lands on balanced-intent through anthropic.
@@ -1841,7 +1841,7 @@ describe("fallback and completeness", () => {
       profiles: { mine: { ...completeCustom, status: "disabled" } },
       ...anthropicDp,
     });
-    const { fallbacks, opts } = collect__m2();
+    const { fallbacks, opts } = collectFallbacks();
     resolveCallSiteConfig("mainAgent", llm, {
       overrideProfile: "mine",
       ...opts,
@@ -2367,7 +2367,7 @@ describe("hatch-era disabled stubs on default keys", () => {
   });
 
   test("a disabled CUSTOM profile is still skipped", () => {
-    const { fallbacks, opts } = collect__m2();
+    const { fallbacks, opts } = collectFallbacks();
     const llm = LLMSchema.parse({
       profiles: {
         mine: { ...completeCustom, status: "disabled" as const },
@@ -2389,7 +2389,7 @@ describe("hatch-era disabled stubs on default keys", () => {
 
 describe("user shadows of default keys keep their intent", () => {
   test("a disabled user shadow reports and falls through, not silently the catalog", () => {
-    const { fallbacks, opts } = collect__m2();
+    const { fallbacks, opts } = collectFallbacks();
     const llm = LLMSchema.parse({
       profiles: {
         balanced: {

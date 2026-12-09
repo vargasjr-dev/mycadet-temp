@@ -596,7 +596,7 @@ beforeAll(async () => {
   await initializeDb();
 });
 
-const webSearchActivity__m6: ToolActivityMetadata = {
+const nativeWebSearchActivity: ToolActivityMetadata = {
   webSearch: {
     query: "cadet docs",
     provider: "anthropic-native",
@@ -613,7 +613,7 @@ const webSearchActivity__m6: ToolActivityMetadata = {
   },
 };
 
-function findBlockById__m7(
+function findBlockParsed(
   blocks: ContentBlock[],
   id: string,
 ): Record<string, unknown> {
@@ -638,7 +638,7 @@ describe("buildPersistedAssistantContent — native activityMetadata", () => {
     // was captured at server_tool_complete (no external tool_result, so the
     // annotate pass never runs for this turn)
     const nativeId = "srvtu_native_search";
-    activity.set(nativeId, webSearchActivity__m6);
+    activity.set(nativeId, nativeWebSearchActivity);
     const rawBlocks: ContentBlock[] = [
       { type: "text", text: "Let me search." },
       {
@@ -654,8 +654,8 @@ describe("buildPersistedAssistantContent — native activityMetadata", () => {
 
     // THEN the server_tool_use block carries the native activity verbatim so it
     // survives a history reopen
-    const block = findBlockById__m7(built, nativeId);
-    expect(block._activityMetadata).toEqual(webSearchActivity__m6);
+    const block = findBlockParsed(built, nativeId);
+    expect(block._activityMetadata).toEqual(nativeWebSearchActivity);
   });
 
   test("leaves a server_tool_use block untouched when no activity was captured", () => {
@@ -674,7 +674,7 @@ describe("buildPersistedAssistantContent — native activityMetadata", () => {
     const built = buildPersistedAssistantContent(rawBlocks, [], activity);
 
     // THEN no _activityMetadata is written
-    const block = findBlockById__m7(built, nativeId);
+    const block = findBlockParsed(built, nativeId);
     expect(block._activityMetadata).toBeUndefined();
   });
 
@@ -682,7 +682,7 @@ describe("buildPersistedAssistantContent — native activityMetadata", () => {
     // GIVEN an external tool_use block whose id happens to have captured
     // activity (external activity is stamped later in handleToolResult, not here)
     const externalId = "tu_external_search";
-    activity.set(externalId, webSearchActivity__m6);
+    activity.set(externalId, nativeWebSearchActivity);
     const rawBlocks: ContentBlock[] = [
       {
         type: "tool_use",
@@ -696,7 +696,7 @@ describe("buildPersistedAssistantContent — native activityMetadata", () => {
     const built = buildPersistedAssistantContent(rawBlocks, [], activity);
 
     // THEN the tool_use block is left untouched by this function
-    const block = findBlockById__m7(built, externalId);
+    const block = findBlockParsed(built, externalId);
     expect(block._activityMetadata).toBeUndefined();
   });
 
@@ -716,7 +716,7 @@ describe("buildPersistedAssistantContent — native activityMetadata", () => {
     const built = buildPersistedAssistantContent(rawBlocks, []);
 
     // THEN no _activityMetadata is written
-    const block = findBlockById__m7(built, nativeId);
+    const block = findBlockParsed(built, nativeId);
     expect(block._activityMetadata).toBeUndefined();
   });
 });

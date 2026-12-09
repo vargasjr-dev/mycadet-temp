@@ -196,7 +196,7 @@ const ECHO_ROUTE: RouteDefinition = {
   }),
 };
 
-function buildAuthContext__m1(overrides: Partial<AuthContext>): AuthContext {
+function buildGatewayAuthContext(overrides: Partial<AuthContext>): AuthContext {
   return {
     subject: "svc:gateway:self",
     principalType: "svc_gateway",
@@ -208,7 +208,7 @@ function buildAuthContext__m1(overrides: Partial<AuthContext>): AuthContext {
   };
 }
 
-async function invokeEcho__m2(params: {
+async function invokeEchoSpoofed(params: {
   spoofedPrincipalId?: string;
   spoofedPrincipalType?: string;
   authContext: AuthContext;
@@ -251,9 +251,9 @@ describe("http-adapter actor/principal header sanitization", () => {
   test("drops a spoofed actor-principal header when the context has no actorPrincipalId", async () => {
     // A service token (svc_gateway) has no actorPrincipalId. The forged header
     // must be stripped, not passed through to the handler.
-    const result = await invokeEcho__m2({
+    const result = await invokeEchoSpoofed({
       spoofedPrincipalId: "guardian-principal-victim",
-      authContext: buildAuthContext__m1({ actorPrincipalId: undefined }),
+      authContext: buildGatewayAuthContext({ actorPrincipalId: undefined }),
     });
 
     expect(result.actorPrincipalId).toBeNull();
@@ -262,10 +262,10 @@ describe("http-adapter actor/principal header sanitization", () => {
   });
 
   test("overrides a spoofed actor-principal header with the verified context value", async () => {
-    const result = await invokeEcho__m2({
+    const result = await invokeEchoSpoofed({
       spoofedPrincipalId: "guardian-principal-victim",
       spoofedPrincipalType: "actor",
-      authContext: buildAuthContext__m1({
+      authContext: buildGatewayAuthContext({
         subject: "actor:self:real-actor",
         principalType: "actor",
         scopeProfile: "actor_client_v1",
@@ -279,8 +279,8 @@ describe("http-adapter actor/principal header sanitization", () => {
   });
 
   test("passes through the genuine actor identity when no spoof is present", async () => {
-    const result = await invokeEcho__m2({
-      authContext: buildAuthContext__m1({
+    const result = await invokeEchoSpoofed({
+      authContext: buildGatewayAuthContext({
         subject: "actor:self:real-actor",
         principalType: "actor",
         scopeProfile: "actor_client_v1",

@@ -259,7 +259,7 @@ describe("plugin notice routes", () => {
 
 const ROUTE_PATH = "hello world";
 
-const ECHO_HANDLER__m1 = `export function GET(request) {
+const ECHO_HANDLER_SRC = `export function GET(request) {
   const url = new URL(request.url);
   return Response.json({
     origin: url.origin,
@@ -302,7 +302,7 @@ const IDENTITY_HEADERS_IN: Record<string, string> = {
   "x-cadet-client-id": "client-abc",
 };
 
-async function echo__m2(args: RouteHandlerArgs): Promise<EchoBody> {
+async function echoRouteHandler(args: RouteHandlerArgs): Promise<EchoBody> {
   return readEchoBody(await getHandler(args));
 }
 
@@ -325,7 +325,7 @@ beforeEach(() => {
   mkdirSync(getWorkspaceRoutesDir(), { recursive: true });
   writeFileSync(
     join(getWorkspaceRoutesDir(), `${ROUTE_PATH}.ts`),
-    ECHO_HANDLER__m1,
+    ECHO_HANDLER_SRC,
   );
 });
 
@@ -335,7 +335,7 @@ afterEach(() => {
 
 describe("user route request URL", () => {
   test("served over HTTP, the wire path and query reach the handler intact", async () => {
-    const body = await echo__m2({
+    const body = await echoRouteHandler({
       pathParams: { path: ROUTE_PATH },
       // The flattened record the adapter also passes: last value wins, so it
       // cannot be the source of the repeated keys.
@@ -349,7 +349,7 @@ describe("user route request URL", () => {
   });
 
   test("served over IPC, the URL is rebuilt from the matched path and query", async () => {
-    const body = await echo__m2({
+    const body = await echoRouteHandler({
       pathParams: { path: ROUTE_PATH },
       queryParams: { tag: "b" },
       headers: IDENTITY_HEADERS_IN,
@@ -384,12 +384,12 @@ describe("user route request URL", () => {
   });
 
   test("the origin is the same synthetic host on both transports", async () => {
-    const overHttp = await echo__m2({
+    const overHttp = await echoRouteHandler({
       pathParams: { path: ROUTE_PATH },
       rawUrl: new URL("http://127.0.0.1:4747/v1/x/hello%20world?tag=a&tag=b"),
       headers: IDENTITY_HEADERS_IN,
     });
-    const overIpc = await echo__m2({
+    const overIpc = await echoRouteHandler({
       pathParams: { path: ROUTE_PATH },
       headers: IDENTITY_HEADERS_IN,
     });
@@ -401,7 +401,7 @@ describe("user route request URL", () => {
 
 describe("user route identity headers", () => {
   test("the verified subject does not reach a user-authored handler", async () => {
-    const body = await echo__m2({
+    const body = await echoRouteHandler({
       pathParams: { path: ROUTE_PATH },
       rawUrl: new URL("http://127.0.0.1:4747/v1/x/hello%20world"),
       headers: IDENTITY_HEADERS_IN,
@@ -411,7 +411,7 @@ describe("user route identity headers", () => {
   });
 
   test("the caller's principal type, actor id, and other headers still do", async () => {
-    const body = await echo__m2({
+    const body = await echoRouteHandler({
       pathParams: { path: ROUTE_PATH },
       headers: IDENTITY_HEADERS_IN,
     });

@@ -956,7 +956,7 @@ mock.module("./loop.js", () => ({
 
 const CONV_ID = "conv-cascade-test";
 
-function makeProvider__m8() {
+function makeMockProvider() {
   return {
     name: "mock",
     async sendMessage(): Promise<ProviderResponse> {
@@ -970,13 +970,13 @@ function makeProvider__m8() {
   };
 }
 
-function makeConversation__m9(
+function makeMockConversation(
   sendToClient?: (msg: AssistantEvent) => void,
   conversationId = CONV_ID,
 ): Conversation {
   return new Conversation(
     conversationId,
-    makeProvider__m8(),
+    makeMockProvider(),
     "system prompt",
     sendToClient ?? (() => {}),
     process.env.CADET_WORKSPACE_DIR!,
@@ -1039,7 +1039,7 @@ beforeEach(() => {
 describe("approval cascading", () => {
   test("allow (one-time) does NOT cascade", () => {
     const emitted: AssistantEvent[] = [];
-    const conversationObj = makeConversation__m9(
+    const conversationObj = makeMockConversation(
       (msg) => emitted.push(msg),
       CONV_ID,
     );
@@ -1072,7 +1072,7 @@ describe("approval cascading", () => {
 
   test("deny (one-time) does NOT cascade", () => {
     const emitted: AssistantEvent[] = [];
-    const conversationObj = makeConversation__m9(
+    const conversationObj = makeMockConversation(
       (msg) => emitted.push(msg),
       CONV_ID,
     );
@@ -1105,7 +1105,7 @@ describe("approval cascading", () => {
 
   test("already-resolved request handled gracefully", () => {
     const emitted: AssistantEvent[] = [];
-    const conversationObj = makeConversation__m9(
+    const conversationObj = makeMockConversation(
       (msg) => emitted.push(msg),
       CONV_ID,
     );

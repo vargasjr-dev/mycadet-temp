@@ -450,7 +450,7 @@ const { RouteError } = await import("../../../runtime/routes/errors.js");
 // Helpers
 // ---------------------------------------------------------------------------
 
-function buildProgram__m6(): Command {
+function buildMemoryProgram(): Command {
   const program = new Command();
   program.exitOverride();
   program.configureOutput({
@@ -463,7 +463,7 @@ function buildProgram__m6(): Command {
   return program;
 }
 
-async function runCommand__m7(args: string[]): Promise<{ exitCode: number }> {
+async function runMemoryCommand(args: string[]): Promise<{ exitCode: number }> {
   const originalStdoutWrite = process.stdout.write.bind(process.stdout);
   const originalStderrWrite = process.stderr.write.bind(process.stderr);
 
@@ -472,7 +472,7 @@ async function runCommand__m7(args: string[]): Promise<{ exitCode: number }> {
 
   process.exitCode = 0;
   try {
-    const program = buildProgram__m6();
+    const program = buildMemoryProgram();
     await program.parseAsync(["node", "assistant", ...args]);
   } catch {
     if (process.exitCode === 0) {
@@ -530,7 +530,7 @@ afterEach(() => {
 
 describe("memory v2 reembed-skills CLI", () => {
   test("dispatches to memory_v2_reembed_skills with empty body", async () => {
-    const { exitCode } = await runCommand__m7([
+    const { exitCode } = await runMemoryCommand([
       "memory",
       "v2",
       "reembed-skills",
@@ -545,7 +545,7 @@ describe("memory v2 reembed-skills CLI", () => {
   test("exits with code 1 on IPC failure", async () => {
     mockIpcResult = { ok: false, error: "Daemon not running" };
 
-    const { exitCode } = await runCommand__m7([
+    const { exitCode } = await runMemoryCommand([
       "memory",
       "v2",
       "reembed-skills",
