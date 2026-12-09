@@ -1,12 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mock } from "bun:test";
+import { beforeAll } from "bun:test";
 
 import { sql } from "drizzle-orm";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import type {
+  TurnChannelContext,
+  TurnInterfaceContext,
+} from "../channels/types.js";
+import type { MessagingConversationContext } from "../daemon/conversation-messaging.js";
+import { persistQueuedMessageBody } from "../daemon/conversation-messaging.js";
+import { MessageQueue } from "../daemon/conversation-queue-manager.js";
 import {
   addMessage,
   createConversation,
@@ -18,6 +27,8 @@ import {
   setConversationEnabledPlugins,
 } from "./conversation-crud.js";
 import { getMessages } from "./conversation-crud.js";
+import { clearAll } from "./conversation-crud.js";
+import { ensureConversationExists } from "./conversation-crud.js";
 import { getDb } from "./db-connection.js";
 import { getMemoryDb } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
@@ -329,5 +340,322 @@ describe("addMessage skipIndexing contract", () => {
     expect(segmentCountFor(skipped.id)).toBe(0);
     expect(segmentCountFor(reply.id)).toBeGreaterThan(0);
     expect(jobCount("index_message_lexical")).toBe(1);
+  });
+});
+
+// clearAll() must drop the memory feature's bulk per-message index (the whole
+// lexical Qdrant collection) — a "delete all" leaves no conversation ids to key
+// per-conversation purges on, so the points would otherwise survive a
+// "permanently delete everything" action. clearAll calls
+// `clearMessagesLexicalIndex` directly and AWAITS it. This asserts both.
+
+// Replace `clearMessagesLexicalIndex` while keeping the rest of the module
+// REAL. `mock.module` is process-global and not undone by `mock.restore()`, so
+// a partial mock that drops the other exports would leak into any later test
+// file in the same process that imports them (e.g. the handler tests importing
+// `indexMessageLexicalJob`). Spread the real module so only this one export is
+// replaced. Importing the real module here is safe: its deps
+// (`@qdrant/js-client-rest`, `uuid`, the local TF-IDF encoder) resolve in the
+// worktree.
+//
+// The mock yields to the timer queue before completing so the await assertion
+// below is meaningful: if clearAll fired the drop without awaiting it,
+// `clearCalls` would still be 0 when clearAll resolves.
+const actualLexical = await import("./job-handlers/message-lexical.js");
+let clearCalls = 0;
+
+await initializeDb();
+
+describe("clearAll bulk lexical index cleanup", () => {
+  beforeEach(() => {
+    clearCalls = 0;
+  });
+
+  test("clearAll clears the lexical index and AWAITS the drop before returning", async () => {
+    // The drop must complete before clearAll resolves — otherwise a write right
+    // after clear-all could land in a collection that is about to be dropped.
+    await clearAll();
+    expect(clearCalls).toBe(1);
+  });
+});
+
+mock.module("./job-handlers/message-lexical.js", () => ({
+  ...actualLexical,
+  clearMessagesLexicalIndex: async () => {
+    await new Promise((r) => setTimeout(r, 10));
+    clearCalls += 1;
+  },
+}));
+
+/**
+ * Verifies that `persistQueuedMessageBody` stamps the client-reported OS
+ * surface into `metadata.client.os` on persisted user messages.
+ *
+ * Browser, mobile, and desktop apps all run the same web renderer and report
+ * `userMessageInterface: "web"` (the transport surface, which host-proxy
+ * capability gating keys off), so `client.os` is the only per-platform
+ * attribution available to turn telemetry (`turn-events-store` forwards
+ * `$.client` onto `TurnTelemetryEvent.client`). Without the stamp, desktop
+ * and mobile usage are indistinguishable from browser usage downstream.
+ *
+ * Mirrors the mock harness of `dm-persistence.test.ts` and exercises
+ * `persistQueuedMessageBody` directly with a captured `addMessage`.
+ */
+
+beforeAll(async () => {
+  await initializeDb();
+});
+
+// Real rows persist across tests in a file — give every test its own
+// conversation so "the last persisted row" is unambiguous.
+let convSeq = 0;
+let conversationId: string;
+
+function createWebTurnContext(
+  clientOs: string | undefined,
+): MessagingConversationContext {
+  const channel: TurnChannelContext = {
+    userMessageChannel: "cadet",
+    assistantMessageChannel: "cadet",
+  };
+  const iface: TurnInterfaceContext = {
+    userMessageInterface: "web",
+    assistantMessageInterface: "web",
+  };
+  const queueStub = new MessageQueue();
+  queueStub.push = () => true;
+  let processing = false;
+  let owner = 0;
+  return {
+    conversationId,
+    messages: [],
+    isProcessing: () => processing,
+    setProcessing: (value: boolean) => {
+      processing = value;
+    },
+    acquireProcessingFenced: async () => {
+      if (processing) {
+        return null;
+      }
+      processing = true;
+      owner += 1;
+      return owner;
+    },
+    releaseProcessing: (claim: number) => {
+      if (claim !== owner) {
+        return false;
+      }
+      processing = false;
+      return true;
+    },
+    abortController: null,
+    queue: queueStub,
+    clientOs,
+    getTurnChannelContext: () => channel,
+    getTurnInterfaceContext: () => iface,
+  };
+}
+
+function lastUserMetadata(): Record<string, unknown> {
+  const rows = getMessages(conversationId);
+  expect(rows.length).toBeGreaterThan(0);
+  const metadata = rows.at(-1)!.metadata;
+  expect(metadata).not.toBeNull();
+  return jsonObjectSchema.parse(JSON.parse(metadata!));
+}
+
+describe("client OS surface metadata persistence", () => {
+  beforeEach(() => {
+    conversationId = `conv-client-os-${++convSeq}`;
+    ensureConversationExists(conversationId, "cadet");
+  });
+
+  test.each(["macos", "windows", "linux", "ios", "android", "web"])(
+    "stamps client.os = %s from the conversation's clientOs",
+    async (os) => {
+      const ctx = createWebTurnContext(os);
+      await persistQueuedMessageBody(ctx, {
+        content: "hello",
+        requestId: `req-${os}`,
+      });
+
+      expect(lastUserMetadata().client).toEqual({ os });
+      // The transport surface is unchanged — client.os must not leak into it.
+      expect(lastUserMetadata().userMessageInterface).toBe("web");
+    },
+  );
+
+  test("omits the client bag when no clientOs is reported", async () => {
+    const ctx = createWebTurnContext(undefined);
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-none",
+    });
+
+    expect(lastUserMetadata().client).toBeUndefined();
+  });
+
+  test("omits the client bag for values outside the ClientOs vocabulary", async () => {
+    const ctx = createWebTurnContext("plan9");
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-invalid",
+    });
+
+    expect(lastUserMetadata().client).toBeUndefined();
+  });
+
+  test("caller-supplied client metadata wins over the stamp", async () => {
+    const ctx = createWebTurnContext("macos");
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-caller",
+      metadata: { client: { os: "ios", interface_version: "1.2.3" } },
+    });
+
+    expect(lastUserMetadata().client).toEqual({
+      os: "ios",
+      interface_version: "1.2.3",
+    });
+  });
+
+  test("transport os fills in when the caller bag omits it", async () => {
+    const ctx = createWebTurnContext("ios");
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-merge",
+      metadata: { client: { browser_family: "safari" } },
+    });
+
+    expect(lastUserMetadata().client).toEqual({
+      os: "ios",
+      browser_family: "safari",
+    });
+  });
+});
+
+/** Request OS evidence stays distinct from inherited conversation metadata. */
+describe("client OS per-row evidence marker", () => {
+  beforeEach(() => {
+    conversationId = `conv-client-os-${++convSeq}`;
+    ensureConversationExists(conversationId, "cadet");
+  });
+
+  test("marks an OS this row's own transport reported", async () => {
+    const ctx = createWebTurnContext("macos");
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-transport-os",
+      requestClientOs: "macos",
+    });
+
+    expect(lastUserMetadata().client).toEqual({ os: "macos" });
+    expect(lastUserMetadata().clientOsFromRequest).toBe(true);
+  });
+
+  test("persists a Windows app turn's reported OS", async () => {
+    const ctx = createWebTurnContext("windows");
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-transport-os-windows",
+      requestClientOs: "windows",
+    });
+
+    expect(lastUserMetadata().client).toEqual({ os: "windows" });
+    expect(lastUserMetadata().clientOsFromRequest).toBe(true);
+  });
+
+  test("persists a Linux app turn's reported OS", async () => {
+    const ctx = createWebTurnContext("linux");
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-transport-os-linux",
+      requestClientOs: "linux",
+    });
+
+    expect(lastUserMetadata().client).toEqual({ os: "linux" });
+    expect(lastUserMetadata().clientOsFromRequest).toBe(true);
+  });
+
+  // Mirrors the Mac-originated case above: a plain browser tab reports
+  // `client.os: "web"`, while the Electron desktop renderer resolves its own
+  // host OS first and persists `macos`/`windows`/`linux` instead.
+  test("marks an OS this row's own transport reported (web)", async () => {
+    const ctx = createWebTurnContext("web");
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-transport-os-web",
+      requestClientOs: "web",
+    });
+
+    expect(lastUserMetadata().client).toEqual({ os: "web" });
+    expect(lastUserMetadata().clientOsFromRequest).toBe(true);
+  });
+
+  test("marks an OS this row's own request headers reported", async () => {
+    const ctx = createWebTurnContext(undefined);
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-header-os",
+      metadata: { client: { os: "macos", interface_version: "0.8.2" } },
+    });
+
+    expect(lastUserMetadata().clientOsFromRequest).toBe(true);
+  });
+
+  // The bug shape: a button tapped on the phone reaches a conversation whose
+  // last desktop send left `clientOs: "macos"` behind. The row still carries
+  // the inherited OS for telemetry, but nothing says this turn came from the
+  // Mac, so the reply push must survive.
+  test("leaves an inherited OS unmarked", async () => {
+    const ctx = createWebTurnContext("macos");
+    await persistQueuedMessageBody(ctx, {
+      content: "[User action on card surface: submit]",
+      requestId: "req-inherited-os",
+    });
+
+    expect(lastUserMetadata().client).toEqual({ os: "macos" });
+    expect(lastUserMetadata().clientOsFromRequest).toBeUndefined();
+  });
+
+  // The marker vouches for the `client.os` that actually landed, not for
+  // whatever the row reported: a reported OS the stamp disagrees with is no
+  // evidence at all.
+  test("leaves the marker off when the reported OS is not the stamped one", async () => {
+    const ctx = createWebTurnContext("macos");
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-mismatched-os",
+      requestClientOs: "ios",
+    });
+
+    expect(lastUserMetadata().client).toEqual({ os: "macos" });
+    expect(lastUserMetadata().clientOsFromRequest).toBeUndefined();
+  });
+
+  // The marker is derived from what this persist can see, so a bag value
+  // riding in from a caller must not survive the metadata spread and assert an
+  // origin the row never reported.
+  test("drops a caller-supplied marker from the metadata bag", async () => {
+    const ctx = createWebTurnContext("macos");
+    await persistQueuedMessageBody(ctx, {
+      content: "[User action on card surface: submit]",
+      requestId: "req-spoofed-marker",
+      metadata: { clientOsFromRequest: true },
+    });
+
+    expect(lastUserMetadata().clientOsFromRequest).toBeUndefined();
+  });
+
+  test("leaves the marker off for a reported OS outside the vocabulary", async () => {
+    const ctx = createWebTurnContext(undefined);
+    await persistQueuedMessageBody(ctx, {
+      content: "hello",
+      requestId: "req-unknown-os",
+      requestClientOs: "windows",
+    });
+
+    expect(lastUserMetadata().client).toBeUndefined();
+    expect(lastUserMetadata().clientOsFromRequest).toBeUndefined();
   });
 });

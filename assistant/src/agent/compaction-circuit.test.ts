@@ -16,16 +16,27 @@
  *   (h) closed→closed transition emits nothing
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { mock } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import type { ConfirmationStateChangedEvent } from "../api/events/confirmation-state-changed.js";
 import type { AssistantEvent } from "../api/index.js";
 import { Conversation } from "../daemon/conversation.js";
 import { computeSummaryQualitySignals } from "../daemon/conversation-agent-loop.js";
 import type { ContextWindowResult } from "../plugins/defaults/compaction/window-manager.js";
 import type { CompactionCircuitEvent } from "../plugins/types.js";
 import type { Message, ProviderResponse } from "../providers/types.js";
+import type { ConfirmationDetails } from "../runtime/pending-interactions.js";
+import * as pendingInteractions from "../runtime/pending-interactions.js";
 import {
   COMPACTION_CIRCUIT_COOLDOWN_MS,
   COMPACTION_CIRCUIT_FAILURE_THRESHOLD,
@@ -46,6 +57,13 @@ function collectEvents(): {
 }
 
 describe("CompactionCircuit", () => {
+  beforeAll(() => {
+    persistenceMocksActive = true;
+  });
+
+  afterAll(() => {
+    persistenceMocksActive = false;
+  });
   let originalDateNow: () => number;
 
   beforeEach(() => {
@@ -737,40 +755,127 @@ mock.module("../config/skills.js", () => ({
 mock.module("../config/skill-state.js", () => ({
   resolveSkillStates: () => [],
 }));
+let persistenceMocksActive = false;
+// Capture the real functions as VALUES before mock.module swaps the module
+// records: bun rewrites already-imported namespaces in place, so a delegate
+// reading through the namespace would recurse into its own mock.
+const {
+  setConversationProcessingStartedAt: realSetProcessingStartedAt,
+  isConversationProcessing: realIsConversationProcessing,
+  setConversationOriginChannelIfUnset: realSetOriginChannelIfUnset,
+  updateConversationContextWindow: realUpdateContextWindow,
+  setConversationHistoryStrippedAt: realSetHistoryStrippedAt,
+  deleteMessageById: realDeleteMessageById,
+  provenanceFromTrustContext: realProvenanceFromTrustContext,
+  getConversationOriginInterface: realGetOriginInterface,
+  getConversationOriginChannel: realGetOriginChannel,
+  getMessages: realGetMessages,
+  getConversation: realGetConversation,
+  createConversation: realCreateConversation,
+  addMessage: realAddMessage,
+  updateConversationUsage: realUpdateUsage,
+  updateConversationTitle: realUpdateTitle,
+  reserveMessage: realReserveMessage,
+} = await import("../persistence/conversation-crud.js");
+const { listConversations: realListConversations } =
+  await import("../persistence/conversation-queries.js");
+const {
+  uploadAttachment: realUploadAttachment,
+  linkAttachmentToMessage: realLinkAttachment,
+} = await import("../persistence/attachments-store.js");
+const {
+  recordUsageEvent: realRecordUsageEvent,
+  listUsageEvents: realListUsageEvents,
+} = await import("../persistence/llm-usage-store.js");
+// Frozen spreads for the factories: everything this suite does not stub
+// stays the real function for later files in the same process.
+const realConversationCrud = {
+  ...(await import("../persistence/conversation-crud.js")),
+};
+const realConversationQueries = {
+  ...(await import("../persistence/conversation-queries.js")),
+};
+const realAttachmentsStore = {
+  ...(await import("../persistence/attachments-store.js")),
+};
+const realLlmUsageStore = {
+  ...(await import("../persistence/llm-usage-store.js")),
+};
+
 mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  setConversationOriginChannelIfUnset: () => {},
-  updateConversationContextWindow: () => {},
-  setConversationHistoryStrippedAt: () => {},
-  deleteMessageById: () => {},
-  provenanceFromTrustContext: () => ({
-    source: "user",
-    trustContext: undefined,
-  }),
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  getMessages: () => [],
-  getConversation: () => ({
-    id: "conv-1",
-    contextSummary: null,
-    contextCompactedMessageCount: 0,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalEstimatedCost: 0,
-  }),
-  createConversation: () => ({ id: "conv-1" }),
-  addMessage: () => ({ id: `msg-${Date.now()}` }),
-  updateConversationUsage: () => {},
-  updateConversationTitle: () => {},
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
+  ...realConversationCrud,
+  setConversationProcessingStartedAt: (
+    ...args: Parameters<typeof realSetProcessingStartedAt>
+  ) => persistenceMocksActive && realSetProcessingStartedAt?.(...args),
+  isConversationProcessing: (
+    ...args: Parameters<typeof realIsConversationProcessing>
+  ) => (persistenceMocksActive ? false : realIsConversationProcessing(...args)),
+  setConversationOriginChannelIfUnset: (
+    ...args: Parameters<typeof realSetOriginChannelIfUnset>
+  ) => persistenceMocksActive && realSetOriginChannelIfUnset?.(...args),
+  updateConversationContextWindow: (
+    ...args: Parameters<typeof realUpdateContextWindow>
+  ) => persistenceMocksActive && realUpdateContextWindow?.(...args),
+  setConversationHistoryStrippedAt: (
+    ...args: Parameters<typeof realSetHistoryStrippedAt>
+  ) => persistenceMocksActive && realSetHistoryStrippedAt?.(...args),
+  deleteMessageById: (...args: Parameters<typeof realDeleteMessageById>) =>
+    persistenceMocksActive && realDeleteMessageById?.(...args),
+  provenanceFromTrustContext: (
+    ...args: Parameters<typeof realProvenanceFromTrustContext>
+  ) =>
+    persistenceMocksActive
+      ? { source: "user", trustContext: undefined }
+      : realProvenanceFromTrustContext(...args),
+  getConversationOriginInterface: (
+    ...args: Parameters<typeof realGetOriginInterface>
+  ) => (persistenceMocksActive ? null : realGetOriginInterface(...args)),
+  getConversationOriginChannel: (
+    ...args: Parameters<typeof realGetOriginChannel>
+  ) => (persistenceMocksActive ? null : realGetOriginChannel(...args)),
+  getMessages: (...args: Parameters<typeof realGetMessages>) =>
+    persistenceMocksActive ? [] : realGetMessages(...args),
+  getConversation: (...args: Parameters<typeof realGetConversation>) =>
+    persistenceMocksActive
+      ? {
+          id: "conv-1",
+          contextSummary: null,
+          contextCompactedMessageCount: 0,
+          totalInputTokens: 0,
+          totalOutputTokens: 0,
+          totalEstimatedCost: 0,
+        }
+      : realGetConversation(...args),
+  createConversation: (...args: Parameters<typeof realCreateConversation>) =>
+    persistenceMocksActive ? { id: "conv-1" } : realCreateConversation(...args),
+  addMessage: (...args: Parameters<typeof realAddMessage>) =>
+    persistenceMocksActive
+      ? { id: `msg-${Date.now()}` }
+      : realAddMessage(...args),
+  updateConversationUsage: (...args: Parameters<typeof realUpdateUsage>) =>
+    persistenceMocksActive && realUpdateUsage?.(...args),
+  updateConversationTitle: (...args: Parameters<typeof realUpdateTitle>) =>
+    persistenceMocksActive && realUpdateTitle?.(...args),
+  reserveMessage: mock(
+    async (...args: Parameters<typeof realReserveMessage>) =>
+      persistenceMocksActive
+        ? { id: "msg-reserve" }
+        : realReserveMessage(...args),
+  ),
 }));
 mock.module("../persistence/conversation-queries.js", () => ({
-  listConversations: () => [],
+  ...realConversationQueries,
+  listConversations: (...args: Parameters<typeof realListConversations>) =>
+    persistenceMocksActive ? [] : realListConversations(...args),
 }));
 mock.module("../persistence/attachments-store.js", () => ({
-  uploadAttachment: () => ({ id: `att-${Date.now()}` }),
-  linkAttachmentToMessage: () => {},
+  ...realAttachmentsStore,
+  uploadAttachment: (...args: Parameters<typeof realUploadAttachment>) =>
+    persistenceMocksActive
+      ? { id: `att-${Date.now()}` }
+      : realUploadAttachment(...args),
+  linkAttachmentToMessage: (...args: Parameters<typeof realLinkAttachment>) =>
+    persistenceMocksActive && realLinkAttachment?.(...args),
 }));
 mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
   ContextWindowManager: class {
@@ -800,8 +905,286 @@ mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
   getSummaryFromContextMessage: () => null,
 }));
 mock.module("../persistence/llm-usage-store.js", () => ({
-  recordUsageEvent: () => ({ id: "mock-id", createdAt: Date.now() }),
-  listUsageEvents: () => [],
+  ...realLlmUsageStore,
+  recordUsageEvent: (...args: Parameters<typeof realRecordUsageEvent>) =>
+    persistenceMocksActive
+      ? { id: "mock-id", createdAt: Date.now() }
+      : realRecordUsageEvent(...args),
+  listUsageEvents: (...args: Parameters<typeof realListUsageEvents>) =>
+    persistenceMocksActive ? [] : realListUsageEvents(...args),
+}));
+mock.module("./loop.js", () => ({
+  AgentLoop: class {
+    compactionCircuit = new CompactionCircuit("test-conv");
+    constructor() {}
+    getToolTokenBudget() {
+      return 0;
+    }
+    getResolvedTools() {
+      return [];
+    }
+    getActiveModel() {
+      return undefined;
+    }
+    async run(_options: {
+      messages: Message[];
+      onEvent: (event: AgentEvent) => void;
+    }): Promise<Message[]> {
+      return [];
+    }
+  },
+}));
+
+/**
+ * Tests for cascading approval decisions to matching pending confirmations.
+ *
+ * When a user resolves one confirmation with allow or deny, other pending
+ * confirmations in the same conversation that match may be auto-resolved.
+ */
+
+// ---------------------------------------------------------------------------
+// Mocks — must precede Conversation import
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Import Conversation and pendingInteractions AFTER mocks
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const CONV_ID = "conv-cascade-test";
+
+function makeProvider__m8() {
+  return {
+    name: "mock",
+    async sendMessage(): Promise<ProviderResponse> {
+      return {
+        content: [],
+        model: "mock",
+        usage: { inputTokens: 0, outputTokens: 0 },
+        stopReason: "end_turn",
+      };
+    },
+  };
+}
+
+function makeConversation__m9(
+  sendToClient?: (msg: AssistantEvent) => void,
+  conversationId = CONV_ID,
+): Conversation {
+  return new Conversation(
+    conversationId,
+    makeProvider__m8(),
+    "system prompt",
+    sendToClient ?? (() => {}),
+    process.env.CADET_WORKSPACE_DIR!,
+    { maxTokens: 4096 },
+  );
+}
+
+/**
+ * Seed a pending confirmation directly in the prompter's internal map.
+ */
+function seedPendingConfirmation(
+  conversation: Conversation,
+  requestId: string,
+): void {
+  // Access private ownedIds so denyAllPending/dispose can find this request.
+  // promptResolve/promptReject callbacks are stored in pendingInteractions via
+  // registerPendingInteraction, which is called separately in each test.
+  const prompter = conversation["prompter"];
+  prompter["ownedIds"].add(requestId);
+}
+
+/**
+ * Register a pending interaction in the pending-interactions tracker with
+ * confirmation details.
+ */
+function registerPendingInteraction(
+  requestId: string,
+  conversationId: string,
+  confirmationDetails?: ConfirmationDetails,
+): void {
+  pendingInteractions.register(requestId, {
+    conversationId,
+    kind: "confirmation",
+    confirmationDetails,
+  });
+}
+
+function makeConfirmationDetails(patterns: string[]): ConfirmationDetails {
+  return {
+    toolName: "bash",
+    input: { command: "echo hello" },
+    riskLevel: "medium",
+    allowlistOptions: patterns.map((p) => ({
+      label: p,
+      description: `Allow ${p}`,
+      pattern: p,
+    })),
+    scopeOptions: [{ label: "Everywhere", scope: "everywhere" }],
+  };
+}
+
+beforeEach(() => {
+  pendingInteractions.clear();
+});
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe("approval cascading", () => {
+  test("allow (one-time) does NOT cascade", () => {
+    const emitted: AssistantEvent[] = [];
+    const conversationObj = makeConversation__m9(
+      (msg) => emitted.push(msg),
+      CONV_ID,
+    );
+
+    seedPendingConfirmation(conversationObj, "req-1");
+    seedPendingConfirmation(conversationObj, "req-2");
+
+    registerPendingInteraction(
+      "req-1",
+      CONV_ID,
+      makeConfirmationDetails(["bash:echo hello"]),
+    );
+    registerPendingInteraction(
+      "req-2",
+      CONV_ID,
+      makeConfirmationDetails(["bash:echo world"]),
+    );
+
+    conversationObj.handleConfirmationResponse("req-1", "allow");
+
+    const confirmMsgs = emitted.filter(
+      (m): m is ConfirmationStateChangedEvent =>
+        m.type === "confirmation_state_changed" && m.state === "approved",
+    );
+
+    // Only the primary should be resolved
+    expect(confirmMsgs).toHaveLength(1);
+    expect(confirmMsgs[0].requestId).toBe("req-1");
+  });
+
+  test("deny (one-time) does NOT cascade", () => {
+    const emitted: AssistantEvent[] = [];
+    const conversationObj = makeConversation__m9(
+      (msg) => emitted.push(msg),
+      CONV_ID,
+    );
+
+    seedPendingConfirmation(conversationObj, "req-1");
+    seedPendingConfirmation(conversationObj, "req-2");
+
+    registerPendingInteraction(
+      "req-1",
+      CONV_ID,
+      makeConfirmationDetails(["bash:echo hello"]),
+    );
+    registerPendingInteraction(
+      "req-2",
+      CONV_ID,
+      makeConfirmationDetails(["bash:echo world"]),
+    );
+
+    conversationObj.handleConfirmationResponse("req-1", "deny");
+
+    const confirmMsgs = emitted.filter(
+      (m): m is ConfirmationStateChangedEvent =>
+        m.type === "confirmation_state_changed" && m.state === "denied",
+    );
+
+    // Only the primary should be denied
+    expect(confirmMsgs).toHaveLength(1);
+    expect(confirmMsgs[0].requestId).toBe("req-1");
+  });
+
+  test("already-resolved request handled gracefully", () => {
+    const emitted: AssistantEvent[] = [];
+    const conversationObj = makeConversation__m9(
+      (msg) => emitted.push(msg),
+      CONV_ID,
+    );
+
+    seedPendingConfirmation(conversationObj, "req-primary");
+    seedPendingConfirmation(conversationObj, "req-stale");
+
+    registerPendingInteraction(
+      "req-primary",
+      CONV_ID,
+      makeConfirmationDetails(["bash:echo primary"]),
+    );
+    // Register in pending-interactions but with a request ID that exists
+    // in the prompter. We'll remove it from the prompter before cascading
+    // reaches it to simulate a stale/already-resolved request.
+    registerPendingInteraction(
+      "req-stale",
+      CONV_ID,
+      makeConfirmationDetails(["bash:echo stale"]),
+    );
+
+    // Remove req-stale from the prompter's ownedIds (simulating it was
+    // already resolved by another path before cascade reaches it)
+    const prompter = conversationObj["prompter"];
+    prompter["ownedIds"].delete("req-stale");
+
+    // This should not throw — cascade should skip req-stale gracefully
+    expect(() => {
+      conversationObj.handleConfirmationResponse("req-primary", "allow");
+    }).not.toThrow();
+
+    // Only the primary should be resolved
+    const confirmMsgs = emitted.filter(
+      (m): m is ConfirmationStateChangedEvent =>
+        m.type === "confirmation_state_changed" && m.state === "approved",
+    );
+
+    expect(confirmMsgs).toHaveLength(1);
+    expect(confirmMsgs[0].requestId).toBe("req-primary");
+  });
+});
+
+mock.module("../providers/registry.js", () => ({
+  getProvider: () => ({ name: "mock-provider" }),
+  initializeProviders: async () => {},
+}));
+mock.module("../prompts/system-prompt.js", () => ({
+  buildSystemPrompt: () => "system prompt",
+}));
+mock.module("../config/skills.js", () => ({
+  loadSkillCatalog: () => [],
+  loadSkillBySelector: () => ({ skill: null }),
+  ensureSkillIcon: async () => null,
+}));
+mock.module("../config/skill-state.js", () => ({
+  resolveSkillStates: () => [],
+}));
+mock.module("../persistence/conversation-queries.js", () => ({
+  ...realConversationQueries,
+  listConversations: (...args: Parameters<typeof realListConversations>) =>
+    persistenceMocksActive ? [] : realListConversations(...args),
+}));
+mock.module("../persistence/attachments-store.js", () => ({
+  ...realAttachmentsStore,
+  uploadAttachment: (...args: Parameters<typeof realUploadAttachment>) =>
+    persistenceMocksActive
+      ? { id: `att-${Date.now()}` }
+      : realUploadAttachment(...args),
+  linkAttachmentToMessage: (...args: Parameters<typeof realLinkAttachment>) =>
+    persistenceMocksActive && realLinkAttachment?.(...args),
+}));
+mock.module("../persistence/llm-usage-store.js", () => ({
+  ...realLlmUsageStore,
+  recordUsageEvent: (...args: Parameters<typeof realRecordUsageEvent>) =>
+    persistenceMocksActive
+      ? { id: "mock-id", createdAt: Date.now() }
+      : realRecordUsageEvent(...args),
+  listUsageEvents: (...args: Parameters<typeof realListUsageEvents>) =>
+    persistenceMocksActive ? [] : realListUsageEvents(...args),
 }));
 mock.module("./loop.js", () => ({
   AgentLoop: class {

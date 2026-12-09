@@ -85,3 +85,22 @@ describe("CLI logger boundary", () => {
     expect(source).not.toContain("cli/logger");
   });
 });
+
+/**
+ * Guard test for the CLI-logger boundary.
+ *
+ * `src/cli/logger.ts` is the plain-stdout writer for short-lived `assistant …`
+ * invocations. It has no level filtering and no log-file routing, so a
+ * daemon-side module that reaches for it writes debug output straight to a
+ * stdout the daemon may not own. When the daemon runs detached and its
+ * spawning parent has closed the read end of the stdout pipe, those writes
+ * fail with `EPIPE` and take the process down through the fatal-error handler.
+ *
+ * Daemon and shared modules use `getLogger()` from `util/logger.js`, which
+ * routes to the rotating log file and skips stdout entirely when stdout is not
+ * a TTY.
+ *
+ * `no-restricted-imports` in `eslint.config.mjs` bans this too, but matches on
+ * the import specifier. This guard resolves each relative import to a path, so
+ * it holds regardless of how the specifier is spelled.
+ */
