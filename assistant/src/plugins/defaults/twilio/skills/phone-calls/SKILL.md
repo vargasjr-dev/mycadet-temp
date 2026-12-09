@@ -49,7 +49,7 @@ AI unless directly asked.
 Use the `call_start` tool:
 
 - `phone_number` — destination, E.164 or near enough to normalize (`(415)
-  555-1234` works; `+14155551234` is ideal).
+555-1234` works; `+14155551234` is ideal).
 - `task` — REQUIRED. What the call should accomplish, in one concrete
   sentence. The voice assistant works this task conversationally; a vague
   task produces a vague call.

@@ -17,6 +17,7 @@ import { isTrustClass, type TrustClass } from "./trust-verdict-contract.js";
  */
 export const TRUST_EXEMPT_SCOPE_PROFILES: readonly string[] = [
   "actor_client_v1",
+  "daemon_calls_v1",
   "gateway_ingress_v1",
   "gateway_service_v1",
   "local_v1",

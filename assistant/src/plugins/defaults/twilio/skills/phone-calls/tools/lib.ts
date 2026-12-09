@@ -31,6 +31,10 @@ export function err(message: string): ToolResult {
   return { content: message, isError: true };
 }
 
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 /**
  * Dial a daemon route with the service identity. Returns the parsed JSON
  * body on success, or the server's error message on failure.
@@ -39,7 +43,9 @@ export async function daemonFetch(
   method: string,
   path: string,
   body?: unknown,
-): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; data: Record<string, unknown> } | { ok: false; error: string }
+> {
   let response: Response;
   try {
     response = await fetch(`${BASE_URL}/v1/${path}`, {
@@ -55,30 +61,34 @@ export async function daemonFetch(
     return {
       ok: false,
       error: `Could not reach the daemon at ${BASE_URL}: ${
-        requestError instanceof Error ? requestError.message : String(requestError)
+        requestError instanceof Error
+          ? requestError.message
+          : String(requestError)
       }`,
     };
   }
 
-  let data: Record<string, unknown> = {};
-  try {
-    data = (await response.json()) as Record<string, unknown>;
-  } catch {
-    return { ok: false, error: `Daemon returned a non-JSON response (${response.status})` };
+  const parsed: unknown = await response.json().catch(() => undefined);
+  if (!isRecord(parsed)) {
+    return {
+      ok: false,
+      error: `Daemon returned a non-JSON response (${response.status})`,
+    };
   }
 
   if (!response.ok) {
-    const errorBody = data.error;
-    const message =
-      typeof errorBody === "object" &&
-      errorBody !== null &&
-      "message" in errorBody
-        ? String((errorBody as Record<string, unknown>).message)
-        : `HTTP ${response.status}`;
-    return { ok: false, error: message };
+    return { ok: false, error: errorFromBody(parsed, response.status) };
   }
 
-  return { ok: true, data };
+  return { ok: true, data: parsed };
+}
+
+function errorFromBody(data: Record<string, unknown>, status: number): string {
+  const errorBody = data.error;
+  if (isRecord(errorBody) && typeof errorBody.message === "string") {
+    return errorBody.message;
+  }
+  return `HTTP ${status}`;
 }
 
 /**
