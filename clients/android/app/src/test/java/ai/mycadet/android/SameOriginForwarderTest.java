@@ -82,40 +82,16 @@ public class SameOriginForwarderTest {
     // ── the fresh-device resolution composition ───────────────────────────
 
     @Test
-    public void unconfiguredOriginResolvesTheIdlessProbeToEmpty() {
-        URI probe = URI.create("http://cloud.example/v1/assistant");
-        assertTrue(
-            SameOriginForwarder.composesEmptyResolution(null, probe, 401)
-        );
+    public void theIdlessProbeComposesEmptyWithoutAnOrigin() {
+        assertTrue(SameOriginForwarder.composesEmptyResolution("/v1/assistant"));
     }
 
     @Test
-    public void cloudSessionVerdictsAndConfiguredServersForwardUnchanged() {
-        URI probe = URI.create("http://cloud.example/v1/assistant");
-        assertFalse(
-            SameOriginForwarder.composesEmptyResolution(null, probe, 200)
-        );
-        assertFalse(
-            SameOriginForwarder.composesEmptyResolution(
-                URI.create("http://mac.local:7840"),
-                probe,
-                401
-            )
-        );
-        assertFalse(
-            SameOriginForwarder.composesEmptyResolution(
-                null,
-                URI.create("http://cloud.example/v1/assistants/"),
-                401
-            )
-        );
-        assertFalse(
-            SameOriginForwarder.composesEmptyResolution(
-                null,
-                URI.create("http://cloud.example/v1/assistant/abc/"),
-                401
-            )
-        );
+    public void everyOtherPathFallsThroughWhenNoOriginIsChosen() {
+        assertFalse(SameOriginForwarder.composesEmptyResolution("/v1/assistants/"));
+        assertFalse(SameOriginForwarder.composesEmptyResolution("/v1/assistant/abc/"));
+        assertFalse(SameOriginForwarder.composesEmptyResolution("/web/assistant"));
+        assertFalse(SameOriginForwarder.composesEmptyResolution(null));
     }
 
     // ── the local-origin gate ─────────────────────────────────────────────
@@ -267,15 +243,6 @@ public class SameOriginForwarderTest {
         Map<String, List<String>> headers = new HashMap<>();
         headers.put("Set-Cookie", null);
         assertEquals(List.of(), SameOriginForwarder.setCookies(headers));
-    }
-
-    // ── the control-plane base short-circuit ──────────────────────────────
-
-    @Test
-    public void theConfiguredServerWinsWithoutTouchingTheBridge() {
-        URI configured = URI.create("https://selfhosted.example");
-
-        assertEquals(configured, SameOriginForwarder.controlPlaneBase(null, configured));
     }
 
     // ── the injected patch's contract pins ────────────────────────────────

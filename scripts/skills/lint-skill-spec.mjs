@@ -18,10 +18,10 @@
  *      - Environment requirements → move to `compatibility`
  *
  * Usage:
- *   node scripts/skills/lint-skill-spec.mjs [--dir <path>] [--skip-emoji] [--allow-tools-json] [skill-name ...]
+ *   node scripts/skills/lint-skill-spec.mjs [--dir <path>]... [--skip-emoji] [--allow-tools-json] [skill-name ...]
  *
  * Options:
- *   --dir <path>           Override the default skills directory (skills/)
+ *   --dir <path>           Skills directory to validate (repeatable; defaults to skills/)
  *   --skip-emoji           Skip the Cadet-specific metadata.emoji check
  *   --skip-category        Skip the Cadet-specific metadata.cadet.category check
  *   --allow-tools-json     Skip the TOOLS.json prohibition check
@@ -46,7 +46,7 @@ const DEFAULT_SKILLS_DIR = resolve(__dirname, "../../skills");
  */
 function parseCLIArgs(argv) {
   const args = argv.slice(2);
-  let skillsDir = DEFAULT_SKILLS_DIR;
+  let skillsDirs = [];
   let skipEmoji = false;
   let skipCategory = false;
   let allowToolsJson = false;
@@ -54,7 +54,7 @@ function parseCLIArgs(argv) {
 
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--dir" && i + 1 < args.length) {
-      skillsDir = resolve(args[i + 1]);
+      skillsDirs.push(resolve(args[i + 1]));
       i++; // skip next arg (the path)
     } else if (args[i] === "--skip-emoji") {
       skipEmoji = true;
@@ -67,10 +67,22 @@ function parseCLIArgs(argv) {
     }
   }
 
-  return { skillsDir, skipEmoji, skipCategory, allowToolsJson, filterSkills };
+  return {
+    skillsDirs: skillsDirs.length > 0 ? skillsDirs : [DEFAULT_SKILLS_DIR],
+    skipEmoji,
+    skipCategory,
+    allowToolsJson,
+    filterSkills,
+  };
 }
 
-const { skillsDir: SKILLS_DIR, skipEmoji: SKIP_EMOJI, skipCategory: SKIP_CATEGORY, allowToolsJson: ALLOW_TOOLS_JSON, filterSkills: CLI_FILTER_SKILLS } = parseCLIArgs(process.argv);
+const {
+  skillsDirs: SKILLS_DIRS,
+  skipEmoji: SKIP_EMOJI,
+  skipCategory: SKIP_CATEGORY,
+  allowToolsJson: ALLOW_TOOLS_JSON,
+  filterSkills: CLI_FILTER_SKILLS,
+} = parseCLIArgs(process.argv);
 
 // --- Validation Rules ---
 
@@ -117,7 +129,9 @@ function validateName(name, dirName) {
   }
 
   if (name.includes("--")) {
-    errors.push(`"name" must not contain consecutive hyphens (--). Got: "${name}".`);
+    errors.push(
+      `"name" must not contain consecutive hyphens (--). Got: "${name}".`,
+    );
   }
 
   if (name !== dirName) {
@@ -172,7 +186,8 @@ function validateMetadataEmoji(metadata) {
       // Check for top-level emoji or emoji nested in cadet namespace
       if (
         (typeof parsed.emoji === "string" && parsed.emoji.length > 0) ||
-        (typeof parsed.cadet?.emoji === "string" && parsed.cadet.emoji.length > 0)
+        (typeof parsed.cadet?.emoji === "string" &&
+          parsed.cadet.emoji.length > 0)
       ) {
         return errors; // emoji found
       }
@@ -323,7 +338,10 @@ function validateNonStandardFields(frontmatter) {
   return errors;
 }
 
-function validateSkill(skillName, { skillsDir, skipEmoji, skipCategory, allowToolsJson, validSlugs }) {
+function validateSkill(
+  skillName,
+  { skillsDir, skipEmoji, skipCategory, allowToolsJson, validSlugs },
+) {
   const skillDir = join(skillsDir, skillName);
   const skillMdPath = join(skillDir, "SKILL.md");
   const toolsJsonPath = join(skillDir, "TOOLS.json");
@@ -370,9 +388,7 @@ function validateSkill(skillName, { skillsDir, skipEmoji, skipCategory, allowToo
 
   // 3. Validate required fields
   errors.push(
-    ...validateName(frontmatter.name, skillName).map(
-      (e) => `${prefix}: ${e}`,
-    ),
+    ...validateName(frontmatter.name, skillName).map((e) => `${prefix}: ${e}`),
   );
 
   errors.push(
@@ -408,9 +424,7 @@ function validateSkill(skillName, { skillsDir, skipEmoji, skipCategory, allowToo
 
   // 7. Check for non-standard fields and recommend migration
   errors.push(
-    ...validateNonStandardFields(frontmatter).map(
-      (e) => `${prefix}: ${e}`,
-    ),
+    ...validateNonStandardFields(frontmatter).map((e) => `${prefix}: ${e}`),
   );
 
   return { errors, category };
@@ -424,7 +438,7 @@ function getSkillDirs(skillsDir, filter) {
     entries = readdirSync(skillsDir, { withFileTypes: true });
   } catch {
     console.log(`No ${skillsDir} directory found. Nothing to validate.`);
-    process.exit(0);
+    return [];
   }
 
   return entries
@@ -435,31 +449,44 @@ function getSkillDirs(skillsDir, filter) {
     .sort();
 }
 
-const skillDirs = getSkillDirs(SKILLS_DIR, CLI_FILTER_SKILLS);
-const validSlugs = SKIP_CATEGORY ? null : loadCategorySlugs(SKILLS_DIR);
-
 let totalErrors = 0;
+let validated = 0;
 const referencedCategories = new Set();
+const catalogSlugs = new Set();
 
-for (const skill of skillDirs) {
-  const { errors, category } = validateSkill(skill, {
-    skillsDir: SKILLS_DIR,
-    skipEmoji: SKIP_EMOJI,
-    skipCategory: SKIP_CATEGORY,
-    allowToolsJson: ALLOW_TOOLS_JSON,
-    validSlugs,
-  });
-  for (const err of errors) {
-    console.error(err);
+for (const skillsDir of SKILLS_DIRS) {
+  const skillDirs = getSkillDirs(skillsDir, CLI_FILTER_SKILLS);
+  if (skillDirs.length === 0) {
+    continue;
   }
-  totalErrors += errors.length;
 
-  if (category) referencedCategories.add(category);
+  const validSlugs = SKIP_CATEGORY ? null : loadCategorySlugs(skillsDir);
+  if (validSlugs) {
+    for (const slug of validSlugs) catalogSlugs.add(slug);
+  }
+
+  for (const skill of skillDirs) {
+    const { errors, category } = validateSkill(skill, {
+      skillsDir,
+      skipEmoji: SKIP_EMOJI,
+      skipCategory: SKIP_CATEGORY,
+      allowToolsJson: ALLOW_TOOLS_JSON,
+      validSlugs,
+    });
+    for (const err of errors) {
+      console.error(err);
+    }
+    totalErrors += errors.length;
+
+    if (category) referencedCategories.add(category);
+  }
+
+  validated += skillDirs.length;
 }
 
 // Cross-catalog validation: every category in the catalog must be used by at least one skill
-if (!SKIP_CATEGORY && validSlugs && CLI_FILTER_SKILLS.length === 0) {
-  for (const slug of validSlugs) {
+if (!SKIP_CATEGORY && catalogSlugs.size > 0 && CLI_FILTER_SKILLS.length === 0) {
+  for (const slug of catalogSlugs) {
     if (!referencedCategories.has(slug)) {
       console.error(
         `skill-categories-catalog.yaml: category "${slug}" is not referenced by any skill. Remove it or assign at least one skill to it.`,
@@ -474,6 +501,6 @@ if (totalErrors > 0) {
   process.exit(1);
 } else {
   console.log(
-    `Validated ${skillDirs.length} skill(s) - all SKILL.md files conform to the spec.`,
+    `Validated ${validated} skill(s) - all SKILL.md files conform to the spec.`,
   );
 }

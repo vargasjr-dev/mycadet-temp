@@ -78,7 +78,7 @@ afterEach(() => {
 describe("file_read outside the workspace in a container", () => {
   test("reads a reference file from the install tree", async () => {
     const workspace = makeTempDir("container-workspace-");
-    const skillDir = makeInstalledSkill("image-studio");
+    const skillDir = makeInstalledSkill("sample-skill");
     const referencePath = join(skillDir, "references", "guide.md");
     writeFileSync(referencePath, "# Guide\nreference body\n");
 
@@ -105,7 +105,7 @@ describe("file_read outside the workspace in a container", () => {
 
   test("denies file_write outside the workspace", async () => {
     const workspace = makeTempDir("container-workspace-");
-    const skillDir = makeInstalledSkill("image-studio");
+    const skillDir = makeInstalledSkill("sample-skill");
     const targetPath = join(skillDir, "references", "injected.md");
 
     const result = await fileWriteTool.execute(

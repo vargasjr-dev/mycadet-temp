@@ -20,7 +20,7 @@ describe("resolveSkillExecuteInput", () => {
   test("returns a correctly nested object unchanged", () => {
     const input = { prompt: "a sunset", variants: 2 };
     const result = resolveSkillExecuteInput({
-      tool: "media_generate_image",
+      tool: "document_update",
       input,
       activity: "Generating image",
     });
@@ -30,7 +30,7 @@ describe("resolveSkillExecuteInput", () => {
   test("rescues parameters spread as top-level siblings", () => {
     // Weak model put `prompt` next to `tool`/`activity` instead of under `input`.
     const result = resolveSkillExecuteInput({
-      tool: "media_generate_image",
+      tool: "document_update",
       activity: "Generating image",
       prompt: "a sunset over the ocean",
       variants: 2,
@@ -42,7 +42,7 @@ describe("resolveSkillExecuteInput", () => {
     // The exact shape from the room-redesign failure: `input: {}` plus the
     // real parameter placed at the top level.
     const result = resolveSkillExecuteInput({
-      tool: "media_generate_image",
+      tool: "document_update",
       input: {},
       activity: "Generating room concept image",
       prompt: "a cozy living room",
@@ -52,7 +52,7 @@ describe("resolveSkillExecuteInput", () => {
 
   test("parses input passed as a JSON string", () => {
     const result = resolveSkillExecuteInput({
-      tool: "media_generate_image",
+      tool: "document_update",
       input: '{"prompt":"a sunset","variants":3}',
       activity: "Generating image",
     });
@@ -61,7 +61,7 @@ describe("resolveSkillExecuteInput", () => {
 
   test("non-empty nested object wins over stray siblings", () => {
     const result = resolveSkillExecuteInput({
-      tool: "media_generate_image",
+      tool: "document_update",
       input: { prompt: "the real prompt" },
       activity: "Generating image",
       prompt: "a stray sibling",
@@ -71,7 +71,7 @@ describe("resolveSkillExecuteInput", () => {
 
   test("returns empty object when no parameters are present anywhere", () => {
     const result = resolveSkillExecuteInput({
-      tool: "media_generate_image",
+      tool: "document_update",
       input: {},
       activity: "Generating image",
     });

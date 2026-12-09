@@ -230,8 +230,7 @@ class MyViewController: CAPBridgeViewController {
         fresh.setURLSchemeHandler(
             SameOriginAPIHandler(
                 wrapping: stock,
-                base: SelfHostedServer.bakedCloudURL(),
-                configuredURL: SelfHostedServer.configuredURL()
+                base: SelfHostedServer.configuredURL()
             ),
             forURLScheme: scheme
         )

@@ -81,7 +81,7 @@ public class CadetNativeHttpPlugin extends Plugin {
 
     private JSObject perform(String method, URI source, JSObject headers, String body, boolean bodyBase64)
         throws IOException {
-        URI base = SameOriginForwarder.controlPlaneBase(getBridge(), activity().effectiveServer);
+        URI base = activity().effectiveServer;
         URI target = base == null ? null : SameOriginForwarder.reanchor(base, source);
         if (target == null) {
             throw new IOException("No control-plane base is configured");

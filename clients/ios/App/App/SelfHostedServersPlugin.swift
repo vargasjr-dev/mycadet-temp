@@ -11,7 +11,8 @@ import Foundation
 /// - `add({url, name?})` remembers an origin
 /// - `remove({url})` forgets one (clearing the active slot when it matches)
 /// - `switchTo({url?})` swaps the shell's origin and reloads in place; an
-///   absent/empty url returns to the baked Cadet Cloud origin
+///   absent/empty url clears the chosen origin — the shell boots its local
+///   bundle with nothing selected
 ///
 /// Every method here that changes the ACTIVE origin also drops the widget
 /// snapshot, inherited from `SelfHostedServer.setActive` rather than called
@@ -65,7 +66,7 @@ public class SelfHostedServersPlugin: CAPPlugin, CAPBridgedPlugin {
 
     /// Forgetting a URL that is not (or cannot be) in the list is a no-op, so
     /// this never rejects. Removing the active server clears the active slot,
-    /// so the shell reloads back to the baked origin like `switchTo({})`, and
+    /// so the shell reloads with no chosen origin, like `switchTo({})`, and
     /// the clear carries the widget-snapshot drop with it.
     @objc public func remove(_ call: CAPPluginCall) {
         var removedActive = false

@@ -102,50 +102,24 @@ final class SameOriginAPIHandlerTests: XCTestCase {
         )
     }
 
-    // ── composedResolutionAnswer — the fresh-device composition ────────────
+    // ── emptyResolutionAnswer — the no-origin composition ──────────────────
 
-    func testComposesEmptyForAnUnconfiguredFreshDevice() throws {
-        let probe = URL(string: "http://cloud.example/v1/assistant")!
+    func testComposesEmptyForTheResolutionProbeWithoutAnOrigin() throws {
         let answer = try XCTUnwrap(
-            SameOriginAPIHandler.composedResolutionAnswer(
-                requestURL: probe,
-                statusCode: 401,
-                configuredURL: nil
-            )
+            SameOriginAPIHandler.emptyResolutionAnswer(path: "/v1/assistant")
         )
         XCTAssertEqual(String(data: answer, encoding: .utf8), "{\"status\":\"empty\"}")
     }
 
-    func testForwardsStandingWhenTheCloudSessionOwnsTheVerdict() throws {
-        let probe = URL(string: "http://cloud.example/v1/assistant")!
-        let configured = URL(string: "https://mac.local:7840")!
+    func testLeavesEveryOtherPathToTheStockHandler() throws {
         XCTAssertNil(
-            SameOriginAPIHandler.composedResolutionAnswer(
-                requestURL: probe,
-                statusCode: 200,
-                configuredURL: nil
-            )
+            SameOriginAPIHandler.emptyResolutionAnswer(path: "/v1/assistants/")
         )
         XCTAssertNil(
-            SameOriginAPIHandler.composedResolutionAnswer(
-                requestURL: probe,
-                statusCode: 401,
-                configuredURL: configured
-            )
+            SameOriginAPIHandler.emptyResolutionAnswer(path: "/v1/assistant/abc/")
         )
         XCTAssertNil(
-            SameOriginAPIHandler.composedResolutionAnswer(
-                requestURL: URL(string: "http://cloud.example/v1/assistants/")!,
-                statusCode: 401,
-                configuredURL: nil
-            )
-        )
-        XCTAssertNil(
-            SameOriginAPIHandler.composedResolutionAnswer(
-                requestURL: URL(string: "http://cloud.example/v1/assistant/abc/")!,
-                statusCode: 401,
-                configuredURL: nil
-            )
+            SameOriginAPIHandler.emptyResolutionAnswer(path: "/web/assistant")
         )
     }
 

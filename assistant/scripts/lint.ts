@@ -18,11 +18,11 @@ const packageRoot = resolve(import.meta.dirname, "..");
 type Step = { name: string; command: string[] };
 
 /**
- * Every default plugin that ships skills gets its own spec walk — the
- * documents skill is the first, but the check is the plugin convention, not
- * a documents special case.
+ * Every default plugin that ships skills shares one spec walk — the step
+ * passes each plugin's skills directory to the linter, which validates
+ * them all in a single run.
  */
-const pluginSkillSteps: Step[] = existsSync(
+const pluginSkillDirs: string[] = existsSync(
   resolve(packageRoot, "src/plugins/defaults"),
 )
   ? readdirSync(resolve(packageRoot, "src/plugins/defaults"), {
@@ -34,17 +34,8 @@ const pluginSkillSteps: Step[] = existsSync(
           resolve(packageRoot, "src/plugins/defaults", entry.name, "skills"),
         ),
       )
-      .map((entry) => entry.name)
+      .map((entry) => `src/plugins/defaults/${entry.name}/skills`)
       .sort()
-      .map((plugin) => ({
-        name: "plugin skill specs",
-        command: [
-          "bun",
-          "../scripts/skills/lint-skill-spec.mjs",
-          "--dir",
-          `src/plugins/defaults/${plugin}/skills`,
-        ],
-      }))
   : [];
 
 const steps: Step[] = [
@@ -58,10 +49,21 @@ const steps: Step[] = [
       "--allow-tools-json",
     ],
   },
-  ...pluginSkillSteps,
+  ...(pluginSkillDirs.length > 0
+    ? [
+        {
+          name: "plugin skill specs",
+          command: [
+            "bun",
+            "../scripts/skills/lint-skill-spec.mjs",
+            ...pluginSkillDirs.flatMap((dir) => ["--dir", dir]),
+          ],
+        },
+      ]
+    : []),
   {
     name: "eslint",
-    command: ["bunx", "eslint", ".", "--max-warnings", "3490"],
+    command: ["bunx", "eslint", ".", "--max-warnings", "3488"],
   },
   {
     name: "knip",

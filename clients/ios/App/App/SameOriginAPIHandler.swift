@@ -46,15 +46,10 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
     /// serializes the delegate callbacks. The caller supplies the configured
     /// self-hosted origin (the app target reads it — this file compiles
     /// host-less in the test bundle without it).
-    init(
-        wrapping: WKURLSchemeHandler,
-        base: URL?,
-        configuredURL: URL? = nil,
-        session: URLSession = .shared
-    ) {
+    init(wrapping: WKURLSchemeHandler, base: URL?, session: URLSession = .shared) {
         self.wrapped = wrapping
         self.base = base
-        self.forwardDelegate = ForwardDelegate(configuredURL: configuredURL)
+        self.forwardDelegate = ForwardDelegate()
         self.session = URLSession(
             configuration: session.configuration,
             delegate: forwardDelegate,
@@ -68,9 +63,19 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
-        guard let url = task.request.url,
-              let base,
-              Self.isForwardedPath(url.path),
+        guard let url = task.request.url else {
+            wrapped.webView(webView, start: task)
+            return
+        }
+        guard let base else {
+            if let body = Self.emptyResolutionAnswer(path: url.path) {
+                Self.answer(task, body: body)
+            } else {
+                wrapped.webView(webView, start: task)
+            }
+            return
+        }
+        guard Self.isForwardedPath(url.path),
               let request = Self.forwardedRequest(for: task.request, to: base),
               let target = request.url
         else {
@@ -114,29 +119,31 @@ final class SameOriginAPIHandler: NSObject, WKURLSchemeHandler {
     }
 
     /// The resolution probe's locally composed answer, or `nil` when the
-    /// forward should stand. The baked cloud base serves the local-bundle
-    /// boot, and the cloud's auth verdict is not the shell's truth: the
-    /// cloud URL is not the user's selected origin until they log in, so a
-    /// fresh device (no configured self-hosted origin) has a null choice —
-    /// the resolution union's `empty` arm, not a pairing problem. A logged
-    /// -in cloud session's resolution (ready/selection) never 401s and
-    /// passes through; a configured origin's boot doesn't route here at
-    /// all (the webview loads that origin as a network URL). The caller
-    /// supplies the configured origin so this stays Foundation-only (the
-    /// host-less test bundle compiles this file without the app target).
-    static func composedResolutionAnswer(
-        requestURL: URL?,
-        statusCode: Int,
-        configuredURL: URL?
-    ) -> Data? {
-        guard statusCode == 401,
-            configuredURL == nil,
-            let url = requestURL,
-            url.path == "/v1/assistant"
-        else {
+    /// request isn't the id-less probe. A shell with no chosen origin has a
+    /// null selected origin — the cloud URL is not the user's origin until
+    /// they sign in — so its resolution is the union's `empty` arm, composed
+    /// here without any backend call. The decision is the origin model's
+    /// whole footprint in the forward path.
+    static func emptyResolutionAnswer(path: String) -> Data? {
+        guard path == "/v1/assistant" else {
             return nil
         }
         return Data("{\"status\":\"empty\"}".utf8)
+    }
+
+    /// Answer a scheme task locally: a 200 JSON response carrying `body`.
+    private static func answer(_ task: WKURLSchemeTask, body: Data) {
+        let response = HTTPURLResponse(
+            url: task.request.url ?? URL(string: "cadet://local")!,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )
+        if let response {
+            task.didReceive(response)
+        }
+        task.didReceive(body)
+        task.didFinish()
     }
 
     /// Persist the response's cookies against the TARGET origin — the jar
@@ -275,11 +282,6 @@ private final class ForwardDelegate: NSObject, URLSessionDataDelegate {
     }
 
     private var forwards: [ObjectIdentifier: Forward] = [:]
-    private let configuredURL: URL?
-
-    init(configuredURL: URL?) {
-        self.configuredURL = configuredURL
-    }
 
     func start(_ dataTask: URLSessionDataTask, schemeTask: WKURLSchemeTask, target: URL) {
         forwards[ObjectIdentifier(dataTask)] = Forward(
@@ -316,24 +318,6 @@ private final class ForwardDelegate: NSObject, URLSessionDataDelegate {
             }
             if let http = response as? HTTPURLResponse {
                 SameOriginAPIHandler.storeCookies(from: http, for: forward.target)
-                if let body = SameOriginAPIHandler.composedResolutionAnswer(
-                    requestURL: original,
-                    statusCode: http.statusCode,
-                    configuredURL: self.configuredURL
-                ) {
-                    let answer = HTTPURLResponse(
-                        url: original,
-                        statusCode: 200,
-                        httpVersion: nil,
-                        headerFields: ["Content-Type": "application/json"]
-                    )
-                    forward.schemeTask.didReceive(answer ?? response)
-                    forward.schemeTask.didReceive(body)
-                    forward.schemeTask.didFinish()
-                    self.forwards.removeValue(forKey: ObjectIdentifier(dataTask))
-                    completionHandler(.cancel)
-                    return
-                }
             }
             // Report against the URL the page asked for, not the forwarded
             // one — the web layer validates same-origin responses.

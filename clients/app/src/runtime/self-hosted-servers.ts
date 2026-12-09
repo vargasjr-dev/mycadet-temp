@@ -22,7 +22,8 @@
 import { registerPlugin } from "@capacitor/core";
 
 interface SelfHostedServersPlugin {
-  /** An absent `url` returns the shell to its baked Cadet Cloud origin. */
+  /** An absent `url` clears the chosen origin — the shell boots its local
+   * bundle with nothing selected, and the resolution composes `empty`. */
   switchTo(options: { url?: string }): Promise<{ ok: boolean }>;
   /** Switches origin and loads a route relative to the assistant app entry. */
   switchToPath(options: {
