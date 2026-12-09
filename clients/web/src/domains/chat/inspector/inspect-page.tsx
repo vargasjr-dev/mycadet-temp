@@ -27,7 +27,6 @@ import {
   ExportProgressModal,
   type ExportPhase,
 } from "@/domains/chat/inspector/components/export-progress-modal";
-import { supportsLlmContextSummaryView } from "@/lib/backwards-compat/llm-context-summary-view";
 import { isElectron } from "@/runtime/is-electron";
 import { routes } from "@/utils/routes";
 import { useDisplayConversationTitle } from "@/utils/conversation-title";
@@ -311,11 +310,7 @@ function TopBar({
         fetchPayload: (logId) =>
           queryClient.fetchQuery(llmLogPayloadQueryOptions(assistantId, logId)),
         fetchCallSections: (logId) =>
-          supportsLlmContextSummaryView()
-            ? queryClient.fetchQuery(
-                llmCallDetailQueryOptions(assistantId, logId),
-              )
-            : Promise.resolve(null),
+          queryClient.fetchQuery(llmCallDetailQueryOptions(assistantId, logId)),
         onProgress: ({ completed, total }) =>
           setExportRun((prev) =>
             prev && prev.phase === "running"

@@ -1,9 +1,5 @@
 import type { ResponseArtifact } from "@/domains/chat/transcript/response-artifacts";
-import {
-  memo,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
-} from "react";
+import { memo, type ReactNode } from "react";
 
 import { ChatMarkdownMessage } from "@/domains/chat/components/chat-markdown-message";
 import { MessageHoverActions } from "@/domains/chat/components/message-hover-actions/message-hover-actions";
@@ -21,10 +17,7 @@ import { NoResponseRow } from "@/domains/chat/transcript/no-response-row";
 import { ReactionLineRow } from "@/domains/chat/transcript/reaction-line-row";
 import { SystemCardRow } from "@/domains/chat/transcript/system-card-row";
 import { TranscriptMessageBody } from "@/domains/chat/transcript/transcript-message-body";
-import { isInteractiveTarget } from "@/utils/interactive-target";
-import { useCoarsePointerReveal } from "@/domains/chat/transcript/use-coarse-pointer-reveal";
 import { getMessageRenderKind } from "@/domains/chat/transcript/message-render-kind";
-import { isPointerCoarse } from "@/utils/pointer";
 import type { ConfirmationDecision } from "@/types/event-types";
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import type { DisplayMessage } from "@/domains/chat/types/types";
@@ -134,17 +127,6 @@ function SubstitutedMessageShell({
   onInspectMessage?: (messageId: string) => void;
   children: ReactNode;
 }) {
-  const { wrapperRef, revealed, toggleRevealed } = useCoarsePointerReveal();
-  const handleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (isInteractiveTarget(e.target as Element | null)) {
-      return;
-    }
-    if (!isPointerCoarse()) {
-      return;
-    }
-    toggleRevealed();
-  };
-
   const messageId = message.id;
   const inspectHandler =
     onInspectMessage && messageId
@@ -152,12 +134,9 @@ function SubstitutedMessageShell({
       : undefined;
   return (
     <div
-      ref={wrapperRef}
       id={messageId ? `msg-${messageId}` : undefined}
       data-message-id={messageId || undefined}
-      data-revealed={revealed}
-      onClick={handleClick}
-      className="group/msg flex flex-col gap-2"
+      className="flex flex-col gap-2"
     >
       {children}
       <div className="h-6">

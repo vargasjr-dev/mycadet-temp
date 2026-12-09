@@ -6,7 +6,6 @@ import {
 } from "@/generated/daemon/sdk.gen";
 import { assertHasResponse, extractErrorMessage } from "@/utils/api-errors";
 import { fetchConversationMessages } from "@/domains/chat/api/messages";
-import { supportsLlmContextSummaryView } from "@/lib/backwards-compat/llm-context-summary-view";
 
 import type {
   ConversationMessage,
@@ -33,18 +32,10 @@ import type {
  *   either from the per-message "Inspect this message" hover action,
  *   or from the in-page "filter to this message" control.
  *
- * On assistants supporting it (see `lib/backwards-compat/
- * llm-context-summary-view.ts`), both modes request `view=summary`,
- * which omits the heavy per-log request/response sections. The
- * selected call's sections are then fetched lazily via
- * `useLlmCallDetail` (`inspector-detail-api.ts`). Older assistants
- * keep receiving the full list, which downstream consumers treat as
- * already-loaded detail.
+ * Both modes request `view=summary`, which omits the heavy per-log
+ * request/response sections. The selected call's sections are then
+ * fetched lazily via `useLlmCallDetail` (`inspector-detail-api.ts`).
  */
-
-function summaryViewQuery(): { view?: "summary" } {
-  return supportsLlmContextSummaryView() ? { view: "summary" } : {};
-}
 
 /**
  * Stable error code the daemon returns (in the standard `{ error: { code } }`
@@ -202,7 +193,7 @@ export async function fetchConversationLlmContext(
   // strictly more correct.
   const { data, error, response } = await conversationsLlmcontextGet({
     path: { assistant_id: assistantId },
-    query: { conversationId, ...summaryViewQuery() },
+    query: { conversationId, view: "summary" },
     signal,
     throwOnError: false,
   });
@@ -253,7 +244,7 @@ export async function fetchMessageLlmContextOrThrow(
 ): Promise<LlmContextResponse> {
   const { data, error, response } = await messagesByIdLlmcontextGet({
     path: { assistant_id: assistantId, id: messageId },
-    query: summaryViewQuery(),
+    query: { view: "summary" },
     signal,
     throwOnError: false,
   });

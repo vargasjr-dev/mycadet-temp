@@ -201,7 +201,7 @@ function InputsRow() {
  */
 function StageUserMessage({ children }: { children: string }) {
   return (
-    <div className="group/msg flex justify-end">
+    <div className="flex justify-end">
       <div className="flex w-full min-w-0 flex-col gap-2 items-end">
         <div className="max-w-[80%] rounded-lg bg-[var(--user-bubble-bg,var(--surface-lift))] px-4 py-3 text-[var(--user-bubble-text,var(--content-default))] flex flex-col gap-2">
           <div className="break-words text-[15px]">{children}</div>
@@ -213,7 +213,7 @@ function StageUserMessage({ children }: { children: string }) {
 
 function StageAssistantMessage({ children }: { children: string }) {
   return (
-    <div className="group/msg flex justify-start">
+    <div className="flex justify-start">
       <div className="flex w-full min-w-0 flex-col gap-2 items-start">
         <div className="w-full text-[var(--content-default)]">
           <div className="break-words text-[15px] w-full">{children}</div>

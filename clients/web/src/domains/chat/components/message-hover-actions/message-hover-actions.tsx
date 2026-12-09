@@ -27,7 +27,7 @@ export type MessageHoverActionsProps = {
   showTextActions?: boolean;
   /** Conversation the message belongs to (read-aloud scoping). */
   conversationId?: string | null;
-  /** Slack permalink for the message, shown as a hover action when present. */
+  /** Slack permalink for the message, shown as an action when present. */
   openInSlackUrl?: string;
   /** Callback when "Fork from here" is clicked. */
   onFork?: () => void;
@@ -195,7 +195,7 @@ export function MessageHoverActions({
         />
       )}
 
-      <div className="flex items-center gap-0.5 opacity-0 pointer-events-none transition-opacity duration-200 ease-out group-hover/msg:opacity-100 group-hover/msg:pointer-events-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto group-data-[revealed=true]/msg:opacity-100 group-data-[revealed=true]/msg:pointer-events-auto motion-reduce:transition-none">
+      <div className="flex items-center gap-0.5">
         {openInSlackUrl && (
           <Button
             {...ACTION_BUTTON_PROPS}

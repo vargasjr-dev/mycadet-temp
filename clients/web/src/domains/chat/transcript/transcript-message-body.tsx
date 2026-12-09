@@ -67,7 +67,6 @@ import { AcpConnectAffordance } from "@/domains/chat/transcript/acp-connect-affo
 import { ResponseArtifactCard } from "@/domains/chat/transcript/response-artifact-card";
 import { hasRenderableAnswer } from "@/domains/chat/answered-question";
 import { AnsweredQuestionCard } from "@/domains/chat/components/answered-question-card";
-import { useCoarsePointerReveal } from "@/domains/chat/transcript/use-coarse-pointer-reveal";
 import { AssistantContentDisclosure } from "@/domains/chat/transcript/assistant-content-disclosure";
 import {
   QuietTurnProgress,
@@ -324,7 +323,6 @@ export function TranscriptMessageBody({
     inspectAvailable && inspectMessageId && onInspectMessage
       ? () => onInspectMessage(inspectMessageId)
       : undefined;
-  const { wrapperRef, revealed, toggleRevealed } = useCoarsePointerReveal();
   const slackMessageUrl = getExternalLinkUrl(message.slackMessage?.messageLink);
 
   const [longPressOpen, setLongPressOpen] = useState(false);
@@ -366,8 +364,8 @@ export function TranscriptMessageBody({
 
   const handleBubbleClick = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>) => {
-      // Suppress the click that follows a long-press activation so the
-      // inline trailer doesn't toggle open behind the BottomSheet.
+      // Suppress the click that follows a long-press activation so it
+      // can't open a Slack URL behind the BottomSheet.
       if (longPressFiredRef.current) {
         longPressFiredRef.current = false;
         return;
@@ -382,15 +380,9 @@ export function TranscriptMessageBody({
           return;
         }
         window.open(slackMessageUrl, "_blank", "noopener,noreferrer");
-        return;
       }
-
-      if (!isPointerCoarse()) {
-        return;
-      }
-      toggleRevealed();
     },
-    [slackMessageUrl, toggleRevealed],
+    [slackMessageUrl],
   );
 
   const linkedSubagentEntries = useSubagentStore((s) =>
@@ -1230,7 +1222,7 @@ export function TranscriptMessageBody({
     );
   };
 
-  const wrapperClass = `group/msg flex ${isUser ? "justify-end" : "justify-start"}`;
+  const wrapperClass = `flex ${isUser ? "justify-end" : "justify-start"}`;
   // `min-w-0` lets the column shrink below its content's intrinsic width in the
   // flex row, so long unbreakable content (e.g. an ACP run card's command path)
   // truncates inside the card instead of overflowing the message column.
@@ -1243,10 +1235,6 @@ export function TranscriptMessageBody({
     isAssistant && !isSlackReaction && firstToolGroupIndex(groups) !== -1;
   const quietTurnLive = quietTurn && isStreaming && isLatestMessage;
 
-  // Copy and Read aloud stay visible on every copyable row, including the
-  // latest turn sitting above the parked avatar. Secondary actions (retry,
-  // bookmark, Slack, fork, summarize, inspect) stay hover/tap-revealed inside
-  // `MessageHoverActions`.
   const trailer = (
     <>
       <SlackMessageAttribution
@@ -1286,7 +1274,6 @@ export function TranscriptMessageBody({
     }));
     return (
       <div
-        ref={wrapperRef}
         id={
           !isStandaloneFrameGroup && message.id
             ? `msg-${message.id}`
@@ -1299,7 +1286,6 @@ export function TranscriptMessageBody({
         onTouchMove={longPressHandlers.onTouchMove}
         onTouchEnd={longPressHandlers.onTouchEnd}
         onTouchCancel={longPressHandlers.onTouchCancel}
-        data-revealed={revealed}
         className={wrapperClass}
       >
         <div className={columnClass}>
@@ -1502,7 +1488,6 @@ export function TranscriptMessageBody({
 
   return (
     <div
-      ref={wrapperRef}
       id={message.id ? `msg-${message.id}` : undefined}
       data-message-id={message.id || undefined}
       data-message-role={message.role}
@@ -1511,7 +1496,6 @@ export function TranscriptMessageBody({
       onTouchMove={longPressHandlers.onTouchMove}
       onTouchEnd={longPressHandlers.onTouchEnd}
       onTouchCancel={longPressHandlers.onTouchCancel}
-      data-revealed={revealed}
       className={wrapperClass}
     >
       <div className={columnClass}>
