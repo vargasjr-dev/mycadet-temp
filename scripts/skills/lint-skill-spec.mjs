@@ -21,7 +21,7 @@
  *   node scripts/skills/lint-skill-spec.mjs [--dir <path>]... [--skip-emoji] [--allow-tools-json] [skill-name ...]
  *
  * Options:
- *   --dir <path>           Skills directory to validate (repeatable; defaults to skills/)
+ *   --dir <path>           Additional skills directory to validate (repeatable)
  *   --skip-emoji           Skip the Cadet-specific metadata.emoji check
  *   --skip-category        Skip the Cadet-specific metadata.cadet.category check
  *   --allow-tools-json     Skip the TOOLS.json prohibition check
@@ -29,7 +29,7 @@
  * If no skill names are provided, all skills are checked.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -68,7 +68,7 @@ function parseCLIArgs(argv) {
   }
 
   return {
-    skillsDirs: skillsDirs.length > 0 ? skillsDirs : [DEFAULT_SKILLS_DIR],
+    skillsDirs,
     skipEmoji,
     skipCategory,
     allowToolsJson,
@@ -77,12 +77,41 @@ function parseCLIArgs(argv) {
 }
 
 const {
-  skillsDirs: SKILLS_DIRS,
+  skillsDirs: CLI_SKILLS_DIRS,
   skipEmoji: SKIP_EMOJI,
   skipCategory: SKIP_CATEGORY,
   allowToolsJson: ALLOW_TOOLS_JSON,
   filterSkills: CLI_FILTER_SKILLS,
 } = parseCLIArgs(process.argv);
+
+// Default plugin skills live at <repo>/assistant/src/plugins/defaults/<plugin>/skills;
+// discovery is anchored on this script's own location, not the caller's cwd.
+const DEFAULT_PLUGINS_DIR = resolve(
+  __dirname,
+  "../../assistant/src/plugins/defaults",
+);
+
+function discoverPluginSkillDirs() {
+  let entries;
+  try {
+    entries = readdirSync(DEFAULT_PLUGINS_DIR, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  return entries
+    .filter((e) => e.isDirectory())
+    .filter((e) => existsSync(join(DEFAULT_PLUGINS_DIR, e.name, "skills")))
+    .map((e) => join(DEFAULT_PLUGINS_DIR, e.name, "skills"))
+    .sort();
+}
+
+// Plugins are always in scope: every run validates the default skills dir
+// (or the --dir overrides) plus every default plugin's skills.
+const SKILLS_DIRS = [
+  ...(CLI_SKILLS_DIRS.length > 0 ? CLI_SKILLS_DIRS : [DEFAULT_SKILLS_DIR]),
+  ...discoverPluginSkillDirs(),
+];
 
 // --- Validation Rules ---
 

@@ -169,15 +169,6 @@ export interface ScheduleRun {
   createdAt: number;
 }
 
-export function isValidCronExpression(expr: string): boolean {
-  try {
-    new Cron(expr, { maxRuns: 0 });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Insert a schedule row. Unexported on purpose: it is the only writer of
  * `createdBy` and `createdFromConversationId`, the two fields a deferred wake's
@@ -1696,17 +1687,6 @@ export function getScheduleRuns(
     .limit(limit ?? 10)
     .all();
   return rows.map(parseRunRow);
-}
-
-export function formatLocalDate(timestamp: number): string {
-  return new Date(timestamp).toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  });
 }
 
 // Convert a cron expression to a human-readable description.

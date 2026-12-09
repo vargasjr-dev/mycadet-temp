@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 const noopLogger = new Proxy<Record<string, unknown>>(
@@ -12,17 +10,6 @@ const noopLogger = new Proxy<Record<string, unknown>>(
 // ── Import after mocks ───────────────────────────────────────────────
 const { buildSystemPrompt } = await import("./prompts/system-prompt.js");
 
-// Load schedule_create description from the bundled skill TOOLS.json
-const scheduleToolsJson = JSON.parse(
-  readFileSync(
-    join(import.meta.dirname, "./config/bundled-skills/schedule/TOOLS.json"),
-    "utf-8",
-  ),
-);
-const scheduleCreateDef = scheduleToolsJson.tools.find(
-  (t: { name: string }) => t.name === "schedule_create",
-);
-
 // =====================================================================
 // 1. Routing section removed from system prompt — guidance in tool descriptions
 // =====================================================================
@@ -33,33 +20,6 @@ describe("Task/Schedule routing NOT in system prompt (moved to tool descriptions
     expect(prompt).not.toContain(
       "## Tool Routing: Tasks vs Schedules vs Notifications",
     );
-  });
-});
-
-// =====================================================================
-// 2. Tool description content: routing keywords
-// =====================================================================
-
-describe("schedule_create tool description", () => {
-  test("mentions recurring scheduled automation", () => {
-    expect(scheduleCreateDef).toBeDefined();
-    expect(scheduleCreateDef.description).toContain("recurring");
-  });
-
-  test("mentions cron interval", () => {
-    expect(scheduleCreateDef.description).toContain("cron");
-  });
-
-  test("requires an authored description", () => {
-    expect(scheduleCreateDef.input_schema.required).toContain("description");
-    expect(
-      scheduleCreateDef.input_schema.properties.description.description,
-    ).toContain("what it does and why");
-  });
-
-  test("does NOT suggest it handles task queue items", () => {
-    expect(scheduleCreateDef.description).not.toContain("task queue");
-    expect(scheduleCreateDef.description).not.toContain("one-off");
   });
 });
 

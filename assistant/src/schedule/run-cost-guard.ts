@@ -94,11 +94,6 @@ export function describeRunOverspend(
   return `This run spent $${costUsd.toFixed(2)}, over its $${limitUsd.toFixed(2)} spending limit, so it was stopped.`;
 }
 
-/** Render a schedule's per-run spending limit for CLI and tool output. */
-export function formatScheduleMaxRunCost(limitUsd: number | null): string {
-  return limitUsd === null ? "no limit" : `$${limitUsd.toFixed(2)}`;
-}
-
 /**
  * Validate a requested `maxRunCostUsd`: null clears the limit, otherwise a
  * finite number of at least {@link MIN_RUN_COST_LIMIT_USD}. Returns an error
