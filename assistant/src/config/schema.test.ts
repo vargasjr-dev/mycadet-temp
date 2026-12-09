@@ -2911,20 +2911,6 @@ describe("Call entrypoint gating", () => {
     invalidateConfigCache();
   });
 
-  test("call_start tool returns error when calls.enabled is false", async () => {
-    writeConfig({ calls: { enabled: false } });
-    // Force config reload
-    getConfig();
-
-    const { run: _runCallStartModule } =
-      await import("./bundled-skills/phone-calls/tools/call-start.js");
-
-    // The tool is registered via side effect. We need to test the gating logic directly.
-    // Since the module registers itself, we test by loading config and checking behavior.
-    const config = getConfig();
-    expect(config.calls.enabled).toBe(false);
-  });
-
   test("calls_start route throws ForbiddenError when calls.enabled is false", async () => {
     writeConfig({ calls: { enabled: false } });
     getConfig();

@@ -15,6 +15,7 @@ import { registerAvatarCommand } from "./commands/avatar.js";
 import { registerBashCommand } from "./commands/bash.js";
 import { registerBrowserCommand } from "./commands/browser.js";
 import { registerCacheCommand } from "./commands/cache.js";
+import { registerCallsCommand } from "./commands/calls.js";
 import { registerChangelogCommand } from "./commands/changelog.js";
 import { registerChannelVerificationSessionsCommand } from "./commands/channel-verification-sessions.js";
 import { registerChannelsCommand } from "./commands/channels/index.js";
@@ -98,6 +99,7 @@ Examples:
   registerBashCommand(program);
   registerBrowserCommand(program);
   registerCacheCommand(program);
+  registerCallsCommand(program);
   registerChangelogCommand(program);
   registerChannelVerificationSessionsCommand(program);
   registerChannelsCommand(program);

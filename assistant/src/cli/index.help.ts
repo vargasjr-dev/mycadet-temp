@@ -20,6 +20,7 @@ import { avatarHelp } from "./commands/avatar.help.js";
 import { bashHelp } from "./commands/bash.help.js";
 import { browserHelp } from "./commands/browser.help.js";
 import { cacheHelp } from "./commands/cache.help.js";
+import { callsHelp } from "./commands/calls.help.js";
 import { changelogHelp } from "./commands/changelog.help.js";
 import { channelVerificationSessionsHelp } from "./commands/channel-verification-sessions.help.js";
 import { channelsHelp } from "./commands/channels/index.help.js";
@@ -70,6 +71,7 @@ export const CLI_COMMAND_HELP: readonly CliCommandHelp[] = [
   bashHelp,
   browserHelp,
   cacheHelp,
+  callsHelp,
   changelogHelp,
   channelVerificationSessionsHelp,
   channelsHelp,
