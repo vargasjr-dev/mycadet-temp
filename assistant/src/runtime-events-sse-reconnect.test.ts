@@ -33,7 +33,7 @@ async function readFrame(
   return decoder.decode(value);
 }
 
-describe("SSE reconnect replay (B7.2)", () => {
+describe("SSE reconnect replay (B7.2)", async () => {
   beforeEach(() => {
     const db = getDb();
     db.run("DELETE FROM conversation_keys");
@@ -63,7 +63,7 @@ describe("SSE reconnect replay (B7.2)", () => {
     const ac = new AbortController();
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    const stream = handleSubscribeAssistantEvents({
+    const stream = await handleSubscribeAssistantEvents({
       queryParams: {
         conversationKey: "reconnect-replay",
         lastSeenSeq: "1",
@@ -107,7 +107,7 @@ describe("SSE reconnect replay (B7.2)", () => {
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
     // No conversation scope -> unfiltered connection.
-    const stream = handleSubscribeAssistantEvents({
+    const stream = await handleSubscribeAssistantEvents({
       queryParams: { lastSeenSeq: "1" },
       abortSignal: ac.signal,
     });
@@ -160,7 +160,7 @@ describe("SSE reconnect replay (B7.2)", () => {
     const ac = new AbortController();
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    const stream = handleSubscribeAssistantEvents({
+    const stream = await handleSubscribeAssistantEvents({
       queryParams: {
         conversationKey: "reconnect-out-of-window",
         lastSeenSeq: "0",
@@ -192,7 +192,7 @@ describe("SSE reconnect replay (B7.2)", () => {
     const ac = new AbortController();
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    const stream = handleSubscribeAssistantEvents({
+    const stream = await handleSubscribeAssistantEvents({
       queryParams: { conversationKey: "reconnect-noparam" },
       abortSignal: ac.signal,
     });
@@ -227,7 +227,7 @@ describe("SSE reconnect replay (B7.2)", () => {
     const testHub = new AssistantEventHub();
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    const stream = handleSubscribeAssistantEvents(
+    const stream = await handleSubscribeAssistantEvents(
       {
         queryParams: {
           conversationKey: "reconnect-dedup",
@@ -291,7 +291,7 @@ describe("SSE reconnect replay (B7.2)", () => {
     const ac = new AbortController();
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    const stream = handleSubscribeAssistantEvents({
+    const stream = await handleSubscribeAssistantEvents({
       queryParams: {
         conversationKey: "replay-targeting",
         lastSeenSeq: "0",
@@ -324,7 +324,7 @@ describe("SSE reconnect replay (B7.2)", () => {
     const testHub = new AssistantEventHub();
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    const stream = handleSubscribeAssistantEvents(
+    const stream = await handleSubscribeAssistantEvents(
       {
         queryParams: { conversationKey: "live-seq" },
         abortSignal: ac.signal,
@@ -364,7 +364,7 @@ describe("SSE reconnect replay (B7.2)", () => {
   test("rejects empty lastSeenSeq", async () => {
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    expect(() =>
+    await expect(() =>
       handleSubscribeAssistantEvents({
         queryParams: {
           conversationKey: "reconnect-empty",
@@ -377,7 +377,7 @@ describe("SSE reconnect replay (B7.2)", () => {
   test("rejects non-integer lastSeenSeq", async () => {
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    expect(() =>
+    await expect(() =>
       handleSubscribeAssistantEvents({
         queryParams: {
           conversationKey: "reconnect-float",
@@ -390,7 +390,7 @@ describe("SSE reconnect replay (B7.2)", () => {
   test("rejects negative lastSeenSeq", async () => {
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    expect(() =>
+    await expect(() =>
       handleSubscribeAssistantEvents({
         queryParams: {
           conversationKey: "reconnect-neg",

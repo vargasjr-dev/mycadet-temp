@@ -175,8 +175,8 @@ export function resolveActorTrust(
 
   // --- Guardian lookup ---
   // Sync read of the gateway guardian delivery from the IO-free cache snapshot
-  // (kept warm by the async hot paths + daemon-startup warm). A cold cache
-  // yields no guardian match, the same outcome as no binding.
+  // (kept warm by the async hot paths). A cold cache yields no guardian match,
+  // the same outcome as no binding.
   const cachedGuardians = peekCachedGuardianDelivery({
     channelTypes: [input.sourceChannel],
   });

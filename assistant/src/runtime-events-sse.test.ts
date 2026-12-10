@@ -24,7 +24,7 @@ const AUTH_HEADERS = {
   "x-cadet-scope-profile": "actor_client_v1",
 };
 
-describe("SSE assistant-events endpoint", () => {
+describe("SSE assistant-events endpoint", async () => {
   let server: RuntimeHttpServer;
   let port: number;
 
@@ -99,7 +99,7 @@ describe("SSE assistant-events endpoint", () => {
 
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    const stream = handleSubscribeAssistantEvents({
+    const stream = await handleSubscribeAssistantEvents({
       queryParams: { conversationKey: "sse-happy-path" },
       abortSignal: ac.signal,
     });
@@ -143,7 +143,7 @@ describe("SSE assistant-events endpoint", () => {
 
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    const stream = handleSubscribeAssistantEvents(
+    const stream = await handleSubscribeAssistantEvents(
       { abortSignal: ac.signal },
       { hub: testHub },
     );

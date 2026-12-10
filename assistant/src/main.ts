@@ -57,7 +57,6 @@ import {
   startRuntimeHttpServer,
   startRuntimeHttpServerBackgroundSweeps,
 } from "./runtime/http-server.js";
-import { warmLocalGuardianPrincipalCache } from "./runtime/local-actor-identity.js";
 import { markCurrentProcessAsMain } from "./runtime/process-role.js";
 import { startScheduler } from "./schedule/scheduler.js";
 import { startSubagentManager } from "./subagent/manager.js";
@@ -521,15 +520,6 @@ async function main(): Promise<void> {
   // daemon already holds the socket, so this process never runs background jobs
   // against the shared database as an unmanageable duplicate.
   await startCliIpcServer();
-
-  // Warm the gateway guardian-delivery cache so the SSE eager-subscribe path
-  // (sync, IO-free) resolves the local actor principal on the FIRST client
-  // registration. Without this, a cold cache regresses host-proxy same-user
-  // targeting until a later reconnect. Non-blocking: failures aren't cached
-  // and the async hot paths re-warm on their next read.
-  void warmLocalGuardianPrincipalCache().catch((err) =>
-    log.warn({ err }, "Guardian principal cache warm failed — continuing"),
-  );
 
   writePid(process.pid);
 

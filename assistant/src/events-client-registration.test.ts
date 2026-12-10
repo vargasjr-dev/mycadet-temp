@@ -27,11 +27,11 @@ await initializeDb();
 describe("events client registration", () => {
   // ── Registration on connect ───────────────────────────────────────────────
 
-  test("registers client when both headers are provided", () => {
+  test("registers client when both headers are provided", async () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    const stream = handleSubscribeAssistantEvents(
+    const stream = await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "test-mac-001",
@@ -54,11 +54,11 @@ describe("events client registration", () => {
     ac.abort();
   });
 
-  test("registers Windows with only its implemented host capabilities", () => {
+  test("registers Windows with only its implemented host capabilities", async () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "test-windows-001",
@@ -82,22 +82,22 @@ describe("events client registration", () => {
     ac.abort();
   });
 
-  test("skips registration when no headers are provided (backwards compat)", () => {
+  test("skips registration when no headers are provided (backwards compat)", async () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents({ abortSignal: ac.signal }, { hub });
+    await handleSubscribeAssistantEvents({ abortSignal: ac.signal }, { hub });
 
     expect(hub.listClients()).toHaveLength(0);
 
     ac.abort();
   });
 
-  test("skips registration when only interface header is provided", () => {
+  test("skips registration when only interface header is provided", async () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: { "x-cadet-interface-id": "macos" },
         abortSignal: ac.signal,
@@ -112,10 +112,10 @@ describe("events client registration", () => {
 
   // ── Validation ────────────────────────────────────────────────────────────
 
-  test("throws BadRequestError when clientId is provided without interfaceId", () => {
+  test("throws BadRequestError when clientId is provided without interfaceId", async () => {
     const hub = new AssistantEventHub();
 
-    expect(() =>
+    await expect(() =>
       handleSubscribeAssistantEvents(
         {
           headers: { "x-cadet-client-id": "test-mac-001" },
@@ -126,10 +126,10 @@ describe("events client registration", () => {
     expect(hub.listClients()).toHaveLength(0);
   });
 
-  test("throws BadRequestError when interfaceId is invalid", () => {
+  test("throws BadRequestError when interfaceId is invalid", async () => {
     const hub = new AssistantEventHub();
 
-    expect(() =>
+    await expect(() =>
       handleSubscribeAssistantEvents(
         {
           headers: {
@@ -149,7 +149,7 @@ describe("events client registration", () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    const stream = handleSubscribeAssistantEvents(
+    const stream = await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "test-mac-002",
@@ -180,7 +180,7 @@ describe("events client registration", () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    const stream = handleSubscribeAssistantEvents(
+    const stream = await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "test-mac-003",
@@ -208,7 +208,7 @@ describe("events client registration", () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    const stream = handleSubscribeAssistantEvents(
+    const stream = await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "test-mac-004",
@@ -242,7 +242,7 @@ describe("events client registration", () => {
     const hub = new AssistantEventHub({ maxSubscribers: 1 });
 
     const ac1 = new AbortController();
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "evict-me",
@@ -256,7 +256,7 @@ describe("events client registration", () => {
     expect(hub.listClients().some((c) => c.clientId === "evict-me")).toBe(true);
 
     const ac2 = new AbortController();
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "i-stay",
@@ -278,10 +278,10 @@ describe("events client registration", () => {
 
   // ── Capacity limit cleanup ────────────────────────────────────────────────
 
-  test("throws ServiceUnavailableError when hub has zero capacity", () => {
+  test("throws ServiceUnavailableError when hub has zero capacity", async () => {
     const hub = new AssistantEventHub({ maxSubscribers: 0 });
 
-    expect(() =>
+    await expect(() =>
       handleSubscribeAssistantEvents(
         {
           headers: {
@@ -297,12 +297,12 @@ describe("events client registration", () => {
 
   // ── Client deduplication on reconnect ─────────────────────────────────────
 
-  test("deduplicates stale subscribers when same clientId reconnects", () => {
+  test("deduplicates stale subscribers when same clientId reconnects", async () => {
     const hub = new AssistantEventHub();
     const ac1 = new AbortController();
     const ac2 = new AbortController();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "dedup-001",
@@ -316,7 +316,7 @@ describe("events client registration", () => {
     expect(hub.listClients()).toHaveLength(1);
     expect(hub.subscriberCount()).toBe(1);
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "dedup-001",
@@ -335,7 +335,7 @@ describe("events client registration", () => {
     ac2.abort();
   });
 
-  test("deduplication evicts stale entry via onEvict callback", () => {
+  test("deduplication evicts stale entry via onEvict callback", async () => {
     const hub = new AssistantEventHub();
     const ac1 = new AbortController();
     const ac2 = new AbortController();
@@ -354,7 +354,7 @@ describe("events client registration", () => {
 
     expect(evicted).toBe(false);
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "evict-cb-001",
@@ -372,12 +372,12 @@ describe("events client registration", () => {
     ac2.abort();
   });
 
-  test("different clientIds are not deduplicated", () => {
+  test("different clientIds are not deduplicated", async () => {
     const hub = new AssistantEventHub();
     const ac1 = new AbortController();
     const ac2 = new AbortController();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "client-A",
@@ -388,7 +388,7 @@ describe("events client registration", () => {
       { hub },
     );
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "client-B",
@@ -407,11 +407,11 @@ describe("events client registration", () => {
 
   // ── actorPrincipalId capture ──────────────────────────────────────────────
 
-  test("captures actorPrincipalId from x-cadet-actor-principal-id header", () => {
+  test("captures actorPrincipalId from x-cadet-actor-principal-id header", async () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "principal-client-001",
@@ -432,11 +432,11 @@ describe("events client registration", () => {
     ac.abort();
   });
 
-  test("registers client with undefined actorPrincipalId when header is absent", () => {
+  test("registers client with undefined actorPrincipalId when header is absent", async () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "principal-client-002",
@@ -459,7 +459,7 @@ describe("events client registration", () => {
 
   // ── disposeClient (force disconnect) ──────────────────────────────────────
 
-  test("disposeClient removes all subscribers for the clientId", () => {
+  test("disposeClient removes all subscribers for the clientId", async () => {
     const hub = new AssistantEventHub();
 
     hub.subscribe({

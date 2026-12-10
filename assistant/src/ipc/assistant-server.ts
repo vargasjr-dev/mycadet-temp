@@ -46,7 +46,6 @@ import {
   getDbMigrationReadiness,
   isDbMigrationGateBypassed,
 } from "../daemon/daemon-readiness.js";
-import { findLocalGuardianPrincipalIdFromStore } from "../runtime/local-actor-identity.js";
 import { RouteError } from "../runtime/routes/errors.js";
 import { ROUTES } from "../runtime/routes/index.js";
 import type {
@@ -634,10 +633,11 @@ export class AssistantIpcServer {
 /**
  * Resolve an IPC caller's identity headers, the IPC counterpart to what the
  * HTTP adapter derives from the verified `AuthContext`:
- * `x-cadet-principal-type` and a synthetic `x-cadet-actor-principal-id` for
- * the local guardian. Handlers read the resolved identity from `headers` (the
- * single source of truth across both transports); they never trust the request
- * body.
+ * `x-cadet-principal-type`. Handlers read the resolved identity from `headers`
+ * (the single source of truth across both transports); they never trust the
+ * request body. No actor principal is synthesized here: a direct caller
+ * without one is host-resident, and routes that need the guardian principal
+ * resolve it through `findLocalGuardianPrincipalId`.
  *
  * Principal type comes from the gateway-forwarded `x-cadet-principal-type`,
  * else `svc_gateway` for a gateway-proxied request (marked by
@@ -765,24 +765,6 @@ export function injectLocalActorHeader(
       forwardedPrincipal ?? (isGatewayProxied ? "svc_gateway" : "local"),
   };
   delete headers["x-cadet-subject"];
-
-  // Fill the local guardian's actor id for direct callers that lack one.
-  // Defensive: the lookup queries the contacts table, which may not exist on a
-  // very early boot path or in test fixtures without a DB — a failure must not
-  // block dispatch, so routes requiring the header fail-closed on their own.
-  if (!headers["x-cadet-actor-principal-id"]) {
-    try {
-      const localActor = findLocalGuardianPrincipalIdFromStore();
-      if (localActor) {
-        headers["x-cadet-actor-principal-id"] = localActor;
-      }
-    } catch (err) {
-      log.debug(
-        { err },
-        "failed to resolve local actor principal for IPC header injection",
-      );
-    }
-  }
 
   const sanitized: RouteHandlerArgs = { ...args, headers };
   delete sanitized.rawUrl;

@@ -8,7 +8,7 @@
  * rule.
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
@@ -37,11 +37,6 @@ mock.module("../ipc/gateway-client.js", () => ({
   resetPersistentClient: () => {},
 }));
 
-import { resolveActorTrust } from "../runtime/actor-trust-resolver.js";
-import {
-  findLocalGuardianPrincipalId,
-  findLocalGuardianPrincipalIdFromStore,
-} from "../runtime/local-actor-identity.js";
 import {
   __resetGuardianDeliveryCacheForTest,
   anyGuardian,
@@ -51,7 +46,6 @@ import {
   invalidateGuardianDeliveryCache,
   warmGuardianBindings,
 } from "./guardian-delivery-reader.js";
-import { peekCachedGuardianDelivery } from "./guardian-delivery-reader.js";
 
 const METHOD = "resolve_guardian_delivery";
 
@@ -319,193 +313,5 @@ describe("warmGuardianBindings", () => {
     // warming only the channel key leaves the any-channel fallback cold for
     // guardians bound on non-cadet channels.
     expect(keys.sort()).toEqual(["ALL", "cadet"]);
-  });
-});
-
-/**
- * Regression: the SSE subscribe path must resolve the actor principal from the
- * SAME guardian source as the send/result routes.
- *
- * The send/result routes resolve the actor principal via the async
- * `findLocalGuardianPrincipalId`. The SSE eager-subscribe path cannot await and
- * uses the sync `findLocalGuardianPrincipalIdFromStore`. Both read the
- * gateway-owned guardian binding — async via the cached IPC read, sync via the
- * IO-free cache snapshot — so the event hub registers the SSE client under the
- * SAME principal the turn/result paths use; otherwise targeted result
- * submissions 403.
- *
- * These tests pin the invariant by priming the gateway-delivery cache and
- * asserting both resolvers agree; and that a cold cache yields no principal.
- */
-
-// ── Controllable IPC mock (drives the gateway-delivery cache) ────────────────
-
-let ipcGuardians: GuardianDelivery[] = [];
-
-const gatewayCadetGuardian: GuardianDelivery = {
-  channelType: "cadet",
-  contactId: "contact-gw",
-  principalId: "guardian-from-gateway",
-  address: "cadet:self",
-  status: "active",
-};
-
-describe("SSE actor principal resolves from the same guardian source as send/result routes", () => {
-  beforeEach(() => {
-    ipcHandlers.set(METHOD, () => ({ guardians: ipcGuardians }));
-    __resetGuardianDeliveryCacheForTest();
-    ipcGuardians = [];
-  });
-
-  afterEach(() => {
-    ipcHandlers.delete(METHOD);
-  });
-
-  test("warm gateway cache: sync (SSE) and async (send/result) resolve the SAME principal", async () => {
-    ipcGuardians = [gatewayCadetGuardian];
-
-    // Prime the cache the way the async hot paths do.
-    const asyncPrincipalId = await findLocalGuardianPrincipalId();
-    expect(asyncPrincipalId).toBe("guardian-from-gateway");
-
-    // SSE's sync resolver reads the same cached gateway snapshot — so the
-    // principals match and host-proxy targeting works.
-    expect(findLocalGuardianPrincipalIdFromStore()).toBe(asyncPrincipalId);
-  });
-
-  test("cold cache: sync resolver returns undefined", () => {
-    expect(findLocalGuardianPrincipalIdFromStore()).toBeUndefined();
-  });
-
-  test("warm gateway cache primes via the cadet-filtered read the async path uses", async () => {
-    ipcGuardians = [gatewayCadetGuardian];
-
-    // The async path filters by channelType cadet; the sync peek must read
-    // the same cache key, not the unfiltered "ALL" entry.
-    await getGuardianDelivery({ channelTypes: ["cadet"] });
-
-    expect(findLocalGuardianPrincipalIdFromStore()).toBe(
-      "guardian-from-gateway",
-    );
-  });
-});
-
-/**
- * Cold-cache guardian classification regression.
- *
- * The sync trust resolver (`resolveActorTrust`) reads the IO-free guardian-
- * delivery cache snapshot (`peekCachedGuardianDelivery`) keyed per channel
- * filter. On a cold process only `cadet` is warmed at daemon startup, so
- * other channel keys stay empty until some async read warms that exact key —
- * a cold snapshot classifies `unknown`, and gateway-side binding writes don't
- * invalidate the daemon cache, so only `getGuardianDeliveryFresh` bypasses a
- * stale empty snapshot before the TTL.
- *
- * This test drives the REAL guardian-delivery reader cache (mocking only the
- * gateway `ipcCall`) so the cold→warm transition is exercised end to end.
- */
-
-const GUARDIAN_PHONE = "+15550100";
-
-// Gateway IPC stub: returns the phone guardian delivery. The real reader caches
-// the result under the `phone` key, so a subsequent sync `peek` finds it. When
-// `guardianBound` is false the gateway reports no guardian — simulating the
-// pre-binding state whose empty result the cache would otherwise pin.
-let guardianBound = true;
-let ipcCalls: Array<{ route: string; input: unknown }> = [];
-
-describe("guardian-delivery cache cold→warm transition for sync trust", () => {
-  beforeEach(() => {
-    ipcHandlers.set(METHOD, (params) => {
-      ipcCalls.push({ route: METHOD, input: params });
-      return {
-        guardians: guardianBound
-          ? [
-              {
-                channelType: "phone",
-                contactId: "guardian-contact",
-                address: GUARDIAN_PHONE,
-                status: "active",
-              },
-            ]
-          : [],
-      };
-    });
-    __resetGuardianDeliveryCacheForTest();
-    ipcCalls = [];
-    guardianBound = true;
-  });
-
-  afterEach(() => {
-    ipcHandlers.delete(METHOD);
-  });
-
-  test("cold phone cache: guardian call misclassifies until upstream warm", async () => {
-    // Precondition: cold cache for phone — the sync peek would miss.
-    expect(
-      peekCachedGuardianDelivery({ channelTypes: ["phone"] }),
-    ).toBeUndefined();
-
-    // Sync resolve on a cold cache: no guardian snapshot → classified unknown.
-    const cold = resolveActorTrust({
-      assistantId: "asst-1",
-      sourceChannel: "phone",
-      conversationExternalId: GUARDIAN_PHONE,
-      actorExternalId: GUARDIAN_PHONE,
-    });
-    expect(cold.trustClass).toBe("unknown");
-
-    // A fresh read warms the phone-specific key.
-    await getGuardianDeliveryFresh({ channelTypes: ["phone"] });
-    expect(
-      ipcCalls.some(
-        (c) =>
-          c.route === "resolve_guardian_delivery" &&
-          JSON.stringify(c.input) ===
-            JSON.stringify({ channelTypes: ["phone"] }),
-      ),
-    ).toBe(true);
-
-    // The sync resolve, reading the now-warm snapshot, classifies the caller as
-    // the guardian — not misclassified as `unknown`.
-    const warm = resolveActorTrust({
-      assistantId: "asst-1",
-      sourceChannel: "phone",
-      conversationExternalId: GUARDIAN_PHONE,
-      actorExternalId: GUARDIAN_PHONE,
-    });
-    expect(warm.trustClass).toBe("guardian");
-  });
-
-  test("fresh warm bypasses a stale empty phone snapshot after a gateway-side binding", async () => {
-    // An earlier setup cached an empty phone snapshot (no guardian yet). Gateway-
-    // side binding writes don't invalidate the daemon cache, so the entry stays
-    // warm-but-stale until the TTL.
-    guardianBound = false;
-    await getGuardianDelivery({ channelTypes: ["phone"] });
-    expect(peekCachedGuardianDelivery({ channelTypes: ["phone"] })).toEqual([]);
-
-    // Guardian binding now exists gateway-side. A non-force read would still
-    // return the pinned empty snapshot; the fresh read bypasses it.
-    guardianBound = true;
-    expect(await getGuardianDelivery({ channelTypes: ["phone"] })).toEqual([]);
-    await getGuardianDeliveryFresh({ channelTypes: ["phone"] });
-
-    // The sync resolve now reads the refreshed snapshot and classifies guardian.
-    const warm = resolveActorTrust({
-      assistantId: "asst-1",
-      sourceChannel: "phone",
-      conversationExternalId: GUARDIAN_PHONE,
-      actorExternalId: GUARDIAN_PHONE,
-    });
-    expect(warm.trustClass).toBe("guardian");
-  });
-
-  test("startup cadet-only warm leaves the phone key cold", async () => {
-    // Daemon startup warms only `cadet`; that must not populate the `phone` key.
-    await getGuardianDelivery({ channelTypes: ["cadet"] });
-    expect(
-      peekCachedGuardianDelivery({ channelTypes: ["phone"] }),
-    ).toBeUndefined();
   });
 });

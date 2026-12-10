@@ -49,7 +49,7 @@ function makeEvent(
 
 // ── Fanout ────────────────────────────────────────────────────────────────────
 
-describe("AssistantEventHub — fanout", () => {
+describe("AssistantEventHub — fanout", async () => {
   test("delivers event to a single matching subscriber", async () => {
     const hub = new AssistantEventHub();
     const received: AssistantEventEnvelope[] = [];
@@ -143,7 +143,7 @@ describe("AssistantEventHub — fanout", () => {
     await expect(hub.publish(makeEvent())).resolves.toBeUndefined();
   });
 
-  test("hasSubscribersForEvent returns true for unscoped subscribers", () => {
+  test("hasSubscribersForEvent returns true for unscoped subscribers", async () => {
     const hub = new AssistantEventHub();
     hub.subscribe({ type: "process", callback: () => {} });
 
@@ -154,7 +154,7 @@ describe("AssistantEventHub — fanout", () => {
     ).toBe(true);
   });
 
-  test("hasSubscribersForEvent honors conversation scoping", () => {
+  test("hasSubscribersForEvent honors conversation scoping", async () => {
     const hub = new AssistantEventHub();
     hub.subscribe({
       type: "process",
@@ -177,7 +177,7 @@ describe("AssistantEventHub — fanout", () => {
 
 // ── Unsubscribe / cleanup ────────────────────────────────────────────────────
 
-describe("AssistantEventHub — unsubscribe cleanup", () => {
+describe("AssistantEventHub — unsubscribe cleanup", async () => {
   test("dispose stops event delivery", async () => {
     const hub = new AssistantEventHub();
     const received: AssistantEventEnvelope[] = [];
@@ -196,7 +196,7 @@ describe("AssistantEventHub — unsubscribe cleanup", () => {
     expect(received).toHaveLength(1); // no new events
   });
 
-  test("dispose is idempotent", () => {
+  test("dispose is idempotent", async () => {
     const hub = new AssistantEventHub();
     const s = hub.subscribe({ type: "process", callback: () => {} });
 
@@ -205,7 +205,7 @@ describe("AssistantEventHub — unsubscribe cleanup", () => {
     expect(s.active).toBe(false);
   });
 
-  test("active reflects subscription state", () => {
+  test("active reflects subscription state", async () => {
     const hub = new AssistantEventHub();
     const s = hub.subscribe({ type: "process", callback: () => {} });
     expect(s.active).toBe(true);
@@ -214,7 +214,7 @@ describe("AssistantEventHub — unsubscribe cleanup", () => {
     expect(s.active).toBe(false);
   });
 
-  test("assigns a distinct per-connection id to each subscription", () => {
+  test("assigns a distinct per-connection id to each subscription", async () => {
     const hub = new AssistantEventHub();
 
     // Two connections sharing one clientId (an old connection and the
@@ -239,7 +239,7 @@ describe("AssistantEventHub — unsubscribe cleanup", () => {
     expect(second.connectionId).toMatch(/^conn-/);
   });
 
-  test("subscriberCount reflects live subscriptions only", () => {
+  test("subscriberCount reflects live subscriptions only", async () => {
     const hub = new AssistantEventHub();
 
     const s1 = hub.subscribe({ type: "process", callback: () => {} });
@@ -281,7 +281,7 @@ describe("AssistantEventHub — unsubscribe cleanup", () => {
 
 // ── Exception isolation ───────────────────────────────────────────────────────
 
-describe("AssistantEventHub — exception isolation", () => {
+describe("AssistantEventHub — exception isolation", async () => {
   test("a throwing subscriber does not stop fanout to remaining subscribers", async () => {
     const hub = new AssistantEventHub();
     let secondCalled = false;
@@ -359,7 +359,7 @@ describe("AssistantEventHub — exception isolation", () => {
 
 // ── Re-entrancy (snapshot isolation) ─────────────────────────────────────────
 
-describe("AssistantEventHub — re-entrancy / snapshot isolation", () => {
+describe("AssistantEventHub — re-entrancy / snapshot isolation", async () => {
   test("subscriber added during publish does not receive the in-flight event", async () => {
     const hub = new AssistantEventHub();
     const lateReceived: AssistantEventEnvelope[] = [];
@@ -408,8 +408,8 @@ describe("AssistantEventHub — re-entrancy / snapshot isolation", () => {
 
 // ── ClientEntry actorPrincipalId capture ────────────────────────────────────
 
-describe("AssistantEventHub — actorPrincipalId on ClientEntry", () => {
-  test("stores actorPrincipalId provided at subscribe time", () => {
+describe("AssistantEventHub — actorPrincipalId on ClientEntry", async () => {
+  test("stores actorPrincipalId provided at subscribe time", async () => {
     const hub = new AssistantEventHub();
 
     hub.subscribe({
@@ -429,7 +429,7 @@ describe("AssistantEventHub — actorPrincipalId on ClientEntry", () => {
     );
   });
 
-  test("actorPrincipalId is undefined when omitted at subscribe time", () => {
+  test("actorPrincipalId is undefined when omitted at subscribe time", async () => {
     const hub = new AssistantEventHub();
 
     hub.subscribe({
@@ -448,7 +448,7 @@ describe("AssistantEventHub — actorPrincipalId on ClientEntry", () => {
     ).toBeUndefined();
   });
 
-  test("getActorPrincipalIdForClient returns undefined for unknown clientId", () => {
+  test("getActorPrincipalIdForClient returns undefined for unknown clientId", async () => {
     const hub = new AssistantEventHub();
     expect(hub.getActorPrincipalIdForClient("does-not-exist")).toBeUndefined();
   });
@@ -456,8 +456,8 @@ describe("AssistantEventHub — actorPrincipalId on ClientEntry", () => {
 
 // ── ClientEntry desktop presence ─────────────────────────────────────────────
 
-describe("AssistantEventHub client presence", () => {
-  test("records presence on a matching client", () => {
+describe("AssistantEventHub client presence", async () => {
+  test("records presence on a matching client", async () => {
     const hub = new AssistantEventHub();
     registerHubClient({ hub, clientId: "mac-1" });
 
@@ -483,7 +483,7 @@ describe("AssistantEventHub client presence", () => {
     );
   });
 
-  test("returns false for an unknown clientId", () => {
+  test("returns false for an unknown clientId", async () => {
     const hub = new AssistantEventHub();
     registerHubClient({ hub, clientId: "mac-1" });
 
@@ -491,7 +491,7 @@ describe("AssistantEventHub client presence", () => {
     expect(hub.getClientById("mac-1")?.presence).toBeUndefined();
   });
 
-  test("a disposed client no longer accepts presence", () => {
+  test("a disposed client no longer accepts presence", async () => {
     const hub = new AssistantEventHub();
     registerHubClient({ hub, clientId: "mac-1" });
 
@@ -503,8 +503,8 @@ describe("AssistantEventHub client presence", () => {
 
 // ── capabilityForMessageType — host-prefix routing ───────────────────────────
 
-describe("capabilityForMessageType — host-prefix routing", () => {
-  test("two-segment domains map to their capability", () => {
+describe("capabilityForMessageType — host-prefix routing", async () => {
+  test("two-segment domains map to their capability", async () => {
     expect(capabilityForMessageType("host_bash_request")).toBe("host_bash");
     expect(capabilityForMessageType("host_bash_cancel")).toBe("host_bash");
     expect(capabilityForMessageType("host_file_request")).toBe("host_file");
@@ -515,12 +515,12 @@ describe("capabilityForMessageType — host-prefix routing", () => {
     );
   });
 
-  test("host_transfer_* piggybacks on host_file capability", () => {
+  test("host_transfer_* piggybacks on host_file capability", async () => {
     expect(capabilityForMessageType("host_transfer_request")).toBe("host_file");
     expect(capabilityForMessageType("host_transfer_cancel")).toBe("host_file");
   });
 
-  test("non-host messages return undefined (broadcast)", () => {
+  test("non-host messages return undefined (broadcast)", async () => {
     expect(capabilityForMessageType("assistant_text_delta")).toBeUndefined();
     expect(capabilityForMessageType("confirmation_request")).toBeUndefined();
     expect(
@@ -528,7 +528,7 @@ describe("capabilityForMessageType — host-prefix routing", () => {
     ).toBeUndefined();
   });
 
-  test("unknown host_<domain>_* prefixes return undefined", () => {
+  test("unknown host_<domain>_* prefixes return undefined", async () => {
     expect(capabilityForMessageType("host_unknown_request")).toBeUndefined();
   });
 });
@@ -546,12 +546,12 @@ describe("capabilityForMessageType — host-prefix routing", () => {
 // prompt() methods, just like the host proxies. broadcastMessage is purely a
 // message-delivery mechanism; it has no registration side effects.
 
-describe("broadcastMessage — pending interaction registration", () => {
+describe("broadcastMessage — pending interaction registration", async () => {
   beforeEach(() => {
     pendingInteractions.clear();
   });
 
-  test("does NOT register confirmation_request — PermissionPrompter self-registers", () => {
+  test("does NOT register confirmation_request — PermissionPrompter self-registers", async () => {
     broadcastMessage({
       type: "confirmation_request",
       requestId: "req-confirm-1",
@@ -567,7 +567,7 @@ describe("broadcastMessage — pending interaction registration", () => {
     expect(pendingInteractions.get("req-confirm-1")).toBeUndefined();
   });
 
-  test("does NOT register secret_request — SecretPrompter self-registers", () => {
+  test("does NOT register secret_request — SecretPrompter self-registers", async () => {
     broadcastMessage({
       type: "secret_request",
       requestId: "req-secret-1",
@@ -580,7 +580,7 @@ describe("broadcastMessage — pending interaction registration", () => {
     expect(pendingInteractions.get("req-secret-1")).toBeUndefined();
   });
 
-  test("does NOT register host proxy requests — proxies self-register", () => {
+  test("does NOT register host proxy requests — proxies self-register", async () => {
     // host_bash, host_cu, host_file, host_browser, and host_transfer are
     // registered by the proxy in request(), not here.
     broadcastMessage({
@@ -600,12 +600,12 @@ describe("broadcastMessage — pending interaction registration", () => {
 // Every conversation-scoped event is buffered into the replay ring — there are
 // no per-type exceptions. `hook_event` replays on reconnect like any other
 // event; clients treat it as transient UI state at render time.
-describe("broadcastMessage — replay ring", () => {
+describe("broadcastMessage — replay ring", async () => {
   beforeEach(() => {
     _resetStreamStateForTesting();
   });
 
-  test("hook_event is buffered for replay like any other event", () => {
+  test("hook_event is buffered for replay like any other event", async () => {
     broadcastMessage({
       type: "hook_event",
       conversationId: "sess_1",
@@ -627,7 +627,7 @@ describe("broadcastMessage — replay ring", () => {
     ]);
   });
 
-  test("an unserializable payload does not throw and is not buffered", () => {
+  test("an unserializable payload does not throw and is not buffered", async () => {
     const circular: Record<string, unknown> = {};
     circular.self = circular;
 
@@ -746,12 +746,12 @@ test("batched action requests never reach an older overlapping connection with t
 
 await initializeDb();
 
-describe("AssistantEventHub — machineName", () => {
-  test("subscribing with machineName returns it from listClients()", () => {
+describe("AssistantEventHub — machineName", async () => {
+  test("subscribing with machineName returns it from listClients()", async () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "client-with-name-001",
@@ -771,11 +771,11 @@ describe("AssistantEventHub — machineName", () => {
     ac.abort();
   });
 
-  test("subscribing without machineName returns undefined from listClients()", () => {
+  test("subscribing without machineName returns undefined from listClients()", async () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "client-without-name-001",
@@ -794,11 +794,11 @@ describe("AssistantEventHub — machineName", () => {
     ac.abort();
   });
 
-  test("machineName is trimmed when set", () => {
+  test("machineName is trimmed when set", async () => {
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "client-with-trimmed-name-001",
@@ -820,7 +820,7 @@ describe("AssistantEventHub — machineName", () => {
     ac.abort();
   });
 
-  test("direct hub subscribe with machineName returns it from listClients()", () => {
+  test("direct hub subscribe with machineName returns it from listClients()", async () => {
     const hub = new AssistantEventHub();
 
     hub.subscribe({
@@ -838,7 +838,7 @@ describe("AssistantEventHub — machineName", () => {
     expect(entry?.machineName).toBe("charlie-mbp.local");
   });
 
-  test("direct hub subscribe without machineName returns undefined from listClients()", () => {
+  test("direct hub subscribe without machineName returns undefined from listClients()", async () => {
     const hub = new AssistantEventHub();
 
     hub.subscribe({
@@ -876,11 +876,11 @@ describe.each([
     ["chrome-extension", "1", false],
   ] as const)(
     "%s advertising %s still derives support=%s",
-    (interfaceId, advertised, supported) => {
+    async (interfaceId, advertised, supported) => {
       const ac = new AbortController();
       const hub = new AssistantEventHub();
       try {
-        handleSubscribeAssistantEvents(
+        await handleSubscribeAssistantEvents(
           {
             headers: {
               "x-cadet-client-id": "client-1",
@@ -955,7 +955,7 @@ function makeReporterCaptor(): {
 
 const SSE_HIGH_WATER_MARK = 16;
 
-describe("SSE route — backpressure shed observability", () => {
+describe("SSE route — backpressure shed observability", async () => {
   beforeEach(clearTables);
 
   test("invokes shedReporter with reason=callback_backpressure when publishes saturate the queue", async () => {
@@ -963,7 +963,7 @@ describe("SSE route — backpressure shed observability", () => {
     const { reports, reporter } = makeReporterCaptor();
     const ac = new AbortController();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         queryParams: { conversationKey: "shed-cb-test" },
         abortSignal: ac.signal,
@@ -998,7 +998,7 @@ describe("SSE route — backpressure shed observability", () => {
     const { reports, reporter } = makeReporterCaptor();
     const ac = new AbortController();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         queryParams: { conversationKey: "shed-hb-test" },
         abortSignal: ac.signal,
@@ -1028,7 +1028,7 @@ describe("SSE route — backpressure shed observability", () => {
     const { reports, reporter } = makeReporterCaptor();
     const ac = new AbortController();
 
-    const stream = handleSubscribeAssistantEvents(
+    const stream = await handleSubscribeAssistantEvents(
       {
         queryParams: { conversationKey: "shed-healthy-test" },
         abortSignal: ac.signal,
@@ -1055,7 +1055,7 @@ describe("SSE route — backpressure shed observability", () => {
     const { reports, reporter } = makeReporterCaptor();
     const ac = new AbortController();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         queryParams: { conversationKey: "shed-client-test" },
         headers: {
@@ -1083,7 +1083,7 @@ describe("SSE route — backpressure shed observability", () => {
   });
 });
 
-describe("buildSseShedReportContext", () => {
+describe("buildSseShedReportContext", async () => {
   const inst: SseSubscriberInstrumentation = {
     subscribedAtMs: 1_000,
     eventsDelivered: 7,
@@ -1096,7 +1096,7 @@ describe("buildSseShedReportContext", () => {
   };
   const elDelay = { mean_ms: 1.2, p99_ms: 3.4, max_ms: 5.6 };
 
-  test("omits conversation_key so report contexts do not leak PII", () => {
+  test("omits conversation_key so report contexts do not leak PII", async () => {
     const ctx = buildSseShedReportContext(
       "callback_backpressure",
       inst,
@@ -1108,7 +1108,7 @@ describe("buildSseShedReportContext", () => {
     expect(JSON.stringify(ctx)).not.toContain("447123456789");
   });
 
-  test("preserves non-PII per-subscriber and runtime fields", () => {
+  test("preserves non-PII per-subscriber and runtime fields", async () => {
     const ctx = buildSseShedReportContext(
       "heartbeat_backpressure",
       inst,
@@ -1141,7 +1141,7 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   throw new Error("Timed out waiting for config/sounds sync event");
 }
 
-describe("config and sounds sync events", () => {
+describe("config and sounds sync events", async () => {
   test("config changes emit legacy config event and sync tag", async () => {
     const received: AssistantEventEnvelope[] = [];
     const subscription = assistantEventHub.subscribe({
