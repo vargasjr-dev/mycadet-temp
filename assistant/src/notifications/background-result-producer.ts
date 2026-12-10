@@ -31,13 +31,13 @@ import {
   resolveCompletionVisibleInSourceNow,
 } from "./resolve-visible-in-source.js";
 import {
+  childDeliveredResult,
   collectRunRows,
   deliveredThroughMessagingScript,
-  resolveLatestRunRow,
   resolveRunResult,
+  RESULT_EVENT_NAMES,
 } from "./result-output.js";
 
-const RESULT_EVENT_NAMES = ["assistant.share", "activity.complete"] as const;
 const COMPLETION_HISTORY_LIMIT = 200;
 
 interface CompletedWork {
@@ -186,26 +186,6 @@ function* completionCandidates(
   }
 }
 
-function childDeliveredResult(work: CompletedWork): boolean {
-  const childId = work.childConversationId;
-  if (!childId) {
-    return false;
-  }
-  if (
-    hasNotifiedSourceContextSince(childId, work.startedAt, RESULT_EVENT_NAMES)
-  ) {
-    return true;
-  }
-  const latest = resolveLatestRunRow(childId, work.startedAt);
-  return (
-    latest !== undefined &&
-    deliveredThroughMessagingScript(
-      childId,
-      collectRunRows(latest, childId, work.startedAt),
-    )
-  );
-}
-
 function canNotifyConversation(
   conversation: ConversationRow | null | undefined,
 ): conversation is ConversationRow {
@@ -310,7 +290,11 @@ export async function emitBackgroundResultNotification(params: {
       ) {
         return;
       }
-      if (childDeliveredResult(work)) {
+      const childId = work.childConversationId;
+      if (
+        childId !== undefined &&
+        childDeliveredResult(childId, work.startedAt)
+      ) {
         continue;
       }
       const rows = collectRunRows(

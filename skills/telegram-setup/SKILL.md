@@ -13,12 +13,12 @@ metadata:
       - "User wants to connect Telegram to the assistant"
       - "Telegram group, supergroup, or channel messages not arriving"
     avoid-when:
-      - "User wants to send/receive Telegram messages (use messaging skill instead)"
+      - "User wants to send/receive Telegram messages (use `assistant channels send` instead)"
 ---
 
 You are helping your user connect a Telegram bot. The wizard collects the token, the rest of setup runs automatically, and you confirm it worked.
 
-DO NOT use this skill for runtime Telegram operations (sending, replying, reading). That is the separate messaging skill.
+DO NOT use this skill for runtime Telegram operations (sending, replying, reading) — use the channels CLI (`assistant channels send`); this skill only connects the bot.
 
 ## Supported chats
 
@@ -37,7 +37,7 @@ Saving the token in the wizard triggers all of this:
 | Validate the token against `getMe`                 | Automatically, on save        |
 | Store `telegram.botId` and `telegram.botUsername`  | Automatically, on save        |
 | Generate the webhook secret                        | Automatically, on save        |
-| Register the cloud callback route               | Automatically, on save        |
+| Register the cloud callback route                  | Automatically, on save        |
 | Tell Telegram where to send updates (`setWebhook`) | Automatically, after the save |
 | Install the bot commands (`setMyCommands`)         | Automatically, after the save |
 

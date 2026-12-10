@@ -87,6 +87,7 @@ Subcommands:
   draft        Create an email draft
   send-draft   Send an existing draft
   forward      Forward a message
+  archive      Move messages to the archive folder
   trash        Move a message to trash
 
 Run with <subcommand> --help for subcommand-specific options.`);
@@ -349,6 +350,46 @@ Options:
 }
 
 // ---------------------------------------------------------------------------
+// archive
+// ---------------------------------------------------------------------------
+
+async function archive(argv: string[]): Promise<void> {
+  const args = parseArgs(argv);
+
+  if (args["help"]) {
+    console.log(`Usage: outlook-email.ts archive --message-id <ids>
+
+Options:
+  --message-id  Comma-separated message IDs to archive (required)
+  --account     Outlook account to use`);
+    return;
+  }
+
+  const messageIds = parseCsv(requireArg(args, "message-id"));
+  const account = optionalArg(args, "account");
+
+  let archived = 0;
+  let failed = 0;
+  for (const messageId of messageIds) {
+    const response = await graphPost(
+      `/v1.0/me/messages/${encodeURIComponent(messageId)}/move`,
+      { destinationId: "archive" },
+      account,
+    );
+    if (response.ok) {
+      archived += 1;
+    } else {
+      failed += 1;
+      console.error(
+        `Failed to archive ${messageId}: status ${response.status}`,
+      );
+    }
+  }
+
+  ok({ archived, failed, total: messageIds.length });
+}
+
+// ---------------------------------------------------------------------------
 // trash
 // ---------------------------------------------------------------------------
 
@@ -402,6 +443,9 @@ async function main(): Promise<void> {
       break;
     case "forward":
       await forward(process.argv.slice(3));
+      break;
+    case "archive":
+      await archive(process.argv.slice(3));
       break;
     case "trash":
       await trash(process.argv.slice(3));

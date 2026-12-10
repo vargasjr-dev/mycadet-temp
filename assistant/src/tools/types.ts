@@ -522,7 +522,6 @@ export const ToolDefinitionSchema = z.object({
    * Implementation invoked when the model calls the tool. Optional
    * because some `ToolDefinition` instances are schema-only (e.g.
    * {@link ../memory/graph/tools.graphRememberDefinition},
-   * {@link ../messaging/style-analyzer.storeStyleAnalysisTool},
    * {@link ../memory/v2/sweep-job.SWEEP_TOOL}) — handed to providers as
    * a function-calling schema without ever being registered for
    * execution. Closures can't cross IPC, so the wire path drops this

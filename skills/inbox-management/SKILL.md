@@ -133,7 +133,7 @@ Confirm cadence with the user. Overnight wakes (when the digest is non-empty): u
 
 ### 5. Voice profile
 
-Load the **messaging** skill and run its `style` op on the user's recent sent mail. Store the style profile in the Personal Knowledge Base for draft generation.
+Distill a writing-style profile (tone, emoji usage, formality, abbreviations) from the user's recent sent mail and store it in the Personal Knowledge Base for draft generation.
 
 ### 6. Draft preference
 

@@ -8,6 +8,7 @@ import {
 } from "../persistence/conversation-crud.js";
 import { isStandaloneAssistantMessage } from "../persistence/conversation-types.js";
 import { stringifyMessageContent } from "../persistence/message-content.js";
+import { hasNotifiedSourceContextSince } from "./events-store.js";
 import {
   decodeLiteralLineBreaks,
   stripMarkdownForPreview,
@@ -18,6 +19,12 @@ const MAX_RESULT_BODY_CHARS = 2000;
 const RUN_HISTORY_PAGE_SIZE = 200;
 
 const DELIVERY_MARKER = '"via":"messaging-script"';
+
+/** Notification events that mark a result as already seen by the user. */
+export const RESULT_EVENT_NAMES = [
+  "assistant.share",
+  "activity.complete",
+] as const;
 
 /** A messaging delivery counts only when the messaging skill's send script
  * reports success in a tool result. Failed sends and missing results leave
@@ -52,6 +59,26 @@ export function deliveredThroughMessagingScript(
     }
   }
   return false;
+}
+
+/** Whether the child run already got its result to the user: a notification
+ * event fired for the child since the run started, or the messaging script's
+ * send reported success in the child's latest run rows. */
+export function childDeliveredResult(
+  childId: string,
+  startedAt: number,
+): boolean {
+  if (hasNotifiedSourceContextSince(childId, startedAt, RESULT_EVENT_NAMES)) {
+    return true;
+  }
+  const latest = resolveLatestRunRow(childId, startedAt);
+  return (
+    latest !== undefined &&
+    deliveredThroughMessagingScript(
+      childId,
+      collectRunRows(latest, childId, startedAt),
+    )
+  );
 }
 
 /** Read the assistant rows of one turn, bounded by the run start. */
