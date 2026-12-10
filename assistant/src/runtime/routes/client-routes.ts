@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { isHttpAuthDisabled } from "../../config/env.js";
 import { listClientConnectionHistory } from "../../persistence/client-connection-events-store.js";
+import { findLocalGuardianPrincipalId } from "../../runtime/local-actor-identity.js";
 import { HOST_PROXY_CAPABILITIES } from "../../types/host-capabilities.js";
 import { getLogger } from "../../util/logger.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
@@ -76,7 +77,7 @@ export const ROUTES: RouteDefinition[] = [
     responseBody: z.object({
       clients: z.array(z.object({}).passthrough()),
     }),
-    handler: ({ queryParams, headers }) => {
+    handler: async ({ queryParams, headers }) => {
       const requestedCapability = queryParams?.capability;
       const capability = HOST_PROXY_CAPABILITIES.find(
         (name) => name === requestedCapability,
@@ -94,8 +95,14 @@ export const ROUTES: RouteDefinition[] = [
       // — fail-closed is the right default for this security boundary.
       // Dev-bypass mode (DISABLE_HTTP_AUTH=true, mirroring
       // require-bound-guardian.ts) preserves the previous "return all" behavior
-      // for cloud-managed deployments where the cloud handles auth.
-      const callerPrincipalId = headers?.["x-cadet-actor-principal-id"];
+      // for cloud-managed deployments where the cloud handles auth. A direct
+      // IPC caller sends no actor header — it is host-resident and acts as the
+      // local guardian, so resolve that principal (cache-backed after the
+      // first read).
+      const headerPrincipalId = headers?.["x-cadet-actor-principal-id"];
+      const callerPrincipalId = isHttpAuthDisabled()
+        ? undefined
+        : (headerPrincipalId ?? (await findLocalGuardianPrincipalId()));
       const filtered = isHttpAuthDisabled()
         ? clients
         : clients.filter(

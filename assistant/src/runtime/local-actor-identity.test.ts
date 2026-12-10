@@ -1,12 +1,5 @@
 /**
- * Tests for the local-actor-identity cache-warm path.
- *
- * The SSE eager-subscribe path resolves the local actor principal
- * synchronously from the IO-free guardian-delivery cache snapshot. A cold
- * cache returns undefined, so the daemon warms it at startup
- * (`warmLocalGuardianPrincipalCache`) before clients register. These tests pin
- * that the sync read is cold before the warm and resolves the gateway-owned
- * principal after it.
+ * Tests for the local-actor-identity module's decidable-principal resolution.
  */
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -27,18 +20,13 @@ mock.module("../ipc/gateway-client.js", () => ({
   resetPersistentClient: () => {},
 }));
 
-let httpAuthDisabled = false;
+const httpAuthDisabled = false;
 mock.module("../config/env.js", () => ({
   isHttpAuthDisabled: () => httpAuthDisabled,
 }));
 
 import { __resetGuardianDeliveryCacheForTest } from "../contacts/guardian-delivery-reader.js";
-import {
-  findLocalGuardianPrincipalIdFromStore,
-  resolveActorPrincipalIdForLocalGuardianSync,
-  resolveDecidableGuardianPrincipalId,
-  warmLocalGuardianPrincipalCache,
-} from "./local-actor-identity.js";
+import { resolveDecidableGuardianPrincipalId } from "./local-actor-identity.js";
 
 const METHOD = "resolve_guardian_delivery";
 
@@ -49,64 +37,6 @@ const cadetGuardian: GuardianDelivery = {
   status: "active",
   principalId: "principal-abc",
 };
-
-describe("warmLocalGuardianPrincipalCache", () => {
-  beforeEach(() => {
-    __resetGuardianDeliveryCacheForTest();
-    ipcHandlers.clear();
-    httpAuthDisabled = false;
-  });
-
-  afterEach(() => {
-    __resetGuardianDeliveryCacheForTest();
-  });
-
-  test("sync read is cold before warming", () => {
-    ipcHandlers.set(METHOD, () => ({ guardians: [cadetGuardian] }));
-
-    // No warm yet — the cache snapshot is empty.
-    expect(findLocalGuardianPrincipalIdFromStore()).toBeUndefined();
-  });
-
-  test("warming populates the cache for the sync read", async () => {
-    ipcHandlers.set(METHOD, () => ({ guardians: [cadetGuardian] }));
-
-    await warmLocalGuardianPrincipalCache();
-
-    expect(findLocalGuardianPrincipalIdFromStore()).toBe("principal-abc");
-  });
-
-  test("cold-start SSE registration resolves the principal after warm", async () => {
-    httpAuthDisabled = true;
-    ipcHandlers.set(METHOD, () => ({ guardians: [cadetGuardian] }));
-
-    // Cold cache: dev-bypass header resolves to no principal.
-    expect(
-      resolveActorPrincipalIdForLocalGuardianSync("dev-bypass"),
-    ).toBeUndefined();
-
-    await warmLocalGuardianPrincipalCache();
-
-    // Warmed: the SSE sync path now resolves the gateway-owned principal.
-    expect(resolveActorPrincipalIdForLocalGuardianSync("dev-bypass")).toBe(
-      "principal-abc",
-    );
-  });
-
-  test("warm tolerates an unreachable gateway without caching a failure", async () => {
-    ipcHandlers.set(METHOD, () => {
-      throw new Error("gateway down");
-    });
-
-    await warmLocalGuardianPrincipalCache();
-
-    // Failure not cached; a later successful read warms the cache.
-    expect(findLocalGuardianPrincipalIdFromStore()).toBeUndefined();
-    ipcHandlers.set(METHOD, () => ({ guardians: [cadetGuardian] }));
-    await warmLocalGuardianPrincipalCache();
-    expect(findLocalGuardianPrincipalIdFromStore()).toBe("principal-abc");
-  });
-});
 
 describe("resolveDecidableGuardianPrincipalId", () => {
   beforeEach(() => {

@@ -60,7 +60,7 @@ async function publishAndReadFrame(
 
   const { handleSubscribeAssistantEvents } =
     await import("./runtime/routes/events-routes.js");
-  const stream = handleSubscribeAssistantEvents({
+  const stream = await handleSubscribeAssistantEvents({
     queryParams: { conversationKey },
     abortSignal: ac.signal,
   });
@@ -326,7 +326,7 @@ describe("SSE HTTP parity — streaming/delta message types", () => {
     const ac = new AbortController();
     const { handleSubscribeAssistantEvents } =
       await import("./runtime/routes/events-routes.js");
-    const stream = handleSubscribeAssistantEvents({
+    const stream = await handleSubscribeAssistantEvents({
       queryParams: { conversationKey },
       abortSignal: ac.signal,
     });

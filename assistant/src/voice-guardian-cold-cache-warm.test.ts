@@ -3,8 +3,8 @@
  *
  * The sync trust resolver (`resolveActorTrust`) reads the IO-free guardian-
  * delivery cache snapshot (`peekCachedGuardianDelivery`) keyed per channel
- * filter. On a cold process only `cadet` is warmed at daemon startup, so
- * other channel keys stay empty until some async read warms that exact key —
+ * filter. On a cold process every channel key stays empty until some async
+ * read warms that exact key —
  * a cold snapshot classifies `unknown`, and gateway-side binding writes don't
  * invalidate the daemon cache, so only `getGuardianDeliveryFresh` bypasses a
  * stale empty snapshot before the TTL.

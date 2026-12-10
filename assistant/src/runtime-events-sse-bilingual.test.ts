@@ -40,7 +40,7 @@ describe("GET /v1/events — bilingual scope query params", () => {
     const ac = new AbortController();
     const testHub = new AssistantEventHub();
 
-    const stream = handleSubscribeAssistantEvents(
+    const stream = await handleSubscribeAssistantEvents(
       {
         queryParams: { conversationId },
         abortSignal: ac.signal,
@@ -67,8 +67,8 @@ describe("GET /v1/events — bilingual scope query params", () => {
     expect(frame).toContain(`"conversationId":"${conversationId}"`);
   });
 
-  test("?conversationId=<non-existent-id> throws NotFoundError", () => {
-    expect(() =>
+  test("?conversationId=<non-existent-id> throws NotFoundError", async () => {
+    await expect(() =>
       handleSubscribeAssistantEvents({
         queryParams: { conversationId: "does-not-exist" },
         abortSignal: new AbortController().signal,
@@ -87,7 +87,7 @@ describe("GET /v1/events — bilingual scope query params", () => {
     const ac = new AbortController();
     const testHub = new AssistantEventHub();
 
-    const stream = handleSubscribeAssistantEvents(
+    const stream = await handleSubscribeAssistantEvents(
       {
         queryParams: {
           conversationId: idConv,
@@ -118,8 +118,8 @@ describe("GET /v1/events — bilingual scope query params", () => {
     expect(frame).not.toContain(`"conversationId":"${keyConv}"`);
   });
 
-  test("empty conversationId is rejected with BadRequestError", () => {
-    expect(() =>
+  test("empty conversationId is rejected with BadRequestError", async () => {
+    await expect(() =>
       handleSubscribeAssistantEvents({
         queryParams: { conversationId: "" },
         abortSignal: new AbortController().signal,
@@ -127,8 +127,8 @@ describe("GET /v1/events — bilingual scope query params", () => {
     ).toThrow(BadRequestError);
   });
 
-  test("empty conversationKey is still rejected (legacy parity)", () => {
-    expect(() =>
+  test("empty conversationKey is still rejected (legacy parity)", async () => {
+    await expect(() =>
       handleSubscribeAssistantEvents({
         queryParams: { conversationKey: "" },
         abortSignal: new AbortController().signal,

@@ -13,7 +13,6 @@ import {
   getGuardianDelivery,
   getGuardianDeliveryFresh,
   guardianForChannel,
-  peekCachedGuardianDelivery,
 } from "../contacts/guardian-delivery-reader.js";
 import { getLogger } from "../util/logger.js";
 import { DAEMON_INTERNAL_ASSISTANT_ID } from "./assistant-scope.js";
@@ -87,46 +86,7 @@ export async function resolveDecidableGuardianPrincipalId(
 }
 
 /**
- * Eagerly warm the gateway guardian-delivery cache for the cadet channel.
- *
- * The SSE eager-subscribe path resolves the actor principal synchronously via
- * {@link findLocalGuardianPrincipalIdFromStore}, which reads only the IO-free
- * cache snapshot. On a cold cache (auth-disabled / local startup, before any
- * async `getGuardianDelivery` has run) it returns undefined, so the FIRST SSE
- * registration would carry no `actorPrincipalId` until the route's async
- * self-heal fills the hub record.
- *
- * Called during daemon startup (after the gateway IPC is reachable) so the
- * cache is populated before clients register. Best-effort: a cold gateway
- * leaves the cache empty (failures aren't cached), and the async hot paths
- * warm it on their next read.
- */
-export async function warmLocalGuardianPrincipalCache(): Promise<void> {
-  await findLocalGuardianPrincipalId();
-}
-
-/**
- * Synchronous read of the cadet guardian's principalId for paths that cannot
- * await {@link findLocalGuardianPrincipalId} — namely the SSE eager-subscribe
- * path (`events-routes`), which registers before the stream is created.
- *
- * Reads the same gateway-owned binding as the async path via a sync, IO-free
- * snapshot of the guardian-delivery cache, so SSE registers the SAME
- * principal the send/result routes resolve. Returns `undefined` on a cold or
- * expired cache (there is no fallback fetch); the SSE route compensates by
- * resolving async after subscribe and filling the hub record
- * (`fillClientActorPrincipalId`).
- */
-export function findLocalGuardianPrincipalIdFromStore(): string | undefined {
-  const cached = peekCachedGuardianDelivery({ channelTypes: ["cadet"] });
-  if (!cached) {
-    return undefined;
-  }
-  return guardianForChannel(cached, "cadet")?.principalId ?? undefined;
-}
-
-/**
- * Translate the synthetic dev-bypass actor principal to the real local
+ * Translate a synthetic dev-bypass actor principal to the real local
  * guardian's principalId when running in `DISABLE_HTTP_AUTH=true` mode.
  *
  * The dev-bypass `AuthContext` (`runtime/auth/middleware.ts`) injects
@@ -158,33 +118,6 @@ export async function resolveActorPrincipalIdForLocalGuardian(
   }
 
   const guardianPrincipalId = await findLocalGuardianPrincipalId(options);
-  if (guardianPrincipalId) {
-    return guardianPrincipalId;
-  }
-
-  log.warn(
-    "dev-bypass actor principal received but no cadet guardian binding found; returning undefined",
-  );
-  return undefined;
-}
-
-/**
- * Synchronous variant of {@link resolveActorPrincipalIdForLocalGuardian} for
- * the SSE eager-subscribe path, which registers before the response stream is
- * created and cannot await. Resolves the guardian from the IO-free gateway
- * cache snapshot only (same source the async path reads), so SSE registers
- * the SAME principal the send/result routes resolve. On a cold cache this
- * returns `undefined`; the SSE route then self-heals the registration via the
- * async resolver once it completes.
- */
-export function resolveActorPrincipalIdForLocalGuardianSync(
-  rawHeader: string | undefined,
-): string | undefined {
-  if (rawHeader !== "dev-bypass" || !isHttpAuthDisabled()) {
-    return rawHeader;
-  }
-
-  const guardianPrincipalId = findLocalGuardianPrincipalIdFromStore();
   if (guardianPrincipalId) {
     return guardianPrincipalId;
   }
