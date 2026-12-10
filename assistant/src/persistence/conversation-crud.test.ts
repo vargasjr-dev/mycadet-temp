@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mock } from "bun:test";
 import { beforeAll } from "bun:test";
 
@@ -27,6 +27,7 @@ import {
   MEMORY_RETROSPECTIVE_INSTRUCTION_KIND,
 } from "../plugins/defaults/memory/memory-retrospective-constants.js";
 import { loadRetrospectiveRunMessages } from "../plugins/defaults/memory/memory-retrospective-fork-boundary.js";
+import { handleEditIntercept } from "../runtime/routes/inbound-stages/edit-intercept.js";
 import {
   addMessage,
   createConversation,
@@ -54,14 +55,19 @@ import {
   hasMessages,
   isReferentialHistoryOrphaned,
 } from "./conversation-crud.js";
+import { deleteMessageById } from "./conversation-crud.js";
+import { getMessageById } from "./conversation-crud.js";
 import { ensureGroupMigration } from "./conversation-group-migration.js";
 import { listConversations } from "./conversation-queries.js";
 import { getDb } from "./db-connection.js";
 import { getMemoryDb } from "./db-connection.js";
 import { getLogsDb } from "./db-connection.js";
 import { getSqlite } from "./db-connection.js";
+import { getMemorySqlite } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
+import { linkMessage, recordInbound } from "./delivery-crud.js";
 import { createGroup } from "./group-crud.js";
+import { stringifyMessageContent } from "./message-content.js";
 import { conversations } from "./schema/conversations.js";
 import { messages } from "./schema/conversations.js";
 import { llmRequestLogs } from "./schema/infrastructure.js";
@@ -1576,4 +1582,204 @@ describe("custom-group standard-listing visibility", () => {
 
     expect(listedIds()).not.toContain("conv-private-custom");
   });
+});
+
+/**
+ * Message-scoped segment/embedding purge. Deleting a single message (its
+ * conversation lives on) must remove that message's memory_segments and their
+ * embeddings on the memory connection, while a sibling message's rows survive.
+ * The conversation-keyed purge does not apply here, so this explicit delete is
+ * the sole cleanup for message-scoped rows. There is no orphan-sweep backstop.
+ */
+
+await initializeDb();
+
+function seedSegment(
+  segmentId: string,
+  messageId: string,
+  conversationId: string,
+): void {
+  const mem = getMemorySqlite()!;
+  mem.run(
+    `INSERT INTO memory_segments
+       (id, message_id, conversation_id, role, segment_index, text,
+        token_estimate, created_at, updated_at)
+     VALUES ('${segmentId}', '${messageId}', '${conversationId}', 'user', 0,
+             'text', 1, 0, 0)`,
+  );
+  mem.run(
+    `INSERT INTO memory_embeddings
+       (id, target_type, target_id, provider, model, dimensions,
+        created_at, updated_at)
+     VALUES ('emb-${segmentId}', 'segment', '${segmentId}', 'p', 'm', 3, 0, 0)`,
+  );
+}
+
+function memoryRows(table: string): string[] {
+  return getMemorySqlite()!
+    .query<{ id: string }, []>(`SELECT id FROM ${table} ORDER BY id`)
+    .all()
+    .map((r) => r.id);
+}
+
+describe("deleteMessageById segment purge", () => {
+  beforeEach(() => {
+    // Disable memory so addMessage does not index into the real pipeline; the
+    // message-delete cleanup under test is not gated on the plugin being
+    // enabled. Scoped here: file-level it would disable indexing for the
+    // addMessage skipIndexing contract describes above.
+    setConfig("memory", { enabled: false, v2: { enabled: false } });
+    const sqlite = getSqlite();
+    getMemorySqlite()!.run("DELETE FROM memory_embeddings");
+    getMemorySqlite()!.run("DELETE FROM memory_segments");
+    sqlite.run("DELETE FROM messages");
+    sqlite.run("DELETE FROM conversations");
+  });
+
+  afterEach(() => {
+    setConfig("memory", { enabled: true, v2: { enabled: true } });
+  });
+
+  test("purges the deleted message's segments and embeddings, leaving a sibling's intact", async () => {
+    const conv = createConversation("conv");
+    const msgA = await addMessage(conv.id, "user", "a", { skipIndexing: true });
+    const msgB = await addMessage(conv.id, "user", "b", { skipIndexing: true });
+    seedSegment("seg-a", msgA.id, conv.id);
+    seedSegment("seg-b", msgB.id, conv.id);
+
+    const result = deleteMessageById(msgA.id);
+
+    // The deleted message's ids are returned for the caller's Qdrant purge.
+    expect(result.segmentIds).toEqual(["seg-a"]);
+    // Its segment and embedding are gone; the sibling message's survive.
+    expect(memoryRows("memory_segments")).toEqual(["seg-b"]);
+    expect(memoryRows("memory_embeddings")).toEqual(["emb-seg-b"]);
+    // The conversation and the sibling message live on.
+    expect(
+      getSqlite().query("SELECT COUNT(*) AS c FROM conversations").get(),
+    ).toEqual({ c: 1 });
+    expect(getSqlite().query("SELECT id FROM messages").all()).toEqual([
+      { id: msgB.id },
+    ]);
+  });
+
+  test("returns no ids and no-ops when the message has no segments", async () => {
+    const conv = createConversation("conv");
+    const msg = await addMessage(conv.id, "user", "no segments", {
+      skipIndexing: true,
+    });
+
+    const result = deleteMessageById(msg.id);
+
+    expect(result.segmentIds).toEqual([]);
+    expect(memoryRows("memory_segments")).toEqual([]);
+  });
+});
+
+/**
+ * Characterization: Slack edits are applied in ARRIVAL order with no
+ * comparison against the edit's Slack `edited.ts`. Two distinct edits
+ * delivered out of order therefore leave the OLDER text persisted. This is
+ * a pre-existing gap; it becomes load-bearing for LUM-3023 because mention
+ * source data must be replaced atomically with content, so a stale edit
+ * that wins would also resurrect stale mention data.
+ *
+ * The first test pins today's behavior so the future guard's PR flips it
+ * consciously; the `test.todo` entries specify the intended semantics.
+ */
+
+await initializeDb();
+
+function resetTablesSlackEditOrderingCharacterization() {
+  const db = getDb();
+  db.run("DELETE FROM messages");
+  db.run("DELETE FROM channel_inbound_events");
+  db.run("DELETE FROM conversation_keys");
+  db.run("DELETE FROM conversations");
+}
+
+const CHANNEL = "C0123CHANNEL";
+const ORIGINAL_TS = "1700000000.000100";
+
+async function seedMessage(): Promise<string> {
+  const inbound = recordInbound("slack", CHANNEL, ORIGINAL_TS, {
+    sourceMessageId: ORIGINAL_TS,
+  });
+  const inserted = await addMessage(
+    inbound.conversationId,
+    "user",
+    JSON.stringify([{ type: "text", text: "original text" }]),
+    { metadata: { userMessageChannel: "slack" }, skipIndexing: true },
+  );
+  linkMessage(inbound.eventId, inserted.id);
+  return inserted.id;
+}
+
+async function applyEdit(
+  eventId: string,
+  content: string,
+  slackEditedTs?: string,
+): Promise<void> {
+  await handleEditIntercept({
+    sourceChannel: "slack",
+    conversationExternalId: CHANNEL,
+    externalMessageId: eventId,
+    sourceMessageId: ORIGINAL_TS,
+    assistantId: "self",
+    content,
+    slackEditedTs,
+  });
+}
+
+describe("Slack edit ordering (characterization)", () => {
+  beforeEach(() => {
+    // Scoped: file-level it disables indexing for the addMessage skipIndexing
+    // contract describes above.
+    setConfig("memory", { enabled: false });
+    resetTablesSlackEditOrderingCharacterization();
+  });
+
+  afterEach(() => {
+    setConfig("memory", { enabled: true });
+  });
+
+  test("CURRENT BEHAVIOR: a later-arriving older edit overwrites the newer text", async () => {
+    const messageId = await seedMessage();
+
+    // The user's second (newer) edit arrives first…
+    await applyEdit("edit-event-newer", "second revision");
+    // …then the first (older) edit arrives late and wins by arrival order.
+    await applyEdit("edit-event-older", "first revision");
+
+    const row = getMessageById(messageId);
+    expect(stringifyMessageContent(row!.content)).toBe("first revision");
+  });
+
+  test("duplicate delivery of the same edit event is a no-op", async () => {
+    const messageId = await seedMessage();
+
+    await applyEdit("edit-event-dup", "revised text");
+    // Same eventId again: recordInbound dedups it before any content write.
+    await applyEdit("edit-event-dup", "should never apply");
+
+    const row = getMessageById(messageId);
+    expect(stringifyMessageContent(row!.content)).toBe("revised text");
+  });
+
+  test("GUARD: an edit whose Slack edited.ts is older than the stored one is ignored", async () => {
+    const messageId = await seedMessage();
+
+    // The newer edit (ts = .000300) arrives first and is applied.
+    await applyEdit("edit-event-newer", "second revision", "1700000000.000300");
+    // The older edit (ts = .000200) arrives late; the guard must reject it.
+    await applyEdit("edit-event-older", "first revision", "1700000000.000200");
+
+    const row = getMessageById(messageId);
+    expect(stringifyMessageContent(row!.content)).toBe("second revision");
+  });
+
+  test.todo(
+    "GUARD (future PR): content and mention source data are replaced in the same transaction on every applied edit",
+    () => {},
+  );
 });
