@@ -32,7 +32,7 @@ import { hasNotifiedSourceContextSince } from "./events-store.js";
 import { sanitizeNotificationTitle } from "./notification-utils.js";
 import {
   collectRunRows,
-  deliveredThroughMessagingTool,
+  deliveredThroughMessagingScript,
   resolveLatestRunRow,
   resolveRunOutput,
 } from "./result-output.js";
@@ -97,7 +97,7 @@ export async function emitScheduleResultNotification(
     // the call succeeded. The user has the result; a notification reading
     // "posted it" on top would be the duplicate.
     const runRows = collectRunRows(latestRow, conversationId, runStartedAt);
-    if (deliveredThroughMessagingTool(conversationId, runRows)) {
+    if (deliveredThroughMessagingScript(conversationId, runRows)) {
       return;
     }
 

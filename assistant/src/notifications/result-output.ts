@@ -17,21 +17,16 @@ import {
 const MAX_RESULT_BODY_CHARS = 2000;
 const RUN_HISTORY_PAGE_SIZE = 200;
 
-/** A messaging delivery counts only after its matching tool result succeeds.
- * Missing or failed results leave the fallback available. */
-export function deliveredThroughMessagingTool(
+const DELIVERY_MARKER = '"via":"messaging-script"';
+
+/** A messaging delivery counts only when the messaging skill's send script
+ * reports success in a tool result. Failed sends and missing results leave
+ * the fallback available. */
+export function deliveredThroughMessagingScript(
   conversationId: string,
   runRows: readonly MessageRow[],
 ): boolean {
-  const callIds = new Set<string>();
-  for (const row of runRows) {
-    for (const block of row.content) {
-      if (block.type === "tool_use" && block.name === "messaging_send") {
-        callIds.add(block.id);
-      }
-    }
-  }
-  if (callIds.size === 0) {
+  if (runRows.length === 0) {
     return false;
   }
   const [firstRunRow] = runRows;
@@ -49,7 +44,8 @@ export function deliveredThroughMessagingTool(
       if (
         block.type === "tool_result" &&
         block.is_error !== true &&
-        callIds.has(block.tool_use_id)
+        typeof block.content === "string" &&
+        block.content.includes(DELIVERY_MARKER)
       ) {
         return true;
       }

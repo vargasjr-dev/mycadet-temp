@@ -126,9 +126,9 @@ If the user has not explicitly confirmed, do not execute these operations. A gen
 
 Outlook uses a **draft-first workflow**, matching Gmail. Compose and reply land in the user's Outlook Drafts folder. Nothing is sent until they confirm.
 
-- Prefer `messaging_send` with `platform: "outlook"`. That creates a real Outlook draft (not a local file). Recipients are optional: if the user has not named a To address, pass a non-email `conversation_id` (for example `drafts`) and still create the draft.
+- Prefer the **messaging** skill's `send` op with `--platform outlook`. That creates a real Outlook draft (not a local file). Recipients are optional: if the user has not named a To address, pass a non-email `--conversation-id` (for example `drafts`) and still create the draft.
 - `bun run scripts/outlook-email.ts draft` does the same via Graph. `--to` is optional.
-- Do not inspect this skill's scripts before creating a draft. Call `messaging_send` or run the draft command immediately.
+- Do not inspect this skill's scripts before creating a draft. Run the messaging skill's `send` op or the draft command immediately.
 - Do not tell the user a draft exists until the tool or script returns success with a `draftId`. If creation fails or is interrupted, say so and offer the email copy in chat (clipboard or an in-app notification if they ask).
 - The `forward` operation creates a forward draft, preserving attachments.
 
@@ -179,7 +179,7 @@ When a user asks to declutter, clean up, or organize their email - start scannin
 1. **Scan**: Run `bun run scripts/outlook-scan.ts sender-digest`. The script returns a `cache_key` plus a lightweight sender summary (counts, unsubscribe availability, sample subjects). Message IDs are stored daemon-side — do NOT ask for them unless needed for archiving.
 2. **Present**: Show results to the user — senders, email counts, and whether unsubscribe is available for each. Pre-select all senders so users deselect what they want to keep.
 3. **Wait for user action**: Stop and wait. Do NOT proceed to archiving or unsubscribing until the user explicitly confirms which senders to clean up and which action to take ("Archive & Unsubscribe" or "Archive Only").
-4. **Act on selection**: After confirmation, use `messaging_archive_by_sender` with `from:<email>` queries to archive selected senders. For unsubscribe, run the unsubscribe script for senders with `hasUnsubscribe: true`. If you need specific message IDs (e.g., for targeted operations), retrieve them via `assistant cache get <cache_key> --json`.
+4. **Act on selection**: After confirmation, load the **messaging** skill and use its `archive` op with `from:<email>` queries to archive selected senders. For unsubscribe, run the unsubscribe script for senders with `hasUnsubscribe: true`. If you need specific message IDs (e.g., for targeted operations), retrieve them via `assistant cache get <cache_key> --json`.
 5. **Accurate summary**: Report exact counts: "Cleaned up [total_archived] emails from [sender_count] senders. Unsubscribed from [unsub_count]."
 6. **Ongoing protection offer**: After reporting results, offer inbox rules:
    - "Want me to set up inbox rules so future emails from these senders skip your inbox?"

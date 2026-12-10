@@ -32,7 +32,7 @@ import {
 } from "./resolve-visible-in-source.js";
 import {
   collectRunRows,
-  deliveredThroughMessagingTool,
+  deliveredThroughMessagingScript,
   resolveLatestRunRow,
   resolveRunResult,
 } from "./result-output.js";
@@ -199,7 +199,7 @@ function childDeliveredResult(work: CompletedWork): boolean {
   const latest = resolveLatestRunRow(childId, work.startedAt);
   return (
     latest !== undefined &&
-    deliveredThroughMessagingTool(
+    deliveredThroughMessagingScript(
       childId,
       collectRunRows(latest, childId, work.startedAt),
     )
@@ -318,7 +318,7 @@ export async function emitBackgroundResultNotification(params: {
         conversationId,
         turnTrigger.createdAt,
       );
-      if (deliveredThroughMessagingTool(conversationId, rows)) {
+      if (deliveredThroughMessagingScript(conversationId, rows)) {
         return;
       }
       const output = resolveRunResult(rows);

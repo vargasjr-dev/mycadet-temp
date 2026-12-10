@@ -40,8 +40,8 @@ assistant notifications send --title "..." --message "..." --urgent
 | `--message <message>`  | Yes             | Notification body. Markdown (GFM) renders in the detail panel; the OS banner shows plain text.                                                       |
 | `--title <title>`      | Yes in practice | Short headline (≤ 8 words). Omitting it triggers a body-truncation fallback that shows up as a duplicate of `--message` — always write a real title. |
 | `--urgent`             | No              | Mark as needing attention now/soon                                                                                                                   |
-| `--preferred-channels` | No              | Additive channel hints. Cadet stays selected.                                                                                                       |
-| `--channels`           | No              | Exclusive allowlist (e.g. `telegram`). Replaces the default set. Urgent delivery does not add cadet or platform. Wins over `--preferred-channels`.  |
+| `--preferred-channels` | No              | Additive channel hints. Cadet stays selected.                                                                                                        |
+| `--channels`           | No              | Exclusive allowlist (e.g. `telegram`). Replaces the default set. Urgent delivery does not add cadet or platform. Wins over `--preferred-channels`.   |
 | `--json`               | No              | Output machine-readable JSON                                                                                                                         |
 
 ### Title
@@ -247,6 +247,6 @@ assistant notifications edit --id notif:abc12345-... --status dismissed
 ## Important
 
 - Do **NOT** use AppleScript `display notification` or other OS-level notification commands for assistant-managed alerts. Always use `assistant notifications send`.
-- For a digest, summary, or report that should land in a specific chat or email destination, use `messaging_send`. It reaches Gmail and Outlook as a draft, and posts to a Slack, Telegram, Discord, or WhatsApp chat through that channel's own transport, where the post is recorded.
+- For a digest, summary, or report that should land in a specific chat or email destination, load the **messaging** skill and run its `send` op. It reaches Gmail and Outlook as a draft, and posts to a Slack, Telegram, Discord, or WhatsApp chat through that channel's own transport, where the post is recorded.
 - For the user's notification inbox and connected push channels, use `assistant notifications send` and pass the complete authored body as `--message`. The pipeline keeps that body. Do not rewrite it into a short alert first. A scheduled run should also pass `--source-channel scheduler`.
 - Send notifications that fire **immediately** with no delay capability. For one-time future alerts, use `schedule_create` with `fire_at`. For recurring alerts, use `schedule_create` with an expression (cron/RRULE).

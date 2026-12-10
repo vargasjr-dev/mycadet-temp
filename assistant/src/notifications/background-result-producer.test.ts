@@ -957,14 +957,19 @@ describe("background result ownership", () => {
       {
         type: "tool_use",
         id: "send-result",
-        name: "messaging_send",
+        name: "bash",
         input: {},
       },
     ];
     rows.set(delivery.id, delivery);
     const receipt = row("delivery-receipt", "user", "", 102);
     receipt.content = [
-      { type: "tool_result", tool_use_id: "send-result", content: "Delivered" },
+      {
+        type: "tool_result",
+        tool_use_id: "send-result",
+        content:
+          '{"ok":true,"data":{"via":"messaging-script","messageId":"abc"}}',
+      },
     ];
     rows.set(receipt.id, receipt);
     resultRows.push(receipt);
@@ -1093,9 +1098,7 @@ describe("background result ownership", () => {
       rows.delete("result");
       rows.set("send", {
         ...row("send", "assistant", "", 150),
-        content: [
-          { type: "tool_use", name: "messaging_send", id: "send-1", input: {} },
-        ],
+        content: [{ type: "tool_use", name: "bash", id: "send-1", input: {} }],
       });
       rows.set(result.id, result);
       await emit();
@@ -1109,7 +1112,7 @@ describe("background result ownership", () => {
               type: "tool_result",
               tool_use_id: "send-1",
               is_error: true,
-              content: "failed",
+              content: '{"ok":false,"error":"Could not reach the daemon"}',
             },
           ],
         },
@@ -1117,9 +1120,16 @@ describe("background result ownership", () => {
       await emit();
       expect(signals).toHaveLength(1);
       resultRows[0].content = [
-        { type: "tool_result", tool_use_id: "send-1", content: "sent" },
+        {
+          type: "tool_result",
+          tool_use_id: "send-1",
+          content:
+            '{"ok":true,"data":{"via":"messaging-script","messageId":"abc"}}',
+        },
       ];
       await emit();
+      // An acknowledged send adds no new signal: the array still holds the
+      // failed-attempt signal from the previous arm, and nothing more fires.
       expect(signals).toHaveLength(1);
     },
   );

@@ -12,9 +12,7 @@
         "cadet": {
           "category": "commerce",
           "display-name": "Amazon",
-          "includes": [
-            "cadet-browser-use"
-          ]
+          "includes": ["cadet-browser-use"]
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
@@ -44,9 +42,7 @@
         "cadet": {
           "category": "system",
           "display-name": "Assistant Migration",
-          "includes": [
-            "chatgpt-import"
-          ],
+          "includes": ["chatgpt-import"],
           "activation-hints": [
             "User wants to migrate from ChatGPT, Claude, OpenClaw, Hermes, Manus, or another AI assistant into Cadet",
             "User wants to migrate from ChatGPT or Claude into Cadet",
@@ -245,9 +241,7 @@
             "its credits, plan allowance, spend, or daily limit",
             "how to self-host or use your own model API key"
           ],
-          "avoid-when": [
-            "changing configuration"
-          ]
+          "avoid-when": ["changing configuration"]
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
@@ -285,10 +279,7 @@
       "metadata": {
         "emoji": "🔊",
         "cadet": {
-          "platforms": [
-            "macos",
-            "windows"
-          ],
+          "platforms": ["macos", "windows"],
           "category": "content",
           "display-name": "Sounds"
         }
@@ -609,9 +600,7 @@
         "cadet": {
           "category": "email",
           "display-name": "Gmail Triggers (Beta)",
-          "includes": [
-            "schedule"
-          ],
+          "includes": ["schedule"],
           "activation-hints": [
             "User wants hands-off monitoring of their Gmail inbox",
             "Ping me / tell me when a new email arrives",
@@ -696,9 +685,7 @@
         "cadet": {
           "category": "email",
           "display-name": "Inbox Cleanup",
-          "includes": [
-            "gmail"
-          ],
+          "includes": ["gmail"],
           "activation-hints": [
             "When the user asks to clean up, organize, or triage their email inbox",
             "When the user wants to archive old or unwanted emails in bulk",
@@ -723,10 +710,7 @@
         "cadet": {
           "category": "email",
           "display-name": "Inbox Management",
-          "includes": [
-            "gmail",
-            "schedule"
-          ],
+          "includes": ["gmail", "schedule"],
           "activation-hints": [
             "When the user explicitly asks for ongoing or automatic inbox management",
             "When the user wants periodic email triage, archiving, or follow-up tracking on a schedule",
@@ -752,9 +736,7 @@
         "cadet": {
           "category": "browsing",
           "display-name": "Influencer Research",
-          "includes": [
-            "cadet-browser-use"
-          ]
+          "includes": ["cadet-browser-use"]
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
@@ -812,9 +794,7 @@
         "cadet": {
           "category": "system",
           "display-name": "macOS Automation",
-          "platforms": [
-            "macos"
-          ],
+          "platforms": ["macos"],
           "activation-hints": [
             "Interacting with native macOS apps (Messages, Contacts, Calendar, Mail, Reminders, Music, Finder, etc.) via osascript"
           ],
@@ -908,6 +888,23 @@
       "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
+      "id": "messaging",
+      "name": "messaging",
+      "description": "Read, search, send, and manage messages across Gmail, Outlook, Telegram, and other platforms",
+      "metadata": {
+        "emoji": "\\U0001F4AC",
+        "cadet": {
+          "display-name": "Messaging",
+          "category": "messaging",
+          "activation-hints": [
+            "Email, messaging, inbox management, read/send/search on any platform",
+            "Handles credential flows -- do not improvise setup instructions"
+          ]
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants"
+    },
+    {
       "id": "notifications",
       "name": "notifications",
       "description": "Send notifications through the unified notification router",
@@ -954,9 +951,7 @@
         "cadet": {
           "category": "health",
           "display-name": "Oura Ring",
-          "includes": [
-            "oura-setup"
-          ]
+          "includes": ["oura-setup"]
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
@@ -1087,9 +1082,7 @@
         "cadet": {
           "category": "commerce",
           "display-name": "Restaurant Reservation Booking",
-          "includes": [
-            "cadet-browser-use"
-          ]
+          "includes": ["cadet-browser-use"]
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
@@ -1102,9 +1095,7 @@
       "metadata": {
         "emoji": "🎬",
         "cadet": {
-          "platforms": [
-            "macos"
-          ],
+          "platforms": ["macos"],
           "category": "content",
           "display-name": "Screen Recording"
         }
@@ -1150,10 +1141,7 @@
         "cadet": {
           "category": "messaging",
           "display-name": "Slack App Setup",
-          "includes": [
-            "guardian-verify-setup",
-            "slack"
-          ],
+          "includes": ["guardian-verify-setup", "slack"],
           "activation-hints": [
             "set up Slack",
             "connect Slack",
@@ -1286,13 +1274,11 @@
         "cadet": {
           "category": "integrations",
           "display-name": "Twilio Setup",
-          "includes": [
-            "public-ingress"
-          ]
+          "includes": ["public-ingress"]
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-12-10T10:09:56.000Z"
+      "updatedAt": "2026-12-10T10:37:33.000Z"
     },
     {
       "id": "typescript-eval",
@@ -1318,9 +1304,7 @@
         "cadet": {
           "category": "development",
           "display-name": "Vercel Token Setup",
-          "includes": [
-            "cadet-browser-use"
-          ]
+          "includes": ["cadet-browser-use"]
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
@@ -1334,17 +1318,10 @@
         "icon": "assets/icon.svg",
         "emoji": "🎙️",
         "cadet": {
-          "platforms": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "platforms": ["macos", "windows", "linux"],
           "category": "voice",
           "display-name": "Voice Setup",
-          "includes": [
-            "elevenlabs-voice",
-            "deepgram-voice"
-          ],
+          "includes": ["elevenlabs-voice", "deepgram-voice"],
           "activation-hints": [
             "Guided setup or troubleshooting (walkthrough, PTT not working, mic issues, ElevenLabs/Deepgram/TTS)",
             "Simple voice setting changes (legacy macOS PTT key, wake word) -> use voice_config_update directly"
@@ -1367,11 +1344,7 @@
           "category": "content",
           "display-name": "Watch Together",
           "emoji": "📺",
-          "platforms": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "platforms": ["macos", "windows", "linux"]
         }
       },
       "updatedAt": "2026-11-16T01:58:01.000Z"
@@ -1412,9 +1385,7 @@
         "cadet": {
           "category": "system",
           "display-name": "Windows Automation",
-          "platforms": [
-            "windows"
-          ],
+          "platforms": ["windows"],
           "activation-hints": [
             "Interacting with native Windows apps or system settings",
             "Automating Microsoft Office desktop apps via PowerShell or COM",

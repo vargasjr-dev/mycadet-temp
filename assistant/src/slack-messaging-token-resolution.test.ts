@@ -67,7 +67,7 @@ mock.module("./messaging/providers/telegram-bot/client.js", () => ({}));
 import {
   getProviderConnection,
   resolveProvider,
-} from "./config/bundled-skills/messaging/tools/shared.js";
+} from "./messaging/provider-resolution.js";
 import { gmailMessagingProvider } from "./messaging/providers/gmail/adapter.js";
 import { slackProvider } from "./messaging/providers/slack/adapter.js";
 import { telegramBotMessagingProvider } from "./messaging/providers/telegram-bot/adapter.js";

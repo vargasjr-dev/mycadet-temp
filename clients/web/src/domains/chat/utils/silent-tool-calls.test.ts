@@ -36,7 +36,6 @@ describe("isSilentToolCall", () => {
       "bash",
       "web_fetch",
       "file_write",
-      "messaging_send",
       "subagent_spawn",
       "schedule_create",
       "ask_question",

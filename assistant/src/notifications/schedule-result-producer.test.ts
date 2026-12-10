@@ -51,6 +51,9 @@ mock.module("./events-store.js", () => ({
   },
 }));
 
+const ENVELOPE =
+  '{"ok":true,"data":{"via":"messaging-script","messageId":"abc"}}';
+const FAIL_ENVELOPE = '{"ok":false,"error":"Could not reach the daemon"}';
 const CONVERSATION_ID = "conv-sched-1";
 const ASSISTANT_MESSAGE_ID = "msg-assistant-1";
 const SCHEDULE_ID = "sched-1";
@@ -132,13 +135,17 @@ function makeToolCallRow(
 }
 
 /** The executor's verdict on the call `makeToolCallRow(name, ...)` made. */
-function makeToolResultRow(name: string, isError = false): MessageRow {
+function makeToolResultRow(
+  name: string,
+  isError = false,
+  content = "ok",
+): MessageRow {
   return makeAssistantRow(
     [
       {
         type: "tool_result",
         tool_use_id: `tu-${name}`,
-        content: isError ? "failed" : "ok",
+        content,
         ...(isError ? { is_error: true } : {}),
       },
     ],
@@ -279,18 +286,17 @@ describe("emitScheduleResultNotification", () => {
     expect(notifiedProbeArgs).toEqual([[CONVERSATION_ID, RUN_STARTED_AT]]);
   });
 
-  test("stays silent when the run delivered by email through messaging_send", async () => {
+  test("stays silent when the run delivered by email through the messaging script", async () => {
     // The schedule skill's prescribed route for rich content. It writes no
-    // notification event, so the successful tool call is what shows the user
-    // has the result.
+    // notification event, so the script's success envelope in the tool
+    // result is what shows the user has the result.
     turnRows = [
-      makeToolCallRow("messaging_send", {
-        platform: "gmail",
-        conversation_id: "thread-1",
-        message: "Inbox digest…",
+      makeToolCallRow("bash", {
+        command:
+          'bun skills/messaging/scripts/cli.ts send --platform gmail --conversation-id thread-1 --text "Inbox digest…"',
       }),
     ];
-    toolResultRows = [makeToolResultRow("messaging_send")];
+    toolResultRows = [makeToolResultRow("bash", false, ENVELOPE)];
     assistantRow = makeAssistantRow([
       { type: "text", text: "Sent the digest to your inbox." },
     ]);
@@ -300,15 +306,14 @@ describe("emitScheduleResultNotification", () => {
     expect(emitCalls).toHaveLength(0);
   });
 
-  test("stays silent when the run posted to a channel through messaging_send", async () => {
+  test("stays silent when the run posted to a channel through the messaging script", async () => {
     turnRows = [
-      makeToolCallRow("messaging_send", {
-        platform: "slack",
-        conversation_id: "C0123456789",
-        text: "the digest",
+      makeToolCallRow("bash", {
+        command:
+          'bun skills/messaging/scripts/cli.ts send --platform slack --conversation-id C0123456789 --text "the digest"',
       }),
     ];
-    toolResultRows = [makeToolResultRow("messaging_send")];
+    toolResultRows = [makeToolResultRow("bash", false, ENVELOPE)];
     assistantRow = makeAssistantRow([
       { type: "text", text: "Posted the digest to #general." },
     ]);
@@ -323,13 +328,12 @@ describe("emitScheduleResultNotification", () => {
     // so in a conversation nobody has open, and suppressing on the attempt
     // would cost the user the digest and the explanation both.
     turnRows = [
-      makeToolCallRow("messaging_send", {
-        platform: "slack",
-        conversation_id: "C0123456789",
-        text: "the digest",
+      makeToolCallRow("bash", {
+        command:
+          'bun skills/messaging/scripts/cli.ts send --platform slack --conversation-id C0123456789 --text "the digest"',
       }),
     ];
-    toolResultRows = [makeToolResultRow("messaging_send", true)];
+    toolResultRows = [makeToolResultRow("bash", true, FAIL_ENVELOPE)];
     assistantRow = makeAssistantRow([
       { type: "text", text: "I could not post the digest to #general." },
     ]);

@@ -16,9 +16,10 @@
  *   exception: the chip is what carries the inline confirmation card.
  *
  * Anything with a real side effect or a real wait stays visible: web fetches,
- * bash, file writes, `messaging_send`, `subagent_spawn`, the schedule tools,
- * and `ask_question` (which renders its own answered card, and whose chip is
- * the only trace of a question that was never answered).
+ * bash (the door every skill script runs through), file writes,
+ * `subagent_spawn`, the schedule tools, and `ask_question` (which renders its
+ * own answered card, and whose chip is the only trace of a question that was
+ * never answered).
  */
 
 /** A tool call as this module reads it: the name, and any pending confirmation. */
