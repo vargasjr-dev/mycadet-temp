@@ -147,16 +147,16 @@ mock.module("./services/published-app-updater.js", () => ({
   updatePublishedAppDeployment: () => Promise.resolve(),
 }));
 
-const { initializeDb } = await import("./persistence/db-init.js");
+const { initializeDb } = await import("../persistence/db-init.js");
 await initializeDb();
 
 const { initializeTools, getAllToolDefinitions, __resetRegistryForTesting } =
-  await import("./tools/registry.js");
-const { buildSystemPrompt } = await import("./prompts/system-prompt.js");
-const { Conversation } = await import("./daemon/conversation.js");
+  await import("../tools/registry.js");
+const { buildSystemPrompt } = await import("../prompts/system-prompt.js");
+const { Conversation } = await import("../daemon/conversation.js");
 const { projectSkillTools, resetSkillToolProjection } =
-  await import("./daemon/conversation-skill-tools.js");
-import type { Provider } from "./providers/types.js";
+  await import("../daemon/conversation-skill-tools.js");
+import type { Provider } from "../providers/types.js";
 
 afterAll(() => {
   __resetRegistryForTesting();
