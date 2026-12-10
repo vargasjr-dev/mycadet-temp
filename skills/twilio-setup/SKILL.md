@@ -1,6 +1,6 @@
 ---
 name: twilio-setup
-description: Configure Twilio credentials and phone numbers for voice calls
+description: Configure Twilio credentials and phone numbers for voice calls, then place, inspect, and cancel outbound AI voice calls
 compatibility: "Designed for Cadet personal assistants"
 metadata:
   icon: assets/icon.svg
@@ -11,7 +11,11 @@ metadata:
     includes: ["public-ingress"]
 ---
 
-You are helping your user configure Twilio for voice calls. Walk through each step below.
+You are helping your user configure Twilio for voice calls. Walk through each step below. Once Twilio is configured and `calls.enabled` is `true`, this skill's `scripts/call.ts` places and manages outbound calls — see "Placing and Managing Calls" at the end.
+
+## External Identity
+
+When speaking on behalf of your user during calls, refer to yourself as an "assistant" (not "AI assistant"). Use your user's name and pronouns from their user persona file (`users/<slug>.md`). Don't volunteer that you are an AI unless directly asked.
 
 ## Value Classification
 
@@ -298,3 +302,43 @@ curl -s -u "$TWILIO_SID:$TWILIO_TOKEN" -X POST \
   -d "VoiceUrl=$PUBLIC_URL/webhooks/twilio/voice" \
   -d "StatusCallback=$PUBLIC_URL/webhooks/twilio/status"
 ```
+
+# Placing and Managing Calls
+
+With Twilio configured and calls enabled (`assistant config set calls.enabled true`), use this skill's call script to place and manage outbound AI voice calls. Voice selection is handled by the `elevenlabs-voice` skill.
+
+## Before your first call
+
+```bash
+assistant config get calls.enabled
+assistant config get twilio.accountSid
+assistant credentials inspect --service twilio --field auth_token --json  # check "hasSecret"
+assistant config get twilio.phoneNumber
+```
+
+If `calls.enabled` is not `true`, set it — otherwise every call attempt fails with a "Calls feature is disabled" error.
+
+## Placing a call
+
+```bash
+bun {baseDir}/scripts/call.ts start --phone "+14155551234" --task "Call the pharmacy and refill the prescription" [--context "…"] [--identity user_number]
+```
+
+- `--phone` — destination, E.164 or near enough to normalize (`(415) 555-1234` works; `+14155551234` is ideal).
+- `--task` — REQUIRED. What the call should accomplish, in one concrete sentence. The voice assistant works this task conversationally; a vague task produces a vague call.
+- `--context` — optional background the caller needs (names, dates, order numbers, the user's own number if they should be called back).
+- `--identity` — `assistant_number` (default) presents the assistant's Twilio number; `user_number` presents the user's.
+
+Setup is asynchronous: `start` returns once the dial begins, not when the conversation ends. **Capture the `callSessionId` it returns** — you need it for `status` and `end`.
+
+## Working a live call
+
+- `bun {baseDir}/scripts/call.ts status --session-id <id>` — progress, duration, any error, and — when the caller is waiting on an answer — the pending question and its id.
+- `bun {baseDir}/scripts/call.ts end --session-id <id> [--reason "…"]` — cancels a call that is still pending or active.
+- Poll `status` between turns rather than in a tight loop; calls run minutes, not seconds. When the task completes, the call ends on its own.
+
+## Limitations to be upfront about
+
+- Outbound only from here: inbound calls are answered by the gateway's own flow, not by this script.
+- One active call per number: if a guardian voice verification call is running for the same number, wait for it to finish — starting a call over it disrupts both.
+- The callee hears a synthesized voice and may hang up; report the call's final status and transcript honestly.

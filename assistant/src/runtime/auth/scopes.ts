@@ -38,6 +38,10 @@ const PROFILE_SCOPES: Record<ScopeProfile, ReadonlySet<Scope>> = {
     "attachments.write",
   ]),
   gateway_ingress_v1: new Set<Scope>(["ingress.write", "internal.write"]),
+  // The daemon's own service identity, shared by its skill-script children
+  // (the documents skill's scripts and the twilio-setup skill's call script
+  // run inside the same loopback trust boundary). Carries the calls scopes
+  // those scripts reach; the routes stay gated on the calls.enabled config.
   gateway_service_v1: new Set<Scope>([
     "chat.read",
     "chat.write",
@@ -46,6 +50,8 @@ const PROFILE_SCOPES: Record<ScopeProfile, ReadonlySet<Scope>> = {
     "attachments.read",
     "attachments.write",
     "internal.write",
+    "calls.read",
+    "calls.write",
   ]),
   local_v1: new Set<Scope>(["local.all"]),
   // A grant minted for a third-party CLI to reach the OAuth passthrough

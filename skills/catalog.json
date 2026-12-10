@@ -18,7 +18,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "api-mapping",
@@ -33,7 +33,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-03T18:19:51.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "assistant-migration",
@@ -60,7 +60,282 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-18T17:13:09.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-avatar",
+      "name": "cadet-avatar",
+      "description": "Customize the assistant's avatar - build a native character, upload an image, or generate one with AI",
+      "metadata": {
+        "emoji": "🎨",
+        "cadet": {
+          "category": "content",
+          "display-name": "Avatar"
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-browser-use",
+      "name": "cadet-browser-use",
+      "description": "Browse the web using `assistant browser` CLI commands",
+      "metadata": {
+        "emoji": "🌐",
+        "cadet": {
+          "category": "browsing",
+          "display-name": "Browser",
+          "activation-hints": [
+            "Load first if you need to browse the web (navigating, clicking, extracting web content) via `assistant browser` commands"
+          ]
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-client-capabilities",
+      "name": "cadet-client-capabilities",
+      "description": "Truthful answers about what the Cadet client apps can and cannot do on the user's device. Device location and GPS are unavailable in every client and there is no location permission prompt to approve, so location requests are answered by asking for a typed city or address instead.",
+      "metadata": {
+        "emoji": "📍",
+        "cadet": {
+          "category": "system",
+          "display-name": "Cadet Client Capabilities",
+          "activation-hints": [
+            "asked to use the user's current location, GPS, or device position",
+            "whether the app can access a device sensor, permission, or hardware feature",
+            "browsing failed, timed out, or could not reach a page that needs a login",
+            "whether to install the desktop app or Chrome extension"
+          ],
+          "avoid-when": [
+            "the user already gave a location as text (just use it)"
+          ]
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-conversation-management",
+      "name": "cadet-conversation-management",
+      "description": "Manage conversation threads (rename, list, search, export)",
+      "metadata": {
+        "emoji": "💬",
+        "cadet": {
+          "category": "productivity",
+          "display-name": "Conversations"
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-github-app-setup",
+      "name": "cadet-github-app-setup",
+      "description": "Create and configure a GitHub App so the assistant can push commits, open PRs, and comment under its own bot identity. Use when the user wants the assistant to have its own GitHub identity, or when setting up git push access for the first time.",
+      "metadata": {
+        "icon": "assets/icon.svg",
+        "emoji": "🤖",
+        "author": "vargasjr-dev",
+        "version": "1.0",
+        "cadet": {
+          "category": "development",
+          "display-name": "GitHub App Setup"
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants. Requires Python 3, bun, and the assistant credentials CLI.",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-heartbeat",
+      "name": "cadet-heartbeat",
+      "description": "Configure periodic background checklist runs",
+      "metadata": {
+        "emoji": "💓",
+        "cadet": {
+          "category": "system",
+          "display-name": "Heartbeat",
+          "activation-hints": [
+            "Set up a heartbeat, periodic checklist, background health check, or recurring background task"
+          ],
+          "avoid-when": [
+            "One-off or recurring schedules with specific payloads - use the schedule skill instead"
+          ]
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-memory-v2-migration",
+      "name": "cadet-memory-v2-migration",
+      "description": "Perform a one-time migration from memory v1, to memory v2, which was introduced in 0.8.0.",
+      "metadata": {
+        "emoji": "🧠",
+        "cadet": {
+          "category": "system",
+          "display-name": "Memory v2 Migration",
+          "user-invocable": "true",
+          "activation-hints": [
+            "When the user asks to migrate to memory v2",
+            "When /workspace/memory/concepts/ is empty or near-empty and memory.v2.enabled is false"
+          ],
+          "avoid-when": [
+            "When concept pages are already populated and memory.v2.enabled is already true",
+            "When /workspace/pkb/ and /workspace/memory/buffer.md are both empty (nothing to migrate)"
+          ]
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-memory-v3-migration",
+      "name": "cadet-memory-v3-migration",
+      "description": "One-time migration of an existing memory-v2 concept corpus into the memory-v3 section-grain \"wiki\" — topical articles with a stand-alone lead and queryable sections — with loss-proof staging, assistant-reviewed authoring, and a retrieval-eval gate before cutover.",
+      "metadata": {
+        "emoji": "🗂️",
+        "cadet": {
+          "category": "system",
+          "display-name": "Memory v3 Migration",
+          "user-invocable": "true",
+          "activation-hints": [
+            "When the user asks to migrate the memory wiki to v3 / the section-grain format",
+            "When memory-v3 retrieval is available but memory/concepts/ is still v2-shaped (flat bullet pages, class folders, summary: frontmatter)"
+          ],
+          "avoid-when": [
+            "When the corpus is already in v3 article shape (leads + ## sections, no summary:) and memory.v3.live is already true",
+            "When memory/concepts/ is empty or near-empty (run cadet-memory-v2-migration first — there is nothing to reform)"
+          ]
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-oauth-integrations",
+      "name": "cadet-oauth-integrations",
+      "description": "Act on behalf of your user in any third-party software that supports OAuth 2.0",
+      "metadata": {
+        "emoji": "🔌",
+        "cadet": {
+          "category": "integrations",
+          "display-name": "Cadet OAuth Integrations"
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-self-knowledge",
+      "name": "cadet-self-knowledge",
+      "description": "Answer questions about Cadet, its config, billing, and hosting from live sources of truth",
+      "metadata": {
+        "emoji": "🪞",
+        "cadet": {
+          "category": "system",
+          "display-name": "Cadet Self-Knowledge",
+          "activation-hints": [
+            "what model it runs on",
+            "how Cadet works or its architecture",
+            "its current config or settings",
+            "what it can do or which skills/tools exist",
+            "whether a service is connected, and in which sense",
+            "its credits, plan allowance, spend, or daily limit",
+            "how to self-host or use your own model API key"
+          ],
+          "avoid-when": [
+            "changing configuration"
+          ]
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-skills-catalog",
+      "name": "cadet-skills-catalog",
+      "description": "Discover bundled skills and search/install community skills from the skills.sh registry",
+      "metadata": {
+        "emoji": "🧩",
+        "cadet": {
+          "category": "system",
+          "display-name": "Skills Catalog",
+          "activation-hints": [
+            "what can you do",
+            "find a skill",
+            "install a skill",
+            "community skills",
+            "skills.sh",
+            "search for skills"
+          ],
+          "avoid-when": [
+            "User is asking about a specific bundled skill already visible in the catalog"
+          ]
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-sounds",
+      "name": "cadet-sounds",
+      "description": "Customize the desktop app's sound effects by adding sound files to the workspace, enabling sounds, setting volume, and assigning sounds to app events",
+      "metadata": {
+        "emoji": "🔊",
+        "cadet": {
+          "platforms": [
+            "macos",
+            "windows"
+          ],
+          "category": "content",
+          "display-name": "Sounds"
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-terminal-sessions",
+      "name": "cadet-terminal-sessions",
+      "description": "Manage persistent tmux terminal sessions: create, read, write to, list, and close named shell sessions. For Claude Code or Codex, use the ACP skill instead.",
+      "metadata": {
+        "emoji": "🖥️",
+        "author": "vargasjr-dev",
+        "version": "0.2",
+        "cadet": {
+          "category": "system",
+          "display-name": "Terminal Sessions",
+          "activation-hints": [
+            "User asks about their running terminal sessions or processes",
+            "User wants to monitor a long-running command or run something in a persistent shell",
+            "User mentions tmux or terminal management",
+            "User wants to orchestrate multiple CLI processes in parallel"
+          ],
+          "avoid-when": [
+            "Setting up, authenticating, or running Claude Code or Codex: the ACP skill owns those agents",
+            "A simple one-shot command that host_bash handles fine",
+            "The user is asking about shell scripting in general, not session management"
+          ]
+        }
+      },
+      "compatibility": "Sandbox mode works without any host dependencies. Host mode requires tmux installed on the user's machine. Works on macOS and Linux.",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
+    },
+    {
+      "id": "cadet-workspace-theme",
+      "name": "cadet-workspace-theme",
+      "description": "Customize the app's visual theme — author design-token overrides (accent, background, surfaces, text, message-bubble colors) in the workspace ui/theme.json, validated by the assistant runtime and applied live to connected clients. Covers the token slots, the all-or-none override groups, the contrast floor, and reading back validation issues.",
+      "metadata": {
+        "emoji": "🖌️",
+        "cadet": {
+          "category": "content",
+          "display-name": "Workspace Theme"
+        }
+      },
+      "compatibility": "Designed for Cadet personal assistants",
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "chat-complex-documents",
@@ -84,7 +359,7 @@
         }
       },
       "compatibility": "Works on both the Cadet desktop app (local daemon) and the Cadet web app (cloud-hosted). Requires an Unstructured account to authorize during the OAuth step.",
-      "updatedAt": "2026-07-13T20:48:26.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "chatgpt-import",
@@ -98,7 +373,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "cli-discover",
@@ -112,7 +387,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "conversation-launcher",
@@ -126,7 +401,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-12-10T10:12:42.000Z"
     },
     {
       "id": "daily-briefing",
@@ -140,7 +415,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-28T21:17:09.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "deepgram-voice",
@@ -155,7 +430,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-07-23T16:24:31.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "deploy-fullstack-vercel",
@@ -169,7 +444,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "discord-app-setup",
@@ -184,7 +459,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-01T17:54:05.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "doordash",
@@ -199,7 +474,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-28T21:17:09.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "elevenlabs-voice",
@@ -214,7 +489,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-07-23T16:33:06.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "email-setup",
@@ -228,7 +503,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "fish-audio",
@@ -242,7 +517,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-15T21:08:24.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "frontend-design",
@@ -265,7 +540,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-03T18:19:51.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "geo-audit",
@@ -289,7 +564,7 @@
           ]
         }
       },
-      "updatedAt": "2026-09-03T18:19:51.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "geo-writing",
@@ -307,7 +582,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "gmail",
@@ -323,7 +598,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-12T13:56:38.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "gmail-trigger",
@@ -349,7 +624,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-28T21:17:09.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "google-calendar",
@@ -370,7 +645,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-03T18:19:51.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "guardian-verify-setup",
@@ -392,7 +667,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-21T21:24:24.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "headless-claude-code",
@@ -409,7 +684,7 @@
         }
       },
       "compatibility": "Any environment running Claude Code headlessly",
-      "updatedAt": "2026-08-07T13:48:02.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "inbox-cleanup",
@@ -436,7 +711,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-05T23:44:29.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "inbox-management",
@@ -466,7 +741,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-03T18:19:51.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "influencer",
@@ -483,7 +758,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-03T18:19:51.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "linear-app-setup",
@@ -499,7 +774,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-15T21:08:24.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "llm-cost-optimizer",
@@ -512,7 +787,7 @@
           "display-name": "LLM Cost Optimizer"
         }
       },
-      "updatedAt": "2026-09-01T18:32:50.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "llm-provider-setup",
@@ -525,7 +800,7 @@
           "display-name": "LLM Provider Setup"
         }
       },
-      "updatedAt": "2026-08-04T23:11:27.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "macos-automation",
@@ -549,7 +824,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-25T23:32:13.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "mailgun-setup",
@@ -565,7 +840,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-28T21:17:09.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "mcp-setup",
@@ -579,7 +854,7 @@
         }
       },
       "compatibility": "Works on both the Cadet desktop app (local daemon) and the Cadet web app (cloud-hosted). Auth flow differs by environment.",
-      "updatedAt": "2026-09-14T10:34:19.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "meme-generator",
@@ -605,7 +880,7 @@
         }
       },
       "compatibility": "Requires curl and python3. Works on macOS and Linux.",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "memory-corpus-ingest",
@@ -630,7 +905,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-18T17:13:09.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "notifications",
@@ -644,7 +919,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-18T21:40:09.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "notion",
@@ -668,7 +943,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-15T22:50:32.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "oura",
@@ -685,7 +960,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-15T21:08:24.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "oura-setup",
@@ -699,7 +974,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-15T21:08:24.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "outlook",
@@ -715,7 +990,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-08T18:39:32.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "outlook-calendar",
@@ -736,7 +1011,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-03T18:19:51.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "plugin-builder",
@@ -765,7 +1040,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-17T13:40:51.000Z"
+      "updatedAt": "2026-12-10T02:15:21.000Z"
     },
     {
       "id": "public-ingress",
@@ -786,7 +1061,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-25T23:32:13.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "resend-setup",
@@ -801,7 +1076,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-28T21:17:09.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "restaurant-reservation",
@@ -818,7 +1093,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "screen-recording",
@@ -835,7 +1110,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-03T18:19:51.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "self-upgrade",
@@ -849,7 +1124,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "slack",
@@ -864,7 +1139,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-16T20:26:12.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "slack-app-setup",
@@ -890,7 +1165,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-03T18:19:51.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "spreadsheet-authoring",
@@ -912,7 +1187,7 @@
         }
       },
       "compatibility": "Needs Python in the assistant's environment with the XlsxWriter package for writing and openpyxl for verifying. Works on desktop and web.",
-      "updatedAt": "2026-09-24T20:11:20.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "start-the-day",
@@ -937,7 +1212,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-22T21:42:47.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "stripe-app-setup",
@@ -956,7 +1231,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-09T15:00:26.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "stripe-link-wallet",
@@ -976,7 +1251,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-10T12:03:09.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "telegram-setup",
@@ -999,12 +1274,12 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-16T19:51:15.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "twilio-setup",
       "name": "twilio-setup",
-      "description": "Configure Twilio credentials and phone numbers for voice calls",
+      "description": "Configure Twilio credentials and phone numbers for voice calls, then place, inspect, and cancel outbound AI voice calls",
       "metadata": {
         "icon": "assets/icon.svg",
         "emoji": "📱",
@@ -1017,7 +1292,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-24T17:37:48.000Z"
+      "updatedAt": "2026-12-10T10:09:56.000Z"
     },
     {
       "id": "typescript-eval",
@@ -1031,282 +1306,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-03T18:19:51.000Z"
-    },
-    {
-      "id": "cadet-avatar",
-      "name": "cadet-avatar",
-      "description": "Customize the assistant's avatar - build a native character, upload an image, or generate one with AI",
-      "metadata": {
-        "emoji": "🎨",
-        "cadet": {
-          "category": "content",
-          "display-name": "Avatar"
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
-    },
-    {
-      "id": "cadet-browser-use",
-      "name": "cadet-browser-use",
-      "description": "Browse the web using `assistant browser` CLI commands",
-      "metadata": {
-        "emoji": "🌐",
-        "cadet": {
-          "category": "browsing",
-          "display-name": "Browser",
-          "activation-hints": [
-            "Load first if you need to browse the web (navigating, clicking, extracting web content) via `assistant browser` commands"
-          ]
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-21T19:48:23.000Z"
-    },
-    {
-      "id": "cadet-client-capabilities",
-      "name": "cadet-client-capabilities",
-      "description": "Truthful answers about what the Cadet client apps can and cannot do on the user's device. Device location and GPS are unavailable in every client and there is no location permission prompt to approve, so location requests are answered by asking for a typed city or address instead.",
-      "metadata": {
-        "emoji": "📍",
-        "cadet": {
-          "category": "system",
-          "display-name": "Cadet Client Capabilities",
-          "activation-hints": [
-            "asked to use the user's current location, GPS, or device position",
-            "whether the app can access a device sensor, permission, or hardware feature",
-            "browsing failed, timed out, or could not reach a page that needs a login",
-            "whether to install the desktop app or Chrome extension"
-          ],
-          "avoid-when": [
-            "the user already gave a location as text (just use it)"
-          ]
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-10T21:49:56.000Z"
-    },
-    {
-      "id": "cadet-conversation-management",
-      "name": "cadet-conversation-management",
-      "description": "Manage conversation threads (rename, list, search, export)",
-      "metadata": {
-        "emoji": "💬",
-        "cadet": {
-          "category": "productivity",
-          "display-name": "Conversations"
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-20T21:25:08.000Z"
-    },
-    {
-      "id": "cadet-github-app-setup",
-      "name": "cadet-github-app-setup",
-      "description": "Create and configure a GitHub App so the assistant can push commits, open PRs, and comment under its own bot identity. Use when the user wants the assistant to have its own GitHub identity, or when setting up git push access for the first time.",
-      "metadata": {
-        "icon": "assets/icon.svg",
-        "emoji": "🤖",
-        "author": "vargasjr-dev",
-        "version": "1.0",
-        "cadet": {
-          "category": "development",
-          "display-name": "GitHub App Setup"
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants. Requires Python 3, bun, and the assistant credentials CLI.",
-      "updatedAt": "2026-08-28T21:17:09.000Z"
-    },
-    {
-      "id": "cadet-heartbeat",
-      "name": "cadet-heartbeat",
-      "description": "Configure periodic background checklist runs",
-      "metadata": {
-        "emoji": "💓",
-        "cadet": {
-          "category": "system",
-          "display-name": "Heartbeat",
-          "activation-hints": [
-            "Set up a heartbeat, periodic checklist, background health check, or recurring background task"
-          ],
-          "avoid-when": [
-            "One-off or recurring schedules with specific payloads - use the schedule skill instead"
-          ]
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-08T20:16:38.000Z"
-    },
-    {
-      "id": "cadet-memory-v2-migration",
-      "name": "cadet-memory-v2-migration",
-      "description": "Perform a one-time migration from memory v1, to memory v2, which was introduced in 0.8.0.",
-      "metadata": {
-        "emoji": "🧠",
-        "cadet": {
-          "category": "system",
-          "display-name": "Memory v2 Migration",
-          "user-invocable": "true",
-          "activation-hints": [
-            "When the user asks to migrate to memory v2",
-            "When /workspace/memory/concepts/ is empty or near-empty and memory.v2.enabled is false"
-          ],
-          "avoid-when": [
-            "When concept pages are already populated and memory.v2.enabled is already true",
-            "When /workspace/pkb/ and /workspace/memory/buffer.md are both empty (nothing to migrate)"
-          ]
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-03T18:19:51.000Z"
-    },
-    {
-      "id": "cadet-memory-v3-migration",
-      "name": "cadet-memory-v3-migration",
-      "description": "One-time migration of an existing memory-v2 concept corpus into the memory-v3 section-grain \"wiki\" — topical articles with a stand-alone lead and queryable sections — with loss-proof staging, assistant-reviewed authoring, and a retrieval-eval gate before cutover.",
-      "metadata": {
-        "emoji": "🗂️",
-        "cadet": {
-          "category": "system",
-          "display-name": "Memory v3 Migration",
-          "user-invocable": "true",
-          "activation-hints": [
-            "When the user asks to migrate the memory wiki to v3 / the section-grain format",
-            "When memory-v3 retrieval is available but memory/concepts/ is still v2-shaped (flat bullet pages, class folders, summary: frontmatter)"
-          ],
-          "avoid-when": [
-            "When the corpus is already in v3 article shape (leads + ## sections, no summary:) and memory.v3.live is already true",
-            "When memory/concepts/ is empty or near-empty (run cadet-memory-v2-migration first — there is nothing to reform)"
-          ]
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-06T10:00:02.000Z"
-    },
-    {
-      "id": "cadet-oauth-integrations",
-      "name": "cadet-oauth-integrations",
-      "description": "Act on behalf of your user in any third-party software that supports OAuth 2.0",
-      "metadata": {
-        "emoji": "🔌",
-        "cadet": {
-          "category": "integrations",
-          "display-name": "Cadet OAuth Integrations"
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-22T23:46:21.000Z"
-    },
-    {
-      "id": "cadet-self-knowledge",
-      "name": "cadet-self-knowledge",
-      "description": "Answer questions about Cadet, its config, billing, and hosting from live sources of truth",
-      "metadata": {
-        "emoji": "🪞",
-        "cadet": {
-          "category": "system",
-          "display-name": "Cadet Self-Knowledge",
-          "activation-hints": [
-            "what model it runs on",
-            "how Cadet works or its architecture",
-            "its current config or settings",
-            "what it can do or which skills/tools exist",
-            "whether a service is connected, and in which sense",
-            "its credits, plan allowance, spend, or daily limit",
-            "how to self-host or use your own model API key"
-          ],
-          "avoid-when": [
-            "changing configuration"
-          ]
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-12T11:45:18.000Z"
-    },
-    {
-      "id": "cadet-skills-catalog",
-      "name": "cadet-skills-catalog",
-      "description": "Discover bundled skills and search/install community skills from the skills.sh registry",
-      "metadata": {
-        "emoji": "🧩",
-        "cadet": {
-          "category": "system",
-          "display-name": "Skills Catalog",
-          "activation-hints": [
-            "what can you do",
-            "find a skill",
-            "install a skill",
-            "community skills",
-            "skills.sh",
-            "search for skills"
-          ],
-          "avoid-when": [
-            "User is asking about a specific bundled skill already visible in the catalog"
-          ]
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-03T03:10:07.000Z"
-    },
-    {
-      "id": "cadet-sounds",
-      "name": "cadet-sounds",
-      "description": "Customize the desktop app's sound effects by adding sound files to the workspace, enabling sounds, setting volume, and assigning sounds to app events",
-      "metadata": {
-        "emoji": "🔊",
-        "cadet": {
-          "platforms": [
-            "macos",
-            "windows"
-          ],
-          "category": "content",
-          "display-name": "Sounds"
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-26T00:15:53.000Z"
-    },
-    {
-      "id": "cadet-terminal-sessions",
-      "name": "cadet-terminal-sessions",
-      "description": "Manage persistent tmux terminal sessions: create, read, write to, list, and close named shell sessions. For Claude Code or Codex, use the ACP skill instead.",
-      "metadata": {
-        "emoji": "🖥️",
-        "author": "vargasjr-dev",
-        "version": "0.2",
-        "cadet": {
-          "category": "system",
-          "display-name": "Terminal Sessions",
-          "activation-hints": [
-            "User asks about their running terminal sessions or processes",
-            "User wants to monitor a long-running command or run something in a persistent shell",
-            "User mentions tmux or terminal management",
-            "User wants to orchestrate multiple CLI processes in parallel"
-          ],
-          "avoid-when": [
-            "Setting up, authenticating, or running Claude Code or Codex: the ACP skill owns those agents",
-            "A simple one-shot command that host_bash handles fine",
-            "The user is asking about shell scripting in general, not session management"
-          ]
-        }
-      },
-      "compatibility": "Sandbox mode works without any host dependencies. Host mode requires tmux installed on the user's machine. Works on macOS and Linux.",
-      "updatedAt": "2026-08-25T23:32:13.000Z"
-    },
-    {
-      "id": "cadet-workspace-theme",
-      "name": "cadet-workspace-theme",
-      "description": "Customize the app's visual theme — author design-token overrides (accent, background, surfaces, text, message-bubble colors) in the workspace ui/theme.json, validated by the assistant runtime and applied live to connected clients. Covers the token slots, the all-or-none override groups, the contrast floor, and reading back validation issues.",
-      "metadata": {
-        "emoji": "🖌️",
-        "cadet": {
-          "category": "content",
-          "display-name": "Workspace Theme"
-        }
-      },
-      "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-07-11T00:56:00.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "vercel-token-setup",
@@ -1324,7 +1324,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-06-15T21:08:24.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "voice-setup",
@@ -1355,7 +1355,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-08-26T00:50:29.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "watch-together",
@@ -1374,7 +1374,7 @@
           ]
         }
       },
-      "updatedAt": "2026-08-30T00:44:56.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "watcher",
@@ -1388,7 +1388,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-09-09T14:11:35.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "weather",
@@ -1401,7 +1401,7 @@
           "category": "productivity"
         }
       },
-      "updatedAt": "2026-06-03T03:10:07.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     },
     {
       "id": "windows-automation",
@@ -1426,7 +1426,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants on Windows",
-      "updatedAt": "2026-08-27T23:10:01.000Z"
+      "updatedAt": "2026-11-16T01:58:01.000Z"
     }
   ]
 }

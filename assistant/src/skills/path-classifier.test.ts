@@ -149,13 +149,6 @@ describe("bundled-skill retrieval guard", () => {
       ],
     },
     {
-      skillDir: BUNDLED_SKILLS_DIR,
-      skillPath: "phone-calls/SKILL.md",
-      bannedSnippets: [
-        'curl -s "$INTERNAL_GATEWAY_BASE_URL/v1/integrations/twilio/config"',
-      ],
-    },
-    {
       skillDir: FIRST_PARTY_SKILLS_DIR,
       skillPath: "public-ingress/SKILL.md",
       bannedSnippets: [

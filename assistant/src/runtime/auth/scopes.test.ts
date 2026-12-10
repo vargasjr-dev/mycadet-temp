@@ -70,7 +70,7 @@ describe("resolveScopeProfile", () => {
     expect(scopes.size).toBe(2);
   });
 
-  test("gateway_service_v1 includes chat, settings, attachments, and internal scopes", () => {
+  test("gateway_service_v1 includes chat, settings, attachments, internal, and calls scopes", () => {
     const scopes = resolveScopeProfile("gateway_service_v1");
     expect(scopes.has("chat.read")).toBe(true);
     expect(scopes.has("chat.write")).toBe(true);
@@ -79,7 +79,9 @@ describe("resolveScopeProfile", () => {
     expect(scopes.has("attachments.read")).toBe(true);
     expect(scopes.has("attachments.write")).toBe(true);
     expect(scopes.has("internal.write")).toBe(true);
-    expect(scopes.size).toBe(7);
+    expect(scopes.has("calls.read")).toBe(true);
+    expect(scopes.has("calls.write")).toBe(true);
+    expect(scopes.size).toBe(9);
   });
 
   test("speech_relay_v1 includes only speech.relay (ATL-1033 least-privilege)", () => {
