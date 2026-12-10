@@ -382,32 +382,13 @@ function validateSkill(
     return { errors, category };
   }
 
-  // 0. TOOLS.json policy. Bundled skills may declare tools freely — they are
-  // the first-party, host-executing trust tier. Plugin skills default to the
-  // CLI-scripts pattern; when one carries tools, every tool must declare
-  // execution_target: "sandbox" — the loader forces non-bundled skills into
-  // the sandbox and fails closed on host execution, and the spec keeps that
-  // invariant visible at lint time instead of trusting the loader alone.
-  const toolsJsonStat = statSync(toolsJsonPath, { throwIfNoEntry: false });
-  if (toolsJsonStat?.isFile()) {
-    if (allowToolsJson) {
-      // Bundled tier: any execution target is accepted.
-    } else {
-      let manifest;
-      try {
-        manifest = JSON.parse(readFileSync(toolsJsonPath, "utf-8"));
-      } catch {
-        manifest = undefined;
-      }
-      const tools = Array.isArray(manifest?.tools) ? manifest.tools : [];
-      const sandboxOnly =
-        tools.length > 0 &&
-        tools.every((tool) => tool?.execution_target === "sandbox");
-      if (!sandboxOnly) {
-        errors.push(
-          `${skillName}/TOOLS.json is only allowed for plugin skills when every tool declares execution_target: "sandbox" (host execution is bundled-only). Skills without executable tools should rely on CLI tools in scripts/.`,
-        );
-      }
+  // 0. TOOLS.json must not exist — skills should rely on CLI tools in scripts/, not custom tool definitions
+  if (!allowToolsJson) {
+    const toolsJsonStat = statSync(toolsJsonPath, { throwIfNoEntry: false });
+    if (toolsJsonStat?.isFile()) {
+      errors.push(
+        `${skillName}/TOOLS.json must not exist. Skills should rely on CLI tools in scripts/, not custom tool definitions.`,
+      );
     }
   }
 

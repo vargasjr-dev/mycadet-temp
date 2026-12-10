@@ -14,7 +14,6 @@ import type { AuthContext, Scope, ScopeProfile } from "./types.js";
 const profileCoverage = {
   actor_client_v1: true,
   contact_client_v1: true,
-  daemon_calls_v1: true,
   gateway_ingress_v1: true,
   gateway_service_v1: true,
   local_v1: true,
@@ -71,7 +70,7 @@ describe("resolveScopeProfile", () => {
     expect(scopes.size).toBe(2);
   });
 
-  test("gateway_service_v1 includes chat, settings, attachments, and internal scopes", () => {
+  test("gateway_service_v1 includes chat, settings, attachments, internal, and calls scopes", () => {
     const scopes = resolveScopeProfile("gateway_service_v1");
     expect(scopes.has("chat.read")).toBe(true);
     expect(scopes.has("chat.write")).toBe(true);
@@ -80,16 +79,9 @@ describe("resolveScopeProfile", () => {
     expect(scopes.has("attachments.read")).toBe(true);
     expect(scopes.has("attachments.write")).toBe(true);
     expect(scopes.has("internal.write")).toBe(true);
-    expect(scopes.size).toBe(7);
-  });
-
-  test("daemon_calls_v1 includes only the calls scopes (sandbox tool least-privilege)", () => {
-    const scopes = resolveScopeProfile("daemon_calls_v1");
     expect(scopes.has("calls.read")).toBe(true);
     expect(scopes.has("calls.write")).toBe(true);
-    expect(scopes.has("chat.read")).toBe(false);
-    expect(scopes.has("settings.read")).toBe(false);
-    expect(scopes.size).toBe(2);
+    expect(scopes.size).toBe(9);
   });
 
   test("speech_relay_v1 includes only speech.relay (ATL-1033 least-privilege)", () => {
@@ -142,7 +134,6 @@ describe("isNarrowScopeProfile", () => {
     const narrow: Record<ScopeProfile, boolean> = {
       actor_client_v1: false,
       contact_client_v1: true,
-      daemon_calls_v1: true,
       gateway_ingress_v1: false,
       gateway_service_v1: false,
       local_v1: false,
@@ -177,7 +168,6 @@ describe("isTrustCheckedScopeProfile", () => {
     const checked: Record<ScopeProfile, boolean> = {
       actor_client_v1: false,
       contact_client_v1: true,
-      daemon_calls_v1: false,
       gateway_ingress_v1: false,
       gateway_service_v1: false,
       local_v1: false,

@@ -37,12 +37,11 @@ const PROFILE_SCOPES: Record<ScopeProfile, ReadonlySet<Scope>> = {
     "approval.write",
     "attachments.write",
   ]),
-  // The daemon's own skill-tool sandbox children placing and inspecting
-  // phone calls (the twilio plugin's call tools). Capability-scoped, not
-  // trust-derived: a sandbox subprocess presenting this profile may start,
-  // inspect, and cancel calls — nothing else. Narrow, like speech_relay_v1.
-  daemon_calls_v1: new Set<Scope>(["calls.read", "calls.write"]),
   gateway_ingress_v1: new Set<Scope>(["ingress.write", "internal.write"]),
+  // The daemon's own service identity, shared by its skill-script children
+  // (the documents skill's scripts and the twilio-setup skill's call script
+  // run inside the same loopback trust boundary). Carries the calls scopes
+  // those scripts reach; the routes stay gated on the calls.enabled config.
   gateway_service_v1: new Set<Scope>([
     "chat.read",
     "chat.write",
@@ -51,6 +50,8 @@ const PROFILE_SCOPES: Record<ScopeProfile, ReadonlySet<Scope>> = {
     "attachments.read",
     "attachments.write",
     "internal.write",
+    "calls.read",
+    "calls.write",
   ]),
   local_v1: new Set<Scope>(["local.all"]),
   // A grant minted for a third-party CLI to reach the OAuth passthrough
@@ -104,9 +105,6 @@ const BROAD_SCOPE_PROFILES: Record<ScopeProfile, boolean> = {
   // Narrow: a route naming no scope is a route no one has judged a contact
   // against, so it refuses them rather than admitting any valid token.
   contact_client_v1: false,
-  // Narrow: the calls sandbox profile reaches only the routes that name the
-  // calls scopes — an unjudged route refuses it.
-  daemon_calls_v1: false,
   gateway_ingress_v1: true,
   gateway_service_v1: true,
   local_v1: true,
