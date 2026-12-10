@@ -13,6 +13,7 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { beforeAll } from "bun:test";
+import { beforeEach } from "bun:test";
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { isToolActiveForContext } from "../daemon/conversation-tool-setup.js";
@@ -22,6 +23,7 @@ import {
   initializeTools,
 } from "./registry.js";
 import { getAllTools } from "./registry.js";
+import { __clearRegistryForTesting, getTool } from "./registry.js";
 
 afterAll(() => {
   __resetRegistryForTesting();
@@ -137,5 +139,17 @@ describe("startup tool payload — no browser tools", () => {
     // flag-gated tool counts here even on installs that never see it.
     expect(serialized.length).toBeGreaterThan(14_000);
     expect(serialized.length).toBeLessThan(45_000);
+  });
+});
+
+describe("set_permission_mode removal", () => {
+  beforeEach(() => {
+    __clearRegistryForTesting();
+  });
+
+  test("tool is not registered by initializeTools", async () => {
+    await initializeTools();
+
+    expect(getTool("set_permission_mode")).toBeUndefined();
   });
 });

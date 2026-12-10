@@ -36,6 +36,8 @@ import type { UserMessageAttachment } from "../daemon/message-types/shared.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { SurfaceType } from "./surfaces.js";
 import { CardSurfaceDataSchema } from "./surfaces.js";
+import { safeParseSurfaceData } from "./surfaces.js";
+import { DocumentPreviewSurfaceDataSchema } from "./surfaces.js";
 
 function findSurfaceShow(events: AssistantEvent[]) {
   const show = events.find((message) => message.type === "ui_surface_show");
@@ -544,5 +546,51 @@ describe("CardSurfaceDataSchema", () => {
       "templateData",
       "title",
     ]);
+  });
+});
+
+describe("safeParseSurfaceData", () => {
+  test("parses a known surface type through its canonical schema", () => {
+    expect(safeParseSurfaceData("copy_block", { text: "hello" })).toEqual({
+      text: "hello",
+    });
+  });
+
+  test("returns undefined (never throws) for an out-of-enum surface type", () => {
+    const unknownType = "future_widget";
+    expect(() =>
+      safeParseSurfaceData(unknownType, { any: "data" }),
+    ).not.toThrow();
+    expect(safeParseSurfaceData(unknownType, { any: "data" })).toBeUndefined();
+  });
+});
+
+describe("DocumentPreviewSurfaceDataSchema", () => {
+  test("models the content/mimeType the client renderer reads", () => {
+    const parsed = DocumentPreviewSurfaceDataSchema.parse({
+      title: "Notes",
+      surfaceId: "doc-real",
+      subtitle: "Document",
+      content: "# Heading\n\nbody",
+      mimeType: "text/markdown",
+    });
+
+    expect(parsed).toEqual({
+      title: "Notes",
+      surfaceId: "doc-real",
+      subtitle: "Document",
+      content: "# Heading\n\nbody",
+      mimeType: "text/markdown",
+    });
+  });
+
+  test("content/mimeType are optional (a bare preview still parses)", () => {
+    const parsed = DocumentPreviewSurfaceDataSchema.parse({
+      title: "Notes",
+      surfaceId: "doc-real",
+    });
+
+    expect(parsed.content).toBeUndefined();
+    expect(parsed.mimeType).toBeUndefined();
   });
 });

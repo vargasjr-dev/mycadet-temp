@@ -8,7 +8,7 @@
  * rule.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
@@ -37,6 +37,10 @@ mock.module("../ipc/gateway-client.js", () => ({
   resetPersistentClient: () => {},
 }));
 
+import {
+  findLocalGuardianPrincipalId,
+  findLocalGuardianPrincipalIdFromStore,
+} from "../runtime/local-actor-identity.js";
 import {
   __resetGuardianDeliveryCacheForTest,
   anyGuardian,
@@ -313,5 +317,73 @@ describe("warmGuardianBindings", () => {
     // warming only the channel key leaves the any-channel fallback cold for
     // guardians bound on non-cadet channels.
     expect(keys.sort()).toEqual(["ALL", "cadet"]);
+  });
+});
+
+/**
+ * Regression: the SSE subscribe path must resolve the actor principal from the
+ * SAME guardian source as the send/result routes.
+ *
+ * The send/result routes resolve the actor principal via the async
+ * `findLocalGuardianPrincipalId`. The SSE eager-subscribe path cannot await and
+ * uses the sync `findLocalGuardianPrincipalIdFromStore`. Both read the
+ * gateway-owned guardian binding — async via the cached IPC read, sync via the
+ * IO-free cache snapshot — so the event hub registers the SSE client under the
+ * SAME principal the turn/result paths use; otherwise targeted result
+ * submissions 403.
+ *
+ * These tests pin the invariant by priming the gateway-delivery cache and
+ * asserting both resolvers agree; and that a cold cache yields no principal.
+ */
+
+// ── Controllable IPC mock (drives the gateway-delivery cache) ────────────────
+
+let ipcGuardians: GuardianDelivery[] = [];
+
+const gatewayCadetGuardian: GuardianDelivery = {
+  channelType: "cadet",
+  contactId: "contact-gw",
+  principalId: "guardian-from-gateway",
+  address: "cadet:self",
+  status: "active",
+};
+
+describe("SSE actor principal resolves from the same guardian source as send/result routes", () => {
+  beforeEach(() => {
+    ipcHandlers.set(METHOD, () => ({ guardians: ipcGuardians }));
+    __resetGuardianDeliveryCacheForTest();
+    ipcGuardians = [];
+  });
+
+  afterEach(() => {
+    ipcHandlers.delete(METHOD);
+  });
+
+  test("warm gateway cache: sync (SSE) and async (send/result) resolve the SAME principal", async () => {
+    ipcGuardians = [gatewayCadetGuardian];
+
+    // Prime the cache the way the async hot paths do.
+    const asyncPrincipalId = await findLocalGuardianPrincipalId();
+    expect(asyncPrincipalId).toBe("guardian-from-gateway");
+
+    // SSE's sync resolver reads the same cached gateway snapshot — so the
+    // principals match and host-proxy targeting works.
+    expect(findLocalGuardianPrincipalIdFromStore()).toBe(asyncPrincipalId);
+  });
+
+  test("cold cache: sync resolver returns undefined", () => {
+    expect(findLocalGuardianPrincipalIdFromStore()).toBeUndefined();
+  });
+
+  test("warm gateway cache primes via the cadet-filtered read the async path uses", async () => {
+    ipcGuardians = [gatewayCadetGuardian];
+
+    // The async path filters by channelType cadet; the sync peek must read
+    // the same cache key, not the unfiltered "ALL" entry.
+    await getGuardianDelivery({ channelTypes: ["cadet"] });
+
+    expect(findLocalGuardianPrincipalIdFromStore()).toBe(
+      "guardian-from-gateway",
+    );
   });
 });

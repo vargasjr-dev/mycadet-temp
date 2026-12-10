@@ -54,10 +54,14 @@ import {
   hasMessages,
   isReferentialHistoryOrphaned,
 } from "./conversation-crud.js";
+import { ensureGroupMigration } from "./conversation-group-migration.js";
+import { listConversations } from "./conversation-queries.js";
 import { getDb } from "./db-connection.js";
 import { getMemoryDb } from "./db-connection.js";
 import { getLogsDb } from "./db-connection.js";
+import { getSqlite } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
+import { createGroup } from "./group-crud.js";
 import { conversations } from "./schema/conversations.js";
 import { messages } from "./schema/conversations.js";
 import { llmRequestLogs } from "./schema/infrastructure.js";
@@ -1426,5 +1430,150 @@ describe("referential forking with unfinalized rows", () => {
       "here is a first pass",
       "tweak the timeline",
     ]);
+  });
+});
+
+await initializeDb();
+
+describe("ensureConversationExists", () => {
+  beforeEach(() => {
+    const db = getDb();
+    db.run("DELETE FROM messages");
+    db.run("DELETE FROM conversations");
+  });
+
+  test("adopts the given id so a first message persists without an FK error", async () => {
+    // Regression (JARVIS-1259): the live-voice first turn of a new chat adopts
+    // an unpersisted client conversation id. Persisting the user message before
+    // the row exists tripped `FOREIGN KEY constraint failed`.
+    const conversationId = "brand-new-live-voice-conversation";
+
+    // Reports that it inserted the row so callers can emit a one-time
+    // conversations-list invalidation.
+    expect(ensureConversationExists(conversationId, "cadet")).toBe(true);
+
+    const row = getConversation(conversationId);
+    expect(row?.id).toBe(conversationId);
+
+    // The FK target now exists, so the user-message insert succeeds.
+    const message = await addMessage(
+      conversationId,
+      "user",
+      "hello from voice",
+      {
+        skipIndexing: true,
+      },
+    );
+    expect(message.conversationId).toBe(conversationId);
+  });
+
+  test("is idempotent and never clobbers an existing conversation", () => {
+    const created = createConversation({ title: "already here" });
+
+    // Two extra ensures must be no-ops — return false (did not create), no
+    // throw, no title/row change.
+    expect(ensureConversationExists(created.id, "cadet")).toBe(false);
+    expect(ensureConversationExists(created.id, "cadet")).toBe(false);
+
+    const row = getConversation(created.id);
+    expect(row?.id).toBe(created.id);
+    expect(row?.title).toBe("already here");
+  });
+
+  test("rejects an unsafe adopted id instead of writing outside the conversations dir", () => {
+    // The id becomes a path component of the on-disk conversation dir, so a
+    // traversal value from an untrusted live-voice start frame must be refused
+    // before createConversation() touches disk.
+    for (const unsafe of ["../../tmp/x", "a/b", "..", "with space", ""]) {
+      expect(() => ensureConversationExists(unsafe, "cadet")).toThrow(
+        /unsafe conversation id/,
+      );
+      expect(getConversation(unsafe)).toBeNull();
+    }
+
+    // A plain uuid-shaped id is still accepted.
+    expect(
+      ensureConversationExists("0f9c1e2a-3b4d-5e6f-7a8b-9c0d1e2f3a4b", "cadet"),
+    ).toBe(true);
+  });
+});
+
+await initializeDb();
+ensureGroupMigration();
+
+/**
+ * Custom-group arm of standard-listing visibility: a row filed into a
+ * user-created group renders in the standard (Recents) listing regardless of
+ * conversation type, so custom groups survive a cold sidebar load. System
+ * groups keep the type-based exclusions, and private/subagent rows stay
+ * hidden unconditionally.
+ */
+describe("custom-group standard-listing visibility", () => {
+  let groupId: string;
+
+  beforeEach(() => {
+    const raw = getSqlite();
+    raw.run("DELETE FROM conversations");
+    raw.run("DELETE FROM conversation_groups WHERE is_system_group = 0");
+    groupId = createGroup("Briefs").id;
+  });
+
+  function listedIds(): string[] {
+    return listConversations({ conversationType: "standard" }).map((c) => c.id);
+  }
+
+  test("scheduled conversation in a custom group is listed", () => {
+    createConversation({
+      id: "conv-sched-custom",
+      conversationType: "scheduled",
+      source: "schedule",
+      groupId,
+    });
+
+    expect(listedIds()).toContain("conv-sched-custom");
+  });
+
+  test("background conversation in a custom group is listed", () => {
+    createConversation({
+      id: "conv-bg-custom",
+      conversationType: "background",
+      source: "task",
+      groupId,
+    });
+
+    expect(listedIds()).toContain("conv-bg-custom");
+  });
+
+  test("scheduled conversation in system:scheduled stays excluded", () => {
+    createConversation({
+      id: "conv-sched-system",
+      conversationType: "scheduled",
+      source: "schedule",
+      groupId: "system:scheduled",
+    });
+
+    expect(listedIds()).not.toContain("conv-sched-system");
+  });
+
+  test("subagent conversation stays hidden even in a custom group", () => {
+    createConversation({
+      id: "conv-subagent-custom",
+      conversationType: "background",
+      source: "subagent",
+      groupId,
+    });
+
+    expect(listedIds()).not.toContain("conv-subagent-custom");
+  });
+
+  test("private conversation stays hidden even in a custom group", () => {
+    // "private" is not a creatable type (legacy rows only, see the
+    // conversationTypeClause docstring), so simulate a legacy row directly.
+    createConversation({ id: "conv-private-custom", groupId });
+    getSqlite().run(
+      "UPDATE conversations SET conversation_type = 'private' WHERE id = 'conv-private-custom'",
+    );
+
+    expect(listedIds()).not.toContain("conv-private-custom");
   });
 });
