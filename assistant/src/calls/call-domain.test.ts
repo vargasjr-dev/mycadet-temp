@@ -30,7 +30,11 @@ mock.module("./twilio-config.js", () => ({
 mock.module("./twilio-provider.js", () => ({
   TwilioVoiceProvider: class {
     async checkCallerIdEligibility(number: string) {
-      if (number === "+12025550102") {
+      if (
+        number === "+12025550102" ||
+        number === "+15550001111" ||
+        number === "+15550003333"
+      ) {
         return { eligible: true };
       }
       return {
@@ -72,10 +76,6 @@ mock.module("../inbound/public-ingress-urls.js", () => ({
     "https://test.example.com/webhooks/twilio/status",
 }));
 
-mock.module("../persistence/conversation-title-service.js", () => ({
-  queueGenerateConversationTitle: () => {},
-}));
-
 mock.module("../daemon/handlers/config-ingress.js", () => ({
   computeGatewayTarget: () => "http://127.0.0.1:7830",
   handleIngressConfig: async () => {},
@@ -91,8 +91,10 @@ mock.module("./telephony-credential-preflight.js", () => ({
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { AssistantConfig } from "../config/schema.js";
 import { getMessages } from "../persistence/conversation-crud.js";
+import { getOrCreateConversation } from "../persistence/conversation-key-store.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { getBindingByConversation } from "../persistence/external-conversation-store.js";
 import { callSessions } from "../persistence/schema/calls.js";
 import { conversations } from "../persistence/schema/conversations.js";
 import {
@@ -101,6 +103,7 @@ import {
   listActiveCallLeases,
 } from "./active-call-lease.js";
 import { cancelCall, resolveCallerIdentity, startCall } from "./call-domain.js";
+import { startVerificationCall } from "./call-domain.js";
 
 /** Seed the ingress block startCall's preflight reads for real. */
 function seedIngress(enabled: boolean): void {
@@ -504,3 +507,83 @@ describe("startCall: a stopped turn never dials", () => {
     expect(getLatestAssistantText(convId)).toBeNull();
   });
 });
+
+/**
+ * Regression test: guardian verification calls must create a voice channel
+ * binding so the conversation never appears as an unbound desktop conversation.
+ */
+
+useMemorySecureKeys();
+process.env.DISABLE_HTTP_AUTH = "true";
+
+let mockPreflightResult:
+  | { ok: true; ingressConfig: unknown; publicBaseUrl: string }
+  | { ok: false; error: string; status: 503 }
+  | null = null;
+
+await initializeDb();
+
+describe("startVerificationCall — voice binding", () => {
+  beforeEach(() => {
+    mockPreflightResult = {
+      ok: true as const,
+      ingressConfig: {
+        calls: { callerIdentity: { allowPerCallOverride: true } },
+        ingress: { enabled: true, publicBaseUrl: "https://test.example.com" },
+      },
+      publicBaseUrl: "https://test.example.com",
+    };
+  });
+
+  test("creates a voice channel binding for the guardian verification conversation", async () => {
+    const sessionId = "gv-session-001";
+    const result = await startVerificationCall({
+      phoneNumber: "+15559999999",
+      verificationSessionId: sessionId,
+    });
+
+    expect(result.ok).toBe(true);
+
+    // Look up the conversation that was created for this guardian verification
+    const convKey = `guardian-verify:${sessionId}`;
+    const { conversationId } = getOrCreateConversation(convKey);
+
+    // The conversation must have a voice channel binding
+    const binding = getBindingByConversation(conversationId);
+    expect(binding).not.toBeNull();
+    expect(binding!.sourceChannel).toBe("phone");
+  });
+
+  test("fails with 503 when voice ingress preflight fails", async () => {
+    mockPreflightResult = {
+      ok: false,
+      error: "Voice callback gateway is unhealthy",
+      status: 503,
+    };
+
+    const result = await startVerificationCall({
+      phoneNumber: "+15559999999",
+      verificationSessionId: "gv-session-preflight-fail",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(503);
+      expect(result.error).toContain("Voice callback gateway is unhealthy");
+    }
+  });
+});
+
+const { preflightVoiceIngress: realPreflightVoiceIngress } =
+  await import("./voice-ingress-preflight.js");
+
+mock.module("./voice-ingress-preflight.js", () => ({
+  preflightVoiceIngress: async () =>
+    mockPreflightResult ?? realPreflightVoiceIngress(),
+}));
+mock.module("../runtime/channel-verification-service.js", () => ({
+  isGuardian: () => false,
+}));
+mock.module("../persistence/conversation-title-service.js", () => ({
+  queueGenerateConversationTitle: () => {},
+}));
