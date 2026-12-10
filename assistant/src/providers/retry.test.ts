@@ -1564,3 +1564,299 @@ describe("RetryProvider — no callSite (pre-resolved config passes through)", (
 // level, and bun's `mock.module` leaks across files in a single suite
 // run — that pollutes `inference.test.ts` (which exercises the real
 // SQLite-backed `getConnection`).
+
+/**
+ * Verifies that `RetryProvider.normalizeSendMessageOptions` copies
+ * `selectionSeed` (the durable conversation id) into `promptCacheKey` for the
+ * `openai` provider only — and never for providers whose clients spread config
+ * into wire request bodies (Anthropic 400s unknown fields).
+ */
+
+beforeEach(() => {
+  setConfig("llm", {});
+});
+
+function makePipeline(providerName: string): {
+  provider: Provider;
+  lastConfig: () => Record<string, unknown> | undefined;
+} {
+  let captured: Record<string, unknown> | undefined;
+  const inner: Provider = {
+    name: providerName,
+    async sendMessage(
+      _messages: Message[],
+      options?: SendMessageOptions,
+    ): Promise<ProviderResponse> {
+      captured = options?.config;
+      return {
+        content: [],
+        model: "test",
+        usage: { inputTokens: 0, outputTokens: 0 },
+        stopReason: "stop",
+      };
+    },
+  };
+  return {
+    provider: new RetryProvider(inner),
+    lastConfig: () => captured,
+  };
+}
+
+const userMessage: Message = {
+  role: "user",
+  content: [{ type: "text", text: "hi" }],
+};
+
+describe("retry normalization for promptCacheKey", () => {
+  test("copies selectionSeed into promptCacheKey for openai and strips the seed", async () => {
+    const { provider, lastConfig } = makePipeline("openai");
+    await provider.sendMessage([userMessage], {
+      config: { selectionSeed: "conv-1" },
+    });
+
+    expect(lastConfig()?.promptCacheKey).toBe("conv-1");
+    expect(lastConfig()?.selectionSeed).toBeUndefined();
+  });
+
+  test("does not create promptCacheKey for anthropic", async () => {
+    const { provider, lastConfig } = makePipeline("anthropic");
+    await provider.sendMessage([userMessage], {
+      config: { selectionSeed: "conv-1" },
+    });
+
+    expect(lastConfig()?.promptCacheKey).toBeUndefined();
+    expect(lastConfig()?.selectionSeed).toBeUndefined();
+  });
+
+  test("copies selectionSeed into promptCacheKey for openrouter", async () => {
+    // OpenRouter's openai/* Responses delegate consumes the key. Its
+    // anthropic/* delegation path receives the same config, so the Anthropic
+    // client strips `promptCacheKey` from the wire (see
+    // anthropic-provider.test.ts "promptCacheKey is not forwarded").
+    const { provider, lastConfig } = makePipeline("openrouter");
+    await provider.sendMessage([userMessage], {
+      config: { selectionSeed: "conv-1" },
+    });
+
+    expect(lastConfig()?.promptCacheKey).toBe("conv-1");
+    expect(lastConfig()?.selectionSeed).toBeUndefined();
+  });
+
+  test("no selectionSeed → no promptCacheKey", async () => {
+    const { provider, lastConfig } = makePipeline("openai");
+    await provider.sendMessage([userMessage], { config: {} });
+
+    expect(lastConfig()?.promptCacheKey).toBeUndefined();
+  });
+
+  test("an explicit caller-set promptCacheKey wins over the seed copy", async () => {
+    const { provider, lastConfig } = makePipeline("openai");
+    await provider.sendMessage([userMessage], {
+      config: { selectionSeed: "conv-1", promptCacheKey: "explicit-key" },
+    });
+
+    expect(lastConfig()?.promptCacheKey).toBe("explicit-key");
+  });
+
+  test("callSite resolution still runs and the key survives it", async () => {
+    setConfig("llm", {
+      default: { provider: "openai", model: "gpt-5.6-sol" },
+    });
+    const { provider, lastConfig } = makePipeline("openai");
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "mainAgent", selectionSeed: "conv-1" },
+    });
+
+    // The resolver populated wire fields (exact model depends on the active
+    // resolution cascade — not this test's concern) and the routing keys were
+    // consumed, while the copied prompt-cache key survived normalization.
+    expect(typeof lastConfig()?.model).toBe("string");
+    expect(z.string().parse(lastConfig()?.model).length).toBeGreaterThan(0);
+    expect(lastConfig()?.promptCacheKey).toBe("conv-1");
+    expect(lastConfig()?.callSite).toBeUndefined();
+    expect(lastConfig()?.selectionSeed).toBeUndefined();
+  });
+});
+
+/**
+ * Verifies that `RetryProvider.normalizeSendMessageOptions` plumbs
+ * `openrouter.only` only to the `openrouter` provider and strips it for every
+ * other provider — so strict-schema clients (Anthropic, OpenAI, …) never see
+ * the unknown field on the wire.
+ */
+
+function setLlmConfigRetryOpenrouterOnlyNormalization(raw: unknown): void {
+  setConfig("llm", raw);
+}
+
+beforeEach(() => {
+  setConfig("llm", {});
+});
+
+describe("retry normalization for openrouter.only", () => {
+  test("forwards openrouter.only on the outbound config for openrouter", async () => {
+    setLlmConfigRetryOpenrouterOnlyNormalization({
+      callSites: {
+        mainAgent: {
+          provider: "openrouter",
+          model: "anthropic/claude-opus-4.7",
+          openrouter: { only: ["Anthropic"] },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("openrouter");
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "mainAgent" },
+    });
+    expect(lastConfig()?.openrouter).toEqual({ only: ["Anthropic"] });
+  });
+
+  test("omits openrouter from config when resolved list is empty", async () => {
+    setLlmConfigRetryOpenrouterOnlyNormalization({
+      callSites: {
+        mainAgent: {
+          provider: "openrouter",
+          model: "anthropic/claude-opus-4.7",
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("openrouter");
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "mainAgent" },
+    });
+    expect(lastConfig()?.openrouter).toBe(undefined);
+  });
+
+  test("strips openrouter from config for non-openrouter providers", async () => {
+    const { provider, lastConfig } = makePipeline("anthropic");
+    await provider.sendMessage([userMessage], {
+      config: { openrouter: { only: ["Anthropic"] } },
+    });
+    const out = lastConfig();
+    expect(out?.openrouter).toBe(undefined);
+  });
+
+  test("strips openrouter from config for openai provider", async () => {
+    const { provider, lastConfig } = makePipeline("openai");
+    await provider.sendMessage([userMessage], {
+      config: { openrouter: { only: ["Anthropic"] } },
+    });
+    expect(lastConfig()?.openrouter).toBe(undefined);
+  });
+
+  test("call-site override replaces the winning profile's openrouter.only", async () => {
+    setLlmConfigRetryOpenrouterOnlyNormalization({
+      profiles: {
+        "openrouter-profile": {
+          source: "user",
+          provider: "openrouter",
+          model: "anthropic/claude-opus-4.7",
+          openrouter: { only: ["Anthropic"] },
+        },
+      },
+      activeProfile: "openrouter-profile",
+      callSites: {
+        mainAgent: { openrouter: { only: ["Google"] } },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("openrouter");
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "mainAgent" },
+    });
+    expect(lastConfig()?.openrouter).toEqual({ only: ["Google"] });
+  });
+});
+
+/**
+ * Verifies that `RetryProvider.normalizeSendMessageOptions` plumbs
+ * `verbosity` only to providers that consume it (OpenAI) and strips it for
+ * every other provider — so strict-schema clients (Anthropic, …) never see
+ * the unknown field on the wire.
+ */
+
+function setLlmConfigRetryVerbosityNormalization(raw: unknown): void {
+  setConfig("llm", raw);
+}
+
+beforeEach(() => {
+  setLlmConfigRetryVerbosityNormalization({});
+});
+
+describe("retry normalization for verbosity", () => {
+  test("forwards verbosity on the outbound config for openai", async () => {
+    setLlmConfigRetryVerbosityNormalization({
+      callSites: {
+        mainAgent: {
+          provider: "openai",
+          model: "gpt-5.5",
+          verbosity: "high",
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("openai");
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "mainAgent" },
+    });
+    expect(lastConfig()?.verbosity).toBe("high");
+  });
+
+  test("strips verbosity from config for anthropic provider", async () => {
+    const { provider, lastConfig } = makePipeline("anthropic");
+    await provider.sendMessage([userMessage], {
+      config: { verbosity: "low" },
+    });
+    expect(lastConfig()?.verbosity).toBe(undefined);
+  });
+
+  test("strips verbosity from config for openrouter provider", async () => {
+    const { provider, lastConfig } = makePipeline("openrouter");
+    await provider.sendMessage([userMessage], {
+      config: { verbosity: "low" },
+    });
+    expect(lastConfig()?.verbosity).toBe(undefined);
+  });
+
+  test("call-site override replaces the winning profile's verbosity", async () => {
+    setLlmConfigRetryVerbosityNormalization({
+      profiles: {
+        "openai-profile": {
+          source: "user",
+          provider: "openai",
+          model: "gpt-5.5",
+          verbosity: "low",
+        },
+      },
+      activeProfile: "openai-profile",
+      callSites: {
+        mainAgent: { verbosity: "high" },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("openai");
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "mainAgent" },
+    });
+    expect(lastConfig()?.verbosity).toBe("high");
+  });
+
+  test("per-call explicit verbosity overrides resolved call-site value", async () => {
+    setLlmConfigRetryVerbosityNormalization({
+      profiles: {
+        "openai-profile": {
+          source: "user",
+          provider: "openai",
+          model: "gpt-5.5",
+          verbosity: "low",
+        },
+      },
+      activeProfile: "openai-profile",
+      callSites: {
+        mainAgent: { verbosity: "medium" },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("openai");
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "mainAgent", verbosity: "high" },
+    });
+    expect(lastConfig()?.verbosity).toBe("high");
+  });
+});

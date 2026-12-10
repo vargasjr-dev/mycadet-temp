@@ -9,6 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import { beforeEach, describe } from "bun:test";
+import { afterAll, mock } from "bun:test";
 
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -300,3 +301,108 @@ describe("SQLite mutators skip when ClickHouse owns writes", () => {
     expect(getRequestLogById(id)?.messageId).toBe("msg-local");
   });
 });
+
+/**
+ * Tests that the store's write path routes to ClickHouse instead of local
+ * SQLite when a ClickHouse sink is configured — and stays on SQLite
+ * otherwise. The sink module is mocked so the routing decision is observable
+ * without a live ClickHouse.
+ */
+
+// Logging stays enabled and writes stay on local SQLite — both are the
+// schema defaults, so no config seeding is needed (the sink factory itself
+// is mocked below).
+
+// Mutable fake sink: when non-null, the store must route to it. Mirrors the
+// `LlmRequestLogWriter` surface the store dispatches through.
+interface CapturedRow {
+  id: string;
+  conversationId: string;
+  callSite: string | null;
+}
+let capturedRows: CapturedRow[] = [];
+let sinkActive = false;
+
+afterAll(() => {
+  sinkActive = false;
+});
+
+await initializeDb();
+
+describe("write routing between SQLite and ClickHouse", () => {
+  beforeEach(() => {
+    resetLogs();
+    capturedRows = [];
+    sinkActive = false;
+  });
+
+  test("writes to local SQLite when no ClickHouse sink is configured", () => {
+    const id = recordRequestLog(
+      "conv-local",
+      '{"req":1}',
+      '{"res":1}',
+      undefined,
+      "anthropic",
+      "mainAgent",
+    );
+    expect(id).not.toBeNull();
+    expect(capturedRows).toHaveLength(0);
+    const rows = getRequestLogsByConversationId("conv-local");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.provider).toBe("anthropic");
+  });
+
+  test("routes to ClickHouse and skips SQLite when a sink is configured", () => {
+    sinkActive = true;
+    const id = recordRequestLog(
+      "conv-ch",
+      '{"req":1}',
+      '{"res":1}',
+      "msg-ch",
+      "openai",
+      "mainAgent",
+    );
+    expect(id).not.toBeNull();
+    // Nothing landed in the local table.
+    expect(getRequestLogsByConversationId("conv-ch")).toEqual([]);
+    // The row went to the sink, carrying the same id and call site.
+    expect(capturedRows).toHaveLength(1);
+    expect(capturedRows[0]!.id).toBe(id!);
+    expect(capturedRows[0]!.conversationId).toBe("conv-ch");
+    expect(capturedRows[0]!.callSite).toBe("mainAgent");
+  });
+
+  test("routes synthetic error rows to ClickHouse too", () => {
+    sinkActive = true;
+    const id = recordSyntheticAgentErrorMessageLog({
+      conversationId: "conv-ch-2",
+      messageId: "msg-ch-2",
+      exitReason: "budget_yield_unrecovered",
+      noticeText: "Out of budget.",
+      preparedRequest: null,
+      createdAt: 1_700_000_000_000,
+    });
+    expect(id).not.toBeNull();
+    expect(getRequestLogsByConversationId("conv-ch-2")).toEqual([]);
+    expect(capturedRows).toHaveLength(1);
+    expect(capturedRows[0]!.callSite).toBe("syntheticAgentErrorMessage");
+  });
+});
+
+const { getClickHouseLlmRequestLogSink: getRealClickHouseLlmRequestLogSink } =
+  await import("./llm-request-log-sink-clickhouse.js");
+
+mock.module("./llm-request-log-sink-clickhouse.js", () => ({
+  getClickHouseLlmRequestLogSink: () =>
+    sinkActive
+      ? {
+          insertRequestLog: (row: CapturedRow) => {
+            capturedRows.push(row);
+          },
+          setAgentLoopExitReasonOnLatestLog: () => {},
+          backfillMessageIdOnLogs: () => {},
+          relinkLlmRequestLogs: () => {},
+          backfillMessageIdOnRecoveredLogs: () => {},
+        }
+      : getRealClickHouseLlmRequestLogSink(),
+}));
