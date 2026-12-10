@@ -10,20 +10,20 @@
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-// ── Mocks — declared before imports that depend on them ─────────────
-import { pairDeliveryWithConversation } from "./notifications/conversation-pairing.js";
-import { enforceGuardianRequestConversationAffinity } from "./notifications/decision-engine.js";
-import type { NotificationSignal } from "./notifications/signal.js";
 import {
   ensureConversationExists,
   getMessages,
-} from "./persistence/conversation-crud.js";
-import { initializeDb } from "./persistence/db-init.js";
+} from "../persistence/conversation-crud.js";
+import { initializeDb } from "../persistence/db-init.js";
+// ── Mocks — declared before imports that depend on them ─────────────
+import { pairDeliveryWithConversation } from "./conversation-pairing.js";
+import { enforceGuardianRequestConversationAffinity } from "./decision-engine.js";
+import type { NotificationSignal } from "./signal.js";
 beforeAll(async () => {
   await initializeDb();
 });
 
-import type { NotificationDecision } from "./notifications/types.js";
+import type { NotificationDecision } from "./types.js";
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
