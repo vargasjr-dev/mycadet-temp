@@ -35,14 +35,14 @@ interface TailResponse {
   frontier: number | null;
 }
 
-function callTail(
+async function callTail(
   query: Record<string, string>,
   headers?: Record<string, string>,
-): TailResponse {
+): Promise<TailResponse> {
   return tailRoute!.handler({
     queryParams: query,
     headers,
-  });
+  }) as Promise<TailResponse>;
 }
 
 function mkEvent(
@@ -63,12 +63,12 @@ function mkEvent(
   };
 }
 
-describe("GET events/tail", () => {
+describe("GET events/tail", async () => {
   beforeEach(() => {
     _resetStreamStateForTesting();
   });
 
-  test("returns the conversation's tail above fromSeq with the frontier", () => {
+  test("returns the conversation's tail above fromSeq with the frontier", async () => {
     // GIVEN interleaved events across two conversations (seq 1..6)
     for (let i = 0; i < 3; i++) {
       stampAndBuffer(mkEvent()); // CONV: seq 1, 3, 5
@@ -76,7 +76,7 @@ describe("GET events/tail", () => {
     }
 
     // WHEN fetching CONV's tail above seq 1 (a snapshot anchored at 1)
-    const body = callTail({ conversationId: CONV, fromSeq: "1" });
+    const body = await callTail({ conversationId: CONV, fromSeq: "1" });
 
     // THEN only CONV's newer events come back, ascending, with the frontier
     expect(body.complete).toBe(true);
@@ -85,7 +85,7 @@ describe("GET events/tail", () => {
     expect(body.frontier).toBe(5);
   });
 
-  test("returns terminal attachment provenance without rewriting the event", () => {
+  test("returns terminal attachment provenance without rewriting the event", async () => {
     stampAndBuffer(
       mkEvent({
         message: {
@@ -105,7 +105,7 @@ describe("GET events/tail", () => {
       }),
     );
 
-    const body = callTail({ conversationId: CONV, fromSeq: "0" });
+    const body = await callTail({ conversationId: CONV, fromSeq: "0" });
 
     expect(body.events[0]?.message).toMatchObject({
       type: "message_complete",
@@ -118,14 +118,14 @@ describe("GET events/tail", () => {
     });
   });
 
-  test("an up-to-date anchor yields an empty but complete tail", () => {
+  test("an up-to-date anchor yields an empty but complete tail", async () => {
     // GIVEN three buffered events (seq 1..3)
     for (let i = 0; i < 3; i++) {
       stampAndBuffer(mkEvent());
     }
 
     // WHEN fetching from the live frontier
-    const body = callTail({ conversationId: CONV, fromSeq: "3" });
+    const body = await callTail({ conversationId: CONV, fromSeq: "3" });
 
     // THEN nothing is missing and the frontier is the anchor itself
     expect(body.complete).toBe(true);
@@ -133,7 +133,7 @@ describe("GET events/tail", () => {
     expect(body.frontier).toBe(3);
   });
 
-  test("reports complete=false when the ring no longer covers fromSeq", () => {
+  test("reports complete=false when the ring no longer covers fromSeq", async () => {
     // GIVEN a ring whose oldest retained entry is well past the anchor:
     // overflow the 200-event count bound so seq 1 is evicted
     for (let i = 0; i < 210; i++) {
@@ -141,7 +141,7 @@ describe("GET events/tail", () => {
     }
 
     // WHEN fetching from a pre-eviction anchor
-    const body = callTail({ conversationId: CONV, fromSeq: "1" });
+    const body = await callTail({ conversationId: CONV, fromSeq: "1" });
 
     // THEN no contiguous tail can be served
     expect(body.complete).toBe(false);
@@ -149,18 +149,18 @@ describe("GET events/tail", () => {
     expect(body.frontier).toBeNull();
   });
 
-  test("re-applies targeting filters from the caller's client identity", () => {
+  test("re-applies targeting filters from the caller's client identity", async () => {
     // GIVEN an event excluded from a specific client (self-echo suppression)
     stampAndBuffer(mkEvent()); // seq 1 — untargeted
     stampAndBuffer(mkEvent(), { targeting: { excludeClientId: "client-1" } }); // seq 2
 
     // WHEN the excluded client fetches the tail
-    const excluded = callTail(
+    const excluded = await callTail(
       { conversationId: CONV, fromSeq: "0" },
       { "x-cadet-client-id": "client-1", "x-cadet-interface-id": "web" },
     );
     // AND a different client fetches the same tail
-    const other = callTail(
+    const other = await callTail(
       { conversationId: CONV, fromSeq: "0" },
       { "x-cadet-client-id": "client-2", "x-cadet-interface-id": "web" },
     );
@@ -170,7 +170,7 @@ describe("GET events/tail", () => {
     expect(other.events.map((e) => e.seq)).toEqual([1, 2]);
   });
 
-  test("returns a principal-targeted event only to that principal's client", () => {
+  test("returns a principal-targeted event only to that principal's client", async () => {
     stampAndBuffer(mkEvent()); // seq 1, untargeted
     stampAndBuffer(mkEvent(), {
       targeting: { targetActorPrincipalId: "principal-g" },
@@ -180,29 +180,33 @@ describe("GET events/tail", () => {
       "x-cadet-client-id": "c",
       "x-cadet-interface-id": "web",
     };
-    const guardian = callTail(
+    const guardian = await callTail(
       { conversationId: CONV, fromSeq: "0" },
       { ...client, "x-cadet-actor-principal-id": "principal-g" },
     );
-    const other = callTail(
+    const other = await callTail(
       { conversationId: CONV, fromSeq: "0" },
       { ...client, "x-cadet-actor-principal-id": "principal-x" },
     );
-    const anonymous = callTail({ conversationId: CONV, fromSeq: "0" });
+    const anonymous = await callTail({ conversationId: CONV, fromSeq: "0" });
 
     expect(guardian.events.map((e) => e.seq)).toEqual([1, 2]);
     expect(other.events.map((e) => e.seq)).toEqual([1]);
     expect(anonymous.events.map((e) => e.seq)).toEqual([1]);
   });
 
-  test("toSeq bounds the window inclusively and moves the frontier", () => {
+  test("toSeq bounds the window inclusively and moves the frontier", async () => {
     // GIVEN five buffered events for the conversation (seq 1..5)
     for (let i = 0; i < 5; i++) {
       stampAndBuffer(mkEvent());
     }
 
     // WHEN fetching (1, 3] — the caller already has 4+ from live delivery
-    const body = callTail({ conversationId: CONV, fromSeq: "1", toSeq: "3" });
+    const body = await callTail({
+      conversationId: CONV,
+      fromSeq: "1",
+      toSeq: "3",
+    });
 
     // THEN only the hole comes back, with the frontier at the bound
     expect(body.complete).toBe(true);
@@ -210,22 +214,24 @@ describe("GET events/tail", () => {
     expect(body.frontier).toBe(3);
   });
 
-  test("rejects missing or invalid params", () => {
-    expect(() => callTail({ fromSeq: "1" })).toThrow(BadRequestError);
-    expect(() => callTail({ conversationId: CONV })).toThrow(BadRequestError);
-    expect(() =>
+  test("rejects missing or invalid params", async () => {
+    await expect(() => callTail({ fromSeq: "1" })).toThrow(BadRequestError);
+    await expect(() => callTail({ conversationId: CONV })).toThrow(
+      BadRequestError,
+    );
+    await expect(() =>
       callTail({ conversationId: CONV, fromSeq: "not-a-number" }),
     ).toThrow(BadRequestError);
-    expect(() => callTail({ conversationId: CONV, fromSeq: "-1" })).toThrow(
-      BadRequestError,
-    );
-    expect(() => callTail({ conversationId: CONV, fromSeq: "1.5" })).toThrow(
-      BadRequestError,
-    );
-    expect(() =>
+    await expect(() =>
+      callTail({ conversationId: CONV, fromSeq: "-1" }),
+    ).toThrow(BadRequestError);
+    await expect(() =>
+      callTail({ conversationId: CONV, fromSeq: "1.5" }),
+    ).toThrow(BadRequestError);
+    await expect(() =>
       callTail({ conversationId: CONV, fromSeq: "5", toSeq: "3" }),
     ).toThrow(BadRequestError);
-    expect(() =>
+    await expect(() =>
       callTail({ conversationId: CONV, fromSeq: "1", toSeq: "x" }),
     ).toThrow(BadRequestError);
   });

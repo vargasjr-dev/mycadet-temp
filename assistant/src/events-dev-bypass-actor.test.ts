@@ -21,7 +21,6 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 // ── Module mocks (must be set up before importing the route) ──────────────
 
 let fakeHttpAuthDisabled = false;
-let fakeGuardianPrincipalId: string | undefined = undefined;
 
 // Manually-resolvable async resolutions, in call order, so tests control
 // exactly when the SSE self-heal lookup completes.
@@ -37,15 +36,6 @@ mock.module("./config/env.js", () => ({
 }));
 
 mock.module("./runtime/local-actor-identity.js", () => ({
-  findLocalGuardianPrincipalIdFromStore: () => fakeGuardianPrincipalId,
-  resolveActorPrincipalIdForLocalGuardianSync: (
-    rawHeader: string | undefined,
-  ) => {
-    if (rawHeader !== "dev-bypass" || !fakeHttpAuthDisabled) {
-      return rawHeader;
-    }
-    return fakeGuardianPrincipalId;
-  },
   resolveActorPrincipalIdForLocalGuardian: (
     rawHeader: string | undefined,
     options?: { forceRefresh?: boolean },
@@ -97,14 +87,12 @@ describe("events SSE registration — dev-bypass actor translation", () => {
     asyncResolutionOptions.length = 0;
   });
 
-  test("translates 'dev-bypass' to the real guardian principalId when auth is disabled", () => {
+  test("translates 'dev-bypass' to the real guardian principalId when auth is disabled", async () => {
     fakeHttpAuthDisabled = true;
-    fakeGuardianPrincipalId = "guardian-real-id";
-
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    const stream = handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "devbypass-client-001",
@@ -115,6 +103,8 @@ describe("events SSE registration — dev-bypass actor translation", () => {
       },
       { hub },
     );
+    pendingAsyncResolutions.shift()!("guardian-real-id");
+    await stream;
 
     const entry = hub.getClientById("devbypass-client-001");
     expect(entry?.actorPrincipalId).toBe("guardian-real-id");
@@ -125,14 +115,12 @@ describe("events SSE registration — dev-bypass actor translation", () => {
     ac.abort();
   });
 
-  test("registers without principalId when dev-bypass is set but no guardian is bound", () => {
+  test("registers without principalId when dev-bypass is set but no guardian is bound", async () => {
     fakeHttpAuthDisabled = true;
-    fakeGuardianPrincipalId = undefined;
-
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    const stream = handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "devbypass-client-002",
@@ -143,6 +131,8 @@ describe("events SSE registration — dev-bypass actor translation", () => {
       },
       { hub },
     );
+    pendingAsyncResolutions.shift()!(undefined);
+    await stream;
 
     const entry = hub.getClientById("devbypass-client-002");
     expect(entry).toBeDefined();
@@ -151,14 +141,13 @@ describe("events SSE registration — dev-bypass actor translation", () => {
     ac.abort();
   });
 
-  test("self-heals a cold-cache registration once the async guardian lookup resolves", async () => {
+  test("self-heals a registration that resolved without a principal once the retry lookup succeeds", async () => {
     fakeHttpAuthDisabled = true;
-    fakeGuardianPrincipalId = undefined; // cold cache: sync resolution misses
 
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    const stream = handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "heal-client-001",
@@ -169,6 +158,8 @@ describe("events SSE registration — dev-bypass actor translation", () => {
       },
       { hub },
     );
+    pendingAsyncResolutions.shift()!(undefined); // registration-time lookup misses
+    await stream;
 
     // Registered without a principal, heal lookup in flight.
     expect(hub.getActorPrincipalIdForClient("heal-client-001")).toBeUndefined();
@@ -186,14 +177,13 @@ describe("events SSE registration — dev-bypass actor translation", () => {
     ac.abort();
   });
 
-  test("does not start the heal lookup when the sync resolution already succeeded", () => {
+  test("does not start the heal lookup when the registration resolution succeeded", async () => {
     fakeHttpAuthDisabled = true;
-    fakeGuardianPrincipalId = "guardian-real-id"; // warm cache
 
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    const stream = handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "warm-client-001",
@@ -204,22 +194,22 @@ describe("events SSE registration — dev-bypass actor translation", () => {
       },
       { hub },
     );
+    pendingAsyncResolutions.shift()!("guardian-real-id");
+    await stream;
 
     expect(pendingAsyncResolutions).toHaveLength(0);
 
     ac.abort();
   });
 
-  test("does not start the heal lookup for connections without a dev-bypass principal", () => {
+  test("does not start the heal lookup for connections without a dev-bypass principal", async () => {
     fakeHttpAuthDisabled = true;
-    fakeGuardianPrincipalId = undefined;
-
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
     // Legacy connection with no actor-principal header at all: it registers
     // without a principal and must stay that way (no dev-bypass translation).
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "legacy-client-001",
@@ -240,12 +230,11 @@ describe("events SSE registration — dev-bypass actor translation", () => {
 
   test("a stale heal cannot patch the subscription that replaced it (reconnect race)", async () => {
     fakeHttpAuthDisabled = true;
-    fakeGuardianPrincipalId = undefined; // cold cache for the first connect
 
     const ac1 = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    const stream1 = handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "race-client-001",
@@ -256,13 +245,14 @@ describe("events SSE registration — dev-bypass actor translation", () => {
       },
       { hub },
     );
+    pendingAsyncResolutions.shift()!(undefined); // registration-time lookup misses
+    await stream1;
     expect(pendingAsyncResolutions).toHaveLength(1);
     const staleHeal = pendingAsyncResolutions.shift()!;
 
-    // Client reconnects before the first heal resolves; cache is warm now.
-    fakeGuardianPrincipalId = "guardian-current";
+    // Client reconnects before the first heal resolves; gateway is up now.
     const ac2 = new AbortController();
-    handleSubscribeAssistantEvents(
+    const stream2 = handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "race-client-001",
@@ -273,6 +263,8 @@ describe("events SSE registration — dev-bypass actor translation", () => {
       },
       { hub },
     );
+    pendingAsyncResolutions.shift()!("guardian-current");
+    await stream2;
 
     // The stale heal resolves late with a different value; it is keyed to
     // the disposed connection, so the live record must be untouched.
@@ -293,12 +285,11 @@ describe("events SSE registration — dev-bypass actor translation", () => {
     // principal-less rejects every host-proxy result it submits, so the heal
     // has to outlive one miss rather than stopping there.
     fakeHttpAuthDisabled = true;
-    fakeGuardianPrincipalId = undefined; // cold cache: sync resolution misses
 
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    const stream = handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "retry-client-001",
@@ -309,8 +300,10 @@ describe("events SSE registration — dev-bypass actor translation", () => {
       },
       { hub },
     );
+    pendingAsyncResolutions.shift()!(undefined); // registration-time lookup misses
+    await stream;
 
-    // First attempt fails (gateway not reachable yet).
+    // First heal attempt fails (gateway not reachable yet).
     expect(pendingAsyncResolutions).toHaveLength(1);
     pendingAsyncResolutions.shift()!(undefined);
     await flushMicrotasks();
@@ -332,6 +325,7 @@ describe("events SSE registration — dev-bypass actor translation", () => {
     // schedule, so a cached read would spend all attempts on the same answer
     // and never observe a binding created in between.
     expect(asyncResolutionOptions).toEqual([
+      undefined, // registration-time read may use the cache
       { forceRefresh: true },
       { forceRefresh: true },
     ]);
@@ -397,18 +391,16 @@ describe("events SSE registration — dev-bypass actor translation", () => {
     sub.dispose();
   });
 
-  test("does NOT translate when auth is enabled (production mode)", () => {
+  test("does NOT translate when auth is enabled (production mode)", async () => {
     // Defense in depth: make sure we never silently rewrite a real
     // principalId that legitimately happens to be the literal "dev-bypass"
     // string in a non-dev-bypass deployment. The translation is gated on
     // isHttpAuthDisabled() === true.
     fakeHttpAuthDisabled = false;
-    fakeGuardianPrincipalId = "guardian-real-id";
-
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "prod-client-003",
@@ -426,17 +418,15 @@ describe("events SSE registration — dev-bypass actor translation", () => {
     ac.abort();
   });
 
-  test("passes through non-dev-bypass principalId verbatim in dev-bypass mode", () => {
+  test("passes through non-dev-bypass principalId verbatim in dev-bypass mode", async () => {
     // Edge case: a service-token connection that happens to be made while
     // the daemon runs in DISABLE_HTTP_AUTH=true mode should still register
     // with its own principalId, not the guardian's.
     fakeHttpAuthDisabled = true;
-    fakeGuardianPrincipalId = "guardian-real-id";
-
     const ac = new AbortController();
     const hub = new AssistantEventHub();
 
-    handleSubscribeAssistantEvents(
+    await handleSubscribeAssistantEvents(
       {
         headers: {
           "x-cadet-client-id": "service-client-004",
