@@ -27,6 +27,7 @@ import { useSubagentStore } from "@/domains/chat/subagent-store";
 import { createReconcileOnReopen } from "@/domains/chat/streaming/reconcile-on-reopen";
 import { createSseEventConsumer } from "@/domains/chat/streaming/sse-event-consumer";
 import { endTurn } from "@/domains/chat/turn-coordinator";
+import { useWorkflowStore } from "@/domains/chat/workflow-store";
 import { useBusSubscription } from "@/hooks/use-bus-subscription";
 import { recordLifecycleDiagnostic } from "@/lib/diagnostics";
 import type { EventStream } from "@/lib/streaming/stream-transport";
@@ -232,6 +233,9 @@ export function useEventStream({
 
   useBusSubscription("sse.opened", (payload) => {
     reconcileHandler?.handleSseOpened(payload);
+    if (assistantId && payload.assistantId === assistantId) {
+      void useWorkflowStore.getState().reconcileActiveRuns(assistantId);
+    }
   });
 
   useBusSubscription("sse.closed", ({ reason }) => {

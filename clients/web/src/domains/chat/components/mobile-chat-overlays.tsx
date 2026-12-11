@@ -35,6 +35,7 @@ import { MobileWakeDetailOverlay } from "@/domains/chat/components/mobile-wake-d
 import { MobileWorkflowDetailOverlay } from "@/domains/chat/components/mobile-workflow-detail-overlay";
 import { useAppViewerRouteHandlers } from "@/domains/chat/hooks/use-app-viewer-route-handlers";
 import { useMobileOverlayTarget } from "@/domains/chat/hooks/use-mobile-overlay-target";
+import { useResumeWorkflow } from "@/domains/chat/hooks/use-resume-workflow";
 import { handleAppViewerAction } from "@/domains/chat/app-viewer-actions";
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
 
@@ -126,6 +127,8 @@ export function MobileChatOverlays() {
     (runId: string) => void useWorkflowStore.getState().abortRun(runId),
     [],
   );
+
+  const handleResumeWorkflow = useResumeWorkflow();
 
   const handleRequestWorkflowJournal = useCallback((runId: string) => {
     const aid = getActiveAssistantId();
@@ -223,6 +226,7 @@ export function MobileChatOverlays() {
         }
         onClose={handleCloseWorkflowDetail}
         onStop={handleStopWorkflow}
+        onResume={handleResumeWorkflow}
         onRequestJournal={handleRequestWorkflowJournal}
       />
       <MobileAcpRunDetailOverlay

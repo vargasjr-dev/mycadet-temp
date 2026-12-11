@@ -9,7 +9,13 @@
  */
 
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 
 mock.module("@/domains/chat/components/workflow-status-badge", () => ({
   WorkflowStatusBadge: ({ status }: { status: string }) => (
@@ -364,5 +370,39 @@ describe("WorkflowDetailPanel", () => {
       />,
     );
     expect(screen.queryByLabelText("Stop workflow")).toBeNull();
+  });
+
+  test("offers Resume only for an interrupted run, once per click", async () => {
+    const resumed: string[] = [];
+    let finish = () => {};
+    const onResume = (runId: string) => {
+      resumed.push(runId);
+      return new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    };
+    const panel = (status: WorkflowEntry["status"]) => (
+      <WorkflowDetailPanel
+        entry={makeEntry({ runId: "run-cut", status })}
+        onClose={noop}
+        onStop={noop}
+        onResume={onResume}
+      />
+    );
+    const { rerender } = render(panel("interrupted"));
+    const button = () => screen.getByRole("button", { name: "Resume" });
+    expect(screen.queryByLabelText("Stop workflow")).toBeNull();
+
+    fireEvent.click(button());
+    fireEvent.click(button());
+    expect(resumed).toEqual(["run-cut"]);
+
+    await act(async () => finish());
+    expect(button().hasAttribute("disabled")).toBe(false);
+
+    for (const status of ["running", "completed", "failed"] as const) {
+      rerender(panel(status));
+      expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+    }
   });
 });

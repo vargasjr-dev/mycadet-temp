@@ -1292,6 +1292,9 @@
     "input": "輸入",
     "noSubagentsYet": "尚未有子代理程式",
     "output": "輸出",
+    "resume": "繼續",
+    "resumeFailed": "無法繼續此工作流程。請再試一次。",
+    "resumeNeedsApproval": "此工作流程可能會進行變更，請讓助理來繼續它。助理會先徵求你的核准。",
     "stopWorkflow": "停止工作流程",
     "subagents": "子代理程式"
   },

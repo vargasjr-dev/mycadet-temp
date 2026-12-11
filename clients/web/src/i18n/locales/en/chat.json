@@ -1317,6 +1317,9 @@
     "input": "Input",
     "noSubagentsYet": "No subagents yet",
     "output": "Output",
+    "resume": "Resume",
+    "resumeFailed": "Couldn't resume the workflow. Try again.",
+    "resumeNeedsApproval": "This workflow can make changes, so ask your assistant to resume it. It will ask for your approval first.",
     "stopWorkflow": "Stop workflow",
     "subagents": "Subagents"
   },

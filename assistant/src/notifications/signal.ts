@@ -115,6 +115,10 @@ export const NOTIFICATION_SOURCE_EVENT_NAMES = [
   },
   { id: "activity.complete", description: "Background activity finished" },
   {
+    id: "workflow.interrupted",
+    description: "An assistant restart cut short one or more workflow runs",
+  },
+  {
     id: "activity.failed",
     description:
       "Background job execution failed (model_provider, exception, or timeout)",
