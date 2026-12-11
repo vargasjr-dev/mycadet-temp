@@ -598,7 +598,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-11-16T01:58:01.000Z"
+      "updatedAt": "2026-12-11T19:39:53.000Z"
     },
     {
       "id": "gmail-trigger",
@@ -741,7 +741,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-11-16T01:58:01.000Z"
+      "updatedAt": "2026-12-11T19:39:53.000Z"
     },
     {
       "id": "influencer",
@@ -919,7 +919,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-11-16T01:58:01.000Z"
+      "updatedAt": "2026-12-11T19:39:53.000Z"
     },
     {
       "id": "notion",
@@ -990,7 +990,7 @@
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-11-16T01:58:01.000Z"
+      "updatedAt": "2026-12-11T19:39:53.000Z"
     },
     {
       "id": "outlook-calendar",
@@ -1269,12 +1269,12 @@
             "Telegram group, supergroup, or channel messages not arriving"
           ],
           "avoid-when": [
-            "User wants to send/receive Telegram messages (use messaging skill instead)"
+            "User wants to send/receive Telegram messages"
           ]
         }
       },
       "compatibility": "Designed for Cadet personal assistants",
-      "updatedAt": "2026-11-16T01:58:01.000Z"
+      "updatedAt": "2026-12-11T19:39:53.000Z"
     },
     {
       "id": "twilio-setup",
