@@ -28,6 +28,12 @@ my-plugin/
 ├── apps/                      # Interactive apps served in the workspace panel
 │   └── my-app/
 │       └── src/               # (dist/ is generated — never committed)
+├── schedules/                 # Recurring prompts or scripts, one directory each
+│   └── my-schedule/
+│       ├── config.json
+│       └── index.md           # or index.sh
+├── commands/                  # Slash commands, one prompt file each
+│   └── my-command.md
 └── src/                       # Internal modules (NOT walked by the loader)
     └── state.ts
 ```
@@ -276,12 +282,10 @@ Reads and writes on the host conversation store (rows, message history, processi
 
 The assistant supports these surfaces today, but they are not yet contributed through the plugin system. They may be added in the future.
 
-| Surface        | What it does                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------- |
-| Schedules      | Cron-style triggers that fire on a recurring schedule.                                      |
-| Artifacts      | Versioned outputs the assistant produces and tracks (documents, diagrams, generated files). |
-| Prompts        | Reusable system prompt fragments and templates.                                             |
-| UIs            | Custom UI surfaces rendered in the conversation or workspace.                               |
-| Bin            | CLI commands the assistant exposes as tools.                                                |
-| Integrations   | OAuth-connected external services (Google, Linear, Slack, etc.) with credential management. |
-| Slash commands | Shortcuts triggered by typing `/` in the conversation, expanding into prompts or actions.   |
+| Surface      | What it does                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------- |
+| Artifacts    | Versioned outputs the assistant produces and tracks (documents, diagrams, generated files). |
+| Prompts      | Reusable system prompt fragments and templates.                                             |
+| UIs          | Custom UI surfaces rendered in the conversation or workspace.                               |
+| Bin          | CLI commands the assistant exposes as tools.                                                |
+| Integrations | OAuth-connected external services (Google, Linear, Slack, etc.) with credential management. |

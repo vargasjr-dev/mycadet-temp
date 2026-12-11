@@ -12,6 +12,10 @@ import {
 } from "../config/loader.js";
 import { orderProfileKeys } from "../config/profile-order.js";
 import { getConversationOverrideProfile } from "../persistence/conversation-crud.js";
+import {
+  listPluginSlashCommands,
+  resolvePluginSlashCommand,
+} from "../plugins/plugin-slash-commands.js";
 import { getConfiguredProviders } from "../providers/provider-availability.js";
 import { isPlainObject } from "../util/object.js";
 
@@ -298,6 +302,14 @@ const FORK_CAPABLE_INTERFACES = new Set<InterfaceId>([
 ]);
 
 function resolveCommandsList(context?: SlashContext): string[] {
+  const pluginLines = listPluginSlashCommands().map(
+    (command) =>
+      `/${command.name} — ${command.description ?? "Run this command"} (${command.pluginName} plugin)`,
+  );
+  return [...builtInCommandLines(context), ...pluginLines];
+}
+
+function builtInCommandLines(context?: SlashContext): string[] {
   const fallbackLines = [
     "/commands — List all available commands",
     "/compact — Force context compaction immediately",
@@ -390,9 +402,10 @@ export function classifySlash(
 
 /**
  * Resolve built-in slash commands (/models, /context, /status, /commands,
- * /compact, /clean). Returns `unknown` with a deterministic message,
- * `compact` for forced compaction, `clean` for injection stripping, or the
- * (possibly rewritten) content as `passthrough`.
+ * /compact, /clean) and plugin commands. Returns `unknown` with a
+ * deterministic message, `compact` for forced compaction, `clean` for
+ * injection stripping, or the (possibly rewritten) content as `passthrough`:
+ * a plugin command comes back as its expanded prompt.
  */
 export async function resolveSlash(
   content: string,
@@ -451,6 +464,13 @@ export async function resolveSlash(
       kind: "unknown",
       message: resolveCommandsList(context).join("\n"),
     };
+  }
+
+  // A plugin command (`commands/<name>.md`) expands into its prompt. Checked
+  // last, so a built-in always wins its name.
+  const pluginExpansion = resolvePluginSlashCommand(content);
+  if (pluginExpansion !== null) {
+    return { kind: "passthrough", content: pluginExpansion };
   }
 
   return { kind: "passthrough", content };

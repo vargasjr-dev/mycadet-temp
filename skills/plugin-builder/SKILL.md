@@ -51,6 +51,8 @@ A single plugin can contribute several different kinds of behavior. Each surface
 | [HTTP routes](references/routes.md)        | `routes/<path>.ts`      | Serve HTTP endpoints in the plugin's own `/x/plugins/<name>/` namespace (apps, local callers, and the handler behind public ingress).            |
 | [Channels](references/channels.md)         | `channels/ingress.json` | Declare public webhook and WebSocket routes that make the plugin a channel. The gateway verifies them and forwards to matching routes.           |
 | [Apps](references/apps.md)                 | `apps/<name>/`          | Ship persistent interactive apps (dashboards, trackers, visualizations) compiled from a Preact + TSX bundle and rendered in the workspace panel. |
+| [Schedules](references/schedules.md)       | `schedules/<name>/`     | Run a prompt or a script on a recurring schedule. Each declaration becomes a schedule the user can see and switch off.                           |
+| [Slash commands](references/commands.md)   | `commands/<name>.md`    | Add `/<name>` shortcuts that expand into a prompt the plugin wrote, with the text typed after the name as its arguments.                         |
 
 The two extensibility patterns serve different goals. **Plugins are for distribution**: you intend to share the capability, publish to the marketplace, or install it across multiple assistants. The plugin manifest (`package.json`), the `@mycadet/plugin-api` peer dependency, and the install flow exist to make a capability portable, versioned, and discoverable by others.
 
