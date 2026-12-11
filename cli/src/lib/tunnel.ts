@@ -1,3 +1,4 @@
+import { ensureAppServer } from "./servers/common.js";
 import { z } from "zod";
 import { TUNNEL_PROVIDERS } from "@mycadet/service-contracts/ingress";
 import { loadAllAssistants } from "@mycadet/local-mode";
@@ -194,6 +195,7 @@ export async function restartTunnel(): Promise<{ publicUrl: string }> {
   const provider =
     readRootProcesses().tunnel?.provider ?? DEFAULT_TUNNEL_PROVIDER;
   await stopTunnelProcess();
+  await ensureAppServer();
   return runProviderTunnel(provider);
 }
 

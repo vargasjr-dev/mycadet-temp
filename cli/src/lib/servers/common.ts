@@ -8,6 +8,7 @@
  * stays one-directional: bun -> common) and shares every contract with it.
  */
 
+import { appAuthFingerprint, initializeAppCredentials } from "./app-auth.js";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -198,6 +199,7 @@ export function appServerStatePath(): string {
 const AppServerStateSchema = z.object({
   listenPort: z.number(),
   remoteWebConfigHash: z.string().optional(),
+  authFingerprint: z.string().optional(),
   serve: z
     .object({
       webDistDir: z.string(),
@@ -553,7 +555,11 @@ export async function startAppServer(): Promise<StartAppServerResult> {
   );
   // A record without a fingerprint predates the field and counts as drifted
   // (see AppServerState).
-  const configMatches = recorded?.remoteWebConfigHash === fingerprint;
+  initializeAppCredentials();
+  const authFingerprint = appAuthFingerprint();
+  const authMatches = recorded?.authFingerprint === authFingerprint;
+  const configMatches =
+    authMatches && recorded?.remoteWebConfigHash === fingerprint;
   const alreadyRunning = (): AppServerAlreadyRunningResult => ({
     status: "already-running",
     listenPort: recorded?.listenPort ?? listenPort,
@@ -567,6 +573,8 @@ export async function startAppServer(): Promise<StartAppServerResult> {
     return alreadyRunning();
   }
   if (running && !(await stopAppServer()) && isAppServerRunning()) {
+    if (!authMatches)
+      throw new Error("Could not stop the app server to apply authentication.");
     return alreadyRunning();
   }
 
@@ -598,6 +606,7 @@ export async function startAppServer(): Promise<StartAppServerResult> {
   saveAppServerState({
     listenPort,
     remoteWebConfigHash: fingerprint,
+    authFingerprint,
     serve: {
       webDistDir,
       appDistDir,

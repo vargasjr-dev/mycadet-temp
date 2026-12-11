@@ -1,3 +1,4 @@
+import { resetAppCredentials } from "../lib/servers/app-auth.js";
 import { cliCommand } from "@mycadet/local-mode";
 import {
   ensureAppServer,
@@ -15,7 +16,7 @@ import { printRootProcessDetail } from "./ps.js";
 
 function printAppHelp(): void {
   console.log(
-    `Usage: ${cliCommand()} app start [options]\n       ${cliCommand()} app stop\n       ${cliCommand()} app status\n       ${cliCommand()} app restart`,
+    `Usage: ${cliCommand()} app start [options]\n       ${cliCommand()} app stop\n       ${cliCommand()} app status\n       ${cliCommand()} app restart\n       ${cliCommand()} app reset-password`,
   );
   console.log("");
   console.log(
@@ -24,7 +25,17 @@ function printAppHelp(): void {
   console.log(
     "for assistant management commands, and proxies all assistant-specific",
   );
-  console.log("APIs & webhooks to the correct Cadet.");
+  console.log("APIs to the correct Cadet.");
+  console.log(
+    "The first start prints the local app login. Default provider: local.",
+  );
+  console.log("Set CADET_APP_AUTH_PROVIDER=workos to use WorkOS AuthKit.");
+  console.log(
+    "WorkOS requires WORKOS_CLIENT_ID, WORKOS_API_KEY, CADET_APP_WORKOS_USER_ID,",
+  );
+  console.log(
+    "and CADET_APP_PUBLIC_URL (HTTPS). Register /_cadet/auth/callback at that origin.",
+  );
   console.log("");
   console.log(
     `The App server is spun up automatically as part of the \`${cliCommand()} tunnel start\` command.`,
@@ -101,6 +112,11 @@ export const app = Object.assign(
       return;
     }
     if (subcommand === "start") return startAppServer();
+    if (subcommand === "reset-password") {
+      resetAppCredentials();
+      if (isAppServerRunning()) await startAppServer();
+      return;
+    }
     if (subcommand === "stop") return stopAppServerCommand();
     if (subcommand === "status") {
       await printRootProcessDetail("app");

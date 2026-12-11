@@ -1,6 +1,11 @@
 /**
  * The App Server powered by Bun
  */
+import {
+  appAuthFingerprint,
+  createAppAuthorizer,
+  type AppAuthorizer,
+} from "./app-auth.js";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -258,7 +263,7 @@ async function serveStatic(
           pathname.slice("/assistant/assets/".length),
         ),
       },
-      "public, max-age=31536000, immutable",
+      "private, max-age=31536000, immutable",
     );
   }
   if (pathname.startsWith("/assistant/")) {
@@ -284,7 +289,7 @@ async function serveStatic(
     return staticResponse(
       request,
       { file: join(spec.appDistDir, pathname.slice(1)) },
-      "public, max-age=31536000, immutable",
+      "private, max-age=31536000, immutable",
     );
   }
   if (
@@ -322,6 +327,7 @@ type AppServerHandle = {
  */
 export function createAppServerHandler(
   spec: AppServerSpec,
+  authorize: AppAuthorizer,
 ): (request: Request, server?: AppServerHandle) => Promise<Response> {
   const allowedOrigins = appOrigins();
   return async function fetch(request, server) {
@@ -334,18 +340,24 @@ export function createAppServerHandler(
       `[${new Date().toISOString()}] [${request.method}] ${pathname}`,
     );
 
+    const authorized = await authorize(request);
+    if (authorized instanceof Response) return authorized;
+
     if ((request.headers.get("upgrade") ?? "") !== "" && server) {
-      return upgradeToGateway(request, server);
+      return upgradeToGateway(request, server, authorized.headers);
     }
 
-    const operated = await forwardOperatorRequest(request, {
+    const operated = await forwardOperatorRequest(authorized, {
       peer: server?.requestIP(request)?.address ?? null,
     });
     if (operated) {
-      return withAppOriginCors(operated, request, allowedOrigins);
+      const response = withAppOriginCors(operated, request, allowedOrigins);
+      const headers = new Headers(response.headers);
+      headers.set("Cache-Control", "private, no-store");
+      return new Response(response.body, { status: response.status, headers });
     }
 
-    const static_ = await serveStatic(request, spec);
+    const static_ = await serveStatic(authorized, spec);
     if (static_) return static_;
 
     return notFound();
@@ -365,7 +377,13 @@ function runAppServerChild(): void {
     console.error("No app server serve spec on record; refusing to serve.");
     process.exit(1);
   }
-  const handler = createAppServerHandler(spec);
+  if (state.authFingerprint !== appAuthFingerprint()) {
+    console.error(
+      "App server authentication configuration changed; refusing to serve.",
+    );
+    process.exit(1);
+  }
+  const handler = createAppServerHandler(spec, createAppAuthorizer());
   const websocket = gatewayRelayHandlers();
   const server = Bun.serve({
     port: state.listenPort,
@@ -398,7 +416,11 @@ type RelayData = {
  * tunnel-lost code the gateway's own bridge uses, so the client reads the
  * difference between "closed" and "lost".
  */
-function upgradeToGateway(request: Request, server: AppServerHandle): Response {
+function upgradeToGateway(
+  request: Request,
+  server: AppServerHandle,
+  authorizedHeaders: Headers,
+): Response {
   const url = new URL(request.url);
   // The relay targets the fronted assistant's gateway — the same live
   // lockfile resolution the web bundle's config rides. No entry, no
@@ -410,7 +432,7 @@ function upgradeToGateway(request: Request, server: AppServerHandle): Response {
   const target = new URL(`${url.pathname}${url.search}`, getGatewayUrl(entry));
   target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
   const headers: Record<string, string> = {};
-  request.headers.forEach((value, key) => {
+  authorizedHeaders.forEach((value, key) => {
     const lower = key.toLowerCase();
     if (
       lower === "host" ||

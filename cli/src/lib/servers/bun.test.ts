@@ -94,6 +94,7 @@ afterAll(() => {
   mock.module("../web-dist.js", () => realWebDist);
 });
 
+import { appAuthFingerprint } from "./app-auth.js";
 import { createAppServerHandler } from "./bun.js";
 import { DEFAULT_APP_SERVER_PORT } from "@mycadet/shared";
 import {
@@ -273,7 +274,7 @@ const EDGE_PEER_IP = "198.51.100.7";
  * tests pass a stub handle (the live child passes Bun's real server).
  */
 function handlerFor(fixture: HandlerFixture) {
-  const handler = createAppServerHandler(fixture);
+  const handler = createAppServerHandler(fixture, async (request) => request);
   const server = {
     requestIP: () => ({ address: EDGE_PEER_IP }),
   } as unknown as Parameters<ReturnType<typeof createAppServerHandler>>[1];
@@ -568,7 +569,7 @@ describe("the app server's routes", () => {
     expect(response.status).toBe(200);
     expect(await readBody(response)).toBe(APP_CHUNK_JS);
     expect(response.headers.get("cache-control")).toBe(
-      "public, max-age=31536000, immutable",
+      "private, max-age=31536000, immutable",
     );
   });
 
@@ -689,7 +690,7 @@ describe("the app server's routes", () => {
     expect(assets.status).toBe(200);
     expect(await readBody(assets)).toBe(WEB_CHUNK_JS);
     expect(assets.headers.get("cache-control")).toBe(
-      "public, max-age=31536000, immutable",
+      "private, max-age=31536000, immutable",
     );
 
     // Real files win under the baked base...
@@ -799,7 +800,7 @@ describe("the app server's routes", () => {
     makeWorkspace();
     const fixture = makeHandlerFixture();
     const upgraded: Array<{ data: unknown }> = [];
-    const handler = createAppServerHandler(fixture);
+    const handler = createAppServerHandler(fixture, async (request) => request);
     // A stub server handle: the live child passes Bun's real Server.
     const server = {
       requestIP: () => ({ address: EDGE_PEER_IP }),
@@ -932,9 +933,25 @@ function appConfigHash(fixture: HandlerFixture): string {
     .digest("hex");
 }
 
+const fixturePassword = "test-app-server-password";
+
+function writeAppCredentials(): string {
+  const dir = realHttpClient.resolveConfigDir();
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "app-server-auth.json"),
+    JSON.stringify({
+      passwordHash: createHash("sha256").update(fixturePassword).digest("hex"),
+      sessionKey: "ab".repeat(32),
+    }),
+  );
+  return appAuthFingerprint();
+}
+
 function writeRunningState(opts: {
   listenPort: number;
   remoteWebConfigHash?: string;
+  authentication?: false;
 }): number {
   const pid = 123_460;
   mkdirSync(getAppServerPaths().dir, { recursive: true });
@@ -943,6 +960,9 @@ function writeRunningState(opts: {
     JSON.stringify(
       {
         listenPort: opts.listenPort,
+        ...(opts.authentication === false
+          ? {}
+          : { authFingerprint: writeAppCredentials() }),
         ...(opts.remoteWebConfigHash === undefined
           ? {}
           : { remoteWebConfigHash: opts.remoteWebConfigHash }),
@@ -1107,6 +1127,25 @@ describe("startAppServer", () => {
     expect(fakePids.get(pid)?.alive).toBe(true);
   });
 
+  test("refuses to reuse an unauthenticated server that could not be stopped", async () => {
+    makeWorkspace();
+    seedAssistant();
+    const fixture = makeHandlerFixture();
+    mockDistsPresent(fixture);
+    const pid = writeRunningState({
+      listenPort: 7840,
+      remoteWebConfigHash: appConfigHash(fixture),
+      authentication: false,
+    });
+    fakePids.set(pid, { alive: true, unkillable: true });
+    installKillMock();
+
+    await expect(startAppServer()).rejects.toThrow(
+      "Could not stop the app server to apply authentication",
+    );
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
   test("an unreachable child rolls back to no server", async () => {
     makeWorkspace();
     seedAssistant();
@@ -1268,6 +1307,7 @@ describe("the live server child", () => {
       JSON.stringify(
         {
           listenPort: freePort,
+          authFingerprint: writeAppCredentials(),
           serve: {
             webDistDir: fixture.webDistDir,
             appDistDir: fixture.appDistDir,
@@ -1319,12 +1359,18 @@ describe("the live server child", () => {
       expect(pid).toBeGreaterThan(0);
       expect(child.pid).toBe(pid);
       // The shell document is served plain through the live socket...
-      const doc = await fetch(`http://127.0.0.1:${freePort}/`);
+      const url = `http://127.0.0.1:${freePort}`;
+      expect((await fetch(url)).status).toBe(401);
+      expect((await fetch(`${url}/v1/assistants/`)).status).toBe(401);
+      const headers = {
+        Authorization: `Basic ${Buffer.from(`cadet:${fixturePassword}`).toString("base64")}`,
+      };
+      const doc = await fetch(url, { headers });
       expect(doc.status).toBe(200);
       expect(await doc.text()).toBe(FAKE_APP_INDEX_HTML);
       // ...while the web mount's config is injected AT REQUEST TIME from
       // the lockfile.
-      const mount = await fetch(`http://127.0.0.1:${freePort}/web/assistant/`);
+      const mount = await fetch(`${url}/web/assistant/`, { headers });
       expect(mount.status).toBe(200);
       const mountBody = await mount.text();
       expect(mountBody).toContain("__CADET_CONFIG__");
