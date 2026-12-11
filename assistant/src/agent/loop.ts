@@ -2034,6 +2034,11 @@ export class AgentLoop {
         // instead. Reset per model call.
         let deferAssistantOutput = false;
 
+        // Set when a `pre-model-call` hook refuses this call: the loop then
+        // makes no provider call and ends the turn with this text as the
+        // reply. Reset per model call.
+        let hookRefusal: string | null = null;
+
         // Set once any visible assistant text reaches the client live this
         // model call. A deferred turn holds the live stream and a turn the
         // model leaves visibly empty streams nothing, so this stays false for
@@ -2134,6 +2139,7 @@ export class AgentLoop {
             systemPrompt: providerOptions.systemPrompt ?? null,
             modelProfile: effectiveOverrideProfile ?? null,
             deferAssistantOutput: false,
+            refusal: null,
           };
           const finalPreModelCtx = await traceAsyncSection(
             "agent-loop:pre-model-call-hook",
@@ -2173,11 +2179,38 @@ export class AgentLoop {
           // The hook owns the policy (it sees `callSite`/conversation and
           // self-gates); the loop honors whatever it decides.
           deferAssistantOutput = finalPreModelCtx.deferAssistantOutput;
+          const refusal =
+            typeof finalPreModelCtx.refusal === "string"
+              ? finalPreModelCtx.refusal.trim()
+              : "";
+          hookRefusal = refusal.length > 0 ? refusal : null;
         } catch (preModelCallError) {
           rlog.error(
             { err: preModelCallError },
             "pre-model-call hook failed — proceeding with the original request",
           );
+        }
+
+        // A hook refused the call: send nothing to the provider and end the
+        // turn with the refusal as the reply. The row reservation and the
+        // finalized message go through the same events a real reply does, so
+        // the refusal is persisted and shown like any assistant message; the
+        // completion carries no `model` because no provider served it.
+        if (hookRefusal !== null) {
+          rlog.info(
+            { turn: toolUseTurns, callSite: callSite ?? null },
+            "pre-model-call hook refused the call; ending the turn",
+          );
+          const refusalMessage: Message = {
+            role: "assistant",
+            content: [{ type: "text", text: hookRefusal }],
+          };
+          await onEvent({ type: "llm_call_started", callSite });
+          await onEvent({ type: "text_delta", text: hookRefusal });
+          history.push(refusalMessage);
+          await onEvent({ type: "message_complete", message: refusalMessage });
+          await stopTurn("refused_by_hook");
+          break;
         }
 
         if (onModelCallPrepared && !signal?.aborted) {

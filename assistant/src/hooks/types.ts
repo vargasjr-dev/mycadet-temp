@@ -399,7 +399,12 @@ export type AgentLoopExitReason =
   /** User cancellation observed while the catch handler synthesized an error turn. */
   | "aborted_via_error"
   /** An unhandled error ended the turn. */
-  | "error";
+  | "error"
+  /**
+   * A `pre-model-call` hook refused the call (set its `refusal`); no provider
+   * call was made and the refusal text is the turn's reply.
+   */
+  | "refused_by_hook";
 
 /**
  * Context passed to the `stop` hook — the loop's definitive terminal hook.
@@ -463,10 +468,12 @@ export interface StopContext extends StopInputContext, BaseHookContext {}
  * {@link callSite} / {@link conversationId} before acting.
  *
  * A hook may edit the outbound request by replacing {@link systemPrompt}, route
- * the call to a different inference profile via {@link modelProfile}, and opt
- * this turn into deferred output streaming via {@link deferAssistantOutput}.
- * Mutate the context in place or return a new one; throwing is contained by the
- * loop (the call proceeds with the original request).
+ * the call to a different inference profile via {@link modelProfile}, opt this
+ * turn into deferred output streaming via {@link deferAssistantOutput}, and
+ * refuse the call outright via {@link refusal}. Mutate the context in place or
+ * return a new one; throwing is contained by the loop (the call proceeds with
+ * the original request), so a hook that means to stop the call must set
+ * {@link refusal} rather than throw.
  */
 export interface PreModelCallInputContext {
   /** Conversation ID the call belongs to. */
@@ -507,6 +514,15 @@ export interface PreModelCallInputContext {
    * redaction that needs the full message — instead of leaking the raw stream.
    */
   deferAssistantOutput: boolean;
+  /**
+   * Seeded `null`. When a hook sets it to a non-empty string, the loop makes
+   * no provider call: it ends the turn with exit reason `refused_by_hook` and
+   * the string as the assistant's reply, so the user sees why. The lever a
+   * spending-cap or policy plugin uses to stop a call it must not make. Like
+   * every field here, self-gate on {@link callSite} / {@link conversationId}
+   * first. A whitespace-only value is treated as `null`.
+   */
+  refusal: string | null;
 }
 
 /**

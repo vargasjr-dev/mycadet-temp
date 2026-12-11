@@ -2571,6 +2571,93 @@ describe("agent loop output hooks", () => {
     expect(streamedText(events)).toContain(real);
     expect(streamedText(events)).not.toContain(placeholder);
   });
+
+  test("a pre-model-call refusal ends the turn without calling the provider", async () => {
+    registerOutputHookPlugin({
+      preModelCall: (ctx) => {
+        ctx.refusal = "  Today's spending cap of $5.00 is reached.  ";
+      },
+    });
+    const { provider, calls } = createMockProvider([textResponse("never")]);
+    const loop = new AgentLoop({
+      provider: provider,
+      systemPrompt: "system",
+      conversationId: "test-conversation",
+    });
+    const events: AgentEvent[] = [];
+    const { history } = await loop.run({
+      requestId: "test-request",
+      messages: [userMessage],
+      onEvent: collect(events),
+      trust: { sourceChannel: "cadet", trustClass: "unknown" },
+    });
+
+    expect(calls).toHaveLength(0);
+    const refusal = "Today's spending cap of $5.00 is reached.";
+    expect(textOf(lastAssistant(history).content)).toBe(refusal);
+    expect(streamedText(events)).toBe(refusal);
+    // The reply goes through the same row-reserve / finalize events as a
+    // real one, with no served model to stamp.
+    const started = events.findIndex((e) => e.type === "llm_call_started");
+    const completed = events.findIndex((e) => e.type === "message_complete");
+    expect(started).toBeGreaterThanOrEqual(0);
+    expect(completed).toBeGreaterThan(started);
+    const completion = events.find(
+      (e): e is Extract<AgentEvent, { type: "message_complete" }> =>
+        e.type === "message_complete",
+    );
+    expect(completion?.model).toBeUndefined();
+    const exits = events.filter((e) => e.type === "agent_loop_exit");
+    expect(exits).toEqual([
+      { type: "agent_loop_exit", reason: "refused_by_hook" },
+    ]);
+  });
+
+  test("a whitespace-only refusal is ignored and the call goes out", async () => {
+    registerOutputHookPlugin({
+      preModelCall: (ctx) => {
+        ctx.refusal = "   ";
+      },
+    });
+    const { provider, calls } = createMockProvider([textResponse("hello")]);
+    const loop = new AgentLoop({
+      provider: provider,
+      systemPrompt: "system",
+      conversationId: "test-conversation",
+    });
+    const { history } = await loop.run({
+      requestId: "test-request",
+      messages: [userMessage],
+      onEvent: collect([]),
+      trust: { sourceChannel: "cadet", trustClass: "unknown" },
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(textOf(lastAssistant(history).content)).toBe("hello");
+  });
+
+  test("a hook that throws instead of refusing does not stop the call", async () => {
+    registerOutputHookPlugin({
+      preModelCall: (ctx) => {
+        ctx.refusal = "would refuse";
+        throw new Error("hook bug");
+      },
+    });
+    const { provider, calls } = createMockProvider([textResponse("hello")]);
+    const loop = new AgentLoop({
+      provider: provider,
+      systemPrompt: "system",
+      conversationId: "test-conversation",
+    });
+    await loop.run({
+      requestId: "test-request",
+      messages: [userMessage],
+      onEvent: collect([]),
+      trust: { sourceChannel: "cadet", trustClass: "unknown" },
+    });
+
+    expect(calls).toHaveLength(1);
+  });
 });
 
 /**
@@ -7006,6 +7093,42 @@ describe("runAgentLoopImpl — per-conversation inferenceProfile", () => {
     expect(captured[0].resolvedOverrideProfile).toBe("quality-optimized");
     expect(captured[0].resolvedMaxInputTokens).toBe(50000);
     expect(ctx.currentTurnOverrideProfile).toBeUndefined();
+  });
+});
+
+describe("runAgentLoopImpl — a pre-model-call refusal", () => {
+  beforeEach(() => {
+    setConfig("llm", {});
+    setConfig("workspaceGit", { turnCommitMaxWaitMs: 10 });
+    setConfig("conversations", { skipAutoRetitling: true });
+  });
+
+  test("the refusal is persisted as the turn's assistant message", async () => {
+    const refusal = `Spending cap reached (${crypto.randomUUID()})`;
+    registerOutputHookPlugin({
+      preModelCall: (ctx) => {
+        ctx.refusal = refusal;
+      },
+    });
+    const { provider, calls } = createMockProvider([textResponse("never")]);
+    const ctx = makeCtx([], {
+      agentLoop: new AgentLoop({
+        provider,
+        systemPrompt: "system prompt",
+        conversationId: TEST_CONV_ID,
+      }),
+    });
+
+    await runAgentLoopImpl(ctx, "hello", "msg-1", () => {});
+
+    expect(calls).toHaveLength(0);
+    const persisted = conversationCrud
+      .getMessages(TEST_CONV_ID)
+      .filter(
+        (m) =>
+          m.role === "assistant" && JSON.stringify(m.content).includes(refusal),
+      );
+    expect(persisted).toHaveLength(1);
   });
 });
 
