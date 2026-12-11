@@ -61,7 +61,25 @@ jobs:
 
       - name: Lint and bundle release
         working-directory: clients/android
-        run: >-
-          ./gradlew
-          :app:lint${{ matrix.flavor }}Release
-          :app:bundle${{ matrix.flavor }}Release
+        env:
+          ANDROID_FLAVOR: ${{ matrix.flavor }}
+        run: |
+          gradle_log=$(mktemp)
+          trap 'rm -f "$gradle_log"' EXIT
+
+          for delay in 0 30 60; do
+            if (( delay > 0 )); then
+              echo "::warning::Maven Central rate-limited Gradle. Retrying in ${delay}s."
+              sleep "$delay"
+            fi
+
+            if ./gradlew ":app:lint${ANDROID_FLAVOR}Release" ":app:bundle${ANDROID_FLAVOR}Release" 2>&1 | tee "$gradle_log"; then
+              exit 0
+            else
+              gradle_status=${PIPESTATUS[0]}
+            fi
+
+            if (( delay == 60 )) || ! grep -Eq 'https://repo\.maven\.apache\.org/.*(status code 429|429 Too Many Requests)' "$gradle_log"; then
+              exit "$gradle_status"
+            fi
+          done

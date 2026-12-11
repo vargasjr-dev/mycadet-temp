@@ -6,6 +6,8 @@ on:
     paths:
       - 'clients/android/**'
       - '.github/actions/setup-android-sdk/**'
+      - '.github/workflows/android-checks.yaml'
+      - '.github/workflows/pr-android.yaml'
 
   workflow_dispatch:
 concurrency:
