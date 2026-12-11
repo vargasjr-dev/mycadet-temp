@@ -32,6 +32,7 @@ import {
   useViewerStore,
 } from "@/stores/viewer-store";
 import { useSubagentStore } from "@/domains/chat/subagent-store";
+import { useResumeWorkflow } from "@/domains/chat/hooks/use-resume-workflow";
 import { useWorkflowStore } from "@/domains/chat/workflow-store";
 import { useAcpRunStore } from "@/domains/chat/acp-run-store";
 import { useBackgroundTaskStore } from "@/domains/chat/background-task-store";
@@ -291,6 +292,8 @@ export function ChatContentLayout(props: ChatMainPanelProps) {
     (runId: string) => void useWorkflowStore.getState().abortRun(runId),
     [],
   );
+
+  const onResumeWorkflow = useResumeWorkflow();
 
   const onRequestWorkflowJournal = useCallback((runId: string) => {
     const aid = getActiveAssistantId();
@@ -673,6 +676,7 @@ export function ChatContentLayout(props: ChatMainPanelProps) {
             entry={workflowById[activeWorkflowRunId]}
             onClose={onCloseWorkflowDetail}
             onStop={onStopWorkflow}
+            onResume={onResumeWorkflow}
             onRequestJournal={onRequestWorkflowJournal}
           />
         </LazyBoundary>

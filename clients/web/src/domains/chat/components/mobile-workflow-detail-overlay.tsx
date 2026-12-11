@@ -16,6 +16,8 @@ interface MobileWorkflowDetailOverlayProps {
   onClose: () => void;
   /** Stop a running workflow. */
   onStop?: (runId: string) => void;
+  /** Resume a run that an assistant restart interrupted. */
+  onResume?: (runId: string) => Promise<void>;
   /** Request journal fetch for a workflow run. */
   onRequestJournal?: (runId: string) => void;
 }
@@ -25,6 +27,7 @@ export function MobileWorkflowDetailOverlay({
   entry,
   onClose,
   onStop,
+  onResume,
   onRequestJournal,
 }: MobileWorkflowDetailOverlayProps) {
   return (
@@ -34,6 +37,7 @@ export function MobileWorkflowDetailOverlay({
           entry={value}
           onClose={onClose}
           onStop={onStop}
+          onResume={onResume}
           onRequestJournal={onRequestJournal}
         />
       )}
