@@ -40,10 +40,15 @@ To say something in a chat, use 'send' rather than 'request': it goes
 through the channel's transport, so the post is threaded and rendered like
 every other message the assistant sends there, and it is recorded.
 
+When a message someone sent the assistant cannot be answered, it is retried
+for a few minutes and then set aside. 'failures' lists those messages and
+'retry' tries them again.
+
 Examples:
   $ assistant channels list
   $ assistant channels get slack
   $ assistant channels send slack C0123456789 --text 'deploy is green'
+  $ assistant channels failures
   $ assistant channels request slack /auth.test --json
   $ assistant channels request slack -X POST \\
       -d '{"channel":"D0123456789","limit":20}' /conversations.history --json`,
@@ -154,6 +159,76 @@ Examples:
   $ assistant channels send slack C0123456789 --thread 1700000000.000100 \
       --text 'and the smoke tests passed'
   $ assistant channels send telegram 123456789 --text 'morning' --json`,
+    },
+    {
+      name: "failures",
+      description:
+        "List incoming messages the assistant could not answer and stopped retrying",
+      options: [
+        {
+          flags: "--channel <channel>",
+          description: "Only messages from this channel.",
+        },
+        {
+          flags: "--since <duration>",
+          description:
+            "Only messages received within this long (30m, 6h, 48h).",
+        },
+        {
+          flags: "--json",
+          description: "Machine-readable compact JSON output",
+        },
+      ],
+      helpText: `
+Each entry names what failed: the message was never processed, or a reply
+was written but did not reach the channel. It also shows the number of
+attempts and the last error. Newest first.
+
+Examples:
+  $ assistant channels failures
+  $ assistant channels failures --channel telegram --since 24h --json`,
+    },
+    {
+      name: "retry",
+      args: "[ids...]",
+      description: "Try failed incoming messages again",
+      options: [
+        {
+          flags: "--all",
+          description:
+            "Retry every failed message received in the last 24h. Narrow or widen with --channel and --since.",
+        },
+        {
+          flags: "--channel <channel>",
+          description: "With --all: only messages from this channel.",
+        },
+        {
+          flags: "--since <duration>",
+          description:
+            "With --all: messages received within this long (30m, 6h, 48h). Default: 24h.",
+        },
+        {
+          flags: "--json",
+          description: "Machine-readable compact JSON output",
+        },
+      ],
+      helpText: `
+Puts failed messages back in the retry queue, with a full set of attempts. A
+message that was never processed gets a new turn; one whose reply was not
+delivered has only the delivery repeated. Fix the cause shown by
+'assistant channels failures' first, or the message will fail again.
+
+A successful retry posts a reply people will read, so this is classified
+high risk and asks for approval. Check how old a message is before retrying
+it: the reply arrives now, not when it was asked for.
+
+Arguments:
+  [ids...]  Message ids from 'assistant channels failures'.
+
+Examples:
+  $ assistant channels retry 0199f2c4-6f0e-7b5d-9d0c-2f3b8a1c4e11
+  $ assistant channels retry --all --channel telegram
+  $ assistant channels retry --all --since 48h --json`,
     },
     {
       name: "list",

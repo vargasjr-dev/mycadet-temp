@@ -1200,6 +1200,48 @@ describe("channel-delivery-store", () => {
     expect(deadLetters[0].externalMessageId).toBe("msg-1");
   });
 
+  test("getDeadLetterEvents says what failed and whether a retry can work, newest first", () => {
+    const unprocessed = recordInbound("telegram", "chat-1", "msg-1");
+    recordProcessingFailure(unprocessed.eventId, { status: 400 });
+
+    const undelivered = recordInbound("telegram", "chat-1", "msg-2");
+    storePayload(undelivered.eventId, { content: "hello" });
+    markProcessed(undelivered.eventId);
+    recordDeliveryFailure(undelivered.eventId, { status: 400 });
+    getDb()
+      .update(channelInboundEvents)
+      .set({ createdAt: Date.now() + 1_000 })
+      .where(eq(channelInboundEvents.id, undelivered.eventId))
+      .run();
+
+    expect(
+      getDeadLetterEvents().map(
+        ({ id, stage, processingAttempts, deliveryAttempts, replayable }) => ({
+          id,
+          stage,
+          processingAttempts,
+          deliveryAttempts,
+          replayable,
+        }),
+      ),
+    ).toEqual([
+      {
+        id: undelivered.eventId,
+        stage: "delivery",
+        processingAttempts: 0,
+        deliveryAttempts: 1,
+        replayable: true,
+      },
+      {
+        id: unprocessed.eventId,
+        stage: "processing",
+        processingAttempts: 1,
+        deliveryAttempts: 0,
+        replayable: false,
+      },
+    ]);
+  });
+
   test("replayDeadLetters resets dead-lettered events to failed for retry", () => {
     const r1 = recordInbound("telegram", "chat-1", "msg-1");
     const r2 = recordInbound("telegram", "chat-1", "msg-2");

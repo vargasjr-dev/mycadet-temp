@@ -441,6 +441,11 @@ describe("command-registry", () => {
         expect(getAssistantPath("channels send").baseRisk).toBe("high");
       });
 
+      test("retrying failed channel messages is high risk, listing them is not", () => {
+        expect(getAssistantPath("channels retry").baseRisk).toBe("high");
+        expect(getAssistantPath("channels failures").baseRisk).toBe("low");
+      });
+
       test("assistant oauth request as a channel bot escalates to high, keyed on the contract's map", () => {
         const requestSpec = oauthSpec.subcommands!.request;
         const botRule = requestSpec.argRules!.find(

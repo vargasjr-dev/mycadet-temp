@@ -5,6 +5,8 @@
  *   get <channel>                 : detailed live snapshot of a single channel
  *   request <channel> <url>       : call the channel's platform API as its bot
  *   send <channel> <chat-id>      : post text to a chat, recorded
+ *   failures                      : messages the assistant gave up on
+ *   retry <id...> | --all         : put failed messages back in the queue
  *
  * `get` always re-runs remote probes (it invalidates the readiness cache
  * before reading), so the CLI answer matches the live source-of-truth.
@@ -30,6 +32,10 @@ import { applyCommandHelp, subcommand } from "../../lib/cli-command-help.js";
 import { registerCommand } from "../../lib/register-command.js";
 import { log } from "../../logger.js";
 import { shouldOutputJson, writeOutput } from "../../output.js";
+import {
+  registerChannelsFailuresCommand,
+  registerChannelsRetryCommand,
+} from "./failures.js";
 import { CHANNELS_PLUGIN_SEARCH_HINT, channelsHelp } from "./index.help.js";
 import { registerChannelsRequestCommand } from "./request.js";
 import { registerChannelsSendCommand } from "./send.js";
@@ -227,6 +233,13 @@ export function registerChannelsCommand(
       // -----------------------------------------------------------------------
 
       registerChannelsSendCommand(channels);
+
+      // -----------------------------------------------------------------------
+      // failures / retry: messages the assistant gave up on
+      // -----------------------------------------------------------------------
+
+      registerChannelsFailuresCommand(channels);
+      registerChannelsRetryCommand(channels);
     },
   });
 }
