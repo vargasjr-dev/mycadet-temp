@@ -33,6 +33,7 @@ import type {
 } from "../types.js";
 import {
   appendPlainTextFallback,
+  failedSend,
   rendersActions,
   resolveMessageText,
 } from "./shared.js";
@@ -128,7 +129,6 @@ export class DiscordAdapter implements ChannelAdapter {
       // (in-place withdrawal when the request resolves elsewhere).
       return { success: true, messageId: sent.lastMessageId };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
       // A missing bot token means the operator simply hasn't configured
       // Discord; it is not a code fault, so log it at warn to keep it out
       // of error telemetry. Genuine and transient failures stay at error so
@@ -138,7 +138,7 @@ export class DiscordAdapter implements ChannelAdapter {
         { err, sourceEventName: payload.sourceEventName, guardianUserId },
         "Failed to deliver Discord notification",
       );
-      return { success: false, error: message };
+      return failedSend(err, messageText);
     }
   }
 

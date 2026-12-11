@@ -52,10 +52,11 @@ import type {
   NotificationSourceChannel,
   RoutingIntent,
 } from "./signal.js";
-import type {
-  NotificationChannel,
-  NotificationDeliveryResult,
-  NotificationReceiptClass,
+import {
+  type NotificationChannel,
+  type NotificationDeliveryResult,
+  type NotificationReceiptClass,
+  RETRY_LATER_ERROR_CODE,
 } from "./types.js";
 
 const log = getLogger("emit-signal");
@@ -316,13 +317,18 @@ function emitOutcome(
 /**
  * True when at least one channel adapter has already been handed the signal.
  * `sent` is a completed delivery; `pending` is the cloud push that passed
- * its outcome deadline and is still in flight. Both mean a retry would
- * re-deliver.
+ * its outcome deadline and is still in flight. A failure marked for another
+ * attempt is sent by the retry sweep. All three mean a retry would re-deliver.
  */
 function hasChannelSideEffect(
   results: readonly NotificationDeliveryResult[],
 ): boolean {
-  return results.some((r) => r.status === "sent" || r.status === "pending");
+  return results.some(
+    (r) =>
+      r.status === "sent" ||
+      r.status === "pending" ||
+      r.errorCode === RETRY_LATER_ERROR_CODE,
+  );
 }
 
 /**

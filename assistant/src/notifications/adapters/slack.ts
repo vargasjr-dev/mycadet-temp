@@ -41,6 +41,7 @@ import type {
 } from "../types.js";
 import {
   appendPlainTextFallback,
+  failedSend,
   rendersActions,
   resolveMessageText,
 } from "./shared.js";
@@ -477,12 +478,11 @@ export class SlackAdapter implements ChannelAdapter {
 
       return { success: true, messageId: result.ts };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
       log.error(
         { err, sourceEventName: payload.sourceEventName, chatId },
         "Failed to deliver Slack notification",
       );
-      return { success: false, error: message };
+      return failedSend(err, messageText);
     }
   }
 

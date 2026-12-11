@@ -31,6 +31,12 @@ export type NotificationDeliveryStatus = z.infer<
   typeof NotificationDeliveryStatusSchema
 >;
 
+/**
+ * `error_code` of a failed delivery that should be sent again: the provider
+ * did not accept it, and the notification is worth sending late.
+ */
+export const RETRY_LATER_ERROR_CODE = "retry_later";
+
 export const NotificationDeliveryResultSchema = z.object({
   channel: z.string(),
   destination: z.string(),
@@ -68,6 +74,11 @@ export const DeliveryResultSchema = z.object({
   /** Delivery was intentionally suppressed before the provider accepted it. */
   skipped: z.boolean().optional(),
   error: z.string().optional(),
+  /**
+   * Set on a failure the provider certainly did not accept, so sending the
+   * same notification again later cannot post it twice.
+   */
+  undelivered: z.boolean().optional(),
   messageId: z.string().optional(),
   /** Set only by the cloud push adapter: true when the cloud accepted
    *  at least one device push for delivery (not proof of device receipt). */

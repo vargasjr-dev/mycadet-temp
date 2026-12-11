@@ -40,6 +40,8 @@ import {
   type LiveVoiceConnection,
 } from "../live-voice/live-voice-connection.js";
 import { getLiveVoiceSessionManager } from "../live-voice/live-voice-manager.js";
+import { sweepUndeliveredNotifications } from "../notifications/delivery-retry.js";
+import { getBroadcaster } from "../notifications/emit-signal.js";
 import { resolveStreamingTranscriber } from "../providers/speech-to-text/resolve.js";
 import {
   startPluginScheduleReconcileSweep,
@@ -672,6 +674,13 @@ export class RuntimeHttpServer {
     this.sweepsStarted = true;
     if (!this.retrySweepTimer) {
       this.retrySweepTimer = setInterval(() => {
+        // Ahead of the channel sweep's guard: replaying a message can take
+        // minutes, and an urgent notification should not wait for it.
+        if (getDbMigrationReadiness().ready) {
+          void sweepUndeliveredNotifications(getBroadcaster()).catch((err) => {
+            log.error({ err }, "Notification retry sweep failed");
+          });
+        }
         if (this.sweepInProgress) {
           return;
         }
