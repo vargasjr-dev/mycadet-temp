@@ -25,6 +25,7 @@ import type {
 } from "../types.js";
 import {
   appendPlainTextFallback,
+  failedSend,
   rendersActions,
   resolveMessageText,
 } from "./shared.js";
@@ -90,7 +91,6 @@ export class TelegramAdapter implements ChannelAdapter {
 
       return { success: true, messageId: sent.lastMessageId };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
       // A missing bot token means the operator simply hasn't configured
       // Telegram; it is not a code fault, so log it at warn to keep it out
       // of error telemetry. Genuine and transient failures (e.g. an
@@ -100,7 +100,7 @@ export class TelegramAdapter implements ChannelAdapter {
         { err, sourceEventName: payload.sourceEventName, chatId },
         "Failed to deliver Telegram notification",
       );
-      return { success: false, error: message };
+      return failedSend(err, messageText);
     }
   }
 

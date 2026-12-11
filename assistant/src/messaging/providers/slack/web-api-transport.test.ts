@@ -127,6 +127,7 @@ describe("rawSlackRequest", () => {
     const err = await captureSlackApiError(promise);
     expect(err.status).toBe(503);
     expect(err.slackError).toBe("http_503");
+    expect(err.refused).toBe(true);
     expect(calls).toBe(4);
   }, 10_000);
 

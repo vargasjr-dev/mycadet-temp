@@ -12,6 +12,7 @@
  * fourth copy of the loop.
  */
 
+import { getErrorCode } from "../../util/error-details.js";
 import { parseRetryAfterMs } from "../../util/retry.js";
 
 /**
@@ -27,6 +28,40 @@ export const MAX_TIMER_DELAY_MS = 2_147_483_647;
  */
 export function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500;
+}
+
+/**
+ * Whether a status says the provider did not take the request: it was rate
+ * limited, or a proxy answered for a backend that was down. A 500 or 504 can
+ * follow work that was already done.
+ */
+export function isRefusedStatus(status: number): boolean {
+  return status === 429 || status === 502 || status === 503;
+}
+
+/**
+ * Whether a transport error means no connection was made, so nothing was
+ * sent. A timeout or a reset can come after the provider read the request.
+ */
+export function isConnectFailure(err: unknown): boolean {
+  const code = getErrorCode(err);
+  return (
+    code === "ConnectionRefused" ||
+    code === "ECONNREFUSED" ||
+    code === "ENOTFOUND"
+  );
+}
+
+/** A provider call that still failed after its retries. */
+export class ProviderUnavailableError extends Error {
+  constructor(
+    message: string,
+    /** True when no attempt can have reached the provider's backend. */
+    readonly refused: boolean,
+  ) {
+    super(message);
+    this.name = "ProviderUnavailableError";
+  }
 }
 
 /**
@@ -138,6 +173,7 @@ export async function retryableCall<T>(call: RetryableCall<T>): Promise<T> {
 
   let lastError: Error | null = null;
   let retryAfter: string | null = null;
+  let refused = true;
 
   for (let attempt = 0; attempt <= call.maxRetries; attempt++) {
     if (attempt > 0) {
@@ -158,6 +194,7 @@ export async function retryableCall<T>(call: RetryableCall<T>): Promise<T> {
       response = await call.doFetch();
     } catch (err) {
       const message = redact(err instanceof Error ? err.message : String(err));
+      refused &&= isConnectFailure(err);
       lastError = new Error(
         `${provider} ${operation} request failed: ${message}`,
       );
@@ -188,6 +225,7 @@ export async function retryableCall<T>(call: RetryableCall<T>): Promise<T> {
 
     retryAfter =
       retryAfterFrom?.(response, body) ?? response.headers.get("retry-after");
+    refused &&= isRefusedStatus(response.status);
     lastError = new Error(message);
     log.warn(
       { status: response.status, attempt, operation, retryAfter },
@@ -195,5 +233,8 @@ export async function retryableCall<T>(call: RetryableCall<T>): Promise<T> {
     );
   }
 
-  throw lastError ?? new Error(`${provider} ${operation} failed after retries`);
+  throw new ProviderUnavailableError(
+    lastError?.message ?? `${provider} ${operation} failed after retries`,
+    lastError !== null && refused,
+  );
 }

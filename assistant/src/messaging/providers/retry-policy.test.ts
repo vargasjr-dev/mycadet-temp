@@ -7,6 +7,7 @@ import {
   computeRetryDelayMs,
   isRetryableStatus,
   MAX_TIMER_DELAY_MS,
+  ProviderUnavailableError,
   retryableCall,
 } from "./retry-policy.js";
 
@@ -251,5 +252,35 @@ describe("retryableCall", () => {
       }),
     );
     expect(result).toBe("empty");
+  });
+
+  test("reports whether any attempt may have reached the provider", async () => {
+    const connectFailure = Object.assign(new Error("Unable to connect"), {
+      code: "ConnectionRefused",
+    });
+    const timeout = new DOMException("timed out", "TimeoutError");
+    const refusedAfter = async (attempts: Array<number | Error>) => {
+      const queue = [...attempts];
+      const err: unknown = await retryableCall(
+        spec({
+          doFetch: async () => {
+            const next = queue.shift();
+            if (next instanceof Error) {
+              throw next;
+            }
+            return new Response("", { status: next });
+          },
+        }),
+      ).catch((e: unknown) => e);
+      return err instanceof ProviderUnavailableError ? err.refused : undefined;
+    };
+
+    expect(await refusedAfter([503, 429, 502])).toBe(true);
+    expect(
+      await refusedAfter([connectFailure, connectFailure, connectFailure]),
+    ).toBe(true);
+    // One doubtful attempt is enough, even when later ones were refused.
+    expect(await refusedAfter([timeout, 503, 503])).toBe(false);
+    expect(await refusedAfter([500, connectFailure, 503])).toBe(false);
   });
 });

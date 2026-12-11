@@ -2,9 +2,15 @@
  * Shared adapter utilities — functions used by multiple channel adapters.
  */
 
+import {
+  isConnectFailure,
+  ProviderUnavailableError,
+} from "../../messaging/providers/retry-policy.js";
+import { SlackApiError } from "../../messaging/providers/slack/web-api-transport.js";
+import { BackendUnavailableError } from "../../util/errors.js";
 import { isConversationSeedSane } from "../conversation-seed-composer.js";
 import { nonEmpty } from "../notification-utils.js";
-import type { ChannelDeliveryPayload } from "../types.js";
+import type { ChannelDeliveryPayload, DeliveryResult } from "../types.js";
 
 /**
  * Resolve the primary message text for a notification delivery.
@@ -32,6 +38,30 @@ export function resolveMessageText(payload: ChannelDeliveryPayload): string {
   }
 
   return payload.sourceEventName.replace(/[._]/g, " ");
+}
+
+/**
+ * Text up to this length goes out as one post on every channel, with room for
+ * rendering. Longer text may be split, and a failure partway leaves the first
+ * posts delivered.
+ */
+const SINGLE_POST_MAX_CHARS = 1_500;
+
+function isRefused(err: unknown): boolean {
+  if (err instanceof ProviderUnavailableError || err instanceof SlackApiError) {
+    return err.refused;
+  }
+  // The credential store was unreachable, so the call was never made.
+  return err instanceof BackendUnavailableError || isConnectFailure(err);
+}
+
+/** The result for a send that threw while posting `messageText`. */
+export function failedSend(err: unknown, messageText: string): DeliveryResult {
+  return {
+    success: false,
+    error: err instanceof Error ? err.message : String(err),
+    undelivered: messageText.length <= SINGLE_POST_MAX_CHARS && isRefused(err),
+  };
 }
 
 /**
