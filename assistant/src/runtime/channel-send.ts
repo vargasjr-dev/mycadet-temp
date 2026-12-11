@@ -2,10 +2,7 @@
  * A model-directed text send to a channel chat, through the channel's
  * transport, recorded after the channel acknowledges it.
  *
- * This is the one send implementation per addressable channel. The
- * messaging tool's channel branch and the `channels send` route both call
- * it, so a send costs the same and leaves the same record whichever door it
- * came through. The transport owns the routing: the caller names a neutral
+ * The `channels send` route calls this function. The caller names a neutral
  * target, the transport resolves it into its own callback context, and
  * nothing here switches on a channel's name.
  *

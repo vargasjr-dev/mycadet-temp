@@ -2,7 +2,7 @@
 
 /**
  * Outlook email composition and sending operations.
- * Subcommands: draft, send-draft, forward, trash
+ * Subcommands: draft, send-draft, forward, archive, trash
  */
 
 import {
@@ -87,6 +87,7 @@ Subcommands:
   draft        Create an email draft
   send-draft   Send an existing draft
   forward      Forward a message
+  archive      Move selected messages to Archive
   trash        Move a message to trash
 
 Run with <subcommand> --help for subcommand-specific options.`);
@@ -349,36 +350,48 @@ Options:
 }
 
 // ---------------------------------------------------------------------------
-// trash
+// archive and trash
 // ---------------------------------------------------------------------------
 
-async function trash(argv: string[]): Promise<void> {
+async function moveMessages(
+  action: "archive" | "trash",
+  argv: string[],
+): Promise<void> {
+  const archive = action === "archive";
   const args = parseArgs(argv);
 
   if (args["help"]) {
-    console.log(`Usage: outlook-email.ts trash --message-id <id>
+    console.log(`Usage: outlook-email.ts ${action} --message-id <id>
 
 Options:
-  --message-id  ID of the message to trash (required)
+  --message-id  ${archive ? "Comma-separated message IDs to archive" : "ID of the message to trash"} (required)
   --account     Outlook account to use`);
     return;
   }
 
   const messageId = requireArg(args, "message-id");
   const account = optionalArg(args, "account");
-
-  const response = await graphPost(
-    `/v1.0/me/messages/${encodeURIComponent(messageId)}/move`,
-    { destinationId: "deleteditems" },
-    account,
-  );
-
-  if (!response.ok) {
-    printError(`Failed to trash message: status ${response.status}`);
-    return;
+  const ids = archive ? [...new Set(parseCsv(messageId))] : [messageId];
+  if (ids.some((id) => !id || id === "." || id === "..")) {
+    return printError("Invalid message ID");
   }
 
-  ok({ trashed: true, messageId });
+  let moved = 0;
+  for (const id of ids) {
+    const response = await graphPost(
+      `/v1.0/me/messages/${encodeURIComponent(id)}/move`,
+      { destinationId: archive ? "archive" : "deleteditems" },
+      account,
+    );
+    if (!response.ok) {
+      return printError(
+        `Failed to ${action} message: status ${response.status}. Moved ${moved} of ${ids.length}.`,
+      );
+    }
+    moved++;
+  }
+
+  ok(archive ? { archived: moved } : { trashed: true, messageId });
 }
 
 // ---------------------------------------------------------------------------
@@ -403,8 +416,9 @@ async function main(): Promise<void> {
     case "forward":
       await forward(process.argv.slice(3));
       break;
+    case "archive":
     case "trash":
-      await trash(process.argv.slice(3));
+      await moveMessages(command, process.argv.slice(3));
       break;
     default:
       printError(`Unknown subcommand: ${command}. Use --help for usage.`);

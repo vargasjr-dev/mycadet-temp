@@ -30,11 +30,8 @@ export function DeveloperGuideFeaturesContent() {
             Cadet integrates with third-party services via OAuth2, each exposed as a bundled skill with its own set of tools.
           </p>
           <p className="mb-4 text-zinc-600">
-            The unified messaging layer provides platform-agnostic tools (<code className="text-sm">messaging_send</code>,{" "}
-            <code className="text-sm">messaging_read</code>, <code className="text-sm">messaging_search</code>) that delegate to
-            provider adapters for Gmail, Slack, and Telegram. Platform-specific tools (e.g.{" "}
-            <code className="text-sm">gmail_archive</code>) extend beyond the
-            generic interface.
+            Use <code className="text-sm">assistant channels send</code> to post to a connected chat.
+            The Gmail and Outlook skills handle mailbox operations, including drafts and replies.
           </p>
           <p className="mb-4 text-zinc-600">
             Connect via the Settings UI or the <code className="text-sm">integration_connect</code> HTTP endpoint.

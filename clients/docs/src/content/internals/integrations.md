@@ -8,28 +8,13 @@ The integration framework lets Cadet connect to third-party services via OAuth2.
 
 - **Secrets never reach the LLM** — OAuth tokens are stored in the credential vault and accessed exclusively through the `TokenManager`, which provides tokens to tool executors via `withValidToken()`. The LLM never sees raw tokens.
 - **PKCE or client_secret flows** — Desktop apps use PKCE by default (S256). Providers that require a client secret (e.g. Slack) pass it during the OAuth2 flow and store it in credential metadata for autonomous refresh.
-- **Unified messaging layer** — All messaging platforms implement the `MessagingProvider` interface. Generic tools delegate to the provider, so adding a new platform is just implementing one adapter + an OAuth setup skill.
-- **Provider registry** — Messaging providers register at daemon startup. The registry tracks which providers have stored credentials, enabling auto-selection when only one is connected.
+- **Unified messaging layer** — All messaging platforms implement the `MessagingProvider` interface. The registry lists connected providers. Use the channels CLI for chat delivery and provider skills for mailbox operations.
 
 ### Unified Messaging Architecture
 
 ```mermaid
 graph TB
-    subgraph "Messaging Skill (bundled-skills/messaging/)"
-        MSG_SKILL_MD["SKILL.md<br/>agent instructions"]
-        MSG_TOOLS_JSON["TOOLS.json<br/>tool manifest"]
-        AUTH_TEST["messaging_auth_test"]
-        LIST["messaging_list_conversations"]
-        READ["messaging_read"]
-        SEARCH["messaging_search"]
-        SEND["messaging_send (+ reply via thread_id)"]
-        MARK_READ["messaging_mark_read"]
-        STYLE["messaging_analyze_style"]
-        DRAFT["messaging_draft"]
-        SENDER_DIGEST["messaging_sender_digest"]
-        ARCHIVE_BY_SENDER["messaging_archive_by_sender"]
-        SHARED["shared.ts<br/>resolveProvider + getProviderConnection"]
-    end
+    CHANNELS["assistant channels send"] --> TRANSPORT["Channel transport"]
 
     subgraph "Slack Skill (skills/slack/)"
         SLACK_SKILL_MD["SKILL.md<br/>agent instructions"]
@@ -53,8 +38,6 @@ graph TB
         PROVIDER_IF["MessagingProvider interface"]
         REGISTRY["Provider Registry"]
         TYPES["Platform-agnostic types<br/>Conversation, Message, SearchResult"]
-        STYLE_ANALYZER["Style Analyzer"]
-        DRAFT_STORE["Draft Store"]
     end
 
     subgraph "Provider Adapters"
@@ -69,19 +52,15 @@ graph TB
         TELEGRAM_API["Telegram Bot API"]
     end
 
-    SHARED --> REGISTRY
     REGISTRY --> PROVIDER_IF
     SLACK_ADAPTER -.->|implements| PROVIDER_IF
     GMAIL_ADAPTER -.->|implements| PROVIDER_IF
     TELEGRAM_ADAPTER -.->|implements| PROVIDER_IF
+    TRANSPORT --> SLACK_API
+    TRANSPORT --> TELEGRAM_API
     SLACK_ADAPTER --> SLACK_API
     GMAIL_ADAPTER --> GMAIL_API
     TELEGRAM_ADAPTER --> TELEGRAM_API
-    AUTH_TEST --> SHARED
-    LIST --> SHARED
-    SEARCH --> SHARED
-    SEND --> SHARED
-    STYLE --> STYLE_ANALYZER
     SLACK_WEB_API --> SLACK_API
 ```
 
@@ -152,8 +131,6 @@ sequenceDiagram
 | Shared connect orchestrator                | All OAuth providers route through `orchestrateOAuthConnect()`, which resolves profiles, resolves scopes, runs the flow, stores tokens, and verifies identity. Adding a provider is a declarative profile entry, not new orchestration code                                                        |
 | Canonical credential naming                | All reads and writes use `client_id`/`client_secret` as canonical field names                                                                                                                                                                                                                     |
 | Caller-driven callback transport           | Transport (`loopback` or `gateway`) is chosen per-flow via the `callbackTransport` option on the connect API, defaulting to loopback. Desktop clients use loopback (no tunnel needed); web clients can pass `callback_transport: "gateway"`. Provider configuration no longer dictates transport. |
-| Unified `MessagingProvider` interface      | All platforms implement the same contract; generic tools work immediately for new providers                                                                                                                                                                                                       |
-| Provider auto-selection                    | If only one provider is connected, tools skip the `platform` parameter — seamless single-platform UX                                                                                                                                                                                              |
 | Token expiry in SQLite oauth-store         | `oauth_connections.expires_at` column tracks token expiry; `TokenManager` reads it for proactive refresh with 5min buffer. No separate metadata store needed                                                                                                                                      |
 | Confidence scores on medium-risk tools     | LLM self-reports confidence (0-1); enables future trust calibration without blocking execution                                                                                                                                                                                                    |
 | Platform-specific extension tools          | Operations unique to one platform (e.g. Gmail labels, Slack reactions) are separate tools, not forced into the generic interface                                                                                                                                                                  |
@@ -168,11 +145,8 @@ sequenceDiagram
 | `assistant/src/messaging/provider.ts`            | `MessagingProvider` interface                                                                          |
 | `assistant/src/messaging/provider-types.ts`      | Platform-agnostic types (Conversation, Message, SearchResult)                                          |
 | `assistant/src/messaging/registry.ts`            | Provider registry: register, lookup, list connected                                                    |
-| `assistant/src/messaging/style-analyzer.ts`      | Writing style extraction from message corpus                                                           |
-| `assistant/src/messaging/draft-store.ts`         | Local draft storage (platform/id JSON files)                                                           |
 | `assistant/src/messaging/providers/slack/`       | Slack adapter, client, types                                                                           |
 | `assistant/src/messaging/providers/gmail/`       | Gmail adapter, client, types                                                                           |
-| `assistant/src/config/bundled-skills/messaging/` | Core messaging skill (send, read, search, reply across platforms)                                      |
 | `assistant/src/config/bundled-skills/sequences/` | Email sequence management skill (drip campaigns, enrollment, analytics)                                |
 | `assistant/src/watcher/providers/gmail.ts`       | Gmail watcher using History API                                                                        |
 | `assistant/src/watcher/providers/github.ts`      | GitHub watcher for PRs, issues, review requests, and mentions                                          |

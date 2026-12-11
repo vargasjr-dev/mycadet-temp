@@ -133,7 +133,7 @@ Confirm cadence with the user. Overnight wakes (when the digest is non-empty): u
 
 ### 5. Voice profile
 
-Run `messaging_analyze_style` on the user's recent sent mail. Store the style profile in the Personal Knowledge Base for draft generation.
+With the user’s permission, review recent sent mail for tone, formality, and common phrasing. Save the style profile in the Personal Knowledge Base for drafting.
 
 ### 6. Draft preference
 

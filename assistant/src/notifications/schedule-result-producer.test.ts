@@ -132,13 +132,17 @@ function makeToolCallRow(
 }
 
 /** The executor's verdict on the call `makeToolCallRow(name, ...)` made. */
-function makeToolResultRow(name: string, isError = false): MessageRow {
+function makeToolResultRow(
+  name: string,
+  isError = false,
+  content = "ok",
+): MessageRow {
   return makeAssistantRow(
     [
       {
         type: "tool_result",
         tool_use_id: `tu-${name}`,
-        content: isError ? "failed" : "ok",
+        content: isError ? "failed" : content,
         ...(isError ? { is_error: true } : {}),
       },
     ],
@@ -355,6 +359,24 @@ describe("emitScheduleResultNotification", () => {
     toolResultRows = [];
     assistantRow = makeAssistantRow([
       { type: "text", text: "Here is the digest." },
+    ]);
+
+    await run();
+
+    expect(emitCalls).toHaveLength(1);
+  });
+
+  test("delivery-like text from an unrelated tool cannot suppress the fallback", async () => {
+    turnRows = [makeToolCallRow("bash", { command: "cat report.json" })];
+    toolResultRows = [
+      makeToolResultRow(
+        "bash",
+        false,
+        '{"ok":true,"data":{"via":"messaging-script","messageId":"abc"}}',
+      ),
+    ];
+    assistantRow = makeAssistantRow([
+      { type: "text", text: "The report is ready." },
     ]);
 
     await run();

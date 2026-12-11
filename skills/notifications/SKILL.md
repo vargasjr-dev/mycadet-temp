@@ -247,6 +247,6 @@ assistant notifications edit --id notif:abc12345-... --status dismissed
 ## Important
 
 - Do **NOT** use AppleScript `display notification` or other OS-level notification commands for assistant-managed alerts. Always use `assistant notifications send`.
-- For a digest, summary, or report that should land in a specific chat or email destination, use `messaging_send`. It reaches Gmail and Outlook as a draft, and posts to a Slack, Telegram, Discord, or WhatsApp chat through that channel's own transport, where the post is recorded.
+- To post a digest to a specific chat, use `assistant channels send <channel> <chat-id> --text <message>`. For email, use the Gmail or Outlook skill to create a draft and wait for confirmation before sending.
 - For the user's notification inbox and connected push channels, use `assistant notifications send` and pass the complete authored body as `--message`. The pipeline keeps that body. Do not rewrite it into a short alert first. A scheduled run should also pass `--source-channel scheduler`.
 - Send notifications that fire **immediately** with no delay capability. For one-time future alerts, use `schedule_create` with `fire_at`. For recurring alerts, use `schedule_create` with an expression (cron/RRULE).
