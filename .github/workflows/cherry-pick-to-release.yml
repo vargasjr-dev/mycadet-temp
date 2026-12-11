@@ -1,26 +1,18 @@
 name: Cherry Pick to Release Branch
 
 on:
-  # A backport writes to the base repository, including for merged fork PRs.
-  pull_request_target:
+  push:
     branches: [main]
-    types: [closed, labeled]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Merged PR labeled cherry-pick-to-release"
+        type: number
+        required: true
 
 jobs:
   cherry-pick:
-    # Only ever act on merged PRs. Two entry points:
-    #   - closed:  the label was already present at merge time.
-    #   - labeled: the 'cherry-pick-to-release' label was added, and the PR is
-    #              already merged (labeling an open PR is a no-op here — the
-    #              subsequent 'closed'/merge event will cover it).
-    if: >-
-      github.event.pull_request.merged == true &&
-      (
-        (github.event.action == 'closed' &&
-          contains(github.event.pull_request.labels.*.name, 'cherry-pick-to-release')) ||
-        (github.event.action == 'labeled' &&
-          github.event.label.name == 'cherry-pick-to-release')
-      )
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -34,7 +26,50 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Find labeled merged PRs
+        id: selection
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          MANUAL_PR: ${{ inputs.pr_number }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$MANUAL_PR" =~ ^[1-9][0-9]*$ ]]
+            candidates=$(gh api "repos/$REPOSITORY/pulls/$MANUAL_PR" | jq -c '[.]')
+          else
+            if [[ "$PUSH_BEFORE" =~ ^0+$ ]]; then
+              echo "prs=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            commits=$(git rev-list --first-parent "$PUSH_BEFORE..$PUSH_AFTER")
+            candidates=$(
+              for sha in $commits; do
+                gh api --paginate "repos/$REPOSITORY/commits/$sha/pulls" |
+                  jq -c --arg sha "$sha" '[.[] | select(.merge_commit_sha == $sha)]' || exit 1
+              done | jq -cs 'add // []'
+            )
+          fi
+
+          selected=$(jq -rc '
+            [.[] | select(.merged_at != null and .base.ref == "main" and
+              any(.labels[]; .name == "cherry-pick-to-release"))]
+            | unique_by(.number) | .[] | [.number, .merge_commit_sha] | @tsv
+          ' <<< "$candidates")
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -z "$selected" ]]; then
+            echo "::error::Choose a merged main PR with the cherry-pick-to-release label."
+            exit 1
+          fi
+          {
+            echo 'prs<<EOF'
+            printf '%s\n' "$selected"
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
       - name: Determine latest release branch
+        if: steps.selection.outputs.prs != ''
         id: release
         run: |
           # Find the latest release/v* branch by semantic version sort.
@@ -57,32 +92,34 @@ jobs:
           echo "Latest release branch: $LATEST_BRANCH"
 
       - name: Cherry-pick and create PR
+        if: steps.selection.outputs.prs != ''
         id: cherry-pick
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_BRANCH: ${{ steps.release.outputs.branch }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          SELECTED_PRS: ${{ steps.selection.outputs.prs }}
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          # Keep failed or manually superseded backports isolated by PR.
-          CHERRY_PICK_BRANCH="backport/${RELEASE_BRANCH}/pr-${PR_NUMBER}"
-          RELEASE_TIP="origin/${RELEASE_BRANCH}"
+          backport() {
+            # Keep failed or manually superseded backports isolated by PR.
+            CHERRY_PICK_BRANCH="backport/${RELEASE_BRANCH}/pr-${PR_NUMBER}"
+            RELEASE_TIP="origin/${RELEASE_BRANCH}"
 
-          # Detect whether the merge commit has multiple parents (true merge)
-          # or a single parent (squash merge). Only pass -m 1 for true merges.
-          PARENT_COUNT=$(git cat-file -p "$MERGE_SHA" | grep -c '^parent')
-          CHERRY_PICK_ARGS="--no-edit --empty=drop -x"
-          if [ "$PARENT_COUNT" -gt 1 ]; then
-            CHERRY_PICK_ARGS="-m 1 $CHERRY_PICK_ARGS"
-          fi
+            # Detect whether the merge commit has multiple parents (true merge)
+            # or a single parent (squash merge). Only pass -m 1 for true merges.
+            PARENT_COUNT=$(git rev-list --parents -n 1 "$MERGE_SHA" | awk '{print NF - 1}')
+            CHERRY_PICK_ARGS="--no-edit --empty=drop -x"
+            if [ "$PARENT_COUNT" -gt 1 ]; then
+              CHERRY_PICK_ARGS="-m 1 $CHERRY_PICK_ARGS"
+            fi
 
-          # Check the merged patch before attempting a pick, including when
-          # the patch would conflict with the release branch.
-          if ! git diff --quiet "${MERGE_SHA}^1" "$MERGE_SHA" -- .github/workflows/; then
-            gh pr comment "$PR_NUMBER" --body-file - <<EOF
+            # Check the merged patch before attempting a pick, including when
+            # the patch would conflict with the release branch.
+            if ! git diff --quiet "${MERGE_SHA}^1" "$MERGE_SHA" -- .github/workflows/; then
+              gh pr comment "$PR_NUMBER" --body-file - <<EOF
           Automatic cherry-picks to \`${RELEASE_BRANCH}\` are unsupported for changes to GitHub Actions workflow files. Apply this backport manually with an account that can push workflow changes.
 
           \`\`\`bash
@@ -93,53 +130,65 @@ jobs:
           gh pr create --base ${RELEASE_BRANCH} --head ${CHERRY_PICK_BRANCH} --title "Backport #${PR_NUMBER} to ${RELEASE_BRANCH}" --body "Manual backport of #${PR_NUMBER}."
           \`\`\`
           EOF
-            echo "::notice::Posted manual backport commands on #${PR_NUMBER}."
-            exit 0
-          fi
-
-          git switch -c "$CHERRY_PICK_BRANCH" "$RELEASE_TIP"
-          if git cherry-pick $CHERRY_PICK_ARGS "$MERGE_SHA"; then
-            if git diff --quiet "$RELEASE_TIP" HEAD; then
-              echo "::notice::#${PR_NUMBER} is already on ${RELEASE_BRANCH}."
-              exit 0
+              echo "::notice::Posted manual backport commands on #${PR_NUMBER}."
+              return 0
             fi
 
-            gh auth setup-git --hostname github.com
-            if ! git show-ref --verify --quiet "refs/remotes/origin/$CHERRY_PICK_BRANCH"; then
-              git push origin "HEAD:refs/heads/$CHERRY_PICK_BRANCH"
-            fi
+            git switch -c "$CHERRY_PICK_BRANCH" "$RELEASE_TIP"
+            if git cherry-pick $CHERRY_PICK_ARGS "$MERGE_SHA"; then
+              if git diff --quiet "$RELEASE_TIP" HEAD; then
+                echo "::notice::#${PR_NUMBER} is already on ${RELEASE_BRANCH}."
+                return 0
+              fi
 
-            # Create a PR only if one doesn't already exist for this branch
-            EXISTING_PR=$(gh pr list --head "$CHERRY_PICK_BRANCH" --base "$RELEASE_BRANCH" --json number --jq '.[0].number // empty')
-            if [ -n "$EXISTING_PR" ]; then
-              echo "Cherry-pick pushed to existing PR #${EXISTING_PR}"
+              gh auth setup-git --hostname github.com
+              if ! git show-ref --verify --quiet "refs/remotes/origin/$CHERRY_PICK_BRANCH"; then
+                git push origin "HEAD:refs/heads/$CHERRY_PICK_BRANCH"
+              fi
+
+              # Create a PR only if one doesn't already exist for this branch
+              EXISTING_PR=$(gh pr list --head "$CHERRY_PICK_BRANCH" --base "$RELEASE_BRANCH" --json number --jq '.[0].number // empty')
+              if [ -n "$EXISTING_PR" ]; then
+                echo "Cherry-pick pushed to existing PR #${EXISTING_PR}"
+              else
+                if PR_URL=$(gh pr create \
+                  --title "Backport #${PR_NUMBER} to ${RELEASE_BRANCH}" \
+                  --body "Automated backport of #${PR_NUMBER}." \
+                  --base "$RELEASE_BRANCH" \
+                  --head "$CHERRY_PICK_BRANCH" 2>&1); then
+                  echo "Created cherry-pick PR: $PR_URL"
+                elif [[ "$PR_URL" == *"GitHub Actions is not permitted to create"* ]]; then
+                  gh pr comment "$PR_NUMBER" --body "The backport branch is ready. [Open the backport PR](https://github.com/$GITHUB_REPOSITORY/compare/${RELEASE_BRANCH}...${CHERRY_PICK_BRANCH}?expand=1). Repository policy requires a person to open it."
+                  echo "::notice::Posted the backport PR link on #${PR_NUMBER}."
+                else
+                  printf '%s\n' "$PR_URL" >&2
+                  return 1
+                fi
+              fi
             else
-              PR_URL=$(gh pr create \
-                --title "Backport #${PR_NUMBER} to ${RELEASE_BRANCH}" \
-                --body "Automated backport of #${PR_NUMBER}." \
-                --base "$RELEASE_BRANCH" \
-                --head "$CHERRY_PICK_BRANCH")
-              echo "Created cherry-pick PR: $PR_URL"
+              # Cherry-pick failed — abort and notify on the original PR
+              git cherry-pick --abort
+
+              BODY=":warning: **Cherry-pick to \`${RELEASE_BRANCH}\` failed due to conflicts.**"
+              BODY="${BODY}"$'\n\n'"To resolve manually:"
+              BODY="${BODY}"$'\n'"\`\`\`bash"
+              BODY="${BODY}"$'\n'"git fetch origin"
+              BODY="${BODY}"$'\n'"git checkout ${CHERRY_PICK_BRANCH} 2>/dev/null || git checkout -b ${CHERRY_PICK_BRANCH} origin/${RELEASE_BRANCH}"
+              BODY="${BODY}"$'\n'"git cherry-pick ${CHERRY_PICK_ARGS} ${MERGE_SHA}"
+              BODY="${BODY}"$'\n'"# resolve conflicts, then:"
+              BODY="${BODY}"$'\n'"git push origin ${CHERRY_PICK_BRANCH}"
+              BODY="${BODY}"$'\n'"\`\`\`"
+              BODY="${BODY}"$'\n'"Then open a PR from \`${CHERRY_PICK_BRANCH}\` into \`${RELEASE_BRANCH}\`."
+
+              gh pr comment "$PR_NUMBER" --body "$BODY"
+
+              echo "status=conflict" >> "$GITHUB_OUTPUT"
+              echo "release_branch=${RELEASE_BRANCH}" >> "$GITHUB_OUTPUT"
+              echo "::warning::Cherry-pick of #${PR_NUMBER} to ${RELEASE_BRANCH} failed due to conflicts. Commented on the original PR."
             fi
-          else
-            # Cherry-pick failed — abort and notify on the original PR
-            git cherry-pick --abort
 
-            BODY=":warning: **Cherry-pick to \`${RELEASE_BRANCH}\` failed due to conflicts.**"
-            BODY="${BODY}"$'\n\n'"To resolve manually:"
-            BODY="${BODY}"$'\n'"\`\`\`bash"
-            BODY="${BODY}"$'\n'"git fetch origin"
-            BODY="${BODY}"$'\n'"git checkout ${CHERRY_PICK_BRANCH} 2>/dev/null || git checkout -b ${CHERRY_PICK_BRANCH} origin/${RELEASE_BRANCH}"
-            BODY="${BODY}"$'\n'"git cherry-pick ${CHERRY_PICK_ARGS} ${MERGE_SHA}"
-            BODY="${BODY}"$'\n'"# resolve conflicts, then:"
-            BODY="${BODY}"$'\n'"git push origin ${CHERRY_PICK_BRANCH}"
-            BODY="${BODY}"$'\n'"\`\`\`"
-            BODY="${BODY}"$'\n'"Then open a PR from \`${CHERRY_PICK_BRANCH}\` into \`${RELEASE_BRANCH}\`."
+          }
 
-            gh pr comment "$PR_NUMBER" --body "$BODY"
-
-            echo "status=conflict" >> "$GITHUB_OUTPUT"
-            echo "release_branch=${RELEASE_BRANCH}" >> "$GITHUB_OUTPUT"
-            echo "::warning::Cherry-pick of #${PR_NUMBER} to ${RELEASE_BRANCH} failed due to conflicts. Commented on the original PR."
-          fi
-
+          while IFS=$'\t' read -r PR_NUMBER MERGE_SHA; do
+            backport
+          done <<< "$SELECTED_PRS"
