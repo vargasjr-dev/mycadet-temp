@@ -39,8 +39,12 @@ function same(a: string, b: string): boolean {
   );
 }
 
-export function appAuthSettings() {
-  const provider = process.env.CADET_APP_AUTH_PROVIDER ?? "local";
+export const appAuthProviderSchema = z.enum(["local", "workos"]);
+export type AppAuthProvider = z.infer<typeof appAuthProviderSchema>;
+
+export function appAuthSettings(
+  provider = process.env.CADET_APP_AUTH_PROVIDER ?? "local",
+) {
   if (provider === "local") return { provider } as const;
   if (provider !== "workos")
     throw new Error("CADET_APP_AUTH_PROVIDER must be local or workos.");
@@ -71,9 +75,6 @@ function readCredentials() {
 }
 
 export function resetAppCredentials(): void {
-  if (appAuthSettings().provider !== "local") {
-    throw new Error("Password resets apply to the local app auth provider.");
-  }
   const file = authPath();
   const temp = `${file}.${randomBytes(12).toString("hex")}.tmp`;
   const password = randomBytes(24).toString("base64url");
@@ -83,7 +84,9 @@ export function resetAppCredentials(): void {
       temp,
       JSON.stringify({
         passwordHash: hash(password),
-        sessionKey: randomBytes(32).toString("hex"),
+        sessionKey:
+          readExistingCredentials()?.sessionKey ??
+          randomBytes(32).toString("hex"),
       }),
       {
         flag: "wx",
@@ -102,15 +105,18 @@ function printCredentials(password: string): void {
   console.log("Save this password. Cadet stores only its hash.");
 }
 
-export function initializeAppCredentials(): void {
-  appAuthSettings();
+function readExistingCredentials() {
   try {
-    readCredentials();
-    return;
+    return readCredentials();
   } catch (error) {
     if (!(error instanceof Error && "code" in error && error.code === "ENOENT"))
       throw error;
+    return undefined;
   }
+}
+
+export function initializeAppCredentials(): void {
+  if (readExistingCredentials()) return;
   const password = randomBytes(24).toString("base64url");
   const file = authPath();
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -135,11 +141,14 @@ export function initializeAppCredentials(): void {
   }
 }
 
-export function appAuthFingerprint(): string {
+export function appAuthFingerprint(provider?: AppAuthProvider): string {
+  const settings = appAuthSettings(provider);
   return hash(
     JSON.stringify({
-      settings: appAuthSettings(),
-      credentials: readCredentials(),
+      settings,
+      ...(settings.provider === "workos"
+        ? { sessionKey: readCredentials().sessionKey }
+        : {}),
     }),
   );
 }
@@ -239,7 +248,10 @@ export function createAppAuthorizer(): AppAuthorizer {
       const prefix = `${USERNAME}:`;
       if (
         presented.startsWith(prefix) &&
-        same(hash(presented.slice(prefix.length)), credentials.passwordHash)
+        same(
+          hash(presented.slice(prefix.length)),
+          readCredentials().passwordHash,
+        )
       ) {
         return cleanRequest(request);
       }

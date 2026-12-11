@@ -4,7 +4,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveConfigDir } from "@mycadet/local-mode";
-import { createAppAuthorizer } from "./app-auth.js";
+import {
+  appAuthSettings,
+  createAppAuthorizer,
+  resetAppCredentials,
+} from "./app-auth.js";
 
 const saved = { ...process.env };
 const origin = "https://cadet.example";
@@ -60,6 +64,39 @@ test("local auth challenges unauthenticated requests and strips Basic credential
     }),
   );
   expect(forged instanceof Response && forged.status).toBe(403);
+});
+
+test("an explicit local provider overrides the environment", () => {
+  process.env.CADET_APP_AUTH_PROVIDER = "workos";
+  expect(appAuthSettings("local").provider).toBe("local");
+});
+
+test("reset invalidates the old password in an already running authorizer", async () => {
+  const authorize = createAppAuthorizer();
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    resetAppCredentials();
+    const old = Buffer.from("cadet:fixture").toString("base64");
+    const denied = await authorize(
+      new Request(origin, {
+        headers: { authorization: `Basic ${old}` },
+      }),
+    );
+    expect(denied instanceof Response && denied.status).toBe(401);
+    const password = String(log.mock.calls[0]?.[0]).match(
+      /password ([A-Za-z0-9_-]+)/,
+    )?.[1];
+    if (!password) throw new Error("Missing generated password");
+    const next = Buffer.from(`cadet:${password}`).toString("base64");
+    const allowed = await authorize(
+      new Request(origin, {
+        headers: { authorization: `Basic ${next}` },
+      }),
+    );
+    expect(allowed).toBeInstanceOf(Request);
+  } finally {
+    log.mockRestore();
+  }
 });
 
 test("WorkOS requires matching state and the configured user before issuing a session", async () => {

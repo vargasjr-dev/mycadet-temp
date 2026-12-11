@@ -85,12 +85,9 @@ const notifyGatewayOfPublicUrlMock = mock<
 
 const EDGE_PORT = 18080;
 
-const ensureAppServerMock = mock<typeof serversLib.ensureAppServer>(
-  async () => ({
-    port: EDGE_PORT,
-    started: true,
-  }),
-);
+const authenticatedAppServerPortMock = mock<
+  typeof serversLib.authenticatedAppServerPort
+>(() => EDGE_PORT);
 const isAppServerRunningMock = mock<typeof serversLib.isAppServerRunning>(
   () => false,
 );
@@ -99,7 +96,7 @@ const readAppServerStateMock = mock<typeof serversLib.readAppServerState>(
 );
 mock.module("./lib/servers/common.js", () => ({
   ...realServersLib,
-  ensureAppServer: ensureAppServerMock,
+  authenticatedAppServerPort: authenticatedAppServerPortMock,
 }));
 mock.module("@mycadet/local-mode", () => ({
   ...localModeModule,
@@ -282,11 +279,8 @@ describe("app server targeting", () => {
       fakeTunnelResult("https://test-machine.tailnet.ts.net"),
     );
     notifyGatewayOfPublicUrlMock.mockReset();
-    ensureAppServerMock.mockReset();
-    ensureAppServerMock.mockResolvedValue({
-      port: EDGE_PORT,
-      started: true,
-    });
+    authenticatedAppServerPortMock.mockReset();
+    authenticatedAppServerPortMock.mockReturnValue(EDGE_PORT);
   });
 
   afterEach(() => {
@@ -316,16 +310,15 @@ describe("app server targeting", () => {
     mock.module("@mycadet/local-mode", () => localModeModule);
   });
 
-  test("starts the ngrok tunnel against the edge it ensured", async () => {
+  test("starts ngrok against the independently running app server", async () => {
     const entry = makeLocalEntry();
     writeLockfile(entry);
     process.argv = ["bun", "cadet", "tunnel", "start", "--provider", "ngrok"];
 
-    const logs = await runTunnelCapturingLogs();
-    expect(ensureAppServerMock).toHaveBeenCalledWith();
-    expect(runNgrokTunnelMock).toHaveBeenCalledWith({});
+    await runTunnelCapturingLogs();
+    expect(authenticatedAppServerPortMock).toHaveBeenCalledWith();
+    expect(runNgrokTunnelMock).toHaveBeenCalledWith({ targetPort: EDGE_PORT });
     expect(runCloudflareTunnelMock).not.toHaveBeenCalled();
-    expect(logs).toContain(`Started the app server on 127.0.0.1:${EDGE_PORT}`);
   });
 
   test("the tunnel level notifies every local gateway of the public URL", async () => {
@@ -355,8 +348,8 @@ describe("app server targeting", () => {
 
     const logs = await runTunnelCapturingLogs();
     expect(logs).not.toContain("Tunneling the local assistant");
-    expect(ensureAppServerMock).toHaveBeenCalledWith();
-    expect(runNgrokTunnelMock).toHaveBeenCalledWith({});
+    expect(authenticatedAppServerPortMock).toHaveBeenCalledWith();
+    expect(runNgrokTunnelMock).toHaveBeenCalledWith({ targetPort: EDGE_PORT });
   });
 
   test("a docker assistant set active tunnels the edge port", async () => {
@@ -377,8 +370,8 @@ describe("app server targeting", () => {
 
     await runTunnelCapturingLogs();
 
-    expect(ensureAppServerMock).toHaveBeenCalledWith();
-    expect(runNgrokTunnelMock).toHaveBeenCalledWith({});
+    expect(authenticatedAppServerPortMock).toHaveBeenCalledWith();
+    expect(runNgrokTunnelMock).toHaveBeenCalledWith({ targetPort: EDGE_PORT });
   });
 
   test("an active docker assistant tunnels on a bare invocation", async () => {
@@ -388,8 +381,8 @@ describe("app server targeting", () => {
 
     await runTunnelCapturingLogs();
 
-    expect(ensureAppServerMock).toHaveBeenCalledWith();
-    expect(runNgrokTunnelMock).toHaveBeenCalledWith({});
+    expect(authenticatedAppServerPortMock).toHaveBeenCalledWith();
+    expect(runNgrokTunnelMock).toHaveBeenCalledWith({ targetPort: EDGE_PORT });
   });
 
   test("an active cloud assistant with no local entries still tunnels the edge", async () => {
@@ -399,10 +392,9 @@ describe("app server targeting", () => {
     writeLockfile(makeCloudEntry());
     process.argv = ["bun", "cadet", "tunnel", "start", "--provider", "ngrok"];
 
-    const logs = await runTunnelCapturingLogs();
-    expect(ensureAppServerMock).toHaveBeenCalledWith();
-    expect(runNgrokTunnelMock).toHaveBeenCalledWith({});
-    expect(logs).toContain(`Started the app server on 127.0.0.1:${EDGE_PORT}`);
+    await runTunnelCapturingLogs();
+    expect(authenticatedAppServerPortMock).toHaveBeenCalledWith();
+    expect(runNgrokTunnelMock).toHaveBeenCalledWith({ targetPort: EDGE_PORT });
   });
 
   test("--help succeeds without starting a tunnel", async () => {
@@ -411,7 +403,7 @@ describe("app server targeting", () => {
     const { exited } = await runTunnelExpectingExit1();
 
     expect(exited).toBe(false);
-    expect(ensureAppServerMock).not.toHaveBeenCalled();
+    expect(authenticatedAppServerPortMock).not.toHaveBeenCalled();
   });
 
   test("a stray positional errors pointing at the subcommands", async () => {
@@ -431,7 +423,7 @@ describe("app server targeting", () => {
 
     expect(exited).toBe(true);
     expect(errors).toContain("takes no assistant name");
-    expect(ensureAppServerMock).not.toHaveBeenCalled();
+    expect(authenticatedAppServerPortMock).not.toHaveBeenCalled();
     expect(runNgrokTunnelMock).not.toHaveBeenCalled();
   });
 
@@ -442,8 +434,8 @@ describe("app server targeting", () => {
 
     await runTunnelCapturingLogs();
 
-    expect(ensureAppServerMock).toHaveBeenCalledWith();
-    expect(runNgrokTunnelMock).toHaveBeenCalledWith({});
+    expect(authenticatedAppServerPortMock).toHaveBeenCalledWith();
+    expect(runNgrokTunnelMock).toHaveBeenCalledWith({ targetPort: EDGE_PORT });
   });
 
   test("targets the edge port for cloudflare", async () => {
@@ -460,11 +452,13 @@ describe("app server targeting", () => {
 
     await runTunnelCapturingLogs();
 
-    expect(runCloudflareTunnelMock).toHaveBeenCalledWith({});
+    expect(runCloudflareTunnelMock).toHaveBeenCalledWith({
+      targetPort: EDGE_PORT,
+    });
     expect(runNgrokTunnelMock).not.toHaveBeenCalled();
   });
 
-  test("targets the edge port for tailscale and notes a reused edge", async () => {
+  test("targets the edge port for tailscale without starting the app server", async () => {
     const entry = makeLocalEntry();
     writeLockfile(entry);
     process.argv = [
@@ -475,15 +469,12 @@ describe("app server targeting", () => {
       "--provider",
       "tailscale",
     ];
-    ensureAppServerMock.mockResolvedValue({
-      port: EDGE_PORT,
-      started: false,
+
+    await runTunnelCapturingLogs();
+
+    expect(runTailscaleTunnelMock).toHaveBeenCalledWith({
+      targetPort: EDGE_PORT,
     });
-
-    const logs = await runTunnelCapturingLogs();
-
-    expect(runTailscaleTunnelMock).toHaveBeenCalledWith({});
-    expect(logs).toContain(`Reusing the app server on 127.0.0.1:${EDGE_PORT}`);
   });
 
   test("a bare invocation tunnels the default provider", async () => {
@@ -494,8 +485,8 @@ describe("app server targeting", () => {
     const logs = await runTunnelCapturingLogs();
 
     expect(logs).toContain("Using the default provider: ngrok");
-    expect(runNgrokTunnelMock).toHaveBeenCalledWith({});
-    expect(ensureAppServerMock).toHaveBeenCalled();
+    expect(runNgrokTunnelMock).toHaveBeenCalledWith({ targetPort: EDGE_PORT });
+    expect(authenticatedAppServerPortMock).toHaveBeenCalled();
     expect(runTailscaleTunnelMock).not.toHaveBeenCalled();
     expect(runCloudflareTunnelMock).not.toHaveBeenCalled();
   });
@@ -514,7 +505,9 @@ describe("app server targeting", () => {
 
     await runTunnelCapturingLogs();
 
-    expect(runTailscaleTunnelMock).toHaveBeenCalledWith({});
+    expect(runTailscaleTunnelMock).toHaveBeenCalledWith({
+      targetPort: EDGE_PORT,
+    });
   });
 
   test("ngrok fronts the edge with the lockfile's active assistant", async () => {
@@ -524,24 +517,19 @@ describe("app server targeting", () => {
 
     await runTunnelCapturingLogs();
 
-    expect(runNgrokTunnelMock).toHaveBeenCalledWith({});
+    expect(runNgrokTunnelMock).toHaveBeenCalledWith({ targetPort: EDGE_PORT });
   });
 
-  test("missing nginx aborts before any provider spawn", async () => {
+  test("refuses to open a tunnel when the app server is down", async () => {
     process.argv = ["bun", "cadet", "tunnel", "start", "--provider", "ngrok"];
-    ensureAppServerMock.mockRejectedValue(
-      new Error(
-        "nginx is not installed, so the app server cannot start. " +
-          "See https://nginx.org/en/docs/install.html for how to install, " +
-          "or point NGINX_BIN at an existing binary.",
-      ),
-    );
+    authenticatedAppServerPortMock.mockImplementationOnce(() => {
+      throw new Error(
+        "Start an authenticated app server before opening a tunnel.",
+      );
+    });
 
-    const { exited, errors } = await runTunnelExpectingExit1();
-
-    expect(exited).toBe(true);
-    expect(errors).toContain(
-      "See https://nginx.org/en/docs/install.html for how to install",
+    await expect(runTunnelCapturingLogs()).rejects.toThrow(
+      "Start an authenticated app server",
     );
     expect(runNgrokTunnelMock).not.toHaveBeenCalled();
     expect(runCloudflareTunnelMock).not.toHaveBeenCalled();
@@ -603,6 +591,7 @@ describe("app server targeting", () => {
 
     expect(runNgrokTunnelMock).toHaveBeenCalledWith({
       domain: "foo.ngrok.app",
+      targetPort: EDGE_PORT,
     });
   });
 
@@ -650,7 +639,7 @@ describe("app server targeting", () => {
     // The saved domain lives in the XDG ngrok config, not the workspace config.
     expect(realNgrok.loadNgrokDomain()).toBeNull();
     // The run proceeds domainless: no `domain` key reaches runNgrokTunnel.
-    expect(runNgrokTunnelMock).toHaveBeenCalledWith({});
+    expect(runNgrokTunnelMock).toHaveBeenCalledWith({ targetPort: EDGE_PORT });
   });
 
   test("rejects --clear-domain combined with --domain", async () => {
@@ -727,7 +716,7 @@ describe("app server targeting", () => {
     expect(err?.message).toContain("is not yet implemented");
     expect(err?.message).toContain("your CLI may be out of date");
     expect(err?.message).toContain("bun install -g cadet@latest");
-    expect(ensureAppServerMock).not.toHaveBeenCalled();
+    expect(authenticatedAppServerPortMock).not.toHaveBeenCalled();
     expect(runNgrokTunnelMock).not.toHaveBeenCalled();
     expect(runCloudflareTunnelMock).not.toHaveBeenCalled();
   });
@@ -1236,7 +1225,7 @@ describe("tunnel start runs the providers directly", () => {
     }));
     mock.module("./lib/servers/common.js", () => ({
       ...realServersLib,
-      ensureAppServer: ensureAppServerMock,
+      authenticatedAppServerPort: authenticatedAppServerPortMock,
     }));
     mock.module("@mycadet/local-mode", () => ({
       ...localModeModule,
@@ -1262,11 +1251,8 @@ describe("tunnel start runs the providers directly", () => {
     runNgrokTunnelMock.mockResolvedValue(
       fakeTunnelResult("https://test.example.ngrok.dev"),
     );
-    ensureAppServerMock.mockReset();
-    ensureAppServerMock.mockResolvedValue({
-      port: EDGE_PORT,
-      started: true,
-    });
+    authenticatedAppServerPortMock.mockReset();
+    authenticatedAppServerPortMock.mockReturnValue(EDGE_PORT);
     const configHome = mkdtempSync(join(tmpdir(), "cadet-tunnel-xdg-"));
     tempDirs.push(configHome);
     process.env.XDG_CONFIG_HOME = configHome;
@@ -1299,7 +1285,7 @@ describe("tunnel start runs the providers directly", () => {
     // (which spawns the detached agent) and returns as soon as the tunnel
     // establishes — the agent outlives the process.
     expect(spawnMock).not.toHaveBeenCalled();
-    expect(ensureAppServerMock).toHaveBeenCalledTimes(1);
+    expect(authenticatedAppServerPortMock).toHaveBeenCalledTimes(1);
     expect(runNgrokTunnelMock).toHaveBeenCalledTimes(1);
     expect(logs).toContain(
       "Tunnel established: https://test.example.ngrok.dev",

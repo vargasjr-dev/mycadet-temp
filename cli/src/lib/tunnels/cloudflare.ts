@@ -182,7 +182,9 @@ export function waitForCloudflareTunnelUrl(
  *
  * No Cloudflare account is required — quick tunnels are free and ephemeral.
  */
-export async function runCloudflareTunnel(): Promise<ProviderTunnelResult> {
+export async function runCloudflareTunnel({
+  targetPort,
+}: { targetPort?: number } = {}): Promise<ProviderTunnelResult> {
   const version = await ensureBinaryInstalled({
     binary: "cloudflared",
     purpose: "the cloudflare tunnel",
@@ -213,7 +215,7 @@ export async function runCloudflareTunnel(): Promise<ProviderTunnelResult> {
 
   // The tunnel always fronts the app edge, whose port the lockfile's `app`
   // entry stamps — never caller-controlled.
-  const port = readRootProcesses().app?.port ?? GATEWAY_PORT;
+  const port = targetPort ?? readRootProcesses().app?.port ?? GATEWAY_PORT;
 
   // Idempotency: the recorded agent may still be alive (a CLI restart, or
   // the wake/upgrade restore re-running this in-process). Adopt it instead

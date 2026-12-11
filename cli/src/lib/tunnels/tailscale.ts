@@ -244,6 +244,7 @@ export interface TailscaleServeInfo {
  */
 export async function startTailscaleServe(
   deps: TailscaleDeps = realTailscaleDeps(),
+  targetPort?: number,
 ): Promise<TailscaleServeInfo> {
   const binary = await deps.findBinary();
   if (!binary) {
@@ -265,7 +266,7 @@ export async function startTailscaleServe(
 
   // The tunnel always fronts the app edge, whose port the lockfile's `app`
   // entry stamps — never caller-controlled.
-  const port = readRootProcesses().app?.port ?? GATEWAY_PORT;
+  const port = targetPort ?? readRootProcesses().app?.port ?? GATEWAY_PORT;
 
   const serveResult = deps.run(binary, ["serve", "--bg", String(port)]);
   if (serveResult.status !== 0) {
@@ -310,11 +311,13 @@ export function stopTailscaleServe(
  * The tailnet URL carries a real LetsEncrypt certificate but is reachable only
  * from devices signed in to the same tailnet: no public exposure.
  */
-export async function runTailscaleTunnel(): Promise<ProviderTunnelResult> {
+export async function runTailscaleTunnel({
+  targetPort,
+}: { targetPort?: number } = {}): Promise<ProviderTunnelResult> {
   const deps = realTailscaleDeps();
 
   console.log("Setting up tailscale serve...");
-  const { publicUrl, port } = await startTailscaleServe(deps);
+  const { publicUrl, port } = await startTailscaleServe(deps, targetPort);
 
   console.log("");
   console.log(`Tunnel established: ${publicUrl}`);

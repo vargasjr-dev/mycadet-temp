@@ -1,4 +1,4 @@
-import { ensureAppServer } from "./servers/common.js";
+import { authenticatedAppServerPort } from "./servers/common.js";
 import { z } from "zod";
 import { TUNNEL_PROVIDERS } from "@mycadet/service-contracts/ingress";
 import { loadAllAssistants } from "@mycadet/local-mode";
@@ -74,6 +74,7 @@ export function providerSupportsReservedDomain(provider: string): boolean {
 
 /** Options every provider tunnel accepts; `runProviderTunnel` maps them. */
 export interface ProviderTunnelOptions {
+  targetPort?: number;
   /** Reserved domain to bind (providers that support one only). */
   domain?: string;
   /** Tailnet-only runs keep the webhook callback base as it is. */
@@ -159,7 +160,10 @@ export async function runProviderTunnel(
   provider: TunnelProviderName,
   opts: ProviderTunnelOptions = {},
 ): Promise<{ publicUrl: string }> {
-  const result = await runProvider(provider, opts);
+  const result = await runProvider(provider, {
+    ...opts,
+    targetPort: authenticatedAppServerPort(),
+  });
   await notifyAllLocalGatewaysOfPublicUrl(result.publicUrl);
   return { publicUrl: result.publicUrl };
 }
@@ -195,7 +199,6 @@ export async function restartTunnel(): Promise<{ publicUrl: string }> {
   const provider =
     readRootProcesses().tunnel?.provider ?? DEFAULT_TUNNEL_PROVIDER;
   await stopTunnelProcess();
-  await ensureAppServer();
   return runProviderTunnel(provider);
 }
 

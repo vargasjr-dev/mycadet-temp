@@ -6,7 +6,6 @@ import {
 } from "@mycadet/service-contracts/ingress";
 
 import { readRootProcesses } from "../lib/assistant-config";
-import { ensureAppServer, type AppServer } from "../lib/servers/common.js";
 import { STALE_CLI_UPDATE_HINT } from "../lib/stale-cli-hint.js";
 import {
   DEFAULT_TUNNEL_PROVIDER,
@@ -34,7 +33,7 @@ function parseProvider(value: string): TunnelProviderName {
   return value;
 }
 
-/** The `cadet tunnel start` flow: ensure the edge, run the provider tunnel. */
+/** The `cadet tunnel start` flow: run the provider tunnel. */
 async function startTunnelFlow(
   opts: {
     provider?: TunnelProviderName;
@@ -87,29 +86,10 @@ async function startTunnelFlow(
     throw cadetTunnelComingSoonError(provider);
   }
 
-  // The tunnel is assistant-agnostic: its only concern is the app server —
-  // a machine-level server that resolves whatever it fronts from the
-  // lockfile itself. ensureAppServer starts it when it is down and reuses
-  // it when up; the tunnel fronts the port it reports.
-
   if (clearDomain) {
     clearReservedDomain();
     console.log("Cleared the saved reserved domain.");
   }
-
-  let edge: AppServer;
-  try {
-    // The app server resolves the assistant it fronts (and the gateway to
-    // proxy) from the lockfile itself — no per-assistant threading here.
-    edge = await ensureAppServer();
-  } catch (err) {
-    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
-  }
-
-  console.log(
-    `${edge.started ? "Started" : "Reusing"} the app server on 127.0.0.1:${edge.port}.`,
-  );
 
   await runProviderTunnel(provider, { ...(domain ? { domain } : {}) });
 }
@@ -202,7 +182,7 @@ The tunnel URL is saved to the workspace config as the ingress base URL, and sha
 
 How far that URL reaches depends on the provider; omit --provider for the default. A tailscale tunnel is reachable only from your own tailnet; webhook integrations need a public tunnel.
 
-The tunnel always fronts the local app server, which is started automatically. The tunnel runs in the background: the command returns after printing the public URL, and logs stream to tunnel.log in the CLI log directory. Stop the tunnel with \`${cliCommand()} tunnel stop\`, except when it adopted an already-running tunnel (started outside this command): killing the supervisor then leaves that tunnel running.
+Start the app server separately before opening a tunnel. The tunnel runs in the background: the command returns after printing the public URL, and logs stream to tunnel.log in the CLI log directory. Stop the tunnel with \`${cliCommand()} tunnel stop\`, except when it adopted an already-running tunnel (started outside this command): killing the supervisor then leaves that tunnel running.
 
 ${providersSection()}`,
     )
