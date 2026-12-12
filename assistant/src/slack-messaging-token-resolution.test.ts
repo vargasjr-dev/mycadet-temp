@@ -64,13 +64,7 @@ mock.module("./messaging/providers/gmail/client.js", () => ({
 // Telegram client stubs
 mock.module("./messaging/providers/telegram-bot/client.js", () => ({}));
 
-import {
-  getProviderConnection,
-  resolveProvider,
-} from "./config/bundled-skills/messaging/tools/shared.js";
-import { gmailMessagingProvider } from "./messaging/providers/gmail/adapter.js";
 import { slackProvider } from "./messaging/providers/slack/adapter.js";
-import { telegramBotMessagingProvider } from "./messaging/providers/telegram-bot/adapter.js";
 import { getConnectedProviders } from "./messaging/registry.js";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -170,109 +164,6 @@ describe("Slack messaging token resolution", () => {
       await expect(slackProvider.resolveConnection!()).rejects.toThrow(
         "No OAuth connection found",
       );
-    });
-  });
-
-  // ── getProviderConnection() integration ─────────────────────────────────
-
-  describe("getProviderConnection()", () => {
-    test("returns undefined for Slack when Socket Mode credentials exist (token cached internally)", async () => {
-      secureKeys.set("credential/slack_channel/bot_token", "xoxb-conn-token");
-
-      const result = await getProviderConnection(slackProvider);
-      expect(result).toBeUndefined();
-    });
-
-    test("returns OAuthConnection for Slack when only OAuth credentials exist (backwards compat)", async () => {
-      // no credentials configured
-      const oauthConn = mockConnection("xoxp-oauth-token");
-      resolveOAuthConnectionMock.mockImplementation(async () => oauthConn);
-      getConnectionByProviderMock.mockImplementation(() => ({
-        status: "active",
-      }));
-
-      const result = await getProviderConnection(slackProvider);
-      expect(result).toBe(oauthConn);
-    });
-
-    test("throws when no Slack credentials exist", async () => {
-      // no credentials configured
-      resolveOAuthConnectionMock.mockImplementation(async () => {
-        throw new Error("No OAuth connection found");
-      });
-
-      await expect(getProviderConnection(slackProvider)).rejects.toThrow(
-        "No OAuth connection found",
-      );
-    });
-
-    test("Telegram returns undefined (no resolveConnection, uses isConnected path — regression check)", async () => {
-      // Telegram has isConnected but no resolveConnection.
-      // When isConnected returns true, getProviderConnection returns undefined
-      secureKeys.set("credential/telegram/bot_token", "bot-token");
-      secureKeys.set("credential/telegram/webhook_secret", "secret");
-      getConnectionByProviderMock.mockImplementation((provider: string) =>
-        provider === "telegram" ? { status: "active" } : undefined,
-      );
-
-      const result = await getProviderConnection(telegramBotMessagingProvider);
-      expect(result).toBeUndefined();
-    });
-
-    test("Gmail still calls resolveOAuthConnection (no resolveConnection, no isConnected — regression check)", async () => {
-      // Gmail has neither resolveConnection nor isConnected.
-      // getProviderConnection falls through to resolveOAuthConnection.
-      const oauthConn = mockConnection("gmail-oauth-token");
-      resolveOAuthConnectionMock.mockImplementation(async () => oauthConn);
-
-      const result = await getProviderConnection(gmailMessagingProvider);
-      expect(result).toBe(oauthConn);
-      // Gmail forwards its requiredScopes so a narrowly-scoped (e.g.
-      // Calendar-only) Google connection is rejected at resolution time
-      // instead of 403-ing on the first Gmail API call. Asserted as a concrete
-      // value (not the provider property) so removing the forwarding fails.
-      expect(gmailMessagingProvider.requiredScopes).toEqual([
-        "https://www.googleapis.com/auth/gmail.readonly",
-      ]);
-      expect(resolveOAuthConnectionMock).toHaveBeenCalledWith("google", {
-        account: undefined,
-        requiredScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
-      });
-    });
-  });
-
-  // ── resolveProvider() multi-platform behavior ───────────────────────────
-
-  describe("resolveProvider() multi-platform behavior", () => {
-    test('throws "Multiple platforms connected" when both Gmail and Slack (Socket Mode) are connected and no platform is specified', async () => {
-      // Slack connected via Socket Mode
-      secureKeys.set("credential/slack_channel/bot_token", "xoxb-token");
-      // Gmail connected via OAuth
-      isProviderConnectedMock.mockImplementation(async (service: string) =>
-        service === "google" ? true : false,
-      );
-
-      await expect(resolveProvider()).rejects.toThrow(
-        "Multiple platforms connected",
-      );
-    });
-
-    test("auto-selects Slack when it is the only connected provider", async () => {
-      secureKeys.set("credential/slack_channel/bot_token", "xoxb-only");
-      isProviderConnectedMock.mockImplementation(async () => false);
-
-      const provider = await resolveProvider();
-      expect(provider.id).toBe("slack");
-    });
-
-    test("auto-selects Gmail when it is the only connected provider (no Slack credentials)", async () => {
-      // no credentials configured
-      isProviderConnectedMock.mockImplementation(async (service: string) =>
-        service === "google" ? true : false,
-      );
-
-      const provider = await resolveProvider();
-      expect(provider.id).toBe("gmail");
     });
   });
 

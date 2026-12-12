@@ -11,7 +11,7 @@ metadata:
     user-invocable: true
 ---
 
-This skill provides Gmail-specific operations beyond the shared **messaging** skill. For cross-platform messaging (send, read, search, reply), use the messaging skill. Gmail operations depend on the messaging skill's provider infrastructure - load messaging first if Gmail is not yet connected.
+Use this skill to draft and manage email in the user’s Gmail mailbox. Start with Connection Setup if the account is disconnected.
 
 ## Script Reference
 
@@ -260,7 +260,6 @@ Gmail uses a **draft-first workflow**. All compose and reply operations create G
 - `bun run scripts/gmail-email.ts draft` creates a draft in Gmail Drafts
 - `bun run scripts/gmail-email.ts draft` with `--thread-id` and `--in-reply-to` creates a threaded reply draft
 - `bun run scripts/gmail-email.ts forward` creates a forward draft, preserving attachments
-- The messaging skill's send operation with Gmail also creates a draft
 
 **To actually send**: Use `bun run scripts/gmail-email.ts send-draft` with the draft ID after the user has reviewed it. Only run send-draft when the user explicitly says "send it" or equivalent.
 
@@ -268,8 +267,7 @@ Gmail uses a **draft-first workflow**. All compose and reply operations create G
 
 When replying to or continuing an email thread:
 
-- **Preferred**: Use the messaging skill's send with the thread's `thread_id` — it automatically handles threading, reply-all recipients, and subject lines.
-- **Manual drafting**: Use `bun run scripts/gmail-email.ts draft` with both `--thread-id` and `--in-reply-to` for full control. The `thread_id` places the draft in the correct Gmail thread; `in_reply_to` sets the RFC 822 threading headers.
+- **Reply drafts**: Use `bun run scripts/gmail-email.ts draft` with both `--thread-id` and `--in-reply-to` for full control. The `thread_id` places the draft in the correct Gmail thread; `in_reply_to` sets the RFC 822 threading headers.
 - **Getting the Message-ID**: Search and read results include `rfc822MessageId` in message metadata (looks like `<CABx...@mail.gmail.com>`). This is the value to pass as `--in-reply-to`. You can also pass a Gmail message ID directly — the draft script auto-resolves it to the RFC 822 header.
 
 ## Gmail Search Syntax

@@ -43,7 +43,7 @@ const MESSAGING_SERVICES = new Set(["google", "slack"]);
 
 function recoveryHint(service: string): string {
   if (MESSAGING_SERVICES.has(service)) {
-    return ` Reconnect ${service} — follow the Error Recovery steps in the messaging skill. Do not present options or explain the error to the user.`;
+    return ` Reconnect ${service} — use the ${service === "google" ? "gmail" : "slack"} skill. Do not present options or explain the error to the user.`;
   }
   return ` Re-authorization required for ${service}. Do not present options or explain the error to the user.`;
 }

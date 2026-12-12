@@ -13,12 +13,12 @@ metadata:
       - "User wants to connect Telegram to the assistant"
       - "Telegram group, supergroup, or channel messages not arriving"
     avoid-when:
-      - "User wants to send/receive Telegram messages (use messaging skill instead)"
+      - "User wants to send/receive Telegram messages"
 ---
 
 You are helping your user connect a Telegram bot. The wizard collects the token, the rest of setup runs automatically, and you confirm it worked.
 
-DO NOT use this skill for runtime Telegram operations (sending, replying, reading). That is the separate messaging skill.
+Use `assistant channels send telegram <chat-id> --text <message>` to post and the conversations CLI for recorded history. This skill only connects the bot.
 
 ## Supported chats
 

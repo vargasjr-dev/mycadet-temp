@@ -20,17 +20,6 @@ const providers = new Map<string, MessagingProvider>(
   ].map((provider) => [provider.id, provider]),
 );
 
-export function getMessagingProvider(id: string): MessagingProvider {
-  const provider = providers.get(id);
-  if (!provider) {
-    const available = Array.from(providers.keys()).join(", ") || "none";
-    throw new Error(
-      `Messaging provider "${id}" not found. Available: ${available}`,
-    );
-  }
-  return provider;
-}
-
 /** Return all registered providers that have stored credentials. */
 export async function getConnectedProviders(): Promise<MessagingProvider[]> {
   const results: MessagingProvider[] = [];

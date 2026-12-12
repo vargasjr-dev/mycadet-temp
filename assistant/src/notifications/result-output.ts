@@ -8,6 +8,7 @@ import {
 } from "../persistence/conversation-crud.js";
 import { isStandaloneAssistantMessage } from "../persistence/conversation-types.js";
 import { stringifyMessageContent } from "../persistence/message-content.js";
+import { hasNotifiedSourceContextSince } from "./events-store.js";
 import {
   decodeLiteralLineBreaks,
   stripMarkdownForPreview,
@@ -17,7 +18,32 @@ import {
 const MAX_RESULT_BODY_CHARS = 2000;
 const RUN_HISTORY_PAGE_SIZE = 200;
 
-/** A messaging delivery counts only after its matching tool result succeeds.
+export const RESULT_EVENT_NAMES = [
+  "assistant.share",
+  "activity.complete",
+] as const;
+
+export function childDeliveredResult(
+  childId: string | undefined,
+  startedAt: number,
+): boolean {
+  if (!childId) {
+    return false;
+  }
+  if (hasNotifiedSourceContextSince(childId, startedAt, RESULT_EVENT_NAMES)) {
+    return true;
+  }
+  const latest = resolveLatestRunRow(childId, startedAt);
+  return (
+    latest !== undefined &&
+    deliveredThroughMessagingTool(
+      childId,
+      collectRunRows(latest, childId, startedAt),
+    )
+  );
+}
+
+/** For legacy runs, match a successful result to its messaging_send call.
  * Missing or failed results leave the fallback available. */
 export function deliveredThroughMessagingTool(
   conversationId: string,

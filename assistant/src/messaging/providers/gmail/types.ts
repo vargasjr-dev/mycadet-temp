@@ -114,13 +114,6 @@ export const gmailProfileSchema = z.looseObject({
 });
 export type GmailProfile = z.infer<typeof gmailProfileSchema>;
 
-/** Gmail draft response */
-export const gmailDraftSchema = z.looseObject({
-  id: z.string(),
-  message: gmailMessageSchema.optional(),
-});
-export type GmailDraft = z.infer<typeof gmailDraftSchema>;
-
 /** Modify request body */
 export interface GmailModifyRequest {
   addLabelIds?: string[];

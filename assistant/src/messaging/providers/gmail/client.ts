@@ -4,7 +4,6 @@ import type {
 } from "../../../oauth/connection.js";
 import { MAX_RETRY_AFTER_MS, parseRetryAfterMs } from "../../../util/retry.js";
 import type {
-  GmailDraft,
   GmailLabel,
   GmailMessage,
   GmailMessageFormat,
@@ -14,7 +13,6 @@ import type {
   GmailThread,
 } from "./types.js";
 import {
-  gmailDraftSchema,
   gmailLabelsListResponseSchema,
   gmailMessageListResponseSchema,
   gmailMessageSchema,
@@ -680,63 +678,6 @@ export async function listLabels(
     "/labels",
   );
   return resp.labels ?? [];
-}
-
-/** Create a draft. */
-export async function createDraft(
-  connection: OAuthConnection,
-  to: string,
-  subject: string,
-  body: string,
-  inReplyTo?: string,
-  cc?: string,
-  bcc?: string,
-  threadId?: string,
-): Promise<GmailDraft> {
-  const headers = [
-    `To: ${to}`,
-    `Subject: ${subject}`,
-    "Content-Type: text/plain; charset=utf-8",
-  ];
-  if (cc) {
-    headers.push(`Cc: ${cc}`);
-  }
-  if (bcc) {
-    headers.push(`Bcc: ${bcc}`);
-  }
-  if (inReplyTo) {
-    headers.push(`In-Reply-To: ${inReplyTo}`);
-    headers.push(`References: ${inReplyTo}`);
-  }
-  const raw = Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body}`, "utf-8")
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-  const message: Record<string, unknown> = { raw };
-  if (threadId) {
-    message.threadId = threadId;
-  }
-  return request(gmailDraftSchema.parse, connection, "/drafts", {
-    method: "POST",
-    body: JSON.stringify({ message }),
-  });
-}
-
-/** Create a draft from a pre-built base64url MIME payload. */
-export async function createDraftRaw(
-  connection: OAuthConnection,
-  raw: string,
-  threadId?: string,
-): Promise<GmailDraft> {
-  const message: Record<string, unknown> = { raw };
-  if (threadId) {
-    message.threadId = threadId;
-  }
-  return request(gmailDraftSchema.parse, connection, "/drafts", {
-    method: "POST",
-    body: JSON.stringify({ message }),
-  });
 }
 
 /** Send an email. */

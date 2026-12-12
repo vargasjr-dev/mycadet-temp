@@ -11,7 +11,7 @@ metadata:
     user-invocable: true
 ---
 
-This skill provides Outlook-specific operations beyond the shared **messaging** skill. For cross-platform messaging (send, read, search, reply), use the messaging skill. Outlook operations depend on the messaging skill's provider infrastructure - load messaging first if Outlook is not yet connected.
+Use this skill to draft and manage email in the user’s Outlook mailbox. Start with Connection Setup if the account is disconnected.
 
 ## Script Reference
 
@@ -25,6 +25,7 @@ All operations use CLI scripts that return JSON:
 | `outlook-email.ts`  | `draft`         | Create email drafts in the Drafts folder (including reply drafts)        |
 | `outlook-email.ts`  | `send-draft`    | Send an existing draft (**requires explicit user confirmation**)         |
 | `outlook-email.ts`  | `forward`       | Create forward drafts, preserving attachments                            |
+| `outlook-email.ts`  | `archive`       | Move selected messages to Archive                                        |
 | `outlook-email.ts`  | `trash`         | Move messages to Deleted Items                                           |
 | `outlook-manage.ts` | `categories`    | Manage message categories (add, remove, list available)                  |
 | `outlook-manage.ts` | `follow-up`     | Track messages with Outlook's native flag system                         |
@@ -126,9 +127,7 @@ If the user has not explicitly confirmed, do not execute these operations. A gen
 
 Outlook uses a **draft-first workflow**, matching Gmail. Compose and reply land in the user's Outlook Drafts folder. Nothing is sent until they confirm.
 
-- Prefer `messaging_send` with `platform: "outlook"`. That creates a real Outlook draft (not a local file). Recipients are optional: if the user has not named a To address, pass a non-email `conversation_id` (for example `drafts`) and still create the draft.
-- `bun run scripts/outlook-email.ts draft` does the same via Graph. `--to` is optional.
-- Do not inspect this skill's scripts before creating a draft. Call `messaging_send` or run the draft command immediately.
+- Create a draft with `bun run scripts/outlook-email.ts draft`. Omit `--to` if the user has not named a recipient.
 - Do not tell the user a draft exists until the tool or script returns success with a `draftId`. If creation fails or is interrupted, say so and offer the email copy in chat (clipboard or an in-app notification if they ask).
 - The `forward` operation creates a forward draft, preserving attachments.
 
@@ -179,7 +178,7 @@ When a user asks to declutter, clean up, or organize their email - start scannin
 1. **Scan**: Run `bun run scripts/outlook-scan.ts sender-digest`. The script returns a `cache_key` plus a lightweight sender summary (counts, unsubscribe availability, sample subjects). Message IDs are stored daemon-side — do NOT ask for them unless needed for archiving.
 2. **Present**: Show results to the user — senders, email counts, and whether unsubscribe is available for each. Pre-select all senders so users deselect what they want to keep.
 3. **Wait for user action**: Stop and wait. Do NOT proceed to archiving or unsubscribing until the user explicitly confirms which senders to clean up and which action to take ("Archive & Unsubscribe" or "Archive Only").
-4. **Act on selection**: After confirmation, use `messaging_archive_by_sender` with `from:<email>` queries to archive selected senders. For unsubscribe, run the unsubscribe script for senders with `hasUnsubscribe: true`. If you need specific message IDs (e.g., for targeted operations), retrieve them via `assistant cache get <cache_key> --json`.
+4. **Act on selection**: Retrieve the sender-to-message-ID map with `assistant cache get <cache_key> --json`. For each confirmed sender, archive only the IDs in that scan with `bun run scripts/outlook-email.ts archive --message-id <comma-separated-ids>` on the same account. Only unsubscribe if requested and `hasUnsubscribe` is true.
 5. **Accurate summary**: Report exact counts: "Cleaned up [total_archived] emails from [sender_count] senders. Unsubscribed from [unsub_count]."
 6. **Ongoing protection offer**: After reporting results, offer inbox rules:
    - "Want me to set up inbox rules so future emails from these senders skip your inbox?"
