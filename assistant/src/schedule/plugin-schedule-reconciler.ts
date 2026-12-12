@@ -337,6 +337,7 @@ function toDefinition(
     quiet: config.quiet ?? undefined,
     inferenceProfile: config.inferenceProfile,
     timeoutMs: config.timeoutMs,
+    maxRunCostUsd: config.maxRunCostUsd,
     enabled: config.enabled,
     definitionHash: declaration.definitionHash,
   };

@@ -23,7 +23,8 @@
  *  - **Spending limit.** A run started with `maxCostUsd` has its spend (the
  *    usage rows its leaves stamp with the run id) re-read while it goes and is
  *    aborted once it passes the limit; the caller hears about it through
- *    `onCostLimitExceeded`.
+ *    `onCostLimitExceeded`. The limit is saved on the run row and re-applied
+ *    by `resume`.
  *
  * `status` and `list` are thin reads over the journal store (the engine flushes
  * live counts to the run row, so `getRun` is the single source of truth).
@@ -151,8 +152,10 @@ interface StartWorkflowCommon {
   trustContext: TrustContext;
   /**
    * Most the run may spend on LLM calls, in USD. Once its spend passes this
-   * the run is aborted. Omit for no limit. Not persisted: a run resumed after
-   * a crash carries no limit.
+   * the run is aborted. Omit for no limit. Persisted on the run row, so a run
+   * resumed after a crash is held to the same limit (its spend from before the
+   * crash counts toward it); `onCostLimitExceeded` is not, so a resumed run
+   * that goes over is stopped without calling back.
    */
   maxCostUsd?: number;
   /**
@@ -268,6 +271,7 @@ export class WorkflowRunManager {
       status: "running",
       conversationId: opts.conversationId ?? null,
       trust: opts.trustContext,
+      maxCostUsd: opts.maxCostUsd ?? null,
     });
 
     const controller = new AbortController();
@@ -392,6 +396,7 @@ export class WorkflowRunManager {
         args: run.args,
         conversationId: run.conversationId ?? undefined,
         trustContext,
+        ...(run.maxCostUsd !== null ? { maxCostUsd: run.maxCostUsd } : {}),
       },
     );
 

@@ -292,6 +292,27 @@ describe("reconcilePluginSchedules", () => {
     });
   });
 
+  test("a declared spending limit reaches the row and follows upgrades", async () => {
+    writePlugin(
+      "news",
+      digestFiles({ expression: "* * * * *", max_run_cost_usd: 0.25 }),
+    );
+    await reconcilePluginSchedules();
+    const created = listDeclaredSchedules()[0]!;
+    expect(created.maxRunCostUsd).toBe(0.25);
+
+    writePlugin(
+      "news",
+      digestFiles({ expression: "* * * * *", max_run_cost_usd: 1.5 }),
+    );
+    await reconcilePluginSchedules();
+    expect(listDeclaredSchedules()[0]!.maxRunCostUsd).toBe(1.5);
+
+    writePlugin("news", digestFiles({ expression: "* * * * *" }));
+    await reconcilePluginSchedules();
+    expect(listDeclaredSchedules()[0]!.maxRunCostUsd).toBeNull();
+  });
+
   test("uninstall disarms without deleting rows or runs; reinstall re-links and re-arms", async () => {
     writePlugin("news", digest());
     await reconcilePluginSchedules();

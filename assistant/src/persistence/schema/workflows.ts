@@ -2,6 +2,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
 } from "drizzle-orm/sqlite-core";
@@ -26,6 +27,7 @@ export const workflowRuns = sqliteTable(
     updatedAt: integer("updated_at"),
     finishedAt: integer("finished_at"),
     trustJson: text("trust_json"),
+    maxCostUsd: real("max_cost_usd"), // spending limit the run started with, re-applied on resume; null = no limit
   },
   (table) => [
     index("idx_workflow_runs_status_created_at").on(

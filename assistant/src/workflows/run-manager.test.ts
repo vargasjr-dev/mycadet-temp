@@ -75,6 +75,7 @@ function makeFakeJournal() {
           status: input.status ?? "running",
           conversationId: input.conversationId ?? null,
           trust: input.trust ?? null,
+          maxCostUsd: input.maxCostUsd ?? null,
           agentsSpawned: 0,
           inputTokens: 0,
           outputTokens: 0,
@@ -468,6 +469,68 @@ describe("WorkflowRunManager — spending limit", () => {
 
     expect(h.manager.inflightCount()).toBe(0);
   });
+
+  test("the limit is saved on the run row, and a run started without one saves null", () => {
+    const h = makeHarness({ readRunCostUsd: () => 0 });
+    const limited = h.manager.start({
+      scriptSource: SCRIPT,
+      args: {},
+      manifest: MANIFEST,
+      trustContext: TRUST,
+      maxCostUsd: 2.5,
+    });
+    const unlimited = h.manager.start({
+      scriptSource: SCRIPT,
+      args: {},
+      manifest: MANIFEST,
+      trustContext: TRUST,
+    });
+
+    expect(h.fake.rows.get(limited.runId)!.maxCostUsd).toBe(2.5);
+    expect(h.fake.rows.get(unlimited.runId)!.maxCostUsd).toBeNull();
+  });
+
+  test("a resumed run is held to the limit it was started with", async () => {
+    // GIVEN an interrupted run started with a $1 limit that had spent $1.50
+    // before the crash
+    const h = makeHarness({ readRunCostUsd: () => 1.5, costPollMs: 5 });
+    seedRun(h, { id: "run-x", status: "interrupted", maxCostUsd: 1 });
+
+    // WHEN it is resumed
+    h.manager.resume("run-x");
+    await sleep(40);
+
+    // THEN the guard stops it and the row says why
+    expect(h.executeCalls[0]!.signal!.aborted).toBe(true);
+    await h.resolveLatest({
+      status: "aborted",
+      result: null,
+      agentsSpawned: 3,
+      inputTokens: 0,
+      outputTokens: 0,
+    });
+    expect(h.manager.status("run-x")?.error).toBe(
+      "Stopped after spending $1.50, over its $1.00 spending limit",
+    );
+  });
+
+  test("a resumed run with no saved limit never reads its spend", async () => {
+    let reads = 0;
+    const h = makeHarness({
+      readRunCostUsd: () => {
+        reads += 1;
+        return 1_000;
+      },
+      costPollMs: 5,
+    });
+    seedRun(h, { id: "run-x", status: "interrupted" });
+
+    h.manager.resume("run-x");
+    await sleep(20);
+
+    expect(h.executeCalls[0]!.signal!.aborted).toBe(false);
+    expect(reads).toBe(0);
+  });
 });
 
 describe("WorkflowRunManager — progress events", () => {
@@ -823,6 +886,7 @@ function seedRun(
     status: "interrupted",
     conversationId: null,
     trust: null,
+    maxCostUsd: null,
     agentsSpawned: 3,
     inputTokens: 100,
     outputTokens: 50,

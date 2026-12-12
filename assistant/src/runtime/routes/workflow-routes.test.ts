@@ -49,6 +49,7 @@ function makeRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
     status: "running",
     conversationId: null,
     trust: null,
+    maxCostUsd: null,
     agentsSpawned: 2,
     inputTokens: 10,
     outputTokens: 5,

@@ -59,6 +59,8 @@ export interface WorkflowRun {
    * trust than it started under — see {@link CreateRunInput.trust}.
    */
   trust: unknown;
+  /** Spending limit the run was started with; null for none. */
+  maxCostUsd: number | null;
   agentsSpawned: number;
   inputTokens: number;
   outputTokens: number;
@@ -100,6 +102,11 @@ export interface CreateRunInput {
    * legacy callers; resume then falls back to low trust, never guardian.
    */
   trust?: unknown;
+  /**
+   * Spending limit the run was started with, persisted so a resumed run is
+   * held to it. Omit for no limit.
+   */
+  maxCostUsd?: number | null;
 }
 
 export interface UpdateRunInput {
@@ -164,6 +171,7 @@ function rowToRun(row: WorkflowRunRow): WorkflowRun {
     status: workflowRunStatusSchema.parse(row.status),
     conversationId: row.conversationId,
     trust: parseJsonColumn(row.trustJson),
+    maxCostUsd: row.maxCostUsd ?? null,
     agentsSpawned: row.agentsSpawned,
     inputTokens: row.inputTokens,
     outputTokens: row.outputTokens,
@@ -210,6 +218,7 @@ export function createRun(input: CreateRunInput): WorkflowRun {
       status,
       conversationId: input.conversationId ?? null,
       trustJson: serializeJsonColumn(input.trust),
+      maxCostUsd: input.maxCostUsd ?? null,
       createdAt: now,
       updatedAt: now,
     })

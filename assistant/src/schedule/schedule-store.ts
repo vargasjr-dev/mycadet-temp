@@ -852,6 +852,7 @@ export interface DeclaredScheduleDefinition {
   quiet?: boolean;
   inferenceProfile?: string | null;
   timeoutMs?: number | null;
+  maxRunCostUsd?: number | null;
   enabled: boolean;
   definitionHash: string;
 }
@@ -976,6 +977,7 @@ export async function upsertDeclaredSchedule(
     set.quiet = definition.quiet ?? false;
     set.inferenceProfile = definition.inferenceProfile ?? null;
     set.timeoutMs = definition.timeoutMs ?? null;
+    set.maxRunCostUsd = definition.maxRunCostUsd ?? null;
     set.definitionHash = definition.definitionHash;
   } else if (scriptChanged) {
     set.script = definition.script ?? null;

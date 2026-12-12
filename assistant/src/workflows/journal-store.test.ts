@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { getDb, getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { migrateWorkflowRuns } from "../persistence/migrations/284-workflow-runs.js";
+import { migrateWorkflowRunMaxCost } from "../persistence/migrations/391-workflow-run-max-cost.js";
 import {
   appendJournalEntry,
   createRun,
@@ -53,6 +54,7 @@ describe("workflow journal store", () => {
       capabilities: ["search", "email"],
       conversationId: "conv-xyz",
       trust: { sourceChannel: "slack", trustClass: "unknown" },
+      maxCostUsd: 2.5,
     });
 
     expect(run).toMatchObject({
@@ -65,6 +67,7 @@ describe("workflow journal store", () => {
       status: "running",
       conversationId: "conv-xyz",
       trust: { sourceChannel: "slack", trustClass: "unknown" },
+      maxCostUsd: 2.5,
       agentsSpawned: 0,
       inputTokens: 0,
       outputTokens: 0,
@@ -90,7 +93,20 @@ describe("workflow journal store", () => {
       capabilities: null,
       conversationId: null,
       trust: null,
+      maxCostUsd: null,
     });
+  });
+
+  test("the max-cost migration is idempotent", () => {
+    expect(() => migrateWorkflowRunMaxCost(getDb())).not.toThrow();
+    expect(() => migrateWorkflowRunMaxCost(getDb())).not.toThrow();
+    createRun({
+      id: "wf-cost",
+      scriptSource: "s",
+      scriptHash: "h",
+      maxCostUsd: 1,
+    });
+    expect(getRun("wf-cost")?.maxCostUsd).toBe(1);
   });
 
   test("updateRun patches only provided fields and bumps updated_at", () => {

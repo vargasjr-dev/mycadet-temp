@@ -54,6 +54,7 @@ const FULL_DIGEST: Record<string, string> = {
     quiet: true,
     inference_profile: "fast",
     timeout_ms: 30000,
+    max_run_cost_usd: 0.5,
   }),
   "digest/index.md": "Summarize the day.\n",
 };
@@ -104,6 +105,7 @@ describe("parsePluginScheduleDeclarations", () => {
       quiet: true,
       inferenceProfile: "fast",
       timeoutMs: 30000,
+      maxRunCostUsd: 0.5,
       enabled: true,
     });
     expect(decl.definitionHash).toMatch(/^[0-9a-f]{64}$/);
@@ -128,6 +130,7 @@ describe("parsePluginScheduleDeclarations", () => {
       quiet: null,
       inferenceProfile: null,
       timeoutMs: null,
+      maxRunCostUsd: null,
       enabled: true,
     });
   });
@@ -379,6 +382,39 @@ describe("parsePluginScheduleDeclarations", () => {
       );
       const { errors } = parsePluginScheduleDeclarations(pluginDir, "p");
       expect(errors[0]!.reason).toContain("timeout_ms must be between");
+    });
+
+    test("max_run_cost_usd below the minimum errors", () => {
+      const pluginDir = makePlugin(
+        execDeclaration("cheap", {
+          expression: "0 9 * * *",
+          max_run_cost_usd: 0,
+        }),
+      );
+      const { declarations, errors } = parsePluginScheduleDeclarations(
+        pluginDir,
+        "p",
+      );
+      expect(declarations).toEqual([]);
+      expect(errors[0]!.reason).toContain("max_run_cost_usd");
+    });
+
+    test("max_run_cost_usd on a script schedule errors", () => {
+      const pluginDir = makePlugin({
+        "backup/config.json": JSON.stringify({
+          expression: "0 3 * * *",
+          max_run_cost_usd: 1,
+        }),
+        "backup/index.sh": "#!/bin/bash\necho backup\n",
+      });
+      const { declarations, errors } = parsePluginScheduleDeclarations(
+        pluginDir,
+        "p",
+      );
+      expect(declarations).toEqual([]);
+      expect(errors[0]!.reason).toContain(
+        "max_run_cost_usd applies only to index.md",
+      );
     });
 
     test("single-fire RRULE (COUNT=1) errors; larger counts stay valid", () => {

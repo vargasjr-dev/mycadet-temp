@@ -31,6 +31,7 @@ import { isPluginDisabled } from "../plugins/disabled-state.js";
 import { parsePluginManifest } from "../plugins/external-plugin-loader.js";
 import { isInsidePluginRoot } from "../plugins/installed-plugin-dirs.js";
 import { FRONTMATTER_REGEX } from "../skills/frontmatter.js";
+import { MIN_RUN_COST_LIMIT_USD } from "../usage/run-cost-limit.js";
 import { getWorkspacePluginsDir } from "../util/layout.js";
 import {
   computeNextRunAt,
@@ -55,6 +56,12 @@ export interface PluginScheduleConfig {
   quiet: boolean | null;
   inferenceProfile: string | null;
   timeoutMs: number | null;
+  /**
+   * Most one run may spend on LLM calls before it is stopped and the schedule
+   * paused; null for no limit. Execute mode only: a script's spend is not
+   * attributed to its run, so a limit there could never trip.
+   */
+  maxRunCostUsd: number | null;
   /** Declared enabled state; defaults to true when omitted. */
   enabled: boolean;
 }
@@ -181,6 +188,7 @@ const scheduleConfigSchema = z
     quiet: z.boolean().optional(),
     inference_profile: z.string().min(1).optional(),
     timeout_ms: z.number().int().positive().optional(),
+    max_run_cost_usd: z.number().min(MIN_RUN_COST_LIMIT_USD).optional(),
     enabled: z.boolean().optional(),
   })
   .strict();
@@ -271,6 +279,7 @@ function parseScheduleConfig(
       quiet: fields.quiet ?? null,
       inferenceProfile: fields.inference_profile ?? null,
       timeoutMs: fields.timeout_ms ?? null,
+      maxRunCostUsd: fields.max_run_cost_usd ?? null,
       enabled: fields.enabled ?? true,
     },
   };
@@ -402,6 +411,12 @@ function parseDirectoryDeclaration(
     entrypointText = readFileSync(scriptPath, "utf8");
     scriptInvocation = buildScriptInvocation(scriptPath, entrypointText);
     mode = "script";
+    if (configResult.config.maxRunCostUsd !== null) {
+      return {
+        error:
+          "max_run_cost_usd applies only to index.md (execute) schedules: a script's spend is not attributed to its run",
+      };
+    }
   }
 
   return {
