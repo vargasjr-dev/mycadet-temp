@@ -426,12 +426,12 @@ describe("Conversation.getCurrentSystemPrompt", () => {
 // `undefined` based on the initial assignment in the test setup.
 const captured: {
   callSite?: string;
-  constructorMaxTokens?: unknown;
+  constructorConfig?: Record<string, unknown>;
 } = {};
 
 function clearCaptured(): void {
   captured.callSite = undefined;
-  captured.constructorMaxTokens = undefined;
+  captured.constructorConfig = undefined;
 }
 
 // Connection-aware resolver path: satisfy
@@ -462,7 +462,9 @@ setConfig("memory", { enabled: false, v2: { enabled: false } });
 // Mock AgentLoop to capture the callSite argument that runAgentLoopImpl passes
 // via the options object (see assistant/src/agent/loop.ts → AgentLoopConstructorOptions).
 
-function makeConversationConversationProcessCallsite(): Conversation {
+function makeCallSiteConversation(
+  speedOverride?: "standard" | "fast",
+): Conversation {
   const provider = {
     name: "mock",
     async sendMessage(): Promise<ProviderResponse> {
@@ -480,7 +482,7 @@ function makeConversationConversationProcessCallsite(): Conversation {
     "system prompt",
     () => {},
     "/tmp",
-    { maxTokens: 4096 },
+    { maxTokens: 4096, speedOverride },
   );
 }
 
@@ -497,7 +499,7 @@ describe("processMessage callSite threading", () => {
     mockDbMessages = [];
     clearCaptured();
 
-    const conversation = makeConversationConversationProcessCallsite();
+    const conversation = makeCallSiteConversation();
     await conversation.loadFromDb();
 
     await conversation.processMessage({
@@ -521,7 +523,7 @@ describe("processMessage callSite threading", () => {
     mockDbMessages = [];
     clearCaptured();
 
-    const conversation = makeConversationConversationProcessCallsite();
+    const conversation = makeCallSiteConversation();
     await conversation.loadFromDb();
 
     await conversation.processMessage({
@@ -547,7 +549,7 @@ describe("processMessage callSite threading", () => {
 
     await getOrCreateConversation("conv-store-default");
 
-    expect(captured.constructorMaxTokens).toBeUndefined();
+    expect(captured.constructorConfig?.maxTokens).toBeUndefined();
   });
 
   test("preserves explicit maxResponseTokens at conversation creation", async () => {
@@ -567,7 +569,7 @@ describe("processMessage callSite threading", () => {
       maxResponseTokens: 1234,
     });
 
-    expect(captured.constructorMaxTokens).toBe(1234);
+    expect(captured.constructorConfig?.maxTokens).toBe(1234);
   });
 
   test("applies clientTimezone in the create and reuse transport metadata path", async () => {
@@ -685,7 +687,7 @@ mock.module("../agent/loop.js", () => ({
       systemPrompt?: string;
       config?: Record<string, unknown>;
     }) {
-      captured.constructorMaxTokens = options?.config?.maxTokens;
+      captured.constructorConfig = options?.config;
     }
     getToolTokenBudget() {
       return 0;
@@ -5202,3 +5204,36 @@ mock.module("../persistence/llm-usage-store.js", () => ({
   },
   listUsageEvents: () => [],
 }));
+
+describe("per-conversation speed override", () => {
+  function resolveSpeed(
+    globalSpeed: "fast" | "standard",
+    speedOverride?: "fast" | "standard",
+  ) {
+    setConfig("llm", {
+      default: { speed: globalSpeed },
+      callSites: {
+        mainAgent: {
+          speed: globalSpeed,
+          contextWindow: { maxInputTokens: 100000 },
+        },
+      },
+    });
+    clearCaptured();
+    makeCallSiteConversation(speedOverride);
+    expect(captured.constructorConfig).toBeDefined();
+    return captured.constructorConfig?.speed;
+  }
+
+  test("standard overrides a fast global default", () => {
+    expect(resolveSpeed("fast", "standard")).toBeUndefined();
+  });
+
+  test("no override uses the global speed", () => {
+    expect(resolveSpeed("fast")).toBe("fast");
+  });
+
+  test("fast overrides a standard global default", () => {
+    expect(resolveSpeed("standard", "fast")).toBe("fast");
+  });
+});

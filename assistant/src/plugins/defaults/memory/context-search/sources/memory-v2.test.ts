@@ -1,5 +1,5 @@
 /**
- * Tests for `assistant/src/memory/context-search/sources/memory-v2.ts`.
+ * Tests for `memory-v2.ts`.
  *
  * Covers the recall-side adapter the `memory` source delegates to when the
  * v2 flag is on. Two retrieval paths run in parallel:
@@ -24,20 +24,23 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { AssistantConfig } from "./config/schema.js";
-import { AssistantConfigSchema } from "./config/schema.js";
-import type { RecallSearchContext } from "./plugins/defaults/memory/context-search/types.js";
-import type { EdgeIndex } from "./plugins/defaults/memory/substrate/edge-index.js";
-import type { ConceptPage } from "./plugins/defaults/memory/substrate/types.js";
+import type { AssistantConfig } from "../../../../../config/schema.js";
+import { AssistantConfigSchema } from "../../../../../config/schema.js";
+import type { EdgeIndex } from "../../substrate/edge-index.js";
+import type { ConceptPage } from "../../substrate/types.js";
+import type { RecallSearchContext } from "../types.js";
 let denseEmbedReturn: number[] = [0.1, 0.2, 0.3];
-mock.module("./persistence/embeddings/embedding-backend.js", () => ({
-  isEmbeddingDimensionAvailable: async () => true,
-  embedWithBackend: async () => ({
-    provider: "test",
-    model: "test-model",
-    vectors: [denseEmbedReturn],
+mock.module(
+  "../../../../../persistence/embeddings/embedding-backend.js",
+  () => ({
+    isEmbeddingDimensionAvailable: async () => true,
+    embedWithBackend: async () => ({
+      provider: "test",
+      model: "test-model",
+      vectors: [denseEmbedReturn],
+    }),
   }),
-}));
+);
 
 interface QdrantHit {
   slug: string;
@@ -49,7 +52,7 @@ let qdrantHits: QdrantHit[] = [];
 let qdrantThrows: Error | null = null;
 const qdrantCalls: Array<{ limit: number }> = [];
 
-mock.module("./plugins/defaults/memory/substrate/qdrant.js", () => ({
+mock.module("../../substrate/qdrant.js", () => ({
   hybridQueryConceptPages: async (
     _dense: number[],
     _sparse: { indices: number[]; values: number[] },
@@ -68,7 +71,7 @@ let edgeIndex: EdgeIndex = {
   incoming: new Map<string, Set<string>>(),
 };
 
-mock.module("./plugins/defaults/memory/substrate/edge-index.js", () => ({
+mock.module("../../substrate/edge-index.js", () => ({
   getEdgeIndex: async (): Promise<EdgeIndex> => edgeIndex,
   invalidateEdgeIndex: () => {},
   getReachable: () => new Set<string>(),
@@ -77,7 +80,7 @@ mock.module("./plugins/defaults/memory/substrate/edge-index.js", () => ({
 
 const pageStore = new Map<string, ConceptPage>();
 
-mock.module("./plugins/defaults/memory/substrate/page-store.js", () => ({
+mock.module("../../substrate/page-store.js", () => ({
   getConceptsDir: (workspaceDir: string): string =>
     join(workspaceDir, "memory", "concepts"),
   listPages: async (): Promise<string[]> => [...pageStore.keys()],
@@ -96,8 +99,7 @@ mock.module("./plugins/defaults/memory/substrate/page-store.js", () => ({
   validateSlug: () => {},
 }));
 
-const { searchMemoryV2Source } =
-  await import("./plugins/defaults/memory/context-search/sources/memory-v2.js");
+const { searchMemoryV2Source } = await import("./memory-v2.js");
 
 const testDirs: string[] = [];
 
