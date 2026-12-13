@@ -90,7 +90,6 @@ import type {
   HostProxyTransportMetadata,
   NonHostProxyTransportMetadata,
 } from "../../daemon/message-types/conversations.js";
-import type { TrustContext } from "../../daemon/trust-context-types.js";
 import { startAfterTurnFinalization } from "../../daemon/turn-finalization.js";
 import { HeartbeatService } from "../../heartbeat/heartbeat-service.js";
 import {
