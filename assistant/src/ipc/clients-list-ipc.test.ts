@@ -1,18 +1,4 @@
-/**
- * Unit tests for the same-user filter on `list_clients` over the IPC identity
- * chain.
- *
- * Regression test for the gap where the same-user filter on `GET /v1/clients`
- * (which reads `headers["x-cadet-actor-principal-id"]`) silently returned an
- * empty list over IPC because the IPC adapter did not inject the synthetic
- * actor-principal header that the HTTP adapter populates from the verified
- * `AuthContext`.
- *
- * The IPC transport's identity injection is `injectLocalActorHeader`; these
- * tests compose it with the `list_clients` handler the same way the dispatch
- * path does — sanitizer first, handler second — and assert the same-user
- * filter sees the synthetic header.
- */
+/** Same-user filtering through the IPC identity adapter and client list route. */
 
 import {
   afterAll,
@@ -78,11 +64,10 @@ function clearHub(): void {
 }
 
 /**
- * The dispatch path's composition under test: sanitize IPC params (which
- * injects the synthetic actor-principal header), then run the handler.
+ * Compose the IPC adapter with the route as the daemon dispatch does.
  */
-async function listClients() {
-  const args = injectLocalActorHeader({ headers: {} });
+async function listClients(headers: Record<string, string> = {}) {
+  const args = injectLocalActorHeader({ headers });
   const result = await routeFor("list_clients").handler({
     ...args,
     queryParams: {},
@@ -137,7 +122,7 @@ describe("assistant clients list over IPC — same-user filter", () => {
     expect(parsed.clients).toEqual([]);
   });
 
-  test("dev-bypass mode returns all clients regardless of principal", async () => {
+  test("auth-disabled mode still scopes direct IPC to the local guardian", async () => {
     process.env.DISABLE_HTTP_AUTH = "true";
     registerClient({
       clientId: "client-self",
@@ -150,6 +135,21 @@ describe("assistant clients list over IPC — same-user filter", () => {
 
     const parsed = clientListSchema.parse(await listClients());
     const ids = parsed.clients.map((c) => c.clientId).sort();
-    expect(ids).toEqual(["client-other", "client-self"]);
+    expect(ids).toEqual(["client-self"]);
+  });
+
+  test("gateway-proxied requests use their actor and fail closed without one", async () => {
+    registerClient({ clientId: "local", actorPrincipalId: "guardian-local" });
+    registerClient({ clientId: "remote", actorPrincipalId: "remote-actor" });
+    const headers = { "x-cadet-proxy-server": "ipc" };
+    expect((await listClients(headers)).clients).toEqual([]);
+    expect(
+      (
+        await listClients({
+          ...headers,
+          "x-cadet-actor-principal-id": "remote-actor",
+        })
+      ).clients.map((client) => client.clientId),
+    ).toEqual(["remote"]);
   });
 });

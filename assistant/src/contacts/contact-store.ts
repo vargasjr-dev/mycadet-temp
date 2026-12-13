@@ -1066,51 +1066,6 @@ export function findContactChannel(params: {
   return null;
 }
 
-/**
- * Repair a channel's identity address, e.g. when a guardian JWT principal no
- * longer matches the stored channel address after a DB reset. Identity-only:
- * the principalId ACL column is gateway-owned.
- *
- * Returns false if the update would violate the unique (type, address)
- * constraint on contact_channels — e.g. when the incoming address already
- * exists on another channel record (a revoked former guardian entry).
- * In that case the repair is skipped and trust stays `unknown`.
- */
-export function repairChannelAddress(
-  channelId: string,
-  newAddress: string,
-): boolean {
-  const db = getDb();
-  const now = Date.now();
-  // Look up the channel we're about to update so we know its type.
-  const channel = db
-    .select()
-    .from(contactChannels)
-    .where(eq(contactChannels.id, channelId))
-    .get();
-  if (!channel) {
-    return false;
-  }
-
-  // Guard: check if another channel row holds this canonical identity.
-  const conflicting = findConflictingChannel(db, channel.type, newAddress);
-
-  if (conflicting && conflicting.id !== channelId) {
-    return false;
-  }
-
-  db.update(contactChannels)
-    .set({
-      address: newAddress,
-      updatedAt: now,
-    })
-    .where(eq(contactChannels.id, channelId))
-    .run();
-
-  notifyContactsChanged();
-  return true;
-}
-
 // ── Assistant Contact Metadata ──────────────────────────────────────
 
 function parseAssistantMetadata(

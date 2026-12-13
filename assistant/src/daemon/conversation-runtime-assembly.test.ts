@@ -53,24 +53,6 @@ mock.module("../contacts/contact-store.js", () => ({
     contactInfoById[contactId] ?? null,
 }));
 
-// `resolveTurnInboundActorContext` must NOT re-resolve ACL via the actor-trust
-// resolver on the fresh-inbound path. Track calls so the tests can assert it
-// is never invoked.
-const realActorTrustResolverForAssemblyTest =
-  await import("../runtime/actor-trust-resolver.js");
-let resolveActorTrustCalls = 0;
-mock.module("../runtime/actor-trust-resolver.js", () => ({
-  ...realActorTrustResolverForAssemblyTest,
-  resolveActorTrust: (
-    ...args: Parameters<
-      typeof realActorTrustResolverForAssemblyTest.resolveActorTrust
-    >
-  ) => {
-    resolveActorTrustCalls += 1;
-    return realActorTrustResolverForAssemblyTest.resolveActorTrust(...args);
-  },
-}));
-
 // PKB search is mocked so the reminder-hints tests can assert behavior
 // without standing up Qdrant. The mock returns whatever is staged in
 // `pkbSearchResults` / `pkbSearchThrows` for the enclosing test.
@@ -1755,7 +1737,6 @@ describe("applyRuntimeInjections with nowScratchpad", () => {
 describe("resolveTurnInboundActorContext", () => {
   beforeEach(() => {
     contactInfoById = {};
-    resolveActorTrustCalls = 0;
   });
 
   /**
@@ -1825,7 +1806,6 @@ describe("resolveTurnInboundActorContext", () => {
       memberStatus: "active",
       memberPolicy: "allow",
     });
-    expect(resolveActorTrustCalls).toBe(0);
   });
 
   /**
@@ -1856,7 +1836,6 @@ describe("resolveTurnInboundActorContext", () => {
     expect(actorContext?.contactNotes).toBe("prefers async updates");
     expect(actorContext?.contactInteractionCount).toBe(7);
     expect(actorContext?.memberStatus).toBe("active");
-    expect(resolveActorTrustCalls).toBe(0);
   });
 
   /**

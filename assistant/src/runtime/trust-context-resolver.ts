@@ -1,36 +1,9 @@
-/**
- * Routing-state helpers plus the residual sync trust entry point.
- *
- * {@link resolveTrustContext} wraps {@link resolveActorTrust} (a sync,
- * IO-free guardian-or-unknown view — see `actor-trust-resolver.ts`) and
- * converts the result to a {@link TrustContext}. Its sole production caller
- * is the cadet reset-drift re-resolution in `guardian-cadet-migration.ts`,
- * which runs exactly when the gateway verdict came back `unknown` and so
- * cannot consume a verdict. Verdict-stamped ingress uses
- * `trustContextFromVerdict` in `trust-verdict-consumer.ts` instead.
- */
+/** Trust context helpers for route and turn handling. */
+
 import { ChannelId } from "@mycadet/service-contracts/channels";
 
 import type { TrustContext } from "../daemon/trust-context-types.js";
-import {
-  resolveActorTrust,
-  type ResolveActorTrustInput,
-  toTrustContext,
-} from "./actor-trust-resolver.js";
 import { resolveCapabilities } from "./capabilities.js";
-
-/**
- * Resolve route-level trust context from canonical identity state.
- *
- * Delegates to resolveActorTrust for classification, then converts to
- * the canonical TrustContext via toTrustContext.
- */
-export function resolveTrustContext(
-  input: ResolveActorTrustInput,
-): TrustContext {
-  const trust = resolveActorTrust(input);
-  return toTrustContext(trust, input.conversationExternalId);
-}
 
 // ---------------------------------------------------------------------------
 // Routing-state helper

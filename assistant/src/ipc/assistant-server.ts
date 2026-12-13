@@ -631,26 +631,6 @@ export class AssistantIpcServer {
 // ---------------------------------------------------------------------------
 
 /**
- * Resolve an IPC caller's identity headers, the IPC counterpart to what the
- * HTTP adapter derives from the verified `AuthContext`:
- * `x-cadet-principal-type`. Handlers read the resolved identity from `headers`
- * (the single source of truth across both transports); they never trust the
- * request body. No actor principal is synthesized here: a direct caller
- * without one is host-resident, and routes that need the guardian principal
- * resolve it through `findLocalGuardianPrincipalId`.
- *
- * Principal type comes from the gateway-forwarded `x-cadet-principal-type`,
- * else `svc_gateway` for a gateway-proxied request (marked by
- * `x-cadet-proxy-server: ipc`, which a direct CLI never sends), else `local`.
- * Routes that elevate trust gate on `local`, so a remote caller arriving with
- * no verified principal must resolve to `svc_gateway`, never `local`.
- *
- * `x-cadet-subject` and `rawUrl` are dropped: this transport verifies no
- * subject, and the wire-exact URL is the HTTP adapter's to set. Both are
- * spoofable by anything that reaches the socket, and a handler that reads
- * either treats absence as the fail-closed case.
- */
-/**
  * Build the IPC response envelope for a handler error. Extracted from the
  * server class so tests can assert envelope shaping without instantiating
  * the server (which would bind the live daemon socket).

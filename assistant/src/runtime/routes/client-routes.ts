@@ -93,23 +93,18 @@ export const ROUTES: RouteDefinition[] = [
       // Clients with no stored `actorPrincipalId` (legacy SSE subscribers from
       // before host-proxy-same-user, service-gateway tokens) are filtered out
       // — fail-closed is the right default for this security boundary.
-      // Dev-bypass mode (DISABLE_HTTP_AUTH=true, mirroring
-      // require-bound-guardian.ts) preserves the previous "return all" behavior
-      // for cloud-managed deployments where the cloud handles auth. A direct
-      // IPC caller sends no actor header — it is host-resident and acts as the
-      // local guardian, so resolve that principal (cache-backed after the
-      // first read).
-      const headerPrincipalId = headers?.["x-cadet-actor-principal-id"];
-      const callerPrincipalId = isHttpAuthDisabled()
-        ? undefined
-        : (headerPrincipalId ?? (await findLocalGuardianPrincipalId()));
-      const filtered = isHttpAuthDisabled()
-        ? clients
-        : clients.filter(
-            (c) =>
-              c.actorPrincipalId !== undefined &&
-              c.actorPrincipalId === callerPrincipalId,
-          );
+      // Only direct host IPC calls may resolve a missing actor locally.
+      // Gateway-proxied calls already carry their verified actor, if any.
+      const callerPrincipalId =
+        headers?.["x-cadet-actor-principal-id"] ??
+        (headers?.["x-cadet-principal-type"] === "local"
+          ? await findLocalGuardianPrincipalId()
+          : undefined);
+      const filtered = clients.filter(
+        (client) =>
+          client.actorPrincipalId !== undefined &&
+          client.actorPrincipalId === callerPrincipalId,
+      );
 
       const now = new Date();
       return {

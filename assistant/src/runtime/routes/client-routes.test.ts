@@ -4,7 +4,7 @@
  * GET /v1/clients (list_clients) applies a same-user filter to listings:
  * - Caller sees only clients owned by their `actorPrincipalId`.
  * - Clients with no stored `actorPrincipalId` are filtered out (fail-closed).
- * - Dev-bypass mode (`isHttpAuthDisabled()`) returns all clients.
+ * - Ownership filtering also applies when HTTP authentication is disabled.
  *
  * POST /v1/clients/presence (report_client_presence) records presence keyed
  * off the `x-cadet-client-id` header, and applies the same ownership posture:
@@ -79,14 +79,14 @@ describe("list_clients route — same-user filter", () => {
     clearHubClients(assistantEventHub);
   });
 
-  test("returns only clients owned by the calling actor", () => {
+  test("returns only clients owned by the calling actor", async () => {
     registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
     registerClient({ clientId: "client-A2", actorPrincipalId: "user-A" });
     registerClient({ clientId: "client-B1", actorPrincipalId: "user-B" });
 
     const handler = findHandler("list_clients");
     const result = listClientsResponseSchema.parse(
-      handler({
+      await handler({
         headers: { "x-cadet-actor-principal-id": "user-A" },
       }),
     );
@@ -95,13 +95,13 @@ describe("list_clients route — same-user filter", () => {
     expect(ids).toEqual(["client-A1", "client-A2"]);
   });
 
-  test("filters out cross-user clients when listing as a different user", () => {
+  test("filters out cross-user clients when listing as a different user", async () => {
     registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
     registerClient({ clientId: "client-B1", actorPrincipalId: "user-B" });
 
     const handler = findHandler("list_clients");
     const result = listClientsResponseSchema.parse(
-      handler({
+      await handler({
         headers: { "x-cadet-actor-principal-id": "user-B" },
       }),
     );
@@ -110,7 +110,7 @@ describe("list_clients route — same-user filter", () => {
     expect(ids).toEqual(["client-B1"]);
   });
 
-  test("filters out clients with no stored actorPrincipalId (fail-closed)", () => {
+  test("filters out clients with no stored actorPrincipalId (fail-closed)", async () => {
     registerClient({
       clientId: "client-noprincipal",
       actorPrincipalId: undefined,
@@ -119,7 +119,7 @@ describe("list_clients route — same-user filter", () => {
 
     const handler = findHandler("list_clients");
     const result = listClientsResponseSchema.parse(
-      handler({
+      await handler({
         headers: { "x-cadet-actor-principal-id": "user-A" },
       }),
     );
@@ -128,16 +128,16 @@ describe("list_clients route — same-user filter", () => {
     expect(ids).toEqual(["client-A1"]);
   });
 
-  test("filters out all clients when caller has no actorPrincipalId header (fail-closed)", () => {
+  test("filters out all clients when caller has no actorPrincipalId header (fail-closed)", async () => {
     registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
 
     const handler = findHandler("list_clients");
-    const result = listClientsResponseSchema.parse(handler({}));
+    const result = listClientsResponseSchema.parse(await handler({}));
 
     expect(result.clients).toEqual([]);
   });
 
-  test("dev-bypass mode returns all clients regardless of actor", () => {
+  test("auth-disabled mode still filters by caller", async () => {
     fakeHttpAuthDisabled = true;
     registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
     registerClient({ clientId: "client-B1", actorPrincipalId: "user-B" });
@@ -148,21 +148,21 @@ describe("list_clients route — same-user filter", () => {
 
     const handler = findHandler("list_clients");
     const result = listClientsResponseSchema.parse(
-      handler({
+      await handler({
         headers: { "x-cadet-actor-principal-id": "user-A" },
       }),
     );
 
     const ids = result.clients.map((c) => c.clientId).sort();
-    expect(ids).toEqual(["client-A1", "client-B1", "client-noprincipal"]);
+    expect(ids).toEqual(["client-A1"]);
   });
 
-  test("includes a degraded flag (false for a freshly connected client)", () => {
+  test("includes a degraded flag (false for a freshly connected client)", async () => {
     registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
 
     const handler = findHandler("list_clients");
     const result = listClientsResponseSchema.parse(
-      handler({
+      await handler({
         headers: { "x-cadet-actor-principal-id": "user-A" },
       }),
     );

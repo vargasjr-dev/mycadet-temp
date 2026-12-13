@@ -6,34 +6,13 @@ import { ChannelId } from "@mycadet/service-contracts/channels";
 // unreachable), [] = authoritatively no guardian, one active entry = bound.
 let mockGuardianList: Array<Record<string, unknown>> | null = [];
 
-// Both the async path (resolveLocalPrincipalTrustContext) and the sync
-// resolveActorTrust read the same gateway delivery list — async via
-// getGuardianDelivery, sync via the peek snapshot.
 mock.module("../contacts/guardian-delivery-reader.js", () => ({
   getGuardianDelivery: (_input?: { channelTypes?: string[] }) =>
     Promise.resolve(mockGuardianList),
-  peekCachedGuardianDelivery: (input?: { channelTypes?: string[] }) => {
-    if (mockGuardianList == null) {
-      return undefined;
-    }
-    if (!input?.channelTypes) {
-      return mockGuardianList;
-    }
-    return mockGuardianList.filter((g) =>
-      input.channelTypes!.some((channelType) => channelType === g.channelType),
-    );
-  },
-  guardianForChannel: (
-    list: Array<Record<string, unknown>>,
-    channelType: string,
-  ) => list.find((g) => g.channelType === channelType && g.status === "active"),
 }));
 
 const { resolveLocalPrincipalTrustContext } =
   await import("./local-principal-trust.js");
-const { resolveActorTrust, toTrustContext } =
-  await import("./actor-trust-resolver.js");
-
 const SOURCE_CHANNEL: ChannelId = "cadet";
 const CONVERSATION_ID = "conv-1";
 const GUARDIAN_PRINCIPAL_ID = "principal-guardian";
@@ -70,40 +49,6 @@ describe("resolveLocalPrincipalTrustContext", () => {
     expect(ctx.requesterExternalUserId).toBe(GUARDIAN_PRINCIPAL_ID);
     expect(ctx.requesterChatId).toBe(CONVERSATION_ID);
     expect(ctx.sourceChannel).toBe(SOURCE_CHANNEL);
-  });
-
-  test("guardian ctx is equivalent to the prior toTrustContext output", async () => {
-    // The actor IS the guardian: its principal id is the guardian binding's
-    // address (cadet canonicalization is pass-through) so the local resolver
-    // classifies it guardian and we can compare the two outputs directly.
-    mockGuardianList = [
-      {
-        channelType: "cadet",
-        contactId: "contact-1",
-        principalId: GUARDIAN_ADDRESS,
-        address: GUARDIAN_ADDRESS,
-        externalChatId: GUARDIAN_CHAT_ID,
-        status: "active",
-      },
-    ];
-
-    const expected = toTrustContext(
-      resolveActorTrust({
-        assistantId: "assistant-1",
-        sourceChannel: SOURCE_CHANNEL,
-        conversationExternalId: CONVERSATION_ID,
-        actorExternalId: GUARDIAN_ADDRESS,
-      }),
-      CONVERSATION_ID,
-    );
-
-    const actual = await resolveLocalPrincipalTrustContext({
-      actorPrincipalId: GUARDIAN_ADDRESS,
-      sourceChannel: SOURCE_CHANNEL,
-      conversationExternalId: CONVERSATION_ID,
-    });
-
-    expect(actual).toEqual(expected);
   });
 
   test("non-matching principal → unknown ctx", async () => {

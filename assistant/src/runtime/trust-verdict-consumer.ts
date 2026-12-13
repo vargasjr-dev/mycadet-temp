@@ -34,7 +34,7 @@ export interface TrustVerdictTransport {
 
 /**
  * Reassemble an {@link ActorTrustContext} from a gateway verdict + transport
- * identity (mirroring `resolveActorTrust`), without any local DB/IPC reads.
+ * identity, without any local DB/IPC reads.
  *
  * Pure: the voice path consumes this directly for routing on
  * `actorTrust.trustClass`; {@link trustContextFromVerdict} routes it through
@@ -83,7 +83,7 @@ export function actorTrustContextFromVerdict(
 /**
  * Build a {@link TrustContext} from a gateway verdict + transport identity.
  *
- * Reassembles an {@link ActorTrustContext} (mirroring `resolveActorTrust`) and
+ * Reassembles an {@link ActorTrustContext} and
  * routes it through {@link toTrustContext}, so the output is byte-identical to
  * the local resolution path.
  */

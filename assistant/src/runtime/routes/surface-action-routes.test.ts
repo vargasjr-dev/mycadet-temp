@@ -53,13 +53,6 @@ const rawGetCalls: Array<{ sql: string; params: unknown[] }> = [];
 let mockGuardianList: Array<Record<string, unknown>> | null = [];
 let httpAuthDisabled = false;
 
-// Stub for the shared reset-drift helper. The route under test only consumes
-// its result (a guardian TrustContext or null); the gate itself is covered in
-// runtime/__tests__/guardian-cadet-migration.test.ts. Tests set
-// `mockReResolve` per case and read `reResolveCalls` to assert routing.
-const reResolveCalls: string[] = [];
-let mockReResolve: { trustClass: string; sourceChannel: string } | null = null;
-
 mock.module("../../contacts/guardian-delivery-reader.js", () => ({
   getGuardianDelivery: (_input?: { channelTypes?: string[] }) =>
     Promise.resolve(mockGuardianList),
@@ -80,16 +73,6 @@ mock.module("../../contacts/contact-store.js", () => ({
 
 mock.module("../../config/env.js", () => ({
   isHttpAuthDisabled: () => httpAuthDisabled,
-}));
-
-mock.module("../guardian-cadet-migration.js", () => ({
-  reResolveTrustOnResetDrift: async (
-    incomingPrincipalId: string,
-    _sourceChannel: string,
-  ) => {
-    reResolveCalls.push(incomingPrincipalId);
-    return mockReResolve;
-  },
 }));
 
 mock.module("../../daemon/conversation-registry.js", () => ({
@@ -207,8 +190,6 @@ beforeEach(() => {
   rawGetCalls.length = 0;
   mockGuardianList = [];
   httpAuthDisabled = false;
-  reResolveCalls.length = 0;
-  mockReResolve = null;
 });
 
 // ---------------------------------------------------------------------------
@@ -478,13 +459,8 @@ function guardianDelivery(principalId: string): Record<string, unknown> {
   };
 }
 
-// A guardian TrustContext the stubbed helper hands back on a recovered drift.
-function guardianCtx(): { trustClass: string; sourceChannel: string } {
-  return { trustClass: "guardian", sourceChannel: "cadet" };
-}
-
 describe("triggerSurfaceAction trust context", () => {
-  test("guardian principal → guardian from the gateway binding, helper not called", async () => {
+  test("guardian principal → guardian from the gateway binding", async () => {
     mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
     const live = makeStub("conv-guardian");
     memoryBySurface = live;
@@ -497,13 +473,10 @@ describe("triggerSurfaceAction trust context", () => {
 
     expect(live.lastRequesterTrustContext?.trustClass).toBe("guardian");
     expect(live.lastRequesterTrustContext?.sourceChannel).toBe("cadet");
-    // First-pass resolve already granted guardian, so the drift helper is skipped.
-    expect(reResolveCalls).toEqual([]);
   });
 
-  test("unknown principal: helper consulted, null result stays unknown (fail closed)", async () => {
-    mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
-    mockReResolve = null;
+  test("unknown principal: stale JWT principal stays unknown after the gateway rebinds", async () => {
+    mockGuardianList = [guardianDelivery(CADET_PRINCIPAL_NEW)];
     const live = makeStub("conv-unknown");
     memoryBySurface = live;
 
@@ -513,27 +486,10 @@ describe("triggerSurfaceAction trust context", () => {
       headers: { "x-cadet-actor-principal-id": CADET_PRINCIPAL_OLD },
     });
 
-    expect(reResolveCalls).toEqual([CADET_PRINCIPAL_OLD]);
     expect(live.lastRequesterTrustContext?.trustClass).toBe("unknown");
   });
 
-  test("reset drift: helper returns guardian → route adopts it", async () => {
-    mockGuardianList = [guardianDelivery(CADET_PRINCIPAL_NEW)];
-    mockReResolve = guardianCtx();
-    const live = makeStub("conv-drift");
-    memoryBySurface = live;
-
-    const handler = findHandler("triggerSurfaceAction");
-    await handler({
-      body: { surfaceId: "surf-d", actionId: "act-d" },
-      headers: { "x-cadet-actor-principal-id": CADET_PRINCIPAL_OLD },
-    });
-
-    expect(reResolveCalls).toEqual([CADET_PRINCIPAL_OLD]);
-    expect(live.lastRequesterTrustContext?.trustClass).toBe("guardian");
-  });
-
-  test("dev-bypass resolves the real guardian principal from the gateway, helper not called", async () => {
+  test("dev-bypass resolves the real guardian principal from the gateway", async () => {
     httpAuthDisabled = true;
     mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
     const live = makeStub("conv-dev");
@@ -546,18 +502,14 @@ describe("triggerSurfaceAction trust context", () => {
     });
 
     // The synthetic dev-bypass principal is translated to the real guardian,
-    // yielding a guardian trust context without consulting the drift helper.
+    // yielding a guardian trust context.
     expect(live.lastRequesterTrustContext?.trustClass).toBe("guardian");
-    expect(reResolveCalls).toEqual([]);
   });
 
-  test("dev-bypass with an empty gateway: helper null result → unknown (fail closed)", async () => {
+  test("dev-bypass with an empty gateway: unknown (fail closed)", async () => {
     httpAuthDisabled = true;
     // The gateway has no active binding, so dev-bypass cannot translate to a
-    // real guardian; the first-pass resolve is unknown and the helper, returning
-    // null, leaves trust unknown.
     mockGuardianList = [];
-    mockReResolve = null;
     const live = makeStub("conv-dev-fallback");
     memoryBySurface = live;
 

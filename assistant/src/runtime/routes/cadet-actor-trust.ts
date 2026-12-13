@@ -10,58 +10,25 @@
  * onto the conversation) and `surface-content-routes` (which only reads it
  * to scope the persisted-surface fallback) so the two routes cannot drift.
  */
-import { isHttpAuthDisabled } from "../../config/env.js";
 import type { TrustContext } from "../../daemon/trust-context-types.js";
-import { getLogger } from "../../util/logger.js";
-import { reResolveTrustOnResetDrift } from "../guardian-cadet-migration.js";
-import { findLocalGuardianPrincipalId } from "../local-actor-identity.js";
+import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import { resolveLocalPrincipalTrustContext } from "../local-principal-trust.js";
-
-const log = getLogger("cadet-actor-trust");
 
 export async function resolveCadetActorTrustContext(
   actorPrincipalId: string | undefined,
-  opts?: {
-    /**
-     * Whether an "unknown" verdict may attempt the reset-drift repair
-     * (`reResolveTrustOnResetDrift`). The repair WRITES to the local
-     * principal mirror, so GET handlers must leave this off (safe methods
-     * are side-effect-free); an unhealed drift then simply resolves as
-     * "unknown" and the caller fail-closes until a mutating route heals it.
-     */
-    healResetDrift?: boolean;
-  },
 ): Promise<TrustContext> {
   const sourceChannel = "cadet" as const;
-
   if (!actorPrincipalId) {
     return { trustClass: "guardian", sourceChannel };
   }
 
-  // Dev-bypass injects a synthetic principal that won't match the real
-  // guardian binding, so resolve the actual guardian principalId before
-  // mapping trust.
-  let principalId = actorPrincipalId;
-  if (isHttpAuthDisabled() && actorPrincipalId === "dev-bypass") {
-    principalId = (await findLocalGuardianPrincipalId()) ?? actorPrincipalId;
-  }
-
-  let trustCtx = await resolveLocalPrincipalTrustContext({
-    actorPrincipalId: principalId,
-    sourceChannel,
-    conversationExternalId: "local",
-  });
-  if (trustCtx.trustClass === "unknown" && opts?.healResetDrift) {
-    const healed = await reResolveTrustOnResetDrift(principalId, sourceChannel);
-    if (healed) {
-      trustCtx = healed;
-      if (healed.trustClass !== "unknown") {
-        log.info(
-          { actorPrincipalId: principalId, trustClass: trustCtx.trustClass },
-          "Trust re-resolved from local mirror after gateway reset drift",
-        );
-      }
-    }
-  }
-  return trustCtx;
+  const principalId =
+    await resolveActorPrincipalIdForLocalGuardian(actorPrincipalId);
+  return principalId
+    ? resolveLocalPrincipalTrustContext({
+        actorPrincipalId: principalId,
+        sourceChannel,
+        conversationExternalId: "local",
+      })
+    : { trustClass: "unknown", sourceChannel };
 }

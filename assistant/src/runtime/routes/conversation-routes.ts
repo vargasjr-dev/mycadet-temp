@@ -42,7 +42,6 @@ import {
   supportsHostProxy,
 } from "../../channels/types.js";
 import { getConversationProfilesForProvider } from "../../config/default-profile-catalog.js";
-import { isHttpAuthDisabled } from "../../config/env.js";
 import { getConfig } from "../../config/loader.js";
 import { consolidateMessageRows } from "../../conversations/message-consolidation.js";
 import { resolveTurnCommitWaitMs } from "../../daemon/abort-watchdog.js";
@@ -161,7 +160,6 @@ import { isObjectRecord } from "../../util/object.js";
 import { assistantEventHub, broadcastMessage } from "../assistant-event-hub.js";
 import { getCurrentSeq } from "../assistant-stream-state.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
-import { reResolveTrustOnResetDrift } from "../guardian-cadet-migration.js";
 import {
   type GuardianPendingScope,
   routeGuardianReply,
@@ -172,11 +170,7 @@ import type {
   RuntimeMessagePayload,
   SendMessageDeps,
 } from "../http-types.js";
-import {
-  findLocalGuardianPrincipalId,
-  resolveActorPrincipalIdForLocalGuardian,
-} from "../local-actor-identity.js";
-import { resolveLocalPrincipalTrustContext } from "../local-principal-trust.js";
+import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import {
   get,
   getByConversation,
@@ -187,6 +181,7 @@ import {
   publishConversationMessagesChanged,
 } from "../sync/resource-sync-events.js";
 import { withSourceChannel } from "../trust-context-resolver.js";
+import { resolveCadetActorTrustContext } from "./cadet-actor-trust.js";
 import {
   emitCannedMessageComplete,
   persistCannedAssistantCard,
@@ -1646,7 +1641,6 @@ export async function handleSendMessage(
   } = rawBody ?? {};
 
   const actorPrincipalId = headers?.["x-cadet-actor-principal-id"];
-  const principalType = headers?.["x-cadet-principal-type"];
   const originClientId = headers?.["x-cadet-client-id"]?.trim() || undefined;
   const clientMetadata = readClientMetadataHeaders(headers);
   const locale = localeFromAcceptLanguage(headers?.["accept-language"]);
@@ -2000,72 +1994,10 @@ export async function handleSendMessage(
   // Resolved into a local; the conversation's slot is stamped only where this
   // request commits to running a turn, since that write is what supplies the
   // acting actor for a run and must not fire for a send that merely queues.
-  let resolvedTrustCtx: TrustContext;
-  if (actorPrincipalId) {
-    // Dev bypass (HTTP auth disabled): the synthetic "dev-bypass" principal
-    // won't match any guardian binding. Resolve the real guardian principal and
-    // map that through, failing closed to unknown on an empty gateway.
-    if (isHttpAuthDisabled() && actorPrincipalId === "dev-bypass") {
-      const guardianPrincipalId = await findLocalGuardianPrincipalId();
-      let trustCtx: TrustContext = guardianPrincipalId
-        ? withSourceChannel(
-            sourceChannel,
-            await resolveLocalPrincipalTrustContext({
-              actorPrincipalId: guardianPrincipalId,
-              sourceChannel: "cadet",
-              conversationExternalId: "local",
-            }),
-          )
-        : { trustClass: "unknown", sourceChannel };
-      if (guardianPrincipalId && trustCtx.trustClass === "unknown") {
-        const healed = await reResolveTrustOnResetDrift(
-          guardianPrincipalId,
-          sourceChannel,
-        );
-        if (healed) {
-          trustCtx = healed;
-        }
-      }
-      resolvedTrustCtx = trustCtx;
-    } else {
-      let trustCtx = withSourceChannel(
-        sourceChannel,
-        await resolveLocalPrincipalTrustContext({
-          actorPrincipalId,
-          sourceChannel: "cadet",
-          conversationExternalId: "local",
-        }),
-      );
-      if (trustCtx.trustClass === "unknown") {
-        const healed = await reResolveTrustOnResetDrift(
-          actorPrincipalId,
-          sourceChannel,
-        );
-        if (healed && healed.trustClass !== "unknown") {
-          trustCtx = healed;
-          log.info(
-            { actorPrincipalId, trustClass: trustCtx.trustClass },
-            "Trust re-resolved from local mirror after gateway returned unknown",
-          );
-        } else {
-          log.warn(
-            {
-              actorPrincipalId,
-              sourceChannel,
-              trustClass: "unknown",
-              principalType,
-            },
-            "JWT-verified actor resolved to unknown trust class — possible guardian binding drift (e.g. DB reset without re-bootstrap)",
-          );
-        }
-      }
-      resolvedTrustCtx = trustCtx;
-    }
-  } else {
-    // Service principals (svc_gateway) or tokens without an actor ID
-    // get a minimal guardian context so downstream code has something.
-    resolvedTrustCtx = { trustClass: "guardian", sourceChannel };
-  }
+  const resolvedTrustCtx = withSourceChannel(
+    sourceChannel,
+    await resolveCadetActorTrustContext(actorPrincipalId),
+  );
 
   // The trust this request's turn runs under: the sender resolved above,
   // never a read of the shared slot. Between here and the loop that slot is

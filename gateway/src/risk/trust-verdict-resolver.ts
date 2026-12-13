@@ -1,8 +1,7 @@
 /**
  * Gateway-side per-actor trust verdict resolver — the canonical `TrustClass`
  * classifier. The daemon consumes the stamped verdict
- * (`assistant/src/runtime/trust-verdict-consumer.ts`); its residual sync view
- * (`actor-trust-resolver.ts`) classifies guardian-or-unknown only.
+ * (`assistant/src/runtime/trust-verdict-consumer.ts`).
  *
  * Reads ONLY the gateway DB (ACL tables + verification session presence) to
  * produce a {@link TrustVerdict} for an inbound actor, resolving channels
@@ -127,7 +126,7 @@ export async function resolveTrustVerdict(
         .get()
     : undefined;
 
-  // --- Classification (mirrors resolveActorTrust precedence) ---
+  // --- Classification ---
   // The guardian binding is the ACTIVE guardian channel for this channel type
   // (the status='active' filter above excludes revoked/blocked guardian
   // channels). A sender is the guardian only when their canonical id matches

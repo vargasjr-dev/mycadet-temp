@@ -40,8 +40,7 @@ const log = getLogger("surface-action-routes");
  * Resolve trust context for the actor principal from the gateway guardian
  * binding, and return it for the caller to attribute this action with. A cadet
  * principal is the guardian or nobody, so the mapper yields guardian or
- * unknown. Resolution (including the dev-bypass principal translation and the
- * mutating reset-drift repair) lives in the shared
+ * unknown. Resolution lives in the shared
  * {@link resolveCadetActorTrustContext} so the surface content route's
  * read-only requester scoping cannot drift from it.
  *
@@ -54,9 +53,7 @@ const log = getLogger("surface-action-routes");
 async function resolveRequesterTrustContext(
   actorPrincipalId: string | undefined,
 ): Promise<TrustContext> {
-  return resolveCadetActorTrustContext(actorPrincipalId, {
-    healResetDrift: true,
-  });
+  return resolveCadetActorTrustContext(actorPrincipalId);
 }
 
 // ---------------------------------------------------------------------------

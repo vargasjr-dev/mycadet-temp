@@ -54,21 +54,6 @@ mock.module("./runtime/guardian-reply-router.js", () => ({
   routeGuardianReply: routeGuardianReplyMock,
 }));
 
-// Stub for the shared reset-drift helper. handleSendMessage only consumes its
-// result (a guardian TrustContext or null) on a first-pass-unknown actor; the
-// gate itself is covered in runtime/__tests__/guardian-cadet-migration.test.ts.
-const reResolveCalls: string[] = [];
-let mockReResolve: { trustClass: string; sourceChannel: string } | null = null;
-mock.module("./runtime/guardian-cadet-migration.js", () => ({
-  reResolveTrustOnResetDrift: async (
-    incomingPrincipalId: string,
-    _sourceChannel: string,
-  ) => {
-    reResolveCalls.push(incomingPrincipalId);
-    return mockReResolve;
-  },
-}));
-
 mock.module("./channels/gateway-guardian-requests.js", () => ({
   createGuardianRequest: async (params: Record<string, unknown>) => ({
     ...params,
@@ -694,8 +679,6 @@ describe("HTTP POST /v1/messages trust context from the gateway binding", () => 
         status: "active",
       },
     ];
-    reResolveCalls.length = 0;
-    mockReResolve = null;
   });
 
   function requestAs(principalId: string, sourceChannel = "cadet") {
@@ -748,18 +731,15 @@ describe("HTTP POST /v1/messages trust context from the gateway binding", () => 
     return z.string().parse((await trustContextFor(principalId)).trustClass);
   }
 
-  test("guardian principal resolves to guardian context, helper not called", async () => {
+  test("guardian principal resolves to guardian context", async () => {
     expect(await trustClassFor("test-user")).toBe("guardian");
-    expect(reResolveCalls).toEqual([]);
   });
 
-  test("non-guardian principal: helper consulted, null result stays unknown", async () => {
-    mockReResolve = null;
+  test("non-guardian principal stays unknown", async () => {
     expect(await trustClassFor("cadet-principal-stranger")).toBe("unknown");
-    expect(reResolveCalls).toEqual(["cadet-principal-stranger"]);
   });
 
-  test("reset drift: helper returns guardian → route adopts it", async () => {
+  test("a stale JWT principal stays unknown after the gateway rebinds", async () => {
     mockGuardians = [
       {
         channelType: "cadet",
@@ -769,23 +749,6 @@ describe("HTTP POST /v1/messages trust context from the gateway binding", () => 
         status: "active",
       },
     ];
-    mockReResolve = { trustClass: "guardian", sourceChannel: "cadet" };
-
-    expect(await trustClassFor("cadet-principal-healed")).toBe("guardian");
-    expect(reResolveCalls).toEqual(["cadet-principal-healed"]);
-  });
-
-  test("helper returns an unknown-class ctx → trust stays unknown (not adopted)", async () => {
-    mockGuardians = [
-      {
-        channelType: "cadet",
-        contactId: "guardian-contact",
-        principalId: "cadet-principal-stale",
-        address: "cadet-principal-stale",
-        status: "active",
-      },
-    ];
-    mockReResolve = { trustClass: "unknown", sourceChannel: "cadet" };
 
     expect(await trustClassFor("cadet-principal-healed")).toBe("unknown");
   });
@@ -795,10 +758,8 @@ describe("HTTP POST /v1/messages trust context from the gateway binding", () => 
   });
 
   test("dev-bypass fails closed to unknown on an empty gateway", async () => {
-    // No active gateway binding: dev-bypass cannot translate to a real guardian,
-    // and the helper (null) leaves trust unknown — parity with /v1/surface-actions.
+    // No active gateway binding: dev-bypass cannot translate to a real guardian.
     mockGuardians = [];
-    mockReResolve = null;
     expect(await trustClassFor("dev-bypass")).toBe("unknown");
   });
 

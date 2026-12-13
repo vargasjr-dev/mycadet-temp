@@ -24,25 +24,15 @@ import { ROUTES } from "./runtime/routes/events-routes.js";
 const CONV = "conv-a";
 const OTHER = "conv-b";
 
-const tailRoute = ROUTES.find((r) => r.operationId === "events_tail_get");
-if (!tailRoute) {
-  throw new Error("events_tail_get route not registered");
-}
-
-interface TailResponse {
-  events: readonly AssistantEventEnvelope[];
-  complete: boolean;
-  frontier: number | null;
-}
-
-async function callTail(
-  query: Record<string, string>,
+function callTail(
+  queryParams: Record<string, string>,
   headers?: Record<string, string>,
-): Promise<TailResponse> {
-  return tailRoute!.handler({
-    queryParams: query,
-    headers,
-  }) as Promise<TailResponse>;
+) {
+  const route = ROUTES.find((entry) => entry.operationId === "events_tail_get");
+  if (!route) {
+    throw new Error("events_tail_get route not registered");
+  }
+  return route.handler({ queryParams, headers });
 }
 
 function mkEvent(
