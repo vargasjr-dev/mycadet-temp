@@ -21,6 +21,9 @@ concurrency:
   group: android-release-${{ inputs.environment }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   build-and-upload:
     runs-on: ubuntu-24.04
@@ -75,6 +78,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Setup Java
         uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
@@ -162,23 +167,16 @@ jobs:
           path: clients/android/app/build/outputs/bundle/${{ inputs.environment }}Release/*.aab
           if-no-files-found: error
 
+      - name: Authenticate to Play with short-lived credentials
+        if: vars.PLAY_WORKLOAD_IDENTITY_PROVIDER != '' && vars.PLAY_SERVICE_ACCOUNT != ''
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+
       - name: Publish to Google Play
-        env:
-          # The Google Play publisher service account's key (see
-          # mycadet-cloud terraform modules/prod/github-secrets-android.tf):
-          # the only machine credential Google offers for the Play
-          # Developer API, scoped by its Play Console invite to
-          # publishing alone. Deliberately NOT workload-identity — the
-          # OSS repo holds no GCP project access, just this one key.
-          ANDROID_PLAY_PUBLISHER_JSON: ${{ secrets.ANDROID_PLAY_PUBLISHER_JSON }}
-          GOOGLE_APPLICATION_CREDENTIALS: /tmp/play-publisher.json
+        if: vars.PLAY_WORKLOAD_IDENTITY_PROVIDER != '' && vars.PLAY_SERVICE_ACCOUNT != ''
         run: |
-          if [ -z "$ANDROID_PLAY_PUBLISHER_JSON" ]; then
-            echo "::warning::ANDROID_PLAY_PUBLISHER_JSON is not configured; the signed AAB rides as this run's artifact, unpublished to Google Play"
-            exit 0
-          fi
-          umask 077
-          printf '%s' "$ANDROID_PLAY_PUBLISHER_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
           shopt -s nullglob
           bundles=(clients/android/app/build/outputs/bundle/${{ inputs.environment }}Release/*.aab)
           if [ "${#bundles[@]}" -ne 1 ]; then
@@ -196,5 +194,4 @@ jobs:
         if: ${{ always() }}
         run: |
           rm -f /tmp/cadet-android-upload.jks
-          rm -f /tmp/play-publisher.json
           rm -f clients/android/app/google-services.json

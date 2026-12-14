@@ -28,12 +28,18 @@ concurrency:
   group: build-chrome-extension-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build-chrome-extension:
+    environment: ${{ inputs.environment == 'production' && 'production' || 'dev' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -71,7 +77,7 @@ jobs:
 
       - name: Write CRX signing key
         env:
-          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
+          CRX_PRIVATE_KEY: ${{ inputs.environment == 'production' && secrets.CRX_PRIVATE_KEY || '' }}
         run: |
           if [ -n "$CRX_PRIVATE_KEY" ]; then
             echo "$CRX_PRIVATE_KEY" > clients/chrome-extension/privatekey.pem

@@ -14,6 +14,9 @@ concurrency:
   group: pr-ios-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build
@@ -27,6 +30,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           # Shallow history for the test-filters diff below — same pattern as
           # `pr-assistant.yaml` / `pr-cli.yaml`.
           fetch-depth: 200

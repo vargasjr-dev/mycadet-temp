@@ -1,13 +1,6 @@
-name: Create Release Branch
+name: Prepare release branch
 
 on:
-  # Tue/Thu 7:52am ET cron is off. Cut a branch with workflow_dispatch.
-  # schedule:
-  #   # Release at 7:52am ET every Tuesday and Thursday. Two entries cover EDT
-  #   # (UTC-4) and EST (UTC-5); schedule-guard picks the one matching today's
-  #   # offset and drops the other.
-  #   - cron: "52 11 * * 2,4"  # EDT: 7:52am ET
-  #   - cron: "52 12 * * 2,4"  # EST: 7:52am ET
   workflow_dispatch:
     inputs:
       bump:
@@ -27,40 +20,12 @@ concurrency:
   group: release
   cancel-in-progress: false
 
-jobs:
-  schedule-guard:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    if: github.actor == 'dvargasfuertes'
-    outputs:
-      should-run: ${{ steps.check.outputs.should-run }}
-    steps:
-      - name: Pick the cron entry matching today's ET offset
-        id: check
-        run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then
-            echo "should-run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Two cron entries fire (11:52 and 12:52 UTC) to cover EDT/EST. Run
-          # only the entry matching today's Eastern offset so the release fires
-          # once. Keying off the triggering cron (not the wall-clock hour at job
-          # start) stays correct even when GitHub delays the scheduled run.
-          OFFSET=$(TZ=America/New_York date +%z)
-          if [ "$OFFSET" = "-0400" ]; then
-            EXPECTED="52 11 * * 2,4"  # EDT: 7:52am ET = 11:52 UTC
-          else
-            EXPECTED="52 12 * * 2,4"  # EST: 7:52am ET = 12:52 UTC
-          fi
-          if [ "${{ github.event.schedule }}" != "$EXPECTED" ]; then
-            echo "should-run=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "should-run=true" >> "$GITHUB_OUTPUT"
+permissions:
+  contents: read
 
+jobs:
   compute-version:
-    needs: schedule-guard
-    if: needs.schedule-guard.outputs.should-run == 'true' && github.ref == 'refs/heads/main'
+    if: github.actor_id == '7143571' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -71,35 +36,15 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Compute version from bump type
         id: compute
         env:
-          NEXT_RELEASE_BUMP: ${{ vars.NEXT_RELEASE_BUMP }}
+          BUMP: ${{ inputs.bump }}
         run: |
-          # Scheduled cuts take their bump type from the NEXT_RELEASE_BUMP
-          # repository variable (Settings → Secrets and variables → Actions →
-          # Variables, or `gh variable set NEXT_RELEASE_BUMP --body minor`).
-          # The variable is one-shot: the create-release-branch job resets it
-          # to patch after a successful scheduled cut, so setting it to minor
-          # or major upgrades exactly one scheduled tick. Unset or "patch"
-          # means the usual patch release. Manual dispatches use the bump
-          # input and never read or reset the variable.
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            BUMP="${{ inputs.bump }}"
-          else
-            BUMP="${NEXT_RELEASE_BUMP:-patch}"
-            case "$BUMP" in
-              patch|minor|major) ;;
-              *)
-                echo "::error::NEXT_RELEASE_BUMP repository variable is '$BUMP' — scheduled cuts accept patch, minor, or major (hotfix is dispatch-only)."
-                exit 1
-                ;;
-            esac
-          fi
           echo "bump=$BUMP" >> "$GITHUB_OUTPUT"
-
           LATEST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
           if [ -z "$LATEST_TAG" ]; then
             LATEST_TAG="v0.0.0"
@@ -135,12 +80,10 @@ jobs:
     needs: compute-version
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: write # cut/push/delete the release + cherry-pick branches
-      actions: write # reset the NEXT_RELEASE_BUMP variable
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       # Hotfix releases install + generate from the latest release tag's tree,
@@ -173,33 +116,15 @@ jobs:
         run: git config --unset core.hooksPath || true
 
       - name: Create release branch and bump versions
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="${{ needs.compute-version.outputs.version }}"
           BASE_REF="${{ needs.compute-version.outputs.base-ref }}"
           SKIP_CI="${{ needs.compute-version.outputs.skip-ci }}"
           BRANCH="release/v$VERSION"
-          CHERRY_PICK_BRANCH="cherry-pick/$BRANCH"
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          # Delete existing cherry-pick branch if it exists (must happen before release branch)
-          if git ls-remote --exit-code origin "$CHERRY_PICK_BRANCH" >/dev/null 2>&1; then
-            echo "Deleting existing cherry-pick branch: $CHERRY_PICK_BRANCH"
-            git push origin --delete "$CHERRY_PICK_BRANCH"
-          fi
-
-          # Delete existing release branch if it exists
-          if git ls-remote --exit-code origin "$BRANCH" >/dev/null 2>&1; then
-            echo "Deleting existing release branch: $BRANCH"
-            git push origin --delete "$BRANCH"
-          fi
-
-          # Hotfix releases branch from the latest release tag's commit so the
-          # patch contains only the released code (plus fixes cherry-picked
-          # later). Other bump types branch from the checked-out main HEAD.
           if [ -n "$BASE_REF" ]; then
             echo "Creating $BRANCH from $BASE_REF"
             git checkout -b "$BRANCH" "$BASE_REF"
@@ -235,7 +160,7 @@ jobs:
           # match the bumped manifests. Pre-workspace hotfix tags have no
           # root lockfile and skip this.
           if [ -f bun.lock ]; then
-            bun install --lockfile-only
+            bun install --lockfile-only --ignore-scripts
           fi
 
           # Hotfix commits carry [skip ci] so pushing the branch doesn't trigger
@@ -246,37 +171,26 @@ jobs:
             COMMIT_MSG="Release v$VERSION [skip ci]"
           fi
 
+          BASE=$(git rev-parse HEAD)
           git add -A
           if ! git diff --cached --quiet; then
             git commit -m "$COMMIT_MSG"
           fi
-          git push --no-verify origin "$BRANCH"
+          git bundle create "$RUNNER_TEMP/release.bundle" "refs/heads/$BRANCH" ^"$BASE"
+          {
+            echo "Review the bundle from a clean local checkout with the base commit available."
+            echo '~~~sh'
+            echo "gh run download $GITHUB_RUN_ID -n release-bundle"
+            echo "git fetch ./release.bundle refs/heads/$BRANCH"
+            echo "git diff $BASE FETCH_HEAD"
+            echo "# After reviewing the version bump, push as the release owner"
+            echo "git push origin FETCH_HEAD:refs/heads/$BRANCH"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      # Workflow-token pushes don't start runs (GitHub anti-recursion), so
-      # dispatch the release pipeline explicitly. Hotfix cuts skip it ([skip
-      # ci] semantics).
-      - name: Dispatch the release workflow
-        if: ${{ needs.compute-version.outputs.skip-ci != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION="${{ needs.compute-version.outputs.version }}"
-          gh workflow run release.yml --ref "release/v$VERSION"
-          echo "Dispatched release.yml at release/v$VERSION"
-
-      # NEXT_RELEASE_BUMP is one-shot: a scheduled cut that consumed a
-      # minor/major value resets it to patch so the next tick reverts to the
-      # normal cadence. Requires the workflow token to have the Variables
-      # permission (actions: write, granted at job level). A failure here is
-      # loud on purpose — a stale minor/major value would silently upgrade
-      # every following scheduled release.
-      - name: Reset NEXT_RELEASE_BUMP to patch
-        if: ${{ github.event_name == 'schedule' && needs.compute-version.outputs.bump != 'patch' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --method PATCH \
-            "repos/${{ github.repository }}/actions/variables/NEXT_RELEASE_BUMP" \
-            -f name=NEXT_RELEASE_BUMP \
-            -f value=patch
-          echo "Consumed NEXT_RELEASE_BUMP=${{ needs.compute-version.outputs.bump }}; reset to patch."
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/release.bundle
+          if-no-files-found: error
+          retention-days: 3

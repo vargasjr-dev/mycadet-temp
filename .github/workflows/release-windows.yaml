@@ -4,7 +4,7 @@ name: Build Windows release artifacts
 # Never dispatched on its own.
 #
 # External gates (repository secrets can be shared across environments):
-#   signing: secrets.AZURE_TENANT_ID, secrets.AZURE_CLIENT_ID and an Entra federated credential
+#   signing: vars.AZURE_TENANT_ID, vars.AZURE_CLIENT_ID and an Entra federated credential
 #   optional: vars.WINDOWS_SIGNING_TIMESTAMP_URL
 
 on:
@@ -33,6 +33,9 @@ concurrency:
   group: windows-build-${{ inputs.environment }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build native payload
@@ -55,7 +58,7 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           VERSION: ${{ inputs.version }}
-          HAS_AZURE: ${{ secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' }}
+          HAS_AZURE: ${{ vars.AZURE_TENANT_ID != '' && vars.AZURE_CLIENT_ID != '' }}
         run: |
           case "$ENVIRONMENT" in
             dev|staging|production) ;;
@@ -65,12 +68,14 @@ jobs:
             echo "::error::version '$VERSION' is not a release version"; exit 1
           fi
           if [ "$HAS_AZURE" != "true" ]; then
-            echo "::error::Windows signing needs AZURE_TENANT_ID and AZURE_CLIENT_ID secrets at repository scope or on the $ENVIRONMENT environment. Unsigned Windows releases are never published."
+            echo "::error::Windows signing needs AZURE_TENANT_ID and AZURE_CLIENT_ID variables on the $ENVIRONMENT environment. Unsigned Windows releases are never published."
             exit 1
           fi
 
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Setup Bun
         id: bun
@@ -149,7 +154,7 @@ jobs:
         env:
           VITE_ENVIRONMENT: ${{ inputs.environment }}
           CADET_ENABLE_CHROME_DEVTOOLS: ${{ inputs.environment == 'dev' && 'true' || 'false' }}
-          VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
+          VITE_STRIPE_PUBLISHABLE_KEY: ${{ vars.STRIPE_PUBLISHABLE_KEY }}
           VITE_APP_VERSION: ${{ inputs.version }}
         run: bun run build:runtime
 
@@ -197,6 +202,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -234,8 +241,8 @@ jobs:
       - name: Sign in to Azure for Artifact Signing
         uses: azure/login@eec3c95657c1536435858eda1f3ff5437fee8474 # v2.3.0
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
 
       - name: Install Microsoft Artifact Signing module
@@ -250,8 +257,8 @@ jobs:
           AZURE_TRUSTED_SIGNING_ENDPOINT: https://eus.codesigning.azure.net/
           AZURE_TRUSTED_SIGNING_ACCOUNT: mycadet
           AZURE_TRUSTED_SIGNING_PROFILE: mycadet
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
         run: bunx electron-builder --win --config electron-builder.config.ts --publish never
 
       - name: Verify signatures

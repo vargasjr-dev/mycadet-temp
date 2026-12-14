@@ -10,6 +10,9 @@ on:
         type: number
         required: true
 
+permissions:
+  contents: read
+
 jobs:
   cherry-pick:
     if: github.ref == 'refs/heads/main'
@@ -118,7 +121,7 @@ jobs:
 
             # Check the merged patch before attempting a pick, including when
             # the patch would conflict with the release branch.
-            if ! git diff --quiet "${MERGE_SHA}^1" "$MERGE_SHA" -- .github/workflows/; then
+            if ! git diff --quiet "${MERGE_SHA}^1" "$MERGE_SHA" -- .github/; then
               gh pr comment "$PR_NUMBER" --body-file - <<EOF
           Automatic cherry-picks to \`${RELEASE_BRANCH}\` are unsupported for changes to GitHub Actions workflow files. Apply this backport manually with an account that can push workflow changes.
 
@@ -146,25 +149,7 @@ jobs:
                 git push origin "HEAD:refs/heads/$CHERRY_PICK_BRANCH"
               fi
 
-              # Create a PR only if one doesn't already exist for this branch
-              EXISTING_PR=$(gh pr list --head "$CHERRY_PICK_BRANCH" --base "$RELEASE_BRANCH" --json number --jq '.[0].number // empty')
-              if [ -n "$EXISTING_PR" ]; then
-                echo "Cherry-pick pushed to existing PR #${EXISTING_PR}"
-              else
-                if PR_URL=$(gh pr create \
-                  --title "Backport #${PR_NUMBER} to ${RELEASE_BRANCH}" \
-                  --body "Automated backport of #${PR_NUMBER}." \
-                  --base "$RELEASE_BRANCH" \
-                  --head "$CHERRY_PICK_BRANCH" 2>&1); then
-                  echo "Created cherry-pick PR: $PR_URL"
-                elif [[ "$PR_URL" == *"GitHub Actions is not permitted to create"* ]]; then
-                  gh pr comment "$PR_NUMBER" --body "The backport branch is ready. [Open the backport PR](https://github.com/$GITHUB_REPOSITORY/compare/${RELEASE_BRANCH}...${CHERRY_PICK_BRANCH}?expand=1). Repository policy requires a person to open it."
-                  echo "::notice::Posted the backport PR link on #${PR_NUMBER}."
-                else
-                  printf '%s\n' "$PR_URL" >&2
-                  return 1
-                fi
-              fi
+              gh pr comment "$PR_NUMBER" --body "Review the [backport branch](https://github.com/$GITHUB_REPOSITORY/compare/${RELEASE_BRANCH}...${CHERRY_PICK_BRANCH}?expand=1) and open the PR. Only the release owner can land it."
             else
               # Cherry-pick failed — abort and notify on the original PR
               git cherry-pick --abort
