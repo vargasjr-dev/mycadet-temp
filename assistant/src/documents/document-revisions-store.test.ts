@@ -7,26 +7,26 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
-import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
-import type { AssistantEventEnvelope } from "./api/index.js";
+import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import type { AssistantEventEnvelope } from "../api/index.js";
+import { createConversation } from "../persistence/conversation-crud.js";
+import { getDb, getSqlite } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { assistantEventHub } from "../runtime/assistant-event-hub.js";
+import { ROUTES as DOCUMENT_ROUTES } from "../runtime/routes/documents-routes.js";
+import type { RouteDefinition } from "../runtime/routes/types.js";
 import {
   listDocumentRevisions,
   MAX_REVISIONS_PER_DOCUMENT,
   USER_SNAPSHOT_INTERVAL_MS,
-} from "./documents/document-revisions-store.js";
+} from "./document-revisions-store.js";
 import {
   createDocument,
   deleteDocument,
   getDocumentById,
   saveDocument,
-} from "./documents/document-store.js";
-import { createConversation } from "./persistence/conversation-crud.js";
-import { getDb, getSqlite } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import { assistantEventHub } from "./runtime/assistant-event-hub.js";
-import { ROUTES as DOCUMENT_ROUTES } from "./runtime/routes/documents-routes.js";
-import type { RouteDefinition } from "./runtime/routes/types.js";
+} from "./document-store.js";
 
 await initializeDb();
 

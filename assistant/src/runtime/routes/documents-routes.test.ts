@@ -5,20 +5,20 @@
  */
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { resetDbForTesting } from "./__tests__/db-test-helpers.js";
-import type { AssistantEventEnvelope } from "./api/index.js";
-import { SYNC_TAGS } from "./daemon/message-types/sync.js";
-import { createConversation } from "./persistence/conversation-crud.js";
-import { getDb } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import { assistantEventHub } from "./runtime/assistant-event-hub.js";
-import { ROUTES as DOCUMENT_ROUTES } from "./runtime/routes/documents-routes.js";
-import type { RouteDefinition } from "./runtime/routes/types.js";
+import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
+import type { AssistantEventEnvelope } from "../../api/index.js";
+import { SYNC_TAGS } from "../../daemon/message-types/sync.js";
+import { createConversation } from "../../persistence/conversation-crud.js";
+import { getDb } from "../../persistence/db-connection.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import { assistantEventHub } from "../assistant-event-hub.js";
 import {
   DOCUMENTS_CHANGED_COALESCE_MS,
   DOCUMENTS_CHANGED_MAX_DEFER_MS,
   publishDocumentsChanged,
-} from "./runtime/sync/resource-sync-events.js";
+} from "../sync/resource-sync-events.js";
+import { ROUTES as DOCUMENT_ROUTES } from "./documents-routes.js";
+import type { RouteDefinition } from "./types.js";
 
 await initializeDb();
 

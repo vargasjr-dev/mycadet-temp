@@ -1,16 +1,29 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import type {
+  TurnChannelContext,
+  TurnInterfaceContext,
+} from "../channels/types.js";
 import type { ProviderMessageMetadata } from "../messaging/provider-message-metadata.js";
+import {
+  readSlackMetadata,
+  type SlackMessageMetadata,
+} from "../messaging/providers/slack/message-metadata.js";
 import { readProviderMetadata } from "../messaging/read-provider-metadata.js";
 import { SecretPrompter } from "../permissions/secret-prompter.js";
-import { createConversation } from "../persistence/conversation-crud.js";
+import {
+  createConversation,
+  ensureConversationExists,
+  getMessages,
+} from "../persistence/conversation-crud.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import {
@@ -21,19 +34,19 @@ import {
 } from "../persistence/schema/conversations.js";
 import { contentBlockArraySchema } from "../providers/content-block-schema.js";
 import type { ContentBlock } from "../providers/types.js";
+import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../security/credential-key.js";
 import * as secureKeysModule from "../security/secure-keys.js";
+import * as metadataStore from "../tools/credentials/metadata-store.js";
 import { reinjectAttachmentPathAnnotations } from "./conversation-lifecycle.js";
 import type { MessagingConversationContext } from "./conversation-messaging.js";
 import {
+  buildProviderMetaForPersistence,
+  CONVERSATION_BUSY_MESSAGE,
+  persistQueuedMessageBody,
+  persistUserMessage,
   type RedirectedSecretRecord,
   redirectToSecurePrompt,
-} from "./conversation-messaging.js";
-import { persistQueuedMessageBody } from "./conversation-messaging.js";
-import { buildProviderMetaForPersistence } from "./conversation-messaging.js";
-import {
-  CONVERSATION_BUSY_MESSAGE,
-  persistUserMessage,
 } from "./conversation-messaging.js";
 import { MessageQueue } from "./conversation-queue-manager.js";
 
@@ -41,56 +54,25 @@ import { MessageQueue } from "./conversation-queue-manager.js";
 // is pass-through so the redirect assertions observe real calls.
 const secureKeys = useMemorySecureKeyMap();
 const setSpy = spyOn(secureKeysModule, "setSecureKeyAsync");
-const upsertCredentialMetadataMock = mock(
-  (_service?: string, _field?: string, _metadata?: unknown) => {},
-);
-const metadataByKey = new Map<
-  string,
-  {
-    credentialId: string;
-    service: string;
-    field: string;
-    allowedTools: string[];
-    allowedDomains: string[];
-    createdAt: number;
-    updatedAt: number;
-  }
->();
+// Exercise the real metadata cache and keep its RPC reads and writes local.
+const listRecords = spyOn(cesRecordBackend, "list").mockResolvedValue([]);
+const writeRecord = spyOn(cesRecordBackend, "set").mockResolvedValue(true);
+const upsertSpy = spyOn(metadataStore, "upsertCredentialMetadata");
 
-mock.module("../tools/credentials/metadata-store.js", () => ({
-  assertMetadataWritable: () => {},
-  upsertCredentialMetadata: (service: string, field: string) => {
-    upsertCredentialMetadataMock(service, field, {});
-    const key = `${service}:${field}`;
-    const now = Date.now();
-    metadataByKey.set(key, {
-      credentialId: `cred-${service}-${field}`,
-      service,
-      field,
-      allowedTools: [],
-      allowedDomains: [],
-      createdAt: now,
-      updatedAt: now,
-    });
-  },
-  getCredentialMetadata: (service: string, field: string) =>
-    metadataByKey.get(`${service}:${field}`),
-  getCredentialMetadataById: (credentialId: string) =>
-    Array.from(metadataByKey.values()).find(
-      (m) => m.credentialId === credentialId,
-    ),
-  listCredentialMetadata: () => Array.from(metadataByKey.values()),
-  deleteCredentialMetadata: (service: string, field: string) => {
-    metadataByKey.delete(`${service}:${field}`);
-  },
-}));
+afterAll(() => {
+  setSpy.mockRestore();
+  upsertSpy.mockRestore();
+  listRecords.mockRestore();
+  writeRecord.mockRestore();
+  metadataStore._resetCredentialMetadataCacheForTests();
+});
 
 describe("session-messaging secret redirect", () => {
   beforeEach(() => {
     secureKeys.clear();
     setSpy.mockClear();
-    upsertCredentialMetadataMock.mockReset();
-    metadataByKey.clear();
+    upsertSpy.mockClear();
+    metadataStore._resetCredentialMetadataCacheForTests();
   });
 
   test("maps Telegram Bot Token to canonical credential key and emits stored callback", async () => {
@@ -129,11 +111,7 @@ describe("session-messaging secret redirect", () => {
       credentialKey("telegram", "bot_token"),
       "123456789:ABCDefGHIJklmnopQRSTuvwxyz012345678",
     );
-    expect(upsertCredentialMetadataMock).toHaveBeenCalledWith(
-      "telegram",
-      "bot_token",
-      {},
-    );
+    expect(upsertSpy).toHaveBeenCalledWith("telegram", "bot_token", {});
     expect(callbackRecord).toEqual({
       service: "telegram",
       field: "bot_token",
@@ -249,7 +227,7 @@ describe("session-messaging secret redirect", () => {
       credentialKey("detected", "Some Unknown Secret"),
       "opaque-secret",
     );
-    expect(upsertCredentialMetadataMock).toHaveBeenCalledWith(
+    expect(upsertSpy).toHaveBeenCalledWith(
       "detected",
       "Some Unknown Secret",
       {},
@@ -634,5 +612,207 @@ describe("persistUserMessage processing ownership", () => {
 
     expect(ctx.currentRequestId).toBeUndefined();
     expect(ctx.abortController).toBeNull();
+  });
+});
+
+// Real rows persist across tests in a file — give every test its own
+// conversation so "the last persisted row" is unambiguous.
+let convSeq = 0;
+let conversationId: string;
+
+function createSlackTurnContext(): MessagingConversationContext {
+  // DMs and channel messages both resolve to userMessageChannel === "slack"
+  // — the chatType ("im" vs "channel") is carried on ChannelCapabilities,
+  // not on the channel string itself. So the same context shape covers
+  // both surfaces.
+  const channel: TurnChannelContext = {
+    userMessageChannel: "slack",
+    assistantMessageChannel: "slack",
+  };
+  const iface: TurnInterfaceContext = {
+    userMessageInterface: "slack",
+    assistantMessageInterface: "slack",
+  };
+  const queueStub = new MessageQueue();
+  queueStub.push = () => true;
+  let processing = false;
+  let owner = 0;
+  return {
+    conversationId,
+    messages: [],
+    isProcessing: () => processing,
+    setProcessing: (value: boolean) => {
+      processing = value;
+    },
+    acquireProcessingFenced: async () => {
+      if (processing) {
+        return null;
+      }
+      processing = true;
+      owner += 1;
+      return owner;
+    },
+    releaseProcessing: (claim: number) => {
+      if (claim !== owner) {
+        return false;
+      }
+      processing = false;
+      return true;
+    },
+    abortController: null,
+    queue: queueStub,
+    getTurnChannelContext: () => channel,
+    getTurnInterfaceContext: () => iface,
+  };
+}
+
+function lastPersistedSlackMeta(): SlackMessageMetadata | null {
+  const rows = getMessages(conversationId);
+  expect(rows.length).toBeGreaterThan(0);
+  const metadata = jsonObjectSchema.parse(JSON.parse(rows.at(-1)!.metadata!));
+  const raw = metadata.slackMeta;
+  if (raw === undefined) {
+    return null;
+  }
+  expect(typeof raw).toBe("string");
+  if (typeof raw !== "string") {
+    throw new Error("Expected serialized Slack message metadata");
+  }
+  return readSlackMetadata(raw);
+}
+
+describe("Slack DM persistence parity", () => {
+  beforeEach(() => {
+    conversationId = `conv-dm-${++convSeq}`;
+    ensureConversationExists(conversationId, "cadet");
+  });
+
+  test("DM inbound persists slackMeta with channelId/channelTs and no threadTs", async () => {
+    // Simulate a Slack DM: gateway forwards `sourceMetadata.chatType: "im"`
+    // and never populates `threadId` because DMs don't have threads. The
+    // ingress handler builds a `slackInbound` with no `threadTs` and threads
+    // it through to persistence.
+    const ctx = createSlackTurnContext();
+    await persistQueuedMessageBody(ctx, {
+      content: "hello from DM",
+      requestId: "req-dm",
+      metadata: {
+        slackInbound: {
+          channelId: "D0123DM",
+          channelTs: "1700000000.123456",
+          displayName: "Alice",
+        },
+      },
+    });
+
+    const slackMeta = lastPersistedSlackMeta();
+    expect(slackMeta).not.toBeNull();
+    expect(slackMeta!.source).toBe("slack");
+    expect(slackMeta!.eventKind).toBe("message");
+    expect(slackMeta!.channelId).toBe("D0123DM");
+    expect(slackMeta!.channelTs).toBe("1700000000.123456");
+    expect(slackMeta!.displayName).toBe("Alice");
+    // DMs have no threads — `threadTs` must be absent rather than empty.
+    expect(slackMeta!.threadTs).toBeUndefined();
+
+    // The transient `slackInbound` carrier key must not leak into the stored
+    // metadata column — it's an in-memory plumbing field only.
+    const persistedMeta = jsonObjectSchema.parse(
+      JSON.parse(getMessages(conversationId).at(-1)!.metadata!),
+    );
+    expect(persistedMeta.slackInbound).toBeUndefined();
+  });
+
+  test("DM persists slackMeta even when displayName is omitted", async () => {
+    // Some DM events arrive with no displayable sender label (e.g. when the
+    // gateway can't resolve the user). The envelope should still be written;
+    // only the optional displayName field is omitted.
+    const ctx = createSlackTurnContext();
+    await persistQueuedMessageBody(ctx, {
+      content: "anonymous DM",
+      requestId: "req-dm-anon",
+      metadata: {
+        slackInbound: {
+          channelId: "D9999DM",
+          channelTs: "1700000000.555555",
+        },
+      },
+    });
+
+    const slackMeta = lastPersistedSlackMeta();
+    expect(slackMeta).not.toBeNull();
+    expect(slackMeta!.channelId).toBe("D9999DM");
+    expect(slackMeta!.channelTs).toBe("1700000000.555555");
+    expect(slackMeta!.threadTs).toBeUndefined();
+    expect(slackMeta!.displayName).toBeUndefined();
+  });
+
+  test("DM inbound persists Slack actor timezone metadata", async () => {
+    const ctx = createSlackTurnContext();
+    await persistQueuedMessageBody(ctx, {
+      content: "hello across timezones",
+      requestId: "req-dm-timezone",
+      metadata: {
+        slackInbound: {
+          channelId: "D0123DM",
+          channelTs: "1700000000.777777",
+          displayName: "Alice",
+          actorTimezone: "America/New_York",
+          actorTimezoneLabel: "ET",
+          actorTimezoneOffsetSeconds: -18000,
+          timestampTimezone: "America/New_York",
+          timestampTimezoneLabel: "ET",
+          speakerTimezoneLabel: "ET",
+        },
+      },
+    });
+
+    const slackMeta = lastPersistedSlackMeta();
+    expect(slackMeta).not.toBeNull();
+    expect(slackMeta!.actorTimezone).toBe("America/New_York");
+    expect(slackMeta!.actorTimezoneLabel).toBe("ET");
+    expect(slackMeta!.actorTimezoneOffsetSeconds).toBe(-18000);
+    expect(slackMeta!.timestampTimezone).toBe("America/New_York");
+    expect(slackMeta!.timestampTimezoneLabel).toBe("ET");
+    expect(slackMeta!.speakerTimezoneLabel).toBe("ET");
+  });
+
+  test("DM and channel-message envelopes differ only by threadTs", async () => {
+    // Capture the channel-thread case first.
+    const ctx = createSlackTurnContext();
+    await persistQueuedMessageBody(ctx, {
+      content: "channel thread reply",
+      requestId: "req-channel",
+      metadata: {
+        slackInbound: {
+          channelId: "C0123CHAN",
+          channelTs: "1700000000.999999",
+          threadTs: "1700000000.111111",
+          displayName: "Bob",
+        },
+      },
+    });
+    const channelMeta = lastPersistedSlackMeta();
+    expect(channelMeta).not.toBeNull();
+    expect(channelMeta!.threadTs).toBe("1700000000.111111");
+
+    // Now dispatch a DM and assert that every shared field has the same
+    // shape — only `threadTs` (and the inputs themselves) differ.
+    await persistQueuedMessageBody(ctx, {
+      content: "DM reply",
+      requestId: "req-dm-2",
+      metadata: {
+        slackInbound: {
+          channelId: "D9999DM",
+          channelTs: "1700000000.222222",
+          displayName: "Carol",
+        },
+      },
+    });
+    const dmMeta = lastPersistedSlackMeta();
+    expect(dmMeta).not.toBeNull();
+    expect(dmMeta!.source).toBe(channelMeta!.source);
+    expect(dmMeta!.eventKind).toBe(channelMeta!.eventKind);
+    expect(dmMeta!.threadTs).toBeUndefined();
   });
 });

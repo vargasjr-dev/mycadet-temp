@@ -446,7 +446,7 @@ mock.module("./job-handlers/message-lexical.js", () => ({
  * `$.client` onto `TurnTelemetryEvent.client`). Without the stamp, desktop
  * and mobile usage are indistinguishable from browser usage downstream.
  *
- * Mirrors the mock harness of `dm-persistence.test.ts` and exercises
+ * Mirrors the mock harness of `../daemon/conversation-messaging.test.ts` and exercises
  * `persistQueuedMessageBody` directly with a captured `addMessage`.
  */
 

@@ -4,11 +4,11 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-import { getSqliteFrom } from "./persistence/db-connection.js";
-import { migrateScheduleDescription } from "./persistence/migrations/270-schedule-description.js";
-import { migrateScheduleSourceConversation } from "./persistence/migrations/270-schedule-source-conversation.js";
-import { schema } from "./persistence/schema/index.js";
-import { cronJobs } from "./persistence/schema/infrastructure.js";
+import { getSqliteFrom } from "../db-connection.js";
+import { migrateScheduleDescription } from "../migrations/270-schedule-description.js";
+import { migrateScheduleSourceConversation } from "../migrations/270-schedule-source-conversation.js";
+import { schema } from "./index.js";
+import { cronJobs } from "./infrastructure.js";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");
@@ -244,72 +244,5 @@ describe("schedule_syntax column migration", () => {
       .where(eq(cronJobs.id, "idem-1"))
       .get();
     expect(row!.scheduleSyntax).toBe("cron");
-  });
-
-  test("schedule description migration backfills non-defer rows once", () => {
-    const db = createTestDb();
-    const raw = getSqliteFrom(db);
-
-    raw.exec(/*sql*/ `
-      CREATE TABLE IF NOT EXISTS cron_jobs (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        enabled INTEGER NOT NULL DEFAULT 1,
-        cron_expression TEXT,
-        schedule_syntax TEXT NOT NULL DEFAULT 'cron',
-        timezone TEXT,
-        message TEXT NOT NULL,
-        next_run_at INTEGER NOT NULL,
-        retry_count INTEGER NOT NULL DEFAULT 0,
-        created_by TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      )
-    `);
-
-    const now = Date.now();
-    raw
-      .query(
-        `INSERT INTO cron_jobs (id, name, cron_expression, message, next_run_at, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        "legacy-schedule",
-        "Legacy report",
-        "0 9 * * *",
-        "compile report",
-        now + 60_000,
-        "agent",
-        now,
-        now,
-      );
-    raw
-      .query(
-        `INSERT INTO cron_jobs (id, name, cron_expression, message, next_run_at, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        "legacy-defer",
-        "Deferred wake",
-        null,
-        "resume later",
-        now + 60_000,
-        "defer",
-        now,
-        now,
-      );
-
-    migrateScheduleDescription(db);
-
-    const rows = raw
-      .query<
-        { id: string; description: string },
-        []
-      >("SELECT id, description FROM cron_jobs ORDER BY id")
-      .all();
-    expect(rows).toEqual([
-      { id: "legacy-defer", description: "" },
-      { id: "legacy-schedule", description: "Legacy report" },
-    ]);
   });
 });
