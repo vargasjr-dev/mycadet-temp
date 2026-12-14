@@ -1,4 +1,5 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   afterAll,
@@ -15,7 +16,7 @@ import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { mockHttp } from "../../__tests__/requests-mock.js";
 import * as states from "../../config/skill-state.js";
 import * as skills from "../../config/skills.js";
-import { invalidateCatalogCache } from "../../skills/catalog-cache.js";
+import * as catalogCache from "../../skills/catalog-cache.js";
 import * as clawhub from "../../skills/clawhub.js";
 import * as cloud from "../../skills/cloud-store.js";
 import * as registry from "../../skills/skillssh-registry.js";
@@ -24,6 +25,7 @@ import {
   getWorkspaceSkillsDir,
 } from "../../util/layout.js";
 import * as refresh from "../skill-memory-refresh.js";
+import * as shared from "./shared.js";
 import {
   getSkill,
   installSkill,
@@ -485,7 +487,7 @@ function seedPluginWithSkill(pluginId: string, skillId: string): string {
 describe("Skill detail", () => {
   beforeEach(() => {
     setConfig("cloud", { baseUrl: "https://test-cloud.mycadet.ai" });
-    invalidateCatalogCache();
+    catalogCache.invalidateCatalogCache();
   });
 
   afterEach(() => {
@@ -789,5 +791,230 @@ describe("v2 skill refresh delegation in skill handlers", () => {
 
     expect(result).toEqual({ success: false, error: "update failed" });
     expect(mockRefreshSkillCapabilityMemories).not.toHaveBeenCalled();
+  });
+});
+
+describe("installSkill routing", () => {
+  const originalWorkspace = process.env.CADET_WORKSPACE_DIR;
+  let workspace: string;
+  function stubInstallServices() {
+    return {
+      catalog: spyOn(skills, "loadSkillCatalog"),
+      claw: spyOn(clawhub, "clawhubInstall"),
+      external: spyOn(registry, "installExternalSkill"),
+      cache: spyOn(catalogCache, "getCatalog").mockResolvedValue([]),
+      refresh: spyOn(
+        refresh,
+        "refreshSkillCapabilityMemories",
+      ).mockImplementation(() => {}),
+      entry: spyOn(shared, "ensureSkillEntry"),
+    };
+  }
+  let services: ReturnType<typeof stubInstallServices>;
+  beforeEach(() => {
+    workspace = mkdtempSync(join(tmpdir(), "skill-routing-"));
+    process.env.CADET_WORKSPACE_DIR = workspace;
+    setConfig("memory", { v2: { enabled: false } });
+    services = stubInstallServices();
+    services.external.mockResolvedValue(undefined);
+    services.claw.mockImplementation(async (slug, opts) => {
+      const skillId = slug.split("/").pop()!;
+      if (!opts?.projectRoot) {
+        throw new Error("Expected a staging directory");
+      }
+      const skillDir = writeInstalledSkill(
+        skillId,
+        join(opts.projectRoot, "skills"),
+      );
+      return { success: true as const, skillId, skillDir };
+    });
+  });
+  afterEach(() => {
+    for (const stub of Object.values(services)) {
+      stub.mockRestore();
+    }
+    if (originalWorkspace === undefined) {
+      delete process.env.CADET_WORKSPACE_DIR;
+    } else {
+      process.env.CADET_WORKSPACE_DIR = originalWorkspace;
+    }
+    rmSync(workspace, { recursive: true, force: true });
+  });
+  function writeInstalledSkill(
+    skillId: string,
+    root = getWorkspaceSkillsDir(),
+  ) {
+    const skillDir = join(root, skillId);
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(
+      join(skillDir, "SKILL.md"),
+      `---\nname: "${skillId}"\ndescription: "Installed test skill."\n---\n\nBody.\n`,
+    );
+    return skillDir;
+  }
+  test("install with origin: 'skillssh' and multi-segment slug routes to installExternalSkill", async () => {
+    services.external.mockImplementation(async () => {
+      writeInstalledSkill("react-best-practices");
+    });
+
+    const result = await installSkill({
+      slug: "vercel-labs/agent-skills/react-best-practices",
+      origin: "skillssh",
+    });
+
+    expect(result.success).toBe(true);
+    expect(services.external).toHaveBeenCalledTimes(1);
+    expect(services.external).toHaveBeenCalledWith(
+      "vercel-labs",
+      "agent-skills",
+      "react-best-practices",
+      true, // overwrite — handler default is true for HTTP API back-compat; CLI passes explicit false
+      undefined, // ref
+      undefined, // contactId
+    );
+    // Should not have called clawhub
+    expect(services.claw).not.toHaveBeenCalled();
+  });
+
+  test("install without origin falls through to clawhub for simple slugs", async () => {
+    const result = await installSkill({ slug: "some-clawhub-skill" });
+
+    expect(result.success).toBe(true);
+    expect(services.claw).toHaveBeenCalledTimes(1);
+    expect(services.claw).toHaveBeenCalledWith("some-clawhub-skill", {
+      contactId: undefined,
+      projectRoot: expect.stringContaining(".install-staging"),
+      version: undefined,
+    });
+    // Should not have called installExternalSkill
+    expect(services.external).not.toHaveBeenCalled();
+  });
+
+  test("install with origin: 'clawhub' routes directly to clawhub without trying skills.sh", async () => {
+    const result = await installSkill({ slug: "my-skill", origin: "clawhub" });
+
+    expect(result.success).toBe(true);
+    expect(services.claw).toHaveBeenCalledTimes(1);
+    expect(services.external).not.toHaveBeenCalled();
+  });
+
+  test("clawhub install fails when the installed skill root is not discoverable", async () => {
+    services.claw.mockResolvedValue({
+      success: true,
+      skillId: "missing-root-skill",
+      skillDir: join(
+        getWorkspaceSkillsDir(),
+        ".install-staging",
+        "project-0",
+        "skills",
+        "missing-root-skill",
+      ),
+    });
+
+    const result = await installSkill({
+      slug: "missing-root-skill",
+      origin: "clawhub",
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error).toContain("missing SKILL.md");
+    }
+  });
+
+  test("multi-segment slug without explicit origin auto-routes to skills.sh", async () => {
+    services.external.mockImplementation(async () => {
+      writeInstalledSkill("my-skill");
+    });
+
+    const result = await installSkill({ slug: "owner/repo/my-skill" });
+
+    expect(result.success).toBe(true);
+    expect(services.external).toHaveBeenCalledTimes(1);
+    expect(services.external).toHaveBeenCalledWith(
+      "owner",
+      "repo",
+      "my-skill",
+      true, // overwrite — handler default is true for HTTP API back-compat; CLI passes explicit false
+      undefined, // ref
+      undefined, // contactId
+    );
+    expect(services.claw).not.toHaveBeenCalled();
+  });
+
+  test("multi-segment slug with origin: 'clawhub' skips skills.sh and routes to clawhub", async () => {
+    // Even though the slug looks like skills.sh format, explicit origin: "clawhub"
+    // should override the auto-detection and go to clawhub
+    const result = await installSkill({
+      slug: "owner/repo/my-skill",
+      origin: "clawhub",
+    });
+
+    expect(result.success).toBe(true);
+    expect(services.claw).toHaveBeenCalledTimes(1);
+    expect(services.external).not.toHaveBeenCalled();
+  });
+
+  test("bundled skills are auto-enabled regardless of origin", async () => {
+    services.catalog.mockReturnValue([
+      {
+        id: "bundled-skill",
+        name: "bundled-skill",
+        skillFilePath: "/tmp/test-bundled-skills/bundled-skill/SKILL.md",
+        displayName: "Bundled Skill",
+        description: "A bundled skill",
+        source: "bundled",
+        directoryPath: "/tmp/test-bundled-skills/bundled-skill",
+      },
+    ]);
+
+    const result = await installSkill({
+      slug: "bundled-skill",
+      origin: "skillssh",
+    });
+
+    expect(result.success).toBe(true);
+    // Should have auto-enabled via ensureSkillEntry, not called external install
+    expect(services.external).not.toHaveBeenCalled();
+    expect(services.claw).not.toHaveBeenCalled();
+  });
+
+  test("rejects bundled skills that do not support the host platform", async () => {
+    const incompatiblePlatform =
+      process.platform === "darwin" ? "windows" : "macos";
+    services.catalog.mockReturnValue([
+      {
+        id: "platform-skill",
+        name: "platform-skill",
+        skillFilePath: "/tmp/test-bundled-skills/platform-skill/SKILL.md",
+        displayName: "Cloud Skill",
+        description: "A platform-specific skill",
+        source: "bundled",
+        directoryPath: "/tmp/test-bundled-skills/platform-skill",
+        platforms: [incompatiblePlatform],
+      },
+    ]);
+
+    const result = await installSkill({ slug: "platform-skill" });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error).toContain("unavailable on this operating system");
+    }
+    expect(services.entry).not.toHaveBeenCalled();
+  });
+
+  test("skills.sh install failure propagates error", async () => {
+    services.external.mockRejectedValue(new Error("Skill not found in repo"));
+
+    const result = await installSkill({
+      slug: "owner/repo/nonexistent-skill",
+      origin: "skillssh",
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error).toContain("Skill not found in repo");
+    }
   });
 });

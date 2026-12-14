@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { requireTextBlock } from "../__tests__/helpers/require-text-block.js";
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import type {
   TurnChannelContext,
@@ -38,7 +39,11 @@ import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../security/credential-key.js";
 import * as secureKeysModule from "../security/secure-keys.js";
 import * as metadataStore from "../tools/credentials/metadata-store.js";
-import { reinjectAttachmentPathAnnotations } from "./conversation-lifecycle.js";
+import { INTERRUPTED_TURN_NOTE_TEXT } from "../util/abort-reasons.js";
+import {
+  reinjectAttachmentPathAnnotations,
+  reinjectInterruptTurnNote,
+} from "./conversation-lifecycle.js";
 import type { MessagingConversationContext } from "./conversation-messaging.js";
 import {
   buildProviderMetaForPersistence,
@@ -257,6 +262,7 @@ function resetTables() {
 
 function makeCtx(conversationId: string): MessagingConversationContext {
   return asConversation({
+    pendingInterruptNote: false,
     conversationId,
     messages: [],
     abortController: null,
@@ -1084,5 +1090,131 @@ describe("inbound Slack message metadata persistence", () => {
     const metadata = lastPersistedMetadata();
     expect("slackInbound" in metadata).toBe(false);
     expect("slackMeta" in metadata).toBe(true);
+  });
+});
+
+describe("interrupted-turn note on the interrupting message", () => {
+  beforeEach(resetTables);
+
+  test("rides on the LLM-facing content while the persisted row stays clean", async () => {
+    const conv = createConversation();
+    const ctx = makeCtx(conv.id);
+    ctx.pendingInterruptNote = true;
+
+    const persisted = await persistQueuedMessageBody(ctx, {
+      content: "wait, quick one first: what is 31 times 12?",
+    });
+
+    const llmContent = ctx.messages[0].content;
+    expect(llmContent.at(-1)).toEqual({
+      type: "text",
+      text: INTERRUPTED_TURN_NOTE_TEXT,
+    });
+    expect(llmContent[0]).toEqual({
+      type: "text",
+      text: "wait, quick one first: what is 31 times 12?",
+    });
+
+    const row = readMessage(persisted.id);
+    expect(row.content).not.toContain("interrupted_turn");
+    expect(JSON.parse(row.content)).toEqual([
+      { type: "text", text: "wait, quick one first: what is 31 times 12?" },
+    ]);
+    expect(JSON.parse(row.metadata!).interruptedPriorTurn).toBe(true);
+  });
+
+  test("history reload rebuilds the identical block", async () => {
+    const conv = createConversation();
+    const ctx = makeCtx(conv.id);
+    ctx.pendingInterruptNote = true;
+
+    const persisted = await persistQueuedMessageBody(ctx, {
+      content: "hold on",
+    });
+    const live = ctx.messages[0].content.at(-1);
+
+    const row = readMessage(persisted.id);
+    const rebuilt = reinjectInterruptTurnNote(
+      contentBlockArraySchema.parse(JSON.parse(row.content)),
+      "user",
+      row.metadata,
+    );
+
+    expect(rebuilt.at(-1)).toEqual(live);
+    expect(rebuilt).toHaveLength(2);
+  });
+
+  test("an ordinary send carries no note", async () => {
+    const conv = createConversation();
+    const ctx = makeCtx(conv.id);
+
+    const persisted = await persistQueuedMessageBody(ctx, {
+      content: "just a message",
+    });
+
+    const llmContent = ctx.messages[0].content;
+    expect(llmContent).toHaveLength(1);
+
+    const row = readMessage(persisted.id);
+    expect(
+      JSON.parse(row.metadata ?? "{}").interruptedPriorTurn,
+    ).toBeUndefined();
+    expect(
+      reinjectInterruptTurnNote(
+        contentBlockArraySchema.parse(JSON.parse(row.content)),
+        "user",
+        row.metadata,
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("the flag is consumed once, so the next message is untouched", async () => {
+    const conv = createConversation();
+    const ctx = makeCtx(conv.id);
+    ctx.pendingInterruptNote = true;
+
+    await persistQueuedMessageBody(ctx, { content: "first" });
+    await persistQueuedMessageBody(ctx, { content: "second" });
+
+    expect(ctx.pendingInterruptNote).toBe(false);
+    expect(ctx.messages[0].content).toHaveLength(2);
+    expect(ctx.messages[1].content).toHaveLength(1);
+  });
+
+  test("the note sits after the attachment annotations, live and reloaded", async () => {
+    const conv = createConversation();
+    const ctx = makeCtx(conv.id);
+    ctx.pendingInterruptNote = true;
+
+    // "aGVsbG8=" = "hello"
+    const persisted = await persistQueuedMessageBody(ctx, {
+      content: "look at this instead",
+      attachments: [
+        { filename: "report.csv", mimeType: "text/csv", data: "aGVsbG8=" },
+      ],
+    });
+
+    const llmContent = ctx.messages[0].content;
+    const note = requireTextBlock(llmContent.at(-1));
+    const annotation = requireTextBlock(llmContent.at(-2));
+    expect(note).toHaveProperty("text", INTERRUPTED_TURN_NOTE_TEXT);
+    expect(annotation).toHaveProperty(
+      "text",
+      expect.stringContaining("is stored at:"),
+    );
+
+    const row = readMessage(persisted.id);
+    expect(row.content).not.toContain("interrupted_turn");
+    expect(JSON.parse(row.metadata!).interruptedPriorTurn).toBe(true);
+  });
+
+  test("an assistant row is never annotated", () => {
+    expect(
+      reinjectInterruptTurnNote(
+        [{ type: "text", text: "on it." }],
+        "assistant",
+        JSON.stringify({ interruptedPriorTurn: true }),
+      ),
+    ).toHaveLength(1);
   });
 });

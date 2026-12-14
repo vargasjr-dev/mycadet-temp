@@ -1,3 +1,6 @@
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 /**
  * Smoke tests for buildSystemPrompt — covers tool-routing-guidance
  * exclusions and other call-shape invariants. Background-conversation
@@ -5,10 +8,6 @@
  * `__tests__/injector-background-turn.test.ts` for the per-turn
  * user-message injection that replaced it.
  */
-
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 
@@ -395,5 +394,33 @@ describe("Dynamic Skill Authoring Workflow moved to tool descriptions", () => {
     expect(result).not.toContain("Browser Skill Prerequisite");
     // Skills catalog removed from system prompt — activation hints live in capability memories
     expect(result).not.toContain("## Available Skills");
+  });
+});
+
+describe("Task/Schedule routing NOT in system prompt (moved to tool descriptions)", () => {
+  test("system prompt does not contain the old routing section", () => {
+    const prompt = buildSystemPrompt();
+    expect(prompt).not.toContain(
+      "## Tool Routing: Tasks vs Schedules vs Notifications",
+    );
+  });
+});
+
+// =====================================================================
+// 3. Activation hints in skills catalog (replaces domain routing sections)
+// =====================================================================
+
+describe("Skills catalog and routing sections removed from system prompt", () => {
+  test("domain routing sections are no longer in system prompt", () => {
+    const prompt = buildSystemPrompt();
+    expect(prompt).not.toContain("## Routing: Guardian Verification");
+    expect(prompt).not.toContain("## Routing: Phone Calls");
+    expect(prompt).not.toContain("## Routing: Voice Setup");
+    expect(prompt).not.toContain("## Routing: Starter Tasks");
+  });
+
+  test("skills catalog is no longer in system prompt", () => {
+    const prompt = buildSystemPrompt();
+    expect(prompt).not.toContain("## Available Skills");
   });
 });

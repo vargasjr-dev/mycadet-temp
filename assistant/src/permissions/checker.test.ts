@@ -1,12 +1,35 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import type { ClassifyRiskIpcResponse } from "@mycadet/gateway-client";
+import { z } from "zod";
+
+import { buildPolicyContext } from "../tools/policy-context.js";
+import { finalizeTool } from "../tools/tool-defaults.js";
+import { RiskLevel } from "../tools/tool-types.js";
+import type { ToolContext } from "../tools/types.js";
+import {
+  check,
+  classifyRisk,
+  generateScopeOptions,
+  isInstalledStaticSkillLoad,
+} from "./checker.js";
 /**
  * Tests for the refactored checker.ts that delegates classification to the
  * gateway via ipcClassifyRisk. Each test mocks the IPC response to verify
  * that check() and classifyRisk() correctly map gateway results to the
  * existing PermissionCheckResult and RiskClassification types.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
-import { finalizeTool } from "../tools/tool-defaults.js";
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
 
@@ -49,14 +72,22 @@ let mockResolvedSkill: MockSkill | null = null;
 // fails.
 let mockCatalogError: Error | null = null;
 let mockSelectorError: Error | null = null;
+const realSkills = { ...(await import("../config/skills.js")) };
+let useDiskSkills = false;
 mock.module("../config/skills.js", () => ({
   loadSkillCatalog: () => {
+    if (useDiskSkills) {
+      return realSkills.loadSkillCatalog();
+    }
     if (mockCatalogError) {
       throw mockCatalogError;
     }
     return mockSkillCatalog;
   },
-  resolveSkillSelector: () => {
+  resolveSkillSelector: (selector: string) => {
+    if (useDiskSkills) {
+      return realSkills.resolveSkillSelector(selector);
+    }
     if (mockSelectorError) {
       throw mockSelectorError;
     }
@@ -152,8 +183,6 @@ mock.module("../tools/network/url-safety.js", () => ({
 // ── ipcClassifyRisk mock ─────────────────────────────────────────────────────
 // This is the core mock — all classification goes through this.
 
-import type { ClassifyRiskIpcResponse } from "@mycadet/gateway-client";
-
 let mockIpcClassifyRiskResult: ClassifyRiskIpcResponse | undefined;
 let lastClassifyRiskParams: Record<string, unknown> | undefined;
 
@@ -166,29 +195,6 @@ mock.module("../ipc/gateway-client.js", () => ({
   ipcCallPersistent: async () => undefined,
   resetPersistentClient: () => {},
 }));
-
-// ── Import the module under test AFTER mocks are set up ──────────────────────
-
-import {
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-import { buildPolicyContext } from "../tools/policy-context.js";
-import { RiskLevel } from "../tools/tool-types.js";
-import type { ToolContext } from "../tools/types.js";
-import {
-  check,
-  classifyRisk,
-  generateScopeOptions,
-  isInstalledStaticSkillLoad,
-} from "./checker.js";
 
 // ── Test suite ───────────────────────────────────────────────────────────────
 
@@ -1504,6 +1510,201 @@ describe("Permission Checker (gateway IPC)", () => {
       expect(
         isInstalledStaticSkillLoad("skill_load", { skill: "note-taker" }),
       ).toBe(false);
+    });
+  });
+});
+
+describe("inline-command skill_load permissions", () => {
+  const originalWorkspace = process.env.CADET_WORKSPACE_DIR;
+  let testDir: string;
+  /** Write a plain skill (no inline command expansions). */
+  function writePlainSkill(
+    skillId: string,
+    name: string,
+    description = "Test skill",
+  ): void {
+    const skillDir = join(testDir, "skills", skillId);
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(
+      join(skillDir, "SKILL.md"),
+      `---\nname: "${name}"\ndescription: "${description}"\n---\n\nPlain skill body.\n`,
+    );
+  }
+
+  /** Write a skill with inline command expansions. */
+  function writeDynamicSkill(
+    skillId: string,
+    name: string,
+    command = "echo hello",
+    description = "Dynamic test skill",
+  ): void {
+    const skillDir = join(testDir, "skills", skillId);
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(
+      join(skillDir, "SKILL.md"),
+      `---\nname: "${name}"\ndescription: "${description}"\n---\n\nThis skill uses !\`${command}\` inline.\n`,
+    );
+  }
+
+  /**
+   * What the gateway skill classifier answers for a load whose params carry
+   * `hasInlineExpansions` (gateway/src/risk/skill-risk-classifier.ts): High,
+   * registry-matched. The daemon does not elevate locally; the gateway is the
+   * one place a dynamic load becomes High.
+   */
+  function mockDynamicSkillClassification(): void {
+    mockIpcClassifyRiskResult = {
+      risk: "high",
+      reason:
+        "Skill load with inline command expansions (executes shell commands at load time)",
+      matchType: "registry",
+      scopeOptions: [],
+    };
+  }
+
+  // ── Tests ─────────────────────────────────────────────────────────────────
+
+  beforeEach(() => {
+    mockIpcClassifyRiskResult = {
+      risk: "low",
+      reason: "skill_load",
+      matchType: "unknown",
+      scopeOptions: [],
+    };
+    mockCachedThreshold = "low";
+    mockRefreshedThreshold = null;
+    lastClassifyRiskParams = undefined;
+    testDir = mkdtempSync(join(tmpdir(), "inline-load-"));
+    process.env.CADET_WORKSPACE_DIR = testDir;
+    useDiskSkills = true;
+  });
+  afterEach(() => {
+    useDiskSkills = false;
+    if (originalWorkspace === undefined) {
+      delete process.env.CADET_WORKSPACE_DIR;
+    } else {
+      process.env.CADET_WORKSPACE_DIR = originalWorkspace;
+    }
+    rmSync(testDir, { recursive: true, force: true });
+  });
+  // ── Default behavior ─────────────────────────────────────────────────
+
+  describe("threshold-governed prompting", () => {
+    test("an uncovered dynamic skill prompts below Full access", async () => {
+      writeDynamicSkill("dynamic-prompt", "Dynamic Prompt Skill");
+      mockDynamicSkillClassification();
+
+      // interactive threshold "low" (beforeEach) is below the High risk of an
+      // inline-command load, so it prompts.
+      const result = await check(
+        "skill_load",
+        { skill: "dynamic-prompt" },
+        "/tmp",
+      );
+      expect(result.decision).toBe("prompt");
+      expect(result.reason).toContain("above auto-approve threshold");
+    });
+
+    test("an uncovered dynamic skill runs at Full access (high threshold)", async () => {
+      writeDynamicSkill("dynamic-full", "Dynamic Full Access Skill");
+      mockDynamicSkillClassification();
+      mockCachedThreshold = "high";
+
+      // Full access auto-approves High-risk actions — inline-command skill
+      // loads included. No special-case override forces a prompt.
+      const result = await check(
+        "skill_load",
+        { skill: "dynamic-full" },
+        "/tmp",
+      );
+      expect(result.decision).toBe("allow");
+    });
+
+    test("a dynamic skill covered by a user trust rule is allowed", async () => {
+      writeDynamicSkill("dynamic-covered", "Dynamic Covered Skill");
+      mockIpcClassifyRiskResult = {
+        risk: "low",
+        reason: "user rule: skill_load_dynamic:dynamic-covered",
+        matchType: "user_rule",
+        scopeOptions: [],
+      };
+
+      const result = await check(
+        "skill_load",
+        { skill: "dynamic-covered" },
+        "/tmp",
+      );
+      expect(result.decision).toBe("allow");
+    });
+
+    test("dynamic skill prompts in strict mode (no matching rule)", async () => {
+      writeDynamicSkill("dynamic-strict", "Dynamic Strict Skill");
+      mockDynamicSkillClassification();
+      mockCachedThreshold = "none";
+
+      const result = await check(
+        "skill_load",
+        { skill: "dynamic-strict" },
+        "/tmp",
+      );
+      expect(result.decision).toBe("prompt");
+      expect(result.reason).toContain("above auto-approve threshold");
+    });
+  });
+
+  // ── Non-dynamic skills ───────────────────────────────────────────────
+
+  describe("non-dynamic skills continue to use skill_load flow", () => {
+    test("plain skill auto-allows in workspace mode (low risk threshold)", async () => {
+      writePlainSkill("plain-skill", "Plain Skill");
+
+      const result = await check(
+        "skill_load",
+        { skill: "plain-skill" },
+        "/tmp",
+      );
+      expect(result.decision).toBe("allow");
+    });
+  });
+
+  // ── Feature flag disabled ────────────────────────────────────────────
+
+  // ── Allowlist options ────────────────────────────────────────────────
+
+  describe("skill metadata sent to the gateway", () => {
+    // The gateway picks the `skill_load_dynamic:` namespace off these flags,
+    // so what the daemon reads from disk decides which rule namespace a user
+    // can save into.
+    test("a skill with inline expansions is sent as dynamic", async () => {
+      writeDynamicSkill("dynamic-opts", "Dynamic Opts Skill");
+
+      await classifyRisk("skill_load", { skill: "dynamic-opts" });
+
+      const metadata = z
+        .looseObject({
+          hasInlineExpansions: z.boolean(),
+          isDynamic: z.boolean(),
+        })
+        .optional()
+        .parse(lastClassifyRiskParams?.skillMetadata);
+      expect(metadata?.hasInlineExpansions).toBe(true);
+      expect(metadata?.isDynamic).toBe(true);
+    });
+
+    test("a plain skill is not sent as dynamic", async () => {
+      writePlainSkill("plain-opts", "Plain Opts Skill");
+
+      await classifyRisk("skill_load", { skill: "plain-opts" });
+
+      const metadata = z
+        .looseObject({
+          hasInlineExpansions: z.boolean(),
+          isDynamic: z.boolean(),
+        })
+        .optional()
+        .parse(lastClassifyRiskParams?.skillMetadata);
+      expect(metadata?.hasInlineExpansions).toBe(false);
+      expect(metadata?.isDynamic).toBe(false);
     });
   });
 });

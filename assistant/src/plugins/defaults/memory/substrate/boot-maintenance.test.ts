@@ -1,3 +1,9 @@
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import {
+  type AssistantConfig,
+  AssistantConfigSchema,
+} from "../../../../config/schema.js";
 /**
  * Tests for the boot-maintenance helpers in `boot-maintenance.ts`:
  *
@@ -27,15 +33,73 @@
  * to the first rebuild test even after `mock.module` ran). Module-scope
  * registration means the real collaborators never load at all.
  */
-import { afterEach, describe, expect, mock, test } from "bun:test";
 
-import {
-  type AssistantConfig,
-  AssistantConfigSchema,
-} from "../../../../config/schema.js";
+interface TestState {
+  seedCallCount: number;
+  seedCallOpts: Array<{ throwOnError?: boolean } | undefined>;
+  seedShouldReject: Error | null;
+  warnCalls: Array<{ obj: unknown; msg: unknown }>;
+  infoCalls: Array<{ obj: unknown; msg: unknown }>;
+  // Rebuild-gate mocks (drive maybeRebuildConceptCollection).
+  ensureCollectionCallCount: number;
+  ensureCollectionResult: { migrated: boolean };
+  ensureCollectionThrows: Error | null;
+  countResult: number;
+  listPagesResult: string[];
+  enqueueCalls: Array<{ type: string; payload: Record<string, unknown> }>;
+  clearSentinelCallCount: number;
+  // BM25 corpus-stats rebuild + reseed mocks.
+  corpusStatsBuildCount: number;
+  corpusStatsThrows: Error | null;
+}
+
+const state: TestState = {
+  seedCallCount: 0,
+  seedCallOpts: [],
+  seedShouldReject: null,
+  warnCalls: [],
+  infoCalls: [],
+  ensureCollectionCallCount: 0,
+  ensureCollectionResult: { migrated: false },
+  ensureCollectionThrows: null,
+  countResult: 0,
+  listPagesResult: [],
+  enqueueCalls: [],
+  clearSentinelCallCount: 0,
+  corpusStatsBuildCount: 0,
+  corpusStatsThrows: null,
+};
+
+mock.module("./sparse-bm25.js", () => ({
+  rebuildConceptPageCorpusStats: async (): Promise<void> => {
+    state.corpusStatsBuildCount += 1;
+    if (state.corpusStatsThrows) {
+      throw state.corpusStatsThrows;
+    }
+  },
+}));
+
+mock.module("../../../../util/logger.js", () => ({
+  getLogger: () => ({
+    warn: (obj: unknown, msg: unknown) => {
+      state.warnCalls.push({ obj, msg });
+    },
+    info: (obj: unknown, msg: unknown) => {
+      state.infoCalls.push({ obj, msg });
+    },
+    error: () => {},
+    debug: () => {},
+  }),
+}));
 
 const proxyState = { prereqs: true };
-const seedSkill = mock(async () => {});
+const seedSkill = mock(async (opts?: { throwOnError?: boolean }) => {
+  state.seedCallCount++;
+  state.seedCallOpts.push(opts);
+  if (state.seedShouldReject) {
+    throw state.seedShouldReject;
+  }
+});
 const seedCli = mock(async () => {});
 const enqueueJob = mock(
   (_type: string, _payload: Record<string, unknown>) => 1,
@@ -118,6 +182,8 @@ mock.module("../../../../daemon/embedding-reconcile.js", () => ({
 
 const {
   maybeRebuildConceptCollection,
+  maybeSeedCapabilitySkills,
+  rebuildBm25CorpusStatsAndReseedSkills,
   maybeReseedCapabilitiesAfterCloudCredential,
 } = await import("./boot-maintenance.js");
 
@@ -334,5 +400,234 @@ describe("maybeRebuildConceptCollection reembed dedup", () => {
       {},
     );
     expect(spies.clearReembedSentinel).toHaveBeenCalledTimes(1);
+  });
+});
+
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    await Promise.resolve();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  for (let i = 0; i < 10; i++) {
+    await Promise.resolve();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+function resetState(): void {
+  jobsStoreDelegates.enqueueMemoryJob = (type, payload) => {
+    state.enqueueCalls.push({ type, payload });
+    return "test-job-id";
+  };
+  jobsStoreDelegates.hasActiveJobOfType = () => false;
+  qdrantDelegates.ensureConceptPageCollection = async () => {
+    state.ensureCollectionCallCount++;
+    if (state.ensureCollectionThrows) {
+      throw state.ensureCollectionThrows;
+    }
+    return state.ensureCollectionResult;
+  };
+  qdrantDelegates.countConceptPagePoints = async () => state.countResult;
+  qdrantDelegates.clearReembedSentinel = async () => {
+    state.clearSentinelCallCount++;
+  };
+  pageStoreDelegates.hasConceptPages = async () =>
+    state.listPagesResult.length > 0;
+  state.seedCallCount = 0;
+  state.seedCallOpts = [];
+  state.seedShouldReject = null;
+  state.warnCalls = [];
+  state.infoCalls = [];
+  state.ensureCollectionCallCount = 0;
+  state.ensureCollectionResult = { migrated: false };
+  state.ensureCollectionThrows = null;
+  state.countResult = 0;
+  state.listPagesResult = [];
+  state.enqueueCalls = [];
+  state.clearSentinelCallCount = 0;
+  state.corpusStatsBuildCount = 0;
+  state.corpusStatsThrows = null;
+}
+
+describe("maybeSeedCapabilitySkills (daemon startup gate)", () => {
+  beforeEach(resetState);
+
+  test("invokes seedV2SkillEntries when memory.v2.enabled is true", async () => {
+    maybeSeedCapabilitySkills(configWithV2(true));
+    await flushMicrotasks();
+    expect(state.seedCallCount).toBe(1);
+    expect(state.warnCalls).toHaveLength(0);
+  });
+
+  test("does not invoke seedV2SkillEntries when memory.v2.enabled is false", async () => {
+    maybeSeedCapabilitySkills(configWithV2(false));
+    await flushMicrotasks();
+    expect(state.seedCallCount).toBe(0);
+    expect(state.warnCalls).toHaveLength(0);
+  });
+
+  test("swallows seedV2SkillEntries rejections and logs a warning", async () => {
+    state.seedShouldReject = new Error("seed failed");
+
+    // The gate must not throw — startup must not block on this.
+    expect(() => maybeSeedCapabilitySkills(configWithV2(true))).not.toThrow();
+
+    await flushMicrotasks();
+
+    expect(state.seedCallCount).toBe(1);
+    expect(state.warnCalls).toHaveLength(1);
+    const [{ obj, msg }] = state.warnCalls;
+    expect(obj).toMatchObject({ err: { message: "seed failed" } });
+    expect(msg).toBe("Failed to seed v2 skill entries");
+  });
+});
+
+describe("maybeRebuildConceptCollection (daemon startup gate)", () => {
+  beforeEach(resetState);
+
+  test("does nothing when memory.v2.enabled is false", async () => {
+    await maybeRebuildConceptCollection(configWithV2(false));
+
+    expect(state.ensureCollectionCallCount).toBe(0);
+    expect(state.enqueueCalls).toEqual([]);
+  });
+
+  test("enqueues memory_v2_reembed when the collection was migrated", async () => {
+    state.ensureCollectionResult = { migrated: true };
+
+    await maybeRebuildConceptCollection(configWithV2(true));
+
+    expect(state.ensureCollectionCallCount).toBe(1);
+    expect(state.enqueueCalls).toEqual([
+      { type: "memory_v2_reembed", payload: {} },
+    ]);
+    // After the reembed is queued, the on-disk sentinel that the qdrant
+    // ensure-path may have written is cleared so it does not re-trigger on
+    // the next startup.
+    expect(state.clearSentinelCallCount).toBe(1);
+    // Migrated path skips the count probe — drift detection is the trigger.
+    // (The mock's countConceptPagePoints would silently return 0 either way,
+    // but keeping the path conditional keeps the lifecycle hook predictable.)
+  });
+
+  test("enqueues reembed when the collection is empty but pages exist on disk (crash-mid-rebuild recovery)", async () => {
+    state.ensureCollectionResult = { migrated: false };
+    state.countResult = 0;
+    state.listPagesResult = ["people/alice", "topics/zsh"];
+
+    await maybeRebuildConceptCollection(configWithV2(true));
+
+    expect(state.enqueueCalls).toEqual([
+      { type: "memory_v2_reembed", payload: {} },
+    ]);
+  });
+
+  test("does not enqueue when the collection is healthy and populated", async () => {
+    state.ensureCollectionResult = { migrated: false };
+    state.countResult = 1185;
+    state.listPagesResult = ["people/alice"];
+
+    await maybeRebuildConceptCollection(configWithV2(true));
+
+    expect(state.enqueueCalls).toEqual([]);
+  });
+
+  test("does not enqueue when the collection is empty AND no pages exist on disk (fresh workspace)", async () => {
+    state.ensureCollectionResult = { migrated: false };
+    state.countResult = 0;
+    state.listPagesResult = [];
+
+    await maybeRebuildConceptCollection(configWithV2(true));
+
+    expect(state.enqueueCalls).toEqual([]);
+  });
+
+  test("swallows ensureConceptPageCollection failures and logs a warning", async () => {
+    state.ensureCollectionThrows = new Error("Qdrant unreachable");
+
+    // Must not throw — startup never blocks on this gate.
+    let thrown: unknown = null;
+    try {
+      await maybeRebuildConceptCollection(configWithV2(true));
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeNull();
+
+    expect(state.enqueueCalls).toEqual([]);
+    expect(state.warnCalls.length).toBeGreaterThan(0);
+    const lastWarn = state.warnCalls[state.warnCalls.length - 1];
+    expect(lastWarn.obj).toMatchObject({
+      err: { message: "Qdrant unreachable" },
+    });
+  });
+});
+
+describe("rebuildBm25CorpusStatsAndReseedSkills", () => {
+  beforeEach(resetState);
+
+  test("builds corpus stats then re-seeds skills when v2 is enabled", async () => {
+    await rebuildBm25CorpusStatsAndReseedSkills(configWithV2(true));
+
+    expect(state.corpusStatsBuildCount).toBe(1);
+    expect(state.seedCallCount).toBe(1);
+    // Must pass throwOnError: true so a swallowed internal seed failure
+    // cannot trip the unconditional success log in the caller.
+    expect(state.seedCallOpts[0]).toEqual({ throwOnError: true });
+    expect(state.warnCalls).toHaveLength(0);
+  });
+
+  test("skips both corpus stats and skill reseed when v2 is disabled", async () => {
+    await rebuildBm25CorpusStatsAndReseedSkills(configWithV2(false));
+
+    expect(state.corpusStatsBuildCount).toBe(0);
+    expect(state.seedCallCount).toBe(0);
+    expect(state.warnCalls).toHaveLength(0);
+  });
+
+  test("skips the reseed and logs a warning when the corpus-stats build throws", async () => {
+    state.corpusStatsThrows = new Error("listPages failed");
+
+    // Must not throw — fire-and-forget startup must not block.
+    let thrown: unknown = null;
+    try {
+      await rebuildBm25CorpusStatsAndReseedSkills(configWithV2(true));
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeNull();
+
+    expect(state.corpusStatsBuildCount).toBe(1);
+    expect(state.seedCallCount).toBe(0);
+    const corpusWarn = state.warnCalls.find(
+      (w) =>
+        typeof w.msg === "string" &&
+        w.msg.includes("BM25 corpus-stats rebuild failed"),
+    );
+    expect(corpusWarn).toBeTruthy();
+  });
+
+  test("swallows skill-reseed rejections after a successful corpus-stats build", async () => {
+    state.seedShouldReject = new Error("reseed failed");
+
+    let thrown: unknown = null;
+    try {
+      await rebuildBm25CorpusStatsAndReseedSkills(configWithV2(true));
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeNull();
+
+    expect(state.corpusStatsBuildCount).toBe(1);
+    expect(state.seedCallCount).toBe(1);
+    const reseedWarn = state.warnCalls.find(
+      (w) =>
+        typeof w.msg === "string" &&
+        w.msg.includes("Failed to re-seed v2 skill entries"),
+    );
+    expect(reseedWarn).toBeTruthy();
   });
 });
