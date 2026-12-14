@@ -1,18 +1,16 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { CommentRecord } from "./documents/document-comments-store.js";
+import type { CommentRecord } from "../../../documents/document-comments-store.js";
 
 let listCommentsMock = mock((..._args: unknown[]): CommentRecord[] => []);
 
-mock.module("./documents/document-comments-store.js", () => ({
+mock.module("../../../documents/document-comments-store.js", () => ({
   listComments: (...args: unknown[]) => listCommentsMock(...args),
 }));
 
-const { DEFAULT_INJECTOR_ORDER } =
-  await import("./plugins/defaults/injector-order.js");
-const { documentsInjectors } =
-  await import("./plugins/defaults/documents/injectors.js");
-import type { Injector, TurnContext } from "./plugins/types.js";
+const { DEFAULT_INJECTOR_ORDER } = await import("../injector-order.js");
+const { documentsInjectors } = await import("./injectors.js");
+import type { Injector, TurnContext } from "../../types.js";
 
 function findInjector(name: string): Injector {
   const injector = documentsInjectors.find(

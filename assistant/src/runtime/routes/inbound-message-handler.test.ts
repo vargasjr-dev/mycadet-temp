@@ -1,9 +1,25 @@
-import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
+import type { TrustVerdict } from "@mycadet/gateway-client";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { handleChannelInbound } from "../../__tests__/helpers/channel-test-adapter.js";
+import {
+  handleChannelInbound,
+  setAdapterProcessMessage,
+} from "../../__tests__/helpers/channel-test-adapter.js";
+import { createGuardianBinding } from "../../__tests__/helpers/create-guardian-binding.js";
+import { resetGatewayAclStore } from "../../__tests__/helpers/gateway-acl-store.js";
+import { bridgeState } from "../../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { seedContactChannel } from "../../__tests__/helpers/seed-contact-channel.js";
 import {
@@ -11,6 +27,8 @@ import {
   saveRawConfig,
   setNestedValue,
 } from "../../config/loader.js";
+import { findContactChannel } from "../../contacts/contact-store.js";
+import type { TrustContext } from "../../daemon/trust-context-types.js";
 import type { Message } from "../../messaging/provider-types.js";
 import {
   readSlackMetadata,
@@ -23,6 +41,7 @@ import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { linkMessage, recordInbound } from "../../persistence/delivery-crud.js";
 import { messages } from "../../persistence/schema/conversations.js";
+import type { RuntimeMessageConversationOptions } from "../http-types.js";
 import { _setDeleteLookupConfigForTests } from "./inbound-message-handler.js";
 
 /**
@@ -1791,5 +1810,698 @@ describe("Slack DM cold-start backfill", () => {
     expect(
       rows.some((r) => r.slackMeta?.channelTs === "1700000000.000002"),
     ).toBe(false);
+  });
+});
+
+describe("inbound routing and trust", () => {
+  const emitSignalCalls: Array<Record<string, unknown>> = [];
+  beforeAll(() => {
+    mock.module("../../notifications/emit-signal.js", () => ({
+      emitNotificationSignal: async (params: Record<string, unknown>) => {
+        emitSignalCalls.push(params);
+        return {
+          signalId: "mock-signal-id",
+          deduplicated: false,
+          dispatched: true,
+          reason: "mock",
+          deliveryResults: [],
+        };
+      },
+    }));
+  });
+
+  // Guardian resolution: serve a cadet anchor so guardian access requests can
+  // bind a principal (creation requires one for decisionable kinds).
+  interface GatewayGuardian {
+    contactId: string;
+    principalId?: string | null;
+    displayName?: string | null;
+    channelType: string;
+    address: string;
+    externalChatId?: string | null;
+    status: string;
+    verifiedAt?: number | null;
+  }
+  let gatewayGuardians: GatewayGuardian[] = [];
+  beforeAll(() => {
+    mock.module("../../contacts/guardian-delivery-reader.js", () => ({
+      getGuardianDelivery: async () => gatewayGuardians,
+      guardianForChannel: (list: GatewayGuardian[], channelType: string) =>
+        list.find(
+          (g) => g.channelType === channelType && g.status === "active",
+        ),
+    }));
+  });
+
+  const deliverReplyCalls: Array<{
+    url: string;
+    payload: Record<string, unknown>;
+  }> = [];
+  beforeAll(() => {
+    mock.module("../gateway-client.js", () => ({
+      deliverChannelReply: async (
+        url: string,
+        payload: Record<string, unknown>,
+      ) => {
+        deliverReplyCalls.push({ url, payload });
+      },
+    }));
+  });
+
+  describe("introduction nudge on first admit", () => {
+    function resetState(): void {
+      bridgeState.reset();
+      const db = getDb();
+      db.run("DELETE FROM channel_inbound_events");
+      db.run("DELETE FROM notification_events");
+      db.run("DELETE FROM conversation_keys");
+      db.run("DELETE FROM messages");
+      db.run("DELETE FROM conversations");
+      db.run("DELETE FROM external_conversation_bindings");
+      db.run("DELETE FROM contact_channels");
+      db.run("DELETE FROM contacts");
+      emitSignalCalls.length = 0;
+      gatewayGuardians = [];
+
+      const principalId = `cadet-principal-${crypto.randomUUID()}`;
+      gatewayGuardians.push({
+        contactId: "c-cadet",
+        channelType: "cadet",
+        address: principalId,
+        principalId,
+        displayName: principalId,
+        status: "active",
+      });
+      createGuardianBinding({
+        channel: "cadet",
+        guardianExternalUserId: principalId,
+        guardianDeliveryChatId: "local",
+        guardianPrincipalId: principalId,
+        verifiedVia: "bootstrap",
+      });
+    }
+
+    /** Minimal processor so admitted turns dispatch cleanly. */
+    function installNoopProcessor(): void {
+      setAdapterProcessMessage(async (conversationId: string) => {
+        const messageId = `msg-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 8)}`;
+        getDb()
+          .insert(messages)
+          .values({
+            id: messageId,
+            conversationId,
+            role: "user",
+            content: JSON.stringify([{ type: "text", text: "hello" }]),
+            createdAt: Date.now(),
+          })
+          .run();
+        return { messageId };
+      });
+    }
+
+    function makeInboundRequest(
+      sourceMetadata: Record<string, unknown>,
+      overrides: Record<string, unknown> = {},
+    ): Request {
+      return new Request("http://localhost/channels/inbound", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Gateway-Origin": "test-token",
+        },
+        body: JSON.stringify({
+          sourceChannel: "telegram",
+          interface: "telegram",
+          conversationExternalId: "chat-123",
+          externalMessageId: `msg-${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2, 8)}`,
+          content: "hello there",
+          actorExternalId: "user-1",
+          actorDisplayName: "User One",
+          replyCallbackUrl: "https://gateway.test/deliver/telegram",
+          sourceMetadata,
+          ...overrides,
+        }),
+      });
+    }
+
+    function memberVerdict(
+      trustClass: TrustVerdict["trustClass"],
+      overrides: Partial<TrustVerdict> = {},
+    ): TrustVerdict {
+      return {
+        trustClass,
+        canonicalSenderId: "user-1",
+        contactId: "contact-1",
+        channelId: "channel-1",
+        type: "telegram",
+        address: "user-1",
+        externalChatId: "chat-123",
+        status: "active",
+        policy: "allow",
+        memberDisplayName: "User One",
+        ...overrides,
+      } satisfies TrustVerdict;
+    }
+
+    function unverifiedVerdict(): TrustVerdict {
+      return memberVerdict("unverified_contact", { status: "unverified" });
+    }
+
+    async function settle(): Promise<void> {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+
+    function accessRequests() {
+      return [...bridgeState.requests.values()].filter(
+        (row) => row.kind === "access_request",
+      );
+    }
+
+    beforeEach(() => {
+      resetState();
+      installNoopProcessor();
+    });
+
+    test("unverified_contact admitted under any_contact fires one admitted-mode card", async () => {
+      const res = await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: unverifiedVerdict(),
+          admissionPolicy: "any_contact",
+        }),
+      );
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.accepted).toBe(true);
+      expect(body.denied).toBeUndefined();
+
+      await settle();
+      const requests = accessRequests();
+      expect(requests).toHaveLength(1);
+      expect(requests[0].questionText).toContain("was admitted");
+      expect(requests[0].status).toBe("pending");
+
+      const signal = emitSignalCalls.find(
+        (call) => call.sourceEventName === "ingress.access_request",
+      );
+      expect(signal).toBeDefined();
+      expect(signal!.contextPayload).toHaveProperty("trigger", "admitted");
+      expect(signal!.attentionHints).toHaveProperty("urgency", "medium");
+    });
+
+    test("repeat message in the same conversation does not re-nudge", async () => {
+      await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: unverifiedVerdict(),
+          admissionPolicy: "any_contact",
+        }),
+      );
+      await settle();
+      expect(accessRequests()).toHaveLength(1);
+
+      await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: unverifiedVerdict(),
+          admissionPolicy: "any_contact",
+        }),
+      );
+      await settle();
+      expect(accessRequests()).toHaveLength(1);
+    });
+
+    test("trusted_contact admitted under any_contact does not nudge", async () => {
+      const res = await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: memberVerdict("trusted_contact"),
+          admissionPolicy: "any_contact",
+        }),
+      );
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.denied).toBeUndefined();
+
+      await settle();
+      expect(accessRequests()).toHaveLength(0);
+    });
+
+    test("unknown sender admitted under strangers fires the nudge", async () => {
+      const res = await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: {
+            trustClass: "unknown",
+            canonicalSenderId: "user-1",
+          } satisfies TrustVerdict,
+          admissionPolicy: "strangers",
+        }),
+      );
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.denied).toBeUndefined();
+
+      await settle();
+      const requests = accessRequests();
+      expect(requests).toHaveLength(1);
+      expect(requests[0].questionText).toContain("was admitted");
+    });
+
+    test("floor-denied senders get the deny-path card, not the admitted variant", async () => {
+      const res = await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: unverifiedVerdict(),
+          admissionPolicy: "trusted_contacts",
+        }),
+      );
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.denied).toBe(true);
+
+      await settle();
+      const requests = accessRequests();
+      expect(requests).toHaveLength(1);
+      expect(requests[0].questionText).toContain("requesting access");
+
+      const signal = emitSignalCalls.find(
+        (call) => call.sourceEventName === "ingress.access_request",
+      );
+      expect(signal).toBeDefined();
+      expect(signal!.contextPayload).toBeObject();
+      expect(signal!.contextPayload).not.toHaveProperty("trigger");
+      expect(signal!.attentionHints).toHaveProperty("urgency", "high");
+    });
+  });
+
+  describe("inbound invite messages — no daemon-side interception", () => {
+    // ---------------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------------
+
+    let msgCounter = 0;
+
+    function resetState(): void {
+      const db = getDb();
+      db.run("DELETE FROM channel_inbound_events");
+      db.run("DELETE FROM conversations");
+      db.run("DELETE FROM notification_events");
+      db.run("DELETE FROM contact_channels");
+      db.run("DELETE FROM contacts");
+      resetGatewayAclStore();
+      deliverReplyCalls.length = 0;
+      msgCounter = 0;
+    }
+
+    function buildInboundRequest(
+      overrides: Record<string, unknown> = {},
+    ): Request {
+      msgCounter++;
+      const body: Record<string, unknown> = {
+        sourceChannel: "telegram",
+        interface: "telegram",
+        conversationExternalId: "chat-invite-test",
+        externalMessageId: `msg-invite-${Date.now()}-${msgCounter}`,
+        content: "hello there",
+        actorExternalId: "user-invite-123",
+        actorDisplayName: "Invite User",
+        actorUsername: "invite_user",
+        replyCallbackUrl: "http://localhost:7830/deliver/telegram",
+        sourceMetadata: {},
+        ...overrides,
+      };
+
+      return new Request("http://localhost:8080/channels/inbound", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Gateway-Origin": TEST_BEARER_TOKEN,
+        },
+        body: JSON.stringify(body),
+      });
+    }
+
+    /**
+     * Build a request carrying an invite token deep link, using the structured
+     * commandIntent that the gateway produces for `/start <payload>`.
+     */
+    function buildInviteRequest(
+      rawToken: string,
+      overrides: Record<string, unknown> = {},
+    ): Request {
+      return buildInboundRequest({
+        content: `/start iv_${rawToken}`,
+        sourceMetadata: {
+          commandIntent: { type: "start", payload: `iv_${rawToken}` },
+        },
+        ...overrides,
+      });
+    }
+
+    // ---------------------------------------------------------------------------
+    // Tests
+    // ---------------------------------------------------------------------------
+
+    beforeEach(resetState);
+
+    test("non-member /start iv_<valid token> is denied as a normal non-member, no redemption", async () => {
+      const req = buildInviteRequest("some-live-gateway-token");
+      const resp = await handleChannelInbound(
+        req,
+        undefined,
+        TEST_BEARER_TOKEN,
+      );
+      const json = jsonObjectSchema.parse(await resp.json());
+
+      // Standard non-member deny — no invite redemption surface in the response.
+      expect(json.accepted).toBe(true);
+      expect(json.denied).toBe(true);
+      expect(json.reason).toBe("not_a_member");
+      expect(json.inviteRedemption).toBeUndefined();
+      expect(json.memberId).toBeUndefined();
+
+      // The sender was NOT made a member.
+      expect(
+        findContactChannel({
+          channelType: "telegram",
+          address: "user-invite-123",
+        }),
+      ).toBeNull();
+
+      // The standard ACL rejection reply was delivered.
+      expect(deliverReplyCalls.length).toBe(1);
+      const replyText = String(
+        jsonObjectSchema.parse(deliverReplyCalls[0].payload).text,
+      );
+      expect(replyText).toMatch(/approved|tried talking to me/);
+    });
+
+    test("non-member bare 6-digit message is denied as a normal message", async () => {
+      const req = buildInboundRequest({ content: "123456" });
+      const resp = await handleChannelInbound(
+        req,
+        undefined,
+        TEST_BEARER_TOKEN,
+      );
+      const json = jsonObjectSchema.parse(await resp.json());
+
+      // The gateway already judged this message a non-invite; the daemon
+      // treats it as any other non-member message.
+      expect(json.accepted).toBe(true);
+      expect(json.denied).toBe(true);
+      expect(json.reason).toBe("not_a_member");
+      expect(json.inviteRedemption).toBeUndefined();
+
+      // No membership granted.
+      expect(
+        findContactChannel({
+          channelType: "telegram",
+          address: "user-invite-123",
+        }),
+      ).toBeNull();
+    });
+
+    test("existing /start gv_<token> guardian bootstrap flow is unaffected", async () => {
+      // Send a /start gv_ command — without a valid bootstrap session it is
+      // denied at the ACL gate like any other non-member message.
+      const req = buildInboundRequest({
+        content: "/start gv_some_bootstrap_token",
+        sourceMetadata: {
+          commandIntent: { type: "start", payload: "gv_some_bootstrap_token" },
+        },
+      });
+      const resp = await handleChannelInbound(
+        req,
+        undefined,
+        TEST_BEARER_TOKEN,
+      );
+      const json = jsonObjectSchema.parse(await resp.json());
+
+      expect(json.denied).toBe(true);
+      expect(json.reason).toBe("not_a_member");
+    });
+
+    test("existing active member sending a normal message is unaffected", async () => {
+      seedContactChannel({
+        sourceChannel: "telegram",
+        externalUserId: "user-active-member",
+        externalChatId: "chat-active",
+        status: "active",
+        policy: "allow",
+      });
+
+      const req = buildInboundRequest({
+        content: "Hello, just a normal message!",
+        actorExternalId: "user-active-member",
+        conversationExternalId: "chat-active",
+      });
+      const resp = await handleChannelInbound(
+        req,
+        undefined,
+        TEST_BEARER_TOKEN,
+      );
+      const json = jsonObjectSchema.parse(await resp.json());
+
+      expect(json.accepted).toBe(true);
+      expect(json.denied).toBeUndefined();
+    });
+
+    test("active member sending a bare 6-digit message is processed as a normal message", async () => {
+      seedContactChannel({
+        sourceChannel: "telegram",
+        externalUserId: "user-active-member",
+        externalChatId: "chat-active",
+        status: "active",
+        policy: "allow",
+      });
+      // Even when a live gateway invite's code would match, the daemon does not
+      // intercept — the message flows to normal processing.
+      const req = buildInboundRequest({
+        content: "654321",
+        actorExternalId: "user-active-member",
+        conversationExternalId: "chat-active",
+      });
+      const resp = await handleChannelInbound(
+        req,
+        undefined,
+        TEST_BEARER_TOKEN,
+      );
+      const json = jsonObjectSchema.parse(await resp.json());
+
+      expect(json.accepted).toBe(true);
+      expect(json.denied).toBeUndefined();
+      expect(json.inviteRedemption).toBeUndefined();
+    });
+  });
+
+  describe("inbound trust verdict → TrustContext", () => {
+    function resetTables(): void {
+      bridgeState.reset();
+      const db = getDb();
+      db.run("DELETE FROM channel_inbound_events");
+      db.run("DELETE FROM conversation_keys");
+      db.run("DELETE FROM messages");
+      db.run("DELETE FROM conversations");
+      db.run("DELETE FROM external_conversation_bindings");
+      db.run("DELETE FROM contact_channels");
+      db.run("DELETE FROM contacts");
+    }
+
+    /** Capture the `trustContext` the handler dispatches to the agent loop. */
+    function captureTrustContextProcessor(captured: { ctx?: TrustContext }) {
+      return async (
+        conversationId: string,
+        _content: string,
+        options?: RuntimeMessageConversationOptions,
+      ) => {
+        captured.ctx = options?.trustContext;
+        const messageId = `msg-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 8)}`;
+        getDb()
+          .insert(messages)
+          .values({
+            id: messageId,
+            conversationId,
+            role: "user",
+            content: JSON.stringify([{ type: "text", text: "hello" }]),
+            createdAt: Date.now(),
+          })
+          .run();
+        return { messageId };
+      };
+    }
+
+    function makeInboundRequest(
+      sourceMetadata: Record<string, unknown>,
+      overrides: Record<string, unknown> = {},
+    ): Request {
+      return new Request("http://localhost/channels/inbound", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Gateway-Origin": "test-token",
+        },
+        body: JSON.stringify({
+          sourceChannel: "telegram",
+          interface: "telegram",
+          conversationExternalId: "chat-123",
+          externalMessageId: `msg-${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2, 8)}`,
+          content: "hello",
+          actorExternalId: "user-1",
+          replyCallbackUrl: "https://gateway.test/deliver/telegram",
+          sourceMetadata,
+          ...overrides,
+        }),
+      });
+    }
+
+    /** A full member verdict (ACL passes) for the given trust class. */
+    function memberVerdict(
+      trustClass: TrustVerdict["trustClass"],
+      overrides: Partial<TrustVerdict> = {},
+    ): TrustVerdict {
+      return {
+        trustClass,
+        canonicalSenderId: "user-1",
+        contactId: "contact-1",
+        channelId: "channel-1",
+        type: "telegram",
+        address: "user-1",
+        externalChatId: "chat-123",
+        status: "active",
+        policy: "allow",
+        memberDisplayName: "Member One",
+        ...overrides,
+      } satisfies TrustVerdict;
+    }
+
+    beforeEach(() => {
+      resetTables();
+      setAdapterProcessMessage(undefined);
+    });
+
+    test("guardian verdict admits with guardian-class trustCtx and guardian fields", async () => {
+      const verdict = memberVerdict("guardian", {
+        guardianExternalUserId: "user-1",
+        guardianDeliveryChatId: "guardian-chat-1",
+        guardianPrincipalId: "cadet-principal-1",
+      });
+
+      const captured: { ctx?: TrustContext } = {};
+      setAdapterProcessMessage(captureTrustContextProcessor(captured));
+      const res = await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: verdict,
+          admissionPolicy: "trusted_contacts",
+        }),
+      );
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.accepted).toBe(true);
+      expect(body.denied).toBeUndefined();
+
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(captured.ctx?.trustClass).toBe("guardian");
+      expect(captured.ctx?.guardianExternalUserId).toBe("user-1");
+      expect(captured.ctx?.guardianChatId).toBe("guardian-chat-1");
+      expect(captured.ctx?.guardianPrincipalId).toBe("cadet-principal-1");
+    });
+
+    test("trusted_contact admitted under a trusted_contacts floor", async () => {
+      const captured: { ctx?: TrustContext } = {};
+      setAdapterProcessMessage(captureTrustContextProcessor(captured));
+      const res = await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: memberVerdict("trusted_contact"),
+          admissionPolicy: "trusted_contacts",
+        }),
+      );
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.accepted).toBe(true);
+      expect(body.denied).toBeUndefined();
+
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(captured.ctx?.trustClass).toBe("trusted_contact");
+    });
+
+    test("trusted_contact denied under a guardian_only floor", async () => {
+      const res = await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: memberVerdict("trusted_contact"),
+          admissionPolicy: "guardian_only",
+        }),
+      );
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.accepted).toBe(true);
+      expect(body.denied).toBe(true);
+      expect(body.reason).toBe("admission_policy_guardian_only");
+    });
+
+    test("present unknown (stranger) verdict admitted under a strangers floor", async () => {
+      const captured: { ctx?: TrustContext } = {};
+      setAdapterProcessMessage(captureTrustContextProcessor(captured));
+      const res = await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: {
+            trustClass: "unknown",
+            canonicalSenderId: "user-1",
+          } satisfies TrustVerdict,
+          admissionPolicy: "strangers",
+        }),
+      );
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.accepted).toBe(true);
+      expect(body.denied).toBeUndefined();
+
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(captured.ctx?.trustClass).toBe("unknown");
+    });
+
+    test("present unknown (stranger) verdict denied under a trusted_contacts floor", async () => {
+      const res = await handleChannelInbound(
+        makeInboundRequest({
+          trustVerdict: {
+            trustClass: "unknown",
+            canonicalSenderId: "user-1",
+          } satisfies TrustVerdict,
+          admissionPolicy: "trusted_contacts",
+        }),
+      );
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.accepted).toBe(true);
+      expect(body.denied).toBe(true);
+      expect(body.reason).toBe("not_a_member");
+    });
+
+    test("slack requester timezone is attached to the verdict-sourced trustCtx", async () => {
+      const captured: { ctx?: TrustContext } = {};
+      setAdapterProcessMessage(captureTrustContextProcessor(captured));
+      const res = await handleChannelInbound(
+        makeInboundRequest(
+          {
+            trustVerdict: memberVerdict("trusted_contact", {
+              type: "slack",
+              externalChatId: "slack-chan-1",
+            }),
+            admissionPolicy: "trusted_contacts",
+            timezone: "America/New_York",
+            timezoneLabel: "ET",
+            timezoneOffsetSeconds: -18000,
+          },
+          {
+            sourceChannel: "slack",
+            interface: "slack",
+            conversationExternalId: "slack-chan-1",
+            replyCallbackUrl: "https://gateway.test/deliver/slack",
+          },
+        ),
+      );
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.accepted).toBe(true);
+
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(captured.ctx?.trustClass).toBe("trusted_contact");
+      expect(captured.ctx?.requesterTimezone).toBe("America/New_York");
+      expect(captured.ctx?.requesterTimezoneLabel).toBe("ET");
+      expect(captured.ctx?.requesterTimezoneOffsetSeconds).toBe(-18000);
+    });
   });
 });

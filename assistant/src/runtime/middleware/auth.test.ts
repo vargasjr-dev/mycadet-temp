@@ -41,7 +41,7 @@ useMemorySecureKeyMap();
 // NOTE: Do NOT mock '../inbound/public-ingress-urls.js' here.
 // Those are pure functions that derive URLs from the config object returned by
 // getConfig(). Mocking them at the module level leaks into other test files
-// (e.g. ingress-url-consistency.test.ts) that need the real implementations,
+// (e.g. public-ingress-urls.test.ts) that need the real implementations,
 // causing cross-test contamination.
 
 // Mock the oauth callback registry

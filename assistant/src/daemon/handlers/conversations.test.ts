@@ -5,7 +5,7 @@
  * when conversation-user-message.ts was deleted. The approval-reply behavior they
  * tested now lives on the HTTP path and is covered by
  * conversation-routes-guardian-reply.test.ts, send-endpoint-busy.test.ts,
- * and http-user-message-parity.test.ts.
+ * and conversation-routes.test.ts.
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 

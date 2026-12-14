@@ -31,7 +31,7 @@ import { getConfig } from "../config/loader.js";
 // Connection-routing plumbing over legacy-shaped fixtures (llm.default /
 // activeProfile-centric, no defaultProvider): pinned to the flag-off
 // cascade. Flag-on dispatch behavior is covered by
-// inference-no-mode-boot-e2e.test.ts and the override-or-default resolver
+// registry.test.ts and the override-or-default resolver
 // suite.
 
 // ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { setConfig } from "./__tests__/helpers/set-config.js";
+import { setConfig } from "../../../__tests__/helpers/set-config.js";
 
 let memoryState: {
   enabled?: boolean;
@@ -41,25 +41,24 @@ function setV2Active(enabled: boolean): void {
 }
 
 // The PKB silencing gate reads the plugin's own config accessor.
-mock.module("./plugins/defaults/memory/config.js", () => ({
+mock.module("./config.js", () => ({
   getMemoryConfig: () => ({
     ...memoryState,
     retrieval: { scratchpadInjection: { enabled: true } },
   }),
 }));
 
-mock.module("./plugins/defaults/memory/v1/pkb/pkb-search.js", () => ({
+mock.module("./v1/pkb/pkb-search.js", () => ({
   searchPkbFiles: async () => [],
 }));
 
 const { applyRuntimeInjections } =
-  await import("./daemon/conversation-runtime-assembly.js");
-const { registerDefaultPluginInjectors } =
-  await import("./plugins/defaults/index.js");
-import { getPkbRoot } from "./plugins/defaults/memory/v1/pkb/types.js";
-import type { TurnContext } from "./plugins/types.js";
-import type { Message } from "./providers/types.js";
-import { getWorkspacePromptPath } from "./util/layout.js";
+  await import("../../../daemon/conversation-runtime-assembly.js");
+const { registerDefaultPluginInjectors } = await import("../index.js");
+import type { Message } from "../../../providers/types.js";
+import { getWorkspacePromptPath } from "../../../util/layout.js";
+import type { TurnContext } from "../../types.js";
+import { getPkbRoot } from "./v1/pkb/types.js";
 
 function makeTurnContext(): TurnContext {
   return {
