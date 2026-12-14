@@ -4,12 +4,14 @@ import { z } from "zod";
 
 import { minimalValidPng } from "../__tests__/fixtures/image-structure-fixtures.js";
 import {
+  type BroadcastOverride,
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
 } from "../runtime/assistant-event-hub.js";
 
 const messageIdSchema = z.string();
 const sentMessages: Record<string, unknown>[] = [];
+const sentMessageOptions: Parameters<BroadcastOverride>[2][] = [];
 let mockHasClient = false;
 
 interface MockClient {
@@ -20,13 +22,14 @@ interface MockClient {
 
 let mockClients: MockClient[] = [];
 
-setBroadcastOverrideForTesting((msg) => {
+setBroadcastOverrideForTesting((msg, _conversationId, options) => {
   // Skip `interaction_resolved` envelopes — pending-interactions emits one
   // on every resolve and these tests assert on host-proxy wire messages.
   if (msg.type === "interaction_resolved") {
     return;
   }
   sentMessages.push(msg);
+  sentMessageOptions.push(options);
 });
 setHubClientsForTesting({
   getClientById: (id: string) => mockClients.find((c) => c.clientId === id),
@@ -853,6 +856,344 @@ describe("HostFileProxy", () => {
       );
       expect(rejectResult.isError).toBe(true);
       expect(sentMessages).toHaveLength(0);
+    });
+  });
+});
+
+/**
+ * Tests for HostFileProxy Phase 2 targetClientId behaviour.
+ *
+ * Covers:
+ *  - Explicit targetClientId validation (valid, unknown, incapable)
+ *  - Auto-resolve when exactly one host_file-capable client is connected
+ *  - Untargeted broadcast when multiple capable clients are connected
+ *  - targetClientId propagated into cancel messages (abort + dispose)
+ *  - Timeout message includes clientId when resolvedTargetClientId is set
+ */
+
+const TEST_PRINCIPAL = "test-user";
+
+describe("HostFileProxy — targetClientId", () => {
+  let proxy: InstanceType<typeof HostFileProxy>;
+
+  function setup() {
+    sentMessages.length = 0;
+    sentMessageOptions.length = 0;
+    pendingInteractions.clear();
+    mockHasClient = false;
+    mockClients = [];
+    proxy = new HostFileProxy();
+  }
+
+  function setupSingleClient(clientId = "client-1") {
+    const entry: MockClient = {
+      clientId,
+      capabilities: ["host_file"],
+      actorPrincipalId: TEST_PRINCIPAL,
+    };
+    mockClients = [entry];
+  }
+
+  function setupMultipleClients(clientIds: string[]) {
+    mockClients = clientIds.map((id) => ({
+      clientId: id,
+      capabilities: ["host_file"],
+      actorPrincipalId: TEST_PRINCIPAL,
+    }));
+  }
+
+  afterEach(() => {
+    proxy?.dispose();
+    pendingInteractions.clear();
+    HostFileProxy.reset();
+  });
+
+  // ── Explicit targetClientId — valid ──────────────────────────────────
+
+  describe("explicit targetClientId — valid client with host_file", () => {
+    test("resolves to that client and broadcasts with targetClientId option", async () => {
+      setup();
+      setupSingleClient("client-mac");
+      // Also add a second client so explicit targeting is meaningful
+      const entry2 = { clientId: "client-linux", capabilities: ["host_file"] };
+      mockClients.push(entry2);
+
+      const resultPromise = proxy.request(
+        {
+          operation: "read",
+          path: "/home/user/notes.txt",
+          targetClientId: "client-mac",
+        },
+        "session-1",
+        undefined,
+        undefined,
+        TEST_PRINCIPAL,
+      );
+
+      expect(sentMessages).toHaveLength(1);
+      const sent = sentMessages[0];
+      expect(sent.type).toBe("host_file_request");
+      expect(sent.targetClientId).toBe("client-mac");
+
+      const opts = sentMessageOptions[0];
+      expect(opts?.targetClientId).toBe("client-mac");
+
+      const requestId = messageIdSchema.parse(sent.requestId);
+      proxy.resolve(requestId, { content: "file contents", isError: false });
+
+      const result = await resultPromise;
+      expect(result.isError).toBe(false);
+    });
+  });
+
+  // ── Explicit targetClientId — unknown client ─────────────────────────
+
+  describe("explicit targetClientId — unknown client", () => {
+    test("returns error result immediately without broadcasting", async () => {
+      setup();
+      setupSingleClient("client-mac");
+
+      const result = await proxy.request(
+        {
+          operation: "read",
+          path: "/tmp/file.txt",
+          targetClientId: "client-unknown",
+        },
+        "session-1",
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("client-unknown");
+      expect(result.content).toContain(
+        "assistant clients list --capability host_file",
+      );
+      // No pending entry should have been created
+      expect(sentMessages).toHaveLength(0);
+    });
+
+    test("does not create a pending entry for unknown client", async () => {
+      setup();
+
+      const result = await proxy.request(
+        {
+          operation: "write",
+          path: "/tmp/out.txt",
+          content: "data",
+          targetClientId: "client-ghost",
+        },
+        "session-1",
+      );
+
+      expect(result.isError).toBe(true);
+      expect(sentMessages).toHaveLength(0);
+    });
+  });
+
+  // ── Explicit targetClientId — incapable client ───────────────────────
+
+  describe("explicit targetClientId — connected but lacks host_file", () => {
+    test("returns error result immediately without broadcasting", async () => {
+      setup();
+      // Register a client that exists but does not have host_file
+      mockClients.push({
+        clientId: "client-no-file",
+        capabilities: ["host_bash"],
+      });
+
+      const result = await proxy.request(
+        {
+          operation: "read",
+          path: "/tmp/test.txt",
+          targetClientId: "client-no-file",
+        },
+        "session-1",
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("client-no-file");
+      expect(result.content).toContain("does not support host_file");
+      expect(sentMessages).toHaveLength(0);
+    });
+  });
+
+  // ── Auto-resolve single capable client ───────────────────────────────
+
+  describe("auto-resolve single capable client", () => {
+    test("resolves target when exactly one host_file-capable client is connected", async () => {
+      setup();
+      setupSingleClient("client-solo");
+
+      const resultPromise = proxy.request(
+        { operation: "read", path: "/tmp/file.txt" },
+        "session-1",
+        undefined,
+        undefined,
+        TEST_PRINCIPAL,
+      );
+
+      expect(sentMessages).toHaveLength(1);
+      const sent = sentMessages[0];
+      expect(sent.targetClientId).toBe("client-solo");
+
+      const opts = sentMessageOptions[0];
+      expect(opts?.targetClientId).toBe("client-solo");
+
+      const requestId = messageIdSchema.parse(sent.requestId);
+      proxy.resolve(requestId, { content: "ok", isError: false });
+
+      const result = await resultPromise;
+      expect(result.isError).toBe(false);
+    });
+  });
+
+  // ── No target — multiple capable clients ─────────────────────────────
+
+  describe("no explicit target — multiple capable clients", () => {
+    test("broadcasts without targetClientId (untargeted)", async () => {
+      setup();
+      setupMultipleClients(["client-1", "client-2"]);
+
+      const resultPromise = proxy.request(
+        { operation: "read", path: "/tmp/file.txt" },
+        "session-1",
+      );
+
+      expect(sentMessages).toHaveLength(1);
+      const sent = sentMessages[0];
+      expect(sent.type).toBe("host_file_request");
+      expect(sent.targetClientId).toBeUndefined();
+
+      const opts = sentMessageOptions[0];
+      expect(opts?.targetClientId).toBeUndefined();
+
+      const requestId = messageIdSchema.parse(sent.requestId);
+      proxy.resolve(requestId, { content: "ok", isError: false });
+
+      const result = await resultPromise;
+      expect(result.isError).toBe(false);
+    });
+  });
+
+  test("selects the most recently active same-user client when several are connected", async () => {
+    setup();
+    setupMultipleClients(["client-1", "client-2"]);
+
+    const resultPromise = proxy.request(
+      { operation: "read", path: "/tmp/file.txt" },
+      "session-1",
+      undefined,
+      undefined,
+      TEST_PRINCIPAL,
+    );
+
+    const sent = sentMessages[0];
+    expect(sent.targetClientId).toBe("client-1");
+    const options: Record<string, unknown> | undefined = sentMessageOptions[0];
+    expect(options?.targetClientId).toBe("client-1");
+
+    proxy.resolve(messageIdSchema.parse(sent.requestId), {
+      content: "ok",
+      isError: false,
+    });
+    expect((await resultPromise).isError).toBe(false);
+  });
+
+  // ── targetClientId in cancel (abort signal) ──────────────────────────
+
+  describe("targetClientId in cancel — abort signal", () => {
+    test("cancel broadcast includes targetClientId when request was targeted", async () => {
+      setup();
+      setupSingleClient("client-abc");
+
+      const controller = new AbortController();
+      const resultPromise = proxy.request(
+        { operation: "read", path: "/tmp/file.txt" },
+        "session-1",
+        controller.signal,
+        undefined,
+        TEST_PRINCIPAL,
+      );
+
+      const sent = sentMessages[0];
+      const requestId = messageIdSchema.parse(sent.requestId);
+      expect(sent.targetClientId).toBe("client-abc");
+
+      controller.abort();
+      await resultPromise;
+
+      // Second message is the cancel
+      expect(sentMessages).toHaveLength(2);
+      const cancelMsg = sentMessages[1];
+      expect(cancelMsg.type).toBe("host_file_cancel");
+      expect(cancelMsg.requestId).toBe(requestId);
+      expect(cancelMsg.targetClientId).toBe("client-abc");
+
+      const cancelOpts: Record<string, unknown> | undefined =
+        sentMessageOptions[1];
+      expect(cancelOpts?.targetClientId).toBe("client-abc");
+    });
+  });
+
+  // ── targetClientId in cancel (dispose) ───────────────────────────────
+
+  describe("targetClientId in cancel — dispose", () => {
+    test("dispose cancel broadcast includes targetClientId for targeted request", () => {
+      setup();
+      setupSingleClient("client-xyz");
+
+      const p = proxy.request(
+        { operation: "read", path: "/tmp/file.txt" },
+        "session-1",
+        undefined,
+        undefined,
+        TEST_PRINCIPAL,
+      );
+      p.catch(() => {}); // expected rejection on dispose
+
+      const sent = sentMessages[0];
+      expect(sent.targetClientId).toBe("client-xyz");
+      const requestId = messageIdSchema.parse(sent.requestId);
+
+      proxy.dispose();
+
+      const cancelMessages = sentMessages
+        .slice(1)
+        .filter((m) => m.type === "host_file_cancel");
+      expect(cancelMessages).toHaveLength(1);
+      expect(cancelMessages[0].requestId).toBe(requestId);
+      expect(cancelMessages[0].targetClientId).toBe("client-xyz");
+    });
+  });
+
+  // ── Timeout message includes clientId ────────────────────────────────
+
+  describe("timeout message includes clientId", () => {
+    test("timeout resolve message mentions resolvedTargetClientId", async () => {
+      setup();
+      setupSingleClient("client-mac");
+
+      jest.useFakeTimers();
+      try {
+        const resultPromise = proxy.request(
+          { operation: "read", path: "/tmp/slow.txt" },
+          "session-1",
+          undefined,
+          undefined,
+          TEST_PRINCIPAL,
+        );
+
+        const sent = sentMessages[0];
+        expect(sent.targetClientId).toBe("client-mac");
+
+        // Advance past the 30s internal timeout
+        jest.advanceTimersByTime(31 * 1000);
+
+        const result = await resultPromise;
+        expect(result.isError).toBe(true);
+        expect(result.content).toContain("client-mac");
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 });

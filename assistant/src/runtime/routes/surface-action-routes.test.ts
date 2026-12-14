@@ -111,7 +111,7 @@ mock.module("../../persistence/raw-query.js", () => ({
 }));
 
 // Mock guardian-action-service to cut off its deep transitive dependency chain.
-// The apr:* routing is tested in guardian-routing-invariants.test.ts; this file
+// The apr:* routing is tested in guardian-decision-primitive.test.ts; this file
 // focuses on the surface→conversation rehydration path.
 mock.module("../guardian-action-service.js", () => ({
   processGuardianDecision: async () => ({ ok: true, applied: true }),

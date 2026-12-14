@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   afterAll,
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -16,12 +17,20 @@ import * as states from "../../config/skill-state.js";
 import * as skills from "../../config/skills.js";
 import { invalidateCatalogCache } from "../../skills/catalog-cache.js";
 import * as clawhub from "../../skills/clawhub.js";
+import * as cloud from "../../skills/cloud-store.js";
 import * as registry from "../../skills/skillssh-registry.js";
 import {
   getWorkspacePluginsDir,
   getWorkspaceSkillsDir,
 } from "../../util/layout.js";
-import { getSkill, searchSkills } from "./skills.js";
+import * as refresh from "../skill-memory-refresh.js";
+import {
+  getSkill,
+  installSkill,
+  searchSkills,
+  uninstallSkill,
+  updateSkill,
+} from "./skills.js";
 
 describe("searchSkills (unified)", () => {
   const mockCatalogSkills = spyOn(skills, "loadSkillCatalog");
@@ -679,5 +688,106 @@ describe("Skill detail", () => {
       expect(detail.origin).toBe("custom");
       expect("sourceConversationId" in detail).toBe(false);
     });
+  });
+});
+
+describe("v2 skill refresh delegation in skill handlers", () => {
+  const mockRefreshSkillCapabilityMemories = spyOn(
+    refresh,
+    "refreshSkillCapabilityMemories",
+  ).mockImplementation(() => {});
+  const mockClawhubUpdate = spyOn(clawhub, "clawhubUpdate");
+  const remove = spyOn(cloud, "deleteCloudSkill").mockReturnValue({
+    deleted: true,
+  });
+  function stubBundledCatalog() {
+    return spyOn(skills, "loadSkillCatalog").mockReturnValue([
+      {
+        id: "bundled-skill",
+        name: "bundled-skill",
+        displayName: "Bundled Skill",
+        description: "A bundled skill",
+        directoryPath: "/tmp/test-bundled/bundled-skill",
+        skillFilePath: "/tmp/test-bundled/bundled-skill/SKILL.md",
+        source: "bundled" as const,
+      },
+    ]);
+  }
+  let catalog: ReturnType<typeof stubBundledCatalog>;
+  beforeAll(() => {
+    catalog = stubBundledCatalog();
+  });
+  afterAll(() => {
+    mockRefreshSkillCapabilityMemories.mockRestore();
+    mockClawhubUpdate.mockRestore();
+    remove.mockRestore();
+    catalog.mockRestore();
+  });
+  /** Seed `memory.v2.enabled` into the workspace config for real. */
+  function seedMemoryV2(enabled: boolean): void {
+    setConfig("memory", { v2: { enabled } });
+  }
+
+  /** The `memory.v2.enabled` value from the config a handler passed along. */
+  function refreshCallV2Enabled(callIndex: number): boolean | undefined {
+    return mockRefreshSkillCapabilityMemories.mock.calls[callIndex]?.[0]?.memory
+      ?.v2?.enabled;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tests
+  // ---------------------------------------------------------------------------
+
+  beforeEach(() => {
+    seedMemoryV2(true);
+    mockRefreshSkillCapabilityMemories.mockClear();
+    mockClawhubUpdate.mockReset();
+    mockClawhubUpdate.mockImplementation(async () => ({ success: true }));
+  });
+
+  test("enabled config → refresh helper invoked with live config", async () => {
+    const result = await installSkill({ slug: "bundled-skill" });
+
+    expect(result.success).toBe(true);
+    expect(mockRefreshSkillCapabilityMemories).toHaveBeenCalledTimes(1);
+    expect(refreshCallV2Enabled(0)).toBe(true);
+  });
+
+  test("config.memory.v2.enabled off → helper receives disabled config", async () => {
+    seedMemoryV2(false);
+
+    const result = await installSkill({ slug: "bundled-skill" });
+
+    expect(result.success).toBe(true);
+    expect(mockRefreshSkillCapabilityMemories).toHaveBeenCalledTimes(1);
+    expect(refreshCallV2Enabled(0)).toBe(false);
+  });
+
+  test("uninstall delegates to refresh helper", async () => {
+    const result = await uninstallSkill("cloud-skill");
+
+    expect(result.success).toBe(true);
+    expect(mockRefreshSkillCapabilityMemories).toHaveBeenCalledTimes(1);
+    expect(refreshCallV2Enabled(0)).toBe(true);
+  });
+
+  test("successful update delegates to refresh helper with live config", async () => {
+    const result = await updateSkill("some-skill");
+
+    expect(result.success).toBe(true);
+    expect(mockRefreshSkillCapabilityMemories).toHaveBeenCalledTimes(1);
+    expect(refreshCallV2Enabled(0)).toBe(true);
+  });
+
+  test("failed update returns the error and does not refresh", async () => {
+    mockClawhubUpdate.mockImplementation(async () => ({
+      success: false,
+      error: "update failed",
+    }));
+
+    const result = await updateSkill("some-skill");
+
+    expect(result).toEqual({ success: false, error: "update failed" });
+    expect(mockRefreshSkillCapabilityMemories).not.toHaveBeenCalled();
   });
 });

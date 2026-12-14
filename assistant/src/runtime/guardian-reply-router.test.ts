@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { GuardianRequestWire } from "@mycadet/gateway-client";
 
-import * as pendingInteractions from "./runtime/pending-interactions.js";
+import * as pendingInteractions from "./pending-interactions.js";
 
 // Capture decisions instead of running the real primitive (CAS + resolvers).
 const applyGuardianDecisionMock = mock(
@@ -30,7 +30,7 @@ const applyGuardianDecisionMock = mock(
 let requestsById = new Map<string, GuardianRequestWire>();
 let pendingList: GuardianRequestWire[] = [];
 
-mock.module("./approvals/guardian-decision-primitive.js", () => ({
+mock.module("../approvals/guardian-decision-primitive.js", () => ({
   applyGuardianDecision: applyGuardianDecisionMock,
 }));
 
@@ -38,8 +38,8 @@ mock.module("./approvals/guardian-decision-primitive.js", () => ({
 // factory does not stub keep resolving (a partial factory breaks at
 // import time when the graph gains a new named import).
 const actualGatewayGuardianRequests =
-  await import("./channels/gateway-guardian-requests.js");
-mock.module("./channels/gateway-guardian-requests.js", () => ({
+  await import("../channels/gateway-guardian-requests.js");
+mock.module("../channels/gateway-guardian-requests.js", () => ({
   ...actualGatewayGuardianRequests,
   getGuardianRequestOrNull: (id: string) =>
     Promise.resolve(requestsById.get(id) ?? null),
@@ -47,8 +47,7 @@ mock.module("./channels/gateway-guardian-requests.js", () => ({
   listGuardianRequestsOrEmpty: () => Promise.resolve(pendingList),
 }));
 
-const { routeGuardianReply } =
-  await import("./runtime/guardian-reply-router.js");
+const { routeGuardianReply } = await import("./guardian-reply-router.js");
 
 function makeRequest(
   overrides: Partial<GuardianRequestWire> = {},

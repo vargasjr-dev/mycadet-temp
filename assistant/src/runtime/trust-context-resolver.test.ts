@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 
 process.env.DISABLE_HTTP_AUTH = "true";
 
@@ -9,24 +9,24 @@ import { eq } from "drizzle-orm";
 import {
   handleChannelInbound,
   setAdapterProcessMessage,
-} from "./__tests__/helpers/channel-test-adapter.js";
-import { createGuardianBinding } from "./__tests__/helpers/create-guardian-binding.js";
-import { resetGatewayAclStore } from "./__tests__/helpers/gateway-acl-store.js";
-import { bridgeState } from "./__tests__/helpers/gateway-guardian-requests-store-bridge.js";
-import { seedContactChannel } from "./__tests__/helpers/seed-contact-channel.js";
+} from "../__tests__/helpers/channel-test-adapter.js";
+import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
+import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
+import { bridgeState } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
+import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 // ---------------------------------------------------------------------------
 // Test isolation: in-memory SQLite via temp directory
 // ---------------------------------------------------------------------------
-import type { TrustContext } from "./daemon/trust-context-types.js";
-import { getDb } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import * as deliveryCrud from "./persistence/delivery-crud.js";
+import type { TrustContext } from "../daemon/trust-context-types.js";
+import { getDb } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import * as deliveryCrud from "../persistence/delivery-crud.js";
 import {
   channelInboundEvents,
   messages,
-} from "./persistence/schema/conversations.js";
-import { sweepFailedEvents } from "./runtime/channel-retry-sweep.js";
-import { resolveRoutingState } from "./runtime/trust-context-resolver.js";
+} from "../persistence/schema/conversations.js";
+import { sweepFailedEvents } from "./channel-retry-sweep.js";
+import { resolveRoutingState } from "./trust-context-resolver.js";
 
 await initializeDb();
 

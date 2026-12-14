@@ -23,7 +23,7 @@ import sharp from "sharp";
 // ── Module mocks ─────────────────────────────────────────────────────────────
 // Must be registered before the host-cu-routes module is loaded.
 
-mock.module("./config/env.js", () => ({
+mock.module("../../config/env.js", () => ({
   isHttpAuthDisabled: () => true,
   hasUngatedHttpAuthDisabled: () => false,
   resolveCloudBaseUrl: () => "https://test-cloud.mycadet.ai",
@@ -47,12 +47,12 @@ mock.module("./config/env.js", () => ({
   validateEnv: () => {},
 }));
 
-import type { PendingInteraction } from "./runtime/pending-interactions.js";
+import type { PendingInteraction } from "../pending-interactions.js";
 
 const pendingStore = new Map<string, PendingInteraction>();
 const resolvedIds: string[] = [];
 
-mock.module("./runtime/pending-interactions.js", () => ({
+mock.module("../pending-interactions.js", () => ({
   get: (requestId: string) => pendingStore.get(requestId),
   resolvePendingInteraction: (requestId: string) => {
     const entry = pendingStore.get(requestId);
@@ -84,7 +84,7 @@ const conversationStore = new Map<
   }
 >();
 
-mock.module("./daemon/conversation-registry.js", () => ({
+mock.module("../../daemon/conversation-registry.js", () => ({
   findConversation: (conversationId: string) =>
     conversationStore.get(conversationId),
 }));
@@ -104,10 +104,10 @@ setHubClientsForTesting({
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
-} from "./runtime/assistant-event-hub.js";
-import { BadRequestError, ForbiddenError } from "./runtime/routes/errors.js";
+} from "../assistant-event-hub.js";
+import { BadRequestError, ForbiddenError } from "./errors.js";
 
-const { ROUTES } = await import("./runtime/routes/host-cu-routes.js");
+const { ROUTES } = await import("./host-cu-routes.js");
 
 afterAll(() => {
   mock.restore();
