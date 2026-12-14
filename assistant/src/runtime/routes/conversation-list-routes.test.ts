@@ -2,7 +2,7 @@
  * Tests for the listConversations route handler — focused on the
  * `archiveStatus` query param introduced to keep archived rows out of the
  * default sidebar restore. Other handlers in the file (seen/unread/get)
- * are covered transitively by `conversation-sync-tags.test.ts`.
+ * are covered transitively by `../sync/resource-sync-events.test.ts`.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 

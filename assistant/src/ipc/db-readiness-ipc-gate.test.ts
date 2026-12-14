@@ -6,7 +6,7 @@
  * a retryable 503 while migrations run/fail; exempt methods (health/healthz/ps/
  * $cancel) must stay answerable so the gateway can poll `health` to observe
  * readiness (see gateway/src/post-assistant-ready.ts). This mirrors the HTTP
- * gate covered by src/__tests__/db-readiness-http-gate.test.ts.
+ * gate covered by src/daemon/daemon-readiness.test.ts.
  */
 
 import { afterEach, describe, expect, test } from "bun:test";

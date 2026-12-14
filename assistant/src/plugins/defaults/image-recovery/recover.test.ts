@@ -1,48 +1,24 @@
-/**
- * Tests for the corrupt-image leg of the image pipeline.
- *
- * Corrupt bytes behind a valid signature (a broken encoder, a damaged
- * transfer) pass every existing gate — sniff, dimension caps — and reach the
- * provider, which rejects the entire request. Two layers own the fix:
- *
- * - detection: the rejection wordings the corrupt payloads actually produced
- *   ("Invalid image or video input", "Native multimodal prefill failed")
- *   must classify as recoverable image errors;
- * - recovery: the corrupt block is noted out of the working history and the
- *   downgrade is persisted, so the bytes cannot rehydrate and re-reject on
- *   every later turn — the image stays available by reference (attachment
- *   row) while the model sees only the note.
- *
- * Uses the real SQLite DB wired up via `test-preload.ts` (per-file temp
- * workspace) so the durable-persist leg exercises the same path production
- * does.
- */
-
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
   minimalValidPng,
   pngWithEncoderHole,
   pngWithTruncatedIdat,
-} from "./__tests__/fixtures/image-structure-fixtures.js";
-import { uploadAttachment } from "./persistence/attachments-store.js";
+} from "../../../__tests__/fixtures/image-structure-fixtures.js";
+import { uploadAttachment } from "../../../persistence/attachments-store.js";
 import {
   addMessage,
   createConversation,
   getMessages,
-} from "./persistence/conversation-crud.js";
-import { getDb, getMemorySqlite } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import {
-  isImageUnprocessableError,
-  isRecoverableImageError,
-} from "./plugins/defaults/image-recovery/detect.js";
+} from "../../../persistence/conversation-crud.js";
+import { getDb, getMemorySqlite } from "../../../persistence/db-connection.js";
+import { initializeDb } from "../../../persistence/db-init.js";
+import type { ContentBlock } from "../../../providers/types.js";
 import {
   persistUnsendableImageDowngrades,
   recoverUnsendableImages,
   unsendableImageReplacement,
-} from "./plugins/defaults/image-recovery/recover.js";
-import type { ContentBlock } from "./providers/types.js";
+} from "./recover.js";
 
 await initializeDb();
 
@@ -69,28 +45,6 @@ function corruptImageBlock(): Extract<ContentBlock, { type: "image" }> {
     _attachmentId: "att-corrupt-1",
   };
 }
-
-describe("corrupt-image detection", () => {
-  test("the observed provider wordings classify as recoverable image errors", () => {
-    expect(isImageUnprocessableError("Invalid image or video input")).toBe(
-      true,
-    );
-    expect(isImageUnprocessableError("Native multimodal prefill failed")).toBe(
-      true,
-    );
-    // Full request-wrapped shapes keep the wording inside.
-    expect(
-      isRecoverableImageError(
-        "The AI provider rejected the request (HTTP 400): Native multimodal prefill failed [code=400; type=invalid_request_error]",
-      ),
-    ).toBe(true);
-  });
-
-  test("unrelated provider errors do not classify as image errors", () => {
-    expect(isImageUnprocessableError("Internal server error")).toBe(false);
-    expect(isRecoverableImageError("rate limit exceeded")).toBe(false);
-  });
-});
 
 describe("unsendableImageReplacement — corrupt bytes", () => {
   beforeEach(() => {

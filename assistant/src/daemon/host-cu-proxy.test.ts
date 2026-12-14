@@ -1662,7 +1662,7 @@ describe("HostCuProxy", () => {
   // targetClientId validation
   //
   // The surfaceProxyResolver layer validates first (so an invalid ID does
-  // not burn a step or pollute action history — see cu-unified-flow.test.ts
+  // not burn a step or pollute action history — see conversation-surfaces.test.ts
   // for those tests). The proxy ALSO validates internally because it is
   // exposed as a separately-callable API; these tests exercise that
   // backstop along with the same-user enforcement.

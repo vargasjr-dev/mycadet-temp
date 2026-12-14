@@ -1,36 +1,6 @@
-/**
- * Tests for CES API key propagation after hatch — **client side**.
- *
- * Validates the fix for the race condition where the assistant API key
- * can permanently miss CES after hatch in managed mode:
- *
- * 1. Handshake with no API key -> CES has empty apiKeyRef
- * 2. updateAssistantApiKey RPC pushes the key after it arrives
- * 3. CES server invokes the onApiKeyUpdate callback
- * 4. The client convenience method correctly sends the RPC
- *
- * ## What this file tests (and what it does NOT)
- *
- * This file exercises **production code** exclusively:
- * - `createCesRpcClient` from `@mycadet/ces-client/rpc-client`
- * - Zod schemas from `@mycadet/service-contracts/credential-rpc` (HandshakeRequestSchema,
- *   CesRpcSchemas, CesRpcMethod)
- *
- * The `createMockTransport` helper is a mock of the **transport layer**
- * (stdin/stdout or Unix socket), not a reimplementation of any production
- * logic. The transport interface is intentionally thin (write/onMessage/
- * isAlive/close) so the mock is trivial and cannot diverge from real
- * behaviour.
- *
- * These tests mock the transport layer (no real processes or sockets)
- * to verify the contract and wiring in isolation.
- */
-
 import { describe, expect, test } from "bun:test";
-
-import type { CesTransport } from "@mycadet/ces-client/rpc-client";
-import type { CesRpcClient } from "@mycadet/ces-client/rpc-client";
-import { createCesRpcClient } from "@mycadet/ces-client/rpc-client";
+import type { CesRpcClient, CesTransport } from "./rpc-client.js";
+import { createCesRpcClient } from "./rpc-client.js";
 import {
   CES_PROTOCOL_VERSION,
   CesRpcMethod,
@@ -38,10 +8,7 @@ import {
   HandshakeRequestSchema,
 } from "@mycadet/service-contracts/credential-rpc";
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
+// Simulate a late API key arriving after a managed CES handshake.
 function createMockTransport(): CesTransport & {
   sentMessages: string[];
   messageHandler: ((message: string) => void) | null;

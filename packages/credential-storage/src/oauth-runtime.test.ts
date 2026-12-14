@@ -1,18 +1,11 @@
-/**
- * Compatibility tests for OAuth primitives extracted into
- * @mycadet/credential-storage.
- *
- * Verifies that the shared helpers produce identical key paths, expiry
- * calculations, circuit breaker behavior, credential error classification,
- * and token persistence results as the original inline implementations.
- */
-
 import { describe, expect, test } from "bun:test";
-
 import {
+  EXPIRY_BUFFER_MS,
+  REFRESH_FAILURE_THRESHOLD,
+  RefreshCircuitBreaker,
+  RefreshDeduplicator,
   computeExpiresAt,
   deleteOAuthTokens,
-  EXPIRY_BUFFER_MS,
   getStoredAccessToken,
   getStoredRefreshToken,
   isCredentialError,
@@ -22,16 +15,8 @@ import {
   oauthConnectionRefreshTokenPath,
   persistOAuthTokens,
   persistRefreshedTokens,
-  REFRESH_FAILURE_THRESHOLD,
-  RefreshCircuitBreaker,
-  RefreshDeduplicator,
-  type SecureKeyBackend,
-  type SecureKeyDeleteResult,
-} from "@mycadet/credential-storage";
-
-// ---------------------------------------------------------------------------
-// In-memory SecureKeyBackend for testing
-// ---------------------------------------------------------------------------
+} from "./oauth-runtime.js";
+import type { SecureKeyBackend, SecureKeyDeleteResult } from "./index.js";
 
 function createMemoryBackend(): SecureKeyBackend & {
   store: Map<string, string>;

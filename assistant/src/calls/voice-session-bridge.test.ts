@@ -9,7 +9,7 @@
  * is visible and retries a busy persist once — covered by the drain-race
  * suite below. The call-controller re-prompt path matches on the exact error
  * strings, so those are pinned here too. `waitForIdle`'s own semantics are
- * covered by `src/__tests__/conversation-wait-for-idle.test.ts`.
+ * covered by `src/daemon/conversation.test.ts`.
  */
 import {
   afterEach,

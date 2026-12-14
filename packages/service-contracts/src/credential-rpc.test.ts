@@ -1,29 +1,4 @@
-/**
- * Managed CES contract and wiring tests.
- *
- * Validates the contract surface and behavioral invariants for the cloud
- * (three-container pod) CES sidecar integration:
- *
- * 1. Pod creation contract: well-known path constants match the
- *    stateful_template.yaml K8s spec (read-only mount + private PVC).
- *
- * 2. Bootstrap handshake contract: protocol version is valid semver and
- *    the handshake schema requires both protocolVersion and sessionId.
- *
- * 3. local_static handle rejection: managed mode returns clear errors
- *    when local_static credential handles are used (the core managed-mode
- *    behavioral contract per main.ts managed-mode handler builder).
- *
- * 4. RPC schema compatibility: managed-specific schemas
- *    (UpdateCloudCredential, MakeAuthenticatedRequest) validate expected
- *    payloads and reject malformed ones at the contract level.
- *
- * All tests use contract schemas and handle parsers to verify behavioral
- * contracts — no real CES process or socket dependencies are needed.
- */
-
 import { describe, expect, test } from "bun:test";
-
 import {
   CES_PROTOCOL_VERSION,
   CesRpcMethod,
@@ -31,49 +6,15 @@ import {
   HandleType,
   HandshakeAckSchema,
   HandshakeRequestSchema,
-  localStaticHandle,
   MANAGED_LOCAL_STATIC_REJECTION_ERROR,
-  parseHandle,
-  platformOAuthHandle,
   UpdateCloudCredentialResponseSchema,
   UpdateCloudCredentialSchema,
-} from "@mycadet/service-contracts/credential-rpc";
+  localStaticHandle,
+  parseHandle,
+  platformOAuthHandle,
+} from "./credential-rpc.js";
 
-import {
-  CES_ASSISTANT_DATA_READONLY_MOUNT,
-  CES_PRIVATE_DATA_DIR,
-} from "./credential-execution/process-manager.js";
-
-// ---------------------------------------------------------------------------
-// Well-known paths contract
-// ---------------------------------------------------------------------------
-
-describe("managed env contract constants", () => {
-  test("CES_ASSISTANT_DATA_READONLY_MOUNT is /assistant-data-ro", () => {
-    expect(CES_ASSISTANT_DATA_READONLY_MOUNT).toBe("/assistant-data-ro");
-  });
-
-  test("CES_PRIVATE_DATA_DIR is /ces-data", () => {
-    expect(CES_PRIVATE_DATA_DIR).toBe("/ces-data");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Three-container pod contract — verify actual constant values
-// ---------------------------------------------------------------------------
-
-describe("three-container pod contract", () => {
-  test("well-known paths are absolute and match K8s mount spec", () => {
-    // These must be absolute paths that match the stateful_template.yaml
-    // volume mount declarations for the CES sidecar container.
-    expect(CES_ASSISTANT_DATA_READONLY_MOUNT).toStartWith("/");
-    expect(CES_PRIVATE_DATA_DIR).toStartWith("/");
-
-    // The paths must be different volumes to enforce data isolation:
-    // assistant-data is read-only in CES, CES private data is read-write.
-    expect(CES_ASSISTANT_DATA_READONLY_MOUNT).not.toBe(CES_PRIVATE_DATA_DIR);
-  });
-
+describe("CES RPC wire protocol", () => {
   test("CES RPC method names match expected wire protocol strings", () => {
     // Verify actual string values, not just that they exist. These are
     // the method names on the wire — changing them is a breaking change

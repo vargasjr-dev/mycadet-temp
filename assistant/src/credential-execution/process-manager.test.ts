@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { waitFor } from "../__tests__/helpers/wait-for.js";
 import {
+  CES_ASSISTANT_DATA_READONLY_MOUNT,
+  CES_PRIVATE_DATA_DIR,
   type CesProcessManagerConfig,
   createCesProcessManager,
 } from "./process-manager.js";
@@ -225,5 +227,36 @@ describe("CesProcessManager transport-death logging", () => {
         (c) => c.level === "warn" && c.msg.includes("died unexpectedly"),
       ),
     ).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Well-known paths contract
+// ---------------------------------------------------------------------------
+
+describe("managed env contract constants", () => {
+  test("CES_ASSISTANT_DATA_READONLY_MOUNT is /assistant-data-ro", () => {
+    expect(CES_ASSISTANT_DATA_READONLY_MOUNT).toBe("/assistant-data-ro");
+  });
+
+  test("CES_PRIVATE_DATA_DIR is /ces-data", () => {
+    expect(CES_PRIVATE_DATA_DIR).toBe("/ces-data");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Three-container pod contract — verify actual constant values
+// ---------------------------------------------------------------------------
+
+describe("three-container pod contract", () => {
+  test("well-known paths are absolute and match K8s mount spec", () => {
+    // These must be absolute paths that match the stateful_template.yaml
+    // volume mount declarations for the CES sidecar container.
+    expect(CES_ASSISTANT_DATA_READONLY_MOUNT).toStartWith("/");
+    expect(CES_PRIVATE_DATA_DIR).toStartWith("/");
+
+    // The paths must be different volumes to enforce data isolation:
+    // assistant-data is read-only in CES, CES private data is read-write.
+    expect(CES_ASSISTANT_DATA_READONLY_MOUNT).not.toBe(CES_PRIVATE_DATA_DIR);
   });
 });

@@ -21,8 +21,14 @@ let mockDbMessages: Array<{
 }> = [];
 let mockConversation: Record<string, unknown> | null = null;
 
+let failNextProcessingWrite = false;
 mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
+  setConversationProcessingStartedAt: () => {
+    if (failNextProcessingWrite) {
+      failNextProcessingWrite = false;
+      throw new Error("database is locked (SQLITE_BUSY)");
+    }
+  },
   isConversationProcessing: () => false,
   setConversationOriginChannelIfUnset: () => {},
   setConversationOriginInterfaceIfUnset: () => {},
@@ -5235,5 +5241,155 @@ describe("per-conversation speed override", () => {
 
   test("fast overrides a standard global default", () => {
     expect(resolveSpeed("standard", "fast")).toBe("fast");
+  });
+});
+
+describe("Conversation.waitForIdle", () => {
+  function makeProvider() {
+    return {
+      name: "mock",
+      async sendMessage(): Promise<ProviderResponse> {
+        return {
+          content: [],
+          model: "mock",
+          usage: { inputTokens: 0, outputTokens: 0 },
+          stopReason: "end_turn",
+        };
+      },
+    };
+  }
+
+  let conversationSeq = 0;
+
+  function makeConversation(): Conversation {
+    conversationSeq += 1;
+    return new Conversation(
+      `conv-wait-for-idle-${conversationSeq}`,
+      makeProvider(),
+      "system prompt",
+      (_msg: AssistantEvent) => {},
+      "/tmp",
+      { maxTokens: 4096 },
+    );
+  }
+
+  /** Track a promise's settlement without awaiting it. */
+  function observe<T>(promise: Promise<T>) {
+    const state: { settled: boolean; value: T | undefined } = {
+      settled: false,
+      value: undefined,
+    };
+    void promise.then((value) => {
+      state.settled = true;
+      state.value = value;
+    });
+    return state;
+  }
+
+  const flushMicrotasks = async () => {
+    for (let i = 0; i < 5; i++) {
+      await Promise.resolve();
+    }
+  };
+
+  test("resolves true synchronously-fast when the conversation is already idle", async () => {
+    const conversation = makeConversation();
+    // Long timeout: if the fast path were missing, resolution would require
+    // a lock release that never comes and the test would time out.
+    await expect(conversation.waitForIdle({ timeoutMs: 60_000 })).resolves.toBe(
+      true,
+    );
+  });
+
+  test("resolves true when setProcessing(false) fires, with no timer advance", async () => {
+    const conversation = makeConversation();
+    conversation.setProcessing(true);
+
+    const waiter = observe(conversation.waitForIdle({ timeoutMs: 60_000 }));
+    await flushMicrotasks();
+    expect(waiter.settled).toBe(false);
+
+    conversation.setProcessing(false);
+    await flushMicrotasks();
+    // Only microtasks were flushed — resolution came from the release
+    // notification, not from any timer.
+    expect(waiter.settled).toBe(true);
+    expect(waiter.value).toBe(true);
+  });
+
+  test("resolves false on timeout while the lock is held", async () => {
+    const conversation = makeConversation();
+    conversation.setProcessing(true);
+
+    await expect(conversation.waitForIdle({ timeoutMs: 10 })).resolves.toBe(
+      false,
+    );
+
+    // A release after the timeout must not throw against the expired waiter.
+    conversation.setProcessing(false);
+  });
+
+  test("rejects when the signal aborts mid-wait", async () => {
+    const conversation = makeConversation();
+    conversation.setProcessing(true);
+    const controller = new AbortController();
+
+    const wait = conversation.waitForIdle({
+      timeoutMs: 60_000,
+      signal: controller.signal,
+    });
+    controller.abort();
+    await expect(wait).rejects.toBeDefined();
+
+    conversation.setProcessing(false);
+  });
+
+  test("rejects immediately for an already-aborted signal", async () => {
+    const conversation = makeConversation();
+    conversation.setProcessing(true);
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      conversation.waitForIdle({
+        timeoutMs: 60_000,
+        signal: controller.signal,
+      }),
+    ).rejects.toBeDefined();
+
+    conversation.setProcessing(false);
+  });
+
+  test("two concurrent waiters both resolve on a single release", async () => {
+    const conversation = makeConversation();
+    conversation.setProcessing(true);
+
+    const first = observe(conversation.waitForIdle({ timeoutMs: 60_000 }));
+    const second = observe(conversation.waitForIdle({ timeoutMs: 60_000 }));
+    await flushMicrotasks();
+    expect(first.settled).toBe(false);
+    expect(second.settled).toBe(false);
+
+    conversation.setProcessing(false);
+    await flushMicrotasks();
+    expect(first.value).toBe(true);
+    expect(second.value).toBe(true);
+  });
+
+  test("a clear whose persisted write throws still releases waiters", async () => {
+    const conversation = makeConversation();
+    conversation.setProcessing(true);
+
+    const waiter = observe(conversation.waitForIdle({ timeoutMs: 60_000 }));
+
+    failNextProcessingWrite = true;
+    expect(() => conversation.setProcessing(false)).not.toThrow();
+    await flushMicrotasks();
+
+    // The persisted column is advisory and the boot-time stale-processing
+    // sweep recovers it; the in-memory flag is the release every waiter (voice
+    // barge-in, drain) is parked on, so it has to stick.
+    expect(conversation.isProcessing()).toBe(false);
+    expect(waiter.value).toBe(true);
   });
 });
