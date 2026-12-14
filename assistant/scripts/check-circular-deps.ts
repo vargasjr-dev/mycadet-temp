@@ -15,10 +15,16 @@
  * lives only there, enforced, not here in prose.
  */
 
-import { execSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import {
+  closeSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-
-import { getObjectProperty } from "../src/util/object.js";
 
 const assistantRoot = resolve(import.meta.dirname, "..");
 const tsConfig = resolve(assistantRoot, "tsconfig.json");
@@ -31,8 +37,7 @@ const maxCycles = args.includes("--max-cycles")
 
 // Madge always answers in JSON here — the human view is rendered below, and
 // the count has to be readable in both modes for the pin to work.
-const cmd = [
-  "bunx",
+const madgeArgs = [
   "madge",
   "--circular",
   "--extensions",
@@ -41,15 +46,21 @@ const cmd = [
   tsConfig,
   "--json",
   resolve(assistantRoot, "src"),
-]
-  .filter(Boolean)
-  .join(" ");
+];
 
 /** Madge's JSON cycle list, or null when its output isn't one. */
 function parseCycles(output: string): string[][] | null {
   try {
     const parsed = JSON.parse(output);
-    return Array.isArray(parsed) ? parsed : null;
+    return Array.isArray(parsed) &&
+      parsed.every(
+        (chain) =>
+          Array.isArray(chain) &&
+          chain.length > 0 &&
+          chain.every((item) => typeof item === "string"),
+      )
+      ? parsed
+      : null;
   } catch {
     return null;
   }
@@ -72,31 +83,43 @@ const fail = (cycles: string[][]): never => {
   process.exit(1);
 };
 
-// madge exits non-zero when it finds cycles, so the happy path only ever
-// sees an empty list.
-let cycles: string[][];
-try {
-  const output = execSync(cmd, {
-    cwd: assistantRoot,
-    encoding: "utf-8",
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  cycles = parseCycles(output) ?? [];
-} catch (error: unknown) {
-  const stdout = getObjectProperty(error, "stdout");
-  const stderr = getObjectProperty(error, "stderr");
-  const status = getObjectProperty(error, "status");
-  cycles = typeof stdout === "string" ? parseCycles(stdout) : null;
-  if (cycles === null) {
-    // Not a parseable madge answer — surface whatever it said and die.
-    if (typeof stdout === "string" && stdout) {
-      process.stdout.write(stdout);
+// Madge calls process.exit immediately after printing its report. Write
+// directly to a file so large JSON reports cannot be lost in a pipe.
+function runMadge() {
+  const dir = mkdtempSync(resolve(tmpdir(), "cadet-madge-"));
+  const file = resolve(dir, "cycles.json");
+  try {
+    const fd = openSync(file, "w");
+    try {
+      const result = spawnSync("bunx", madgeArgs, {
+        cwd: assistantRoot,
+        stdio: ["ignore", fd, "inherit"],
+      });
+      if (result.error) {
+        throw result.error;
+      }
+      return { status: result.status, output: readFileSync(file, "utf8") };
+    } finally {
+      closeSync(fd);
     }
-    if (typeof stderr === "string" && stderr) {
-      process.stderr.write(stderr);
-    }
-    process.exit(typeof status === "number" ? status : 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// Madge exits 1 when it finds cycles.
+const { status, output } = runMadge();
+const cycles = parseCycles(output);
+if (
+  cycles === null ||
+  (status !== 0 && status !== 1) ||
+  (status === 1 && cycles.length === 0)
+) {
+  console.error(
+    `Madge failed (exit ${status}). Expected a JSON cycle list.`,
+    output,
+  );
+  process.exit(status || 1);
 }
 
 if (cycles.length > maxCycles) {
