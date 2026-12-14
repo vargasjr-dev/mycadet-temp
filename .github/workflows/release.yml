@@ -188,6 +188,9 @@ jobs:
           retention-days: 90
 
   publish-chrome-extension:
+    permissions:
+      contents: read
+      id-token: write
     environment: production
     needs:
       [
@@ -218,43 +221,38 @@ jobs:
           name: chrome-extension-crx
           path: /tmp/chrome-extension
 
-      - name: Install chrome-webstore-upload-cli
-        run: npm install -g chrome-webstore-upload-cli@4.0.0
+      - name: Request a short-lived Chrome Web Store token
+        id: store
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          workload_identity_provider: ${{ vars.CWS_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
 
-      - name: Upload to Chrome Web Store
+      - name: Submit the signed extension via Chrome Web Store API v2
         env:
           EXTENSION_ID: ${{ steps.read-extension-id.outputs.id }}
-          CLIENT_ID: ${{ vars.CWS_CLIENT_ID }}
-          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
           PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          STORE_TOKEN: ${{ steps.store.outputs.access_token }}
         run: |
-          # Extension has CRX Verified Uploads enabled — CWS requires a signed .crx
-          UPLOAD_FILE=$(ls /tmp/chrome-extension/*.crx)
-          echo "Uploading: $UPLOAD_FILE"
-          set +e
-          OUTPUT=$(chrome-webstore-upload upload \
-            --source "$UPLOAD_FILE" \
-            --extension-id "$EXTENSION_ID" 2>&1)
-          EXIT=$?
-          set -e
-          echo "$OUTPUT"
-          if [ $EXIT -ne 0 ] && echo "$OUTPUT" | grep -q "ITEM_NOT_UPDATABLE"; then
-            echo "::notice::CWS already has this version pending/published — skipping upload (treating as retry)."
-            exit 0
-          fi
-          exit $EXIT
-
-      - name: Publish to Chrome Web Store
-        env:
-          EXTENSION_ID: ${{ steps.read-extension-id.outputs.id }}
-          CLIENT_ID: ${{ vars.CWS_CLIENT_ID }}
-          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-          PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
-        run: |
-          chrome-webstore-upload publish \
-            --extension-id "$EXTENSION_ID"
+          shopt -s nullglob
+          files=(/tmp/chrome-extension/*.crx)
+          [[ ${#files[@]} == 1 && -n "$EXTENSION_ID" && -n "$PUBLISHER_ID" ]]
+          api=https://chromewebstore.googleapis.com
+          item="v2/publishers/$PUBLISHER_ID/items/$EXTENSION_ID"
+          request() { curl -fsS -H "Authorization: Bearer $STORE_TOKEN" "$@"; }
+          status=$(request -X POST -T "${files[0]}" -H "X-Goog-Upload-Protocol: raw" \
+            -H "X-Goog-Upload-File-Name: extension.crx" "$api/upload/$item:upload" | jq -er .uploadState)
+          for attempt in {1..45}; do
+            [[ "$status" == IN_PROGRESS ]] || break
+            sleep 5
+            status=$(request "$api/$item:fetchStatus" | jq -er .lastAsyncUploadState)
+          done
+          [[ "$status" == SUCCEEDED ]]
+          request -X POST "$api/$item:publish" >/dev/null
 
   build-assistant-image:
     needs: [extract-version, ci-assistant-lint, ci-assistant-types, ci-assistant-tests]
@@ -328,6 +326,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      id-token: write
     environment: production
     steps:
       - name: Checkout
@@ -335,9 +334,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         env:
-          DOCKERHUB_ACCESS_TOKEN: ${{ secrets.DOCKERHUB_ACCESS_TOKEN }}
-        run: echo "$DOCKERHUB_ACCESS_TOKEN" | docker login -u mycadet --password-stdin
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
+        with:
+          username: mycadet
+          password: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID == '' && secrets.DOCKERHUB_ACCESS_TOKEN || '' }}
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
@@ -462,6 +464,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      id-token: write
     environment: production
     steps:
       - name: Checkout
@@ -469,9 +472,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         env:
-          DOCKERHUB_ACCESS_TOKEN: ${{ secrets.DOCKERHUB_ACCESS_TOKEN }}
-        run: echo "$DOCKERHUB_ACCESS_TOKEN" | docker login -u mycadet --password-stdin
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
+        with:
+          username: mycadet
+          password: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID == '' && secrets.DOCKERHUB_ACCESS_TOKEN || '' }}
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
@@ -596,6 +602,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      id-token: write
     environment: production
     steps:
       - name: Checkout
@@ -603,9 +610,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         env:
-          DOCKERHUB_ACCESS_TOKEN: ${{ secrets.DOCKERHUB_ACCESS_TOKEN }}
-        run: echo "$DOCKERHUB_ACCESS_TOKEN" | docker login -u mycadet --password-stdin
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
+        with:
+          username: mycadet
+          password: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID == '' && secrets.DOCKERHUB_ACCESS_TOKEN || '' }}
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
@@ -772,6 +782,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      id-token: write
     outputs:
       published: ${{ steps.registry.outputs.published }}
     steps:
@@ -779,9 +790,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         env:
-          DOCKERHUB_ACCESS_TOKEN: ${{ secrets.DOCKERHUB_ACCESS_TOKEN }}
-        run: echo "$DOCKERHUB_ACCESS_TOKEN" | docker login -u mycadet --password-stdin
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
+        with:
+          username: mycadet
+          password: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID == '' && secrets.DOCKERHUB_ACCESS_TOKEN || '' }}
       - name: Check registry for the exact release
         id: registry
         env:
@@ -845,6 +859,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      id-token: write
     outputs:
       published: ${{ steps.registry.outputs.published }}
     steps:
@@ -852,9 +867,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         env:
-          DOCKERHUB_ACCESS_TOKEN: ${{ secrets.DOCKERHUB_ACCESS_TOKEN }}
-        run: echo "$DOCKERHUB_ACCESS_TOKEN" | docker login -u mycadet --password-stdin
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
+        with:
+          username: mycadet
+          password: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID == '' && secrets.DOCKERHUB_ACCESS_TOKEN || '' }}
       - name: Check registry for the exact release
         id: registry
         env:
@@ -918,6 +936,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      id-token: write
     outputs:
       published: ${{ steps.registry.outputs.published }}
     steps:
@@ -925,9 +944,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         env:
-          DOCKERHUB_ACCESS_TOKEN: ${{ secrets.DOCKERHUB_ACCESS_TOKEN }}
-        run: echo "$DOCKERHUB_ACCESS_TOKEN" | docker login -u mycadet --password-stdin
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
+        with:
+          username: mycadet
+          password: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID == '' && secrets.DOCKERHUB_ACCESS_TOKEN || '' }}
       - name: Check registry for the exact release
         id: registry
         env:

@@ -56,16 +56,15 @@ jobs:
           CADET_ENVIRONMENT: ${{ matrix.environment }}
         run: bun run build
 
-      - name: Run JVM tests
-        if: matrix.environment == 'dev'
-        working-directory: clients/android
-        run: ./gradlew :app:testDevDebugUnitTest
-
-      - name: Lint and bundle release
+      - name: Run dev JVM tests, lint and bundle release
         working-directory: clients/android
         env:
           ANDROID_FLAVOR: ${{ matrix.flavor }}
         run: |
+          tasks=(":app:lint${ANDROID_FLAVOR}Release" ":app:bundle${ANDROID_FLAVOR}Release")
+          if [[ "$ANDROID_FLAVOR" == Dev ]]; then
+            tasks=(:app:testDevDebugUnitTest "${tasks[@]}")
+          fi
           gradle_log=$(mktemp)
           trap 'rm -f "$gradle_log"' EXIT
 
@@ -75,7 +74,7 @@ jobs:
               sleep "$delay"
             fi
 
-            if ./gradlew ":app:lint${ANDROID_FLAVOR}Release" ":app:bundle${ANDROID_FLAVOR}Release" 2>&1 | tee "$gradle_log"; then
+            if ./gradlew "${tasks[@]}" 2>&1 | tee "$gradle_log"; then
               exit 0
             else
               gradle_status=${PIPESTATUS[0]}
