@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 // ---------------------------------------------------------------------------
 // Mocks — must be declared before importing the module under test
@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 interface RecordedRequest {
   path: string;
-  query: Record<string, string>;
+  query: Record<string, string | string[]>;
 }
 
 const recorded: RecordedRequest[] = [];
@@ -15,29 +15,34 @@ const recorded: RecordedRequest[] = [];
 let responses: Array<{ status: number; body: unknown }> = [];
 let responseIdx = 0;
 
-const fakeConnection = {
-  request: async (opts: { path: string; query?: Record<string, string> }) => {
+import type { OAuthConnection } from "../../oauth/connection.js";
+import * as resolver from "../../oauth/connection-resolver.js";
+const fakeConnection: OAuthConnection = {
+  id: "calendar-test",
+  provider: "google",
+  accountInfo: null,
+  async withToken() {
+    throw new Error("unexpected raw token access");
+  },
+  request: async (opts: {
+    path: string;
+    query?: Record<string, string | string[]>;
+  }) => {
     recorded.push({ path: opts.path, query: { ...(opts.query ?? {}) } });
     const r = responses[Math.min(responseIdx, responses.length - 1)];
     responseIdx += 1;
-    return r;
+    return { ...r, headers: {} };
   },
 };
 
-const mockResolveOAuthConnection = mock<(provider: string) => Promise<unknown>>(
-  async () => fakeConnection,
-);
-
-mock.module("./oauth/connection-resolver.js", () => ({
-  resolveOAuthConnection: mockResolveOAuthConnection,
-}));
-
-// Import module under test after mocks
-const { googleCalendarProvider } =
-  await import("./watcher/providers/google-calendar.js");
-const { WATCHER_PAYLOAD_TEXT_MAX_CHARS } =
-  await import("./watcher/constants.js");
-const { capPayloadForStorage } = await import("./watcher/payload-bounds.js");
+const connectionSpy = spyOn(
+  resolver,
+  "resolveOAuthConnection",
+).mockResolvedValue(fakeConnection);
+afterAll(() => connectionSpy.mockRestore());
+const { googleCalendarProvider } = await import("./google-calendar.js");
+const { WATCHER_PAYLOAD_TEXT_MAX_CHARS } = await import("../constants.js");
+const { capPayloadForStorage } = await import("../payload-bounds.js");
 
 // Params that must NOT appear on the sync-token stream. timeMin/timeMax/
 // orderBy/q/updatedMin are forbidden alongside syncToken (per events.list docs)

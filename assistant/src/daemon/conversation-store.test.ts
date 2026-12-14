@@ -1,3 +1,34 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
+
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import type { Message } from "../providers/types.js";
+import { getSubagentManager } from "../subagent/manager.js";
+import { Conversation } from "./conversation.js";
+import {
+  clearConversations,
+  conversationCount,
+  conversationIds,
+  findConversation,
+  setConversation,
+} from "./conversation-registry.js";
+import {
+  clearAllActiveConversations,
+  evictConversationsForReload,
+  getOrCreateConversation,
+  isSameIncarnation,
+  withoutTurnScopedTransport,
+} from "./conversation-store.js";
+import type { ConversationCreateOptions } from "./handlers/shared.js";
 /**
  * When an acquire writes a `conversations` row, and when it refuses to.
  *
@@ -17,12 +48,6 @@
  * decision inside the acquire (`createConversation` /
  * `ensureConversationExists`) rather than the surrounding provider wiring.
  */
-import { describe, expect, mock, test } from "bun:test";
-
-import { setConfig } from "../__tests__/helpers/set-config.js";
-import type { Message } from "../providers/types.js";
-import { withoutTurnScopedTransport } from "./conversation-store.js";
-import type { ConversationCreateOptions } from "./handlers/shared.js";
 
 const mockProviderStub = { name: "mock-provider" };
 mock.module("../providers/registry.js", () => ({
@@ -211,16 +236,6 @@ mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
   }),
   getSummaryFromContextMessage: () => null,
 }));
-
-import {
-  conversationCount,
-  findConversation,
-} from "./conversation-registry.js";
-import {
-  clearAllActiveConversations,
-  getOrCreateConversation,
-  isSameIncarnation,
-} from "./conversation-store.js";
 
 function resetAcquireState(): void {
   clearAllActiveConversations();
@@ -444,5 +459,212 @@ describe("withoutTurnScopedTransport", () => {
     const options: ConversationCreateOptions = {};
 
     expect(withoutTurnScopedTransport(options)).toBe(options);
+  });
+});
+
+/**
+ * `evictConversationsForReload` drops in-memory conversations after a
+ * config/prompt reload so the next turn rebuilds them against the new
+ * config. Queued messages live only on the instance being disposed, so the
+ * same "not idle while a queue is pending" rule the periodic evictor applies
+ * has to hold here: `isProcessing()` reads false in the window between a turn
+ * releasing and its queued successor being dispatched.
+ *
+ * In-flight subagents and resident mode-session state are other non-idle
+ * cases. Reload marks the conversation stale without discarding that state,
+ * then `getOrCreateConversation` rebuilds it once every retained lifecycle is
+ * settled.
+ */
+
+const abortedParents: string[] = [];
+const activeParents = new Set<string>();
+
+interface FakeConversation {
+  disposed: boolean;
+  markedStale: boolean;
+}
+
+function register(
+  id: string,
+  state: {
+    processing: boolean;
+    queued: boolean;
+    scheduledDispatch?: boolean;
+    stale?: boolean;
+  },
+): Conversation & FakeConversation {
+  const fake: Conversation & FakeConversation = asConversation({
+    disposed: false,
+    markedStale: false,
+    conversationId: id,
+    liveVoiceResidencyLeases: 0,
+    pendingQueuedDispatches: state.scheduledDispatch
+      ? new Map([
+          [
+            "run-scheduled",
+            new Set([{ controller: new AbortController(), messages: [] }]),
+          ],
+        ])
+      : new Map(),
+    isProcessing: () => state.processing,
+    hasQueuedMessages: () => state.queued,
+    isStale: () => state.stale === true || fake.markedStale,
+    hasInFlightWork() {
+      return Conversation.prototype.hasInFlightWork.call(fake);
+    },
+    dispose() {
+      fake.disposed = true;
+    },
+    markStale() {
+      fake.markedStale = true;
+    },
+  });
+  setConversation(id, fake);
+  return fake;
+}
+
+describe("evictConversationsForReload", () => {
+  const manager = getSubagentManager();
+  function interceptChildren() {
+    return [
+      spyOn(manager, "abortAllForParent").mockImplementation((id) => {
+        abortedParents.push(id);
+        return 0;
+      }),
+      spyOn(manager, "hasActiveChildren").mockImplementation((id) =>
+        activeParents.has(id),
+      ),
+    ];
+  }
+  let spies: ReturnType<typeof interceptChildren>;
+  beforeAll(() => {
+    spies = interceptChildren();
+  });
+  afterAll(() => {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+    clearConversations();
+  });
+  beforeEach(() => {
+    clearConversations();
+    abortedParents.length = 0;
+    activeParents.clear();
+  });
+
+  test("disposes an idle conversation", () => {
+    const idle = register("reload-idle", { processing: false, queued: false });
+
+    evictConversationsForReload();
+
+    expect(idle.disposed).toBe(true);
+    expect(findConversation("reload-idle")).toBeUndefined();
+    expect(abortedParents).toEqual(["reload-idle"]);
+  });
+
+  test("keeps a conversation with queued messages and marks it stale", () => {
+    const queued = register("reload-queued", {
+      processing: false,
+      queued: true,
+    });
+
+    evictConversationsForReload();
+
+    // Disposing here would silently destroy the in-memory queue.
+    expect(queued.disposed).toBe(false);
+    expect(queued.markedStale).toBe(true);
+    expect(findConversation("reload-queued")).toBeDefined();
+    expect(abortedParents).toEqual([]);
+  });
+
+  test("keeps a scheduled dispatch whose processing claim is pending", () => {
+    const pending = register("reload-scheduled", {
+      processing: false,
+      queued: false,
+      scheduledDispatch: true,
+    });
+    evictConversationsForReload();
+    expect(pending.disposed).toBe(false);
+    expect(pending.markedStale).toBe(true);
+    expect(abortedParents).toEqual([]);
+  });
+
+  test("marks a mid-turn conversation stale instead of disposing it", () => {
+    const busy = register("reload-busy", { processing: true, queued: false });
+
+    evictConversationsForReload();
+
+    expect(busy.disposed).toBe(false);
+    expect(busy.markedStale).toBe(true);
+    expect([...conversationIds()]).toEqual(["reload-busy"]);
+    expect(abortedParents).toEqual([]);
+  });
+
+  test("marks an idle parent with in-flight subagents stale", () => {
+    const parent = register("reload-with-children", {
+      processing: false,
+      queued: false,
+    });
+    activeParents.add("reload-with-children");
+
+    evictConversationsForReload();
+
+    expect(parent.disposed).toBe(false);
+    expect(parent.markedStale).toBe(true);
+    expect(findConversation("reload-with-children")).toBeDefined();
+    expect(abortedParents).toEqual([]);
+  });
+
+  test("still evicts other idle conversations when one parent is protected", () => {
+    const protectedParent = register("reload-protected", {
+      processing: false,
+      queued: false,
+    });
+    const idle = register("reload-unprotected", {
+      processing: false,
+      queued: false,
+    });
+    activeParents.add("reload-protected");
+
+    evictConversationsForReload();
+
+    expect(protectedParent.disposed).toBe(false);
+    expect(protectedParent.markedStale).toBe(true);
+    expect(findConversation("reload-protected")).toBeDefined();
+    expect(idle.disposed).toBe(true);
+    expect(findConversation("reload-unprotected")).toBeUndefined();
+    expect(abortedParents).toEqual(["reload-unprotected"]);
+  });
+
+  test("defers stale rebuild while subagents are in flight", async () => {
+    const parent = register("stale-parent", {
+      processing: false,
+      queued: false,
+      stale: true,
+    });
+    activeParents.add("stale-parent");
+
+    const result = await getOrCreateConversation("stale-parent");
+
+    expect(result).toBe(parent);
+    expect(parent.disposed).toBe(false);
+    expect(abortedParents).toEqual([]);
+  });
+
+  test("rebuilds a stale parent once every child is terminal", async () => {
+    const parent = register("stale-parent", {
+      processing: false,
+      queued: false,
+      stale: true,
+    });
+
+    try {
+      await getOrCreateConversation("stale-parent");
+    } catch {
+      // Isolated test has no provider wiring; rebuild intent is abort + dispose.
+    }
+
+    expect(parent.disposed).toBe(true);
+    expect(abortedParents).toEqual(["stale-parent"]);
   });
 });

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { fetchMock as withFetchPreconnect } from "../../__tests__/helpers/fetch-mock.js";
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
 import {
   type AssistantConfig,
   AssistantConfigSchema,
@@ -17,12 +18,13 @@ import {
   resetLocalEmbeddingFailureState,
   resolveBackendDimension,
   selectEmbeddingBackend,
+  shutdownEmbeddingBackends,
 } from "./embedding-backend.js";
-import { shutdownEmbeddingBackends } from "./embedding-backend.js";
 import {
   _resetEmbeddingBillingBreaker,
   recordBillingBlock,
 } from "./embedding-billing-breaker.js";
+import { GeminiEmbeddingBackend } from "./embedding-gemini.js";
 import { LocalEmbeddingBackend } from "./embedding-local.js";
 import { OpenAIEmbeddingBackend } from "./embedding-openai.js";
 
@@ -36,19 +38,6 @@ function setKey(provider: string, value: string | undefined): void {
     secureKeys.set(credentialKey(provider, "api_key"), value);
   }
 }
-
-const DISABLED_PROXY_CONTEXT = {
-  enabled: false,
-  cloudBaseUrl: "",
-  assistantApiKey: "",
-};
-const resolveCloudProxyContextMock = mock(async () => DISABLED_PROXY_CONTEXT);
-mock.module("../../providers/cloud-proxy/context.js", () => ({
-  resolveCloudProxyContext: resolveCloudProxyContextMock,
-  hasCloudProxyPrereqs: mock(async () => false),
-  buildCloudBaseUrl: mock(async () => undefined),
-  managedFallbackEnabledFor: mock(async () => false),
-}));
 
 const LOCAL_CONFIG = AssistantConfigSchema.parse({
   memory: {
@@ -275,6 +264,186 @@ const GEMINI_CONFIG = AssistantConfigSchema.parse({
   },
 });
 
+const ASSISTANT_API_KEY = credentialKey("cadet", "assistant_api_key");
+
+const PLATFORM_BASE = "https://test-cloud.mycadet.ai";
+const MANAGED_API_KEY = "ast-managed-key-123";
+
+function enableCloudProxy() {
+  setConfig("cloud", { baseUrl: PLATFORM_BASE });
+  secureKeys.set(ASSISTANT_API_KEY, MANAGED_API_KEY);
+}
+
+function disableCloudProxy() {
+  setConfig("cloud", { baseUrl: "" });
+  secureKeys.delete(ASSISTANT_API_KEY);
+}
+
+function makeConfig(
+  overrides: {
+    provider?: string;
+    geminiModel?: string;
+    geminiDimensions?: number;
+  } = {},
+): AssistantConfig {
+  return AssistantConfigSchema.parse({
+    memory: {
+      embeddings: {
+        provider: overrides.provider ?? "auto",
+        localModel: "Xenova/bge-small-en-v1.5",
+        openaiModel: "text-embedding-3-small",
+        geminiModel: overrides.geminiModel ?? "gemini-embedding-2",
+        geminiDimensions: overrides.geminiDimensions,
+        ollamaModel: "nomic-embed-text",
+      },
+      qdrant: {
+        vectorSize: 384,
+      },
+    },
+    services: {
+      inference: { provider: "anthropic" },
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe("cloud proxy Gemini embedding selection", () => {
+  const originalOllamaUrl = process.env.OLLAMA_BASE_URL;
+  beforeEach(() => {
+    disableCloudProxy();
+    delete process.env.OLLAMA_BASE_URL;
+    secureKeys.clear();
+    clearEmbeddingBackendCache();
+  });
+
+  afterEach(() => {
+    if (originalOllamaUrl !== undefined) {
+      process.env.OLLAMA_BASE_URL = originalOllamaUrl;
+    }
+    disableCloudProxy();
+    secureKeys.clear();
+    clearEmbeddingBackendCache();
+  });
+
+  test("selects cloud proxy Gemini when proxy context available", async () => {
+    enableCloudProxy();
+    const config = makeConfig();
+
+    const { backend, reason } = await selectEmbeddingBackend(config);
+
+    expect(backend).not.toBeNull();
+    if (!(backend instanceof GeminiEmbeddingBackend)) {
+      throw new Error("Expected a Gemini embedding backend");
+    }
+    expect(backend.provider).toBe("gemini");
+    expect(reason).toBeNull();
+  });
+
+  test("cloud proxy backend uses default 3072 dimensions when geminiDimensions not set", async () => {
+    enableCloudProxy();
+    const config = makeConfig();
+
+    const { backend } = await selectEmbeddingBackend(config);
+
+    if (!(backend instanceof GeminiEmbeddingBackend)) {
+      throw new Error("Expected a Gemini embedding backend");
+    }
+    // Access the private dimensions field to verify default
+    const dimensions = backend["dimensions"];
+    expect(dimensions).toBe(3072);
+  });
+
+  test("cloud proxy backend uses explicit geminiDimensions when set", async () => {
+    enableCloudProxy();
+    const config = makeConfig({ geminiDimensions: 768 });
+
+    const { backend } = await selectEmbeddingBackend(config);
+
+    if (!(backend instanceof GeminiEmbeddingBackend)) {
+      throw new Error("Expected a Gemini embedding backend");
+    }
+    const dimensions = backend["dimensions"];
+    expect(dimensions).toBe(768);
+  });
+
+  test("cloud proxy backend uses cloudBaseUrl (not direct Google API)", async () => {
+    enableCloudProxy();
+    const config = makeConfig();
+
+    const { backend } = await selectEmbeddingBackend(config);
+
+    if (!(backend instanceof GeminiEmbeddingBackend)) {
+      throw new Error("Expected a Gemini embedding backend");
+    }
+    const cloudBaseUrl = backend["cloudBaseUrl"];
+    expect(cloudBaseUrl).toBe(`${PLATFORM_BASE}/v1/runtime-proxy/gemini`);
+  });
+
+  test("falls back to local when cloud proxy context unavailable", async () => {
+    disableCloudProxy();
+    const config = makeConfig();
+
+    const { backend } = await selectEmbeddingBackend(config);
+
+    // With auto and no provider keys or proxy, falls through to local
+    expect(backend).not.toBeNull();
+    expect(backend!.provider).toBe("local");
+  });
+
+  test("selects cloud proxy when provider is explicitly gemini", async () => {
+    enableCloudProxy();
+    const config = makeConfig({ provider: "gemini" });
+
+    const { backend } = await selectEmbeddingBackend(config);
+
+    if (!(backend instanceof GeminiEmbeddingBackend)) {
+      throw new Error("Expected a Gemini embedding backend");
+    }
+    const cloudBaseUrl = backend["cloudBaseUrl"];
+    expect(cloudBaseUrl).toContain("/v1/runtime-proxy/gemini");
+  });
+
+  test("does not use cloud proxy when provider is explicitly local", async () => {
+    enableCloudProxy();
+    const config = makeConfig({ provider: "local" });
+
+    const { backend } = await selectEmbeddingBackend(config);
+
+    expect(backend).not.toBeNull();
+    expect(backend!.provider).toBe("local");
+  });
+
+  test("does not use cloud proxy when provider is explicitly openai", async () => {
+    enableCloudProxy();
+    secureKeys.set(credentialKey("openai", "api_key"), "user-openai-key");
+    const config = makeConfig({ provider: "openai" });
+
+    const { backend } = await selectEmbeddingBackend(config);
+
+    expect(backend).not.toBeNull();
+    expect(backend!.provider).toBe("openai");
+  });
+
+  test("direct Gemini key still works without cloud proxy", async () => {
+    disableCloudProxy();
+    secureKeys.set(credentialKey("gemini", "api_key"), "user-gemini-key");
+    const config = makeConfig({ provider: "gemini" });
+
+    const { backend } = await selectEmbeddingBackend(config);
+
+    if (!(backend instanceof GeminiEmbeddingBackend)) {
+      throw new Error("Expected a Gemini embedding backend");
+    }
+    expect(backend.provider).toBe("gemini");
+    // Should NOT use cloud proxy
+    const cloudBaseUrl = backend["cloudBaseUrl"];
+    expect(cloudBaseUrl).toBeUndefined();
+  });
+});
+
 const ENABLED_PROXY_CONTEXT = {
   enabled: true,
   cloudBaseUrl: "https://proxy.example.com",
@@ -311,18 +480,14 @@ describe("cloud-proxy Gemini fallback to direct key", () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    disableCloudProxy();
     clearEmbeddingBackendCache();
     secureKeys.clear();
-    resolveCloudProxyContextMock.mockReset();
-    resolveCloudProxyContextMock.mockImplementation(
-      async () => DISABLED_PROXY_CONTEXT,
-    );
   });
 
   test("falls back to the direct key when the cloud-proxy primary fails", async () => {
-    resolveCloudProxyContextMock.mockImplementation(
-      async () => ENABLED_PROXY_CONTEXT,
-    );
+    setConfig("cloud", { baseUrl: ENABLED_PROXY_CONTEXT.cloudBaseUrl });
+    secureKeys.set(ASSISTANT_API_KEY, ENABLED_PROXY_CONTEXT.assistantApiKey);
     setKey("gemini", "direct-key");
 
     const result = await embedWithBackend(GEMINI_CONFIG, ["hello world"]);
@@ -344,9 +509,8 @@ describe("cloud-proxy Gemini fallback to direct key", () => {
   });
 
   test("surfaces the cloud-proxy error when no direct key exists", async () => {
-    resolveCloudProxyContextMock.mockImplementation(
-      async () => ENABLED_PROXY_CONTEXT,
-    );
+    setConfig("cloud", { baseUrl: ENABLED_PROXY_CONTEXT.cloudBaseUrl });
+    secureKeys.set(ASSISTANT_API_KEY, ENABLED_PROXY_CONTEXT.assistantApiKey);
 
     await expect(
       embedWithBackend(GEMINI_CONFIG, ["hello world"]),
@@ -522,6 +686,7 @@ describe("custom OpenAI-compatible embedding backend selection", () => {
   });
 });
 
+// Keep shutdown last because it permanently disables backend selection.
 test("shutdown reaps a busy local worker the cache has already forgotten", async () => {
   const config = AssistantConfigSchema.parse({
     memory: { embeddings: { provider: "local" } },

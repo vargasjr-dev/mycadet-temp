@@ -10,32 +10,37 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  afterAll,
   afterEach,
   beforeAll,
   beforeEach,
   describe,
   expect,
-  mock,
+  spyOn,
   test,
 } from "bun:test";
 
-// Track calls to enqueuePkbIndexJob across tests. Captured via mock.module
-// below; individual tests clear and inspect the array.
+import { finalizeTool } from "../tool-defaults.js";
+import type { Tool, ToolContext } from "../types.js";
+
 const enqueueCalls: Array<{
   pkbRoot: string;
   absPath: string;
 }> = [];
 let enqueueThrows = false;
 
-mock.module("./plugins/defaults/memory/v1/jobs/embed-pkb-file.js", () => ({
-  enqueuePkbIndexJob: (input: { pkbRoot: string; absPath: string }) => {
+const pkb =
+  await import("../../plugins/defaults/memory/v1/jobs/embed-pkb-file.js");
+const enqueueSpy = spyOn(pkb, "enqueuePkbIndexJob").mockImplementation(
+  (input) => {
     if (enqueueThrows) {
       throw new Error("simulated enqueue failure");
     }
     enqueueCalls.push(input);
     return "job-id";
   },
-}));
+);
+afterAll(() => enqueueSpy.mockRestore());
 
 // Override workspace dir via CADET_WORKSPACE_DIR so PKB-root detection
 // targets a temp directory without having to mock platform.js wholesale
@@ -44,15 +49,11 @@ function setWorkspaceDir(dir: string): void {
   process.env.CADET_WORKSPACE_DIR = dir;
 }
 
-import { finalizeTool } from "./tools/tool-defaults.js";
-import type { Tool, ToolContext } from "./tools/types.js";
-
 let fileWriteTool: Tool;
 const testDirs: string[] = [];
 
 beforeAll(async () => {
-  const { fileWriteTool: definition } =
-    await import("./tools/filesystem/write.js");
+  const { fileWriteTool: definition } = await import("./write.js");
   fileWriteTool = finalizeTool(definition, "file_write");
 });
 

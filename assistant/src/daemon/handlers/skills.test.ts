@@ -1,160 +1,42 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 
-// ---------------------------------------------------------------------------
-// Mock state
-// ---------------------------------------------------------------------------
-
-const mockCatalogSkills = mock(
-  (): Array<{
-    id: string;
-    displayName: string;
-    description: string;
-    source: string;
-  }> => [],
-);
-const mockClawhubSearch = mock(
-  async (
-    _query: string,
-  ): Promise<{
-    skills: Array<{
-      name: string;
-      slug: string;
-      description: string;
-      author: string;
-      stars: number;
-      installs: number;
-      version: string;
-      createdAt: number;
-      source: string;
-    }>;
-  }> => ({ skills: [] }),
-);
-const mockSkillsshSearch = mock(
-  async (
-    _query: string,
-    _limit?: number,
-  ): Promise<
-    Array<{
-      id: string;
-      skillId: string;
-      name: string;
-      installs: number;
-      source: string;
-    }>
-  > => [],
-);
-const mockFetchSkillAudits = mock(
-  async (
-    _source: string,
-    _skillSlugs: string[],
-  ): Promise<
-    Record<
-      string,
-      Record<
-        string,
-        { risk: string; alerts?: number; score?: number; analyzedAt: string }
-      >
-    >
-  > => ({}),
-);
-
-// ---------------------------------------------------------------------------
-// Mock modules — before importing module under test
-// ---------------------------------------------------------------------------
-
-mock.module("../../config/skills.js", () => ({
-  loadSkillCatalog: mockCatalogSkills,
-}));
-
-mock.module("../../skills/catalog-search.js", () => ({
-  filterByQuery: (
-    items: Array<{ id: string; displayName: string; description: string }>,
-    query: string,
-    _fields: unknown[],
-  ) => {
-    const lower = query.toLowerCase();
-    return items.filter(
-      (s) =>
-        s.id.toLowerCase().includes(lower) ||
-        s.displayName.toLowerCase().includes(lower) ||
-        s.description.toLowerCase().includes(lower),
-    );
-  },
-}));
-
-mock.module("../../skills/clawhub.js", () => ({
-  clawhubSearch: mockClawhubSearch,
-  // Stubs for other exports that may be referenced at import time
-  clawhubCheckUpdates: mock(async () => []),
-  clawhubInspect: mock(async () => ({})),
-  clawhubInstall: mock(async () => ({ success: true })),
-  clawhubUpdate: mock(async () => ({ success: true })),
-}));
-
-mock.module("../../skills/skillssh-registry.js", () => ({
-  searchSkillsRegistry: mockSkillsshSearch,
-  fetchSkillAudits: mockFetchSkillAudits,
-}));
-
-// Stub install-meta (needed by the new origin derivation logic)
-mock.module("../../skills/install-meta.js", () => ({
-  readInstallMeta: () => null,
-}));
-
-// Stub remaining imports pulled in by skills.ts
-mock.module("../../config/skill-state.js", () => ({
-  resolveSkillStates: () => [],
-  skillFlagKey: () => null,
-}));
-mock.module("../../providers/provider-send-message.js", () => ({
-  createTimeout: () => ({
-    signal: AbortSignal.timeout(1000),
-    cleanup: () => {},
-  }),
-  extractText: () => "",
-  getConfiguredProvider: async () => null,
-  userMessage: () => ({}),
-}));
-mock.module("../../skills/catalog-cache.js", () => ({
-  getCatalog: async () => [],
-}));
-mock.module("../../skills/catalog-install.js", () => ({
-  installSkillLocally: async () => {},
-}));
-mock.module("../../skills/cloud-store.js", () => ({
-  createCloudSkill: () => ({ created: true }),
-  deleteCloudSkill: () => ({ deleted: true }),
-  validateCloudSkillId: () => null,
-}));
-mock.module("../../plugins/defaults/memory/graph/capability-seed.js", () => ({
-  deleteSkillCapabilityNode: () => {},
-  seedSkillGraphNodes: () => {},
-  seedUninstalledCatalogSkillMemories: async () => {},
-}));
-
-mock.module("./shared.js", () => ({
-  CONFIG_RELOAD_DEBOUNCE_MS: 100,
-  ensureSkillEntry: () => ({}),
-  log: {
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-  },
-}));
-
-// Import after mocking
-import { searchSkills } from "./skills.js";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import * as states from "../../config/skill-state.js";
+import * as skills from "../../config/skills.js";
+import { invalidateCatalogCache } from "../../skills/catalog-cache.js";
+import * as clawhub from "../../skills/clawhub.js";
+import * as registry from "../../skills/skillssh-registry.js";
+import {
+  getWorkspacePluginsDir,
+  getWorkspaceSkillsDir,
+} from "../../util/layout.js";
+import { getSkill, searchSkills } from "./skills.js";
 
 describe("searchSkills (unified)", () => {
+  const mockCatalogSkills = spyOn(skills, "loadSkillCatalog");
+  const mockClawhubSearch = spyOn(clawhub, "clawhubSearch");
+  const mockSkillsshSearch = spyOn(registry, "searchSkillsRegistry");
+  const mockFetchSkillAudits = spyOn(registry, "fetchSkillAudits");
+  // Keep these fixtures on the catalog fallback path.
+  const resolved = spyOn(states, "resolveSkillStates").mockReturnValue([]);
+  afterAll(() => {
+    mockCatalogSkills.mockRestore();
+    mockClawhubSearch.mockRestore();
+    mockSkillsshSearch.mockRestore();
+    mockFetchSkillAudits.mockRestore();
+    resolved.mockRestore();
+  });
   beforeEach(() => {
     mockCatalogSkills.mockReset();
     mockClawhubSearch.mockReset();
@@ -171,6 +53,9 @@ describe("searchSkills (unified)", () => {
   test("returns results from all three registries", async () => {
     mockCatalogSkills.mockReturnValue([
       {
+        name: "weather",
+        directoryPath: "/skills/weather",
+        skillFilePath: "/skills/weather/SKILL.md",
         id: "weather",
         displayName: "Weather",
         description: "Weather lookup",
@@ -231,6 +116,9 @@ describe("searchSkills (unified)", () => {
   test("deduplicates: catalog takes precedence over clawhub and skills.sh", async () => {
     mockCatalogSkills.mockReturnValue([
       {
+        name: "shared-skill",
+        directoryPath: "/skills/shared-skill",
+        skillFilePath: "/skills/shared-skill/SKILL.md",
         id: "shared-skill",
         displayName: "Shared Skill",
         description: "From catalog",
@@ -379,6 +267,9 @@ describe("searchSkills (unified)", () => {
   test("returns catalog-only results when both community registries fail", async () => {
     mockCatalogSkills.mockReturnValue([
       {
+        name: "my-skill",
+        directoryPath: "/skills/my-skill",
+        skillFilePath: "/skills/my-skill/SKILL.md",
         id: "my-skill",
         displayName: "My Skill",
         description: "A bundled skill",
@@ -532,5 +423,261 @@ describe("searchSkills (unified)", () => {
     if (skill.origin === "skillssh") {
       expect(skill.audit).toBeUndefined();
     }
+  });
+});
+
+// Real env: the real resolveCloudBaseUrl() reads config.cloud.baseUrl — point it
+// at a host mockHttp matches by path substring.
+
+// ---------------------------------------------------------------------------
+// Workspace seeding — the real loader resolves these
+// ---------------------------------------------------------------------------
+
+const seededDirs: string[] = [];
+
+/** Seed a managed skill (workspace skills dir entry) with an install-meta.json. */
+function seedManagedSkill(
+  id: string,
+  installMeta: Record<string, unknown> | null,
+): string {
+  const dir = join(getWorkspaceSkillsDir(), id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    `---\nname: ${id}\ndescription: seeded test skill\n---\n# ${id}\n`,
+  );
+  if (installMeta !== null) {
+    writeFileSync(
+      join(dir, "install-meta.json"),
+      JSON.stringify(installMeta, null, 2),
+    );
+  }
+  seededDirs.push(dir);
+  return dir;
+}
+
+/** Seed a real plugin directory (package.json manifest + one resident skill). */
+function seedPluginWithSkill(pluginId: string, skillId: string): string {
+  const pluginDir = join(getWorkspacePluginsDir(), pluginId);
+  const skillDir = join(pluginDir, "skills", skillId);
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(
+    join(pluginDir, "package.json"),
+    JSON.stringify({ name: pluginId, version: "1.0.0" }),
+  );
+  writeFileSync(
+    join(skillDir, "SKILL.md"),
+    `---\nname: ${skillId}\ndescription: seeded plugin skill\n---\n# ${skillId}\n`,
+  );
+  seededDirs.push(pluginDir);
+  return pluginDir;
+}
+
+describe("Skill detail", () => {
+  beforeEach(() => {
+    setConfig("cloud", { baseUrl: "https://test-cloud.mycadet.ai" });
+    invalidateCatalogCache();
+  });
+
+  afterEach(() => {
+    for (const dir of seededDirs) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    seededDirs.length = 0;
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tests
+  // ---------------------------------------------------------------------------
+
+  describe("getSkill — skillssh audit enrichment", () => {
+    test("enriches skillssh skill detail with audit data on success", async () => {
+      const http = mockHttp();
+      seedManagedSkill("lint-skill", {
+        origin: "skillssh",
+        slug: "acme/tools/lint",
+        sourceRepo: "acme/tools",
+      });
+      // The real fetchSkillAudits runs its HTTP fetch; the audit service
+      // response is keyed by skill slug.
+      http.on("GET", "add-skill.vercel.sh/audit", {
+        status: 200,
+        body: {
+          lint: {
+            ath: {
+              risk: "safe",
+              score: 100,
+              analyzedAt: "2025-06-01T00:00:00Z",
+            },
+            socket: {
+              risk: "low",
+              alerts: 1,
+              analyzedAt: "2025-06-01T00:00:00Z",
+            },
+          },
+        },
+      });
+
+      const result = await getSkill("lint-skill");
+
+      // Should succeed
+      expect("skill" in result).toBe(true);
+      if (!("skill" in result)) {
+        throw new Error("Expected skill response");
+      }
+
+      const detail = result.skill;
+      expect(detail.origin).toBe("skillssh");
+      expect(detail.id).toBe("lint-skill");
+
+      // Verify audit data is attached
+      if (detail.origin === "skillssh") {
+        expect(detail.audit).toBeDefined();
+        expect(detail.audit!.ath).toEqual({
+          risk: "safe",
+          score: 100,
+          analyzedAt: "2025-06-01T00:00:00Z",
+        });
+        expect(detail.audit!.socket).toEqual({
+          risk: "low",
+          alerts: 1,
+          analyzedAt: "2025-06-01T00:00:00Z",
+        });
+      }
+
+      // Verify the real audit fetch targeted the install-meta source repo and
+      // the registry slug's last segment.
+      const auditCall = http.lastCall("GET");
+      expect(auditCall).toBeDefined();
+      expect(auditCall!.url).toContain("add-skill.vercel.sh/audit");
+      expect(auditCall!.url).toContain("source=acme%2Ftools");
+      expect(auditCall!.url).toContain("skills=lint");
+    });
+
+    test("returns detail without audit data when the audit fetch fails", async () => {
+      const http = mockHttp();
+      seedManagedSkill("my-tool", {
+        origin: "skillssh",
+        slug: "org/repo/my-tool",
+        sourceRepo: "org/repo",
+      });
+      // The real fetchSkillAudits throws on a non-2xx; the handler treats
+      // audit failure as non-fatal.
+      http.on("GET", "add-skill.vercel.sh/audit", {
+        status: 500,
+      });
+
+      const result = await getSkill("my-tool");
+
+      // Should still succeed — audit failure is non-fatal
+      expect("skill" in result).toBe(true);
+      if (!("skill" in result)) {
+        throw new Error("Expected skill response");
+      }
+
+      const detail = result.skill;
+      expect(detail.origin).toBe("skillssh");
+      expect(detail.id).toBe("my-tool");
+
+      // Audit data should not be present
+      if (detail.origin === "skillssh") {
+        expect(detail.audit).toBeUndefined();
+      }
+
+      // The audit fetch was still attempted (and failed)
+      expect(http.callCount("GET")).toBe(1);
+    });
+
+    test("attributes a plugin-resident skill to its owning plugin on the detail response", async () => {
+      // GIVEN a skill shipped inside a real plugin directory (package.json
+      // manifest + skills/<id>/SKILL.md), discovered by the real loader
+      seedPluginWithSkill("caveman", "caveman");
+
+      // WHEN we fetch its detail
+      const result = await getSkill("caveman");
+
+      // THEN it resolves to the cadet origin (plugin skills are mapped to
+      // bundled/cadet for older clients) while preserving plugin attribution
+      // on the owner descriptor the real loader attached
+      expect("skill" in result).toBe(true);
+      if (!("skill" in result)) {
+        throw new Error("Expected skill response");
+      }
+
+      const detail = result.skill;
+      expect(detail.origin).toBe("cadet");
+      expect(detail.id).toBe("caveman");
+      // AND the owner identifies the plugin so detail consumers can attribute it
+      if (detail.origin === "cadet") {
+        expect(detail.owner).toEqual({ kind: "plugin", id: "caveman" });
+      }
+    });
+  });
+
+  describe("getSkill — assistant-memory conversation lineage", () => {
+    test("includes sourceConversationId when install-meta records it", async () => {
+      // GIVEN a retrospective-authored skill whose real install-meta.json
+      // carries lineage
+      seedManagedSkill("triage-inbox", {
+        origin: "custom",
+        author: "assistant",
+        sourceConversationId: "conv-123",
+        installedAt: "2026-01-01T00:00:00Z",
+      });
+
+      const result = await getSkill("triage-inbox");
+
+      expect("skill" in result).toBe(true);
+      if (!("skill" in result)) {
+        throw new Error("Expected skill response");
+      }
+
+      const detail = result.skill;
+      expect(detail.origin).toBe("assistant-memory");
+      if (detail.origin === "assistant-memory") {
+        expect(detail.sourceConversationId).toBe("conv-123");
+      }
+    });
+
+    test("omits sourceConversationId when install-meta has none", async () => {
+      // GIVEN a retrospective-authored skill without recorded lineage
+      seedManagedSkill("triage-inbox", {
+        origin: "custom",
+        author: "assistant",
+        installedAt: "2026-01-01T00:00:00Z",
+      });
+
+      const result = await getSkill("triage-inbox");
+
+      expect("skill" in result).toBe(true);
+      if (!("skill" in result)) {
+        throw new Error("Expected skill response");
+      }
+
+      const detail = result.skill;
+      expect(detail.origin).toBe("assistant-memory");
+      expect("sourceConversationId" in detail).toBe(false);
+    });
+
+    test("never exposes lineage on non-assistant-memory origins", async () => {
+      // GIVEN a user-installed custom skill that (unexpectedly) carries a
+      // sourceConversationId in install-meta
+      seedManagedSkill("triage-inbox", {
+        origin: "custom",
+        sourceConversationId: "conv-123",
+        installedAt: "2026-01-01T00:00:00Z",
+      });
+
+      const result = await getSkill("triage-inbox");
+
+      expect("skill" in result).toBe(true);
+      if (!("skill" in result)) {
+        throw new Error("Expected skill response");
+      }
+
+      const detail = result.skill;
+      expect(detail.origin).toBe("custom");
+      expect("sourceConversationId" in detail).toBe(false);
+    });
   });
 });

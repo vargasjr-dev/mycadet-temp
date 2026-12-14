@@ -11,10 +11,9 @@
  * M3/M4/M7 of the guardian timeout feature in favour of generated messaging.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-
-import { readFileSync } from "fs";
-import { join } from "path";
 
 const SCANNED_FILES = [
   "calls/call-controller.ts",
@@ -65,7 +64,7 @@ const BANNED_PATTERNS: { pattern: RegExp; description: string }[] = [
 describe("guardian action no-hardcoded-copy guard", () => {
   for (const file of SCANNED_FILES) {
     test(`${file} does not contain banned guardian action copy literals`, () => {
-      const content = readFileSync(join(__dirname, file), "utf-8");
+      const content = readFileSync(join(import.meta.dir, "..", file), "utf-8");
       for (const { pattern, description: _description } of BANNED_PATTERNS) {
         const match = content.match(pattern);
         expect(match).toBeNull();

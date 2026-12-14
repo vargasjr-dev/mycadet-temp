@@ -15,18 +15,15 @@
  * (resolved skill metadata).
  */
 
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import {
-  installThresholdReaderMock,
-  thresholdReaderMock,
-} from "./__tests__/gateway-threshold-reader-mock.js";
-import { RiskLevel } from "./tools/tool-types.js";
-import type { ToolExecutionResult } from "./tools/types.js";
-
-// ---------------------------------------------------------------------------
-// Mock setup — mirrors require-fresh-approval.test.ts patterns
-// ---------------------------------------------------------------------------
+import * as permissions from "../permissions/checker.js";
+import * as thresholds from "../permissions/gateway-threshold-reader.js";
+import { PermissionPrompter } from "../permissions/prompter.js";
+import { PermissionChecker } from "./permission-checker.js";
+import { RiskLevel } from "./tool-types.js";
+import type { ToolExecutionResult } from "./types.js";
+import type { Tool, ToolContext } from "./types.js";
 
 const fakeToolResult: ToolExecutionResult = { content: "ok", isError: false };
 
@@ -39,66 +36,26 @@ let dynamicSkillLoad = false;
  * "prompt" (background threshold below High) or an "allow" (background threshold
  * at Full access).
  */
-let checkDecision = "prompt";
+let checkDecision: "allow" | "prompt" = "prompt";
 
-// The real builder returns undefined for these contexts (guardian turns with
-// no channel coordinates), which is what this suite wants. It is registered
-// rather than hard-coded because `mock.module` is process-global: a stub that
-// always returned undefined would also be the builder other test files see,
-// silently stripping the channel coordinates their contexts supply. Captured
-// by value first — `mock.module` swaps the module's exports in place, so
-// reading it through the namespace inside the factory would recurse.
-const realCellQueryModule =
-  await import("./permissions/channel-permission-query.js");
-mock.module("./permissions/channel-permission-query.js", () => ({
-  buildChannelPermissionCellQuery:
-    realCellQueryModule.buildChannelPermissionCellQuery,
-  effectiveChannelCellThreshold:
-    realCellQueryModule.effectiveChannelCellThreshold,
+const dynamicLoad = spyOn(
+  permissions,
+  "isDynamicSkillLoadInvocation",
+).mockImplementation(() => dynamicSkillLoad);
+const classify = spyOn(permissions, "classifyRisk").mockResolvedValue({
+  level: RiskLevel.Medium,
+  reason: "medium risk",
+  matchType: "registry",
+  scopeOptions: [],
+});
+const check = spyOn(permissions, "check").mockImplementation(async () => ({
+  decision: checkDecision,
+  reason: "medium risk",
 }));
-
-// The scenario under test is "no trust rule covers this load" (a covering rule
-// lowers the classified risk upstream and arrives as matchType "user_rule",
-// which the guard exempts). check()'s decision is variable so both the
-// below-Full (prompt) and Full-access (allow) background cases are exercised.
-mock.module("./permissions/checker.js", () => ({
-  isDynamicSkillLoadInvocation: () => dynamicSkillLoad,
-  classifyRisk: async () => ({ level: "medium" }),
-  check: async () => ({ decision: checkDecision, reason: "medium risk" }),
-  generateScopeOptions: () => [],
-}));
-
-mock.module("./telemetry/tool-usage-store.js", () => ({
-  recordToolInvocation: () => {},
-  getRecentInvocations: () => [],
-  rotateToolInvocations: async () => 0,
-}));
-
-mock.module("./tools/registry.js", () => ({
-  getTool: (name: string) => ({
-    name,
-    description: "test tool",
-    category: "skills",
-    defaultRiskLevel: "medium",
-    input_schema: {},
-    execute: async () => fakeToolResult,
-  }),
-  getAllTools: () => [],
-}));
-
-// Background threshold "medium" covers the medium-risk load — the guard,
-// not the threshold, must be what blocks the dynamic case.
-installThresholdReaderMock();
-thresholdReaderMock.threshold = "medium";
-
-mock.module("./tools/shared/filesystem/path-policy.js", () => ({
-  sandboxPolicy: () => ({ ok: false }),
-  hostPolicy: () => ({ ok: false }),
-}));
-
-import { PermissionPrompter } from "./permissions/prompter.js";
-import { PermissionChecker } from "./tools/permission-checker.js";
-import type { Tool, ToolContext } from "./tools/types.js";
+const threshold = spyOn(
+  thresholds,
+  "getAutoApproveThreshold",
+).mockResolvedValue("medium");
 
 const skillLoadTool: Tool = {
   name: "skill_load",
@@ -182,7 +139,10 @@ beforeEach(() => {
 });
 
 afterAll(() => {
-  mock.restore();
+  dynamicLoad.mockRestore();
+  classify.mockRestore();
+  check.mockRestore();
+  threshold.mockRestore();
 });
 
 describe("non-interactive guardian background auto-approve", () => {
