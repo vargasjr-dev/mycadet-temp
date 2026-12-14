@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { useFaultableSecureKeyMap } from "./__tests__/helpers/secure-keys.js";
-import type { SecureKeyResult } from "./security/secure-keys.js";
+import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import type { SecureKeyResult } from "../security/secure-keys.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -21,7 +21,7 @@ const warnings: string[] = [];
 // Module mocks — must be registered before importing the module under test
 // ---------------------------------------------------------------------------
 
-mock.module("./util/logger.js", () => ({
+mock.module("../util/logger.js", () => ({
   getLogger: () => ({
     warn: (msg: string) => warnings.push(msg),
     info: () => {},
@@ -38,11 +38,11 @@ const {
   clearUnreachableKey,
 } = useFaultableSecureKeyMap();
 
-mock.module("./telegram/bot-username.js", () => ({
+mock.module("../telegram/bot-username.js", () => ({
   getTelegramBotUsername: () => telegramBotUsername,
 }));
 
-mock.module("./oauth/oauth-store.js", () => ({
+mock.module("./oauth-store.js", () => ({
   getConnectionByProvider: (provider: string) =>
     connectionStore[provider] ?? undefined,
   deleteConnection: (id: string) => {
@@ -93,8 +93,8 @@ mock.module("./oauth/oauth-store.js", () => ({
 // ---------------------------------------------------------------------------
 
 const { backfillManualTokenConnections, syncManualTokenConnection } =
-  await import("./oauth/manual-token-connection.js");
-import { credentialKey } from "./security/credential-key.js";
+  await import("./manual-token-connection.js");
+import { credentialKey } from "../security/credential-key.js";
 
 // ---------------------------------------------------------------------------
 // Helpers

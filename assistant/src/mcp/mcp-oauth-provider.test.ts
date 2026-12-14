@@ -74,3 +74,21 @@ describe("McpOAuthProvider callback", () => {
     await expect(codePromise).rejects.toThrow("MCP OAuth callback cancelled");
   });
 });
+
+describe("McpOAuthProvider redirectUrl", () => {
+  test("redirectUrl is undefined until startCallbackServer() is called", () => {
+    const nonInteractive = new McpOAuthProvider(
+      "test-server",
+      "https://example.com/mcp",
+      /* interactive */ false,
+    );
+    expect(nonInteractive.redirectUrl).toBeUndefined();
+
+    const interactive = new McpOAuthProvider(
+      "test-server",
+      "https://example.com/mcp",
+      /* interactive */ true,
+    );
+    expect(interactive.redirectUrl).toBeUndefined();
+  });
+});

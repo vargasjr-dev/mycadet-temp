@@ -1,30 +1,15 @@
-import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 
 // Mock secure-keys so McpOAuthProvider doesn't try to access the credential store
-import { useMemorySecureKeyMap } from "./__tests__/helpers/secure-keys.js";
+import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 
 // The REAL secure-keys module pinned to an empty memory backend: no
 // credentials configured, no keychain access.
 useMemorySecureKeyMap();
 
-mock.module("./config/env-registry.js", () => ({
-  getDebugStdoutLogs: () => false,
-  getIsContainerized: () => false,
-  getIsCloud: () => false,
-  getCpuLimit: () => undefined,
-  getMinikubeStorageSize: () => undefined,
-  getProfilerRunId: () => undefined,
-  getProfilerMode: () => undefined,
-  getProfilerMaxBytes: () => undefined,
-  getProfilerMaxRuns: () => undefined,
-  getProfilerMinFreeMb: () => undefined,
-  checkUnrecognizedEnvVars: () => [],
-}));
-
-const { McpClient } = await import("./mcp/client.js");
-const { McpOAuthProvider } = await import("./mcp/mcp-oauth-provider.js");
+const { McpClient } = await import("./client.js");
 
 /**
  * Mimics the SDK's StreamableHTTPError which has a `.code` property
@@ -181,20 +166,37 @@ describe("McpClient connection lifecycle", () => {
   });
 });
 
-describe("McpOAuthProvider redirectUrl", () => {
-  test("redirectUrl is undefined until startCallbackServer() is called", () => {
-    const nonInteractive = new McpOAuthProvider(
-      "test-server",
-      "https://example.com/mcp",
-      /* interactive */ false,
-    );
-    expect(nonInteractive.redirectUrl).toBeUndefined();
+describe("McpClient.listTools annotations passthrough", () => {
+  test("carries server-declared annotations into McpToolInfo", async () => {
+    const client = new McpClient("test-server");
 
-    const interactive = new McpOAuthProvider(
-      "test-server",
-      "https://example.com/mcp",
-      /* interactive */ true,
-    );
-    expect(interactive.redirectUrl).toBeUndefined();
+    const listToolsSpy = jest.fn().mockResolvedValue({
+      tools: [
+        {
+          name: "get-summary",
+          description: "Read a summary",
+          inputSchema: { type: "object", properties: {} },
+          annotations: { readOnlyHint: true, title: "Get summary" },
+        },
+        {
+          name: "delete-recording",
+          description: "Delete a recording",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+
+    client["connected"] = true;
+    const sdkClient = new Client({ name: "test-client", version: "1.0.0" });
+    sdkClient.listTools = listToolsSpy;
+    client["client"] = sdkClient;
+
+    const tools = await client.listTools();
+
+    expect(tools[0]?.annotations).toEqual({
+      readOnlyHint: true,
+      title: "Get summary",
+    });
+    expect(tools[1]?.annotations).toBeUndefined();
   });
 });

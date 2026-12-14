@@ -14,8 +14,8 @@ import {
 import { Command } from "commander";
 import { z } from "zod";
 
-import { installFastTimers } from "./__tests__/fast-timers.js";
-import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
+import { installFastTimers } from "../../__tests__/fast-timers.js";
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 
 // Accelerated clocks: poll timers fire as microtasks.
 let restoreTimers: () => void;
@@ -49,7 +49,7 @@ let mockCliIpcCallFn: ReturnType<
     }),
 );
 
-mock.module("./ipc/cli-client.js", () => ({
+mock.module("../../ipc/cli-client.js", () => ({
   cliIpcCall: (
     method: string,
     params?: Record<string, unknown>,
@@ -67,14 +67,14 @@ mock.module("./ipc/cli-client.js", () => ({
 
 let mockOpenInHostBrowserFn = mock((_url: string) => {});
 
-mock.module("./cli/lib/open-browser.js", () => ({
+mock.module("../lib/open-browser.js", () => ({
   openInHostBrowser: (url: string) => mockOpenInHostBrowserFn(url),
 }));
 
 let stdoutLines: string[] = [];
 let stderrLines: string[] = [];
 
-mock.module("./util/logger.js", () => ({
+mock.module("../../util/logger.js", () => ({
   getCliLogger: () => ({
     info: (...args: unknown[]) => {
       stdoutLines.push(args.map(String).join(" "));
@@ -98,7 +98,7 @@ mock.module("./util/logger.js", () => ({
     ),
 }));
 
-const { registerMcpCommand } = await import("./cli/commands/mcp.js");
+const { registerMcpCommand } = await import("./mcp.js");
 
 // ── Helpers ───────────────────────────────────────────────────────────
 

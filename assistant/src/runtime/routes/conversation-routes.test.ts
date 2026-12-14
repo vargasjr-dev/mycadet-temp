@@ -25,6 +25,11 @@ import {
 } from "../../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { ConversationMessageSchema } from "../../api/responses/conversation-message.js";
+import type { QueuedMessage } from "../../daemon/conversation-queue-manager.js";
+import {
+  clearConversations,
+  setConversation,
+} from "../../daemon/conversation-registry.js";
 import { getEffectiveEnabledPluginSet } from "../../daemon/conversation-tool-setup.js";
 import type { ConversationCreateOptions } from "../../daemon/handlers/shared.js";
 import * as identity from "../../daemon/identity-helpers.js";
@@ -39,10 +44,18 @@ import {
   addMessage,
   createConversation,
   getMaxPersistedConversationSeq,
+  getMessageById,
   getMessages,
   recordConversationPersistedSeq,
   setConversationProcessingStartedAt,
+  updateMessageMetadata,
 } from "../../persistence/conversation-crud.js";
+import {
+  COMPUTER_USE_SCREENSHOT_ATTACHMENT_IDS_KEY,
+  NO_RESPONSE_MESSAGE_KIND,
+  PROVIDER_ERROR_MESSAGE_KIND,
+  SYSTEM_CARD_MESSAGE_KIND,
+} from "../../persistence/conversation-types.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { rawRun } from "../../persistence/raw-query.js";
@@ -2071,6 +2084,977 @@ describe("handleListMessages page=latest", () => {
     expect(body.hasMore).toBe(false);
     expect(body.oldestTimestamp).toBe(1);
     expect(body.oldestMessageId).toBe("msg-1");
+  });
+});
+
+describe("handleListMessages provider-error projection", () => {
+  beforeEach(resetTables);
+
+  test("surfaces providerError on tagged rows in the final payload", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "hello" }]),
+    );
+    // Mirror the agent loop's provider-error persist site: a synthetic
+    // assistant row carrying the classified error, tagged in metadata.
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([
+        {
+          type: "text",
+          text: "I couldn't reply because you ran out of credits. Add credits in Settings → Billing and we can pick up where we left off.",
+        },
+      ]),
+      {
+        metadata: {
+          messageKind: PROVIDER_ERROR_MESSAGE_KIND,
+          providerErrorCode: "PROVIDER_BILLING",
+          providerErrorCategory: "credits_exhausted",
+        },
+      },
+    );
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    // Every projected message validates against the wire schema.
+    for (const message of response.messages) {
+      expect(() => ConversationMessageSchema.parse(message)).not.toThrow();
+    }
+
+    expect(response.messages).toHaveLength(2);
+    const [userRow, errorRow] = response.messages;
+    expect(userRow?.providerError).toBeUndefined();
+    expect(errorRow?.role).toBe("assistant");
+    expect(errorRow?.providerError).toEqual({
+      code: "PROVIDER_BILLING",
+      category: "credits_exhausted",
+    });
+  });
+
+  test("coerces non-string code/category to absent fields", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "something went wrong" }]),
+      {
+        metadata: {
+          messageKind: PROVIDER_ERROR_MESSAGE_KIND,
+          providerErrorCode: 402,
+          providerErrorCategory: null,
+        },
+      },
+    );
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    expect(response.messages).toHaveLength(1);
+    expect(response.messages[0]?.providerError).toEqual({});
+    expect(() =>
+      ConversationMessageSchema.parse(response.messages[0]),
+    ).not.toThrow();
+  });
+
+  test("omits providerError on untagged rows", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "hello" }]),
+    );
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "hi there" }]),
+    );
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    expect(response.messages).toHaveLength(2);
+    for (const message of response.messages) {
+      expect(message.providerError).toBeUndefined();
+      expect(() => ConversationMessageSchema.parse(message)).not.toThrow();
+    }
+  });
+});
+
+/** Register a live conversation whose in-memory queue holds `queued`. */
+function registerLiveConversation(
+  conversationId: string,
+  queued: QueuedMessage[],
+): void {
+  const stub = asConversation({
+    snapshotQueuedMessages: () => queued,
+    // A conversation only holds a queue while it is mid-turn; mirror that so
+    // `isConversationProcessing` (which prefers the live instance) reports busy.
+    isProcessing: () => true,
+  });
+  setConversation(conversationId, stub);
+}
+
+function makeQueued(overrides: Partial<QueuedMessage>): QueuedMessage {
+  return {
+    content: "queued body",
+    attachments: [],
+    requestId: "req-1",
+    onEvent: () => {},
+    sentAt: 1_700_000_000_000,
+    ...overrides,
+  };
+}
+
+describe("handleListMessages in-memory queue", () => {
+  beforeEach(resetTables);
+  afterEach(clearConversations);
+
+  test("appends queued rows in FIFO order with 1-based queuePosition", async () => {
+    // GIVEN a persisted user turn and two messages still waiting in the queue
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "first" }]),
+      { skipIndexing: true },
+    );
+    registerLiveConversation(conv.id, [
+      makeQueued({
+        requestId: "req-queued-1",
+        content: "please also do this",
+        clientMessageId: "nonce-queued",
+      }),
+      makeQueued({ requestId: "req-queued-2", content: "and then this" }),
+    ]);
+
+    // WHEN the messages snapshot is built for the newest page
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    // THEN the queued messages are appended after the persisted row, carrying
+    // queue state and keyed by their requestId for the delete/steer endpoints
+    expect(response.messages).toHaveLength(3);
+    expect(response.messages[0].queueStatus).toBeUndefined();
+
+    const first = response.messages[1];
+    expect(first.queueStatus).toBe("queued");
+    expect(first.queuePosition).toBe(1);
+    expect(first.role).toBe("user");
+    expect(first.id).toBe("req-queued-1");
+    expect(first.contentBlocks?.[0]).toEqual({
+      type: "text",
+      text: "please also do this",
+    });
+    expect(first.clientMessageId).toBe("nonce-queued");
+
+    const second = response.messages[2];
+    expect(second.queueStatus).toBe("queued");
+    expect(second.queuePosition).toBe(2);
+    expect(second.id).toBe("req-queued-2");
+  });
+
+  test("prefers displayContent over the model-facing content", async () => {
+    const conv = createConversation();
+    registerLiveConversation(conv.id, [
+      makeQueued({
+        requestId: "req-display",
+        content: "stripped recording intent",
+        displayContent: "what the user actually typed",
+      }),
+    ]);
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    expect(response.messages).toHaveLength(1);
+    expect(response.messages[0].contentBlocks?.[0]).toEqual({
+      type: "text",
+      text: "what the user actually typed",
+    });
+  });
+
+  test("renders queued attachments with a derived kind", async () => {
+    const conv = createConversation();
+    registerLiveConversation(conv.id, [
+      makeQueued({
+        requestId: "req-att",
+        content: "see attached",
+        attachments: [
+          {
+            filename: "diagram.png",
+            mimeType: "image/png",
+            data: "AAAA",
+          },
+        ],
+      }),
+    ]);
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    const att = response.messages[0].attachments?.[0];
+    expect(att?.filename).toBe("diagram.png");
+    expect(att?.kind).toBe("image");
+    expect(att?.id).toBe("req-att:attachment:0");
+  });
+
+  test("filters hidden queued messages from the snapshot, keeping positions contiguous", async () => {
+    // A hidden send (e.g. the channel-setup wizard-close marker) that queued
+    // behind an in-flight turn must not surface as a queued bubble on a
+    // reload/reconnect fetch; visible siblings keep 1-based positions.
+    const conv = createConversation();
+    registerLiveConversation(conv.id, [
+      makeQueued({
+        requestId: "req-hidden",
+        content:
+          "[User action on channel_setup surface: closed the slack setup wizard]",
+        metadata: { hidden: true },
+      }),
+      makeQueued({ requestId: "req-visible", content: "a real message" }),
+    ]);
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    expect(response.messages).toHaveLength(1);
+    expect(response.messages[0].id).toBe("req-visible");
+    expect(response.messages[0].queuePosition).toBe(1);
+  });
+
+  test("filters daemon-injected notifications from the snapshot, keeping positions contiguous", async () => {
+    // A subagent's completion summary injected into a busy parent queues like
+    // any other turn, but it is scaffolding the user follows through the
+    // subagent card — never a queued bubble they could steer or cancel. Same
+    // for ACP run outcomes and wake triggers.
+    const conv = createConversation();
+    registerLiveConversation(conv.id, [
+      makeQueued({
+        requestId: "req-subagent",
+        content: '[Subagent "hermes-local-review" — important] review finished',
+        metadata: {
+          subagentNotification: {
+            subagentId: "sub-1",
+            label: "hermes-local-review",
+            status: "completed",
+            conversationId: "conv-sub-1",
+            objective: "review the diff",
+          },
+        },
+      }),
+      makeQueued({
+        requestId: "req-acp",
+        content: "[ACP run finished]",
+        metadata: { acpNotification: { acpSessionId: "acp-1" } },
+      }),
+      makeQueued({
+        requestId: "req-wake",
+        content: '<background_event source="schedule">',
+        metadata: { backgroundEventSource: "schedule" },
+      }),
+      makeQueued({ requestId: "req-visible", content: "a real message" }),
+    ]);
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    expect(response.messages).toHaveLength(1);
+    expect(response.messages[0].id).toBe("req-visible");
+    expect(response.messages[0].queuePosition).toBe(1);
+  });
+
+  test("does not append queued messages to an older-history page", async () => {
+    // GIVEN history requested with beforeTimestamp (older page)
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "old" }]),
+      { skipIndexing: true },
+    );
+    registerLiveConversation(conv.id, [makeQueued({ requestId: "req-old" })]);
+
+    // WHEN paging older history
+    const response = await handleListMessages({
+      queryParams: {
+        conversationId: conv.id,
+        beforeTimestamp: String(Date.now() + 1_000),
+      },
+    });
+
+    // THEN the queued message is not mixed into the older page
+    expect(response.messages.every((m) => m.queueStatus == null)).toBe(true);
+  });
+
+  test("returns only persisted rows when the conversation is not live", async () => {
+    // GIVEN a conversation with no live in-memory instance (cold / aged out)
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "only persisted" }]),
+      { skipIndexing: true },
+    );
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    expect(response.messages).toHaveLength(1);
+    expect(response.messages[0].queueStatus).toBeUndefined();
+  });
+});
+
+describe("handleListMessages system-card projection", () => {
+  beforeEach(resetTables);
+
+  test("projects systemCard from the persisted card row metadata", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "/compact" }]),
+    );
+    // Mirror persistCannedAssistantCard: an assistant row stamped with the
+    // system-card marker.
+    const card = await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "Compacted 12 messages." }]),
+      { metadata: { messageKind: SYSTEM_CARD_MESSAGE_KIND } },
+    );
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    // Every projected message validates against the wire schema.
+    for (const message of response.messages) {
+      expect(() => ConversationMessageSchema.parse(message)).not.toThrow();
+    }
+
+    const cardRow = response.messages.find((m) => m.id === card.id);
+    expect(cardRow).toBeDefined();
+    expect(cardRow?.systemCard).toBe(true);
+  });
+
+  test("projects noResponse from the deliberate-silence marker", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "thanks!" }]),
+    );
+    // Mirror the agent loop's turn-boundary stamp: the row keeps the raw
+    // sentinel as content and carries the marker in metadata.
+    const silent = await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "<no_response/>" }]),
+      { metadata: { messageKind: NO_RESPONSE_MESSAGE_KIND } },
+    );
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    for (const message of response.messages) {
+      expect(() => ConversationMessageSchema.parse(message)).not.toThrow();
+    }
+
+    const silentRow = response.messages.find((m) => m.id === silent.id);
+    expect(silentRow?.noResponse).toBe(true);
+  });
+
+  test("projects a reaction's typed emoji fields to the response", async () => {
+    const conv = createConversation();
+    const row = await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "[reaction]" }]),
+      {
+        metadata: {
+          messageKind: "reaction",
+          providerMeta: JSON.stringify({
+            source: "discord",
+            conversationExternalId: "chan-1",
+            eventKind: "reaction",
+            reaction: {
+              targetMessageId: "555.1",
+              emoji: "<:party_blob:111>",
+              emojiKind: "custom",
+              emojiName: "party_blob",
+              emojiId: "111",
+              emojiAnimated: true,
+              op: "added",
+            },
+          }),
+        },
+      },
+    );
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+    const projected = response.messages.find((m) => m.id === row.id);
+    expect(projected?.reaction).toMatchObject({
+      emoji: "<:party_blob:111>",
+      emojiKind: "custom",
+      emojiName: "party_blob",
+      emojiId: "111",
+      emojiAnimated: true,
+    });
+  });
+
+  test("projects the reaction fact from a reaction row's envelope", async () => {
+    const conv = createConversation();
+    const row = await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "[reaction]" }]),
+      {
+        metadata: {
+          messageKind: "reaction",
+          providerMeta: JSON.stringify({
+            source: "discord",
+            conversationExternalId: "chan-1",
+            eventKind: "reaction",
+            reaction: {
+              targetMessageId: "555.1",
+              emoji: "🎉",
+              op: "added",
+            },
+          }),
+        },
+      },
+    );
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+    for (const message of response.messages) {
+      expect(() => ConversationMessageSchema.parse(message)).not.toThrow();
+    }
+    const projected = response.messages.find((m) => m.id === row.id);
+    expect(projected?.reaction?.emoji).toBe("🎉");
+    expect(projected?.reaction?.selfAuthored).toBe(true);
+  });
+
+  test("projects deletedAt from a row deleted on its channel", async () => {
+    // Mirror the delete propagation stamp: the row keeps its content and the
+    // envelope carries the marker, in either shape the daemon writes.
+    const conv = createConversation();
+    const discordRow = await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "A message later deleted" }]),
+      {
+        metadata: {
+          providerMeta: JSON.stringify({
+            source: "discord",
+            conversationExternalId: "chan-1",
+            messageId: "111",
+            eventKind: "message",
+            deletedAt: 1725100000000,
+          }),
+        },
+      },
+    );
+    const slackRow = await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "The assistant's deleted post" }]),
+      {
+        metadata: {
+          slackMeta: JSON.stringify({
+            source: "slack",
+            channelId: "C0123",
+            channelTs: "1725100000.000100",
+            eventKind: "message",
+            deletedAt: 1725100001000,
+          }),
+        },
+      },
+    );
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+    for (const message of response.messages) {
+      expect(() => ConversationMessageSchema.parse(message)).not.toThrow();
+    }
+    expect(
+      response.messages.find((m) => m.id === discordRow.id)?.deletedAt,
+    ).toBe(1725100000000);
+    expect(response.messages.find((m) => m.id === slackRow.id)?.deletedAt).toBe(
+      1725100001000,
+    );
+  });
+
+  test("omits systemCard on ordinary user and assistant rows", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "hello" }]),
+    );
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "hi there" }]),
+    );
+
+    const response = await handleListMessages({
+      queryParams: { conversationId: conv.id },
+    });
+
+    expect(response.messages).toHaveLength(2);
+    for (const message of response.messages) {
+      expect(message.systemCard).toBeUndefined();
+      expect(() => ConversationMessageSchema.parse(message)).not.toThrow();
+    }
+  });
+});
+
+describe("handleListMessages tool_result merging", () => {
+  beforeEach(resetTables);
+
+  test("merges tool_result from user message into preceding assistant", async () => {
+    const conv = createConversation();
+    // User prompt
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "run ls" }]),
+    );
+    // Assistant with tool_use
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([
+        { type: "text", text: "Running command." },
+        { type: "tool_use", id: "tu1", name: "bash", input: { command: "ls" } },
+      ]),
+    );
+    // Tool result (separate user message)
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([
+        {
+          type: "tool_result",
+          tool_use_id: "tu1",
+          content: "file1.txt\nfile2.txt",
+        },
+      ]),
+    );
+
+    const response = await handleListMessages(createTestArgs(conv.id));
+
+    // Should be 2 messages: user prompt + assistant (tool_result user msg suppressed)
+    expect(response.messages).toHaveLength(2);
+    expect(response.messages[0].role).toBe("user");
+    expect(response.messages[1].role).toBe("assistant");
+
+    // Assistant tool call should have proper name AND result
+    const toolCalls = response.messages[1].toolCalls;
+    expect(toolCalls).toBeDefined();
+    expect(toolCalls).toHaveLength(1);
+    expect(toolCalls![0].name).toBe("bash");
+    expect(toolCalls![0].result).toBe("file1.txt\nfile2.txt");
+
+    // The unified contentBlocks projection ships alongside the legacy arrays,
+    // in contentOrder order, with the tool_result already paired onto the
+    // tool_use block.
+    expect(response.messages[1].contentOrder).toEqual(["text:0", "tool:0"]);
+    expect(response.messages[1].contentBlocks).toEqual([
+      { type: "text", text: "Running command." },
+      {
+        type: "tool_use",
+        toolCall: {
+          id: "tu1",
+          name: "bash",
+          input: { command: "ls" },
+          result: "file1.txt\nfile2.txt",
+          isError: false,
+        },
+      },
+    ]);
+  });
+
+  test("merges multiple tool_results into matching tool_uses", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "do stuff" }]),
+    );
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([
+        { type: "tool_use", id: "tu1", name: "bash", input: { command: "ls" } },
+        { type: "text", text: "and also" },
+        {
+          type: "tool_use",
+          id: "tu2",
+          name: "file_read",
+          input: { path: "/tmp/a" },
+        },
+      ]),
+    );
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([
+        { type: "tool_result", tool_use_id: "tu1", content: "dir listing" },
+        { type: "tool_result", tool_use_id: "tu2", content: "file contents" },
+      ]),
+    );
+
+    const response = await handleListMessages(createTestArgs(conv.id));
+
+    expect(response.messages).toHaveLength(2);
+    const toolCalls = response.messages[1].toolCalls!;
+    expect(toolCalls).toHaveLength(2);
+    expect(toolCalls[0].name).toBe("bash");
+    expect(toolCalls[0].result).toBe("dir listing");
+    expect(toolCalls[1].name).toBe("file_read");
+    expect(toolCalls[1].result).toBe("file contents");
+  });
+
+  test("plain user message passes through unchanged", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "hello" }]),
+    );
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "hi there" }]),
+    );
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "how are you?" }]),
+    );
+
+    const response = await handleListMessages(createTestArgs(conv.id));
+
+    expect(response.messages).toHaveLength(3);
+    expect(response.messages[2].role).toBe("user");
+    expect(response.messages[2].textSegments).toEqual(["how are you?"]);
+  });
+
+  test("includes merged assistant ids for consecutive assistant history rows", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "start" }]),
+    );
+    const anchor = await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "Checking." }]),
+    );
+    const tail = await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "Done." }]),
+    );
+
+    const response = await handleListMessages(createTestArgs(conv.id));
+
+    expect(response.messages).toHaveLength(2);
+    expect(response.messages[1]).toMatchObject({
+      id: anchor.id,
+      role: "assistant",
+      mergedMessageIds: [tail.id],
+    });
+  });
+
+  test("preserves donor automatic screenshot provenance during consolidation", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "inspect this" }]),
+    );
+    const anchor = await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "Working." }]),
+      { metadata: { anchorContext: "kept" } },
+    );
+    const explicit = await uploadAttachment(
+      "notes.pdf",
+      "application/pdf",
+      "JVBERg==",
+    );
+    linkAttachmentToMessage(anchor.id, explicit.id, 0);
+
+    const donor = await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "Done." }]),
+    );
+    const screenshot = await uploadAttachment(
+      "computer-use-click.png",
+      "image/png",
+      "c2NyZWVuc2hvdA==",
+    );
+    linkAttachmentToMessage(donor.id, screenshot.id, 0);
+    updateMessageMetadata(donor.id, {
+      [COMPUTER_USE_SCREENSHOT_ATTACHMENT_IDS_KEY]: [screenshot.id],
+    });
+
+    const anchorBefore = getMessageById(anchor.id)?.metadata;
+    const donorBefore = getMessageById(donor.id)?.metadata;
+    const response = await handleListMessages(createTestArgs(conv.id));
+    const merged = response.messages[1]!;
+
+    expect(merged.attachments?.map((attachment) => attachment.id)).toEqual([
+      explicit.id,
+      screenshot.id,
+    ]);
+    expect(merged.attachments?.[0]?.computerUseScreenshot).toBeUndefined();
+    expect(merged.attachments?.[1]?.computerUseScreenshot).toBe(true);
+    const attachmentBlocks = merged.contentBlocks?.filter(
+      (block) => block.type === "attachment",
+    );
+    expect(
+      attachmentBlocks?.map((block) =>
+        block.type === "attachment" ? block.attachment?.id : undefined,
+      ),
+    ).toEqual([explicit.id, screenshot.id]);
+    expect(
+      attachmentBlocks?.[0]?.type === "attachment"
+        ? attachmentBlocks[0].attachment?.computerUseScreenshot
+        : undefined,
+    ).toBeUndefined();
+    expect(
+      attachmentBlocks?.[1]?.type === "attachment"
+        ? attachmentBlocks[1].attachment?.computerUseScreenshot
+        : undefined,
+    ).toBe(true);
+    expect(getMessageById(anchor.id)?.metadata).toBe(anchorBefore);
+    expect(getMessageById(donor.id)?.metadata).toBe(donorBefore);
+  });
+
+  test("orphan tool_result at pagination boundary is suppressed entirely", async () => {
+    const conv = createConversation();
+    // Orphan tool_result with no preceding assistant in this page. The
+    // matching tool_use lives on the previous page, so renderHistoryContent
+    // would silently drop the orphan downstream and leave a blank user
+    // bubble. The merger now suppresses the user row outright at the
+    // boundary to prevent that blank bubble from reaching the client.
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([
+        {
+          type: "tool_result",
+          tool_use_id: "tu_orphan",
+          content: "stale result",
+        },
+      ]),
+    );
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "response" }]),
+    );
+
+    const response = await handleListMessages(createTestArgs(conv.id));
+
+    // User row dropped entirely; only the assistant survives.
+    expect(response.messages).toHaveLength(1);
+    expect(response.messages[0].role).toBe("assistant");
+    expect(response.messages[0].textSegments).toEqual(["response"]);
+  });
+
+  test("mixed content at pagination boundary keeps real user text", async () => {
+    const conv = createConversation();
+    // Row has both real user text AND an orphan tool_result. The orphan
+    // gets stripped (it'd be dropped by renderHistoryContent anyway), but
+    // the user text is preserved.
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([
+        {
+          type: "tool_result",
+          tool_use_id: "tu_orphan",
+          content: "stale result",
+        },
+        { type: "text", text: "what about this?" },
+      ]),
+    );
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "answering" }]),
+    );
+
+    const response = await handleListMessages(createTestArgs(conv.id));
+
+    expect(response.messages).toHaveLength(2);
+    expect(response.messages[0].role).toBe("user");
+    expect(response.messages[0].textSegments).toEqual(["what about this?"]);
+    expect(response.messages[0].toolCalls).toBeUndefined();
+    expect(response.messages[1].role).toBe("assistant");
+    expect(response.messages[1].textSegments).toEqual(["answering"]);
+  });
+
+  test("orphan tool_result + system_notice at boundary is suppressed", async () => {
+    const conv = createConversation();
+    // System notices ride alongside tool_results in the agent loop. At a
+    // boundary they shouldn't keep the row alive on their own — the row
+    // is still semantically tool-result-only from the user's perspective.
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([
+        {
+          type: "tool_result",
+          tool_use_id: "tu_orphan",
+          content: "stale",
+        },
+        { type: "text", text: "<system_notice>internal</system_notice>" },
+      ]),
+    );
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "ok" }]),
+    );
+
+    const response = await handleListMessages(createTestArgs(conv.id));
+
+    expect(response.messages).toHaveLength(1);
+    expect(response.messages[0].role).toBe("assistant");
+  });
+
+  test("multi-turn: each tool_result merges into correct assistant", async () => {
+    const conv = createConversation();
+    // Turn 1
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "list files" }]),
+    );
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([
+        { type: "tool_use", id: "tu1", name: "bash", input: { command: "ls" } },
+      ]),
+    );
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([
+        { type: "tool_result", tool_use_id: "tu1", content: "files" },
+      ]),
+    );
+    // Turn 2
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([
+        { type: "text", text: "Now reading:" },
+        {
+          type: "tool_use",
+          id: "tu2",
+          name: "file_read",
+          input: { path: "/x" },
+        },
+      ]),
+    );
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([
+        { type: "tool_result", tool_use_id: "tu2", content: "file data" },
+      ]),
+    );
+    // Turn 3: real user message
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "thanks" }]),
+    );
+
+    const response = await handleListMessages(createTestArgs(conv.id));
+
+    // Consecutive assistant messages are merged at query time so the client
+    // sees one grouped message (matching the streaming path behavior).
+    // user("list files"), merged-assistant(bash + file_read), user("thanks")
+    expect(response.messages).toHaveLength(3);
+    expect(response.messages[0].role).toBe("user");
+    expect(response.messages[1].role).toBe("assistant");
+    expect(response.messages[1].toolCalls).toHaveLength(2);
+    expect(response.messages[1].toolCalls![0].name).toBe("bash");
+    expect(response.messages[1].toolCalls![0].result).toBe("files");
+    expect(response.messages[1].toolCalls![1].name).toBe("file_read");
+    expect(response.messages[1].toolCalls![1].result).toBe("file data");
+    expect(response.messages[2].role).toBe("user");
+    expect(response.messages[2].textSegments).toEqual(["thanks"]);
+  });
+
+  test("tool_result with is_error propagates error status", async () => {
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([{ type: "text", text: "do it" }]),
+    );
+    await addMessage(
+      conv.id,
+      "assistant",
+      JSON.stringify([
+        {
+          type: "tool_use",
+          id: "tu1",
+          name: "bash",
+          input: { command: "fail" },
+        },
+      ]),
+    );
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([
+        {
+          type: "tool_result",
+          tool_use_id: "tu1",
+          content: "command not found",
+          is_error: true,
+        },
+      ]),
+    );
+
+    const response = await handleListMessages(createTestArgs(conv.id));
+
+    expect(response.messages).toHaveLength(2);
+    const tc = response.messages[1].toolCalls![0];
+    expect(tc.name).toBe("bash");
+    expect(tc.result).toBe("command not found");
+    expect(tc.isError).toBe(true);
   });
 });
 

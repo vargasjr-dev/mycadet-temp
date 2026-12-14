@@ -1,17 +1,69 @@
-import { readFileSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { waitFor } from "../../__tests__/helpers/wait-for.js";
+import type { AssistantEventEnvelope } from "../../api/index.js";
 import { LlmContextResponseSchema } from "../../api/responses/llm-context-response.js";
+import {
+  getConfig,
+  invalidateConfigCache,
+  loadRawConfig,
+  setNestedValue,
+} from "../../config/loader.js";
+import { AssistantConfigSchema } from "../../config/schema.js";
+import type { ConversationCreateType } from "../../persistence/conversation-types.js";
+import {
+  getDb,
+  getLogsDb,
+  getMemorySqlite,
+} from "../../persistence/db-connection.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import {
+  conversationKeys,
+  conversations,
+  messages,
+} from "../../persistence/schema/conversations.js";
+import { providerConnections } from "../../persistence/schema/inference.js";
+import { llmRequestLogs } from "../../persistence/schema/infrastructure.js";
 import {
   sampleConcepts as sharedSampleConcepts,
   sampleConfig,
 } from "../../plugins/defaults/memory/__tests__/fixtures/memory-v2-activation-fixtures.js";
+import {
+  backfillMemoryV2ActivationMessageId,
+  type MemoryV2ConceptRowRecord,
+  recordMemoryV2ActivationLog,
+} from "../../plugins/defaults/memory/v2/activation-log-store.js";
+import {
+  createConnection,
+  getConnection,
+} from "../../providers/inference/connections.js";
 import { isPlainObject } from "../../util/object.js";
+import { assistantEventHub } from "../assistant-event-hub.js";
+import {
+  commitConfigWrite,
+  handleSetConfigByKey,
+  ROUTES,
+} from "./conversation-query-routes.js";
+import { BadRequestError } from "./errors.js";
 
 // In-memory source of truth for the workspace raw config. Tests assign or
 // mutate this, then `seedRawConfig()` mirrors it to the real config.json the
@@ -76,44 +128,7 @@ mock.module("../../persistence/embeddings/embedding-backend.js", () => ({
   },
 }));
 
-import { spyOn } from "bun:test";
-
-import type { AssistantEventEnvelope } from "../../api/index.js";
-import {
-  getConfig,
-  invalidateConfigCache,
-  loadRawConfig,
-  setNestedValue,
-} from "../../config/loader.js";
-import { AssistantConfigSchema } from "../../config/schema.js";
-import type { ConversationCreateType } from "../../persistence/conversation-types.js";
-import {
-  getDb,
-  getLogsDb,
-  getMemorySqlite,
-} from "../../persistence/db-connection.js";
-import { initializeDb } from "../../persistence/db-init.js";
-import {
-  conversationKeys,
-  conversations,
-  messages,
-} from "../../persistence/schema/conversations.js";
-import { providerConnections } from "../../persistence/schema/inference.js";
-import { llmRequestLogs } from "../../persistence/schema/infrastructure.js";
-import {
-  backfillMemoryV2ActivationMessageId,
-  type MemoryV2ConceptRowRecord,
-  recordMemoryV2ActivationLog,
-} from "../../plugins/defaults/memory/v2/activation-log-store.js";
-import {
-  createConnection,
-  getConnection,
-} from "../../providers/inference/connections.js";
 import * as allowlistModule from "../../security/secret-allowlist.js";
-import { assistantEventHub } from "../assistant-event-hub.js";
-import { commitConfigWrite, ROUTES } from "./conversation-query-routes.js";
-import { handleSetConfigByKey } from "./conversation-query-routes.js";
-import { BadRequestError } from "./errors.js";
 
 // Local subset: this test only exercises a single concept row.
 const sampleConcepts: MemoryV2ConceptRowRecord[] = sharedSampleConcepts.slice(
@@ -2185,7 +2200,7 @@ spyOn(allowlistModule, "validateAllowlistFile").mockImplementation(() => {
  * helpers/set-config.ts).
  */
 let mtimeSeq = 0;
-function seedRawConfigConfigSetRoute(config: Record<string, unknown>): void {
+function writeRawConfig(config: Record<string, unknown>): void {
   const path = join(process.env.CADET_WORKSPACE_DIR!, "config.json");
   writeFileSync(path, JSON.stringify(config));
   mtimeSeq += 1;
@@ -2215,7 +2230,7 @@ describe("config_set route - request validation", () => {
   });
 
   test("accepts body with explicit null value", async () => {
-    seedRawConfigConfigSetRoute({
+    writeRawConfig({
       heartbeat: { timezone: "America/New_York" },
     });
     const result = await configSetRoute.handler({
@@ -2246,7 +2261,7 @@ describe("config_set route - request validation", () => {
   });
 
   test("accepts a normal scalar set and writes to raw config", async () => {
-    seedRawConfigConfigSetRoute({});
+    writeRawConfig({});
     const result = await configSetRoute.handler({
       body: { path: "calls.enabled", value: true },
     });
@@ -2256,7 +2271,7 @@ describe("config_set route - request validation", () => {
   });
 
   test("preserves user profiles and custom settings when setting unrelated key", async () => {
-    seedRawConfigConfigSetRoute({
+    writeRawConfig({
       llm: {
         activeProfile: "my-custom-profile",
         profiles: {
@@ -2306,7 +2321,7 @@ describe("config_set route - request validation", () => {
   });
 
   test("preserves all top-level keys when setting a nested path", async () => {
-    seedRawConfigConfigSetRoute({
+    writeRawConfig({
       llm: { default: { provider: "anthropic" } },
       calls: { enabled: true },
       heartbeat: { activeHoursStart: 9, activeHoursEnd: 22 },
@@ -2367,5 +2382,201 @@ describe("config_allowlist_validate route - error handling", () => {
     expect(result.exists).toBe(true);
     expect(result.errors).toHaveLength(1);
     expect(result.errors).toMatchObject([{ message: "Unterminated group" }]);
+  });
+});
+
+describe("MCP config secret boundary", () => {
+  let seededRawText = "";
+
+  function configJsonPath(): string {
+    return join(process.env.CADET_WORKSPACE_DIR!, "config.json");
+  }
+
+  function mcpJsonPath(): string {
+    return join(process.env.CADET_WORKSPACE_DIR!, "mcp.json");
+  }
+
+  function seedRawConfig(raw: Record<string, unknown>): void {
+    seededRawText = JSON.stringify(raw);
+    mkdirSync(process.env.CADET_WORKSPACE_DIR!, { recursive: true });
+    writeRawConfig(raw);
+  }
+
+  function seedWorkspaceMcp(document: unknown): void {
+    writeFileSync(mcpJsonPath(), JSON.stringify(document, null, 2) + "\n");
+  }
+
+  function committedRaw(): Record<string, unknown> | null {
+    const text = readFileSync(configJsonPath(), "utf8");
+    if (text === seededRawText) {
+      return null;
+    }
+    return jsonObjectSchema.parse(JSON.parse(text));
+  }
+
+  function findRoute(operationId: string) {
+    const route = ROUTES.find((r) => r.operationId === operationId);
+    if (!route) {
+      throw new Error(`Route not found: ${operationId}`);
+    }
+    return route;
+  }
+
+  const configGetRoute = findRoute("config_get");
+  const configPatchRoute = findRoute("config_patch");
+
+  beforeEach(() => {
+    seedRawConfig({});
+    rmSync(mcpJsonPath(), { force: true });
+  });
+
+  test("config_get serves no mcp subtree — workspace mcp.json headers never reach the config wire", () => {
+    seedWorkspaceMcp({
+      mcpServers: {
+        remote: {
+          type: "streamable-http",
+          url: "https://mcp.example.com",
+          headers: {
+            Authorization: "Bearer mcp-secret",
+            "X-API-Key": "mcp-api-secret",
+          },
+        },
+      },
+    });
+
+    const result = jsonObjectSchema.parse(configGetRoute.handler({}));
+
+    expect(JSON.stringify(result)).not.toContain("mcp-secret");
+    expect(JSON.stringify(result)).not.toContain("mcp-api-secret");
+    expect(result.mcp).toBeUndefined();
+  });
+
+  test("config_get drops leftover config.json mcp so its headers cannot leak", () => {
+    seedRawConfig({
+      mcp: {
+        servers: {
+          remote: {
+            transport: {
+              type: "streamable-http",
+              url: "https://mcp.example.com",
+              headers: { Authorization: "Bearer leftover-secret" },
+            },
+          },
+        },
+      },
+    });
+
+    const result = jsonObjectSchema.parse(configGetRoute.handler({}));
+
+    expect(JSON.stringify(result)).not.toContain("leftover-secret");
+    expect(result.mcp).toBeUndefined();
+  });
+
+  test("config_get ignores workspace mcp.json even when a server is named headers", () => {
+    seedWorkspaceMcp({
+      mcpServers: {
+        headers: {
+          type: "streamable-http",
+          url: "https://mcp.example.com",
+        },
+      },
+    });
+
+    const result = jsonObjectSchema.parse(configGetRoute.handler({}));
+
+    expect(result.mcp).toBeUndefined();
+  });
+
+  test("config_get ignores workspace mcp.json env vars (the MCP API serves them)", () => {
+    seedWorkspaceMcp({
+      mcpServers: {
+        local: {
+          type: "stdio",
+          command: "npx",
+          env: {
+            headers: "not-a-transport-header",
+          },
+        },
+      },
+    });
+
+    const result = jsonObjectSchema.parse(configGetRoute.handler({}));
+
+    expect(result.mcp).toBeUndefined();
+  });
+
+  test("config_patch strips MCP transport headers so generic writes cannot persist plaintext credentials", async () => {
+    const result = await configPatchRoute.handler({
+      body: {
+        mcp: {
+          servers: {
+            remote: {
+              transport: {
+                type: "streamable-http",
+                url: "https://mcp.example.com",
+                headers: { Authorization: "Bearer mcp-secret" },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // `mcp` is not an AssistantConfigSchema key: the write's schema parse
+    // strips it, so the secret never reaches disk — and the response
+    // echoes no such subtree either.
+    expect(committedRaw()?.mcp).toBeUndefined();
+    expect(result).not.toHaveProperty("mcp");
+  });
+
+  test("config_patch strips mcp so a full-config round trip cannot write it back", async () => {
+    const result = await configPatchRoute.handler({
+      body: {
+        mcp: {
+          servers: {
+            headers: {
+              transport: {
+                type: "streamable-http",
+                url: "https://mcp.example.com",
+              },
+            },
+          },
+        },
+      },
+    });
+
+    expect(committedRaw()?.mcp).toBeUndefined();
+    expect(result).not.toHaveProperty("mcp");
+  });
+
+  test("config_set drops MCP server writes", async () => {
+    const result = await configSetRoute.handler({
+      body: {
+        path: "mcp.servers",
+        value: {
+          remote: {
+            transport: {
+              type: "streamable-http",
+              url: "https://mcp.example.com",
+            },
+          },
+        },
+      },
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(committedRaw()?.mcp).toBeUndefined();
+  });
+
+  test("config_set drops direct MCP transport header paths", async () => {
+    const result = await configSetRoute.handler({
+      body: {
+        path: "mcp.servers.remote.transport.headers.Authorization",
+        value: "Bearer mcp-secret",
+      },
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(committedRaw()?.mcp).toBeUndefined();
   });
 });
