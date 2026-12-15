@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import * as realChildProcess from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1272,5 +1273,81 @@ describe("Shell tool input validation", () => {
     expect(schema.properties.timeout_seconds).toBeDefined();
     expect(schema.properties.network_mode).toBeDefined();
     expect(schema.properties.credential_ids).toBeDefined();
+  });
+});
+
+describe("AbortSignal handling", () => {
+  const testDirs: string[] = [];
+
+  function makeTempDir(): string {
+    const dir = realpathSync(
+      mkdtempSync(join(tmpdir(), "abort-cleanup-test-")),
+    );
+    testDirs.push(dir);
+    return dir;
+  }
+
+  function makeToolContext(workingDir: string, signal?: AbortSignal) {
+    return {
+      workingDir,
+      conversationId: "test-conv",
+      trustClass: "guardian" as const,
+      signal,
+    };
+  }
+  afterEach(() => {
+    for (const dir of testDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  describe("bash (sandboxed) shell tool — process cleanup on AbortSignal", () => {
+    test("kills child process when signal fires mid-execution", async () => {
+      const { shellTool: bashTool } = await import("./shell.js");
+
+      const dir = makeTempDir();
+      const ac = new AbortController();
+
+      const promise = bashTool.execute(
+        { command: "sleep 30", reason: "test" },
+        makeToolContext(dir, ac.signal),
+      );
+
+      await new Promise((r) => setTimeout(r, 100));
+      ac.abort();
+
+      const result = await promise;
+      expect(result.isError).toBe(true);
+    });
+
+    test("kills child process immediately when signal is pre-aborted", async () => {
+      const { shellTool: bashTool } = await import("./shell.js");
+
+      const dir = makeTempDir();
+      const ac = new AbortController();
+      ac.abort();
+
+      const result = await bashTool.execute(
+        { command: "sleep 30", reason: "test" },
+        makeToolContext(dir, ac.signal),
+      );
+
+      expect(result.isError).toBe(true);
+    });
+
+    test("short command completes normally with a non-aborted signal attached", async () => {
+      const { shellTool: bashTool } = await import("./shell.js");
+
+      const dir = makeTempDir();
+      const ac = new AbortController();
+
+      const result = await bashTool.execute(
+        { command: "echo hello-world", reason: "test" },
+        makeToolContext(dir, ac.signal),
+      );
+
+      expect(result.isError).toBe(false);
+      expect(result.content).toContain("hello-world");
+      ac.abort(); // cleanup after success
+    });
   });
 });

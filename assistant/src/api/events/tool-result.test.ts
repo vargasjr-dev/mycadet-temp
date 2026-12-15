@@ -5,7 +5,7 @@
  * (emitted by the agent loop) → tool_result server message (emitted by
  * handleToolResult to the SSE sink).
  *
- * Mirrors the mocked-dependency pattern used in tool-preview-lifecycle.test.ts
+ * Mirrors the mocked-dependency pattern used in daemon/conversation-agent-loop-handlers.test.ts
  * and annotate-risk-options.test.ts.
  */
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";

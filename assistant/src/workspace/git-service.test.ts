@@ -2889,3 +2889,207 @@ describe("Commit guarantees", () => {
     });
   });
 });
+
+describe("AbortSignal handling", () => {
+  const testDirs: string[] = [];
+  afterEach(() => {
+    for (const dir of testDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  describe("WorkspaceGitService — abort signal propagation", () => {
+    let testDir: string;
+
+    beforeEach(() => {
+      testDir = join(
+        tmpdir(),
+        `abort-git-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      );
+      mkdirSync(testDir, { recursive: true });
+      testDirs.push(testDir);
+    });
+
+    test("writeNote: AbortSignal cancels the git notes operation", async () => {
+      const { WorkspaceGitService, _resetGitServiceRegistry } =
+        await import("./git-service.js");
+
+      _resetGitServiceRegistry();
+      const service = new WorkspaceGitService(testDir);
+      await service.ensureInitialized();
+
+      const headHash = await service.getHeadHash();
+
+      // Abort immediately — writeNote passes the signal to execFileAsync.
+      const ac = new AbortController();
+      ac.abort();
+
+      // The operation should throw (or resolve with an error) because the signal
+      // is already aborted when execFileAsync receives it.
+      let threw = false;
+      try {
+        await service.writeNote(headHash, "should-be-cancelled", ac.signal);
+      } catch {
+        threw = true;
+      }
+
+      // With a pre-aborted signal, Node's execFileAsync rejects immediately.
+      expect(threw).toBe(true);
+    });
+
+    test("writeNote: completes normally without an abort signal", async () => {
+      const { WorkspaceGitService, _resetGitServiceRegistry } =
+        await import("./git-service.js");
+
+      _resetGitServiceRegistry();
+      const service = new WorkspaceGitService(testDir);
+      await service.ensureInitialized();
+
+      const headHash = await service.getHeadHash();
+
+      // Should not throw.
+      await service.writeNote(headHash, "note content");
+    });
+
+    test("commitIfDirty: respects deadlineMs to avoid stale commits", async () => {
+      const { WorkspaceGitService, _resetGitServiceRegistry } =
+        await import("./git-service.js");
+
+      _resetGitServiceRegistry();
+      const service = new WorkspaceGitService(testDir);
+      await service.ensureInitialized();
+
+      writeFileSync(join(testDir, "dirty.txt"), "uncommitted");
+
+      // Deadline already expired.
+      const { committed } = await service.commitIfDirty(
+        () => ({ message: "should not commit" }),
+        { deadlineMs: Date.now() - 1000 },
+      );
+
+      expect(committed).toBe(false);
+    });
+
+    test("commitIfDirty: commits when deadline has not expired", async () => {
+      const { WorkspaceGitService, _resetGitServiceRegistry } =
+        await import("./git-service.js");
+
+      _resetGitServiceRegistry();
+      const service = new WorkspaceGitService(testDir);
+      await service.ensureInitialized();
+
+      writeFileSync(join(testDir, "commit-me.txt"), "changes");
+
+      const { committed } = await service.commitIfDirty(
+        () => ({ message: "test commit" }),
+        { deadlineMs: Date.now() + 30_000 },
+      );
+
+      expect(committed).toBe(true);
+    });
+
+    test("ensureInitialized: concurrent calls resolve without duplicate git inits", async () => {
+      const { WorkspaceGitService, _resetGitServiceRegistry } =
+        await import("./git-service.js");
+
+      _resetGitServiceRegistry();
+      const service = new WorkspaceGitService(testDir);
+
+      // Fire multiple concurrent init calls — all should resolve without errors.
+      await Promise.all([
+        service.ensureInitialized(),
+        service.ensureInitialized(),
+        service.ensureInitialized(),
+      ]);
+
+      expect(service.isInitialized()).toBe(true);
+    });
+
+    test("commitChanges: after abort-signalled writeNote does not corrupt repo", async () => {
+      const { WorkspaceGitService, _resetGitServiceRegistry } =
+        await import("./git-service.js");
+
+      _resetGitServiceRegistry();
+      const service = new WorkspaceGitService(testDir);
+      await service.ensureInitialized();
+
+      writeFileSync(join(testDir, "f.txt"), "data");
+
+      // Commit the file.
+      await service.commitChanges("add file");
+
+      const headHash = await service.getHeadHash();
+
+      // Fire a pre-aborted writeNote — it should fail without corrupting the repo.
+      const ac = new AbortController();
+      ac.abort();
+
+      let noteAborted = false;
+      try {
+        await service.writeNote(headHash, "note", ac.signal);
+      } catch {
+        noteAborted = true;
+      }
+      expect(noteAborted).toBe(true);
+
+      // A subsequent commit should succeed — the aborted note did not corrupt state.
+      await service.commitChanges("second commit");
+
+      // Repo must still be in a clean, functional state.
+      const status = await service.getStatus();
+      expect(status.clean).toBe(true);
+    });
+
+    test("concurrent git operations are serialized by the mutex", async () => {
+      const { WorkspaceGitService, _resetGitServiceRegistry } =
+        await import("./git-service.js");
+
+      _resetGitServiceRegistry();
+      const service = new WorkspaceGitService(testDir);
+      await service.ensureInitialized();
+
+      // Track the order of execution to prove serialization.
+      const executionLog: string[] = [];
+
+      // Create a deferred promise so we can explicitly control when the first
+      // mutex holder releases. This guarantees the second operation is queued
+      // behind the first — no timing dependency.
+      let releaseFirst!: () => void;
+      const firstBlocks = new Promise<void>((r) => {
+        releaseFirst = r;
+      });
+
+      // Operation A: acquire the mutex, signal it's holding, then wait for
+      // our explicit release before finishing.
+      let opAQueued!: () => void;
+      const opAIsHolding = new Promise<void>((r) => {
+        opAQueued = r;
+      });
+
+      const opA = service.runWithMutex(async (exec) => {
+        executionLog.push("A:start");
+        opAQueued(); // signal that A holds the lock
+        await firstBlocks; // wait until we explicitly release
+        await exec(["status"]);
+        executionLog.push("A:end");
+      });
+
+      // Wait until A is definitely holding the lock before starting B.
+      await opAIsHolding;
+
+      // Operation B: a normal commitChanges that must wait for A to finish.
+      writeFileSync(join(testDir, "concurrent.txt"), "data");
+      const opB = service.commitChanges("concurrent commit").then(() => {
+        executionLog.push("B:done");
+      });
+
+      // At this point B is queued behind A in the mutex. Release A.
+      releaseFirst();
+
+      // Both operations should complete without errors.
+      await Promise.all([opA, opB]);
+
+      // A must have fully completed before B started — that's the mutex guarantee.
+      expect(executionLog).toEqual(["A:start", "A:end", "B:done"]);
+    });
+  });
+});

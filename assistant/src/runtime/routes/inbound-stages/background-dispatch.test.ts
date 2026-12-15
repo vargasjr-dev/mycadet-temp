@@ -1,6 +1,17 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
+
+import * as guardianReader from "../../../contacts/guardian-delivery-reader.js";
+import * as approvals from "../../channel-approvals.js";
 
 const deliveredChannelReplies: Array<{
   callbackUrl: string;
@@ -1399,5 +1410,184 @@ describe("channel activity timing", () => {
     await flush();
 
     expect(phases()).toEqual(["thinking", "idle"]);
+  });
+});
+
+describe("trusted-contact pending-approval notifier", () => {
+  const pending = new Map<string, string>();
+  const turns: Array<() => void> = [];
+  let guardianName: string | null;
+  let polls = 0;
+  let restore: () => void;
+
+  beforeEach(() => {
+    pending.clear();
+    guardianName = "Mom";
+    polls = 0;
+    const read = spyOn(
+      approvals,
+      "getApprovalInfoByConversation",
+    ).mockImplementation((conversationId) => {
+      polls++;
+      const requestId = pending.get(conversationId);
+      return requestId
+        ? [
+            {
+              requestId,
+              toolName: "bash",
+              input: { command: "ls" },
+              riskLevel: "medium",
+            },
+          ]
+        : [];
+    });
+    const delivery = spyOn(
+      guardianReader,
+      "getGuardianDelivery",
+    ).mockImplementation(async () =>
+      guardianName === null
+        ? []
+        : [
+            {
+              channelType: "telegram",
+              contactId: "guardian-contact",
+              address: "guardian-1",
+              status: "active",
+              displayName: guardianName,
+            },
+          ],
+    );
+    restore = () => {
+      read.mockRestore();
+      delivery.mockRestore();
+    };
+  });
+
+  async function waitFor(condition: () => boolean) {
+    const end = Date.now() + 2000;
+    while (!condition() && Date.now() < end) {
+      await Bun.sleep(10);
+    }
+    expect(condition()).toBe(true);
+  }
+
+  afterEach(async () => {
+    const count = turns.length;
+    for (const finish of turns.splice(0)) {
+      finish();
+    }
+    try {
+      await waitFor(() => markedProcessedEvents.length === count);
+    } finally {
+      restore();
+    }
+  });
+
+  // Hold processing open so the production watcher can poll across changes.
+  async function startTurn(
+    id = "one",
+    trustClass: TrustContext["trustClass"] = "trusted_contact",
+    guardianExternalUserId: string | null = "guardian-1",
+  ) {
+    const turn = Promise.withResolvers<void>();
+    turns.push(turn.resolve);
+    const started = Promise.withResolvers<void>();
+    processChannelMessageInBackground({
+      processMessage: async () => {
+        started.resolve();
+        await turn.promise;
+        return { messageId: "msg-" + id };
+      },
+      conversationId: id,
+      eventId: "event-" + id,
+      content: "Please check",
+      sourceChannel: "telegram",
+      sourceInterface: "telegram",
+      externalChatId: "chat-" + id,
+      trustCtx: {
+        sourceChannel: "telegram",
+        trustClass,
+        guardianExternalUserId: guardianExternalUserId ?? undefined,
+        requesterExternalUserId: "requester",
+      },
+      metadataHints: [],
+      replyCallbackUrl: "https://example.test/deliver/telegram",
+    });
+    await started.promise;
+    await Bun.sleep(0);
+  }
+
+  for (const name of ["Mom", "  Dad  ", "", null, "   "]) {
+    test(
+      "uses the guardian display name or the default for " +
+        JSON.stringify(name),
+      async () => {
+        guardianName = name;
+        pending.set("one", "req-1");
+        await startTurn();
+        expect(deliveredChannelReplies).toHaveLength(1);
+        expect(deliveredChannelReplies[0].payload).toMatchObject({
+          text:
+            "Waiting for " + (name?.trim() || "my human") + "'s approval...",
+          chatId: "chat-one",
+        });
+      },
+    );
+  }
+
+  for (const trustClass of [
+    "guardian",
+    "unknown",
+    "trusted_contact",
+  ] as const) {
+    test(
+      "skips notification for " +
+        trustClass +
+        (trustClass === "trusted_contact" ? " without guardian identity" : ""),
+      async () => {
+        pending.set("one", "req-1");
+        await startTurn(
+          "one",
+          trustClass,
+          trustClass === "trusted_contact" ? null : "guardian-1",
+        );
+        expect(deliveredChannelReplies).toHaveLength(0);
+      },
+    );
+  }
+
+  test("sends nothing without a pending approval", async () => {
+    await startTurn();
+    expect(deliveredChannelReplies).toHaveLength(0);
+  });
+
+  test("concurrent conversations deduplicate independently and notify on a new request", async () => {
+    pending.set("one", "req-1");
+    pending.set("two", "req-2");
+    await startTurn();
+    await startTurn("two");
+    const firstPolls = polls;
+    await waitFor(() => polls >= firstPolls + 2);
+    expect(deliveredChannelReplies.map((r) => r.payload.chatId)).toEqual([
+      "chat-one",
+      "chat-two",
+    ]);
+    pending.set("one", "req-3");
+    await waitFor(() => deliveredChannelReplies.length === 3);
+    expect(deliveredChannelReplies[2].payload.chatId).toBe("chat-one");
+  });
+
+  test("retries a failed delivery on the next poll", async () => {
+    pending.set("one", "req-1");
+    let attempts = 0;
+    deliverChannelReplyImpl = async () => {
+      if (++attempts === 1) {
+        throw new Error("delivery failed");
+      }
+      return { ok: true };
+    };
+    await startTurn();
+    await waitFor(() => attempts === 2);
+    expect(deliveredChannelReplies).toHaveLength(2);
   });
 });

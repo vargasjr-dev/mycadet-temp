@@ -1,14 +1,6 @@
-/**
- * Shape-only tests for the plugin core types (PR 11).
- *
- * These tests don't exercise any runtime behavior — they only assert, via
- * the `satisfies` operator, that a fully-populated `Plugin` literal lines
- * up with the public interface. If a later PR changes a field name or
- * signature in a breaking way, this file fails to type-check and the
- * regression is caught at `tsc --noEmit` / `bun test` time.
- */
-
-import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, test } from "bun:test";
 
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import type { InitContext } from "../plugin-api/types.js";
@@ -20,6 +12,15 @@ import {
 } from "../plugins/types.js";
 import { RiskLevel } from "./tool-types.js";
 import type { Tool } from "./types.js";
+/**
+ * Shape-only tests for the plugin core types (PR 11).
+ *
+ * These tests don't exercise any runtime behavior — they only assert, via
+ * the `satisfies` operator, that a fully-populated `Plugin` literal lines
+ * up with the public interface. If a later PR changes a field name or
+ * signature in a breaking way, this file fails to type-check and the
+ * regression is caught at `tsc --noEmit` / `bun test` time.
+ */
 
 const sampleTrust: TrustContext = {
   sourceChannel: "cadet",
@@ -95,4 +96,40 @@ describe("plugin core types", () => {
     expect(ctx.trust.trustClass).toBe("guardian");
     expect(ctx.trust.sourceChannel).toBe("cadet");
   });
+});
+
+it("trustClass is a required field in ToolContext", () => {
+  const source = readFileSync(join(import.meta.dir, "types.ts"), "utf-8");
+
+  // Extract the ToolContext interface block
+  const ifaceStart = source.indexOf("export interface ToolContext");
+  expect(ifaceStart).toBeGreaterThan(-1);
+
+  const blockStart = source.indexOf("{", ifaceStart);
+  let braceDepth = 0;
+  let blockEnd = blockStart;
+  for (let i = blockStart; i < source.length; i++) {
+    if (source[i] === "{") {
+      braceDepth++;
+    }
+    if (source[i] === "}") {
+      braceDepth--;
+    }
+    if (braceDepth === 0) {
+      blockEnd = i + 1;
+      break;
+    }
+  }
+  const block = source.slice(blockStart, blockEnd);
+
+  const trustLine = block.split("\n").find((l) => l.includes("trustClass"));
+  expect(trustLine, "Expected to find trustClass in ToolContext").toBeDefined();
+
+  // The field must NOT have a `?` before the colon — it must be required.
+  expect(
+    /trustClass\s*\?/.test(trustLine!),
+    "trustClass must be a required field in ToolContext (no `?`). " +
+      "Explicit trust gates must not be optional — every tool execution " +
+      `must carry a trust classification. Found: "${trustLine!.trim()}"`,
+  ).toBe(false);
 });

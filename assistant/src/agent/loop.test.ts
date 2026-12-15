@@ -6376,7 +6376,7 @@ mock.module("../config/loader.js", () => ({
   getConfig: () => (suiteActive ? {} : realGetConfig()),
 }));
 
-// ── Persistence mocks (same shape as tool-preview-lifecycle.test.ts) ─────
+// ── Persistence mocks (same shape as daemon/conversation-agent-loop-handlers.test.ts) ─────
 
 const actualDiskView = await import("../persistence/conversation-disk-view.js");
 const realSyncMessageToDisk = actualDiskView.syncMessageToDisk;

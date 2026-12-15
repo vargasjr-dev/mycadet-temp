@@ -342,3 +342,47 @@ describe("file_write artifact-HTML guard", () => {
     expect(existsSync(join(dir, "notes.md"))).toBe(true);
   });
 });
+
+describe("AbortSignal handling", () => {
+  test("file_write tool: execute still succeeds when context has no signal", async () => {
+    const dir = makeTempDir();
+
+    const result = await fileWriteTool.execute(
+      { path: "out.txt", content: "hello", reason: "test" },
+      makeContext(dir),
+    );
+
+    expect(result.isError).toBe(false);
+    expect(existsSync(join(dir, "out.txt"))).toBe(true);
+  });
+
+  test("file_write tool: execute succeeds with a non-aborted signal", async () => {
+    const dir = makeTempDir();
+    const ac = new AbortController();
+
+    const result = await fileWriteTool.execute(
+      { path: "out2.txt", content: "world", reason: "test" },
+      { ...makeContext(dir), signal: ac.signal },
+    );
+
+    expect(result.isError).toBe(false);
+    expect(existsSync(join(dir, "out2.txt"))).toBe(true);
+  });
+  test("file_write tool: a pre-aborted signal stops the write", async () => {
+    // A side-effecting tool owns the cancellation check itself. The executor
+    // guards before dispatch, but the agent loop can abandon a batch while a
+    // call is already in flight, so the tool must refuse rather than write.
+
+    const dir = makeTempDir();
+    const ac = new AbortController();
+    ac.abort();
+
+    await expect(
+      fileWriteTool.execute(
+        { path: "should-not-write.txt", content: "test", reason: "test" },
+        { ...makeContext(dir), signal: ac.signal },
+      ),
+    ).rejects.toThrow();
+    expect(existsSync(join(dir, "should-not-write.txt"))).toBe(false);
+  });
+});

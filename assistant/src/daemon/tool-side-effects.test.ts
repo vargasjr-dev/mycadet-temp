@@ -9,13 +9,13 @@
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { createMockProvider } from "./__tests__/helpers/mock-provider.js";
+import { createMockProvider } from "../__tests__/helpers/mock-provider.js";
 
-const actualLogger = await import("./util/logger.js");
+const actualLogger = await import("../util/logger.js");
 const mockLogWarn = mock((_obj: unknown, _msg: string) => {});
 const mockLogInfo = mock((_obj: unknown, _msg: string) => {});
 const mockLogError = mock((_obj: unknown, _msg: string) => {});
-mock.module("./util/logger.js", () => ({
+mock.module("../util/logger.js", () => ({
   ...actualLogger,
   getLogger: () => ({
     warn: mockLogWarn,
@@ -26,37 +26,10 @@ mock.module("./util/logger.js", () => ({
   }),
 }));
 
-// ---------------------------------------------------------------------------
-// Mocks: must be set up before importing the module under test
-// ---------------------------------------------------------------------------
-
-// Stub out transitive dependencies to prevent import errors
-const actualAppCompiler = await import("./bundler/app-compiler.js");
-mock.module("./bundler/app-compiler.js", () => ({
-  ...actualAppCompiler,
-  compileApp: mock(() => Promise.resolve({ ok: true })),
-}));
-const actualAppIconGenerator = await import("./media/app-icon-generator.js");
-mock.module("./media/app-icon-generator.js", () => ({
-  ...actualAppIconGenerator,
-  generateAppIcon: mock(() => Promise.resolve()),
-}));
-const actualPublishedAppUpdater =
-  await import("./services/published-app-updater.js");
-mock.module("./services/published-app-updater.js", () => ({
-  ...actualPublishedAppUpdater,
-  updatePublishedAppDeployment: mock(() => Promise.resolve()),
-}));
-const actualConversationSurfaces =
-  await import("./daemon/conversation-surfaces.js");
-mock.module("./daemon/conversation-surfaces.js", () => ({
-  ...actualConversationSurfaces,
-  refreshSurfacesForApp: mock(() => {}),
-}));
 const mockIsDoordashCommand = mock(() => false);
 const mockUpdateDoordashProgress = mock(() => {});
-const actualDoordashSteps = await import("./daemon/doordash-steps.js");
-mock.module("./daemon/doordash-steps.js", () => ({
+const actualDoordashSteps = await import("./doordash-steps.js");
+mock.module("./doordash-steps.js", () => ({
   ...actualDoordashSteps,
   isDoordashCommand: mockIsDoordashCommand,
   updateDoordashProgress: mockUpdateDoordashProgress,
@@ -68,16 +41,15 @@ mock.module("./daemon/doordash-steps.js", () => ({
 // `const log = getLogger(...)`.
 // ---------------------------------------------------------------------------
 
-import type { SideEffectContext } from "./daemon/tool-side-effects.js";
+import type { SideEffectContext } from "./tool-side-effects.js";
 
-const { runPostExecutionSideEffects } =
-  await import("./daemon/tool-side-effects.js");
+const { runPostExecutionSideEffects } = await import("./tool-side-effects.js");
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-const { Conversation } = await import("./daemon/conversation.js");
+const { Conversation } = await import("./conversation.js");
 const dummySideEffectCtx: SideEffectContext = {
   ctx: new Conversation(
     "tool-side-effect-test",

@@ -1828,3 +1828,137 @@ describe("host shell execution and proxy delegation", () => {
     });
   });
 });
+
+describe("AbortSignal handling", () => {
+  beforeEach(() => {
+    useRealSpawn = true;
+  });
+  afterEach(() => {
+    useRealSpawn = false;
+  });
+  const testDirs: string[] = [];
+
+  function makeTempDir(): string {
+    const dir = realpathSync(
+      mkdtempSync(join(tmpdir(), "abort-cleanup-test-")),
+    );
+    testDirs.push(dir);
+    return dir;
+  }
+
+  function makeToolContext(workingDir: string, signal?: AbortSignal) {
+    return {
+      workingDir,
+      conversationId: "test-conv",
+      trustClass: "guardian" as const,
+      signal,
+    };
+  }
+  afterEach(() => {
+    for (const dir of testDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  describe("shell tool — process cleanup on AbortSignal", () => {
+    test("kills the child process when AbortSignal fires mid-execution", async () => {
+      const { hostShellTool } = await import("./host-shell.js");
+      const dir = makeTempDir();
+      const ac = new AbortController();
+
+      const promise = hostShellTool.execute(
+        { command: "sleep 30", reason: "test" },
+        makeToolContext(dir, ac.signal),
+      );
+
+      // Allow the child process to start before aborting.
+      await new Promise((r) => setTimeout(r, 100));
+      ac.abort();
+
+      const result = await promise;
+
+      // The process was killed by SIGKILL, so it exits non-zero.
+      expect(result.isError).toBe(true);
+    });
+
+    test("kills the child process immediately when signal is already aborted", async () => {
+      const { hostShellTool } = await import("./host-shell.js");
+      const dir = makeTempDir();
+      const ac = new AbortController();
+      ac.abort(); // pre-aborted
+
+      const result = await hostShellTool.execute(
+        { command: "sleep 30", reason: "test" },
+        makeToolContext(dir, ac.signal),
+      );
+
+      expect(result.isError).toBe(true);
+    });
+
+    test("completes normally when abort signal never fires", async () => {
+      const { hostShellTool } = await import("./host-shell.js");
+      const dir = makeTempDir();
+      const ac = new AbortController();
+
+      const result = await hostShellTool.execute(
+        { command: "echo completed", reason: "test" },
+        makeToolContext(dir, ac.signal),
+      );
+
+      expect(result.isError).toBe(false);
+      expect(result.content).toContain("completed");
+      // Ensure aborting after completion doesn't cause errors.
+      ac.abort();
+    });
+
+    test("removes the abort listener after process exits normally", async () => {
+      const { hostShellTool } = await import("./host-shell.js");
+      const dir = makeTempDir();
+      const ac = new AbortController();
+
+      await hostShellTool.execute(
+        { command: "echo done", reason: "test" },
+        makeToolContext(dir, ac.signal),
+      );
+
+      // After the process exits the abort listener should be removed.
+      // AbortSignal.eventCounts is not universally available, but we can
+      // verify the listener doesn't hold a reference by aborting and
+      // confirming no error is thrown from a dangling handler.
+      expect(() => ac.abort()).not.toThrow();
+    });
+
+    test("abort during long-running output does not leave orphaned listeners", async () => {
+      const { hostShellTool } = await import("./host-shell.js");
+      const dir = makeTempDir();
+      const ac = new AbortController();
+      const chunks: string[] = [];
+
+      const promise = hostShellTool.execute(
+        {
+          command: "for i in 1 2 3 4 5; do echo $i; sleep 2; done",
+          reason: "test",
+        },
+        {
+          ...makeToolContext(dir, ac.signal),
+          onOutput: (c: string) => chunks.push(c),
+        },
+      );
+
+      // Wait for the first chunk to arrive before aborting.
+      await new Promise<void>((resolve) => {
+        const interval = setInterval(() => {
+          if (chunks.length > 0) {
+            clearInterval(interval);
+            resolve();
+          }
+        }, 50);
+      });
+
+      ac.abort();
+      const result = await promise;
+
+      // Process was killed.
+      expect(result.isError).toBe(true);
+    });
+  });
+});

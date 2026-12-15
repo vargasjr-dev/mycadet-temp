@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, mock, test } from "bun:test";
 
 // Gateway guardian-delivery list drives both getGuardianBinding and isGuardian:
 // null = couldn't determine, [] = authoritative unbound, one active entry =
@@ -134,4 +136,63 @@ describe("isGuardian", () => {
       false,
     );
   });
+});
+
+it("guardianPrincipalId is typed as string | null in GuardianBinding, and reads never coerce null to ''", () => {
+  const source = readFileSync(
+    join(import.meta.dir, "channel-verification-service.ts"),
+    "utf-8",
+  );
+
+  // Extract the GuardianBinding interface block
+  const ifaceStart = source.indexOf("export interface GuardianBinding");
+  expect(ifaceStart).toBeGreaterThan(-1);
+
+  const blockStart = source.indexOf("{", ifaceStart);
+  let braceDepth = 0;
+  let blockEnd = blockStart;
+  for (let i = blockStart; i < source.length; i++) {
+    if (source[i] === "{") {
+      braceDepth++;
+    }
+    if (source[i] === "}") {
+      braceDepth--;
+    }
+    if (braceDepth === 0) {
+      blockEnd = i + 1;
+      break;
+    }
+  }
+  const block = source.slice(blockStart, blockEnd);
+
+  const principalLine = block
+    .split("\n")
+    .find((l) => l.includes("guardianPrincipalId"));
+  expect(
+    principalLine,
+    "Expected to find guardianPrincipalId in GuardianBinding",
+  ).toBeDefined();
+
+  // Must be `guardianPrincipalId: string | null` — a gateway guardian row
+  // with no principal is UNRESOLVED. Callers repair via the cadet anchor
+  // or fail closed; a plain `string` type invites `?? ""` coercion, which
+  // creates undecidable guardian requests (LUM-2665).
+  expect(
+    principalLine!.includes("string | null") ||
+      principalLine!.includes("null | string"),
+    "guardianPrincipalId must be typed `string | null` in GuardianBinding " +
+      "so a missing gateway principal surfaces as unresolved. " +
+      `Found: "${principalLine!.trim()}"`,
+  ).toBe(true);
+
+  // The synthesizing read must never mask a missing principal as "".
+  const serviceSource = readFileSync(
+    join(import.meta.dir, "channel-verification-service.ts"),
+    "utf-8",
+  );
+  expect(
+    serviceSource.includes('principalId ?? ""'),
+    "getGuardianBinding must not coerce a missing gateway principal to " +
+      '"" — surface null and let callers repair or fail closed.',
+  ).toBe(false);
 });

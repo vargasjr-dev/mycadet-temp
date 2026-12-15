@@ -5,7 +5,7 @@
  * listing can come back for a different type than the one asked for. These
  * tests pin that the command says which type it is showing instead of printing
  * a table that looks like it was asked for by name. Tool projection itself is
- * covered daemon-side in `tools-get-route.test.ts`.
+ * covered daemon-side in `runtime/routes/settings-routes.test.ts`.
  */
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
@@ -19,14 +19,14 @@ interface IpcResult {
 
 let ipcResponse: IpcResult = { ok: true, result: undefined };
 
-mock.module("./ipc/cli-client.js", () => ({
+mock.module("../../ipc/cli-client.js", () => ({
   cliIpcCall: async () => ipcResponse,
   exitFromIpcResult: () => {
     throw new Error("unexpected IPC failure");
   },
 }));
 
-const { registerToolsCommand } = await import("./cli/commands/tools.js");
+const { registerToolsCommand } = await import("./tools.js");
 
 const TOOL_ENTRY = {
   name: "file_read",

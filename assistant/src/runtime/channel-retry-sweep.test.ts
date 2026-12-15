@@ -1,8 +1,23 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, mock, test } from "bun:test";
 
 import { asc, eq } from "drizzle-orm";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import {
+  clearConversations,
+  setConversation,
+} from "../daemon/conversation-registry.js";
+import type { TrustContext } from "../daemon/trust-context-types.js";
+import { getDb } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import {
+  channelInboundEvents,
+  messages,
+} from "../persistence/schema/conversations.js";
+import { sweepFailedEvents } from "./channel-retry-sweep.js";
 import type { RuntimeMessageConversationOptions } from "./http-types.js";
 
 const deliveryCalls: Array<{
@@ -96,20 +111,7 @@ mock.module("./gateway-client.js", () => ({
   },
 }));
 
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import {
-  clearConversations,
-  setConversation,
-} from "../daemon/conversation-registry.js";
-import type { TrustContext } from "../daemon/trust-context-types.js";
-import { getDb } from "../persistence/db-connection.js";
-import { initializeDb } from "../persistence/db-init.js";
 import * as deliveryCrud from "../persistence/delivery-crud.js";
-import {
-  channelInboundEvents,
-  messages,
-} from "../persistence/schema/conversations.js";
-import { sweepFailedEvents } from "./channel-retry-sweep.js";
 
 await initializeDb();
 
@@ -1544,4 +1546,50 @@ describe("channel-retry-sweep", () => {
     expect(row?.processingStatus).toBe("failed"); // never dead_letter
     expect(row?.processingAttempts).toBe(1); // still unburned
   });
+});
+
+it("channel retry sweep parser does not reference actorRole", () => {
+  const source = readFileSync(
+    join(import.meta.dir, "channel-retry-sweep.ts"),
+    "utf-8",
+  );
+
+  // The parseTrustRuntimeContext function must use strict trustClass
+  // parsing only — no legacy actorRole fallback.
+  const parserStart = source.indexOf("function parseTrustRuntimeContext");
+  expect(parserStart).toBeGreaterThan(-1);
+
+  // Find the end of the function (next function-level declaration or EOF)
+  const parserBody = source.slice(parserStart);
+  const nextFn = parserBody.indexOf("\nexport ", 1);
+  const parserSource = nextFn > 0 ? parserBody.slice(0, nextFn) : parserBody;
+
+  expect(
+    parserSource.includes("actorRole"),
+    "parseTrustRuntimeContext must not reference `actorRole`. " +
+      "The retry sweep uses strict `trustClass` parsing — no legacy actorRole fallback.",
+  ).toBe(false);
+});
+
+// -----------------------------------------------------------------------
+// (d) Retry sweep never passes undefined trustContext to processMessage
+// -----------------------------------------------------------------------
+
+it("retry sweep always provides an explicit trustContext (never undefined)", () => {
+  const source = readFileSync(
+    join(import.meta.dir, "channel-retry-sweep.ts"),
+    "utf-8",
+  );
+
+  // The sweep must synthesize a trust context when trustCtx is absent,
+  // so `trustContext` should never be conditionally undefined at the
+  // processMessage callsite. Look for the pattern that ensures this:
+  // a `const trustContext: TrustContext = parsedTrustContext ?? {`
+  // fallback that synthesizes trustClass: 'unknown'.
+  expect(
+    source.includes('trustClass: "unknown"'),
+    "The retry sweep must synthesize an explicit `trustClass: 'unknown'` context " +
+      "when trustCtx is absent from stored payloads. This prevents downstream " +
+      "defaults from granting implicit guardian trust on replay.",
+  ).toBe(true);
 });
