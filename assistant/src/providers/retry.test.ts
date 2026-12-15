@@ -1,9 +1,37 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { CODE_DEFAULT_PROFILE_ENTRIES } from "../config/default-profile-catalog.js";
+import { getDb } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { resetSubagentAttributionCacheForTests } from "../usage/subagent-attribution.js";
+import { ProviderError } from "../util/errors.js";
+import * as retryUtil from "../util/retry.js";
+import {
+  recordFallbackServed,
+  resetFallbackBreaker,
+  shouldSkipPrimary,
+} from "./fallback-breaker.js";
+import { malformedToolCallError } from "./malformed-tool-call.js";
+import { RetryProvider } from "./retry.js";
+import type {
+  Message,
+  Provider,
+  ProviderResponse,
+  SendMessageOptions,
+} from "./types.js";
+import { ContextOverflowError } from "./types.js";
 
 // ── Module mocks ────────────────────────────────────────────────────────────
 //
@@ -30,18 +58,6 @@ mock.module("./registry.js", () => ({
 }));
 
 // ── Imports (after mocks) ───────────────────────────────────────────────────
-
-import { CODE_DEFAULT_PROFILE_ENTRIES } from "../config/default-profile-catalog.js";
-import { getDb } from "../persistence/db-connection.js";
-import { initializeDb } from "../persistence/db-init.js";
-import { resetSubagentAttributionCacheForTests } from "../usage/subagent-attribution.js";
-import { RetryProvider } from "./retry.js";
-import type {
-  Message,
-  Provider,
-  ProviderResponse,
-  SendMessageOptions,
-} from "./types.js";
 
 // Side-effect import: ensures `provider-send-message.ts` (and its transitive
 // `connection-resolution` + `registry`) are loaded in a deterministic order
@@ -1858,5 +1874,1777 @@ describe("retry normalization for verbosity", () => {
       config: { callSite: "mainAgent", verbosity: "high" },
     });
     expect(lastConfig()?.verbosity).toBe("high");
+  });
+});
+
+// ── Fixtures ────────────────────────────────────────────────────────────────
+
+const MESSAGES: Message[] = [
+  { role: "user", content: [{ type: "text", text: "hi" }] },
+];
+
+// Primary route resolves through the active profile; the fallback forces the
+// backup profile via `overrideProfile` + `forceOverrideProfile`, so the
+// backup's model/maxTokens must win on the re-normalized options.
+const LLM_FIXTURE = {
+  profiles: {
+    "primary-profile": {
+      source: "user",
+      provider: "openai",
+      model: "primary-model",
+      maxTokens: 1111,
+    },
+    "backup-profile": {
+      source: "user",
+      provider: "anthropic",
+      model: "backup-model",
+      maxTokens: 2222,
+    },
+  },
+  activeProfile: "primary-profile",
+};
+
+function okResponse(model: string): ProviderResponse {
+  return {
+    content: [{ type: "text", text: "ok" }],
+    model,
+    usage: { inputTokens: 1, outputTokens: 1 },
+    stopReason: "end_turn",
+  };
+}
+
+/** Primary stub that always throws `makeError()`. */
+function failingProvider(
+  name: string,
+  makeError: () => unknown,
+): { provider: Provider; calls: () => number } {
+  let calls = 0;
+  const provider: Provider = {
+    name,
+    sendMessage: async () => {
+      calls += 1;
+      throw makeError();
+    },
+  };
+  return { provider, calls: () => calls };
+}
+
+/** Backup stub that records the options it was sent and serves a response. */
+function backupProvider(
+  name = "anthropic",
+  opts: { supportsNativeWebSearch?: boolean } = {},
+): {
+  provider: Provider;
+  calls: () => number;
+  seenConfig: () => NonNullable<SendMessageOptions["config"]>;
+  seenToolNames: () => string[];
+} {
+  let calls = 0;
+  let seen: SendMessageOptions | undefined;
+  const provider: Provider = {
+    name,
+    ...(opts.supportsNativeWebSearch === undefined
+      ? {}
+      : { supportsNativeWebSearch: opts.supportsNativeWebSearch }),
+    sendMessage: async (_messages: Message[], options?: SendMessageOptions) => {
+      calls += 1;
+      seen = options;
+      const config = options?.config;
+      return okResponse(config?.model ?? "unresolved");
+    },
+  };
+  return {
+    provider,
+    calls: () => calls,
+    seenConfig: () => seen?.config ?? {},
+    seenToolNames: () => (seen?.tools ?? []).map((tool) => tool.name),
+  };
+}
+
+function makeRoute(
+  provider: Provider,
+  {
+    overrideProfile = "backup-profile",
+    forwardUsageAttributionHeaders = true,
+  }: {
+    overrideProfile?: string;
+    forwardUsageAttributionHeaders?: boolean;
+  } = {},
+): {
+  resolveFallbackRoute: (
+    failedOptions: SendMessageOptions | undefined,
+  ) => Promise<{
+    provider: Provider;
+    overrideProfile: string;
+    forwardUsageAttributionHeaders: boolean;
+  } | null>;
+  calls: () => number;
+} {
+  let calls = 0;
+  return {
+    resolveFallbackRoute: async () => {
+      calls += 1;
+      return { provider, overrideProfile, forwardUsageAttributionHeaders };
+    },
+    calls: () => calls,
+  };
+}
+
+async function captureError(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected the promise to reject");
+}
+
+// ── Tests ───────────────────────────────────────────────────────────────────
+
+describe("RetryProvider fallback-route escalation", () => {
+  let restoreSleep: () => void;
+  beforeEach(() => {
+    const sleep = spyOn(retryUtil, "sleep").mockResolvedValue(undefined);
+    restoreSleep = () => sleep.mockRestore();
+    setConfig("llm", LLM_FIXTURE);
+    // The circuit breaker remembers a served fallback for the whole process, so
+    // a case that escalates would otherwise make the next case skip its primary.
+    resetFallbackBreaker();
+  });
+
+  afterEach(() => {
+    restoreSleep();
+    resetFallbackBreaker();
+  });
+
+  test("retries exhaust on 503 → callback invoked once, backup serves, headers restamped", async () => {
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("Service Unavailable", "openai", 503),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      forwardUsageAttributionHeaders: true,
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    // Full retry budget burned on the primary before escalating.
+    expect(primary.calls()).toBe(1 + retryUtil.DEFAULT_MAX_RETRIES);
+    expect(route.calls()).toBe(1);
+    expect(backup.calls()).toBe(1);
+    expect(result.model).toBe("backup-model");
+
+    // The re-normalized options carry the backup profile's resolved values...
+    const config = backup.seenConfig();
+    expect(config.model).toBe("backup-model");
+    expect(config.max_tokens).toBe(2222);
+    // ...with routing keys stripped before the fallback provider sees them.
+    expect(config.callSite).toBeUndefined();
+    expect(config.overrideProfile).toBeUndefined();
+    expect(config.forceOverrideProfile).toBeUndefined();
+    // Usage-attribution headers come from the backup resolution so platform
+    // usage events attribute degraded traffic to the backup profile.
+    const headers = config.usageAttributionHeaders;
+    expect(headers?.["X-Cadet-Inference-Profile"]).toBe("backup-profile");
+    expect(headers?.["X-Cadet-Resolved-Model"]).toBe("backup-model");
+    expect(headers?.["X-Cadet-Resolved-Provider"]).toBe("anthropic");
+  });
+
+  test("401 invalid_credentials after refresh fails → falls back without burning the retry budget", async () => {
+    const primary = failingProvider(
+      "openai",
+      () =>
+        new ProviderError("Unauthorized", "openai", 401, {
+          reason: "invalid_credentials",
+        }),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    let refreshCalls = 0;
+    const wrapped = new RetryProvider(primary.provider, {
+      credentialSource: "cadet-cloud",
+      refreshCredentialProvider: async () => {
+        refreshCalls += 1;
+        return null;
+      },
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    // The existing credential-refresh path ran first; the 401 is
+    // non-retryable, so the primary was attempted exactly once.
+    expect(refreshCalls).toBe(1);
+    expect(primary.calls()).toBe(1);
+    expect(route.calls()).toBe(1);
+    expect(result.model).toBe("backup-model");
+  });
+
+  test.each(["byok", "oauth-subscription", "no-auth", undefined] as const)(
+    "401 invalid_credentials on a %s route → callback never invoked, auth error surfaces",
+    async (credentialSource) => {
+      // The credential eligibility case is restricted to `cadet-cloud`
+      // routes. A broken personal credential must surface so the user can
+      // fix it, not silently reroute to a differently billed backup.
+      const authError = new ProviderError("Unauthorized", "openai", 401, {
+        reason: "invalid_credentials",
+      });
+      const primary = failingProvider("openai", () => authError);
+      const route = makeRoute(backupProvider().provider);
+      const wrapped = new RetryProvider(primary.provider, {
+        ...(credentialSource !== undefined ? { credentialSource } : {}),
+        resolveFallbackRoute: route.resolveFallbackRoute,
+      });
+
+      const thrown = await captureError(
+        wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+      );
+
+      expect(thrown).toBe(authError);
+      expect(primary.calls()).toBe(1);
+      expect(route.calls()).toBe(0);
+    },
+  );
+
+  test("404 model-not-found (non-retryable) → falls back immediately", async () => {
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    expect(primary.calls()).toBe(1);
+    expect(route.calls()).toBe(1);
+    expect(result.model).toBe("backup-model");
+  });
+
+  test.each(["unknown", undefined] as const)(
+    "404 with reason %s → status fallback applies, backup serves",
+    async (reason) => {
+      const primary = failingProvider(
+        "openai",
+        () =>
+          new ProviderError("not found", "openai", 404, {
+            ...(reason !== undefined ? { reason } : {}),
+          }),
+      );
+      const backup = backupProvider();
+      const route = makeRoute(backup.provider);
+      const wrapped = new RetryProvider(primary.provider, {
+        resolveFallbackRoute: route.resolveFallbackRoute,
+      });
+
+      const result = await wrapped.sendMessage(MESSAGES, {
+        config: { callSite: "mainAgent" },
+      });
+
+      expect(route.calls()).toBe(1);
+      expect(result.model).toBe("backup-model");
+    },
+  );
+
+  test("404 with provider-classified reason model_not_found → falls back immediately", async () => {
+    const primary = failingProvider(
+      "openai",
+      () =>
+        new ProviderError("model not found", "openai", 404, {
+          reason: "model_not_found",
+        }),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    expect(primary.calls()).toBe(1);
+    expect(route.calls()).toBe(1);
+    expect(result.model).toBe("backup-model");
+  });
+
+  test("404 with a definitive non-model reason (bad_request) → callback never invoked", async () => {
+    // Anthropic classifies a 404 without a model signal as `bad_request`: a
+    // missing gateway resource or other deterministic request failure. The
+    // provider-stamped semantic reason takes precedence over the raw status,
+    // so the request must surface its real error instead of switching routes.
+    const requestError = new ProviderError("not found", "anthropic", 404, {
+      reason: "bad_request",
+    });
+    const primary = failingProvider("anthropic", () => requestError);
+    const route = makeRoute(backupProvider().provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    expect(thrown).toBe(requestError);
+    expect(primary.calls()).toBe(1);
+    expect(route.calls()).toBe(0);
+  });
+
+  test("cloud proxy preflight 400 for a retired model → falls back immediately", async () => {
+    const primary = failingProvider(
+      "openai",
+      () =>
+        new ProviderError(
+          "Model 'gpt-old' is not yet supported on the Cadet hosted service.",
+          "openai",
+          400,
+        ),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    expect(primary.calls()).toBe(1);
+    expect(route.calls()).toBe(1);
+    expect(result.model).toBe("backup-model");
+  });
+
+  test("plain 400 (request problem) → callback never invoked", async () => {
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("invalid request", "openai", 400),
+    );
+    const route = makeRoute(backupProvider().provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    if (!(thrown instanceof ProviderError)) {
+      throw new Error("Expected a provider error");
+    }
+    expect(thrown.statusCode).toBe(400);
+    expect(route.calls()).toBe(0);
+  });
+
+  test("context overflow → callback never invoked", async () => {
+    const primary = failingProvider(
+      "openai",
+      () => new ContextOverflowError("prompt too long", "openai"),
+    );
+    const route = makeRoute(backupProvider().provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    expect(thrown).toBeInstanceOf(ContextOverflowError);
+    expect(primary.calls()).toBe(1);
+    expect(route.calls()).toBe(0);
+  });
+
+  test("caller abort → callback never invoked", async () => {
+    const primary = failingProvider(
+      "openai",
+      () =>
+        new ProviderError("Request was aborted.", "openai", undefined, {
+          abortReason: "user_cancelled",
+        }),
+    );
+    const route = makeRoute(backupProvider().provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    if (!(thrown instanceof ProviderError)) {
+      throw new Error("Expected a provider error");
+    }
+    expect(thrown.abortReason).toBe("user_cancelled");
+    expect(primary.calls()).toBe(1);
+    expect(route.calls()).toBe(0);
+  });
+
+  test.each([
+    ["model", "pinned-model"],
+    ["provider", "openai"],
+    ["provider_connection", "cadet"],
+  ] as const)(
+    "explicit config.%s pin + outage-shaped error → callback never invoked, original error rethrown",
+    async (field, value) => {
+      const finalError = new ProviderError(
+        "Service Unavailable",
+        "openai",
+        503,
+      );
+      const primary = failingProvider("openai", () => finalError);
+      const route = makeRoute(backupProvider().provider);
+      const wrapped = new RetryProvider(primary.provider, {
+        resolveFallbackRoute: route.resolveFallbackRoute,
+      });
+
+      const thrown = await captureError(
+        wrapped.sendMessage(MESSAGES, {
+          config: { callSite: "mainAgent", [field]: value },
+        }),
+      );
+
+      expect(thrown).toBe(finalError);
+      expect(route.calls()).toBe(0);
+      expect(thrown).toMatchObject({ retriesExhausted: true });
+    },
+  );
+
+  test.each([
+    ["model", "pinned-model"],
+    ["provider", "openai"],
+  ] as const)(
+    "persisted call-site %s pin + outage-shaped error → callback never invoked",
+    async (field, value) => {
+      setConfig("llm", {
+        ...LLM_FIXTURE,
+        callSites: { mainAgent: { [field]: value } },
+      });
+      const finalError = new ProviderError(
+        "Service Unavailable",
+        "openai",
+        503,
+      );
+      const primary = failingProvider("openai", () => finalError);
+      const route = makeRoute(backupProvider().provider);
+      const wrapped = new RetryProvider(primary.provider, {
+        resolveFallbackRoute: route.resolveFallbackRoute,
+      });
+
+      const thrown = await captureError(
+        wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+      );
+
+      expect(thrown).toBe(finalError);
+      expect(route.calls()).toBe(0);
+    },
+  );
+
+  test("callback returns null (no fallbackProfile) → original error rethrown with retriesExhausted tagging", async () => {
+    const finalError = new ProviderError("Service Unavailable", "openai", 503);
+    const primary = failingProvider("openai", () => finalError);
+    let routeCalls = 0;
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: async () => {
+        routeCalls += 1;
+        return null;
+      },
+    });
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    expect(routeCalls).toBe(1);
+    expect(thrown).toBe(finalError);
+    expect(thrown).toMatchObject({ retriesExhausted: true });
+  });
+
+  test("route returned for a disabled backup profile → no send on the backup adapter, original error rethrown", async () => {
+    // A disabled override profile is skipped by winner selection, which
+    // would resolve back to the primary profile while the request still
+    // dispatches on the backup adapter (provider/model mismatch). The guard
+    // must refuse the fallback send and surface the original error.
+    setConfig("llm", {
+      ...LLM_FIXTURE,
+      profiles: {
+        ...LLM_FIXTURE.profiles,
+        "backup-profile": {
+          ...LLM_FIXTURE.profiles["backup-profile"],
+          status: "disabled",
+        },
+      },
+    });
+    const originalError = new ProviderError("model not found", "openai", 404);
+    const primary = failingProvider("openai", () => originalError);
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    expect(thrown).toBe(originalError);
+    expect(route.calls()).toBe(1);
+    expect(backup.calls()).toBe(0);
+  });
+
+  test("route returned for an incomplete backup profile (no model) → no send on the backup adapter, original error rethrown", async () => {
+    setConfig("llm", {
+      ...LLM_FIXTURE,
+      profiles: {
+        ...LLM_FIXTURE.profiles,
+        "backup-profile": {
+          source: "user",
+          provider: "anthropic",
+        },
+      },
+    });
+    const originalError = new ProviderError("model not found", "openai", 404);
+    const primary = failingProvider("openai", () => originalError);
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    expect(thrown).toBe(originalError);
+    expect(route.calls()).toBe(1);
+    expect(backup.calls()).toBe(0);
+  });
+
+  test("route returned for a mix backup profile → no send on the backup adapter, original error rethrown", async () => {
+    // The fallback schema forbids `fallbackProfile` from referencing a mix,
+    // and RetryProvider must not trust that: a mix backup without a
+    // `selectionSeed` would be re-expanded independently by the apply guard,
+    // the route callback, and the normalization, potentially sending one
+    // arm's model through another arm's provider adapter.
+    setConfig("llm", {
+      profiles: {
+        ...LLM_FIXTURE.profiles,
+        "arm-a": {
+          source: "user",
+          provider: "anthropic",
+          model: "arm-a-model",
+        },
+        "arm-b": {
+          source: "user",
+          provider: "openai",
+          model: "arm-b-model",
+        },
+        "backup-mix": {
+          source: "user",
+          mix: [
+            { profile: "arm-a", weight: 1 },
+            { profile: "arm-b", weight: 1 },
+          ],
+        },
+      },
+      activeProfile: "primary-profile",
+    });
+    const originalError = new ProviderError("model not found", "openai", 404);
+    const primary = failingProvider("openai", () => originalError);
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider, { overrideProfile: "backup-mix" });
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    expect(thrown).toBe(originalError);
+    expect(route.calls()).toBe(1);
+    expect(backup.calls()).toBe(0);
+  });
+
+  test("backup also fails → original error is preserved, no second fallback attempt", async () => {
+    const originalError = new ProviderError("model not found", "openai", 404);
+    const primary = failingProvider("openai", () => originalError);
+    const fallbackError = new ProviderError("backup down", "anthropic", 500);
+    const backup = failingProvider("anthropic", () => fallbackError);
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    expect(thrown).toBe(originalError);
+    expect(originalError.cause).toBeUndefined();
+    expect(route.calls()).toBe(1);
+    expect(backup.calls()).toBe(1);
+  });
+
+  test("failed recovery probe and backup surface the probe error without retrying the primary", async () => {
+    const originalError = new ProviderError(
+      "Service Unavailable",
+      "openai",
+      503,
+    );
+    const primary = failingProvider("openai", () => originalError);
+    const backupError = new ProviderError("invalid request", "anthropic", 400);
+    const backup = failingProvider("anthropic", () => backupError);
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+    recordFallbackServed({ upstream: "openai" }, Date.now() - 11 * 60_000);
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    expect(thrown).toBe(originalError);
+    expect(primary.calls()).toBe(1);
+    expect(route.calls()).toBe(1);
+    expect(backup.calls()).toBe(1);
+  });
+
+  test("malformed tool call exhausts retries → backup serves, breaker stays closed", async () => {
+    const primary = failingProvider("openai", () =>
+      malformedToolCallError("openai", "MALFORMED_FUNCTION_CALL"),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    expect(primary.calls()).toBe(1 + retryUtil.DEFAULT_MAX_RETRIES);
+    expect(backup.calls()).toBe(1);
+    expect(result.model).toBe("backup-model");
+    expect(shouldSkipPrimary({ upstream: "openai" })).toBe(false);
+  });
+
+  test("resolveFallbackRoute unset → behavior unchanged (original error rethrown)", async () => {
+    const finalError = new ProviderError("Service Unavailable", "openai", 503);
+    const primary = failingProvider("openai", () => finalError);
+    const wrapped = new RetryProvider(primary.provider);
+
+    const thrown = await captureError(
+      wrapped.sendMessage(MESSAGES, { config: { callSite: "mainAgent" } }),
+    );
+
+    expect(thrown).toBe(finalError);
+    expect(primary.calls()).toBe(1 + retryUtil.DEFAULT_MAX_RETRIES);
+  });
+
+  test("explicit max_tokens/effort/thinking are cleared so the backup profile's values win", async () => {
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    await wrapped.sendMessage(MESSAGES, {
+      config: {
+        callSite: "mainAgent",
+        max_tokens: 42,
+        effort: "low",
+        thinking: { type: "disabled" },
+      },
+    });
+
+    const config = backup.seenConfig();
+    expect(config.model).toBe("backup-model");
+    // The explicit per-call cap was cleared; the backup profile's resolved
+    // maxTokens applies instead.
+    expect(config.max_tokens).toBe(2222);
+    expect(config.effort).not.toBe("low");
+  });
+
+  test("route with forwardUsageAttributionHeaders false → no X-Cadet-* headers reach the backup adapter, even when the primary forwards them", async () => {
+    // A managed primary (forwarding enabled) falling back to a BYOK or other
+    // third-party adapter must not leak billing metadata: the fallback
+    // normalization follows the ROUTE's policy, not the primary's.
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider, {
+      forwardUsageAttributionHeaders: false,
+    });
+    const wrapped = new RetryProvider(primary.provider, {
+      forwardUsageAttributionHeaders: true,
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    expect(result.model).toBe("backup-model");
+    expect(backup.seenConfig().usageAttributionHeaders).toBeUndefined();
+  });
+
+  test("route with forwardUsageAttributionHeaders true → headers present and reflect the backup profile, even when the primary does not forward them", async () => {
+    // A non-managed primary (forwarding disabled) falling back to the
+    // cloud proxy must include the required attribution headers.
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider, {
+      forwardUsageAttributionHeaders: true,
+    });
+    const wrapped = new RetryProvider(primary.provider, {
+      forwardUsageAttributionHeaders: false,
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    expect(result.model).toBe("backup-model");
+    const headers = backup.seenConfig().usageAttributionHeaders;
+    expect(headers?.["X-Cadet-Inference-Profile"]).toBe("backup-profile");
+    expect(headers?.["X-Cadet-Resolved-Model"]).toBe("backup-model");
+    expect(headers?.["X-Cadet-Resolved-Provider"]).toBe("anthropic");
+  });
+
+  test("fallback response without actualProvider → stamped with the backup provider's name", async () => {
+    // The outer call-site router attributes success by `actualProvider`;
+    // without the stamp it would record the fallback under the failed
+    // primary provider and apply the wrong pricing.
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    expect(result.actualProvider).toBe("anthropic");
+  });
+
+  test("fallback response with adapter-set actualProvider → preserved, not overwritten", async () => {
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup: Provider = {
+      name: "anthropic",
+      sendMessage: async () => ({
+        ...okResponse("backup-model"),
+        actualProvider: "openrouter/anthropic",
+      }),
+    };
+    const route = makeRoute(backup);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    expect(result.actualProvider).toBe("openrouter/anthropic");
+  });
+
+  test("fallback response → stamped with the backup profile key so usage tracking attributes it correctly", async () => {
+    // The outer UsageTrackingProvider resolves `inferenceProfile` from the
+    // ORIGINAL request options, which still carry the failed primary's
+    // resolution. The stamp is what lets the usage event bill the fallback
+    // serve under the backup profile.
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider();
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    expect(result.actualInferenceProfile).toBe("backup-profile");
+  });
+
+  test("fallback response with a wrapper-set actualInferenceProfile → preserved, not overwritten", async () => {
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup: Provider = {
+      name: "anthropic",
+      sendMessage: async () => ({
+        ...okResponse("backup-model"),
+        actualInferenceProfile: "inner-specific-profile",
+      }),
+    };
+    const route = makeRoute(backup);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    const result = await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+    });
+
+    expect(result.actualInferenceProfile).toBe("inner-specific-profile");
+  });
+
+  test("native web search sentinel is dropped when the backup cannot serve it", async () => {
+    // The caller appended the sentinel from the PRIMARY route's capability, so
+    // a backup without server-side search would answer with a tool call
+    // nothing can execute. Degraded mode loses native search, not the turn.
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider("gemini", { supportsNativeWebSearch: false });
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent", nativeWebSearchSentinel: true },
+      tools: [
+        {
+          name: "read_file",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+        {
+          name: "web_search",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+      ],
+    });
+
+    expect(backup.calls()).toBe(1);
+    expect(backup.seenToolNames()).toEqual(["read_file"]);
+  });
+
+  test("native web search sentinel survives when the backup serves it too", async () => {
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider("anthropic", {
+      supportsNativeWebSearch: true,
+    });
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent", nativeWebSearchSentinel: true },
+      tools: [
+        {
+          name: "read_file",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+        {
+          name: "web_search",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+      ],
+    });
+
+    expect(backup.seenToolNames()).toEqual(["read_file", "web_search"]);
+  });
+
+  test("an app-executed web_search tool survives the fallback untouched", async () => {
+    // With a search backend such as Brave or the cloud search proxy, the
+    // daemon executes `web_search` itself and the caller sets no sentinel
+    // marker. Filtering it by name would strip a capability the backup can
+    // still serve, so the tool list has to carry over unchanged.
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider("gemini", { supportsNativeWebSearch: false });
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent" },
+      tools: [
+        {
+          name: "read_file",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+        {
+          name: "web_search",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+      ],
+    });
+
+    expect(backup.seenToolNames()).toEqual(["read_file", "web_search"]);
+  });
+
+  test("a tool-less call site loses the tool_choice paired with the sentinel", async () => {
+    // `AgentLoop` sets `tool_choice: { type: "auto" }` under the same condition
+    // that appends the sentinel, so a call site with no tools of its own sends
+    // the sentinel as its ONLY tool. Filtering it and leaving the tool_choice
+    // behind puts a choice with nothing to choose from on the wire, which
+    // Anthropic rejects outright: a recoverable outage would become a hard 400
+    // on the backup.
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider("gemini", { supportsNativeWebSearch: false });
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    await wrapped.sendMessage(MESSAGES, {
+      config: {
+        callSite: "mainAgent",
+        nativeWebSearchSentinel: true,
+        tool_choice: { type: "auto" },
+      },
+      tools: [
+        {
+          name: "web_search",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+      ],
+    });
+
+    expect(backup.calls()).toBe(1);
+    expect(backup.seenToolNames()).toEqual([]);
+    expect(backup.seenConfig().tool_choice).toBeUndefined();
+  });
+
+  test("a tool_choice survives the fallback whenever a tool is left to choose", async () => {
+    // The rule is deliberately narrow. A conversation-level `toolChoice` takes
+    // precedence over the sentinel's `auto` in `AgentLoop`, so it is caller
+    // intent a route change must not quietly discard, and the request it
+    // produces is valid on every wire.
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider("gemini", { supportsNativeWebSearch: false });
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    await wrapped.sendMessage(MESSAGES, {
+      config: {
+        callSite: "mainAgent",
+        nativeWebSearchSentinel: true,
+        tool_choice: { type: "tool", name: "read_file" },
+      },
+      tools: [
+        {
+          name: "read_file",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+        {
+          name: "web_search",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+      ],
+    });
+
+    expect(backup.seenToolNames()).toEqual(["read_file"]);
+    expect(backup.seenConfig().tool_choice).toEqual({
+      type: "tool",
+      name: "read_file",
+    });
+  });
+
+  test("a tool_choice survives when the sentinel was never filtered", async () => {
+    // A backup that serves native search keeps the whole list, so nothing about
+    // the caller's config changes either.
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider("anthropic", {
+      supportsNativeWebSearch: true,
+    });
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    await wrapped.sendMessage(MESSAGES, {
+      config: {
+        callSite: "mainAgent",
+        nativeWebSearchSentinel: true,
+        tool_choice: { type: "auto" },
+      },
+      tools: [
+        {
+          name: "web_search",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+      ],
+    });
+
+    expect(backup.seenToolNames()).toEqual(["web_search"]);
+    expect(backup.seenConfig().tool_choice).toEqual({ type: "auto" });
+  });
+
+  test("the sentinel marker never reaches the provider wire config", async () => {
+    const primary = failingProvider(
+      "openai",
+      () => new ProviderError("model not found", "openai", 404),
+    );
+    const backup = backupProvider("gemini", { supportsNativeWebSearch: false });
+    const route = makeRoute(backup.provider);
+    const wrapped = new RetryProvider(primary.provider, {
+      resolveFallbackRoute: route.resolveFallbackRoute,
+    });
+
+    await wrapped.sendMessage(MESSAGES, {
+      config: { callSite: "mainAgent", nativeWebSearchSentinel: true },
+      tools: [
+        {
+          name: "web_search",
+          description: "d",
+          input_schema: { type: "object" },
+        },
+      ],
+    });
+
+    expect(backup.seenConfig().nativeWebSearchSentinel).toBeUndefined();
+  });
+});
+
+describe("retry normalization: adaptive-only thinking models", () => {
+  test("drops resolved thinking: disabled for Claude Fable", async () => {
+    // GIVEN a call-site config that disables thinking for an adaptive-only
+    // Fable model (the call-site tweak is applied last, so it determines the
+    // resolved provider/model/thinking)
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-fable-5",
+          thinking: { enabled: false },
+          effort: "high",
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN a request resolves through the call-site config
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+
+    // THEN the disabled thinking config is dropped so Fable falls back to its
+    // always-on adaptive thinking instead of 400-ing
+    expect(lastConfig()?.thinking).toBeUndefined();
+    // AND effort is still forwarded
+    expect(lastConfig()?.effort).toBe("high");
+  });
+
+  test("drops explicit thinking: disabled from pass-through callers for Fable", async () => {
+    // GIVEN a pass-through caller supplying the wire-shape disabled config
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN sending against a Fable model
+    await provider.sendMessage([userMessage], {
+      config: {
+        model: "claude-fable-5",
+        thinking: { type: "disabled" },
+      },
+    });
+
+    // THEN the disabled thinking config is dropped
+    expect(lastConfig()?.thinking).toBeUndefined();
+  });
+
+  test("drops disabled thinking for OpenRouter-proxied Fable", async () => {
+    // GIVEN a call-site config disabling thinking on the OpenRouter-proxied
+    // Fable id
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "openrouter",
+          model: "anthropic/claude-fable-5",
+          thinking: { enabled: false },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("openrouter");
+
+    // WHEN a request resolves through the call-site config
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+
+    // THEN the disabled thinking config is dropped
+    expect(lastConfig()?.thinking).toBeUndefined();
+  });
+
+  test("preserves adaptive thinking for Fable", async () => {
+    // GIVEN a call-site config that enables thinking for a Fable model
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-fable-5",
+          thinking: { enabled: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN a request resolves through the call-site config
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+
+    // THEN adaptive thinking is preserved (only disabled is dropped)
+    expect(lastConfig()?.thinking).toEqual({ type: "adaptive" });
+  });
+
+  test("preserves effort when dropping stale disabled thinking for Fireworks GLM 5.3", async () => {
+    // GIVEN a profile that kept `thinking: { enabled: false }` after switching
+    // to an always-on GLM 5.3 model, plus an explicit effort
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "fireworks",
+          model: "accounts/fireworks/models/glm-5p3",
+          thinking: { enabled: false },
+          effort: "high",
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("fireworks");
+
+    // WHEN a request resolves through the call-site config
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+
+    // THEN the disabled thinking is dropped BEFORE it can be encoded as
+    // `effort: "none"` (which GLM 5.3 rejects), and the chosen effort survives
+    expect(lastConfig()?.thinking).toBeUndefined();
+    expect(lastConfig()?.effort).toBe("high");
+  });
+
+  test("does not generate the opt-out effort for GLM 5.3 Flash with disabled thinking", async () => {
+    // GIVEN a pass-through caller with the wire-shape disabled config and no
+    // explicit effort
+    const { provider, lastConfig } = makePipeline("fireworks");
+
+    // WHEN sending against the always-on Flash model
+    await provider.sendMessage([userMessage], {
+      config: {
+        model: "accounts/fireworks/models/glm-5p3-flash",
+        thinking: { type: "disabled" },
+      },
+    });
+
+    // THEN no `effort: "none"` is synthesized: the model runs at its own
+    // default instead of tripping the reasoning opt-out rejection retry
+    expect(lastConfig()?.thinking).toBeUndefined();
+    expect(lastConfig()?.effort).toBeUndefined();
+  });
+
+  test("still encodes the opt-out for Fireworks models that support disabling thinking", async () => {
+    // GIVEN a disabled thinking config on GLM 5.2, which is not adaptive-only
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "fireworks",
+          model: "accounts/fireworks/models/glm-5p2",
+          thinking: { enabled: false },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("fireworks");
+
+    // WHEN a request resolves through the call-site config
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+
+    // THEN the opt-out is still encoded through the effort knob
+    expect(lastConfig()?.effort).toBe("none");
+  });
+
+  test("preserves disabled thinking for models that support disabling it", async () => {
+    // GIVEN a call-site config disabling thinking for a non-adaptive-only model
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-opus-4-7",
+          thinking: { enabled: false },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN a request resolves through the call-site config
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+
+    // THEN the disabled thinking config is preserved for Opus
+    expect(lastConfig()?.thinking).toEqual({ type: "disabled" });
+  });
+
+  test("drops non-1 temperature for Fable when thinking is disabled", async () => {
+    // GIVEN a Fable call-site config that disables thinking and sets a non-1
+    // temperature
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-fable-5",
+          thinking: { enabled: false },
+          temperature: 0.7,
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN a request resolves through the call-site config
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+
+    // THEN the disabled thinking is dropped (Fable falls back to adaptive) AND
+    // the non-1 temperature is dropped, since adaptive mode requires
+    // temperature: 1 — leaving it would 400 the request
+    expect(lastConfig()?.thinking).toBeUndefined();
+    expect(lastConfig()?.temperature).toBeUndefined();
+  });
+
+  test("drops non-1 temperature for Fable with no explicit thinking config", async () => {
+    // GIVEN a pass-through caller that sets a non-1 temperature and no thinking
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN sending against a Fable model
+    await provider.sendMessage([userMessage], {
+      config: {
+        model: "claude-fable-5",
+        temperature: 0.5,
+      },
+    });
+
+    // THEN the temperature is dropped: Fable is always in adaptive mode, so the
+    // temperature: 1 constraint applies even without an explicit thinking config
+    expect(lastConfig()?.temperature).toBeUndefined();
+  });
+
+  test("drops non-1 temperature for OpenRouter-proxied Fable", async () => {
+    // GIVEN a pass-through caller on the OpenRouter-proxied Fable id
+    const { provider, lastConfig } = makePipeline("openrouter");
+
+    // WHEN sending with a non-1 temperature and no explicit thinking config
+    await provider.sendMessage([userMessage], {
+      config: {
+        model: "anthropic/claude-fable-5",
+        temperature: 0.2,
+      },
+    });
+
+    // THEN the temperature is dropped for the Anthropic-fronted Fable model
+    expect(lastConfig()?.temperature).toBeUndefined();
+  });
+
+  test("preserves temperature: 1 for Fable", async () => {
+    // GIVEN a Fable profile with the only adaptive-mode-valid temperature
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN sending against a Fable model
+    await provider.sendMessage([userMessage], {
+      config: {
+        model: "claude-fable-5",
+        temperature: 1,
+      },
+    });
+
+    // THEN temperature: 1 is preserved (it is valid in adaptive mode)
+    expect(lastConfig()?.temperature).toBe(1);
+  });
+});
+
+describe("retry normalization: pre-adaptive thinking models", () => {
+  test("drops resolved thinking: enabled for Haiku 4.5", async () => {
+    // GIVEN a call-site config that enables thinking for Haiku 4.5, which
+    // rejects the adaptive wire shape the config normalizes to
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-haiku-4-5-20251001",
+          thinking: { enabled: true },
+          effort: "high",
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN a request resolves through the call-site config
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+
+    // THEN the adaptive thinking config is dropped so the request goes out
+    // without thinking instead of 400-ing
+    expect(lastConfig()?.thinking).toBeUndefined();
+    // AND effort is still forwarded
+    expect(lastConfig()?.effort).toBe("high");
+  });
+
+  test("drops explicit wire-shape adaptive thinking from pass-through callers for Haiku 4.5", async () => {
+    // GIVEN a pass-through caller supplying the wire-shape adaptive config
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN sending against Haiku 4.5
+    await provider.sendMessage([userMessage], {
+      config: {
+        model: "claude-haiku-4-5-20251001",
+        thinking: { type: "adaptive" },
+      },
+    });
+
+    // THEN the adaptive thinking config is dropped
+    expect(lastConfig()?.thinking).toBeUndefined();
+  });
+
+  test("preserves legacy budget_tokens thinking for Haiku 4.5", async () => {
+    // GIVEN a pass-through caller supplying the legacy budget form, which
+    // Haiku 4.5 does support
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN sending against Haiku 4.5
+    await provider.sendMessage([userMessage], {
+      config: {
+        model: "claude-haiku-4-5-20251001",
+        thinking: { type: "enabled", budget_tokens: 4096 },
+      },
+    });
+
+    // THEN the legacy config is forwarded untouched
+    expect(lastConfig()?.thinking).toEqual({
+      type: "enabled",
+      budget_tokens: 4096,
+    });
+  });
+
+  test("drops adaptive thinking for OpenRouter-proxied Haiku 4.5", async () => {
+    // GIVEN a call-site config enabling thinking on the OpenRouter-proxied
+    // Haiku id
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "openrouter",
+          model: "anthropic/claude-haiku-4.5",
+          thinking: { enabled: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("openrouter");
+
+    // WHEN a request resolves through the call-site config
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+
+    // THEN the adaptive thinking config is dropped
+    expect(lastConfig()?.thinking).toBeUndefined();
+  });
+
+  test("drops adaptive thinking for Opus 4.5 and Sonnet 4.5", async () => {
+    for (const model of [
+      "claude-opus-4-5-20251101",
+      "claude-sonnet-4-5-20250929",
+    ]) {
+      const { provider, lastConfig } = makePipeline("anthropic");
+
+      await provider.sendMessage([userMessage], {
+        config: { model, thinking: { type: "adaptive" } },
+      });
+
+      expect(lastConfig()?.thinking).toBeUndefined();
+    }
+  });
+
+  test("drops adaptive thinking for undated model aliases", async () => {
+    // Anthropic serves undated aliases for dated catalog IDs, and profiles
+    // and the CLI accept either form (inference.help.ts advertises
+    // `--model claude-haiku-4-5`)
+    for (const model of [
+      "claude-haiku-4-5",
+      "claude-opus-4-5",
+      "claude-sonnet-4-5",
+    ]) {
+      const { provider, lastConfig } = makePipeline("anthropic");
+
+      await provider.sendMessage([userMessage], {
+        config: { model, thinking: { type: "adaptive" } },
+      });
+
+      expect(lastConfig()?.thinking).toBeUndefined();
+    }
+  });
+
+  test("preserves adaptive thinking for models that support it", async () => {
+    // GIVEN a call-site config that enables thinking for Opus 4.8
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-opus-4-8",
+          thinking: { enabled: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+
+    // WHEN a request resolves through the call-site config
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+
+    // THEN adaptive thinking is preserved
+    expect(lastConfig()?.thinking).toEqual({ type: "adaptive" });
+  });
+});
+
+describe("retry normalization: thinking + forced tool_choice", () => {
+  test("strips thinking when tool_choice forces a specific tool (type: 'tool')", async () => {
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-opus-4-7",
+          thinking: { enabled: true, streamThinking: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+    await provider.sendMessage([userMessage], {
+      config: {
+        callSite: "memoryExtraction",
+        tool_choice: { type: "tool", name: "extract_graph_diff" },
+      },
+    });
+    // thinking must be stripped to avoid Anthropic 400 error
+    expect(lastConfig()?.thinking).toBeUndefined();
+    // tool_choice must be preserved
+    expect(lastConfig()?.tool_choice).toEqual({
+      type: "tool",
+      name: "extract_graph_diff",
+    });
+  });
+
+  test("strips thinking when tool_choice type is 'any'", async () => {
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-opus-4-7",
+          thinking: { enabled: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+    await provider.sendMessage([userMessage], {
+      config: {
+        callSite: "memoryExtraction",
+        tool_choice: { type: "any" },
+      },
+    });
+    expect(lastConfig()?.thinking).toBeUndefined();
+  });
+
+  test("preserves thinking when tool_choice type is 'auto'", async () => {
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-opus-4-7",
+          thinking: { enabled: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+    await provider.sendMessage([userMessage], {
+      config: {
+        callSite: "memoryExtraction",
+        tool_choice: { type: "auto" },
+      },
+    });
+    expect(lastConfig()?.thinking).toEqual({ type: "adaptive" });
+  });
+
+  test("preserves thinking when no tool_choice is set", async () => {
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-opus-4-7",
+          thinking: { enabled: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+    await provider.sendMessage([userMessage], {
+      config: { callSite: "memoryExtraction" },
+    });
+    expect(lastConfig()?.thinking).toEqual({ type: "adaptive" });
+  });
+
+  for (const [providerName, model] of [
+    ["anthropic", "claude-sonnet-5-5"],
+    ["anthropic", "claude-opus-5-5"],
+    ["openrouter", "anthropic/claude-sonnet-5.5"],
+    ["vercel-ai-gateway", "anthropic/claude-sonnet-5.5"],
+  ] as const) {
+    test(`downgrades forced tool_choice to auto for ${providerName} ${model}`, async () => {
+      // These models always reason and reject forced tool use, so stripping
+      // `thinking` is not enough: the forced choice itself has to go.
+      setLlmConfig({
+        callSites: {
+          memoryExtraction: { provider: providerName, model },
+        },
+      });
+      const { provider, lastConfig } = makePipeline(providerName);
+      await provider.sendMessage([userMessage], {
+        config: {
+          callSite: "memoryExtraction",
+          tool_choice: { type: "tool", name: "extract_graph_diff" },
+        },
+      });
+      expect(lastConfig()?.tool_choice).toEqual({ type: "auto" });
+    });
+  }
+
+  test("keeps forced tool_choice for an adaptive-only model off the Anthropic wire", async () => {
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "fireworks",
+          model: "accounts/fireworks/models/glm-5p3",
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("fireworks");
+    await provider.sendMessage([userMessage], {
+      config: {
+        callSite: "memoryExtraction",
+        tool_choice: { type: "tool", name: "extract_graph_diff" },
+      },
+    });
+    expect(lastConfig()?.tool_choice).toEqual({
+      type: "tool",
+      name: "extract_graph_diff",
+    });
+  });
+
+  test("preserves explicit thinking: disabled with forced tool_choice", async () => {
+    // Callers like the retriever explicitly set thinking: { type: "disabled" }
+    // alongside forced tool_choice. This should pass through unchanged since
+    // disabled thinking is compatible with forced tool_choice.
+    const { provider, lastConfig } = makePipeline("anthropic");
+    await provider.sendMessage([userMessage], {
+      config: {
+        thinking: { type: "disabled" },
+        tool_choice: { type: "tool", name: "select_memories" },
+      },
+    });
+    expect(lastConfig()?.thinking).toEqual({ type: "disabled" });
+  });
+
+  test("normalizes raw { enabled: false } from pass-through callers to wire shape", async () => {
+    // Pass-through callers (e.g. host.providers.llm.complete) may forward the
+    // schema-shape `{ enabled: false }` without a callSite. The normalizer must
+    // convert it to Anthropic's wire shape `{ type: "disabled" }`, otherwise
+    // Anthropic rejects the request with a 400 on malformed `thinking`.
+    const { provider, lastConfig } = makePipeline("anthropic");
+    await provider.sendMessage([userMessage], {
+      config: {
+        thinking: { enabled: false },
+        tool_choice: { type: "tool", name: "select_memories" },
+      },
+    });
+    expect(lastConfig()?.thinking).toEqual({ type: "disabled" });
+  });
+
+  test("preserves resolved thinking: disabled with forced tool_choice", async () => {
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "anthropic",
+          model: "claude-opus-4-7",
+          thinking: { enabled: false },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("anthropic");
+    await provider.sendMessage([userMessage], {
+      config: {
+        callSite: "memoryExtraction",
+        tool_choice: { type: "tool", name: "extract_graph_diff" },
+      },
+    });
+    expect(lastConfig()?.thinking).toEqual({ type: "disabled" });
+  });
+
+  test("strips thinking for openrouter with anthropic model and forced tool_choice", async () => {
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "openrouter",
+          model: "anthropic/claude-opus-4.7",
+          thinking: { enabled: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("openrouter");
+    await provider.sendMessage([userMessage], {
+      config: {
+        callSite: "memoryExtraction",
+        tool_choice: { type: "tool", name: "extract_graph_diff" },
+      },
+    });
+    expect(lastConfig()?.thinking).toBeUndefined();
+  });
+
+  test("preserves thinking for openrouter with non-anthropic model and forced tool_choice", async () => {
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "openrouter",
+          model: "x-ai/grok-3-mini",
+          thinking: { enabled: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("openrouter");
+    await provider.sendMessage([userMessage], {
+      config: {
+        callSite: "memoryExtraction",
+        tool_choice: { type: "tool", name: "extract_graph_diff" },
+      },
+    });
+    // Non-Anthropic models on OpenRouter translate thinking into the
+    // `reasoning` parameter via buildExtraCreateParams — should not be stripped
+    expect(lastConfig()?.thinking).toEqual({ type: "adaptive" });
+  });
+
+  test("strips thinking for vercel-ai-gateway with anthropic model and forced tool_choice", async () => {
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "vercel-ai-gateway",
+          model: "anthropic/claude-opus-4.6",
+          thinking: { enabled: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("vercel-ai-gateway");
+    await provider.sendMessage([userMessage], {
+      config: {
+        callSite: "memoryExtraction",
+        tool_choice: { type: "tool", name: "extract_graph_diff" },
+      },
+    });
+    expect(lastConfig()?.thinking).toBeUndefined();
+  });
+
+  test("preserves thinking for vercel-ai-gateway with non-anthropic model and forced tool_choice", async () => {
+    setLlmConfig({
+      callSites: {
+        memoryExtraction: {
+          provider: "vercel-ai-gateway",
+          model: "xai/grok-4.3",
+          thinking: { enabled: true },
+        },
+      },
+    });
+    const { provider, lastConfig } = makePipeline("vercel-ai-gateway");
+    await provider.sendMessage([userMessage], {
+      config: {
+        callSite: "memoryExtraction",
+        tool_choice: { type: "tool", name: "extract_graph_diff" },
+      },
+    });
+    // Non-Anthropic gateway models don't share Anthropic's wire constraint —
+    // the guard must not strip thinking for them
+    expect(lastConfig()?.thinking).toEqual({ type: "adaptive" });
+  });
+
+  test("does not strip thinking for non-thinking-aware providers", async () => {
+    // For non-thinking-aware providers, thinking is already stripped by the
+    // earlier provider check — this test ensures the tool_choice check
+    // doesn't interfere with that path.
+    const { provider, lastConfig } = makePipeline("openai");
+    await provider.sendMessage([userMessage], {
+      config: {
+        thinking: { type: "adaptive" },
+        tool_choice: { type: "tool", name: "some_tool" },
+      },
+    });
+    // thinking is stripped by the non-thinking-aware provider check, not
+    // the tool_choice check
+    expect(lastConfig()?.thinking).toBeUndefined();
   });
 });

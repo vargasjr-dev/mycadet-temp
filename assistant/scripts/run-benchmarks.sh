@@ -19,7 +19,7 @@ trap 'rm -rf "${results_dir}"' EXIT
 bench_files=()
 while IFS= read -r f; do
   bench_files+=("$f")
-done < <(find src/__tests__ -maxdepth 1 -type f -name '*.benchmark.test.ts' | sort)
+done < <(find src -type f -name '*.benchmark.test.ts' | sort)
 
 if [[ ${#bench_files[@]} -eq 0 ]]; then
   echo "No benchmark files found"

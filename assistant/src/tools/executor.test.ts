@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import {
+  installThresholdReaderMock,
+  thresholdReaderMock,
+} from "../__tests__/gateway-threshold-reader-mock.js";
 import { PermissionPrompter } from "../permissions/prompter.js";
 import type { UsageAttributionSnapshot } from "../usage/attribution.js";
 import { ToolError } from "../util/errors.js";
@@ -8,7 +12,8 @@ import {
   disposeToolProfiler,
   startToolProfilingRequest,
 } from "./tool-profiler.js";
-import type { ToolExecutionResult } from "./types.js";
+import { RiskLevel } from "./tool-types.js";
+import type { ToolContext, ToolExecutionResult } from "./types.js";
 
 let checkerDecision: "allow" | "prompt" | "deny" = "allow";
 let checkerReason = "allowed";
@@ -1248,5 +1253,612 @@ describe("cloud-hosted bash auto-approval", () => {
     );
 
     expect(promptCalled).toBe(true);
+  });
+});
+
+/**
+ * Sentinel cell query the mocked builder returns. When set, the permission
+ * checker must thread it into every gateway threshold read for the
+ * invocation — including the non-interactive guardian background read.
+ */
+let cellQueryOverride: Record<string, unknown> | undefined;
+
+// Falls through to the real builder when no sentinel is set. `mock.module` is
+// process-global, so a hard-coded return here would also be the builder other
+// test files see — and silently strip the channel coordinates their contexts
+// supply, depending on which registration loaded last. The real function is
+// captured by value first: `mock.module` swaps the module's exports in place,
+// so reading it through the namespace inside the factory would resolve to this
+// mock and recurse.
+const realCellQueryModule =
+  await import("../permissions/channel-permission-query.js");
+const realBuildCellQuery = realCellQueryModule.buildChannelPermissionCellQuery;
+const realEffectiveCellThreshold =
+  realCellQueryModule.effectiveChannelCellThreshold;
+mock.module("../permissions/channel-permission-query.js", () => ({
+  buildChannelPermissionCellQuery: (
+    ...args: Parameters<typeof realBuildCellQuery>
+  ) => cellQueryOverride ?? realBuildCellQuery(...args),
+  effectiveChannelCellThreshold: realEffectiveCellThreshold,
+}));
+
+// The mock defaults leave no cell at any cascade level, so the sensitive-tool
+// gate's capability floor stands on its own — these tests are about
+// fresh-approval promotion, not the channel matrix. `thresholdReads` records
+// every getAutoApproveThreshold call so tests can assert the cell query is
+// threaded into each read (including the background auto-approve).
+installThresholdReaderMock();
+
+/** Records every getAutoApproveThreshold call. */
+const thresholdReadLog = thresholdReaderMock.thresholdReads;
+
+// Stub the workflow run manager so the `manage_workflows` resume gate can read a
+// target run's STORED capabilities without a real journal/DB. Tests set
+// `fakeWorkflowRun` to control the stored manifest (or null for "not found").
+let fakeWorkflowRun: {
+  capabilities: unknown;
+  conversationId: string | null;
+} | null = null;
+mock.module("../workflows/run-manager.js", () => ({
+  getWorkflowRunManager: () => ({
+    status: (_runId: string) => fakeWorkflowRun,
+  }),
+}));
+
+function makeApprovalContext(overrides?: Partial<ToolContext>): ToolContext {
+  return {
+    workingDir: "/tmp/project",
+    conversationId: "conversation-1",
+    trustClass: "guardian",
+    isInteractive: true,
+    ...overrides,
+  };
+}
+
+describe("requireFreshApproval: non-interactive guardian denial", () => {
+  beforeEach(() => {
+    checkerRisk = "high";
+    thresholdReaderMock.threshold = "medium";
+    cellQueryOverride = undefined;
+    thresholdReadLog.length = 0;
+  });
+
+  test("regular tools are still auto-approved in non-interactive guardian sessions", async () => {
+    // Verify that the auto-approve path still works for normal tools
+    // at non-high risk levels
+    checkerRisk = RiskLevel.Medium;
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    const executor = new ToolExecutor(makePrompter());
+    const result = await executor.execute(
+      "bash",
+      { command: "echo hello" },
+      makeApprovalContext({ isInteractive: false, trustClass: "guardian" }),
+    );
+
+    // Regular tools should be auto-approved
+    expect(result.isError).toBe(false);
+  });
+
+  test("the non-interactive guardian background read consults the channel cell", async () => {
+    // Regression: the background auto-approve re-read must carry the same
+    // channel-permission cell query as check(). Without it, a Slack guardian
+    // turn whose channel cell is Strict would be auto-approved off the looser
+    // background global — silently bypassing the cell.
+    checkerRisk = RiskLevel.Medium;
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+    cellQueryOverride = {
+      adapter: "slack",
+      channelType: "dm",
+      channelExternalId: "C123",
+      contactType: "guardian",
+    };
+
+    const executor = new ToolExecutor(makePrompter());
+    await executor.execute(
+      "bash",
+      { command: "echo hello" },
+      makeApprovalContext({ isInteractive: false, trustClass: "guardian" }),
+    );
+
+    // Both threshold reads happen on this path — the provenance snapshot and
+    // the background auto-approve — and BOTH classify as "background" for a
+    // non-interactive guardian turn, so a find()-style assertion on the first
+    // matching entry can be satisfied by the provenance read alone. Assert
+    // the invariant directly instead: every threshold read for the
+    // invocation carries the cell query. One cell-less read is a bypass.
+    expect(thresholdReadLog.length).toBeGreaterThanOrEqual(2);
+    for (const read of thresholdReadLog) {
+      expect(read.cellQuery).toEqual(cellQueryOverride);
+    }
+  });
+
+  test("high-risk tools are denied in non-interactive guardian sessions", async () => {
+    checkerRisk = RiskLevel.High;
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    const executor = new ToolExecutor(makePrompter());
+    const result = await executor.execute(
+      "bash",
+      { command: "echo hello" },
+      makeApprovalContext({
+        isInteractive: false,
+        trustClass: "guardian",
+        requireFreshApproval: true,
+      }),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("requires user approval");
+  });
+
+  test("medium-risk tools are still auto-approved in non-interactive guardian sessions", async () => {
+    checkerRisk = RiskLevel.Medium;
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    const executor = new ToolExecutor(makePrompter());
+    const result = await executor.execute(
+      "bash",
+      { command: "echo hello" },
+      makeApprovalContext({ isInteractive: false, trustClass: "guardian" }),
+    );
+
+    expect(result.isError).toBe(false);
+  });
+
+  test("medium-risk gmail archive is auto-approved in non-interactive guardian sessions", async () => {
+    checkerRisk = RiskLevel.Medium;
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    const executor = new ToolExecutor(makePrompter());
+    const result = await executor.execute(
+      "gmail_archive",
+      { query: "in:inbox", confidence: 0.92 },
+      makeApprovalContext({ isInteractive: false, trustClass: "guardian" }),
+    );
+
+    expect(result.isError).toBe(false);
+  });
+
+  test("high-risk gmail send_draft is denied in non-interactive guardian sessions", async () => {
+    checkerRisk = RiskLevel.High;
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    const executor = new ToolExecutor(makePrompter());
+    const result = await executor.execute(
+      "gmail_send_draft",
+      { draft_id: "draft-123", confidence: 0.99 },
+      makeApprovalContext({
+        isInteractive: false,
+        trustClass: "guardian",
+        requireFreshApproval: true,
+      }),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("requires user approval");
+  });
+
+  test("low-risk tools are still auto-approved in non-interactive guardian sessions", async () => {
+    checkerRisk = RiskLevel.Low;
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    const executor = new ToolExecutor(makePrompter());
+    const result = await executor.execute(
+      "bash",
+      { command: "echo hello" },
+      makeApprovalContext({ isInteractive: false, trustClass: "guardian" }),
+    );
+
+    expect(result.isError).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Context flag propagation
+// ---------------------------------------------------------------------------
+
+describe("requireFreshApproval: context flag propagation", () => {
+  beforeEach(() => {
+    checkerRisk = "high";
+    thresholdReaderMock.threshold = "medium";
+  });
+
+  test("regular tools do not set requireFreshApproval", async () => {
+    checkerDecision = "allow";
+    checkerReason = "Matched trust rule";
+
+    const executor = new ToolExecutor(makePrompter());
+    const ctx = makeApprovalContext();
+    await executor.execute("bash", { command: "echo hello" }, ctx);
+
+    expect(ctx.requireFreshApproval).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Workflow launch consent: a run_workflow whose capability manifest grants
+// side-effecting tools/host functions must prompt at LAUNCH (the manifest is
+// model-declared and leaves execute granted tools directly, with no per-call
+// check). A read-only run launches silently.
+// ---------------------------------------------------------------------------
+
+describe("requireFreshApproval: workflow capability grants", () => {
+  beforeEach(() => {
+    checkerRisk = "low";
+    thresholdReaderMock.threshold = "medium";
+    fakeWorkflowRun = null;
+  });
+
+  function trackingPrompter(state: { prompted: boolean }): PermissionPrompter {
+    const prompter = new PermissionPrompter(() => {});
+    prompter.prompt = async () => {
+      state.prompted = true;
+      return { decision: "allow" };
+    };
+    prompter.resolveConfirmation = () => {};
+    prompter.dispose = () => {};
+    return prompter;
+  }
+
+  test("run_workflow granting side-effecting tools prompts at launch", async () => {
+    // A grant of `bash` would normally auto-allow (mocked check() returns
+    // allow); requireFreshApproval promotes it to an interactive prompt.
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    const result = await executor.execute(
+      "run_workflow",
+      { script: "export const meta={};", capabilities: { tools: ["bash"] } },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBe(true);
+    expect(state.prompted).toBe(true);
+    expect(result.isError).toBe(false);
+  });
+
+  test.each(["none", "low", "medium"] as const)(
+    "run_workflow side-effecting launch prompts at the %s threshold (non-full-access posture)",
+    async (threshold) => {
+      thresholdReaderMock.threshold = threshold;
+      const state = { prompted: false };
+      const executor = new ToolExecutor(trackingPrompter(state));
+      const ctx = makeApprovalContext();
+
+      const result = await executor.execute(
+        "run_workflow",
+        { script: "export const meta={};", capabilities: { tools: ["bash"] } },
+        ctx,
+      );
+
+      expect(ctx.requireFreshApproval).toBe(true);
+      expect(state.prompted).toBe(true);
+      expect(result.isError).toBe(false);
+    },
+  );
+
+  test("run_workflow side-effecting launch does NOT prompt at full access (high)", async () => {
+    // Full-access posture auto-approves even high-risk tools, so the
+    // requireFreshApproval promotion is skipped — the grant auto-allows.
+    thresholdReaderMock.threshold = "high";
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    const result = await executor.execute(
+      "run_workflow",
+      { script: "export const meta={};", capabilities: { tools: ["bash"] } },
+      ctx,
+    );
+
+    // requireFreshApproval is still SET on the context (launch is
+    // side-effecting); only the allow → prompt promotion is suppressed.
+    expect(ctx.requireFreshApproval).toBe(true);
+    expect(state.prompted).toBe(false);
+    expect(result.isError).toBe(false);
+  });
+
+  test("a deny rule still blocks a side-effecting launch at full access (high)", async () => {
+    // Full access skips the fresh-approval promotion but never overrides an
+    // explicit deny — deny rules win regardless of posture.
+    checkerDecision = "deny";
+    checkerReason = "blocked by rule";
+    thresholdReaderMock.threshold = "high";
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    const result = await executor.execute(
+      "run_workflow",
+      { script: "export const meta={};", capabilities: { tools: ["bash"] } },
+      ctx,
+    );
+
+    expect(state.prompted).toBe(false);
+    expect(result.isError).toBe(true);
+  });
+
+  test("a deny rule still blocks a side-effecting launch at a normal threshold", async () => {
+    checkerDecision = "deny";
+    checkerReason = "blocked by rule";
+    thresholdReaderMock.threshold = "medium";
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    const result = await executor.execute(
+      "run_workflow",
+      { script: "export const meta={};", capabilities: { tools: ["bash"] } },
+      ctx,
+    );
+
+    expect(state.prompted).toBe(false);
+    expect(result.isError).toBe(true);
+  });
+
+  test("a read-only launch (no requireFreshApproval) is unaffected by a normal threshold", async () => {
+    // No requireFreshApproval means the allow stands untouched at any posture.
+    thresholdReaderMock.threshold = "medium";
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    const result = await executor.execute(
+      "run_workflow",
+      { script: "export const meta={};", capabilities: {} },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBeUndefined();
+    expect(state.prompted).toBe(false);
+    expect(result.isError).toBe(false);
+  });
+
+  test("run_workflow granting host functions prompts at launch", async () => {
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    await executor.execute(
+      "run_workflow",
+      {
+        script: "export const meta={};",
+        capabilities: { hostFunctions: ["notify"] },
+      },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBe(true);
+    expect(state.prompted).toBe(true);
+  });
+
+  test("read-only run_workflow launches silently (no fresh approval, no prompt)", async () => {
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    const result = await executor.execute(
+      "run_workflow",
+      { script: "export const meta={};", capabilities: {} },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBeUndefined();
+    expect(state.prompted).toBe(false);
+    expect(result.isError).toBe(false);
+  });
+
+  test("workflow-mode schedule_create granting side-effecting tools prompts at creation", async () => {
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    const result = await executor.execute(
+      "schedule_create",
+      {
+        name: "Nightly writeback",
+        mode: "workflow",
+        workflow_name: "nightly-report",
+        capabilities: { tools: ["bash"] },
+      },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBe(true);
+    expect(state.prompted).toBe(true);
+    expect(result.isError).toBe(false);
+  });
+
+  test("workflow-mode schedule_create granting host functions prompts at creation", async () => {
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    await executor.execute(
+      "schedule_create",
+      {
+        name: "Nightly notify",
+        mode: "workflow",
+        workflow_name: "nightly-report",
+        capabilities: { hostFunctions: ["notify"] },
+      },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBe(true);
+    expect(state.prompted).toBe(true);
+  });
+
+  test("workflow-mode schedule_create with a read-only manifest stays silent", async () => {
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    const result = await executor.execute(
+      "schedule_create",
+      {
+        name: "Read-only schedule",
+        mode: "workflow",
+        workflow_name: "nightly-report",
+        capabilities: {},
+      },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBeUndefined();
+    expect(state.prompted).toBe(false);
+    expect(result.isError).toBe(false);
+  });
+
+  test("non-workflow schedule_create never gates even with a side-effecting capabilities blob", async () => {
+    // The capabilities field is workflow-mode only; an execute-mode schedule
+    // must not be promoted to a fresh approval by a stray capabilities object.
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    await executor.execute(
+      "schedule_create",
+      {
+        name: "Execute schedule",
+        mode: "execute",
+        message: "do the thing",
+        capabilities: { tools: ["bash"] },
+      },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBeUndefined();
+    expect(state.prompted).toBe(false);
+  });
+
+  test("manage_workflows resume of a side-effecting run requires fresh approval", async () => {
+    // The target run's STORED manifest granted tools, so resuming it (which
+    // restarts unfinished side-effecting leaves) must re-prompt.
+    fakeWorkflowRun = {
+      capabilities: { tools: ["bash"] },
+      conversationId: "conversation-1",
+    };
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    await executor.execute(
+      "manage_workflows",
+      { action: "resume", run_id: "wf-run-1" },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBe(true);
+    expect(state.prompted).toBe(true);
+  });
+
+  test("manage_workflows resume of a read-only run stays silent", async () => {
+    fakeWorkflowRun = { capabilities: {}, conversationId: "conversation-1" };
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    await executor.execute(
+      "manage_workflows",
+      { action: "resume", run_id: "wf-run-1" },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBeUndefined();
+    expect(state.prompted).toBe(false);
+  });
+
+  test("manage_workflows non-resume actions never gate (status of a side-effecting run)", async () => {
+    // Even though the run granted tools, status/abort/list_runs are pure
+    // control/reads and must stay low-risk and silent.
+    fakeWorkflowRun = {
+      capabilities: { tools: ["bash"] },
+      conversationId: "conversation-1",
+    };
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    await executor.execute(
+      "manage_workflows",
+      { action: "status", run_id: "wf-run-1" },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBeUndefined();
+    expect(state.prompted).toBe(false);
+  });
+
+  test("manage_workflows resume of an unknown run does not gate (run not found)", async () => {
+    fakeWorkflowRun = null;
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext();
+
+    await executor.execute(
+      "manage_workflows",
+      { action: "resume", run_id: "missing" },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBeUndefined();
+    expect(state.prompted).toBe(false);
+  });
+
+  test("a non-owner resuming another conversation's side-effecting run does NOT gate (no prompt, no existence leak)", async () => {
+    // The run is side-effecting but belongs to a different conversation. The
+    // tool will hide it as not-found, so the gate must not prompt — otherwise it
+    // leaks that the run exists and nags the guardian for a no-op resume.
+    fakeWorkflowRun = {
+      capabilities: { tools: ["bash"] },
+      conversationId: "other-conversation",
+    };
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext({
+      trustClass: "trusted_contact",
+      conversationId: "conversation-1",
+    });
+
+    await executor.execute(
+      "manage_workflows",
+      { action: "resume", run_id: "wf-run-1" },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBeUndefined();
+    expect(state.prompted).toBe(false);
+  });
+
+  test("a non-owner resuming its OWN side-effecting run still gates", async () => {
+    fakeWorkflowRun = {
+      capabilities: { tools: ["bash"] },
+      conversationId: "conversation-1",
+    };
+    const state = { prompted: false };
+    const executor = new ToolExecutor(trackingPrompter(state));
+    const ctx = makeApprovalContext({
+      trustClass: "trusted_contact",
+      conversationId: "conversation-1",
+    });
+
+    await executor.execute(
+      "manage_workflows",
+      { action: "resume", run_id: "wf-run-1" },
+      ctx,
+    );
+
+    expect(ctx.requireFreshApproval).toBe(true);
+    expect(state.prompted).toBe(true);
   });
 });

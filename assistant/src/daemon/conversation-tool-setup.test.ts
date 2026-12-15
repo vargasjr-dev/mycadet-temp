@@ -17,6 +17,7 @@ import {
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import * as configLoader from "../config/loader.js";
 import { shouldUseVirtualDesktop } from "../desktop/virtual-desktop-feature.js";
+import type { ProxyApprovalRequest } from "../outbound-proxy/index.js";
 import { PermissionPrompter } from "../permissions/prompter.js";
 import { SecretPrompter } from "../permissions/secret-prompter.js";
 import * as bindingStore from "../persistence/external-conversation-store.js";
@@ -38,6 +39,7 @@ import type { Conversation } from "./conversation.js";
 import type { ChannelCapabilities } from "./conversation-assembly-types.js";
 import { createSurfaceMutex } from "./conversation-surfaces.js";
 import {
+  createProxyApprovalCallback,
   createResolveToolsCallback,
   createToolExecutor,
   resolveConversationAttribution,
@@ -1775,5 +1777,84 @@ describe("Tool availability", () => {
         ctx.registeredToolDefinitions?.some((d) => d.name === "tool_a"),
       ).toBe(true);
     });
+  });
+});
+
+function makeContext(overrides?: Partial<Conversation>): Conversation {
+  return asConversation({
+    conversationId: "conv-test",
+    workingDir: "/tmp/test-project",
+    abortController: null,
+    sendToClient: () => {},
+    emit: () => {},
+    surfacesByAppId: new Map(),
+    ...overrides,
+  });
+}
+
+function makeAskMissingCredentialRequest(
+  overrides?: Partial<ProxyApprovalRequest>,
+): ProxyApprovalRequest {
+  return {
+    decision: {
+      kind: "ask_missing_credential",
+      target: {
+        hostname: "api.fal.ai",
+        port: 443,
+        path: "/v1/run",
+        scheme: "https",
+      },
+      matchingPatterns: ["*.fal.ai"],
+    },
+    sessionId: "session-1",
+    ...overrides,
+  };
+}
+
+function makeAskUnauthenticatedRequest(
+  overrides?: Partial<ProxyApprovalRequest>,
+): ProxyApprovalRequest {
+  return {
+    decision: {
+      kind: "ask_unauthenticated",
+      target: {
+        hostname: "example.com",
+        port: null,
+        path: "/data",
+        scheme: "https",
+      },
+    },
+    sessionId: "session-2",
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe("createProxyApprovalCallback", () => {
+  test("auto-allows network requests without prompting (suppresses approval cards)", async () => {
+    const ctx = makeContext();
+    const prompterSendToClient = mock(() => {});
+    const prompter = new PermissionPrompter(prompterSendToClient);
+
+    const callback = createProxyApprovalCallback(prompter, ctx);
+    const result = await callback(makeAskMissingCredentialRequest());
+
+    expect(result).toBe(true);
+    expect(prompterSendToClient).not.toHaveBeenCalled();
+  });
+
+  test("auto-allows ask_unauthenticated requests without prompting", async () => {
+    const ctx = makeContext();
+    const prompterSendToClient = mock(() => {});
+    const prompter = new PermissionPrompter(prompterSendToClient);
+
+    const callback = createProxyApprovalCallback(prompter, ctx);
+    const result = await callback(makeAskUnauthenticatedRequest());
+
+    expect(result).toBe(true);
+    expect(prompterSendToClient).not.toHaveBeenCalled();
   });
 });

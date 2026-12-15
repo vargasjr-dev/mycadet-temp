@@ -36,6 +36,11 @@ const ruleTester = new RuleTester({
 ruleTester.run("co-located-tests", coLocatedTests, {
   valid: [
     {
+      name: "a benchmark beside its subject is colocated",
+      filename: beside("co-located-tests.benchmark.test.ts"),
+      code: "test('benchmark', () => {});",
+    },
+    {
       name: "a test file beside its source is fine",
       filename: beside("co-located-tests.test.mjs"),
       code: 'import { t } from "./i18n.js";\n\ntest("resolves", () => {});',
@@ -65,6 +70,12 @@ ruleTester.run("co-located-tests", coLocatedTests, {
   ],
 
   invalid: [
+    {
+      name: "a benchmark still needs a sibling",
+      filename: beside("missing.benchmark.test.ts"),
+      code: "test('benchmark', () => {});",
+      errors: [{ messageId: "missing", data: { stem: "missing" } }],
+    },
     {
       name: "a test file in a __tests__ directory is flagged with its destination",
       filename: "assistant/src/i18n/__tests__/i18n.test.ts",

@@ -12,15 +12,15 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { RetryProvider } from "./providers/retry.js";
-import { createStreamTimeout } from "./providers/stream-timeout.js";
+import { RetryProvider } from "./retry.js";
+import { createStreamTimeout } from "./stream-timeout.js";
 import type {
   Message,
   Provider,
   ProviderEvent,
   ProviderResponse,
   SendMessageOptions,
-} from "./providers/types.js";
+} from "./types.js";
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -648,8 +648,7 @@ describe("Provider streaming benchmark", () => {
 
     try {
       // Import dynamically after setting env var so SDK picks it up
-      const { AnthropicProvider } =
-        await import("./providers/anthropic/client.js");
+      const { AnthropicProvider } = await import("./anthropic/client.js");
       const provider = new AnthropicProvider(
         BENCH_API_KEY,
         "claude-3-5-sonnet-20241022",

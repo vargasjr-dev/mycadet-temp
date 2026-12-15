@@ -19,35 +19,35 @@ import {
 import {
   createMockProvider,
   textResponse,
-} from "./__tests__/helpers/mock-provider.js";
-import { setConfig } from "./__tests__/helpers/set-config.js";
-import { waitFor } from "./__tests__/helpers/wait-for.js";
-import type { AssistantEvent } from "./api/index.js";
-import { findConversation } from "./daemon/conversation-registry.js";
-import { clearAllActiveConversations } from "./daemon/conversation-store.js";
+} from "../__tests__/helpers/mock-provider.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
+import type { AssistantEvent } from "../api/index.js";
+import { findConversation } from "../daemon/conversation-registry.js";
+import { clearAllActiveConversations } from "../daemon/conversation-store.js";
 import {
   conversationMetadataSyncTag,
   SYNC_TAGS,
-} from "./daemon/message-types/sync.js";
+} from "../daemon/message-types/sync.js";
 import {
   createConversation,
   getConversation,
   getMessages,
   parseMessageMetadata,
-} from "./persistence/conversation-crud.js";
-import { getConversationByKey } from "./persistence/conversation-key-store.js";
+} from "../persistence/conversation-crud.js";
+import { getConversationByKey } from "../persistence/conversation-key-store.js";
 import {
   isEchoSuppressedUserMessage,
   isReplyPushIneligibleUserMessage,
-} from "./persistence/conversation-types.js";
-import { getDb, getSqlite } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import { buildScopedConversationKey } from "./persistence/delivery-crud.js";
-import { getBindingByConversation } from "./persistence/external-conversation-store.js";
-import { createConnection } from "./providers/inference/connections.js";
-import * as providerRegistry from "./providers/registry.js";
-import type { Provider, ProviderResponse } from "./providers/types.js";
-import { getObjectProperty } from "./util/object.js";
+} from "../persistence/conversation-types.js";
+import { getDb, getSqlite } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { buildScopedConversationKey } from "../persistence/delivery-crud.js";
+import { getBindingByConversation } from "../persistence/external-conversation-store.js";
+import { createConnection } from "../providers/inference/connections.js";
+import * as providerRegistry from "../providers/registry.js";
+import type { Provider, ProviderResponse } from "../providers/types.js";
+import { getObjectProperty } from "../util/object.js";
 
 await initializeDb();
 
@@ -79,8 +79,8 @@ createConnection(getDb(), {
 // through here.
 const broadcasts: AssistantEvent[] = [];
 mock.module(
-  "./runtime/assistant-event-hub.js",
-  (): Partial<typeof import("./runtime/assistant-event-hub.js")> => ({
+  "../runtime/assistant-event-hub.js",
+  (): Partial<typeof import("../runtime/assistant-event-hub.js")> => ({
     broadcastMessage: (msg: AssistantEvent) => {
       broadcasts.push(msg);
     },
@@ -115,7 +115,7 @@ let inboundTrustResult: InboundTrustReadResult = {
   admissionPolicy: "guardian_only",
 };
 
-mock.module("./calls/inbound-trust-reader.js", () => ({
+mock.module("../calls/inbound-trust-reader.js", () => ({
   readInboundTrust: async (input: {
     channelType: string;
     actorExternalId?: string;
@@ -199,10 +199,9 @@ spyOn(providerRegistry, "resolveProviderFromConnection").mockResolvedValue(
   provider,
 );
 
-const { runConversationTurn } =
-  await import("./plugin-api/conversation-turn.js");
+const { runConversationTurn } = await import("./conversation-turn.js");
 const { PluginTurnNotAdmittedError } =
-  await import("./plugin-api/plugin-channel-turn-trust.js");
+  await import("./plugin-channel-turn-trust.js");
 
 /**
  * The list-level invalidations a turn published, as the tag sets clients

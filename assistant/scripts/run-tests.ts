@@ -40,7 +40,7 @@ const KNOWN_BROKEN_FILES = new Set<string>([
 await runIsolatedTests({
   filter: (file) => {
     const base = basename(file);
-    // Always exclude benchmark files — run them with `bun run test:bench`.
+    // Always exclude benchmark files — run them with `bash scripts/run-benchmarks.sh`.
     if (base.endsWith(".benchmark.test.ts")) {
       return false;
     }
