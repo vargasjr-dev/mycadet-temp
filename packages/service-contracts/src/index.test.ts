@@ -21,9 +21,9 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
-/** Resolve the repo root from the assistant test directory. */
+/** Resolve the repo root from the service-contracts source directory. */
 function getRepoRoot(): string {
-  return join(import.meta.dir, "..", "..");
+  return join(import.meta.dir, "..", "..", "..");
 }
 
 function isTestFile(filePath: string): boolean {
@@ -189,7 +189,7 @@ describe("service-contracts import discipline", () => {
         'To fix: replace `from "@mycadet/service-contracts"` with the',
         'appropriate `from "@mycadet/service-contracts/<subpath>"` import.',
         "If this is an intentional exception, add it to AGGREGATE_ROOT_ALLOWLIST",
-        "in service-contracts-import-guard.test.ts.",
+        "in packages/service-contracts/src/index.test.ts.",
       ].join("\n");
 
       expect(violations, message).toEqual([]);

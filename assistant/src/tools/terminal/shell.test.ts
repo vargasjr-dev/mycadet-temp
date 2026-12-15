@@ -1,21 +1,132 @@
 import assert from "node:assert/strict";
+import * as realChildProcess from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 
+import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { WakeOptions } from "../../runtime/agent-wake.js";
 import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
+import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import type { BackgroundTool } from "../background-tool-registry.js";
+import {
+  _resetCredentialMetadataCacheForTests,
+  upsertCredentialMetadata,
+} from "../credentials/metadata-store.js";
 import {
   MAX_OUTPUT_LENGTH,
   OUTPUT_TRUNCATED_TAG,
   SHELL_DID_NOT_START_MESSAGE,
 } from "../shared/shell-output.js";
 import type { ToolContext } from "../types.js";
+
+interface LogCall {
+  level: "info" | "warn" | "debug" | "error";
+  fields: Record<string, unknown>;
+  msg: string;
+}
+const logCalls: LogCall[] = [];
+
+function recordLog(level: LogCall["level"]) {
+  return (fields: Record<string, unknown> | string, msg?: string) => {
+    if (typeof fields === "string") {
+      logCalls.push({ level, fields: {}, msg: fields });
+    } else {
+      logCalls.push({ level, fields, msg: msg ?? "" });
+    }
+  };
+}
+
+mock.module("../../util/logger.js", () => ({
+  getLogger: () => ({
+    info: recordLog("info"),
+    warn: recordLog("warn"),
+    debug: recordLog("debug"),
+    error: recordLog("error"),
+  }),
+}));
+
+// --- Proxy session mocks ---
+let mockActiveSession: { id: string; conversationId: string } | undefined;
+let getOrStartSessionCalls: {
+  conversationId: string;
+  credentialIds: string[];
+}[] = [];
+let getSessionEnvCalls: string[] = [];
+
+const MOCK_SESSION_ID = "mock-proxy-session-id";
+const MOCK_PROXY_PORT = 9876;
+
+mock.module("../network/script-proxy/index.js", () => ({
+  getOrStartSession: async (
+    conversationId: string,
+    credentialIds: string[],
+  ) => {
+    getOrStartSessionCalls.push({ conversationId, credentialIds });
+    if (
+      mockActiveSession &&
+      mockActiveSession.conversationId === conversationId
+    ) {
+      return {
+        session: {
+          id: mockActiveSession.id,
+          conversationId,
+          credentialIds,
+          status: "active",
+          createdAt: new Date(),
+          port: MOCK_PROXY_PORT,
+        },
+        created: false,
+      };
+    }
+    return {
+      session: {
+        id: MOCK_SESSION_ID,
+        conversationId,
+        credentialIds,
+        status: "active",
+        createdAt: new Date(),
+        port: MOCK_PROXY_PORT,
+      },
+      created: true,
+    };
+  },
+  getActiveSession: (conversationId: string) => {
+    if (
+      mockActiveSession &&
+      mockActiveSession.conversationId === conversationId
+    ) {
+      return mockActiveSession;
+    }
+    return undefined;
+  },
+  getSessionEnv: (sessionId: string) => {
+    getSessionEnvCalls.push(sessionId);
+    return {
+      HTTP_PROXY: `http://127.0.0.1:${MOCK_PROXY_PORT}`,
+      HTTPS_PROXY: `http://127.0.0.1:${MOCK_PROXY_PORT}`,
+      NO_PROXY: "localhost,127.0.0.1,::1",
+      NODE_EXTRA_CA_CERTS: "/tmp/test-data/proxy-ca/ca.pem",
+    };
+  },
+  ensureLocalCA: async () => {},
+  issueLeafCert: async () => ({ cert: "", key: "" }),
+  getCAPath: () => "/tmp/test-data/proxy-ca/ca.pem",
+  getSessionsForConversation: () => [],
+  stopAllSessions: async () => {},
+}));
 
 // ---------------------------------------------------------------------------
 // Singleton mocks — must precede the tool import so bun's module mock applies.
@@ -321,27 +432,6 @@ const registeredTools: BackgroundTool[] = [];
 const mockGenerateBackgroundToolId = mock(() => "bg-test1234");
 const mockIsBackgroundToolLimitReached = mock(() => false);
 
-mock.module("../network/script-proxy/index.js", () => ({
-  getOrStartSession: mock(() =>
-    Promise.resolve({ session: { id: "mock-session" } }),
-  ),
-  getSessionEnv: mock(() => ({
-    HTTP_PROXY: "http://localhost:9999",
-    HTTPS_PROXY: "http://localhost:9999",
-  })),
-  createSession: () => {},
-  startSession: () => {},
-  stopSession: () => {},
-  getActiveSession: () => null,
-  getSessionsForConversation: () => [],
-  stopAllSessions: () => {},
-  ensureLocalCA: () => {},
-  ensureCombinedCABundle: () => {},
-  issueLeafCert: () => {},
-  getCAPath: () => "",
-  getCombinedCAPath: () => "",
-}));
-
 // Snapshot the real registry functions BEFORE mock.module patches the
 // namespace in place — the union delegates to the captured values so the
 // real broadcast/cancel machinery keeps working.
@@ -561,4 +651,527 @@ describe("bash tool background mode", () => {
       });
     }
   }
+});
+
+const observabilityContext = {
+  workingDir: process.env.CADET_WORKSPACE_DIR ?? "/tmp",
+  conversationId: "conv-obs-test",
+  trustClass: "guardian" as const,
+  onOutput: () => {},
+};
+
+type LogPredicate = (call: LogCall) => boolean;
+
+function findLog(predicate: LogPredicate): LogCall | undefined {
+  return logCalls.find(predicate);
+}
+
+function waitForLog(
+  predicate: LogPredicate,
+  label: string,
+  timeoutMs = 5_000,
+): Promise<LogCall> {
+  return new Promise<LogCall>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`timed out waiting for ${label}`)),
+      timeoutMs,
+    );
+    const check = () => {
+      const hit = findLog(predicate);
+      if (hit) {
+        clearTimeout(timer);
+        return resolve(hit);
+      }
+      setTimeout(check, 25);
+    };
+    check();
+  });
+}
+
+const isExit = (mode: "foreground" | "background") => (c: LogCall) =>
+  c.level === "info" &&
+  c.msg === "Shell command exited" &&
+  c.fields.mode === mode;
+
+const isKill = (reason: string) => (c: LogCall) =>
+  c.level === "warn" &&
+  c.msg.startsWith("Shell process group SIGKILL") &&
+  c.fields.reason === reason;
+
+describe("shell observability logs", () => {
+  beforeEach(() => {
+    logCalls.length = 0;
+    registeredTools.length = 0;
+    mockGenerateBackgroundToolId.mockReturnValue("bg-obs-test");
+  });
+
+  afterEach(() => {
+    logCalls.length = 0;
+    registeredTools.length = 0;
+  });
+
+  test("foreground exit emits structured 'Shell command exited' info log", async () => {
+    const result = await shellTool.execute(
+      { command: "echo obs-foreground", activity: "test" },
+      observabilityContext,
+    );
+    expect(result.isError).toBe(false);
+
+    const exit = findLog(isExit("foreground"));
+    expect(exit).toBeDefined();
+    expect(exit!.fields.exitCode).toBe(0);
+    expect(exit!.fields.signal).toBeNull();
+    expect(exit!.fields.timedOut).toBe(false);
+    expect(exit!.fields.conversationId).toBe("conv-obs-test");
+    expect(exit!.fields.command).toBe("echo obs-foreground");
+    expect(typeof exit!.fields.durationMs).toBe("number");
+  });
+
+  test("foreground timeout emits killTree warn + exit log with timedOut=true", async () => {
+    const result = await shellTool.execute(
+      { command: "sleep 30", activity: "test", timeout_seconds: 1 },
+      observabilityContext,
+    );
+    expect(result.isError).toBe(true);
+
+    const kill = findLog(isKill("timeout"));
+    expect(kill).toBeDefined();
+    expect(kill!.fields.command).toBe("sleep 30");
+    expect(kill!.fields.conversationId).toBe("conv-obs-test");
+    expect(typeof kill!.fields.groupPid).toBe("number");
+
+    const exit = findLog(
+      (c) => isExit("foreground")(c) && c.fields.timedOut === true,
+    );
+    expect(exit).toBeDefined();
+  }, 10_000);
+
+  test("background mode emits an exit log with mode='background' and the bg invocationId", async () => {
+    await shellTool.execute(
+      { command: "echo bg-obs", activity: "test", background: true },
+      observabilityContext,
+    );
+
+    const exit = await waitForLog(
+      (c) => isExit("background")(c) && c.fields.invocationId === "bg-obs-test",
+      "background exit log",
+    );
+    expect(exit.fields.exitCode).toBe(0);
+    expect(exit.fields.timedOut).toBe(false);
+  });
+
+  test("aborted foreground command emits killTree warn with reason='abort'", async () => {
+    const controller = new AbortController();
+    const execPromise = shellTool.execute(
+      { command: "sleep 30", activity: "test" },
+      { ...observabilityContext, signal: controller.signal },
+    );
+
+    // Abort once the child has been spawned. A microtask is enough; we
+    // poll the log buffer up to 2 s for the warn so the test isn't
+    // sensitive to scheduler jitter.
+    setTimeout(() => controller.abort(), 50);
+
+    await execPromise;
+
+    const kill = await waitForLog(isKill("abort"), "abort kill log", 2_000);
+    expect(kill.fields.command).toBe("sleep 30");
+  });
+});
+
+describe("shell credentials and proxy sessions", () => {
+  // Set up metadata store for credential resolution
+
+  const ctx: ToolContext = {
+    workingDir: "/tmp",
+    conversationId: "test-conv",
+    trustClass: "guardian",
+  };
+
+  // The awaited catalog write needs a live CES record backend: serve one over a
+  // real socket so seeded credentials persist through the production path.
+  const cesSession = startTestCesRecordServer();
+
+  afterEach(async () => {
+    cesSession.records.clear();
+    cesSession.failSet = false;
+    if (!cesSession.listening) {
+      await cesSession.start();
+    }
+    await cesRecordBackend.close();
+  });
+
+  beforeEach(() => {
+    _resetCredentialMetadataCacheForTests();
+    getOrStartSessionCalls = [];
+    getSessionEnvCalls = [];
+    mockActiveSession = undefined;
+  });
+
+  describe("shell tool credential ref resolution", () => {
+    test("service/field ref resolves to UUID and reaches session creation", async () => {
+      const meta = await upsertCredentialMetadata("fal", "api_key", {
+        allowedTools: ["bash"],
+        injectionTemplates: [
+          {
+            hostPattern: "*.fal.ai",
+            injectionType: "header",
+            headerName: "Authorization",
+            valuePrefix: "Key ",
+          },
+        ],
+      });
+
+      await shellTool.execute(
+        {
+          command: "echo hello",
+          reason: "test",
+          network_mode: "proxied",
+          credential_ids: ["fal/api_key"],
+        },
+        ctx,
+      );
+
+      // Should have called getOrStartSession with the resolved UUID
+      expect(getOrStartSessionCalls).toHaveLength(1);
+      const callArgs = getOrStartSessionCalls[0];
+      expect(callArgs.credentialIds).toEqual([meta.credentialId]);
+    });
+
+    test("UUID ref remains supported", async () => {
+      const meta = await upsertCredentialMetadata("github", "token", {
+        allowedTools: ["bash"],
+      });
+
+      await shellTool.execute(
+        {
+          command: "echo hello",
+          reason: "test",
+          network_mode: "proxied",
+          credential_ids: [meta.credentialId],
+        },
+        ctx,
+      );
+
+      expect(getOrStartSessionCalls).toHaveLength(1);
+      const callArgs = getOrStartSessionCalls[0];
+      expect(callArgs.credentialIds).toEqual([meta.credentialId]);
+    });
+
+    test("unknown ref fails fast before spawning", async () => {
+      const result = await shellTool.execute(
+        {
+          command: "echo hello",
+          reason: "test",
+          network_mode: "proxied",
+          credential_ids: ["nonexistent/key"],
+        },
+        ctx,
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("unknown credential reference");
+      expect(result.content).toContain("nonexistent/key");
+      // Conversation should NOT have been created
+      expect(getOrStartSessionCalls).toHaveLength(0);
+    });
+
+    test("mixed known+unknown refs fails fast (no partial execution)", async () => {
+      await upsertCredentialMetadata("fal", "api_key", {
+        allowedTools: ["bash"],
+      });
+
+      const result = await shellTool.execute(
+        {
+          command: "echo hello",
+          reason: "test",
+          network_mode: "proxied",
+          credential_ids: ["fal/api_key", "unknown/ref"],
+        },
+        ctx,
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("unknown credential reference");
+      expect(result.content).toContain("unknown/ref");
+      expect(getOrStartSessionCalls).toHaveLength(0);
+    });
+
+    test("duplicate refs are deduped", async () => {
+      const meta = await upsertCredentialMetadata("fal", "api_key", {
+        allowedTools: ["bash"],
+      });
+
+      await shellTool.execute(
+        {
+          command: "echo hello",
+          reason: "test",
+          network_mode: "proxied",
+          credential_ids: ["fal/api_key", meta.credentialId],
+        },
+        ctx,
+      );
+
+      expect(getOrStartSessionCalls).toHaveLength(1);
+      const callArgs = getOrStartSessionCalls[0];
+      // Should be deduped to a single UUID
+      expect(callArgs.credentialIds).toEqual([meta.credentialId]);
+    });
+
+    test("non-proxied mode passes refs through without resolution", async () => {
+      // In non-proxied mode, credential_ids are ignored for proxy but still collected
+      const result = await shellTool.execute(
+        {
+          command: "echo hello",
+          reason: "test",
+          network_mode: "off",
+          credential_ids: ["unknown/ref"],
+        },
+        ctx,
+      );
+
+      // Should not fail — credential resolution only happens in proxied mode
+      expect(result.isError).toBeFalsy();
+      expect(getOrStartSessionCalls).toHaveLength(0);
+    });
+
+    test("credential with allowedTools excluding bash is denied for proxied shell", async () => {
+      await upsertCredentialMetadata("vercel", "api_token", {
+        allowedTools: ["publish_page"],
+        injectionTemplates: [
+          {
+            hostPattern: "api.vercel.com",
+            injectionType: "header",
+            headerName: "Authorization",
+            valuePrefix: "Bearer ",
+          },
+        ],
+      });
+
+      const result = await shellTool.execute(
+        {
+          command: "curl https://api.vercel.com/v1/projects",
+          activity: "test",
+          network_mode: "proxied",
+          credential_ids: ["vercel/api_token"],
+        },
+        ctx,
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("credential tool policy denied");
+      expect(result.content).toContain("not bash");
+      // Must not call getOrStartSession — policy denial happens before session creation
+      expect(getOrStartSessionCalls).toHaveLength(0);
+    });
+
+    test("credential with allowedTools including bash starts proxied session", async () => {
+      const meta = await upsertCredentialMetadata("deploy_svc", "api_key", {
+        allowedTools: ["bash"],
+        injectionTemplates: [
+          {
+            hostPattern: "*.deploy-svc.io",
+            injectionType: "header",
+            headerName: "Authorization",
+            valuePrefix: "Bearer ",
+          },
+        ],
+      });
+
+      await shellTool.execute(
+        {
+          command: "echo deploy",
+          activity: "test",
+          network_mode: "proxied",
+          credential_ids: ["deploy_svc/api_key"],
+        },
+        ctx,
+      );
+
+      // Session should be created with the resolved credential ID
+      expect(getOrStartSessionCalls).toHaveLength(1);
+      const callArgs = getOrStartSessionCalls[0];
+      expect(callArgs.credentialIds).toEqual([meta.credentialId]);
+    });
+
+    test("mixed allowed and denied credentials fail the whole command before session creation", async () => {
+      await upsertCredentialMetadata("allowed_svc", "token", {
+        allowedTools: ["bash"],
+      });
+      await upsertCredentialMetadata("denied_svc", "token", {
+        allowedTools: ["publish_page"],
+      });
+
+      const result = await shellTool.execute(
+        {
+          command: "echo mixed",
+          activity: "test",
+          network_mode: "proxied",
+          credential_ids: ["allowed_svc/token", "denied_svc/token"],
+        },
+        ctx,
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("credential tool policy denied");
+      expect(result.content).toContain("denied_svc/token");
+      expect(result.content).toContain("not bash");
+      // Must not call getOrStartSession — even one denied credential blocks the whole command
+      expect(getOrStartSessionCalls).toHaveLength(0);
+    });
+  });
+
+  describe("shell tool proxy mode", () => {
+    const originalSpawn = realChildProcess.spawn;
+
+    // Track spawn calls to inspect env vars passed to child processes
+    const spawnCalls: {
+      command: string;
+      args: readonly string[];
+      env: NodeJS.ProcessEnv | undefined;
+    }[] = [];
+    const spawnSpy = (
+      command: string,
+      args: readonly string[],
+      options?: realChildProcess.SpawnOptions,
+    ) => {
+      spawnCalls.push({
+        command,
+        args,
+        env: options?.env ? { ...options.env } : undefined,
+      });
+      return options
+        ? originalSpawn(command, args, options)
+        : originalSpawn(command, args);
+    };
+
+    beforeAll(() => {
+      mock.module("node:child_process", () => ({
+        ...realChildProcess,
+        spawn: spawnSpy,
+      }));
+    });
+    afterEach(() => {
+      spawnCalls.length = 0;
+    });
+
+    test("default mode does not inject proxy env vars", async () => {
+      const result = await shellTool.execute({ command: "echo hello" }, ctx);
+
+      expect(result.isError).toBe(false);
+      expect(getOrStartSessionCalls).toHaveLength(0);
+
+      const lastCall = spawnCalls[spawnCalls.length - 1];
+      expect(lastCall.env?.HTTP_PROXY).toBeUndefined();
+      expect(lastCall.env?.HTTPS_PROXY).toBeUndefined();
+    });
+
+    test("network_mode=off does not inject proxy env vars", async () => {
+      const result = await shellTool.execute(
+        { command: "echo hello", network_mode: "off" },
+        ctx,
+      );
+
+      expect(result.isError).toBe(false);
+      expect(getOrStartSessionCalls).toHaveLength(0);
+
+      const lastCall = spawnCalls[spawnCalls.length - 1];
+      expect(lastCall.env?.HTTP_PROXY).toBeUndefined();
+    });
+
+    test("network_mode=proxied creates session and injects proxy env", async () => {
+      const meta = await upsertCredentialMetadata("test", "api_key", {
+        allowedTools: ["bash"],
+      });
+      const result = await shellTool.execute(
+        {
+          command: "echo proxied",
+          network_mode: "proxied",
+          credential_ids: [meta.credentialId],
+        },
+        ctx,
+      );
+
+      expect(result.isError).toBe(false);
+
+      // Conversation acquired via getOrStartSession
+      expect(getOrStartSessionCalls).toHaveLength(1);
+      expect(getOrStartSessionCalls[0].conversationId).toBe("test-conv");
+      expect(getOrStartSessionCalls[0].credentialIds).toEqual([
+        meta.credentialId,
+      ]);
+
+      // Env injection
+      const lastCall = spawnCalls[spawnCalls.length - 1];
+      expect(lastCall.env?.HTTP_PROXY).toBe(
+        `http://127.0.0.1:${MOCK_PROXY_PORT}`,
+      );
+      expect(lastCall.env?.HTTPS_PROXY).toBe(
+        `http://127.0.0.1:${MOCK_PROXY_PORT}`,
+      );
+      expect(lastCall.env?.NO_PROXY).toBe("localhost,127.0.0.1,::1");
+      expect(lastCall.env?.NODE_EXTRA_CA_CERTS).toBe(
+        "/tmp/test-data/proxy-ca/ca.pem",
+      );
+
+      // Conversation is NOT stopped after command — idle timer handles cleanup
+      expect(getSessionEnvCalls).toHaveLength(1);
+      expect(getSessionEnvCalls[0]).toBe(MOCK_SESSION_ID);
+    });
+
+    test("proxied mode reuses existing active session", async () => {
+      mockActiveSession = {
+        id: "existing-session-id",
+        conversationId: "test-conv",
+      };
+
+      const result = await shellTool.execute(
+        { command: "echo reuse", network_mode: "proxied" },
+        ctx,
+      );
+
+      expect(result.isError).toBe(false);
+
+      // getOrStartSession is still called — it internally returns the existing session
+      expect(getOrStartSessionCalls).toHaveLength(1);
+
+      // Should get env from existing session
+      expect(getSessionEnvCalls).toHaveLength(1);
+      expect(getSessionEnvCalls[0]).toBe("existing-session-id");
+
+      // Should still inject proxy env
+      const lastCall = spawnCalls[spawnCalls.length - 1];
+      expect(lastCall.env?.HTTP_PROXY).toBeDefined();
+    });
+
+    test("safe env vars are preserved alongside proxy vars", async () => {
+      const meta = await upsertCredentialMetadata("test", "api_key", {
+        allowedTools: ["bash"],
+      });
+      const result = await shellTool.execute(
+        {
+          command: "echo env-merge",
+          network_mode: "proxied",
+          credential_ids: [meta.credentialId],
+        },
+        ctx,
+      );
+
+      expect(result.isError).toBe(false);
+
+      const lastCall = spawnCalls[spawnCalls.length - 1];
+      // Safe env vars should still be present
+      expect(lastCall.env?.PATH).toBeDefined();
+      expect(lastCall.env?.HOME).toBeDefined();
+      // Proxy vars should also be present
+      expect(lastCall.env?.HTTP_PROXY).toBeDefined();
+      expect(lastCall.env?.HTTPS_PROXY).toBeDefined();
+    });
+
+    test("schema includes network_mode and credential_ids", () => {
+      const def = shellTool;
+      expect(def.input_schema.properties).toHaveProperty("network_mode");
+      expect(def.input_schema.properties).toHaveProperty("credential_ids");
+    });
+  });
 });

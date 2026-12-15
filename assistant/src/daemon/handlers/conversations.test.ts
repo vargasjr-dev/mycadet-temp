@@ -38,8 +38,8 @@ import {
  * The legacy handleUserMessage tests that previously lived here were removed
  * when conversation-user-message.ts was deleted. The approval-reply behavior they
  * tested now lives on the HTTP path and is covered by
- * conversation-routes-guardian-reply.test.ts, send-endpoint-busy.test.ts,
- * and conversation-routes.test.ts.
+ * runtime/http-server.test.ts
+ * and runtime/routes/conversation-routes.test.ts.
  */
 
 process.env.DISABLE_HTTP_AUTH = "true";

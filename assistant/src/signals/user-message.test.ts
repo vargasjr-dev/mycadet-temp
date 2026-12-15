@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { asConversation } from "./__tests__/helpers/mock-conversation.js";
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -36,7 +36,7 @@ let interruptEligibility: "eligible" | "other_actor" = "eligible";
 /** Held open by the acknowledgement-timing test to stall the handover. */
 let interruptGate: Promise<void> = Promise.resolve();
 
-mock.module("./daemon/conversation-interrupt.js", () => ({
+mock.module("../daemon/conversation-interrupt.js", () => ({
   classifyInterruptEligibility: () => interruptEligibility,
   interruptRunningTurn: async () => {
     await interruptGate;
@@ -61,14 +61,14 @@ const fakeConversation = asConversation({
   },
 });
 
-mock.module("./daemon/conversation-store.js", () => ({
+mock.module("../daemon/conversation-store.js", () => ({
   getOrCreateConversation: async () => fakeConversation,
 }));
 
 const backgroundDispatches: string[] = [];
 /** Set to make the direct dispatch refuse, as it does when it loses the lock. */
 let backgroundDispatchError: Error | null = null;
-mock.module("./daemon/process-message.js", () => ({
+mock.module("../daemon/process-message.js", () => ({
   processMessageInBackground: async (_id: string, content: string) => {
     if (backgroundDispatchError) {
       throw backgroundDispatchError;
@@ -79,15 +79,15 @@ mock.module("./daemon/process-message.js", () => ({
   resolveTurnInterface: (i: string) => i,
 }));
 
-mock.module("./daemon/handlers/conversations.js", () => ({
+mock.module("../daemon/handlers/conversations.js", () => ({
   supersedePendingInteractionsOnEnqueue: () => {},
 }));
 
-mock.module("./persistence/conversation-key-store.js", () => ({
+mock.module("../persistence/conversation-key-store.js", () => ({
   getOrCreateConversation: () => ({ conversationId: "conv-1" }),
 }));
 
-mock.module("./security/secret-ingress.js", () => ({
+mock.module("../security/secret-ingress.js", () => ({
   checkIngressForSecrets: () => ({ blocked: false }),
 }));
 
@@ -96,7 +96,7 @@ const signalsRoot = process.env.CADET_WORKSPACE_DIR!;
 const signalsDir = join(signalsRoot, "signals");
 mkdirSync(signalsDir, { recursive: true });
 
-const { handleUserMessageSignal } = await import("./signals/user-message.js");
+const { handleUserMessageSignal } = await import("./user-message.js");
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -185,7 +185,7 @@ describe("CLI signal send after an interrupt", () => {
     // transition. The direct dispatch then refuses, and the CLI's message must
     // land on the queue rather than be lost to an internal error.
     const { CONVERSATION_BUSY_MESSAGE } =
-      await import("./daemon/conversation-messaging.js");
+      await import("../daemon/conversation-messaging.js");
     interruptOutcome = "released";
     conversationProcessing = true;
     processingAfterInterrupt = false;

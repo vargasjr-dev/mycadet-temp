@@ -3317,7 +3317,7 @@ describe("handleSendMessage", () => {
       usageStats: { inputTokens: 1000, outputTokens: 500, estimatedCost: 0.05 },
     });
     conversation.enabledPlugins = null;
-    return { conversation, runAgentLoop };
+    return { conversation, runAgentLoop, persistUserMessage };
   }
 
   function makeRequest(extras: Record<string, unknown> = {}) {
@@ -3351,6 +3351,126 @@ describe("handleSendMessage", () => {
       },
     };
   }
+
+  describe("secret ingress — HTTP route", () => {
+    afterEach(() => setConfig("secretDetection", { enabled: false }));
+    beforeEach(() => {
+      setConfig("secretDetection", {
+        enabled: true,
+        blockIngress: true,
+      });
+
+      addMessageMock.mockClear();
+    });
+
+    test("POST /v1/messages with GitHub token returns 422 secret_blocked", async () => {
+      const { conversation } = makeConversation();
+      const req = makeRequest({
+        content:
+          "Here is my token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij1234",
+      });
+
+      const res = await callHandler(
+        (args) => handleSendMessage(args, makeDeps(conversation)),
+        req,
+        undefined,
+        202,
+      );
+      expect(res.status).toBe(422);
+
+      const body = jsonObjectSchema.parse(await res.json());
+      expect(body.error).toBe("secret_blocked");
+      expect(body.accepted).toBe(false);
+      expect(body.detectedTypes).toContain("GitHub Token");
+    });
+
+    test("POST /v1/messages with normal text returns 202 accepted", async () => {
+      const { conversation } = makeConversation();
+      const req = makeRequest({
+        content: "Hello, can you help me with my project?",
+      });
+
+      const res = await callHandler(
+        (args) => handleSendMessage(args, makeDeps(conversation)),
+        req,
+        undefined,
+        202,
+      );
+      expect(res.status).toBe(202);
+    });
+
+    test("POST /v1/messages with bypassSecretCheck: true and secret returns 202", async () => {
+      const { conversation } = makeConversation();
+      const req = makeRequest({
+        content: "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij1234",
+        bypassSecretCheck: true,
+      });
+
+      const res = await callHandler(
+        (args) => handleSendMessage(args, makeDeps(conversation)),
+        req,
+        undefined,
+        202,
+      );
+      expect(res.status).toBe(202);
+    });
+
+    test("POST /v1/messages with JWT eyJ... returns 202 (not in curated patterns)", async () => {
+      const { conversation } = makeConversation();
+      const req = makeRequest({
+        content:
+          "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+      });
+
+      const res = await callHandler(
+        (args) => handleSendMessage(args, makeDeps(conversation)),
+        req,
+        undefined,
+        202,
+      );
+      expect(res.status).toBe(202);
+    });
+
+    test("POST /v1/messages with blockIngress: false config and secret returns 202", async () => {
+      setConfig("secretDetection", {
+        enabled: true,
+        blockIngress: false,
+      });
+
+      const { conversation } = makeConversation();
+      const req = makeRequest({
+        content: "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij1234",
+      });
+
+      const res = await callHandler(
+        (args) => handleSendMessage(args, makeDeps(conversation)),
+        req,
+        undefined,
+        202,
+      );
+      expect(res.status).toBe(202);
+    });
+
+    test("message is NOT persisted when blocked", async () => {
+      const { conversation, persistUserMessage } = makeConversation();
+      const req = makeRequest({
+        content: "AKIAIOSFODNN7EXAMPLE",
+      });
+
+      const res = await callHandler(
+        (args) => handleSendMessage(args, makeDeps(conversation)),
+        req,
+        undefined,
+        202,
+      );
+      expect(res.status).toBe(422);
+
+      // persistUserMessage should not have been called
+      expect(persistUserMessage).not.toHaveBeenCalled();
+      // addMessage should not have been called
+      expect(addMessageMock).not.toHaveBeenCalled();
+    });
+  });
 
   describe("handleSendMessage enabledPlugins", () => {
     beforeEach(() => {

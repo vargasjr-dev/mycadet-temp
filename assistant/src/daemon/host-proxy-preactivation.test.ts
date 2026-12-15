@@ -82,7 +82,7 @@ mock.module("../util/logger.js", () => ({
 // hoisting loads the real logger before the mock registers, the production
 // `const log = getLogger(...)` binds to real pino, and assertions against
 // `loggedInfoCalls` see an empty array. Same pattern as
-// `secret-prompt-log-hygiene.test.ts`.
+// `permissions/secret-prompter.test.ts`.
 // ---------------------------------------------------------------------------
 
 import {

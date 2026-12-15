@@ -10,7 +10,7 @@
  *     → annotatePersistedAssistantMessage re-stamps at end of turn
  *
  * The read half (renderHistoryContent in handlers/shared.ts) lives in
- * server-history-render.test.ts.
+ * daemon/handlers/shared.test.ts.
  */
 import { beforeAll, describe, expect, test } from "bun:test";
 

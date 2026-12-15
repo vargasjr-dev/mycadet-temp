@@ -35,7 +35,7 @@ describe("ensureSharedDepLinks", () => {
 
   async function importLinker() {
     // Dynamic import so CADET_WORKSPACE_DIR is read fresh each time.
-    return await import("./plugins/ensure-shared-dep-links.js");
+    return await import("./ensure-shared-dep-links.js");
   }
 
   test("each whitelisted dep is resolvable on disk", () => {
