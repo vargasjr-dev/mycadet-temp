@@ -274,7 +274,7 @@ function normalizeTag(input: string): string {
 
 /**
  * Lightweight semver compare. Only handles `vMAJOR.MINOR.PATCH` (the format
- * the release pipeline emits in `.github/workflows/release.yml`). Prerelease
+ * the release pipeline emits in `.github/workflows/release.yaml`). Prerelease
  * suffixes are ignored because we filter prereleases out before comparing.
  */
 function compareTags(a: string, b: string): number {

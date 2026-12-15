@@ -1466,7 +1466,7 @@ jobs:
             exit 0
           fi
           if ! npm publish /tmp/npm-dist/package.tgz --access public; then
-            echo "::error::Verify that @mycadet/app trusts vargasjr-dev/mycadet-temp, release.yml, and the production environment for npm publish."
+            echo "::error::Verify that @mycadet/app trusts vargasjr-dev/mycadet-temp, release.yaml, and the production environment for npm publish."
             exit 1
           fi
           echo "published=true" >> "$GITHUB_OUTPUT"

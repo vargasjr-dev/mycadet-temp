@@ -90,7 +90,7 @@ RUN mkdir -p ${ANDROID_HOME}/cmdline-tools \
           && echo "[qa image] android SDK unavailable (no route to dl.google.com at build time); android QA fails until this layer rebuilds somewhere with egress"))
 
 # --- Bun ---------------------------------------------------------------------
-# The version the release pipeline pins (see .github/workflows/release.yml).
+# The version the release pipeline pins (see .github/workflows/release.yaml).
 RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v1.3.11"
 ENV PATH="/usr/local/bin:${PATH}"
 

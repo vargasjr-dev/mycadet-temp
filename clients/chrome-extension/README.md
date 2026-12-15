@@ -56,7 +56,7 @@ cd dist && zip -r ../cadet-browser-relay.zip .
 
 Upload `cadet-browser-relay.zip` through the dashboard.
 
-For automated publishing, the `release.yml` GitHub Actions workflow builds, packages, and uploads to CWS when a release tag is created.
+For automated publishing, the `release.yaml` GitHub Actions workflow builds, packages, and uploads to CWS when a release tag is created.
 
 ## Usage
 
@@ -86,8 +86,8 @@ The effective environment is resolved in this order:
 |---|---|---|
 | Local dev build (`bash build.sh`) | `dev` | No `--define` injection; falls back to `dev` |
 | `vel up` (local assistant) | `dev` build / `local` override | Build defaults to `dev`; use the popup dropdown to select `local` to target `localhost` endpoints |
-| Staging release artifact | `staging` | Set by `release.yml` via `--define` |
-| Production release artifact (CWS) | `production` | Set by `release.yml` via `--define` |
+| Staging release artifact | `staging` | Set by `release.yaml` via `--define` |
+| Production release artifact (CWS) | `production` | Set by `release.yaml` via `--define` |
 
 ### Behavior on change
 

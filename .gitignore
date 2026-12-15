@@ -142,7 +142,7 @@ clients/web/.vel/watchers.json
 # Build-generated skill assets copied into SPA public dir
 clients/web/public/skills/
 
-# Generated at release time by the publish-meta jobs (release.yml)
+# Generated at release time by the publish-meta jobs (release.yaml)
 meta/package-lock.json
 meta/npm-shrinkwrap.json
 

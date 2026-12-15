@@ -533,9 +533,9 @@ Releases follow a two-step pipeline: a branch cut with a staging bake, then a pr
 
 #### Cutting a release
 
-1. Dispatch `create-release-branch.yml` with the bump type (`patch|minor|major|hotfix`). The workflow computes the version from the latest tag, deletes any stale `release/vX.Y.Z` branch, cuts a fresh one from `main` HEAD with the version-bump commit ("Release vX.Y.Z"), and pushes it, which triggers a **staging** `Release` run on the branch (push-triggered and main-dispatched `Release` runs are always staging). The Tue/Thu 7:52am ET cron on `create-release-branch.yml` is disabled, so this runs only from a manual dispatch
+1. Dispatch `create-release-branch.yaml` with the bump type (`patch|minor|major|hotfix`). The workflow computes the version from the latest tag, deletes any stale `release/vX.Y.Z` branch, cuts a fresh one from `main` HEAD with the version-bump commit ("Release vX.Y.Z"), and pushes it, which triggers a **staging** `Release` run on the branch (push-triggered and main-dispatched `Release` runs are always staging). The Tue/Thu 7:52am ET cron on `create-release-branch.yaml` is disabled, so this runs only from a manual dispatch
 2. Wait for the staging bake to succeed — it is the CI bake for the exact release payload; a failure means fixing `main` and re-cutting
-3. Dispatch `release.yml` on `release/vX.Y.Z` — "manual dispatch on a release branch" is the **full production release**: tags `vX.Y.Z`, publishes npm packages, builds/signs/notarizes and publishes the macOS DMG, pushes Docker Hub images, uploads iOS to TestFlight, creates the GitHub Release, updates the `mycadet-platform` dependency, and merges the release branch back to `main`
+3. Dispatch `release.yaml` on `release/vX.Y.Z` — "manual dispatch on a release branch" is the **full production release**: tags `vX.Y.Z`, publishes npm packages, builds/signs/notarizes and publishes the macOS DMG, pushes Docker Hub images, uploads iOS to TestFlight, creates the GitHub Release, updates the `mycadet-platform` dependency, and merges the release branch back to `main`
 
 A lingering `release/vX.Y.Z` branch with no matching GitHub Release means a branch cut was never promoted to production; re-running step 1 refreshes it from current `main`.
 
@@ -543,7 +543,7 @@ A lingering `release/vX.Y.Z` branch with no matching GitHub Release means a bran
 
 Creating the GitHub Release triggers three workflows in parallel:
 
-- **Build Electron macOS App** (`build-electron` job in `release.yml`): Builds the Electron `.app` for each architecture, code-signs it with a Developer ID certificate, notarizes it with Apple, creates a DMG installer, and publishes the per-arch update artifacts to the Google Cloud Storage generic feed at `mac-electron/{channel}/{arch}/`. The arm64 DMG is also attached to the GitHub Release as `mycadet.dmg`.
+- **Build Electron macOS App** (`build-electron` job in `release.yaml`): Builds the Electron `.app` for each architecture, code-signs it with a Developer ID certificate, notarizes it with Apple, creates a DMG installer, and publishes the per-arch update artifacts to the Google Cloud Storage generic feed at `mac-electron/{channel}/{arch}/`. The arm64 DMG is also attached to the GitHub Release as `mycadet.dmg`.
 - **Publish velly to npm** (`publish-velly.yml`): Publishes the `velly` CLI package to npm with provenance.
 - **Slack Release Notification** (`slack-release-notification.yml`): Posts a summary message to the releases Slack channel with a threaded changelog.
 

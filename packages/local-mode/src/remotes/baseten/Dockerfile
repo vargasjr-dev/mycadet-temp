@@ -25,7 +25,7 @@ RUN apt-get update \
       ca-certificates curl git jq openssl unzip \
   && rm -rf /var/lib/apt/lists/*
 
-# Bun — the version the release pipeline pins (see .github/workflows/release.yml).
+# Bun — the version the release pipeline pins (see .github/workflows/release.yaml).
 RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v1.3.11"
 
 # `bun add -g` drops package bins (cadet, gateway, ...) into bun's global bin
