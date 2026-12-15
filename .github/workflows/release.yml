@@ -191,7 +191,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    environment: production
+    environment: chrome-production
     needs:
       [
         extract-version,
@@ -225,8 +225,10 @@ jobs:
         id: store
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
         with:
-          workload_identity_provider: ${{ vars.CWS_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          project_id: vargasjr
+          workload_identity_provider: projects/278683189764/locations/global/workloadIdentityPools/github/providers/github-oidc
+          audience: https://iam.googleapis.com/projects/278683189764/locations/global/workloadIdentityPools/github/providers/github-oidc
+          service_account: cadet-chrome@vargasjr.iam.gserviceaccount.com
           create_credentials_file: false
           export_environment_variables: false
           token_format: access_token
