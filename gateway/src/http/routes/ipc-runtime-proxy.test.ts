@@ -55,16 +55,6 @@ const ROUTE_SCHEMA = [
     method: "GET",
     policy: null,
   },
-  {
-    operationId: "host_bash_result",
-    endpoint: "host-bash-result",
-    method: "POST",
-    policy: {
-      requiredScopes: ["approval.write"],
-      allowedPrincipalTypes: ["actor", "local"],
-      allowedTrustClasses: ["guardian"],
-    },
-  },
   // Policy-enforced routes: the daemon resolved scopes + principals and
   // ships them in the schema, eliminating the parallel gateway table.
   {
@@ -348,14 +338,12 @@ describe("tryIpcProxy", () => {
     }));
   });
 
-  test.each(["/host-bash-result", "/v1/host-bash-result"])(
+  test.each(["/acp/session-1/steer", "/v1/acp/session-1/steer"])(
     "dispatches POST %s to the same IPC operation",
     async (path) => {
-      const response = await tryIpcProxy(
-        makeRequest(path, { method: "POST", body: '{"requestId":"req-1"}' }),
-      );
+      const response = await tryIpcProxy(makeRequest(path, { method: "POST" }));
       expect(response?.status).toBe(200);
-      expect(ipcCallAssistantMock.mock.calls[0]?.[0]).toBe("host_bash_result");
+      expect(ipcCallAssistantMock.mock.calls[0]?.[0]).toBe("acp_steer");
     },
   );
 

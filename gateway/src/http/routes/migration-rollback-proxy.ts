@@ -50,6 +50,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/admin/rollback-migrations",
     method: "post",
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "admin.write",
     handler: handleMigrationRollback,
   },

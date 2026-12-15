@@ -65,12 +65,14 @@ export const ROUTES: RouteDefinition[] = [
     path: "/slack/channels",
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: handleListSlackChannels,
   },
   {
     path: "/slack/share",
     method: "post",
     auth: "edge",
+    authRateLimit: true,
     handler: handleShareToSlack,
   },
 ];

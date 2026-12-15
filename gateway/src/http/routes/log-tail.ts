@@ -129,6 +129,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/logs/tail",
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: handleLogTail,
   },
 ];

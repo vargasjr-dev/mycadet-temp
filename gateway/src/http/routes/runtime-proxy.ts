@@ -331,21 +331,12 @@ export async function handleRuntimeProxy(
 
 export const ROUTES: RouteDefinition[] = [
   {
-    // The router matches with or without the /v1 prefix. Older desktop
-    // forwarders submit results to the bare path.
-    path: /^\/host-bash-result\/?$/,
-    method: "post",
-    authRateLimit: true,
-    auth: "track-failures",
-    handler: (req, _params, server) =>
-      handleRuntimeProxy(req, getClientIp(req, server)),
-  },
-  {
     // Runtime proxy catch-all — must be LAST so specific routes win first.
     // No method: every verb falls through here (daemon traffic is mostly
     // POST — sends, steering, deletes — and this row is their only route).
     path: /^\//,
     auth: "track-failures",
+    authRateLimit: true,
     handler: (req, _params, server) =>
       handleRuntimeProxy(req, getClientIp(req, server)),
   },

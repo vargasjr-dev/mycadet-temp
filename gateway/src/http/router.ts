@@ -1,10 +1,9 @@
 import type { Server } from "bun";
 
-import { getAuthRateLimiter } from "../auth-rate-limiter.js";
 import { getClientIp } from "../util/get-client-ip.js";
 import { checkAuthRateLimit } from "./middleware/rate-limit.js";
 
-import { isWebsocketUpgradeRequest } from "./utils.js";
+import { isWebsocketUpgradeRequest, withoutVersionPrefix } from "./utils.js";
 import { ROUTES } from "./routes/index.js";
 import type { RouteDefinition } from "./routes/types.js";
 import {
@@ -37,12 +36,8 @@ export async function dispatchRoute(
     if (!matchResult) continue;
     if (route.upgradesOnly && !isWebsocketUpgradeRequest(req)) continue;
 
-    if (route.authRateLimit ?? url.pathname.startsWith("/v1/")) {
-      const limited = checkAuthRateLimit(
-        url,
-        getAuthRateLimiter(),
-        getClientIp(req, server),
-      );
+    if (route.authRateLimit) {
+      const limited = checkAuthRateLimit(url, getClientIp(req, server));
       if (limited) return limited;
     }
 
@@ -103,11 +98,6 @@ export async function dispatchRoute(
   }
 
   return null;
-}
-
-export function withoutVersionPrefix(pathname: string): string {
-  const stripped = pathname.replace(/^\/v1(?=\/|$)/, "");
-  return stripped === "" ? "/" : stripped;
 }
 
 /**

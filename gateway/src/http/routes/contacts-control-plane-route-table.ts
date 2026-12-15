@@ -218,6 +218,7 @@ export const ROUTES: RouteDefinition[] = [
       contact: ContactPayloadSchema,
     }),
     auth: "edge",
+    authRateLimit: true,
     handler: (req) => contactsControlPlaneProxy().handleUpsertContact(req),
   },
   {
@@ -233,6 +234,7 @@ export const ROUTES: RouteDefinition[] = [
     pathParameters: [{ name: "contact_id", description: "The contact id" }],
     responseStatus: "204",
     auth: "edge",
+    authRateLimit: true,
     handler: (_req, params) =>
       contactsControlPlaneProxy().handleDeleteContact(params[0]!),
   },
@@ -256,6 +258,7 @@ export const ROUTES: RouteDefinition[] = [
         ),
     }),
     auth: "edge",
+    authRateLimit: true,
     handler: handleContactPromptSubmit,
   },
   {
@@ -278,6 +281,7 @@ export const ROUTES: RouteDefinition[] = [
         ),
     }),
     auth: "edge",
+    authRateLimit: true,
     handler: handleContactRecordSubmit,
   },
   {
@@ -296,6 +300,7 @@ export const ROUTES: RouteDefinition[] = [
       channel: ContactChannelRowSchema,
     }),
     auth: "edge-guardian",
+    authRateLimit: true,
     handler: (req, params) =>
       contactsControlPlaneProxy().handleVerifyContactChannel(req, params[0]!),
   },
@@ -306,18 +311,21 @@ export const ROUTES: RouteDefinition[] = [
     path: "/contacts",
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: (req) => contactsControlPlaneProxy().handleListContacts(req),
   },
   {
     path: "/contacts/merge",
     method: "post",
     auth: "edge",
+    authRateLimit: true,
     handler: (req) => contactsControlPlaneProxy().handleMergeContacts(req),
   },
   {
     path: "/contact-channels/{channel_id}",
     method: "patch",
     auth: "edge",
+    authRateLimit: true,
     handler: (req, params) =>
       contactsControlPlaneProxy().handleUpdateContactChannel(req, params[0]!),
   },
@@ -325,6 +333,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/contacts/invites",
     method: "get",
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "settings.read",
     handler: (req) => contactsControlPlaneProxy().handleListInvites(req),
   },
@@ -332,6 +341,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/contacts/invites",
     method: "post",
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "settings.write",
     handler: (req) => contactsControlPlaneProxy().handleCreateInvite(req),
   },
@@ -339,6 +349,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/contacts/invites/redeem",
     method: "post",
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "settings.write",
     handler: (req) => contactsControlPlaneProxy().handleRedeemInvite(req),
   },
@@ -346,6 +357,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/contacts/invites/{invite_id}/call",
     method: "post",
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "settings.write",
     handler: (req, params) =>
       contactsControlPlaneProxy().handleCallInvite(req, params[0]!),
@@ -354,6 +366,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/contacts/invites/{invite_id}",
     method: "delete",
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "settings.write",
     handler: (req, params) =>
       contactsControlPlaneProxy().handleRevokeInvite(req, params[0]!),
@@ -369,6 +382,7 @@ export const ROUTES: RouteDefinition[] = [
     path: /^\/contacts\/(?<contact_id>[^/]+)$/,
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: (req, params) =>
       contactsControlPlaneProxy().handleGetContact(req, params[0]!),
   },

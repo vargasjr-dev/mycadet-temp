@@ -109,6 +109,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/devices/mine",
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: handleGetMyDevice,
   },
 ];

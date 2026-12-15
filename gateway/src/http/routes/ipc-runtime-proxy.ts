@@ -38,10 +38,10 @@ import {
 import { getLogger } from "../../logger.js";
 import { resolveTrustVerdict } from "../../risk/trust-verdict-resolver.js";
 import { extractBearerToken } from "../middleware/auth.js";
+import { withoutVersionPrefix } from "../utils.js";
 
 const log = getLogger("ipc-runtime-proxy");
 
-const RUNTIME_PATH = /^\/(?:v1\/|(?=host-bash-result\/?$))(.*)$/;
 const CADET_HEADER_PREFIX = "x-cadet-";
 
 function notFound(): Response {
@@ -108,11 +108,7 @@ export async function tryIpcProxy(req: Request): Promise<Response | null> {
   const url = new URL(req.url);
   const pathname = url.pathname;
 
-  const routePath = pathname.match(RUNTIME_PATH)?.[1];
-  if (routePath === undefined) {
-    return notFound();
-  }
-
+  const routePath = withoutVersionPrefix(pathname).slice(1);
   const match = matchRoute(req.method, routePath);
   if (!match) {
     return notFound();

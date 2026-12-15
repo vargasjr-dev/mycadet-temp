@@ -209,6 +209,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/guardian/refresh",
     method: "post",
     auth: "custom",
+    authRateLimit: true,
     handler: (req, _params, server) => {
       if (hasRemoteWebRefreshCookie(req)) {
         return handleGuardianRefresh(req);

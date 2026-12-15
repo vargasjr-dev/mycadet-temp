@@ -68,18 +68,21 @@ export const ROUTES: RouteDefinition[] = [
     path: "/channels/readiness",
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: handleGetChannelReadiness,
   },
   {
     path: "/channels/readiness/refresh",
     method: "post",
     auth: "edge",
+    authRateLimit: true,
     handler: handleRefreshChannelReadiness,
   },
   {
     path: /^\/assistants\/([^/]+)\/channels\/readiness\/$/,
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: handleGetChannelReadiness,
   },
 ];

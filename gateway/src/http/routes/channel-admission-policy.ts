@@ -268,6 +268,7 @@ export const ROUTES: RouteDefinition[] = [
       policies: z.array(ChannelPolicyViewSchema),
     }),
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "settings.read",
     scoped: true,
     handler: handleChannelAdmissionPolicyList,
@@ -286,6 +287,7 @@ export const ROUTES: RouteDefinition[] = [
     requestBody: SetChannelPolicyRequestSchema,
     responseBody: z.object({ policy: ChannelPolicyViewSchema }),
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "settings.write",
     scoped: true,
     aliases: ["post"],
@@ -296,6 +298,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/channel-admission-policy/{channel_type}",
     method: "delete",
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "settings.write",
     scoped: true,
     handler: (req, params) =>

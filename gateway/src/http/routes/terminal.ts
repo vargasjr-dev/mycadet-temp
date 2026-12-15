@@ -35,6 +35,7 @@ export const ROUTES: RouteDefinition[] = [
     requestBody: z.object({}).passthrough().optional(),
     responseBody: TerminalSessionSchema,
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "chat.write",
     scoped: true,
     handler: (req) => forwardToCloud(req, "/terminal/sessions/"),
@@ -50,6 +51,7 @@ export const ROUTES: RouteDefinition[] = [
     tags: ["terminal"],
     pathParameters: [{ name: "session_id", description: "The session id" }],
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "chat.write",
     scoped: true,
     handler: (req, params) =>
@@ -71,6 +73,7 @@ export const ROUTES: RouteDefinition[] = [
     requestBody: z.object({}).passthrough(),
     responseBody: z.object({}).passthrough(),
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "chat.write",
     scoped: true,
     handler: (req, params) =>
@@ -92,6 +95,7 @@ export const ROUTES: RouteDefinition[] = [
     requestBody: z.object({}).passthrough(),
     responseBody: z.object({}).passthrough(),
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "chat.write",
     scoped: true,
     handler: (req, params) =>
@@ -111,6 +115,7 @@ export const ROUTES: RouteDefinition[] = [
     tags: ["terminal"],
     pathParameters: [{ name: "session_id", description: "The session id" }],
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "chat.read",
     scoped: true,
     handler: (req, params) =>

@@ -77,6 +77,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/ps",
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: handlePs,
   },
 ];

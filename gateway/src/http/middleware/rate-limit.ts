@@ -1,4 +1,4 @@
-import type { AuthRateLimiter } from "../../auth-rate-limiter.js";
+import { getAuthRateLimiter } from "../../auth-rate-limiter.js";
 import { getLogger } from "../../logger.js";
 import { isLoopbackAddress } from "../../util/is-loopback-address.js";
 
@@ -26,9 +26,9 @@ const log = getLogger("rate-limit");
  */
 export function checkAuthRateLimit(
   url: URL,
-  authRateLimiter: AuthRateLimiter,
   clientIp: string,
 ): Response | null {
+  const authRateLimiter = getAuthRateLimiter();
   if (isLoopbackAddress(clientIp)) {
     authRateLimiter.clearIp(clientIp);
     return null;

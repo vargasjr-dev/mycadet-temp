@@ -94,6 +94,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/ingress/domains",
     method: "post",
     auth: "edge-guardian",
+    authRateLimit: true,
     handler: (req, _params, server) =>
       handleSaveIngressDomain(
         req,

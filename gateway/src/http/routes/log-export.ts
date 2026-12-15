@@ -404,6 +404,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/logs/export",
     method: "post",
     auth: "edge",
+    authRateLimit: true,
     handler: handleLogExport,
   },
 ];

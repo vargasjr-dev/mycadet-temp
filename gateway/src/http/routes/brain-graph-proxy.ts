@@ -84,12 +84,14 @@ export const ROUTES: RouteDefinition[] = [
     path: "/brain-graph",
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: handleBrainGraph,
   },
   {
     path: "/brain-graph-ui",
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: handleBrainGraphUI,
   },
 ];

@@ -48,6 +48,7 @@ export const ROUTES: RouteDefinition[] = [
     path: "/admin/workspace-commit",
     method: "post",
     auth: "edge-scoped",
+    authRateLimit: true,
     scope: "admin.write",
     handler: handleWorkspaceCommit,
   },

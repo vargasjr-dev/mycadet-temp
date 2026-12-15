@@ -50,12 +50,14 @@ export const ROUTES: RouteDefinition[] = [
     path: "/health",
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: handleRuntimeHealth,
   },
   {
     path: "/healthz",
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: handleRuntimeHealth,
   },
 ];

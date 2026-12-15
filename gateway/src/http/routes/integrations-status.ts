@@ -5,10 +5,10 @@ import type { RouteDefinition } from "./types.js";
 
 export const ROUTES: RouteDefinition[] = [
   {
-    authRateLimit: true,
     path: /^\/(?:assistant\/|assistants\/[^/]+\/)?integrations\/status\/?$/,
     method: "get",
     auth: "edge",
+    authRateLimit: true,
     handler: () =>
       Response.json({
         email: {
