@@ -36,8 +36,8 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 
-/** The benchmark runner uses .benchmark.test.ts for opt-in suites. */
-const TEST_STEM = /^(.*?)(?:\.benchmark)?\.(?:test|spec)\.([cm]?[jt]sx?)$/;
+/** Splits a test basename into its subject stem and script extension. */
+const TEST_STEM = /^(.*?)\.(?:test|spec)\.([cm]?[jt]sx?)$/;
 
 /** What a subject module can sit next to a test as. */
 const SOURCE_EXTENSIONS = ["ts", "tsx", "js", "jsx", "mjs", "cjs"];

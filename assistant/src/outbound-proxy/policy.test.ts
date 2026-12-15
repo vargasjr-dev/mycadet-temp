@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  evaluateRequest,
-  evaluateRequestWithApproval,
-} from "./outbound-proxy/index.js";
-import type { CredentialInjectionTemplate } from "./tools/credentials/policy-types.js";
+import type { CredentialInjectionTemplate } from "../tools/credentials/policy-types.js";
+import { evaluateRequest, evaluateRequestWithApproval } from "./policy.js";
 
 function headerTemplate(
   hostPattern: string,

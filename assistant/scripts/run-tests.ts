@@ -8,8 +8,6 @@
  * experimental file lists, and the pre-migrated DB fixture.
  */
 
-import { basename } from "node:path";
-
 import { runIsolatedTests } from "@mycadet/shared/scripts/run-isolated-tests";
 
 // Tests that exist in the tree but are known-broken when run. Excluded
@@ -38,17 +36,7 @@ const KNOWN_BROKEN_FILES = new Set<string>([
 ]);
 
 await runIsolatedTests({
-  filter: (file) => {
-    const base = basename(file);
-    // Always exclude benchmark files — run them with `bash scripts/run-benchmarks.sh`.
-    if (base.endsWith(".benchmark.test.ts")) {
-      return false;
-    }
-    if (KNOWN_BROKEN_FILES.has(file)) {
-      return false;
-    }
-    return true;
-  },
+  filter: (file) => !KNOWN_BROKEN_FILES.has(file),
   fixture: {
     script: "scripts/build-test-fixtures.ts",
     envVar: "CADET_TEST_FIXTURES_DIR",

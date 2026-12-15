@@ -14,8 +14,8 @@ import { Glob } from "bun";
 
 export interface IsolatedTestOptions {
   /**
-   * Drops a collected file from the run (assistant uses this for benchmark,
-   * known-broken, and experimental-only files).
+   * Drops a collected file from the run (assistant uses this for
+   * known-broken and experimental-only files).
    */
   filter?: (file: string) => boolean;
   /** Extra arguments passed through to every `bun test` invocation. */

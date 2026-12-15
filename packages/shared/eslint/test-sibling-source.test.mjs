@@ -38,11 +38,6 @@ ruleTester.run("test-sibling-source", testSiblingSource, {
       code: 'test("resolves", () => {});',
     },
     {
-      name: "the .benchmark. rung strips too",
-      filename: beside("test-sibling-source.benchmark.test.mjs"),
-      code: 'test("bench", () => {});',
-    },
-    {
       name: "non-test files are never flagged",
       filename: beside("no-re-exports.mjs"),
       code: "export const x = 1;",
@@ -58,12 +53,6 @@ ruleTester.run("test-sibling-source", testSiblingSource, {
     {
       name: "a test with no source sibling is flagged",
       filename: beside("no-such-subject.test.mjs"),
-      code: 'test("drifted", () => {});',
-      errors: [{ messageId: "missing" }],
-    },
-    {
-      name: "a drifted benchmark test resolves to the bare subject",
-      filename: beside("no-such-subject.benchmark.test.mjs"),
       code: 'test("drifted", () => {});',
       errors: [{ messageId: "missing" }],
     },

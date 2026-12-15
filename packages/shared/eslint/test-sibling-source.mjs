@@ -10,8 +10,8 @@
  * since moved), and nothing in the subject's own directory listing says the
  * behavior is covered.
  *
- * Flagged: a test file (basename matching `*.test.*` or `*.spec.*`, with an
- * optional `.benchmark.` rung) with no same-basename source file beside it.
+ * Flagged: a test file (basename matching `*.test.*` or `*.spec.*`) with
+ * no same-basename source file beside it.
  *
  * Not flagged:
  * - tests sitting beside their subject (`src/x/foo.test.ts` + `src/x/foo.ts`)
@@ -26,7 +26,7 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-const TEST_FILE = /^(.*?)(?:\.benchmark)?\.(?:test|spec)\.([cm]?[jt]sx?)$/;
+const TEST_FILE = /^(.*?)\.(?:test|spec)\.([cm]?[jt]sx?)$/;
 
 const rule = {
   meta: {

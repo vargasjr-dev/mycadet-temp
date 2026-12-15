@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import type { PolicyDecision } from "@mycadet/egress-proxy";
+
 import {
   buildCredentialRefTrace,
   buildDecisionTrace,
   type CredentialRefTrace,
-  type PolicyDecision,
   type ProxyDecisionTrace,
-} from "./outbound-proxy/index.js";
+} from "./logging.js";
 
 describe("buildDecisionTrace", () => {
   test("matched decision includes selected pattern and credential", () => {

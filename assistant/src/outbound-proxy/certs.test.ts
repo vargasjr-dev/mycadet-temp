@@ -3,12 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import {
-  ensureLocalCA,
-  getCAPath,
-  issueLeafCert,
-} from "./outbound-proxy/index.js";
-import { writeCombinedCABundle } from "./util/ca-bundle.js";
+import { writeCombinedCABundle } from "../util/ca-bundle.js";
+import { ensureLocalCA, getCAPath, issueLeafCert } from "./certs.js";
 
 let dataDir: string;
 

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { createProxyServer } from "./outbound-proxy/index.js";
+import { createProxyServer } from "./index.js";
 
 /** Shape of the JSON body echoed by the upstream test server. */
 const echoBodySchema = z.object({

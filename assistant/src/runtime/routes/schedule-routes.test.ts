@@ -4,6 +4,47 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import type { AssistantEventEnvelope } from "../../api/index.js";
+import { SYNC_TAGS } from "../../daemon/message-types/sync.js";
+import {
+  insertPendingHeartbeatRun,
+  startHeartbeatRun,
+  supersedePendingRun,
+} from "../../heartbeat/heartbeat-run-store.js";
+import {
+  archiveConversation,
+  createConversation,
+} from "../../persistence/conversation-crud.js";
+import { getDb } from "../../persistence/db-connection.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import {
+  clearLifecycleQuiesce,
+  setLifecycleQuiesce,
+} from "../../persistence/lifecycle-quiesce.js";
+import { recordUsageEvent } from "../../persistence/llm-usage-store.js";
+import { rawRun } from "../../persistence/raw-query.js";
+import { resolveDefaultScheduleInferenceProfile } from "../../schedule/inference-profile.js";
+import {
+  completeScheduleRun,
+  createSchedule,
+  createScheduleRun,
+  type DeclaredScheduleDefinition,
+  getScheduleRuns,
+  listSchedules,
+  upsertDeclaredSchedule,
+} from "../../schedule/schedule-store.js";
+import { getWorkspacePluginsDir } from "../../util/layout.js";
+import { assistantEventHub } from "../assistant-event-hub.js";
+import { BadRequestError, ConflictError, NotFoundError } from "./errors.js";
+import { ROUTES as HEARTBEAT_ROUTES } from "./heartbeat-routes.js";
+import {
+  ROUTES as SCHEDULE_ROUTES,
+  scheduleRunSchema,
+  scheduleSchema,
+  scheduleUsageSummarySchema,
+} from "./schedule-routes.js";
+import type { RouteDefinition } from "./types.js";
+
 mock.module("../../heartbeat/heartbeat-service.js", () => ({
   HeartbeatService: {
     getInstance: () => null,
@@ -53,46 +94,6 @@ mock.module("../../plugins/mtime-cache.js", () => ({
   ...realMtimeCache,
   isPluginDirActivated: () => pluginActivated,
 }));
-
-import type { AssistantEventEnvelope } from "../../api/index.js";
-import { SYNC_TAGS } from "../../daemon/message-types/sync.js";
-import {
-  insertPendingHeartbeatRun,
-  startHeartbeatRun,
-  supersedePendingRun,
-} from "../../heartbeat/heartbeat-run-store.js";
-import {
-  archiveConversation,
-  createConversation,
-} from "../../persistence/conversation-crud.js";
-import { getDb } from "../../persistence/db-connection.js";
-import { initializeDb } from "../../persistence/db-init.js";
-import {
-  clearLifecycleQuiesce,
-  setLifecycleQuiesce,
-} from "../../persistence/lifecycle-quiesce.js";
-import { recordUsageEvent } from "../../persistence/llm-usage-store.js";
-import { rawRun } from "../../persistence/raw-query.js";
-import { resolveDefaultScheduleInferenceProfile } from "../../schedule/inference-profile.js";
-import {
-  completeScheduleRun,
-  createSchedule,
-  createScheduleRun,
-  type DeclaredScheduleDefinition,
-  listSchedules,
-  upsertDeclaredSchedule,
-} from "../../schedule/schedule-store.js";
-import { getWorkspacePluginsDir } from "../../util/layout.js";
-import { assistantEventHub } from "../assistant-event-hub.js";
-import { BadRequestError, ConflictError, NotFoundError } from "./errors.js";
-import { ROUTES as HEARTBEAT_ROUTES } from "./heartbeat-routes.js";
-import {
-  ROUTES as SCHEDULE_ROUTES,
-  scheduleRunSchema,
-  scheduleSchema,
-  scheduleUsageSummarySchema,
-} from "./schedule-routes.js";
-import type { RouteDefinition } from "./types.js";
 
 await initializeDb();
 
@@ -2329,5 +2330,346 @@ describe("POST /schedules/reassign-profile", () => {
       "Deferred wake schedules can only be changed by the assistant's owner",
     );
     expect(listSchedules()[0].inferenceProfile).toBe("cost-optimized");
+  });
+});
+
+// Capture workflow-mode run-now dispatch. `handleRunScheduleNow`'s workflow
+// branch calls `getWorkflowRunManager().start(...)`; stub the singleton so the
+// trigger is observable without spinning up the real engine.
+const workflowStartCalls: Array<Record<string, unknown>> = [];
+mock.module("../../workflows/run-manager.js", () => ({
+  getWorkflowRunManager: () => ({
+    start: (opts: Record<string, unknown>) => {
+      workflowStartCalls.push(opts);
+      return { runId: "wf-run-1" };
+    },
+  }),
+}));
+
+describe("PATCH /schedules/:id — workflow-mode name validation", () => {
+  beforeEach(clearTables);
+
+  test("rejects switching mode to workflow without a workflowName (flag on)", async () => {
+    const schedule = await createSchedule({
+      name: "Plain execute",
+      cronExpression: "0 9 * * *",
+      message: "hi",
+      syntax: "cron",
+    });
+
+    await expect(
+      findRoute("schedules/:id", "PATCH").handler({
+        pathParams: { id: schedule.id },
+        body: { mode: "workflow" },
+      }),
+    ).rejects.toThrow("workflowName is required");
+
+    // The schedule must stay in its prior mode — the wedge-prone nameless
+    // workflow row was never persisted.
+    expect(listSchedules()[0].mode).toBe("execute");
+  });
+
+  test("rejects switching to workflow with a blank/whitespace workflowName", async () => {
+    const schedule = await createSchedule({
+      name: "Plain execute",
+      cronExpression: "0 9 * * *",
+      message: "hi",
+      syntax: "cron",
+    });
+
+    await expect(
+      findRoute("schedules/:id", "PATCH").handler({
+        pathParams: { id: schedule.id },
+        body: { mode: "workflow", workflowName: "   " },
+      }),
+    ).rejects.toThrow("workflowName is required");
+    expect(listSchedules()[0].mode).toBe("execute");
+  });
+
+  test("rejects clearing the workflowName on an already-workflow schedule", async () => {
+    // An existing workflow-mode schedule (created via the store, which is not
+    // flag-gated). PATCH does not touch `mode`, so the resulting mode is still
+    // `workflow` and a cleared name must be rejected.
+    const schedule = await createSchedule({
+      name: "Workflow schedule",
+      cronExpression: "0 9 * * *",
+      message: "trigger",
+      syntax: "cron",
+      mode: "workflow",
+      workflowName: "triage-inbox",
+    });
+
+    await expect(
+      findRoute("schedules/:id", "PATCH").handler({
+        pathParams: { id: schedule.id },
+        body: { workflowName: "" },
+      }),
+    ).rejects.toThrow("workflowName is required");
+
+    // Null clears the name too — same rejection.
+    await expect(
+      findRoute("schedules/:id", "PATCH").handler({
+        pathParams: { id: schedule.id },
+        body: { workflowName: null },
+      }),
+    ).rejects.toThrow("workflowName is required");
+
+    // The original name is intact (neither PATCH was applied).
+    expect(listSchedules()[0].workflowName).toBe("triage-inbox");
+  });
+
+  test("rejects with a BadRequestError instance (400 shape, matching create)", async () => {
+    const schedule = await createSchedule({
+      name: "Plain execute",
+      cronExpression: "0 9 * * *",
+      message: "hi",
+      syntax: "cron",
+    });
+
+    await expect(
+      findRoute("schedules/:id", "PATCH").handler({
+        pathParams: { id: schedule.id },
+        body: { mode: "workflow" },
+      }),
+    ).rejects.toThrow(BadRequestError);
+  });
+
+  test("allows switching to workflow mode WITH a valid workflowName", async () => {
+    const schedule = await createSchedule({
+      name: "Plain execute",
+      cronExpression: "0 9 * * *",
+      message: "hi",
+      syntax: "cron",
+    });
+
+    const result = z
+      .looseObject({
+        schedules: z.array(z.looseObject({ id: z.string(), mode: z.string() })),
+      })
+      .parse(
+        await findRoute("schedules/:id", "PATCH").handler({
+          pathParams: { id: schedule.id },
+          body: { mode: "workflow", workflowName: "triage-inbox" },
+        }),
+      );
+
+    const updated = result.schedules.find((s) => s.id === schedule.id);
+    expect(updated?.mode).toBe("workflow");
+    expect(listSchedules()[0].workflowName).toBe("triage-inbox");
+  });
+
+  test("allows an unrelated PATCH on a workflow schedule (name untouched)", async () => {
+    const schedule = await createSchedule({
+      name: "Workflow schedule",
+      cronExpression: "0 9 * * *",
+      message: "trigger",
+      syntax: "cron",
+      mode: "workflow",
+      workflowName: "triage-inbox",
+    });
+
+    // Patching only the message leaves mode=workflow and the name in place, so
+    // the validation passes (it reads the persisted name).
+    const result = z
+      .looseObject({
+        schedules: z.array(
+          z.looseObject({
+            id: z.string(),
+            workflowName: z.union([z.null(), z.string()]),
+          }),
+        ),
+      })
+      .parse(
+        await findRoute("schedules/:id", "PATCH").handler({
+          pathParams: { id: schedule.id },
+          body: { message: "trigger now" },
+        }),
+      );
+
+    expect(result.schedules[0].workflowName).toBe("triage-inbox");
+  });
+});
+
+describe("POST /schedules — workflow mode does not require a message", () => {
+  beforeEach(clearTables);
+
+  test("creates a workflow schedule with no message field", async () => {
+    // Workflow runs trigger workflowName/workflowArgs and ignore job.message,
+    // so the endpoint must not force a dummy message for workflow mode.
+    const result = z
+      .looseObject({
+        schedule: z.looseObject({
+          mode: z.string(),
+          workflowName: z.union([z.null(), z.string()]),
+        }),
+      })
+      .parse(
+        await findRoute("schedules", "POST").handler({
+          body: {
+            name: "Nightly triage",
+            description: "Run the triage workflow",
+            expression: "0 9 * * *",
+            mode: "workflow",
+            workflowName: "triage-inbox",
+            // no `message`
+          },
+        }),
+      );
+
+    expect(result.schedule.mode).toBe("workflow");
+    expect(result.schedule.workflowName).toBe("triage-inbox");
+  });
+
+  test("still rejects a workflow schedule with no workflowName", async () => {
+    await expect(
+      findRoute("schedules", "POST").handler({
+        body: {
+          name: "Nightly triage",
+          description: "d",
+          expression: "0 9 * * *",
+          mode: "workflow",
+        },
+      }),
+    ).rejects.toThrow("workflowName is required");
+  });
+
+  test("execute mode still requires a message", async () => {
+    await expect(
+      findRoute("schedules", "POST").handler({
+        body: {
+          name: "Plain execute",
+          description: "d",
+          expression: "0 9 * * *",
+          mode: "execute",
+          // no `message`
+        },
+      }),
+    ).rejects.toThrow("message is required");
+  });
+});
+
+describe("POST /schedules/:id/run — workflow mode triggers the workflow", () => {
+  beforeEach(() => {
+    clearTables();
+    workflowStartCalls.length = 0;
+  });
+
+  test("starts the saved workflow instead of running a message turn", async () => {
+    const schedule = await createSchedule({
+      name: "Nightly triage",
+      cronExpression: "0 9 * * *",
+      message: "", // workflow mode carries no message
+      syntax: "cron",
+      mode: "workflow",
+      workflowName: "triage-inbox",
+      workflowArgs: { scope: "unread" },
+      // schedule_create stores the originating conversation here.
+      createdFromConversationId: "conv-creator",
+    });
+
+    const result = z
+      .looseObject({ schedules: z.array(z.looseObject({ id: z.string() })) })
+      .parse(
+        await findRoute("schedules/:id/run", "POST").handler({
+          pathParams: { id: schedule.id },
+        }),
+      );
+
+    // The workflow was launched with the read-only baseline manifest and
+    // guardian trust, forwarding name + args — not a message turn.
+    expect(workflowStartCalls).toHaveLength(1);
+    const call = workflowStartCalls[0]!;
+    expect(call.name).toBe("triage-inbox");
+    expect(call.args).toEqual({ scope: "unread" });
+    expect(call.manifest).toEqual({
+      tools: [],
+      hostFunctions: [],
+      persona: false,
+    });
+    expect(
+      z.looseObject({ trustClass: z.string() }).parse(call.trustContext)
+        .trustClass,
+    ).toBe("guardian");
+    // No wakeConversationId → completion summary targets the creating
+    // conversation so the run's result is actually delivered.
+    expect(call.conversationId).toBe("conv-creator");
+
+    // A schedule run row was recorded as ok with the workflow run id.
+    const runs = getScheduleRuns(schedule.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0].status).toBe("ok");
+    expect(runs[0].output).toContain("wf-run-1");
+    // Response is the standard schedule list.
+    expect(Array.isArray(result.schedules)).toBe(true);
+  });
+
+  test("fires with the schedule's stored side-effecting manifest", async () => {
+    const schedule = await createSchedule({
+      name: "Side-effecting workflow",
+      cronExpression: "0 9 * * *",
+      message: "",
+      syntax: "cron",
+      mode: "workflow",
+      workflowName: "send-report",
+      capabilities: {
+        tools: ["file_write"],
+        hostFunctions: ["notify"],
+        persona: true,
+      },
+    });
+
+    await findRoute("schedules/:id/run", "POST").handler({
+      pathParams: { id: schedule.id },
+    });
+
+    expect(workflowStartCalls).toHaveLength(1);
+    expect(workflowStartCalls[0]!.manifest).toEqual({
+      tools: ["file_write"],
+      hostFunctions: ["notify"],
+      persona: true,
+    });
+  });
+
+  test("a legacy schedule (null capabilities) fires with the read-only baseline", async () => {
+    const schedule = await createSchedule({
+      name: "Legacy workflow",
+      cronExpression: "0 9 * * *",
+      message: "",
+      syntax: "cron",
+      mode: "workflow",
+      workflowName: "triage-inbox",
+      capabilities: null,
+    });
+
+    await findRoute("schedules/:id/run", "POST").handler({
+      pathParams: { id: schedule.id },
+    });
+
+    expect(workflowStartCalls).toHaveLength(1);
+    expect(workflowStartCalls[0]!.manifest).toEqual({
+      tools: [],
+      hostFunctions: [],
+      persona: false,
+    });
+  });
+
+  test("rejects a workflow schedule with no workflowName", async () => {
+    // Defensive guard mirroring the scheduler's automatic firing path; a
+    // nameless workflow schedule cannot be created via the routes, but the store
+    // does not enforce it, so run-now must fail fast rather than fall through.
+    const schedule = await createSchedule({
+      name: "Nameless workflow",
+      cronExpression: "0 9 * * *",
+      message: "",
+      syntax: "cron",
+      mode: "workflow",
+    });
+
+    await expect(
+      findRoute("schedules/:id/run", "POST").handler({
+        pathParams: { id: schedule.id },
+      }),
+    ).rejects.toThrow("workflowName");
+    expect(workflowStartCalls).toHaveLength(0);
   });
 });
