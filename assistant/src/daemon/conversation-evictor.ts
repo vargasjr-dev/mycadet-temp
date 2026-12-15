@@ -270,11 +270,7 @@ export function removeFromEvictor(conversationId: string): void {
 }
 
 /** Start the periodic eviction sweep at daemon startup. */
-export function startConversationEvictor(): void {
+export function startConversationEvictor(): () => void {
   evictor.start();
-}
-
-/** Stop the eviction sweep during daemon shutdown. */
-export function stopConversationEvictor(): void {
-  evictor.stop();
+  return () => evictor.stop();
 }

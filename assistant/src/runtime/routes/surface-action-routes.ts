@@ -10,7 +10,6 @@
 import { z } from "zod";
 
 import { isHttpAuthDisabled } from "../../config/env.js";
-import type { TrustContext } from "../../daemon/trust-context-types.js";
 import { getLogger } from "../../util/logger.js";
 import { isPlainObject } from "../../util/object.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
@@ -31,34 +30,6 @@ import { resolveSurfaceConversation } from "./surface-conversation-resolver.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
 const log = getLogger("surface-action-routes");
-
-// ---------------------------------------------------------------------------
-// Trust resolution
-// ---------------------------------------------------------------------------
-
-/**
- * Resolve trust context for the actor principal from the gateway guardian
- * binding, and return it for the caller to attribute this action with. A cadet
- * principal is the guardian or nobody, so the mapper yields guardian or
- * unknown. Resolution lives in the shared
- * {@link resolveCadetActorTrustContext} so the surface content route's
- * read-only requester scoping cannot drift from it.
- *
- * Resolution only: the requester travels to `handleSurfaceAction` as an
- * argument, and the conversation's slot is stamped there, at the point the
- * click is committed to starting a turn. Stamping here instead would repoint
- * the actor of a turn already in flight, or of a turn that starts between this
- * call and the dispatch.
- */
-async function resolveRequesterTrustContext(
-  actorPrincipalId: string | undefined,
-): Promise<TrustContext> {
-  return resolveCadetActorTrustContext(actorPrincipalId);
-}
-
-// ---------------------------------------------------------------------------
-// Handlers
-// ---------------------------------------------------------------------------
 
 async function handleSurfaceAction({
   body,
@@ -156,7 +127,7 @@ async function handleSurfaceAction({
 
   const actorPrincipalId = headers?.["x-cadet-actor-principal-id"];
   const requesterTrustContext =
-    await resolveRequesterTrustContext(actorPrincipalId);
+    await resolveCadetActorTrustContext(actorPrincipalId);
 
   // Translate dev-bypass → real guardian so the surface turn's principal matches
   // the SSE host-proxy client's registered principal; otherwise CU

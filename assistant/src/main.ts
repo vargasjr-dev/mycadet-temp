@@ -106,7 +106,8 @@ async function main(): Promise<void> {
   );
 
   const shutdownTasks: StopTask[] = [];
-  installShutdownHandlers(shutdownTasks);
+  const serviceStops: StopTask[] = [];
+  installShutdownHandlers(shutdownTasks, serviceStops);
 
   ensureDataDir();
 
@@ -507,51 +508,50 @@ async function main(): Promise<void> {
   syncWorkspaceIdentityToPlatform();
   syncAvatarToCloud();
 
-  // Start the idle/LRU/memory-pressure sweep over the in-memory conversation
-  // pool.
-  startConversationEvictor();
-
-  // Watch workspace files (config, prompts, skills, sounds, avatar) and react
-  // to changes: evict conversations so the next turn rebuilds against the new
-  // config, and broadcast the relevant resource-changed events to clients.
-  startConfigWatcher();
-
-  // Start the CLI IPC server. Throws on EADDRINUSE to abort startup when another
-  // daemon already holds the socket, so this process never runs background jobs
-  // against the shared database as an unmanageable duplicate.
-  await startCliIpcServer();
+  // Bind CLI IPC before publishing our PID or starting background jobs.
+  // EADDRINUSE means another daemon already owns the workspace.
+  await startTasks(
+    [startConversationEvictor, startConfigWatcher, startCliIpcServer],
+    serviceStops,
+  );
 
   writePid(process.pid);
 
-  const tasks: Task[] = [
-    startDiskPressureGuardForLifecycle,
-    startResourcePressureGuardForLifecycle,
-    startOrphanReaper,
-    startEventLoopWatchdog,
-    startAppPinReconcileSweep,
-    startWorkflowManager,
-    startSubagentManager,
-    startScheduler,
-    startLexicalBackfillOnUpgrade,
-    startRouteHost,
-    startHeartbeatService,
-    startResumeConversations,
-    startEmbeddingRuntimeManager,
-    startMonitoring,
-    startWatcherEngine,
-  ];
-  await Promise.all(
-    tasks.map(async (task) => {
-      const stop = await task();
-      if (stop) {
-        shutdownTasks.push(stop);
-      }
-    }),
+  await startTasks(
+    [
+      startDiskPressureGuardForLifecycle,
+      startResourcePressureGuardForLifecycle,
+      startOrphanReaper,
+      startEventLoopWatchdog,
+      startAppPinReconcileSweep,
+      startWorkflowManager,
+      startSubagentManager,
+      startScheduler,
+      startLexicalBackfillOnUpgrade,
+      startRouteHost,
+      startHeartbeatService,
+      startResumeConversations,
+      startEmbeddingRuntimeManager,
+      startMonitoring,
+      startWatcherEngine,
+    ],
+    shutdownTasks,
   );
 
   setStartupComplete();
 
   log.info({ durationMs: Date.now() - startupStartedAt }, "Assistant started");
+}
+
+async function startTasks(tasks: Task[], stops: StopTask[]): Promise<void> {
+  await Promise.all(
+    tasks.map(async (task) => {
+      const stop = await task();
+      if (stop) {
+        stops.push(stop);
+      }
+    }),
+  );
 }
 
 main().catch((err) => {

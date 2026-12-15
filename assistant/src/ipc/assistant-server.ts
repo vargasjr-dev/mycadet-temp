@@ -751,10 +751,6 @@ export function injectLocalActorHeader(
   return sanitized;
 }
 
-// ── Process-level singleton ───────────────────────────────────────────────
-
-let instance: AssistantIpcServer | null = null;
-
 function isEaddrInUse(err: unknown): boolean {
   return (
     typeof err === "object" &&
@@ -773,8 +769,8 @@ function isEaddrInUse(err: unknown): boolean {
  * background jobs hit the shared database. Any other bind failure is non-fatal
  * — startup continues with degraded CLI connectivity.
  */
-export async function startCliIpcServer(): Promise<void> {
-  instance = new AssistantIpcServer();
+export async function startCliIpcServer(): Promise<() => void> {
+  const instance = new AssistantIpcServer();
   try {
     await instance.start();
   } catch (err) {
@@ -790,10 +786,5 @@ export async function startCliIpcServer(): Promise<void> {
       "CLI IPC server failed to start — continuing startup with degraded CLI connectivity",
     );
   }
-}
-
-/** Stop the CLI IPC server during daemon shutdown. */
-export function stopCliIpcServer(): void {
-  instance?.stop();
-  instance = null;
+  return () => instance.stop();
 }

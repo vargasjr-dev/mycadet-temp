@@ -13,7 +13,12 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { injectLocalActorHeader } from "./assistant-server.js";
+import {
+  injectLocalActorHeader,
+  startCliIpcServer,
+} from "./assistant-server.js";
+import { ensureSocketPathFree } from "./socket-cleanup.js";
+import { resolveIpcSocketPath } from "./socket-path.js";
 
 const SPOOFED_SUBJECT = "local:self:oauth-proxy.stripe_link";
 
@@ -71,4 +76,17 @@ describe("injectLocalActorHeader identity sanitation", () => {
     expect(out.pathParams).toEqual({ provider: "stripe_link" });
     expect(out.queryParams).toEqual({ limit: "1" });
   });
+});
+
+test("CLI IPC rejects a duplicate daemon and releases its socket on task shutdown", async () => {
+  const { path } = resolveIpcSocketPath("assistant");
+  const stop = await startCliIpcServer();
+  try {
+    await expect(startCliIpcServer()).rejects.toMatchObject({
+      code: "EADDRINUSE",
+    });
+  } finally {
+    stop();
+  }
+  await ensureSocketPathFree(path);
 });

@@ -499,15 +499,11 @@ export function getConfigWatcher(): ConfigWatcher {
  * Initialize the config fingerprint and start all workspace file watchers.
  * Called once during daemon startup.
  */
-export function startConfigWatcher(): void {
+export function startConfigWatcher(): () => void {
   const watcher = getConfigWatcher();
   watcher.initFingerprint(getConfig());
   watcher.start();
-}
-
-/** Stop the config watcher during daemon shutdown. */
-export function stopConfigWatcher(): void {
-  getConfigWatcher().stop();
+  return () => watcher.stop();
 }
 
 export function cleanupSettingsChanged(

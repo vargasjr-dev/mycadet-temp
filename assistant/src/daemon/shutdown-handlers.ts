@@ -2,7 +2,6 @@ import { type StopTask } from "@mycadet/shared/lifecycle";
 
 import { disposeAcpSessionManager } from "../acp/index.js";
 import { stopCes } from "../credential-execution/ces-runtime.js";
-import { stopCliIpcServer } from "../ipc/assistant-server.js";
 import { stopMcpServerManager } from "../mcp/manager.js";
 import { stopMonitoring } from "../monitoring/control.js";
 import {
@@ -23,8 +22,6 @@ import { getLogger } from "../util/logger.js";
 import { APP_VERSION } from "../version.js";
 import { getEnrichmentService } from "../workspace/commit-message-enrichment-service.js";
 import { commitAllPendingWorkspaceChanges } from "../workspace/heartbeat-service.js";
-import { stopConfigWatcher } from "./config-watcher.js";
-import { stopConversationEvictor } from "./conversation-evictor.js";
 import { stopConversations } from "./conversation-store.js";
 import { cleanupPidFile, cleanupPidFileIfOwner } from "./daemon-control.js";
 import { isStartupComplete } from "./daemon-readiness.js";
@@ -35,9 +32,9 @@ import { stopResourcePressureGuardForLifecycle } from "./resource-pressure-guard
 
 const log = getLogger("lifecycle");
 
-// The daemon's started task stops, appended live as lifecycle.ts starts each
-// task — by reference, so a signal mid-startup drains exactly what started.
 let shutdownTasks: StopTask[] = [];
+// Keep IPC and workspace services live through shutdown hooks and the first commit.
+let serviceStops: StopTask[] = [];
 
 /**
  * Stop the daemon's background services and remove the PID file. Invoked on
@@ -126,9 +123,9 @@ async function shutdown(): Promise<void> {
   // Abort all running subagents and tear down conversation-related state.
   getSubagentManager().disposeAll();
   disposeAcpSessionManager();
-  stopConversationEvictor();
-  stopConfigWatcher();
-  stopCliIpcServer();
+  for (const stop of serviceStops) {
+    await stop();
+  }
   stopConversations();
   await stopCes();
 
@@ -285,7 +282,11 @@ function handleFatalError(err: unknown, message: string): void {
  * mode until `setStartupComplete()` marks the daemon ready; from then on
  * signals run the full graceful `shutdown()`.
  */
-export function installShutdownHandlers(shutdownTasksRef: StopTask[]): void {
+export function installShutdownHandlers(
+  shutdownTasksRef: StopTask[],
+  serviceStopsRef: StopTask[],
+): void {
+  serviceStops = serviceStopsRef;
   shutdownTasks = shutdownTasksRef;
   process.on("SIGTERM", () => {
     handleShutdownSignal(
