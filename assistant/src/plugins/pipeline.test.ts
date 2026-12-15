@@ -1,23 +1,22 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+
+import { z } from "zod";
+
+import {
+  registerPluginHooks,
+  unregisterPluginHooks,
+} from "../hooks/registry.js";
+import type { Message } from "../providers/types.js";
+import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
+import { callWithTimeout, runHook } from "./pipeline.js";
+import { registerPlugin, resetPluginRegistryForTests } from "./registry.js";
 /**
  * Fail-open hardening of the hook pipeline against misbehaving user-land
  * hooks: a hook whose output carries malformed message data has its entire
  * mutation discarded, and every hook invocation is time-boxed.
  */
 
-import { afterEach, describe, expect, mock, test } from "bun:test";
-
-// Module mocks are process-global; the test runner isolates each test file in
-// its own process, so they cannot leak into other files.
 setBroadcastOverrideForTesting(() => {});
-
-let entries: unknown[] = [];
-mock.module("../hooks/registry.js", () => ({
-  getHookEntriesFor: async () => entries,
-}));
-
-import type { Message } from "../providers/types.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
-import { callWithTimeout, runHook } from "./pipeline.js";
 
 function userPromptCtx(latestMessages: Message[]) {
   return {
@@ -38,15 +37,32 @@ const validUserMessage: Message = {
   content: [{ type: "text", text: "hello" }],
 };
 
+// Stub the conversation scope resolver so the pipeline's conversationId-based
+// scoping can be exercised without a live conversation or DB row.
+const scope = await import("../daemon/conversation-plugin-scope.js");
+function stubScope() {
+  return spyOn(scope, "resolveConversationPluginScope").mockReturnValue(null);
+}
+let resolveScopeMock: ReturnType<typeof stubScope>;
+
+beforeEach(() => {
+  resetPluginRegistryForTests();
+  resolveScopeMock = stubScope();
+});
+
 afterEach(() => {
-  entries = [];
+  resolveScopeMock.mockRestore();
+  resetPluginRegistryForTests();
 });
 
 /** Registers one hook that mutates `latestMessages` and runs the chain. */
 async function runUserPromptHook(
-  fn: (ctx: { latestMessages: unknown[] }) => unknown,
+  fn: (ctx: { latestMessages: unknown[] }) => Record<string, unknown> | void,
 ) {
-  entries = [{ owner: { kind: "plugin", id: "workspace-plugin" }, fn }];
+  unregisterPluginHooks("workspace-plugin");
+  registerPluginHooks("workspace-plugin", {
+    "user-prompt-submit": async (ctx) => fn(ctx),
+  });
   return runHook("user-prompt-submit", userPromptCtx([validUserMessage]));
 }
 
@@ -146,12 +162,10 @@ describe("hook output validation", () => {
   });
 
   test("rejects a field replaced with an explicit undefined", async () => {
-    entries = [
-      {
-        owner: { kind: "plugin", id: "p" },
-        fn: () => ({ toolResponse: undefined }),
-      },
-    ];
+    unregisterPluginHooks("p");
+    registerPluginHooks("p", {
+      "post-tool-use": async () => ({ toolResponse: undefined }),
+    });
     const toolResponse = {
       type: "tool_result",
       tool_use_id: "tu-1",
@@ -173,12 +187,10 @@ describe("hook output validation", () => {
   });
 
   test("post-model-call: rejects a string content replacement", async () => {
-    entries = [
-      {
-        owner: { kind: "plugin", id: "p" },
-        fn: () => ({ content: "rewritten" }),
-      },
-    ];
+    unregisterPluginHooks("p");
+    registerPluginHooks("p", {
+      "post-model-call": async () => ({ content: "rewritten" }),
+    });
 
     const final = await runHook("post-model-call", {
       conversationId: "conv-1",
@@ -204,12 +216,10 @@ describe("hook output validation", () => {
       "not a block",
       { type: "web_search_tool_result", tool_use_id: "tu-1", content: [] },
     ]) {
-      entries = [
-        {
-          owner: { kind: "plugin", id: "p" },
-          fn: () => ({ toolResponse: replacement }),
-        },
-      ];
+      unregisterPluginHooks("p");
+      registerPluginHooks("p", {
+        "post-tool-use": async () => ({ toolResponse: replacement }),
+      });
 
       const final = await runHook("post-tool-use", {
         conversationId: "conv-1",
@@ -244,5 +254,176 @@ describe("hook execution timeout", () => {
         "timed out",
       ),
     ).rejects.toThrow("sync boom");
+  });
+});
+
+describe("plugin pipeline", () => {
+  test("logs and skips failed hooks while preserving threaded mutations", async () => {
+    registerPlugin({
+      manifest: {
+        name: "test-first-hook",
+        version: "1.0.0",
+      },
+      hooks: {
+        "user-prompt-submit": async () => ({
+          value: 1,
+        }),
+      },
+    });
+    registerPlugin({
+      manifest: {
+        name: "test-throwing-hook",
+        version: "1.0.0",
+      },
+      hooks: {
+        "user-prompt-submit": async () => {
+          throw new Error("hook failed");
+        },
+      },
+    });
+    registerPlugin({
+      manifest: {
+        name: "test-final-hook",
+        version: "1.0.0",
+      },
+      hooks: {
+        "user-prompt-submit": async (ctx: { value: number }) => ({
+          value: ctx.value + 1,
+        }),
+      },
+    });
+
+    const result = await runHook("user-prompt-submit", { value: 0 });
+
+    // The threaded mutation is preserved. The pipeline also stamps a
+    // `broadcast` capability onto every hook context, so assert the field
+    // rather than an exact shape.
+    expect(result).toMatchObject({ value: 2 });
+    expect(
+      typeof z.looseObject({ broadcast: z.unknown().optional() }).parse(result)
+        .broadcast,
+    ).toBe("function");
+  });
+
+  test("discards in-place mutations from a failed hook", async () => {
+    registerPlugin({
+      manifest: {
+        name: "test-first-hook",
+        version: "1.0.0",
+      },
+      hooks: {
+        "user-prompt-submit": async (ctx: { items: string[] }) => {
+          ctx.items.push("first");
+        },
+      },
+    });
+    registerPlugin({
+      manifest: {
+        name: "test-throwing-hook",
+        version: "1.0.0",
+      },
+      hooks: {
+        "user-prompt-submit": async (ctx: { items: string[] }) => {
+          ctx.items.push("failed");
+          throw new Error("hook failed");
+        },
+      },
+    });
+    registerPlugin({
+      manifest: {
+        name: "test-final-hook",
+        version: "1.0.0",
+      },
+      hooks: {
+        "user-prompt-submit": async (ctx: { items: string[] }) => {
+          ctx.items.push("final");
+        },
+      },
+    });
+
+    const result = await runHook<{ items: string[] }>("user-prompt-submit", {
+      items: [],
+    });
+
+    expect(result.items).toEqual(["first", "final"]);
+  });
+});
+
+describe("plugin pipeline — per-conversation scope", () => {
+  function registerSeenHook(name: string) {
+    registerPlugin({
+      manifest: { name, version: "1.0.0" },
+      hooks: {
+        "user-prompt-submit": async (ctx: { seen: string[] }) => {
+          ctx.seen.push(name);
+        },
+      },
+    });
+  }
+
+  test("scopes hooks to the resolved set when the context has a conversationId", async () => {
+    registerSeenHook("in-scope");
+    registerSeenHook("out-scope");
+    resolveScopeMock.mockImplementation((conversationId: string) =>
+      conversationId === "c1" ? new Set(["in-scope"]) : null,
+    );
+
+    // A context carrying conversationId resolves the scope and skips the
+    // out-of-scope plugin's hook.
+    const scoped = await runHook<{ conversationId: string; seen: string[] }>(
+      "user-prompt-submit",
+      { conversationId: "c1", seen: [] },
+    );
+    expect(scoped.seen).toEqual(["in-scope"]);
+    expect(resolveScopeMock).toHaveBeenCalledWith("c1");
+
+    // A context without a conversationId is never resolved and imposes no
+    // restriction.
+    resolveScopeMock.mockClear();
+    const unscoped = await runHook<{ seen: string[] }>("user-prompt-submit", {
+      seen: [],
+    });
+    expect(unscoped.seen).toEqual(["in-scope", "out-scope"]);
+    expect(resolveScopeMock).not.toHaveBeenCalled();
+  });
+
+  test("imposes no restriction when the resolver returns null", async () => {
+    registerSeenHook("plugin-a");
+    registerSeenHook("plugin-b");
+    resolveScopeMock.mockImplementation(() => null);
+
+    const result = await runHook<{ conversationId: string; seen: string[] }>(
+      "user-prompt-submit",
+      { conversationId: "c1", seen: [] },
+    );
+    expect(result.seen).toEqual(["plugin-a", "plugin-b"]);
+  });
+});
+
+describe("plugin pipeline — originalMessages isolation", () => {
+  test("mutating latestMessages does not affect originalMessages", async () => {
+    registerPlugin({
+      manifest: { name: "truncate-hook", version: "1.0.0" },
+      hooks: {
+        "user-prompt-submit": async (ctx: {
+          originalMessages: string[];
+          latestMessages: string[];
+        }) => {
+          ctx.latestMessages.length = 0;
+        },
+      },
+    });
+
+    const messages = ["hello", "world"];
+    const result = await runHook<{
+      originalMessages: readonly string[];
+      latestMessages: string[];
+    }>("user-prompt-submit", {
+      originalMessages: Object.freeze([...messages]),
+      latestMessages: messages,
+    });
+
+    expect(result.latestMessages).toEqual([]);
+    expect(result.originalMessages).toEqual(["hello", "world"]);
   });
 });

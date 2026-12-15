@@ -1,22 +1,8 @@
-/**
- * Tests for plugin bootstrap (PR 14).
- *
- * Covers:
- * - A noop `init()` fires with a valid `InitContext` that exposes every
- *   documented field.
- * - Version-mismatch registration fails with an error that names the plugin
- *   (the registry enforces this at `registerPlugin` time, so bootstrap never
- *   sees the malformed plugin).
- * - Plugins' `shutdown` hooks fire through the unified `runHook(HOOKS.SHUTDOWN)`
- *   pipeline; `.disabled` plugins are excluded from that dispatch.
- *
- * `resetPluginRegistryForTests()` isolates registry state between cases.
- */
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -36,8 +22,34 @@ import {
 } from "../plugins/registry.js";
 import type { Injector } from "../plugins/types.js";
 import { type Plugin } from "../plugins/types.js";
+import {
+  __clearRegistryForTesting,
+  __resetRegistryForTesting,
+  getAllTools,
+  getPluginRefCount,
+  getTool,
+  getToolOwner,
+  registerPluginTools,
+  unregisterPluginTools,
+} from "../tools/registry.js";
+import { RiskLevel } from "../tools/tool-types.js";
+import type { Tool, ToolContext, ToolExecutionResult } from "../tools/types.js";
 import { APP_VERSION } from "../version.js";
 import { bootstrapPlugins } from "./external-plugins-bootstrap.js";
+/**
+ * Tests for plugin bootstrap (PR 14).
+ *
+ * Covers:
+ * - A noop `init()` fires with a valid `InitContext` that exposes every
+ *   documented field.
+ * - Version-mismatch registration fails with an error that names the plugin
+ *   (the registry enforces this at `registerPlugin` time, so bootstrap never
+ *   sees the malformed plugin).
+ * - Plugins' `shutdown` hooks fire through the unified `runHook(HOOKS.SHUTDOWN)`
+ *   pipeline; `.disabled` plugins are excluded from that dispatch.
+ *
+ * `resetPluginRegistryForTests()` isolates registry state between cases.
+ */
 
 // Redirect plugin storage directory creation into a per-process temp tree so
 // the test doesn't touch the developer's real ~/.cadet.
@@ -546,5 +558,237 @@ describe("plugin injector contributions", () => {
     await bootstrapPlugins();
 
     expect(isTestInjectorRegistered()).toBe(false);
+  });
+});
+
+function makeFakeTool(name: string, extras: Partial<Tool> = {}): Tool {
+  return {
+    name,
+    description: `Fake ${name}`,
+    defaultRiskLevel: RiskLevel.Low,
+    executionTarget: "sandbox",
+    input_schema: { type: "object", properties: {}, required: [] },
+    category: "",
+    async execute(
+      _input: Record<string, unknown>,
+      _context: ToolContext,
+    ): Promise<ToolExecutionResult> {
+      return { content: "ok", isError: false };
+    },
+    ...extras,
+  };
+}
+
+describe("plugin tool contributions", () => {
+  beforeEach(async () => {
+    resetPluginRegistryForTests();
+    // Clear the tool registry completely so we can make vacuous-free
+    // assertions about which tools are present. We don't need any of the
+    // core/host tools for these tests.
+    __clearRegistryForTesting();
+    await rm(TEST_WORKSPACE_DIR, { recursive: true, force: true });
+  });
+
+  test("bootstrap registers plugin tools and makes them discoverable", async () => {
+    const tool = makeFakeTool("plugin-contrib-tool");
+    const plugin = buildPlugin("alpha-contributor", {
+      async init() {},
+      tools: [tool],
+    });
+    registerPlugin(plugin);
+
+    await bootstrapPlugins();
+
+    const retrieved = getTool("plugin-contrib-tool");
+    expect(retrieved).toBeDefined();
+    // Ownership is recorded authoritatively by the bootstrap into the
+    // registry's `ownersByName` map (keyed by tool name, accessed via
+    // `getToolOwner(name)`) — the registry uses it to drive ref-counting
+    // and conflict detection when the plugin shuts down or is hot-reloaded.
+    // Plugin tools live in their own namespace, disjoint from real skills,
+    // so a plugin name that happens to match a skill id cannot collide.
+    // Ownership is not stamped on the `Tool` object itself.
+    expect(getToolOwner("plugin-contrib-tool")).toEqual({
+      kind: "plugin",
+      id: "alpha-contributor",
+    });
+
+    // The tool surfaces in the global `getAllTools()` snapshot, which is
+    // what downstream consumers (tool-manifest, session projection) read.
+    const names = getAllTools().map((t) => t.name);
+    expect(names).toContain("plugin-contrib-tool");
+  });
+
+  test("bootstrap is a no-op for plugins that declare no tools", async () => {
+    const plugin = buildPlugin("no-tools", { async init() {} });
+    registerPlugin(plugin);
+
+    await bootstrapPlugins();
+    // `bootstrapPlugins` also registers the first-party defaults (the advisor
+    // default contributes the `advisor` tool), so the global tool set is not
+    // empty. What matters here is that the no-tools plugin contributed nothing
+    // of its own — its tool refcount stays at zero.
+    expect(getPluginRefCount("no-tools")).toBe(0);
+  });
+
+  test("tools declared before init() runs are only visible after bootstrap", async () => {
+    // Registration alone must not touch the tool registry — only the
+    // bootstrap pass does. This matters because `bootstrapPlugins` runs once
+    // at daemon startup after the plugin registry is populated; if
+    // registration itself contributed tools, hot-reloading a plugin module
+    // during boot would race with `initializeTools()`.
+    const plugin = buildPlugin("charlie-contributor", {
+      async init() {},
+      tools: [makeFakeTool("charlie-tool")],
+    });
+    registerPlugin(plugin);
+
+    expect(getTool("charlie-tool")).toBeUndefined();
+
+    await bootstrapPlugins();
+    expect(getTool("charlie-tool")).toBeDefined();
+  });
+
+  test("tools are only registered after init() succeeds", async () => {
+    // GIVEN a plugin that declares a tool but throws during init()
+    const plugin = buildPlugin("delta-broken", {
+      async init() {
+        throw new Error("boom");
+      },
+      tools: [makeFakeTool("delta-tool")],
+    });
+    registerPlugin(plugin);
+
+    // WHEN bootstrap runs
+    // THEN it does not throw — the init failure is contained to this plugin
+    await bootstrapPlugins();
+
+    // AND the failing plugin's tool is rolled back, never leaking into the
+    // registry
+    expect(getTool("delta-tool")).toBeUndefined();
+  });
+});
+
+describe("registerPluginTools / unregisterPluginTools helpers", () => {
+  beforeEach(() => {
+    __resetRegistryForTesting();
+  });
+
+  test("registerPluginTools stamps category and records ownership in the registry", () => {
+    // Even if the plugin author hands in a tool with no category, the
+    // helper fills it in and records ownership in the registry's
+    // `ownersByName` map — the tool itself never carries an `owner` field,
+    // so plugin authors can't spoof ownership by forging one.
+    const accepted = registerPluginTools("my-plugin", [
+      makeFakeTool("pt_stamped"),
+    ]);
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]?.category).toBe("plugin");
+    expect(getToolOwner("pt_stamped")).toEqual({
+      kind: "plugin",
+      id: "my-plugin",
+    });
+
+    const retrieved = getTool("pt_stamped");
+    expect(retrieved?.category).toBe("plugin");
+  });
+
+  test("registerPluginTools exposes provider-safe aliases for unsafe plugin tool names", async () => {
+    const execute = mock(
+      async (
+        _input: Record<string, unknown>,
+        _context: ToolContext,
+      ): Promise<ToolExecutionResult> => ({ content: "ok", isError: false }),
+    );
+    const accepted = registerPluginTools("stripe-plugin", [
+      makeFakeTool("Stripe Link CLI", { execute }),
+    ]);
+
+    expect(accepted).toHaveLength(1);
+    const alias = accepted[0]!.name;
+    expect(alias).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+    expect(alias.startsWith("Stripe_Link_CLI__")).toBe(true);
+    expect(getTool(alias)).toBeDefined();
+    expect(accepted[0]!.name).toBe(alias);
+
+    await accepted[0]!.execute(
+      {},
+      {
+        workingDir: "/tmp",
+        conversationId: "conv-1",
+        trustClass: "guardian",
+      },
+    );
+
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  test("registerPluginTools keeps edge-whitespace tool names distinct", () => {
+    const accepted = registerPluginTools("deploy-plugin", [
+      makeFakeTool("deploy"),
+      makeFakeTool(" deploy "),
+    ]);
+
+    expect(accepted).toHaveLength(2);
+    const aliases = accepted.map((tool) => tool.name);
+    expect(new Set(aliases).size).toBe(2);
+    expect(aliases).toContain("deploy");
+
+    const paddedAlias = aliases.find((name) => name !== "deploy");
+    expect(paddedAlias).toMatch(/^deploy__[a-f0-9]{12}$/);
+    expect(getTool("deploy")).toBeDefined();
+    expect(getTool(paddedAlias!)).toBeDefined();
+  });
+
+  test("registerPluginTools ignores forged ownership fields on the incoming tool", () => {
+    // A plugin author could (maliciously or mistakenly) hand in a tool
+    // pre-tagged with another skill's or plugin's ID. The `Tool` type now
+    // carries no ownership field at all, so any such forgery is purely
+    // inert extra data — the registry only populates `ownersByName` from
+    // the first argument to `register*Tools`, which is the single source
+    // of truth for ownership and cannot be spoofed by forging fields on
+    // the manifest.
+    const spoofed = {
+      ...makeFakeTool("pt_spoof"),
+      origin: "skill",
+      owner: { kind: "skill", id: "some-other-skill" },
+    };
+    registerPluginTools("my-plugin", [spoofed]);
+    expect(getTool("pt_spoof")).toBeDefined();
+    expect(getToolOwner("pt_spoof")).toEqual({
+      kind: "plugin",
+      id: "my-plugin",
+    });
+  });
+
+  test("unregisterPluginTools removes the plugin's tools", () => {
+    registerPluginTools("rm-plugin", [
+      makeFakeTool("pt_rm_a"),
+      makeFakeTool("pt_rm_b"),
+    ]);
+    expect(getTool("pt_rm_a")).toBeDefined();
+    expect(getTool("pt_rm_b")).toBeDefined();
+
+    unregisterPluginTools("rm-plugin");
+
+    expect(getTool("pt_rm_a")).toBeUndefined();
+    expect(getTool("pt_rm_b")).toBeUndefined();
+  });
+
+  test("unregisterPluginTools is a no-op for plugins that never contributed", () => {
+    expect(() => unregisterPluginTools("never-registered")).not.toThrow();
+  });
+
+  test("ref-counting: repeated registrations require matching unregister calls", () => {
+    registerPluginTools("rc-plugin", [makeFakeTool("pt_rc")]);
+    registerPluginTools("rc-plugin", [makeFakeTool("pt_rc")]);
+    expect(getPluginRefCount("rc-plugin")).toBe(2);
+
+    unregisterPluginTools("rc-plugin");
+    expect(getTool("pt_rc")).toBeDefined();
+
+    unregisterPluginTools("rc-plugin");
+    expect(getTool("pt_rc")).toBeUndefined();
+    expect(getPluginRefCount("rc-plugin")).toBe(0);
   });
 });

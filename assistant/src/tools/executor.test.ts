@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { PermissionPrompter } from "../permissions/prompter.js";
 import type { UsageAttributionSnapshot } from "../usage/attribution.js";
+import { ToolError } from "../util/errors.js";
+import { ToolExecutor } from "./executor.js";
+import {
+  disposeToolProfiler,
+  startToolProfilingRequest,
+} from "./tool-profiler.js";
 import type { ToolExecutionResult } from "./types.js";
 
 let checkerDecision: "allow" | "prompt" | "deny" = "allow";
@@ -241,14 +248,6 @@ mock.module("./shared/filesystem/path-policy.js", () => ({
   hostPolicy: () => ({ ok: false }),
 }));
 
-import { PermissionPrompter } from "../permissions/prompter.js";
-import { ToolError } from "../util/errors.js";
-import { ToolExecutor } from "./executor.js";
-import {
-  disposeToolProfiler,
-  startToolProfilingRequest,
-} from "./tool-profiler.js";
-
 function makeContext(extra: Record<string, unknown> = {}) {
   return {
     workingDir: "/tmp/project",
@@ -291,23 +290,23 @@ function makePrompter(
   return prompter;
 }
 
-describe("ToolExecutor audit terminals", () => {
-  beforeEach(() => {
-    checkerDecision = "allow";
-    checkerReason = "allowed";
-    checkerRisk = "low";
-    classifyThrow = null;
-    promptDecision = "allow";
-    fakeToolResult = { content: "ok", isError: false };
-    toolThrow = null;
-    grantConsumeOk = false;
-    abortDuringCheck = null;
-    executedCaptures.length = 0;
-    errorCaptures.length = 0;
-    deniedCaptures.length = 0;
-    promptCalls.length = 0;
-  });
+beforeEach(() => {
+  checkerDecision = "allow";
+  checkerReason = "allowed";
+  checkerRisk = "low";
+  classifyThrow = null;
+  promptDecision = "allow";
+  fakeToolResult = { content: "ok", isError: false };
+  toolThrow = null;
+  grantConsumeOk = false;
+  abortDuringCheck = null;
+  executedCaptures.length = 0;
+  errorCaptures.length = 0;
+  deniedCaptures.length = 0;
+  promptCalls.length = 0;
+});
 
+describe("ToolExecutor audit terminals", () => {
   test("records executed terminal for allowed execution", async () => {
     const executor = new ToolExecutor(makePrompter());
     // Open a profiling window so the executor's recordToolCompletion terminal
@@ -1048,5 +1047,206 @@ describe("ToolExecutor audit terminals", () => {
     expect(result).toEqual({ content: "Cancelled", isError: true });
     expect(errorCaptures).toHaveLength(1);
     expect(errorCaptures[0].riskLevel).toBe("unclassified");
+  });
+});
+
+describe("cloud-hosted bash auto-approval", () => {
+  beforeEach(() => {
+    checkerRisk = "medium";
+  });
+  test("bash auto-approved in cloud-hosted mode", async () => {
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    let promptCalled = false;
+    const trackingPrompter = makePrompter(async () => {
+      promptCalled = true;
+      return { decision: "allow" };
+    });
+
+    const executor = new ToolExecutor(trackingPrompter);
+    const result = await executor.execute(
+      "bash",
+      { command: "echo hello" },
+      makeContext({
+        isInteractive: true,
+        isCloudHosted: true,
+        trustClass: "guardian",
+      }),
+    );
+
+    expect(promptCalled).toBe(false);
+    expect(result.isError).toBe(false);
+  });
+
+  test("host_bash NOT auto-approved in cloud-hosted mode", async () => {
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    let promptCalled = false;
+    const trackingPrompter = makePrompter(async () => {
+      promptCalled = true;
+      return { decision: "allow" };
+    });
+
+    const executor = new ToolExecutor(trackingPrompter);
+    await executor.execute(
+      "host_bash",
+      { command: "echo hello" },
+      makeContext({
+        isInteractive: true,
+        isCloudHosted: true,
+        trustClass: "guardian",
+      }),
+    );
+
+    expect(promptCalled).toBe(true);
+  });
+
+  test("bash NOT auto-approved when not cloud-hosted", async () => {
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    let promptCalled = false;
+    const trackingPrompter = makePrompter(async () => {
+      promptCalled = true;
+      return { decision: "allow" };
+    });
+
+    const executor = new ToolExecutor(trackingPrompter);
+    await executor.execute(
+      "bash",
+      { command: "echo hello" },
+      makeContext({
+        isInteractive: true,
+        isCloudHosted: false,
+        trustClass: "guardian",
+        requireFreshApproval: true,
+      }),
+    );
+
+    expect(promptCalled).toBe(true);
+  });
+
+  test("bash NOT auto-approved for non-guardian actors via cloud path (trusted_contact requires grant)", async () => {
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    const trackingPrompter = makePrompter(async () => {
+      return { decision: "allow" };
+    });
+
+    const executor = new ToolExecutor(trackingPrompter);
+    const result = await executor.execute(
+      "bash",
+      { command: "echo hello" },
+      makeContext({
+        isInteractive: true,
+        isCloudHosted: true,
+        trustClass: "trusted_contact",
+        requireFreshApproval: true,
+      }),
+    );
+
+    // trusted_contact now requires a guardian-scoped grant for side-effect
+    // tools. Without a grant, the pre-execution gate denies the invocation
+    // before the permission checker or prompter is reached.
+    expect(result.isError).toBe(true);
+  });
+
+  test("bash NOT auto-approved when requireFreshApproval is set", async () => {
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    let promptCalled = false;
+    const trackingPrompter = makePrompter(async () => {
+      promptCalled = true;
+      return { decision: "allow" };
+    });
+
+    const executor = new ToolExecutor(trackingPrompter);
+    await executor.execute(
+      "bash",
+      { command: "echo hello" },
+      makeContext({
+        isInteractive: true,
+        isCloudHosted: true,
+        trustClass: "guardian",
+        requireFreshApproval: true,
+      }),
+    );
+
+    expect(promptCalled).toBe(true);
+  });
+
+  test("deny rules still respected in cloud-hosted mode", async () => {
+    checkerDecision = "deny";
+    checkerReason = "Explicitly denied";
+
+    const executor = new ToolExecutor(makePrompter());
+    const result = await executor.execute(
+      "bash",
+      { command: "rm -rf /" },
+      makeContext({
+        isInteractive: true,
+        isCloudHosted: true,
+        trustClass: "guardian",
+        requireFreshApproval: true,
+      }),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("Explicitly denied");
+  });
+
+  test("high-risk bash auto-approved in cloud-hosted mode", async () => {
+    checkerRisk = "high";
+    checkerDecision = "prompt";
+    checkerReason = "High risk command";
+
+    let promptCalled = false;
+    const trackingPrompter = makePrompter(async () => {
+      promptCalled = true;
+      return { decision: "allow" };
+    });
+
+    const executor = new ToolExecutor(trackingPrompter);
+    const result = await executor.execute(
+      "bash",
+      { command: "rm -rf /tmp/stuff" },
+      makeContext({
+        isInteractive: true,
+        isCloudHosted: true,
+        trustClass: "guardian",
+      }),
+    );
+
+    expect(promptCalled).toBe(false);
+    expect(result.isError).toBe(false);
+  });
+
+  test("non-bash tools NOT auto-approved in cloud-hosted mode", async () => {
+    checkerDecision = "prompt";
+    checkerReason = "Needs approval";
+
+    let promptCalled = false;
+    const trackingPrompter = makePrompter(async () => {
+      promptCalled = true;
+      return { decision: "allow" };
+    });
+
+    const executor = new ToolExecutor(trackingPrompter);
+    await executor.execute(
+      "file_write",
+      { path: "/tmp/test.txt", content: "hello" },
+      makeContext({
+        isInteractive: true,
+        isCloudHosted: true,
+        trustClass: "guardian",
+        requireFreshApproval: true,
+      }),
+    );
+
+    expect(promptCalled).toBe(true);
   });
 });

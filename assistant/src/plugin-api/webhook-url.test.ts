@@ -9,13 +9,13 @@
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { AssistantConfigSchema } from "./config/schema.js";
+import { AssistantConfigSchema } from "../config/schema.js";
 
-const loader = await import("./config/loader.js");
-const registration = await import("./inbound/cloud-callback-registration.js");
-const { resolveWebhookUrl } = await import("./plugin-api/webhook-url.js");
+const loader = await import("../config/loader.js");
+const registration = await import("../inbound/cloud-callback-registration.js");
+const { resolveWebhookUrl } = await import("./webhook-url.js");
 const { runInPluginContext } =
-  await import("./plugins/plugin-execution-context.js");
+  await import("../plugins/plugin-execution-context.js");
 
 describe("resolveWebhookUrl", () => {
   afterEach(() => {

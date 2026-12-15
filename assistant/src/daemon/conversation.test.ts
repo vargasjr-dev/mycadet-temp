@@ -5393,3 +5393,45 @@ describe("Conversation.waitForIdle", () => {
     expect(waiter.value).toBe(true);
   });
 });
+
+describe("Conversation.setProcessing persistence failure", () => {
+  let conversation: Conversation;
+
+  beforeEach(() => {
+    failNextProcessingWrite = false;
+    conversation = makeConversation();
+  });
+
+  test("reverts the in-memory flag and re-throws when the DB write fails", () => {
+    expect(conversation.isProcessing()).toBe(false);
+
+    failNextProcessingWrite = true;
+    expect(() => conversation.setProcessing(true)).toThrow(
+      "database is locked",
+    );
+
+    // The persisted column never landed, so the in-memory flag must not be
+    // stranded at `true`.
+    expect(conversation.isProcessing()).toBe(false);
+  });
+
+  test("releases in memory when the clear's mirror write fails", () => {
+    conversation.setProcessing(true);
+    expect(conversation.isProcessing()).toBe(true);
+
+    failNextProcessingWrite = true;
+    expect(() => conversation.setProcessing(false)).not.toThrow();
+
+    // The queue gate is the in-memory flag, so a failed advisory write must
+    // not leave the conversation rejecting every later send as "busy".
+    expect(conversation.isProcessing()).toBe(false);
+  });
+
+  test("commits the flag when the DB write succeeds", () => {
+    conversation.setProcessing(true);
+    expect(conversation.isProcessing()).toBe(true);
+
+    conversation.setProcessing(false);
+    expect(conversation.isProcessing()).toBe(false);
+  });
+});
