@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { describe, expect, test } from "bun:test";
-import { beforeEach, mock } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { resolveInlineBlockArray } from "../../persistence/message-content-file.js";
 import { SYSTEM_PROMPT_CACHE_BOUNDARY } from "../../prompts/cache-boundary.js";
 import { ToolDefinition } from "../../tools/tool-types.js";
 import { createAbortReason } from "../../util/abort-reasons.js";
@@ -3878,5 +3878,92 @@ describe("AnthropicProvider — semantic reason stamping", () => {
       expect(err.reason).toBeUndefined();
       expect(err.abortReason).toBe(abortReason);
     }
+  });
+});
+
+/**
+ * Characterization: the provider send boundary is a field-by-field
+ * reconstruction whitelist, so persisted-block metadata that future mention
+ * work might attach (rider fields on text blocks, custom block types) can
+ * never leak to the provider wire. Pins the guarantees LUM-3023's projection
+ * design relies on:
+ *  - extra fields on a known block type are dropped (text rebuilt as
+ *    `{type, text}` only),
+ *  - unknown block types are dropped entirely rather than serialized,
+ *  - the failure mode is silent omission, never a provider-rejected payload.
+ *
+ * These tests pin current behavior; nothing here changes it.
+ */
+
+async function sendAndCapture(
+  blocks: ContentBlock[],
+): Promise<Array<{ role: string; content: Array<Record<string, unknown>> }>> {
+  lastStreamParams = null;
+  scriptedStream = null;
+  nextThrown = null;
+  const provider = new AnthropicProvider("test-key", "claude-sonnet-4-6");
+  const messages: Message[] = [{ role: "user", content: blocks }];
+  await provider.sendMessage(messages);
+  return z
+    .array(
+      z.looseObject({ role: z.string(), content: z.array(jsonObjectSchema) }),
+    )
+    .parse(lastStreamParams!.messages);
+}
+
+describe("provider serializer leak audit", () => {
+  test("rider fields on a text block never reach the wire", async () => {
+    const augmented = {
+      type: "text" as const,
+      text: "transcribed words",
+      _ingressAugmentation: "transcription",
+    };
+    const sent = await sendAndCapture([
+      augmented,
+      { type: "text", text: "caption body" },
+    ]);
+
+    const userMsg = sent.find((m) => m.role === "user");
+    expect(userMsg).toBeDefined();
+    for (const block of userMsg!.content) {
+      expect(block).not.toHaveProperty("_ingressAugmentation");
+    }
+    // The rider-bearing block still ships as plain text: silent field drop,
+    // not block loss.
+    const texts = userMsg!.content
+      .filter((b) => b.type === "text")
+      .map((b) => b.text);
+    expect(texts).toContain("transcribed words");
+    expect(texts).toContain("caption body");
+    expect(JSON.stringify(lastStreamParams)).not.toContain(
+      "_ingressAugmentation",
+    );
+  });
+
+  test("unknown block types are repaired to visible text, never serialized as themselves", async () => {
+    const block = { type: "slack_mention_source", rawText: "<#C0123DEST>" };
+    const restored = resolveInlineBlockArray([
+      block,
+      { type: "text", text: "visible text" },
+    ]);
+    // The unmodeled kind surfaces as visible content — a text block carrying
+    // its serialized payload — never as a type the union doesn't model.
+    const repaired = restored[0];
+    expect(repaired).toHaveProperty("type", "text");
+    expect(repaired?.type === "text" && JSON.parse(repaired.text)).toEqual(
+      block,
+    );
+    const sent = await sendAndCapture(restored);
+
+    const userMsg = sent.find((m) => m.role === "user");
+    expect(userMsg).toBeDefined();
+    expect(
+      userMsg!.content.some((b) => b.type === "slack_mention_source"),
+    ).toBe(false);
+    expect(
+      userMsg!.content.some(
+        (b) => b.type === "text" && b.text === "visible text",
+      ),
+    ).toBe(true);
   });
 });

@@ -42,7 +42,7 @@ describe("deepgramLanguageOptions", () => {
  * Copies drift silently, and a stale catalog would offer a language the
  * daemon rejects (or hide one it accepts), so pin the two together here
  * rather than trusting comments to hold the line. Mirrors the pattern in
- * `slack-required-scopes-mirror.test.ts` (that check cannot live in the web
+ * `runtime/channel-readiness-service.test.ts` (that check cannot live in the web
  * package alone: web tests cannot see this package's roster).
  */
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..", "..");

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
  * the fire-and-forget path uses.
  *
  * The harness mocks `Conversation` + bootstrap + provider registry + config
- * (same pattern as subagent-call-site-routing.test.ts) so the manager runs
+ * (same pattern as subagent/manager.test.ts) so the manager runs
  * its real setUpSubagent → runSubagent path against a controllable fake
  * Conversation without touching SQLite or a real provider.
  */

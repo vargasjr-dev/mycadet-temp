@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 // ── Mocks ───────────────────────────────────────────────────────────────────
-import { useMemorySecureKeyMap } from "./__tests__/helpers/secure-keys.js";
-import type { OAuthConnection } from "./oauth/connection.js";
+import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import type { OAuthConnection } from "../oauth/connection.js";
 
 // The REAL secure-keys module pinned to a live memory backend; each test
 // seeds the credential keys its scenario reads.
@@ -32,40 +32,16 @@ const getConnectionByProviderMock = mock(
   (_provider: string): { status: string } | undefined => undefined,
 );
 
-mock.module("./oauth/oauth-store.js", () => ({
+mock.module("../oauth/oauth-store.js", () => ({
   isProviderConnected: isProviderConnectedMock,
   getConnectionByProvider: getConnectionByProviderMock,
 }));
 
-mock.module("./oauth/connection-resolver.js", () => ({
+mock.module("../oauth/connection-resolver.js", () => ({
   resolveOAuthConnection: resolveOAuthConnectionMock,
 }));
-
-process.env.GATEWAY_INTERNAL_URL = "http://localhost:3000";
-
-mock.module("./persistence/conversation-key-store.js", () => ({
-  getOrCreateConversation: async () => "conv-1",
-}));
-mock.module("./persistence/external-conversation-store.js", () => ({
-  getExternalConversation: () => undefined,
-  setExternalConversation: () => {},
-}));
-mock.module("./runtime/auth/token-service.js", () => ({}));
-
-// Slack client stubs (not exercised in these tests, but required on import)
-mock.module("./messaging/providers/slack/client.js", () => ({}));
-
-// Gmail client stubs. Re-export GMAIL_REQUIRED_SCOPES so the adapter's
-// `requiredScopes` is populated (and the forwarding assertion below is real).
-mock.module("./messaging/providers/gmail/client.js", () => ({
-  GMAIL_REQUIRED_SCOPES: ["https://www.googleapis.com/auth/gmail.readonly"],
-}));
-
-// Telegram client stubs
-mock.module("./messaging/providers/telegram-bot/client.js", () => ({}));
-
-import { slackProvider } from "./messaging/providers/slack/adapter.js";
-import { getConnectedProviders } from "./messaging/registry.js";
+import { slackProvider } from "./providers/slack/adapter.js";
+import { getConnectedProviders } from "./registry.js";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
