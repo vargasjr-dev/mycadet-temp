@@ -77,6 +77,8 @@ export interface RouteDefinition {
   // ── Dispatch-only fields ──
   /** Auth strategy (default: "none"). */
   auth?: AuthStrategy;
+  /** Enable auth-failure rate limiting for this route. Defaults to versioned URLs only. */
+  authRateLimit?: boolean;
   /** Required scope when auth is "edge-scoped". */
   scope?: Scope;
   /**

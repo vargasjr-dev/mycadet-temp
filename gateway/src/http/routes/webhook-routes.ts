@@ -123,6 +123,7 @@ export const ROUTES: RouteDefinition[] = [
     handler: handleGuardianChannelCreate,
   },
   {
+    authRateLimit: true,
     path: "/webhooks/oauth/callback",
     method: "get",
     auth: "track-failures",

@@ -41,7 +41,7 @@ describe("runtime proxy handler", () => {
     "/host-bash-result/",
     "/v1/host-bash-result",
   ])(
-    "routes authenticated POST %s to the canonical result endpoint",
+    "routes authenticated POST %s without rewriting the result URL",
     async (path) => {
       const body = JSON.stringify({ requestId: "req-1", exitCode: 0 });
       const url = `http://localhost:7830${path}`;
@@ -61,9 +61,7 @@ describe("runtime proxy handler", () => {
       expect(response.status).toBe(200);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [upstream, init] = fetchMock.mock.calls[0]!;
-      expect(String(upstream)).toBe(
-        "http://127.0.0.1:7821/v1/host-bash-result",
-      );
+      expect(String(upstream)).toBe(`http://127.0.0.1:7821${path}`);
       expect(init?.method).toBe("POST");
       expect(await new Response(init?.body).text()).toBe(body);
     },

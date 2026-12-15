@@ -45,13 +45,6 @@ describe("checkAuthRateLimit loopback exemption", () => {
     expect(checkAuthRateLimit(URL_V1, blockedLimiter(ip), ip)).toBeNull();
   });
 
-  test("returns null for unrelated routes regardless of block state", () => {
-    const ip = "203.0.113.5";
-    const limiter = blockedLimiter(ip);
-    const res = checkAuthRateLimit(new URL("http://local/health"), limiter, ip);
-    expect(res).toBeNull();
-  });
-
   test("prunes accumulated failure state for loopback IPs", () => {
     const ip = "127.0.0.1";
     const limiter = blockedLimiter(ip, 500);

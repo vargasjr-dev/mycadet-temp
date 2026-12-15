@@ -11,6 +11,7 @@
 import { describe, expect, test, mock, afterEach } from "bun:test";
 
 import "./__tests__/test-preload.js";
+import { getAuthRateLimiter } from "./auth-rate-limiter.js";
 import { setTestSigningKey } from "./__tests__/helpers/signing-key.js";
 import { initSigningKey, mintToken } from "./auth/token-service.js";
 import { CURRENT_POLICY_EPOCH } from "./auth/policy.js";
@@ -49,6 +50,27 @@ afterEach(() => {
 });
 
 describe("the runtime-proxy catch-all serves every verb", () => {
+  test.each(["/host-bash-result", "/v1/host-bash-result"])(
+    "rate limits blocked callers on POST %s",
+    async (path) => {
+      const ip = "203.0.113.5";
+      const limiter = getAuthRateLimiter();
+      for (let attempt = 0; attempt < 20; attempt++) limiter.recordFailure(ip);
+      try {
+        const url = new URL(path, "http://gateway.local");
+        const result = await dispatchRoute(
+          new Request(url, { method: "POST" }),
+          url,
+          serverStub(ip),
+        );
+        expect(result?.status).toBe(429);
+        expect(fetchMock).not.toHaveBeenCalled();
+      } finally {
+        limiter.clearIp(ip);
+      }
+    },
+  );
+
   test("a POST the table doesn't mirror forwards to the daemon's flat path", async () => {
     fetchMock = mock(async (input) => {
       capturedUrl = String(input);
@@ -187,5 +209,7 @@ describe("the runtime-proxy catch-all and a client that goes away", () => {
   });
 });
 
-/** The router now requires the Bun server; tests don't exercise peer IPs. */
-const serverStub = () => ({ requestIP: () => null }) as never;
+const serverStub = (address?: string) =>
+  ({
+    requestIP: () => (address ? { address, family: "IPv4", port: 443 } : null),
+  }) as never;

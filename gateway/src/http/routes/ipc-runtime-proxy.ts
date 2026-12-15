@@ -41,7 +41,7 @@ import { extractBearerToken } from "../middleware/auth.js";
 
 const log = getLogger("ipc-runtime-proxy");
 
-const V1_PREFIX = "/v1/";
+const RUNTIME_PATH = /^\/(?:v1\/|(?=host-bash-result\/?$))(.*)$/;
 const CADET_HEADER_PREFIX = "x-cadet-";
 
 function notFound(): Response {
@@ -108,11 +108,11 @@ export async function tryIpcProxy(req: Request): Promise<Response | null> {
   const url = new URL(req.url);
   const pathname = url.pathname;
 
-  if (!pathname.startsWith(V1_PREFIX)) {
+  const routePath = pathname.match(RUNTIME_PATH)?.[1];
+  if (routePath === undefined) {
     return notFound();
   }
 
-  const routePath = pathname.slice(V1_PREFIX.length);
   const match = matchRoute(req.method, routePath);
   if (!match) {
     return notFound();

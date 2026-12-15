@@ -55,6 +55,16 @@ const ROUTE_SCHEMA = [
     method: "GET",
     policy: null,
   },
+  {
+    operationId: "host_bash_result",
+    endpoint: "host-bash-result",
+    method: "POST",
+    policy: {
+      requiredScopes: ["approval.write"],
+      allowedPrincipalTypes: ["actor", "local"],
+      allowedTrustClasses: ["guardian"],
+    },
+  },
   // Policy-enforced routes: the daemon resolved scopes + principals and
   // ships them in the schema, eliminating the parallel gateway table.
   {
@@ -337,6 +347,17 @@ describe("tryIpcProxy", () => {
       claims: { sub: "actor:asst_1:user_1", scope_profile: "actor_client_v1" },
     }));
   });
+
+  test.each(["/host-bash-result", "/v1/host-bash-result"])(
+    "dispatches POST %s to the same IPC operation",
+    async (path) => {
+      const response = await tryIpcProxy(
+        makeRequest(path, { method: "POST", body: '{"requestId":"req-1"}' }),
+      );
+      expect(response?.status).toBe(200);
+      expect(ipcCallAssistantMock.mock.calls[0]?.[0]).toBe("host_bash_result");
+    },
+  );
 
   test("returns null when X-Cadet-Proxy-Server header is missing", async () => {
     const req = new Request("http://localhost:8080/v1/health");
