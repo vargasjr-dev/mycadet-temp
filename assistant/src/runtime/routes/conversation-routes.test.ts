@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import {
   afterAll,
   afterEach,
   beforeAll,
@@ -33,6 +41,7 @@ import {
 import { getEffectiveEnabledPluginSet } from "../../daemon/conversation-tool-setup.js";
 import type { ConversationCreateOptions } from "../../daemon/handlers/shared.js";
 import * as identity from "../../daemon/identity-helpers.js";
+import * as relationshipState from "../../home/relationship-state-writer.js";
 import { MESSAGE_KEYS } from "../../i18n/index.js";
 import { writeSlackMetadata } from "../../messaging/providers/slack/message-metadata.js";
 import {
@@ -64,6 +73,8 @@ import {
   MEMORY_RETROSPECTIVE_FORK_SOURCE,
   MEMORY_RETROSPECTIVE_INSTRUCTION_KIND,
 } from "../../plugins/defaults/memory/memory-retrospective-constants.js";
+import { normalizeOnboardingContext } from "../../prompts/normalize-onboarding.js";
+import * as personaResolver from "../../prompts/persona-resolver.js";
 import type { Message } from "../../providers/types.js";
 import { AssistantEventHub } from "../assistant-event-hub.js";
 import {
@@ -75,6 +86,7 @@ import type { AuthContext } from "../auth/types.js";
 import {
   handleListMessages,
   handleSendMessage,
+  persistOnboardingArtifacts,
 } from "./conversation-routes.js";
 import { BadRequestError } from "./errors.js";
 
@@ -4190,5 +4202,200 @@ describe("handleSendMessage", () => {
       );
       expect(cuCall?.sourceActorPrincipalId).toBe("real-jwt-principal");
     });
+  });
+});
+
+describe("persistOnboardingArtifacts", () => {
+  const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
+
+  function interceptWrites() {
+    const sidecar = spyOn(
+      relationshipState,
+      "writeOnboardingSidecar",
+    ).mockImplementation(() => {});
+    const relationship = spyOn(
+      relationshipState,
+      "writeRelationshipState",
+    ).mockResolvedValue(undefined);
+    const section = spyOn(
+      personaResolver,
+      "writeOnboardingSection",
+    ).mockImplementation(() => {});
+    return { sidecar, relationship, section };
+  }
+
+  let writes: ReturnType<typeof interceptWrites>;
+
+  function workspacePath(file: string): string {
+    return join(TEST_DIR, file);
+  }
+
+  beforeEach(() => {
+    mkdirSync(TEST_DIR, { recursive: true });
+    writes = interceptWrites();
+  });
+
+  afterEach(() => {
+    writes.sidecar.mockRestore();
+    writes.relationship.mockRestore();
+    writes.section.mockRestore();
+    const p = workspacePath("IDENTITY.md");
+    if (existsSync(p)) {
+      rmSync(p, { force: true });
+    }
+  });
+
+  test("seeds IDENTITY.md with assistant name when file does not exist", () => {
+    persistOnboardingArtifacts({
+      tools: ["slack"],
+      tasks: ["email"],
+      tone: "balanced",
+      assistantName: "Nova",
+    });
+
+    const content = readFileSync(workspacePath("IDENTITY.md"), "utf-8");
+    expect(content).toBe("# Identity\n\n- **Name:** Nova\n");
+  });
+
+  test("seeds IDENTITY.md when both names are provided", () => {
+    persistOnboardingArtifacts({
+      tools: [],
+      tasks: [],
+      tone: "professional",
+      userName: "Alex",
+      assistantName: "Pax",
+    });
+
+    expect(readFileSync(workspacePath("IDENTITY.md"), "utf-8")).toBe(
+      "# Identity\n\n- **Name:** Pax\n",
+    );
+  });
+
+  test("updates Name field in existing IDENTITY.md template", () => {
+    writeFileSync(
+      workspacePath("IDENTITY.md"),
+      "# Identity\n\n- **Name:** _(not yet chosen)_\n- **Role:** _(not yet established)_\n",
+    );
+
+    persistOnboardingArtifacts({
+      tools: [],
+      tasks: [],
+      tone: "casual",
+      assistantName: "NewName",
+    });
+
+    const content = readFileSync(workspacePath("IDENTITY.md"), "utf-8");
+    expect(content).toBe(
+      "# Identity\n\n- **Name:** NewName\n- **Role:** _(not yet established)_\n",
+    );
+  });
+
+  test("updates old-format Name field in existing IDENTITY.md", () => {
+    writeFileSync(
+      workspacePath("IDENTITY.md"),
+      "# Identity\n\n- Name: OldFormat\n",
+    );
+
+    persistOnboardingArtifacts({
+      tools: [],
+      tasks: [],
+      tone: "casual",
+      assistantName: "NewName",
+    });
+
+    const content = readFileSync(workspacePath("IDENTITY.md"), "utf-8");
+    expect(content).toBe("# Identity\n\n- **Name:** NewName\n");
+  });
+
+  test("does not touch existing file without Name field", () => {
+    writeFileSync(
+      workspacePath("IDENTITY.md"),
+      "# Identity\n\nCustom content here\n",
+    );
+
+    persistOnboardingArtifacts({
+      tools: [],
+      tasks: [],
+      tone: "casual",
+      assistantName: "NewName",
+    });
+
+    const content = readFileSync(workspacePath("IDENTITY.md"), "utf-8");
+    expect(content).toBe("# Identity\n\nCustom content here\n");
+  });
+
+  test("skips IDENTITY.md when assistantName is missing", () => {
+    persistOnboardingArtifacts({
+      tools: ["notion"],
+      tasks: ["project-management"],
+      tone: "balanced",
+      userName: "Alex",
+    });
+
+    expect(existsSync(workspacePath("IDENTITY.md"))).toBe(false);
+  });
+
+  test("skips IDENTITY.md when assistantName is whitespace-only", () => {
+    persistOnboardingArtifacts({
+      tools: [],
+      tasks: [],
+      tone: "balanced",
+      assistantName: "   ",
+    });
+
+    expect(existsSync(workspacePath("IDENTITY.md"))).toBe(false);
+  });
+
+  test("trims whitespace from assistantName before writing", () => {
+    persistOnboardingArtifacts({
+      tools: [],
+      tasks: [],
+      tone: "balanced",
+      assistantName: "  Nova  ",
+    });
+
+    expect(readFileSync(workspacePath("IDENTITY.md"), "utf-8")).toBe(
+      "# Identity\n\n- **Name:** Nova\n",
+    );
+  });
+
+  test("passes onboarding payload to writeOnboardingSidecar", () => {
+    const payload = {
+      tools: ["slack", "linear"],
+      tasks: ["code-building", "writing"],
+      tone: "professional",
+      userName: "Alex",
+      assistantName: "Nova",
+    };
+
+    persistOnboardingArtifacts(payload);
+
+    expect(writes.sidecar).toHaveBeenCalledWith(payload);
+  });
+
+  test("triggers writeRelationshipState fire-and-forget", () => {
+    persistOnboardingArtifacts({
+      tools: [],
+      tasks: [],
+      tone: "balanced",
+    });
+
+    expect(writes.relationship).toHaveBeenCalledTimes(1);
+  });
+
+  test("calls writeOnboardingSection with normalized data", () => {
+    const payload = {
+      tools: ["slack", "linear"],
+      tasks: ["code-building", "writing"],
+      tone: "professional",
+      userName: "Alex",
+      assistantName: "Nova",
+    };
+
+    persistOnboardingArtifacts(payload);
+
+    expect(writes.section).toHaveBeenCalledWith(
+      normalizeOnboardingContext(payload),
+    );
   });
 });

@@ -88,6 +88,9 @@ mock.module("./conversation-pairing.js", () => ({
     if (error) {
       throw error;
     }
+    if (pairingByChannel[channel]) {
+      return pairingByChannel[channel];
+    }
     if (nextPairingResult) {
       const result = nextPairingResult;
       nextPairingResult = null;
@@ -101,7 +104,7 @@ mock.module("./conversation-pairing.js", () => ({
         createdNewConversation: true,
       };
     }
-    return pairingByChannel[channel] ?? defaultPairing();
+    return defaultPairing();
   },
 }));
 
@@ -2136,5 +2139,570 @@ describe("notification broadcaster", () => {
     expect(dispatchCalls).toHaveLength(1);
     expect(dispatchCalls[0].groupId).toBe("system:scheduled");
     expect(dispatchCalls[0].source).toBe("schedule");
+  });
+});
+
+describe("notification deep-link metadata", () => {
+  beforeEach(() => {
+    createPairing = true;
+    composeFallbackReturn = null;
+  });
+  describe("NotificationBroadcaster deep-link injection", () => {
+    test("broadcaster merges pairing conversationId into deepLinkTarget for cadet", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+
+      nextPairingResult = {
+        conversationId: "conv-paired-abc",
+        messageId: "msg-paired-abc",
+        strategy: "start_new_conversation" as const,
+        createdNewConversation: true,
+        conversationFallbackUsed: false,
+      };
+
+      const signal = testSignal();
+      const decision = testDecision();
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(cadetAdapter.sent).toHaveLength(1);
+      const deepLink = cadetAdapter.sent[0].deepLinkTarget;
+      expect(deepLink).toBeDefined();
+      expect(deepLink!.conversationId).toBe("conv-paired-abc");
+    });
+
+    test("broadcaster merges pairing messageId into deepLinkTarget for cadet", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+
+      nextPairingResult = {
+        conversationId: "conv-paired-def",
+        messageId: "msg-paired-def",
+        strategy: "start_new_conversation" as const,
+        createdNewConversation: true,
+        conversationFallbackUsed: false,
+      };
+
+      const signal = testSignal();
+      const decision = testDecision();
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(cadetAdapter.sent).toHaveLength(1);
+      const deepLink = cadetAdapter.sent[0].deepLinkTarget;
+      expect(deepLink).toBeDefined();
+      expect(deepLink!.messageId).toBe("msg-paired-def");
+    });
+
+    test("reused conversation deep-link points to the reused conversationId", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+
+      nextPairingResult = {
+        conversationId: "conv-reused-xyz",
+        messageId: "msg-reused-xyz",
+        strategy: "start_new_conversation" as const,
+        createdNewConversation: false,
+        conversationFallbackUsed: false,
+      };
+
+      const signal = testSignal();
+      const decision = testDecision({
+        conversationActions: {
+          cadet: {
+            action: "reuse_existing",
+            conversationId: "conv-original-placeholder",
+          },
+        },
+      });
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(cadetAdapter.sent).toHaveLength(1);
+      const deepLink = cadetAdapter.sent[0].deepLinkTarget;
+      expect(deepLink).toBeDefined();
+      // The deep-link should use the pairing result, not the original placeholder
+      expect(deepLink!.conversationId).toBe("conv-reused-xyz");
+    });
+
+    test("deep-link conversationId is stable across multiple deliveries to the same reused conversation", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+
+      const stableConvId = "conv-stable-reuse-001";
+
+      // First delivery
+      nextPairingResult = {
+        conversationId: stableConvId,
+        messageId: "msg-delivery-1",
+        strategy: "start_new_conversation" as const,
+        createdNewConversation: false,
+        conversationFallbackUsed: false,
+      };
+
+      await broadcaster.broadcastDecision(testSignal(), testDecision());
+
+      // Second delivery — same conversation reused via binding-key
+      nextPairingResult = {
+        conversationId: stableConvId,
+        messageId: "msg-delivery-2",
+        strategy: "start_new_conversation" as const,
+        createdNewConversation: false,
+        conversationFallbackUsed: false,
+      };
+
+      await broadcaster.broadcastDecision(testSignal(), testDecision());
+
+      expect(cadetAdapter.sent).toHaveLength(2);
+
+      const deepLink1 = cadetAdapter.sent[0].deepLinkTarget;
+      const deepLink2 = cadetAdapter.sent[1].deepLinkTarget;
+
+      // Both deliveries point to the same stable conversation
+      expect(deepLink1!.conversationId).toBe(stableConvId);
+      expect(deepLink2!.conversationId).toBe(stableConvId);
+
+      // But each has a distinct messageId for scroll targeting
+      expect(deepLink1!.messageId).toBe("msg-delivery-1");
+      expect(deepLink2!.messageId).toBe("msg-delivery-2");
+    });
+
+    // ── Source-context fallback when pairing yields no conversation ──
+
+    test("falls back to signal.sourceContextId for deep link when pairing returns no conversation and sourceContextId resolves", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+
+      // Passive cadet signal: pairing skips creation, returns null.
+      nextPairingResult = {
+        conversationId: null,
+        messageId: null,
+        strategy: "start_new_conversation" as const,
+        createdNewConversation: false,
+        conversationFallbackUsed: false,
+      };
+
+      const originConvId = "conv-origin-of-event";
+      knownConversations.add(originConvId);
+
+      const signal = testSignal({ sourceContextId: originConvId });
+      const decision = testDecision();
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(cadetAdapter.sent).toHaveLength(1);
+      const deepLink = cadetAdapter.sent[0].deepLinkTarget;
+      expect(deepLink).toBeDefined();
+      expect(deepLink!.conversationId).toBe(originConvId);
+    });
+
+    test("omits conversationId from deep link when pairing returns no conversation and sourceContextId is a sentinel", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+
+      nextPairingResult = {
+        conversationId: null,
+        messageId: null,
+        strategy: "start_new_conversation" as const,
+        createdNewConversation: false,
+        conversationFallbackUsed: false,
+      };
+
+      // Sentinel sourceContextId (job ID, access-req-*, etc.) — getConversation returns null.
+      const signal = testSignal({ sourceContextId: "access-req-sentinel-xyz" });
+      const decision = testDecision();
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(cadetAdapter.sent).toHaveLength(1);
+      const deepLink = cadetAdapter.sent[0].deepLinkTarget;
+      // Decision did not carry a deepLinkTarget either — the resulting
+      // deep link should be undefined or have no conversationId.
+      expect(deepLink?.conversationId).toBeUndefined();
+    });
+
+    // ── Platform (APNs) channel deep-link enrichment ──────────────────
+    //
+    // The cloud adapter forwards deepLinkTarget verbatim as
+    // deep_link_metadata, so the broadcaster must enrich it with the
+    // conversationId the same way it does for cadet — otherwise remote-push
+    // taps have no routing key and cannot navigate.
+
+    test("broadcaster merges pairing conversationId and messageId into deepLinkTarget for platform", async () => {
+      const cloudAdapter = new MockAdapter("platform");
+      const broadcaster = new NotificationBroadcaster([cloudAdapter]);
+
+      nextPairingResult = {
+        conversationId: "conv-paired-platform",
+        messageId: "msg-paired-platform",
+        strategy: "start_new_conversation" as const,
+        createdNewConversation: true,
+        conversationFallbackUsed: false,
+      };
+
+      const signal = testSignal();
+      const decision = testDecision({
+        selectedChannels: ["platform"],
+        renderedCopy: {
+          platform: { title: "Test Alert", body: "Something happened" },
+        },
+      });
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(cloudAdapter.sent).toHaveLength(1);
+      const deepLink = cloudAdapter.sent[0].deepLinkTarget;
+      expect(deepLink).toBeDefined();
+      expect(deepLink!.conversationId).toBe("conv-paired-platform");
+      expect(deepLink!.messageId).toBe("msg-paired-platform");
+    });
+
+    test("platform deep link falls back to signal.sourceContextId when pairing returns no conversation", async () => {
+      const cloudAdapter = new MockAdapter("platform");
+      const broadcaster = new NotificationBroadcaster([cloudAdapter]);
+
+      // Production platform pairing: push_only strategy pairs no conversation.
+      nextPairingResult = {
+        conversationId: null,
+        messageId: null,
+        strategy: "push_only" as const,
+        createdNewConversation: false,
+        conversationFallbackUsed: false,
+      };
+
+      const originConvId = "conv-origin-of-push";
+      knownConversations.add(originConvId);
+
+      const signal = testSignal({ sourceContextId: originConvId });
+      const decision = testDecision({
+        selectedChannels: ["platform"],
+        renderedCopy: {
+          platform: { title: "Turn done", body: "Your task finished" },
+        },
+      });
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(cloudAdapter.sent).toHaveLength(1);
+      const deepLink = cloudAdapter.sent[0].deepLinkTarget;
+      expect(deepLink).toBeDefined();
+      expect(deepLink!.conversationId).toBe(originConvId);
+    });
+
+    test("platform deep link omits conversationId when sourceContextId is a sentinel", async () => {
+      const cloudAdapter = new MockAdapter("platform");
+      const broadcaster = new NotificationBroadcaster([cloudAdapter]);
+
+      nextPairingResult = {
+        conversationId: null,
+        messageId: null,
+        strategy: "push_only" as const,
+        createdNewConversation: false,
+        conversationFallbackUsed: false,
+      };
+
+      const signal = testSignal({ sourceContextId: "job-sentinel-123" });
+      const decision = testDecision({
+        selectedChannels: ["platform"],
+        renderedCopy: {
+          platform: { title: "Alert", body: "Body" },
+        },
+      });
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(cloudAdapter.sent).toHaveLength(1);
+      expect(
+        cloudAdapter.sent[0].deepLinkTarget?.conversationId,
+      ).toBeUndefined();
+    });
+
+    test("cadet and platform each receive deep-link enrichment in the same broadcast", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const cloudAdapter = new MockAdapter("platform");
+      const broadcaster = new NotificationBroadcaster([
+        cadetAdapter,
+        cloudAdapter,
+      ]);
+
+      // Cadet is ordered first and consumes the queued pairing result;
+      // the cloud pairing call then receives the mock's auto-generated
+      // conversation, so each channel is enriched from its own pairing.
+      nextPairingResult = {
+        conversationId: "conv-cadet-paired",
+        messageId: "msg-cadet-paired",
+        strategy: "start_new_conversation" as const,
+        createdNewConversation: true,
+        conversationFallbackUsed: false,
+      };
+
+      const signal = testSignal();
+      const decision = testDecision({
+        selectedChannels: ["platform", "cadet"],
+        renderedCopy: {
+          cadet: { title: "Test Alert", body: "Something happened" },
+          platform: { title: "Test Alert", body: "Something happened" },
+        },
+      });
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      // Cadet behavior unchanged: paired conversation wins.
+      expect(cadetAdapter.sent).toHaveLength(1);
+      expect(cadetAdapter.sent[0].deepLinkTarget?.conversationId).toBe(
+        "conv-cadet-paired",
+      );
+
+      // Platform enriched independently from its own pairing call.
+      expect(cloudAdapter.sent).toHaveLength(1);
+      const platformConvId =
+        cloudAdapter.sent[0].deepLinkTarget?.conversationId;
+      expect(String(platformConvId)).toStartWith("mock-conv-");
+    });
+
+    // ── Cadet pairing carried into the cloud deep link ─────────────
+    //
+    // In production the cloud channel is push_only: its own pairing
+    // returns null. When the cadet channel creates (or reuses) a
+    // conversation in the same broadcast, the cloud deep link must
+    // carry that conversation so remote-push taps land in the thread the
+    // notification is about (approval requests, guardian questions).
+
+    test("platform deep link carries the cadet-created conversation in a mixed broadcast", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const cloudAdapter = new MockAdapter("platform");
+      const broadcaster = new NotificationBroadcaster([
+        cadetAdapter,
+        cloudAdapter,
+      ]);
+
+      pairingByChannel = {
+        cadet: {
+          conversationId: "conv-cadet-created",
+          messageId: "msg-cadet-seed",
+          strategy: "start_new_conversation",
+          createdNewConversation: true,
+          conversationFallbackUsed: false,
+        },
+        platform: {
+          conversationId: null,
+          messageId: null,
+          strategy: "push_only",
+          createdNewConversation: false,
+          conversationFallbackUsed: false,
+        },
+      };
+
+      // Sentinel source context (access-req-*) that resolves to no
+      // conversation, so the cadet carry is the only viable deep-link source.
+      const signal = testSignal({ sourceContextId: "access-req-123" });
+      // Platform listed first to prove the cadet-first ordering makes the
+      // carry available regardless of selectedChannels order.
+      const decision = testDecision({
+        selectedChannels: ["platform", "cadet"],
+        renderedCopy: {
+          cadet: { title: "Approval needed", body: "Allow file access?" },
+          platform: { title: "Approval needed", body: "Allow file access?" },
+        },
+      });
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      // Cadet unchanged: enriched from its own pairing.
+      expect(cadetAdapter.sent).toHaveLength(1);
+      expect(cadetAdapter.sent[0].deepLinkTarget?.conversationId).toBe(
+        "conv-cadet-created",
+      );
+      expect(cadetAdapter.sent[0].deepLinkTarget?.messageId).toBe(
+        "msg-cadet-seed",
+      );
+
+      // Platform carries the cadet-created conversation and seed message.
+      expect(cloudAdapter.sent).toHaveLength(1);
+      expect(cloudAdapter.sent[0].deepLinkTarget?.conversationId).toBe(
+        "conv-cadet-created",
+      );
+      expect(cloudAdapter.sent[0].deepLinkTarget?.messageId).toBe(
+        "msg-cadet-seed",
+      );
+    });
+
+    test("platform prefers the cadet pairing over the source-context fallback in a mixed broadcast", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const cloudAdapter = new MockAdapter("platform");
+      const broadcaster = new NotificationBroadcaster([
+        cadetAdapter,
+        cloudAdapter,
+      ]);
+
+      pairingByChannel = {
+        cadet: {
+          conversationId: "conv-approval-thread",
+          messageId: "msg-approval-card",
+          strategy: "start_new_conversation",
+          createdNewConversation: true,
+          conversationFallbackUsed: false,
+        },
+        platform: {
+          conversationId: null,
+          messageId: null,
+          strategy: "push_only",
+          createdNewConversation: false,
+          conversationFallbackUsed: false,
+        },
+      };
+
+      // The source context resolves to a real conversation, but the tap
+      // should land in the created approval thread, not the source.
+      const originConvId = "conv-source-of-signal";
+      knownConversations.add(originConvId);
+
+      const signal = testSignal({ sourceContextId: originConvId });
+      const decision = testDecision({
+        selectedChannels: ["cadet", "platform"],
+        renderedCopy: {
+          cadet: { title: "Question", body: "Approve?" },
+          platform: { title: "Question", body: "Approve?" },
+        },
+      });
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(cloudAdapter.sent).toHaveLength(1);
+      expect(cloudAdapter.sent[0].deepLinkTarget?.conversationId).toBe(
+        "conv-approval-thread",
+      );
+    });
+
+    test("platform deep link carries the conversation from a duplicate cadet delivery on retry", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const cloudAdapter = new MockAdapter("platform");
+      const broadcaster = new NotificationBroadcaster([
+        cadetAdapter,
+        cloudAdapter,
+      ]);
+
+      // Persisted-decision retry: the cadet delivery row already exists
+      // (with the paired conversation), so the cadet channel skips as a
+      // duplicate before any fresh pairing runs.
+      existingDeliveries = {
+        cadet: {
+          id: "delivery-cadet-existing",
+          conversationId: "conv-from-existing-row",
+          messageId: "msg-from-existing-row",
+          conversationStrategy: "start_new_conversation",
+        },
+      };
+      pairingByChannel = {
+        platform: {
+          conversationId: null,
+          messageId: null,
+          strategy: "push_only",
+          createdNewConversation: false,
+          conversationFallbackUsed: false,
+        },
+      };
+
+      // Sentinel source context (access-req-*) that resolves to no
+      // conversation, so the duplicate-row carry is the only viable source.
+      const signal = testSignal({ sourceContextId: "access-req-retry-456" });
+      const decision = testDecision({
+        persistedDecisionId: "decision-retry-001",
+        selectedChannels: ["platform", "cadet"],
+        renderedCopy: {
+          cadet: { title: "Approval needed", body: "Allow file access?" },
+          platform: { title: "Approval needed", body: "Allow file access?" },
+        },
+      });
+
+      const results = await broadcaster.broadcastDecision(signal, decision);
+
+      // Cadet duplicate is skipped without re-sending.
+      expect(cadetAdapter.sent).toHaveLength(0);
+      const cadetResult = results.find((r) => r.channel === "cadet");
+      expect(cadetResult?.status).toBe("skipped");
+      expect(cadetResult?.conversationId).toBe("conv-from-existing-row");
+
+      // Platform still delivers, carrying the existing row's conversation.
+      expect(cloudAdapter.sent).toHaveLength(1);
+      expect(cloudAdapter.sent[0].deepLinkTarget?.conversationId).toBe(
+        "conv-from-existing-row",
+      );
+      expect(cloudAdapter.sent[0].deepLinkTarget?.messageId).toBe(
+        "msg-from-existing-row",
+      );
+    });
+
+    test("platform falls back to sourceContextId in a mixed broadcast when cadet pairs no conversation", async () => {
+      const cadetAdapter = new MockAdapter("cadet");
+      const cloudAdapter = new MockAdapter("platform");
+      const broadcaster = new NotificationBroadcaster([
+        cadetAdapter,
+        cloudAdapter,
+      ]);
+
+      // Passive cadet signal: pairing skips conversation creation.
+      pairingByChannel = {
+        cadet: {
+          conversationId: null,
+          messageId: null,
+          strategy: "start_new_conversation",
+          createdNewConversation: false,
+          conversationFallbackUsed: false,
+        },
+        platform: {
+          conversationId: null,
+          messageId: null,
+          strategy: "push_only",
+          createdNewConversation: false,
+          conversationFallbackUsed: false,
+        },
+      };
+
+      const originConvId = "conv-passive-origin";
+      knownConversations.add(originConvId);
+
+      const signal = testSignal({ sourceContextId: originConvId });
+      const decision = testDecision({
+        selectedChannels: ["cadet", "platform"],
+        renderedCopy: {
+          cadet: { title: "Turn done", body: "Task finished" },
+          platform: { title: "Turn done", body: "Task finished" },
+        },
+      });
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(cloudAdapter.sent).toHaveLength(1);
+      expect(cloudAdapter.sent[0].deepLinkTarget?.conversationId).toBe(
+        originConvId,
+      );
+    });
+
+    test("channels other than cadet and platform do not receive deterministic enrichment", async () => {
+      const telegramAdapter = new MockAdapter("telegram");
+      const broadcaster = new NotificationBroadcaster([telegramAdapter]);
+
+      nextPairingResult = {
+        conversationId: "conv-telegram-paired",
+        messageId: "msg-telegram-paired",
+        strategy: "continue_existing_conversation" as const,
+        createdNewConversation: true,
+        conversationFallbackUsed: false,
+      };
+
+      const signal = testSignal();
+      const decision = testDecision({
+        selectedChannels: ["telegram"],
+        renderedCopy: {
+          telegram: { title: "Alert", body: "Body" },
+        },
+      });
+
+      await broadcaster.broadcastDecision(signal, decision);
+
+      expect(telegramAdapter.sent).toHaveLength(1);
+      expect(telegramAdapter.sent[0].deepLinkTarget).toBeUndefined();
+    });
   });
 });

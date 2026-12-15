@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import type { OutlookDeltaResponse } from "./messaging/providers/outlook/types.js";
-import type { OutlookMessage } from "./messaging/providers/outlook/types.js";
+import type { OutlookDeltaResponse } from "../../messaging/providers/outlook/types.js";
+import type { OutlookMessage } from "../../messaging/providers/outlook/types.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — must be declared before importing the module under test
@@ -26,7 +26,7 @@ const mockListMessages =
     ) => Promise<{ value?: OutlookMessage[] }>
   >();
 
-mock.module("./messaging/providers/outlook/client.js", () => ({
+mock.module("../../messaging/providers/outlook/client.js", () => ({
   listMessagesDelta: mockListMessagesDelta,
   listMessages: mockListMessages,
   OutlookApiError: class OutlookApiError extends Error {
@@ -44,13 +44,12 @@ mock.module("./messaging/providers/outlook/client.js", () => ({
 const mockResolveOAuthConnection =
   mock<(provider: string) => Promise<unknown>>();
 
-mock.module("./oauth/connection-resolver.js", () => ({
+mock.module("../../oauth/connection-resolver.js", () => ({
   resolveOAuthConnection: mockResolveOAuthConnection,
 }));
 
 // Import module under test after mocks
-const { outlookProvider, DeltaSyncExpiredError } =
-  await import("./watcher/providers/outlook.js");
+const { outlookProvider, DeltaSyncExpiredError } = await import("./outlook.js");
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -238,7 +237,7 @@ describe("Outlook email watcher — fetchNew", () => {
   test("handles 410 expired sync state with fallback", async () => {
     // Import the mocked OutlookApiError class
     const { OutlookApiError } =
-      await import("./messaging/providers/outlook/client.js");
+      await import("../../messaging/providers/outlook/client.js");
 
     // Delta query returns 410 Gone
     mockListMessagesDelta.mockRejectedValueOnce(

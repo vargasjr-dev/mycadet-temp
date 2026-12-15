@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
-const templatesDir = join(import.meta.dirname, "prompts", "templates");
+const templatesDir = join(import.meta.dirname, "templates");
 const bootstrap = readFileSync(join(templatesDir, "BOOTSTRAP.md"), "utf-8");
 const bootstrapRef = readFileSync(
   join(templatesDir, "BOOTSTRAP-REFERENCE.md"),

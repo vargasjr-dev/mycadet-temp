@@ -1,15 +1,14 @@
+import { describe, expect, test } from "bun:test";
+
+import { composeFallbackCopy, deriveTitle } from "./copy-composer.js";
+import type { NotificationSignal } from "./signal.js";
+import type { NotificationChannel } from "./types.js";
 /**
  * Tests for the notification copy-composer: the fallback path that
  * composeFallbackCopy uses when the LLM is unavailable, the normalization
  * it applies to producer-supplied titles, and the shared deriveTitle
  * utility.
  */
-
-import { describe, expect, test } from "bun:test";
-
-import { composeFallbackCopy, deriveTitle } from "./copy-composer.js";
-import type { NotificationSignal } from "./signal.js";
-import type { NotificationChannel } from "./types.js";
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
@@ -1010,5 +1009,349 @@ describe("callback handoff copy template", () => {
     expect(copy.body).toContain("member-full-test");
     expect(copy.body).toContain("callback");
     expect(copy.body).toContain("unreachable");
+  });
+});
+
+function strategySignal(
+  overrides?: Partial<NotificationSignal>,
+): NotificationSignal {
+  return {
+    signalId: "sig-test-001",
+    createdAt: Date.now(),
+    sourceChannel: "scheduler",
+    sourceContextId: "sess-001",
+    sourceEventName: "test.event",
+    contextPayload: {},
+    attentionHints: {
+      requiresAction: false,
+      urgency: "medium",
+      isAsyncBackground: true,
+      visibleInSourceNow: false,
+    },
+    ...overrides,
+  };
+}
+
+describe("copy-composer fallback templates", () => {
+  const channels: NotificationChannel[] = ["cadet", "telegram"];
+
+  test("guardian.question template includes question text from payload", () => {
+    const signal = strategySignal({
+      sourceEventName: "guardian.question",
+      contextPayload: { questionText: "What is the gate code?" },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.body).toContain("What is the gate code?");
+  });
+
+  test("guardian.question template carries the question and no reply mechanics", () => {
+    const signal = strategySignal({
+      sourceEventName: "guardian.question",
+      contextPayload: {
+        requestId: "req-pending-1",
+        questionText: "What is the gate code?",
+        requestCode: "A1B2C3",
+        requestKind: "pending_question",
+        callSessionId: "call-1",
+        activeGuardianRequestCount: 1,
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    // The typed-reply instruction is the card's plainTextFallback, appended
+    // by a transport only when it sends text without buttons.
+    expect(copy.cadet!.body).toBe("What is the gate code?");
+    expect(copy.telegram!.body).toBe("What is the gate code?");
+    expect(copy.telegram!.deliveryText).toBe("What is the gate code?");
+  });
+
+  test("guardian.question template carries no approve/reject directive for an approval-kind request", () => {
+    const signal = strategySignal({
+      sourceEventName: "guardian.question",
+      contextPayload: {
+        requestId: "req-grant-1",
+        questionText: "Allow running host_bash?",
+        requestCode: "D4E5F6",
+        requestKind: "tool_grant_request",
+        toolName: "host_bash",
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet!.body).toBe("Allow running host_bash?");
+    expect(copy.telegram!.body).toBe("Allow running host_bash?");
+  });
+
+  test("schedule.notify template uses message from payload", () => {
+    const signal = strategySignal({
+      sourceEventName: "schedule.notify",
+      contextPayload: { message: "Take out the trash" },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.body).toBe("Take out the trash");
+    expect(copy.cadet!.title).toBe("Reminder");
+    expect(copy.telegram!.deliveryText).toBe("Take out the trash");
+  });
+
+  test("unknown event name produces generic copy with empty body", () => {
+    // The event-name-derived body fallback was removed; the deterministic
+    // `checkRenderedCopyQuality` check in deterministic-checks.ts will
+    // suppress notifications that end up with an empty body.
+    const signal = strategySignal({
+      sourceEventName: "some_novel.event",
+      attentionHints: {
+        requiresAction: true,
+        urgency: "high",
+        isAsyncBackground: false,
+        visibleInSourceNow: false,
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.title).toBe("Notification");
+    expect(copy.cadet!.body).toBe("");
+    // Telegram deliveryText falls back to title when body is empty; the
+    // checkRenderedCopyQuality check still suppresses on empty body.
+    expect(copy.telegram!.body).toBe("");
+  });
+
+  test("unknown event name without urgency also produces empty body", () => {
+    // The event-name-derived body fallback was removed; the deterministic
+    // `checkRenderedCopyQuality` check in deterministic-checks.ts will
+    // suppress notifications that end up with an empty body.
+    const signal = strategySignal({
+      sourceEventName: "background.sync_complete",
+      attentionHints: {
+        requiresAction: false,
+        urgency: "low",
+        isAsyncBackground: true,
+        visibleInSourceNow: false,
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.title).toBe("Notification");
+    expect(copy.cadet!.body).toBe("");
+  });
+
+  test("fallback copy is generated for every requested channel", () => {
+    const signal = strategySignal({
+      sourceEventName: "schedule.notify",
+      contextPayload: { message: "Test" },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.telegram).toBeDefined();
+    // Both channels get the same copy
+    expect(copy.cadet!.title).toBe(copy.telegram!.title);
+    expect(copy.cadet!.body).toBe(copy.telegram!.body);
+    // Telegram gets a dedicated chat message field; cadet does not.
+    expect(copy.telegram!.deliveryText).toBe(copy.telegram!.body);
+    expect(copy.cadet!.deliveryText).toBeUndefined();
+  });
+
+  test("ingress.access_request template includes richer identity context with username and channel", () => {
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        senderIdentifier: "Alice",
+        actorUsername: "alice_tg",
+        actorExternalId: "12345678",
+        sourceChannel: "telegram",
+        requestCode: "A1B2C3",
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.body).toContain("Alice");
+    expect(copy.cadet!.body).toContain("@alice_tg");
+    expect(copy.cadet!.body).toContain("[12345678]");
+    expect(copy.cadet!.body).toContain("via telegram");
+  });
+
+  test("ingress.access_request template omits duplicate identity fields", () => {
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        senderIdentifier: "alice_tg",
+        actorUsername: "alice_tg",
+        actorExternalId: "alice_tg",
+        sourceChannel: "telegram",
+        requestCode: "A1B2C3",
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    // Should not repeat alice_tg multiple times in the identity line
+    const bodyLines = copy.cadet!.body.split("\n");
+    const identityLine = bodyLines[0];
+    const occurrences = identityLine.split("alice_tg").length - 1;
+    expect(occurrences).toBe(1);
+  });
+
+  test("ingress.access_request template includes requester identifier", () => {
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        senderIdentifier: "Alice",
+        requestCode: "A1B2C3",
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.title).toBe("Access Request");
+    expect(copy.cadet!.body).toContain("Alice");
+    expect(copy.cadet!.body).toContain("requesting access");
+  });
+
+  test("ingress.access_request template carries the requester and no code directive", () => {
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        senderIdentifier: "Bob",
+        requestCode: "D4E5F6",
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.body).toContain("Bob");
+    expect(copy.cadet!.body).not.toContain("D4E5F6");
+    expect(copy.telegram!.body).not.toContain("D4E5F6");
+  });
+
+  test("ingress.access_request template carries the invite-flow directive: no surface has a button for it", () => {
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        senderIdentifier: "Charlie",
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.body).toContain("open invite flow");
+  });
+
+  test("ingress.access_request template includes revoked-member context when provided", () => {
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        senderIdentifier: "Charlie",
+        previousMemberStatus: "revoked",
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.body).toContain("previously revoked");
+  });
+
+  test("ingress.access_request template includes caller name for voice-originated requests", () => {
+    // In production, senderIdentifier resolves to the voice caller identity
+    // (actorDisplayName || actorUsername || actorExternalId).
+    // The phone number arrives via actorExternalId and should appear in parentheses.
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        senderIdentifier: "Alice Smith",
+        actorDisplayName: "Alice Smith",
+        actorExternalId: "+15559998888",
+        sourceChannel: "phone",
+        requestCode: "V1C2E3",
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.title).toBe("Access Request");
+    // Voice-originated requests should include the caller name and phone number in parentheses
+    expect(copy.cadet!.body).toContain("Alice Smith");
+    expect(copy.cadet!.body).toContain("(+15559998888)");
+    expect(copy.cadet!.body).toContain("calling");
+  });
+
+  test("ingress.access_request template falls back to non-voice copy when sourceChannel is not voice", () => {
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        senderIdentifier: "user-123",
+        actorDisplayName: "Bob Jones",
+        sourceChannel: "telegram",
+        requestCode: "T1G2M3",
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    // Non-voice should use the standard "requesting access" text, not "calling"
+    expect(copy.cadet!.body).toContain("user-123");
+    expect(copy.cadet!.body).toContain("requesting access");
+    expect(copy.cadet!.body).not.toContain("calling");
+  });
+
+  test("ingress.access_request Telegram deliveryText is concise", () => {
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        senderIdentifier: "Dave",
+        requestCode: "ABC123",
+      },
+    });
+
+    const copy = composeFallbackCopy(signal, ["telegram"]);
+    expect(copy.telegram).toBeDefined();
+    expect(copy.telegram!.deliveryText).toBeDefined();
+    expect(typeof copy.telegram!.deliveryText).toBe("string");
+    expect(copy.telegram!.deliveryText!.length).toBeGreaterThan(0);
+  });
+
+  test("empty payload falls back to default text in template", () => {
+    const signal = strategySignal({
+      sourceEventName: "guardian.question",
+      contextPayload: {},
+    });
+
+    const copy = composeFallbackCopy(signal, channels);
+    expect(copy.cadet).toBeDefined();
+    expect(copy.cadet!.body).toBe("A guardian question needs your attention");
+  });
+});
+
+// -- NotificationChannel type correctness ----------------------------------
+
+describe("NotificationChannel type", () => {
+  test("cadet and telegram are valid notification channels", () => {
+    // This validates the type definition at runtime.
+    const channels: NotificationChannel[] = ["cadet", "telegram"];
+    expect(channels).toHaveLength(2);
+  });
+});
+
+// -- AttentionHints urgency levels ------------------------------------------
+
+describe("attention hints urgency levels", () => {
+  test("all three urgency levels are valid", () => {
+    for (const urgency of ["low", "medium", "high"] as const) {
+      const signal = strategySignal({
+        attentionHints: {
+          requiresAction: false,
+          urgency,
+          isAsyncBackground: true,
+          visibleInSourceNow: false,
+        },
+      });
+      expect(signal.attentionHints.urgency).toBe(urgency);
+    }
   });
 });

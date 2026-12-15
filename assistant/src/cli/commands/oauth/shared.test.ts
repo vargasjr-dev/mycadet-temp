@@ -29,14 +29,13 @@ let mockCloudClientCreate: () => Promise<Record<
   unknown
 > | null> = async () => null;
 
-mock.module("./cloud/client.js", () => ({
+mock.module("../../../cloud/client.js", () => ({
   CadetCloudClient: {
     create: () => mockCloudClientCreate(),
   },
 }));
 
-const { requirePlatformConnection } =
-  await import("./cli/commands/oauth/shared.js");
+const { requirePlatformConnection } = await import("./shared.js");
 
 // ---------------------------------------------------------------------------
 // requirePlatformConnection

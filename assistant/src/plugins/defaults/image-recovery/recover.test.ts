@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import {
   minimalValidPng,
@@ -13,6 +21,7 @@ import {
 } from "../../../persistence/conversation-crud.js";
 import { getDb, getMemorySqlite } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
+import { base64Source } from "../../../providers/media-resolve.js";
 import type { ContentBlock } from "../../../providers/types.js";
 import {
   persistUnsendableImageDowngrades,
@@ -184,5 +193,182 @@ describe("persistUnsendableImageDowngrades — corrupt stored image", () => {
 
     // Idempotent: the note is no longer an image, so a second pass no-ops.
     expect(await persistUnsendableImageDowngrades(conv.id)).toBe(0);
+  });
+});
+
+import * as imageOptimize from "../../../agent/image-optimize.js";
+
+const SHRUNK_DATA = "c2hydW5r"; // base64 for "shrunk"
+
+function oversizedPngBase64(): string {
+  const width = 12000;
+  const height = 9000;
+  return Buffer.from(
+    Uint8Array.from([
+      0x89,
+      0x50,
+      0x4e,
+      0x47,
+      0x0d,
+      0x0a,
+      0x1a,
+      0x0a, // PNG signature
+      0x00,
+      0x00,
+      0x00,
+      0x0d, // IHDR length (13)
+      0x49,
+      0x48,
+      0x44,
+      0x52, // "IHDR"
+      (width >>> 24) & 0xff,
+      (width >>> 16) & 0xff,
+      (width >>> 8) & 0xff,
+      width & 0xff,
+      (height >>> 24) & 0xff,
+      (height >>> 16) & 0xff,
+      (height >>> 8) & 0xff,
+      height & 0xff,
+      0x08,
+      0x06,
+      0x00,
+      0x00,
+      0x00,
+    ]),
+  ).toString("base64");
+}
+
+function toolResultWithImage(data: string): ContentBlock {
+  return {
+    type: "tool_result",
+    tool_use_id: "toolu_123",
+    content: "Screenshot captured",
+    contentBlocks: [
+      {
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data },
+      },
+    ],
+  };
+}
+
+function storedContent(conversationId: string): ContentBlock[][] {
+  return getMessages(conversationId).map((row) => row.content);
+}
+
+describe("persistUnsendableImageDowngrades (downscalable host)", () => {
+  afterEach(() => {
+    mock.restore();
+  });
+  beforeEach(() => {
+    spyOn(imageOptimize, "optimizeImageForTransport").mockResolvedValue({
+      data: SHRUNK_DATA,
+      mediaType: "image/jpeg",
+    });
+  });
+
+  beforeEach(() => {
+    resetTables();
+  });
+
+  /** JARVIS-1041: an oversized screenshot that CAN be shrunk must persist the
+   *  downscaled bytes, not the note and not the original. */
+  test("persists the downscaled image for a shrinkable tool_result screenshot", async () => {
+    // GIVEN a tool_result holding an oversized but shrinkable screenshot
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([toolResultWithImage(oversizedPngBase64())]),
+      { skipIndexing: true },
+    );
+
+    // WHEN the downgrade is persisted
+    const rewritten = await persistUnsendableImageDowngrades(conv.id);
+
+    // THEN the nested block stays an image, rewritten to the downscaled payload
+    expect(rewritten).toBe(1);
+    const [content] = storedContent(conv.id);
+    const toolResult = content.find((block) => block.type === "tool_result");
+    const nested = toolResult?.contentBlocks?.[0];
+    if (nested?.type !== "image") {
+      throw new Error("Expected the rewritten tool result to contain an image");
+    }
+    expect(base64Source(nested.source).data).toBe(SHRUNK_DATA);
+  });
+
+  /** The resize replaces the block's whole source, so a reference-backed image
+   *  loses `source.attachmentId` along with the reference. The id has to be
+   *  derived from either shape and re-stamped, or the durable rewrite untags a
+   *  camera frame permanently. */
+  test("a resized workspace_ref keeps its attachment id on the rebuilt block", async () => {
+    const stored = await uploadAttachment(
+      "frame.png",
+      "image/png",
+      oversizedPngBase64(),
+    );
+    const referenceBlock: Extract<ContentBlock, { type: "image" }> = {
+      type: "image",
+      source: {
+        type: "workspace_ref",
+        media_type: "image/png",
+        attachmentId: stored.id,
+        sizeBytes: 128,
+        // Persisted references carry the dimension hints the provider caps are
+        // judged against (see `attachmentsToReferenceBlocks`).
+        width: 12000,
+        height: 9000,
+      },
+    };
+
+    const replacement = await unsendableImageReplacement(referenceBlock);
+
+    // The source was flattened to the shrunk inline bytes...
+    expect(replacement).toMatchObject({
+      type: "image",
+      source: { type: "base64", data: SHRUNK_DATA },
+    });
+    // ...and the link to the attachment row survived the flattening.
+    expect(replacement).toHaveProperty("_attachmentId", stored.id);
+  });
+
+  /** An inline resize input carries its id on the top-level field instead. */
+  test("a resized inline block keeps its top-level attachment id", async () => {
+    const inlineBlock: Extract<ContentBlock, { type: "image" }> = {
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: "image/png",
+        data: oversizedPngBase64(),
+      },
+      _attachmentId: "att-inline-1",
+    };
+
+    const replacement = await unsendableImageReplacement(inlineBlock);
+
+    expect(replacement).toMatchObject({
+      type: "image",
+      source: { type: "base64", data: SHRUNK_DATA },
+      _attachmentId: "att-inline-1",
+    });
+  });
+
+  /** Re-running is a no-op: the downscaled payload is within limits. */
+  test("is idempotent after a downscale rewrite", async () => {
+    // GIVEN a conversation whose oversized screenshot was already downscaled
+    const conv = createConversation();
+    await addMessage(
+      conv.id,
+      "user",
+      JSON.stringify([toolResultWithImage(oversizedPngBase64())]),
+      { skipIndexing: true },
+    );
+    expect(await persistUnsendableImageDowngrades(conv.id)).toBe(1);
+
+    // WHEN the downgrade runs again
+    const secondRun = await persistUnsendableImageDowngrades(conv.id);
+
+    // THEN nothing further is rewritten
+    expect(secondRun).toBe(0);
   });
 });

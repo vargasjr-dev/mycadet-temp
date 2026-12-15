@@ -8,12 +8,17 @@ import type {
   ConversationCandidateSet,
 } from "./conversation-candidates.js";
 import {
+  enforceGuardianRequestConversationAffinity,
   enforceRoutingIntent,
   evaluateSignal,
   validateConversationActions,
 } from "./decision-engine.js";
 import type { NotificationSignal } from "./signal.js";
-import type { ConversationAction, NotificationChannel } from "./types.js";
+import type {
+  ConversationAction,
+  NotificationChannel,
+  NotificationDecision,
+} from "./types.js";
 
 /**
  * Tests for the pass-through paths in the notification decision engine. When a
@@ -2317,5 +2322,609 @@ describe("recipient context in notification decision engine", () => {
     expect(prefsIdx).toBeGreaterThan(-1);
     expect(recipientIdx).toBeGreaterThan(-1);
     expect(recipientIdx).toBeGreaterThan(prefsIdx);
+  });
+});
+
+function strategySignal(
+  overrides?: Partial<NotificationSignal>,
+): NotificationSignal {
+  return {
+    signalId: "sig-test-001",
+    createdAt: Date.now(),
+    sourceChannel: "scheduler",
+    sourceContextId: "sess-001",
+    sourceEventName: "test.event",
+    contextPayload: {},
+    attentionHints: {
+      requiresAction: false,
+      urgency: "medium",
+      isAsyncBackground: true,
+      visibleInSourceNow: false,
+    },
+    ...overrides,
+  };
+}
+
+describe("conversation action validation", () => {
+  const validChannels: NotificationChannel[] = ["cadet", "telegram"];
+  const candidateSet: ConversationCandidateSet = {
+    cadet: [
+      {
+        conversationId: "conv-001",
+        title: "Reminder conversation",
+        updatedAt: Date.now(),
+        latestSourceEventName: "schedule.notify",
+        channel: "cadet",
+      },
+      {
+        conversationId: "conv-002",
+        title: "Guardian conversation",
+        updatedAt: Date.now(),
+        latestSourceEventName: "guardian.question",
+        channel: "cadet",
+        guardianContext: { pendingUnresolvedRequestCount: 2 },
+      },
+    ],
+    telegram: [
+      {
+        conversationId: "conv-003",
+        title: "Telegram conversation",
+        updatedAt: Date.now(),
+        latestSourceEventName: "schedule.notify",
+        channel: "telegram",
+      },
+    ],
+  };
+
+  test("accepts start_new action", () => {
+    const result = validateConversationActions(
+      { cadet: { action: "start_new" } },
+      validChannels,
+      candidateSet,
+    );
+    expect(result.cadet).toEqual({ action: "start_new" });
+  });
+
+  test("accepts reuse_existing with valid candidate conversationId", () => {
+    const result = validateConversationActions(
+      { cadet: { action: "reuse_existing", conversationId: "conv-001" } },
+      validChannels,
+      candidateSet,
+    );
+    expect(result.cadet).toEqual({
+      action: "reuse_existing",
+      conversationId: "conv-001",
+    });
+  });
+
+  test("downgrades reuse_existing with invalid conversationId to start_new", () => {
+    const result = validateConversationActions(
+      {
+        cadet: { action: "reuse_existing", conversationId: "conv-INVALID" },
+      },
+      validChannels,
+      candidateSet,
+    );
+    expect(result.cadet).toEqual({ action: "start_new" });
+  });
+
+  test("downgrades reuse_existing without conversationId to start_new", () => {
+    const result = validateConversationActions(
+      { cadet: { action: "reuse_existing" } },
+      validChannels,
+      candidateSet,
+    );
+    expect(result.cadet).toEqual({ action: "start_new" });
+  });
+
+  test("downgrades reuse_existing with empty conversationId to start_new", () => {
+    const result = validateConversationActions(
+      { cadet: { action: "reuse_existing", conversationId: "  " } },
+      validChannels,
+      candidateSet,
+    );
+    expect(result.cadet).toEqual({ action: "start_new" });
+  });
+
+  test("rejects reuse_existing targeting a different channel candidate", () => {
+    // conv-003 is a telegram candidate, not a cadet candidate
+    const result = validateConversationActions(
+      { cadet: { action: "reuse_existing", conversationId: "conv-003" } },
+      validChannels,
+      candidateSet,
+    );
+    expect(result.cadet).toEqual({ action: "start_new" });
+  });
+
+  test("ignores conversation actions for channels not in validChannels", () => {
+    const result = validateConversationActions(
+      { voice: { action: "start_new" } },
+      validChannels,
+      candidateSet,
+    );
+    expect(result).toEqual({});
+  });
+
+  test("handles null/undefined input gracefully", () => {
+    expect(
+      validateConversationActions(null, validChannels, candidateSet),
+    ).toEqual({});
+    expect(
+      validateConversationActions(undefined, validChannels, candidateSet),
+    ).toEqual({});
+  });
+
+  test("handles missing candidate set — all reuse_existing downgrade to start_new", () => {
+    const result = validateConversationActions(
+      { cadet: { action: "reuse_existing", conversationId: "conv-001" } },
+      validChannels,
+      undefined,
+    );
+    expect(result.cadet).toEqual({ action: "start_new" });
+  });
+
+  test("supports multiple channels simultaneously", () => {
+    const result = validateConversationActions(
+      {
+        cadet: { action: "reuse_existing", conversationId: "conv-002" },
+        telegram: { action: "start_new" },
+      },
+      validChannels,
+      candidateSet,
+    );
+    expect(result.cadet).toEqual({
+      action: "reuse_existing",
+      conversationId: "conv-002",
+    });
+    expect(result.telegram).toEqual({ action: "start_new" });
+  });
+
+  test("ignores unknown action values", () => {
+    const result = validateConversationActions(
+      { cadet: { action: "unknown_action" } },
+      validChannels,
+      candidateSet,
+    );
+    expect(result.cadet).toBeUndefined();
+  });
+});
+
+describe("guardian request conversation affinity enforcement", () => {
+  function makeDecision(
+    overrides?: Partial<NotificationDecision>,
+  ): NotificationDecision {
+    return {
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "test",
+      renderedCopy: {
+        cadet: { title: "Test", body: "Body" },
+      },
+      dedupeKey: "test-key",
+      confidence: 0.8,
+      fallbackUsed: false,
+      ...overrides,
+    };
+  }
+
+  test("guardian.question with callSessionId and no affinity hint forces start_new for cadet", () => {
+    const decision = makeDecision();
+    const signal = strategySignal({
+      sourceEventName: "guardian.question",
+      contextPayload: {
+        requestId: "req-1",
+        requestCode: "A1B2C3",
+        questionText: "What is the gate code?",
+        requestKind: "pending_question",
+        callSessionId: "call-session-1",
+        activeGuardianRequestCount: 1,
+      },
+    });
+
+    const result = enforceGuardianRequestConversationAffinity(decision, signal);
+    expect(result.conversationActions?.cadet).toEqual({
+      action: "start_new",
+    });
+  });
+
+  test("guardian.question with callSessionId and existing affinity hint does not override", () => {
+    const decision = makeDecision({
+      conversationActions: {
+        cadet: { action: "reuse_existing", conversationId: "conv-123" },
+      },
+    });
+    const signal = strategySignal({
+      sourceEventName: "guardian.question",
+      contextPayload: {
+        requestId: "req-2",
+        requestCode: "D4E5F6",
+        questionText: "Should I let them in?",
+        requestKind: "pending_question",
+        callSessionId: "call-session-2",
+        activeGuardianRequestCount: 2,
+      },
+      conversationAffinityHint: { cadet: "conv-123" },
+    });
+
+    const result = enforceGuardianRequestConversationAffinity(decision, signal);
+    // Should remain unchanged — the affinity hint takes precedence
+    expect(result.conversationActions?.cadet).toEqual({
+      action: "reuse_existing",
+      conversationId: "conv-123",
+    });
+  });
+
+  test("non-guardian event is not affected by guardian call conversation affinity", () => {
+    const decision = makeDecision({
+      conversationActions: {
+        cadet: { action: "reuse_existing", conversationId: "conv-456" },
+      },
+    });
+    const signal = strategySignal({
+      sourceEventName: "schedule.notify",
+      contextPayload: { message: "Take out the trash" },
+    });
+
+    const result = enforceGuardianRequestConversationAffinity(decision, signal);
+    expect(result.conversationActions?.cadet).toEqual({
+      action: "reuse_existing",
+      conversationId: "conv-456",
+    });
+  });
+
+  test("guardian.question without callSessionId and no hint still forces start_new", () => {
+    const decision = makeDecision({
+      conversationActions: {
+        cadet: { action: "reuse_existing", conversationId: "conv-catchall" },
+      },
+    });
+    const signal = strategySignal({
+      sourceEventName: "guardian.question",
+      contextPayload: {
+        requestId: "req-3",
+        requestCode: "G7H8I9",
+        questionText: "Allow this?",
+        requestKind: "tool_grant_request",
+        toolName: "host_bash",
+      },
+    });
+
+    const result = enforceGuardianRequestConversationAffinity(decision, signal);
+    // Un-pinned guardian requests must never reuse an LLM-chosen conversation
+    expect(result.conversationActions?.cadet).toEqual({
+      action: "start_new",
+    });
+  });
+
+  test("ingress.access_request without hint forces start_new over LLM reuse", () => {
+    const decision = makeDecision({
+      conversationActions: {
+        cadet: { action: "reuse_existing", conversationId: "conv-catchall" },
+      },
+    });
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        requestId: "access-req-1",
+        senderIdentifier: "Alice",
+      },
+    });
+
+    const result = enforceGuardianRequestConversationAffinity(decision, signal);
+    expect(result.conversationActions?.cadet).toEqual({
+      action: "start_new",
+    });
+  });
+
+  test("ingress.access_request with affinity hint is left to affinity enforcement", () => {
+    const decision = makeDecision({
+      conversationActions: {
+        cadet: { action: "reuse_existing", conversationId: "conv-origin" },
+      },
+    });
+    const signal = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: {
+        requestId: "access-req-2",
+        senderIdentifier: "Bob",
+      },
+      conversationAffinityHint: { cadet: "conv-origin" },
+    });
+
+    const result = enforceGuardianRequestConversationAffinity(decision, signal);
+    expect(result.conversationActions?.cadet).toEqual({
+      action: "reuse_existing",
+      conversationId: "conv-origin",
+    });
+  });
+
+  test("two unrelated un-pinned guardian requests never share a reuse target", () => {
+    // Simulates the LUM-2870 catch-all: the LLM offers the same recent
+    // guardian conversation as a reuse candidate for two unrelated
+    // requests. The guard must force each to start its own conversation.
+    const llmDecisionForRequest = () =>
+      makeDecision({
+        conversationActions: {
+          cadet: {
+            action: "reuse_existing",
+            conversationId: "conv-catchall",
+          },
+        },
+      });
+
+    const accessRequest = strategySignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: { requestId: "access-req-3" },
+    });
+    const toolGrant = strategySignal({
+      sourceEventName: "guardian.question",
+      contextPayload: {
+        requestId: "tool-grant-9",
+        requestKind: "tool_grant_request",
+        toolName: "host_bash",
+      },
+    });
+
+    for (const signal of [accessRequest, toolGrant]) {
+      const result = enforceGuardianRequestConversationAffinity(
+        llmDecisionForRequest(),
+        signal,
+      );
+      expect(result.conversationActions?.cadet).toEqual({
+        action: "start_new",
+      });
+    }
+  });
+});
+
+/**
+ * Tests for fire-time routing intent enforcement.
+ *
+ * Validates that the post-decision enforcement step correctly overrides
+ * the decision engine's channel selection based on the routing intent
+ * persisted on the reminder at create time.
+ */
+
+// -- Helpers -----------------------------------------------------------------
+
+function makeDecision(
+  overrides?: Partial<NotificationDecision>,
+): NotificationDecision {
+  return {
+    shouldNotify: true,
+    selectedChannels: ["cadet"],
+    reasoningSummary: "LLM selected cadet only",
+    renderedCopy: {
+      cadet: { title: "Reminder", body: "Test reminder" },
+    },
+    dedupeKey: "routing-test-001",
+    confidence: 0.9,
+    fallbackUsed: false,
+    ...overrides,
+  };
+}
+
+// -- Tests -------------------------------------------------------------------
+
+describe("routing intent enforcement", () => {
+  describe("all_channels intent", () => {
+    test("forces selection to all connected channels", () => {
+      const decision = makeDecision({ selectedChannels: ["cadet"] });
+      const connected: NotificationChannel[] = ["cadet", "telegram"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "all_channels",
+        connected,
+      );
+
+      expect(enforced.selectedChannels).toEqual(["cadet", "telegram"]);
+      expect(enforced.reasoningSummary).toContain(
+        "routing_intent=all_channels",
+      );
+    });
+
+    test("selects all channels even when LLM picked none", () => {
+      const decision = makeDecision({ selectedChannels: [] });
+      const connected: NotificationChannel[] = ["cadet", "telegram"];
+
+      // shouldNotify must be true for enforcement to apply
+      const enforced = enforceRoutingIntent(
+        decision,
+        "all_channels",
+        connected,
+      );
+      expect(enforced.selectedChannels).toEqual(["cadet", "telegram"]);
+    });
+
+    test("does not modify decision when shouldNotify is false", () => {
+      const decision = makeDecision({
+        shouldNotify: false,
+        selectedChannels: [],
+      });
+      const connected: NotificationChannel[] = ["cadet", "telegram"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "all_channels",
+        connected,
+      );
+
+      expect(enforced.shouldNotify).toBe(false);
+      expect(enforced.selectedChannels).toEqual([]);
+    });
+
+    test("single connected channel selects that channel", () => {
+      const decision = makeDecision({ selectedChannels: ["cadet"] });
+      const connected: NotificationChannel[] = ["cadet"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "all_channels",
+        connected,
+      );
+      expect(enforced.selectedChannels).toEqual(["cadet"]);
+    });
+
+    test("includes all connected channels in all_channels mode", () => {
+      const decision = makeDecision({ selectedChannels: ["cadet"] });
+      const connected: NotificationChannel[] = ["cadet", "telegram", "slack"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "all_channels",
+        connected,
+      );
+
+      expect(enforced.selectedChannels).toEqual(["cadet", "telegram", "slack"]);
+      expect(enforced.reasoningSummary).toContain(
+        "routing_intent=all_channels",
+      );
+    });
+
+    test("excludes disconnected channels from all_channels", () => {
+      const decision = makeDecision({ selectedChannels: ["cadet"] });
+      const connected: NotificationChannel[] = ["cadet", "telegram"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "all_channels",
+        connected,
+      );
+
+      expect(enforced.selectedChannels).toEqual(["cadet", "telegram"]);
+      expect(enforced.selectedChannels).not.toContain("slack");
+    });
+  });
+
+  describe("multi_channel intent", () => {
+    test("expands to at least two channels when LLM picked fewer than 2 and 2+ are connected", () => {
+      const decision = makeDecision({ selectedChannels: ["cadet"] });
+      const connected: NotificationChannel[] = ["cadet", "telegram"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "multi_channel",
+        connected,
+      );
+
+      expect(enforced.selectedChannels).toEqual(["cadet", "telegram"]);
+      expect(enforced.reasoningSummary).toContain(
+        "routing_intent=multi_channel",
+      );
+    });
+
+    test("does not expand to all channels when 3+ are connected", () => {
+      const decision = makeDecision({ selectedChannels: ["telegram"] });
+      const connected: NotificationChannel[] = ["cadet", "telegram", "slack"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "multi_channel",
+        connected,
+      );
+
+      expect(enforced.selectedChannels).toEqual(["telegram", "cadet"]);
+      expect(enforced.selectedChannels).not.toContain("slack");
+    });
+
+    test("does not override when LLM already picked 2+ channels", () => {
+      const decision = makeDecision({
+        selectedChannels: ["cadet", "telegram"],
+      });
+      const connected: NotificationChannel[] = ["cadet", "telegram"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "multi_channel",
+        connected,
+      );
+
+      expect(enforced.selectedChannels).toEqual(["cadet", "telegram"]);
+      // No enforcement annotation since decision already satisfied the intent
+      expect(enforced.reasoningSummary).not.toContain(
+        "routing_intent=multi_channel",
+      );
+    });
+
+    test("does not expand when only 1 channel is connected", () => {
+      const decision = makeDecision({ selectedChannels: ["cadet"] });
+      const connected: NotificationChannel[] = ["cadet"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "multi_channel",
+        connected,
+      );
+
+      // Cannot expand to 2+ when only 1 is available
+      expect(enforced.selectedChannels).toEqual(["cadet"]);
+    });
+
+    test("does not modify decision when shouldNotify is false", () => {
+      const decision = makeDecision({
+        shouldNotify: false,
+        selectedChannels: [],
+      });
+      const connected: NotificationChannel[] = ["cadet", "telegram"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "multi_channel",
+        connected,
+      );
+
+      expect(enforced.shouldNotify).toBe(false);
+      expect(enforced.selectedChannels).toEqual([]);
+    });
+  });
+
+  describe("single_channel intent", () => {
+    test("does not modify the decision", () => {
+      const decision = makeDecision({ selectedChannels: ["cadet"] });
+      const connected: NotificationChannel[] = ["cadet", "telegram"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "single_channel",
+        connected,
+      );
+
+      expect(enforced.selectedChannels).toEqual(["cadet"]);
+      expect(enforced.reasoningSummary).toBe(decision.reasoningSummary);
+    });
+  });
+
+  describe("undefined routing intent", () => {
+    test("does not modify the decision", () => {
+      const decision = makeDecision({ selectedChannels: ["cadet"] });
+      const connected: NotificationChannel[] = ["cadet", "telegram"];
+
+      const enforced = enforceRoutingIntent(decision, undefined, connected);
+
+      expect(enforced.selectedChannels).toEqual(["cadet"]);
+    });
+  });
+
+  describe("copy generation at fire time", () => {
+    test("existing rendered copy is preserved through enforcement", () => {
+      const decision = makeDecision({
+        selectedChannels: ["cadet"],
+        renderedCopy: {
+          cadet: { title: "Reminder", body: "Pick up groceries" },
+        },
+      });
+      const connected: NotificationChannel[] = ["cadet", "telegram"];
+
+      const enforced = enforceRoutingIntent(
+        decision,
+        "all_channels",
+        connected,
+      );
+
+      // Channels expanded but copy from LLM is preserved
+      expect(enforced.selectedChannels).toEqual(["cadet", "telegram"]);
+      expect(enforced.renderedCopy.cadet?.body).toBe("Pick up groceries");
+    });
   });
 });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { OAuthConnection } from "../../../oauth/connection.js";
 // Import client functions directly before mock.module so we get the real implementations
 import {
   getAttachment,
@@ -9,13 +10,12 @@ import {
   trashMessage,
   updateMessageCategories,
   updateMessageFlag,
-} from "./messaging/providers/outlook/client.js";
+} from "./client.js";
 import type {
   OutlookDraftMessage,
   OutlookMailFolder,
   OutlookMessage,
-} from "./messaging/providers/outlook/types.js";
-import type { OAuthConnection } from "./oauth/connection.js";
+} from "./types.js";
 
 // ── Mocks ───────────────────────────────────────────────────────────────────
 
@@ -129,7 +129,7 @@ const mockGetAutoReplySettings = mock(() => Promise.resolve({}));
 const mockUpdateAutoReplySettings = mock(() => Promise.resolve(undefined));
 const mockListMessagesDelta = mock(() => Promise.resolve({ value: [] }));
 
-mock.module("./messaging/providers/outlook/client.js", () => ({
+mock.module("./client.js", () => ({
   getProfile: mockGetProfile,
   listMailFolders: mockListMailFolders,
   listMessages: mockListMessages,
@@ -159,14 +159,14 @@ mock.module("./messaging/providers/outlook/client.js", () => ({
     })),
 }));
 
-import { outlookMessagingProvider } from "./messaging/providers/outlook/adapter.js";
+import { outlookMessagingProvider } from "./adapter.js";
 import {
   createDraft,
   createForwardDraft,
   createReplyAllDraft,
   createReplyDraft,
   sendDraft,
-} from "./messaging/providers/outlook/client.js";
+} from "./client.js";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 

@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { AssistantEvent } from "../../api/index.js";
+import type { BroadcastMessageOptions } from "../../runtime/assistant-event-hub.js";
+import type { ChannelDeliveryPayload, ChannelDestination } from "../types.js";
+import { CadetAdapter } from "./macos.js";
+
 // ── Mocks: declared before imports that depend on them ──────────────
 
 let updateMessageContentShouldThrow = false;
@@ -28,11 +33,6 @@ mock.module("../../runtime/sync/resource-sync-events.js", () => ({
     messagesInvalidated.push(conversationId);
   },
 }));
-
-import type { AssistantEvent } from "../../api/index.js";
-import type { BroadcastMessageOptions } from "../../runtime/assistant-event-hub.js";
-import type { ChannelDeliveryPayload, ChannelDestination } from "../types.js";
-import { CadetAdapter } from "./macos.js";
 
 function makePayload(
   overrides?: Partial<ChannelDeliveryPayload>,
@@ -463,5 +463,340 @@ describe("CadetAdapter guardian scoping", () => {
     );
 
     expect(sent[0]).toMatchObject({ silent: true });
+  });
+});
+
+import assert from "node:assert/strict";
+
+function notificationIntent(event: AssistantEvent | undefined) {
+  assert(
+    event?.type === "notification_intent",
+    "Expected a notification intent",
+  );
+  return event;
+}
+
+describe("CadetAdapter", () => {
+  test("broadcasts notification_intent with deepLinkMetadata from payload", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    await adapter.send(
+      {
+        sourceEventName: "test.event",
+        copy: { title: "Alert", body: "Something happened" },
+        deepLinkTarget: {
+          conversationId: "conv-123",
+          conversationType: "notification",
+        },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    expect(messages).toHaveLength(1);
+    const msg = notificationIntent(messages[0]);
+    expect(msg.type).toBe("notification_intent");
+    expect(msg.title).toBe("Alert");
+    expect(msg.body).toBe("Something happened");
+    expect(msg.deepLinkMetadata).toEqual({
+      conversationId: "conv-123",
+      conversationType: "notification",
+    });
+  });
+
+  test("broadcasts notification_intent without deepLinkMetadata when absent", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    await adapter.send(
+      {
+        sourceEventName: "test.event",
+        copy: { title: "Alert", body: "No deep link" },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    expect(messages).toHaveLength(1);
+    const msg = notificationIntent(messages[0]);
+    expect(msg.type).toBe("notification_intent");
+    expect(msg.deepLinkMetadata).toBeUndefined();
+  });
+
+  test("includes conversationId in deepLinkMetadata for navigation", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    const conversationId = "conv-deep-link-test";
+    await adapter.send(
+      {
+        sourceEventName: "guardian.question",
+        copy: { title: "Guardian Question", body: "What is the code?" },
+        deepLinkTarget: { conversationId },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    const msg = notificationIntent(messages[0]);
+    const metadata = msg.deepLinkMetadata!;
+    expect(metadata.conversationId).toBe(conversationId);
+  });
+
+  test("returns success: true on successful broadcast", async () => {
+    const adapter = new CadetAdapter(() => {});
+
+    const result = await adapter.send(
+      {
+        sourceEventName: "test.event",
+        copy: { title: "T", body: "B" },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    expect(result.success).toBe(true);
+  });
+
+  test("returns success: false when broadcast throws", async () => {
+    const adapter = new CadetAdapter(() => {
+      throw new Error("connection lost");
+    });
+
+    const result = await adapter.send(
+      {
+        sourceEventName: "test.event",
+        copy: { title: "T", body: "B" },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("connection lost");
+  });
+
+  test("sourceEventName is included in the event payload", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    await adapter.send(
+      {
+        sourceEventName: "guardian.question",
+        copy: { title: "Alert", body: "Body" },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    const msg = notificationIntent(messages[0]);
+    expect(msg.sourceEventName).toBe("guardian.question");
+  });
+
+  test("deepLinkMetadata with conversationId enables client-side navigation", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    // Simulate a notification that should deep-link to a specific conversation
+    await adapter.send(
+      {
+        sourceEventName: "activity.complete",
+        copy: { title: "Task Done", body: "Your task has completed" },
+        deepLinkTarget: {
+          conversationId: "conv-task-run-42",
+          workItemId: "work-item-7",
+        },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    const msg = notificationIntent(messages[0]);
+    const metadata = msg.deepLinkMetadata!;
+    expect(metadata.conversationId).toBe("conv-task-run-42");
+    expect(metadata.workItemId).toBe("work-item-7");
+  });
+
+  test("deep-link payload includes messageId when present", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    await adapter.send(
+      {
+        sourceEventName: "guardian.question",
+        copy: { title: "Question", body: "Body" },
+        deepLinkTarget: { conversationId: "conv-1", messageId: "msg-1" },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    const msg = notificationIntent(messages[0]);
+    const metadata = msg.deepLinkMetadata!;
+    expect(metadata.messageId).toBe("msg-1");
+  });
+
+  // ── Deep-link conversationId present regardless of reuse/new ──────
+
+  test("deep-link payload includes conversationId for a newly created conversation", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    // Simulates the broadcaster merging pairing.conversationId into deep-link
+    // for a newly created notification conversation (start_new path)
+    await adapter.send(
+      {
+        sourceEventName: "schedule.notify",
+        copy: { title: "Reminder", body: "Take out the trash" },
+        deepLinkTarget: { conversationId: "conv-new-convo-001" },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    const msg = notificationIntent(messages[0]);
+    const metadata = msg.deepLinkMetadata!;
+    expect(metadata.conversationId).toBe("conv-new-convo-001");
+  });
+
+  test("deep-link payload includes conversationId for a reused conversation", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    // Simulates the broadcaster merging pairing.conversationId into deep-link
+    // for a reused notification conversation (reuse_existing path)
+    await adapter.send(
+      {
+        sourceEventName: "schedule.notify",
+        copy: {
+          title: "Follow-up",
+          body: "Still need to take out the trash",
+        },
+        deepLinkTarget: { conversationId: "conv-reused-convo-042" },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    const msg = notificationIntent(messages[0]);
+    const metadata = msg.deepLinkMetadata!;
+    expect(metadata.conversationId).toBe("conv-reused-convo-042");
+  });
+
+  // ── Reused conversation deep-link stability regressions ─────────────────
+
+  test("reused conversation preserves the same conversationId across follow-up notifications", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    const stableConversationId = "conv-bound-telegram-dest-001";
+
+    // First notification to a bound destination
+    await adapter.send(
+      {
+        sourceEventName: "guardian.question",
+        copy: { title: "Question 1", body: "Allow file read?" },
+        deepLinkTarget: {
+          conversationId: stableConversationId,
+          messageId: "msg-seed-1",
+        },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    // Follow-up notification reuses the same bound conversation
+    await adapter.send(
+      {
+        sourceEventName: "guardian.question",
+        copy: { title: "Question 2", body: "Allow network access?" },
+        deepLinkTarget: {
+          conversationId: stableConversationId,
+          messageId: "msg-seed-2",
+        },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    expect(messages).toHaveLength(2);
+
+    const meta1 = notificationIntent(messages[0]).deepLinkMetadata!;
+    const meta2 = notificationIntent(messages[1]).deepLinkMetadata!;
+
+    // Both deep links point to the same conversation
+    expect(meta1.conversationId).toBe(stableConversationId);
+    expect(meta2.conversationId).toBe(stableConversationId);
+
+    // But each has a distinct messageId for scroll-to-message targeting
+    expect(meta1.messageId).toBe("msg-seed-1");
+    expect(meta2.messageId).toBe("msg-seed-2");
+  });
+
+  test("reused conversation deep-link messageId changes per delivery for scroll targeting", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    const conversationId = "conv-reused-scroll-test";
+
+    await adapter.send(
+      {
+        sourceEventName: "schedule.notify",
+        copy: { title: "Reminder", body: "First" },
+        deepLinkTarget: { conversationId, messageId: "msg-a" },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    await adapter.send(
+      {
+        sourceEventName: "schedule.notify",
+        copy: { title: "Reminder", body: "Second" },
+        deepLinkTarget: { conversationId, messageId: "msg-b" },
+        urgency: "medium",
+      },
+      { channel: "cadet" },
+    );
+
+    const meta1 = notificationIntent(messages[0]).deepLinkMetadata!;
+    const meta2 = notificationIntent(messages[1]).deepLinkMetadata!;
+
+    // Same conversation but different message targets
+    expect(meta1.conversationId).toBe(conversationId);
+    expect(meta2.conversationId).toBe(conversationId);
+    expect(meta1.messageId).not.toBe(meta2.messageId);
+  });
+
+  test("deep-link metadata is stable when conversation is reused via binding-key continuation", async () => {
+    const messages: AssistantEvent[] = [];
+    const adapter = new CadetAdapter((msg) => messages.push(msg));
+
+    // Simulates the binding-key continuation path: multiple notifications
+    // to the same voice destination reuse the same bound conversation, and
+    // the deep-link metadata should reflect the bound conversation ID
+    // rather than creating a new one each time.
+    const boundConvId = "conv-voice-bound-+15551234567";
+
+    for (const body of ["Alert 1", "Alert 2", "Alert 3"]) {
+      await adapter.send(
+        {
+          sourceEventName: "activity.complete",
+          copy: { title: "Activity", body },
+          deepLinkTarget: { conversationId: boundConvId },
+          urgency: "medium",
+        },
+        { channel: "cadet" },
+      );
+    }
+
+    expect(messages).toHaveLength(3);
+
+    // All three notifications deep-link to the same bound conversation
+    for (const msg of messages) {
+      const metadata = notificationIntent(msg).deepLinkMetadata!;
+      expect(metadata.conversationId).toBe(boundConvId);
+    }
   });
 });
