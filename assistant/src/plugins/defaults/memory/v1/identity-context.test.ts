@@ -1,3 +1,7 @@
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+
 /**
  * Locks the memory plugin's identity block (`buildIdentityContext`) to the
  * host's out-of-band identity block (`buildCoreIdentityContext`): same
@@ -8,32 +12,29 @@
  * drop the corresponding cases here.
  */
 
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
 // ── Mocks (must precede imports from mocked modules) ──────────────────
 
 // Both composers fold in resolveGuardianPersona; stub it so the parity cases
 // control the persona without needing a contacts fixture. Spread-real keeps
 // the module's other exports intact for transitive importers.
 let personaValue: string | null = null;
-const realPersonaResolver = await import("./prompts/persona-resolver.js");
-mock.module("./prompts/persona-resolver.js", () => ({
+const realPersonaResolver =
+  await import("../../../../prompts/persona-resolver.js");
+mock.module("../../../../prompts/persona-resolver.js", () => ({
   ...realPersonaResolver,
   resolveGuardianPersona: () => personaValue,
 }));
 
-const { buildCoreIdentityContext } = await import("./prompts/system-prompt.js");
-const { buildIdentityContext } =
-  await import("./plugins/defaults/memory/v1/identity-context.js");
+const { buildCoreIdentityContext } =
+  await import("../../../../prompts/system-prompt.js");
+const { buildIdentityContext } = await import("./identity-context.js");
 
 // ── Workspace fixtures ─────────────────────────────────────────────────
 
 const workspaceDir = process.env.CADET_WORKSPACE_DIR!;
 const identityPath = join(workspaceDir, "IDENTITY.md");
 const soulPath = join(workspaceDir, "SOUL.md");
-const templatesDir = join(import.meta.dirname, "./prompts/templates");
+const templatesDir = join(import.meta.dirname, "../../../../prompts/templates");
 
 function resetFixtures(): void {
   rmSync(identityPath, { force: true });

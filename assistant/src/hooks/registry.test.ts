@@ -1,22 +1,26 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import {
+  addMessage,
+  deleteLastExchange,
+  deleteMessageById,
+  getMessages,
+} from "../persistence/conversation-crud.js";
+import { getDb } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import {
+  conversations,
+  messages,
+} from "../persistence/schema/conversations.js";
+import { registerPluginHooks } from "./registry.js";
+import type { MessageDeletedContext } from "./types.js";
+
 /**
  * The `message-deleted` hook is dispatched by every primitive that removes
  * individual message rows, carrying each row's `(createdAt, id)`, so a plugin
  * keeping a cursor on a row learns where it sat once the row is gone.
  * DB-backed: exercises the real delete primitives against the test database.
  */
-import { beforeEach, describe, expect, test } from "bun:test";
-
-import { registerPluginHooks } from "./hooks/registry.js";
-import type { MessageDeletedContext } from "./hooks/types.js";
-import {
-  addMessage,
-  deleteLastExchange,
-  deleteMessageById,
-  getMessages,
-} from "./persistence/conversation-crud.js";
-import { getDb } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import { conversations, messages } from "./persistence/schema/conversations.js";
 
 await initializeDb();
 

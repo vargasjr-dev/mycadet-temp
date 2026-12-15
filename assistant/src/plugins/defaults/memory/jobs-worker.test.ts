@@ -1,3 +1,30 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
+
+import { eq } from "drizzle-orm";
+
+import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
+import { setConfig } from "../../../__tests__/helpers/set-config.js";
+import { _resetQdrantBreaker } from "../../../persistence/embeddings/qdrant-circuit-breaker.js";
+import { enqueueMemoryJob } from "../../../persistence/jobs-store.js";
+
 /**
  * Tests for v1/v2 mutual exclusion in `maybeEnqueueGraphMaintenanceJobs`.
  *
@@ -19,29 +46,6 @@
  * Tests use a temp workspace pinned via `CADET_WORKSPACE_DIR` so the DB
  * lives under `tmpdir()` and `~/.cadet/` is never touched.
  */
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
-import { mock } from "bun:test";
-
-import { eq } from "drizzle-orm";
-
-import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 
 // Workspace pin must precede the `db` import below — the DB singleton
 // resolves its path at first call, so we need the env var set before
@@ -878,7 +882,8 @@ const mockClaimMemoryJobs = mock(() => []);
 const mockMaybeRunDbMaintenance = mock(() => {});
 const mockMaybeRunPassiveWalCheckpoint = mock(() => {});
 
-const { runMemoryJobsOnce } = await import("./jobs-worker.js");
+const { registerJobHandler, runMemoryJobsOnce } =
+  await import("./jobs-worker.js");
 const { WorkspaceHeartbeatService } =
   await import("../../../workspace/heartbeat-service.js");
 
@@ -1037,3 +1042,120 @@ gatedMockModule(
     markScheduledCleanupEnqueued: mock(() => {}),
   },
 );
+
+type CompletionRecord = {
+  type: string;
+  conversationId: string;
+  completedAt: number;
+};
+const completions: CompletionRecord[] = [];
+
+// Slow-lane handler: blocks for SLOW_DELAY_MS. The test asserts every fast
+// job completes before any slow job — a single 200ms window is plenty.
+const SLOW_DELAY_MS = 200;
+
+describe("memory jobs worker lane scheduling", () => {
+  beforeAll(() => {
+    setConfig("memory", {
+      v2: { enabled: false },
+      jobs: {
+        slowLlmConcurrency: 1,
+        fastConcurrency: 5,
+        embedConcurrency: 1,
+        workerConcurrency: 2,
+      },
+    });
+    registerJobHandler("graph_consolidate", async (job) => {
+      await new Promise((resolve) => setTimeout(resolve, SLOW_DELAY_MS));
+      completions.push({
+        type: "graph_consolidate",
+        conversationId:
+          typeof job.payload.scopeId === "string" ? job.payload.scopeId : "",
+        completedAt: Date.now(),
+      });
+      return 0;
+    });
+    // Fake handlers for the types this test instruments — the registry is the
+    // injection seam, so no `mock.module` of the handler modules.
+    registerJobHandler("memory_v2_activation_recompute", async (job) => {
+      completions.push({
+        type: "memory_v2_activation_recompute",
+        conversationId:
+          typeof job.payload.scopeId === "string" ? job.payload.scopeId : "",
+        completedAt: Date.now(),
+      });
+      return 0;
+    });
+    registerJobHandler("memory_v2_migrate", async () => {});
+    registerJobHandler("memory_v2_reembed", async () => {});
+  });
+
+  beforeEach(() => {
+    completions.length = 0;
+    _resetQdrantBreaker();
+  });
+
+  test("fast lane completes before slow lane releases its slot", async () => {
+    // 5 slow `graph_consolidate` jobs across distinct scopes (so they would
+    // serialize behind a single shared pool) plus 5 fast
+    // `memory_v2_activation_recompute` jobs across distinct scopes.
+    for (let i = 0; i < 5; i++) {
+      enqueueMemoryJob("graph_consolidate", { scopeId: `slow-${i}` });
+    }
+    for (let i = 0; i < 5; i++) {
+      enqueueMemoryJob("memory_v2_activation_recompute", {
+        scopeId: `fast-${i}`,
+      });
+    }
+
+    await runMemoryJobsOnce();
+
+    const fastDone = completions.filter(
+      (c) => c.type === "memory_v2_activation_recompute",
+    );
+    const slowDone = completions.filter((c) => c.type === "graph_consolidate");
+
+    // Slow lane is capped at 1 in this test, so only 1 slow job ran in this
+    // tick. Fast lane has cap 2, but with 5 fast jobs it runs all 5 because
+    // each handler resolves on the next microtask.
+    expect(fastDone).toHaveLength(5);
+    expect(slowDone).toHaveLength(1);
+
+    // Head-of-line guarantee: every fast completion timestamp must precede
+    // the (single) slow completion timestamp. Under the old shared pool with
+    // workerConcurrency=2 and 1 slow slot occupied, this still held only if
+    // a fast slot freed up first — but with 2 slow jobs in flight (the old
+    // claim path would have claimed multiple slow jobs into the shared pool)
+    // both slots would be pinned for SLOW_DELAY_MS and fast work would queue
+    // behind. With the lane scheduler, fast work has its own pool.
+    const earliestSlow = Math.min(...slowDone.map((c) => c.completedAt));
+    for (const fast of fastDone) {
+      expect(fast.completedAt).toBeLessThan(earliestSlow);
+    }
+
+    // Sanity: exactly 1 of the 5 enqueued slow jobs reached `completed` (the
+    // slow lane's per-tick budget). The other 4 are still pending and will be
+    // picked up on subsequent ticks. (FIFO ordering inside the slow lane is
+    // covered separately in jobs-store-qdrant-breaker.test.ts.)
+    //
+    // Note: a sixth `graph_consolidate` row may also appear here — the
+    // `maybeEnqueueGraphMaintenanceJobs` tail of `runMemoryJobsOnce` enqueues
+    // its own maintenance job whose checkpoint is missing in this fresh DB.
+    // That row is irrelevant; we only care about the completed-vs-pending
+    // counts of jobs we explicitly seeded.
+    const completedSlow = countSlowByStatus("completed");
+    expect(completedSlow).toBe(1);
+  });
+});
+
+function countSlowByStatus(
+  status: "pending" | "running" | "completed",
+): number {
+  const db = getMemoryDb()!;
+  return db
+    .select()
+    .from(memoryJobs)
+    .where(eq(memoryJobs.type, "graph_consolidate"))
+    .all()
+    .filter((row) => row.status === status).length;
+}

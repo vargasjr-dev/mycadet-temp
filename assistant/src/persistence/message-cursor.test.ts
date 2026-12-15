@@ -2,14 +2,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
-import {
-  countMessagesAfter,
-  getMessagesAfter,
-} from "./persistence/conversation-crud.js";
-import { getDb } from "./persistence/db-connection.js";
-import { initializeDb } from "./persistence/db-init.js";
-import { resolveMessagesAfterBound } from "./persistence/message-cursor.js";
-import { conversations, messages } from "./persistence/schema/conversations.js";
+import { countMessagesAfter, getMessagesAfter } from "./conversation-crud.js";
+import { getDb } from "./db-connection.js";
+import { initializeDb } from "./db-init.js";
+import { resolveMessagesAfterBound } from "./message-cursor.js";
+import { conversations, messages } from "./schema/conversations.js";
 
 await initializeDb();
 
