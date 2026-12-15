@@ -559,7 +559,7 @@ export const SUBAGENT_ROLE_REGISTRY: Record<SubagentRole, SubagentRoleConfig> =
       // `ownerKind === "default"` check in `isRefusedInReadOnlyPass`) before the
       // tool reaches the wire or the executor. Every entry here must stay inside
       // that read-only set, or it is admitted by the role and then refused at
-      // dispatch. `subagent-role-registry.test.ts` asserts the subset.
+      // dispatch. `types.test.ts` asserts the subset.
       allowedTools: ["file_read", "file_list", "code_search"],
       denySideEffects: true,
       skillIds: [],

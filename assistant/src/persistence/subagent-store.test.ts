@@ -1,10 +1,29 @@
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { normalizeSubagentLabel } from "../subagent/types.js";
+import { getDb, getSqlite } from "./db-connection.js";
+import { initializeDb } from "./db-init.js";
+import { migrateCreateSubagentsTable } from "./migrations/311-create-subagents-table.js";
+import { migrateAddSubagentParentToolUseId } from "./migrations/356-add-subagent-parent-tool-use-id.js";
+import { migrateAddSubagentBudgetStopReason } from "./migrations/377-add-subagent-budget-stop-reason.js";
+import { resetTestTables } from "./raw-query.js";
+import {
+  countRecentSimilarSpawns,
+  deleteAllSubagentRecords,
+  deleteSubagentRecordsByParent,
+  getSubagentRecordById,
+  getSubagentRecordByLabel,
+  loadAllSubagentRecords,
+  normalizeSpawnObjective,
+  type SubagentRecord,
+  upsertSubagentRecord,
+} from "./subagent-store.js";
 /**
  * A conversation's durable subagent rows are purged inside the conversation
  * delete's own transaction. The rows are a child's only durable metadata, so a
  * delete that fails has to leave them addressable: the conversation they
  * describe survives too, intact for a retried delete.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 process.env.DISABLE_HTTP_AUTH = "true";
 
@@ -15,20 +34,6 @@ mock.module("../daemon/handlers/conversations.js", () => ({
   switchConversation: async () => null,
   undoLastMessage: async () => null,
 }));
-
-import { getDb, getSqlite } from "./db-connection.js";
-import { initializeDb } from "./db-init.js";
-import { migrateCreateSubagentsTable } from "./migrations/311-create-subagents-table.js";
-import { migrateAddSubagentParentToolUseId } from "./migrations/356-add-subagent-parent-tool-use-id.js";
-import { migrateAddSubagentBudgetStopReason } from "./migrations/377-add-subagent-budget-stop-reason.js";
-import { resetTestTables } from "./raw-query.js";
-import {
-  deleteAllSubagentRecords,
-  getSubagentRecordById,
-  loadAllSubagentRecords,
-  type SubagentRecord,
-  upsertSubagentRecord,
-} from "./subagent-store.js";
 
 await initializeDb();
 
@@ -300,5 +305,339 @@ describe("clear-all defers subagent-row deletion to the DB wipe", () => {
 
     deleteAllSubagentRecords();
     expect(loadAllSubagentRecords()).toHaveLength(0);
+  });
+});
+
+function record(over: Partial<SubagentRecord> = {}): SubagentRecord {
+  return {
+    id: "s1",
+    parentConversationId: "parent-1",
+    conversationId: "conv-1",
+    label: "research-pricing",
+    objective: "Research competitor pricing",
+    role: "researcher",
+    isFork: false,
+    sendResultToUser: true,
+    parentToolUseId: null,
+    status: "running",
+    error: null,
+    createdAt: 1000,
+    startedAt: 1001,
+    completedAt: null,
+    inputTokens: 5,
+    outputTokens: 7,
+    estimatedCost: 0.01,
+    ...over,
+  };
+}
+
+/** Mirrors `MAX_REHYDRATED_TERMINAL_RECORDS` in `subagent/manager.ts`. */
+
+beforeEach(() => {
+  // Idempotent; the table may already exist from a prior run.
+  migrateCreateSubagentsTable();
+  migrateAddSubagentParentToolUseId(getDb());
+  migrateAddSubagentBudgetStopReason(getDb());
+  resetTestTables("subagents");
+});
+
+describe("subagent-store", () => {
+  test("round-trips a record, mapping booleans and nullable fields", () => {
+    upsertSubagentRecord(
+      record({
+        isFork: true,
+        sendResultToUser: null,
+        error: null,
+        parentToolUseId: "toolu-abc",
+      }),
+    );
+
+    const rows = loadAllSubagentRecords();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: "s1",
+      isFork: true,
+      sendResultToUser: null,
+      parentToolUseId: "toolu-abc",
+      role: "researcher",
+      status: "running",
+      inputTokens: 5,
+    });
+  });
+
+  test("a spawn with no anchoring tool call stores a null parentToolUseId", () => {
+    upsertSubagentRecord(record({ parentToolUseId: null }));
+
+    expect(loadAllSubagentRecords()[0].parentToolUseId).toBeNull();
+  });
+
+  test("upsert refreshes mutable lifecycle fields on conflict", () => {
+    upsertSubagentRecord(record({ status: "running" }));
+    upsertSubagentRecord(
+      record({ status: "completed", completedAt: 2000, outputTokens: 99 }),
+    );
+
+    const rows = loadAllSubagentRecords();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("completed");
+    expect(rows[0].completedAt).toBe(2000);
+    expect(rows[0].outputTokens).toBe(99);
+  });
+
+  test("a label matches case-insensitively past ASCII", () => {
+    // SQLite's `lower()` folds ASCII only, so a SQL predicate misses a label
+    // the manager's Unicode-aware index matches, and the durable path would
+    // stop answering the moment the in-memory entry is gone.
+    upsertSubagentRecord(
+      record({
+        id: "accented",
+        conversationId: "conv-accented",
+        label: "ÉTAPE",
+      }),
+    );
+
+    expect(
+      getSubagentRecordByLabel("parent-1", normalizeSubagentLabel("étape"))?.id,
+    ).toBe("accented");
+    expect(
+      getSubagentRecordByLabel("parent-1", normalizeSubagentLabel("  Étape "))
+        ?.id,
+    ).toBe("accented");
+  });
+
+  test("delete by parent removes only that parent's records", () => {
+    upsertSubagentRecord(record());
+    upsertSubagentRecord(
+      record({ id: "s2", parentConversationId: "parent-2", label: "other" }),
+    );
+
+    deleteSubagentRecordsByParent("parent-1");
+
+    expect(loadAllSubagentRecords().map((r) => r.id)).toEqual(["s2"]);
+  });
+});
+
+describe("recent similar spawn tallies", () => {
+  const OBJECTIVE = "Audit the billing pipeline for drift";
+
+  /** A completed row for `OBJECTIVE`, spelled however the caller wants it. */
+  function spawn(
+    id: string,
+    over: Partial<SubagentRecord> = {},
+  ): SubagentRecord {
+    return record({
+      id,
+      conversationId: `conv-${id}`,
+      objective: OBJECTIVE,
+      status: "completed",
+      createdAt: Date.now(),
+      completedAt: Date.now(),
+      estimatedCost: 0.5,
+      ...over,
+    });
+  }
+
+  function tally(parentConversationId = "parent-1") {
+    return countRecentSimilarSpawns({
+      parentConversationId,
+      normalizedObjective: normalizeSpawnObjective(OBJECTIVE),
+      sinceMs: Date.now() - 24 * 60 * 60 * 1000,
+    });
+  }
+
+  test("normalization folds case and whitespace over the whole objective", () => {
+    expect(normalizeSpawnObjective("  Audit   the\nBILLING pipeline ")).toBe(
+      "audit the billing pipeline",
+    );
+    expect(normalizeSpawnObjective("x".repeat(200))).toHaveLength(200);
+  });
+
+  test("counts both scopes and sums their cost", () => {
+    upsertSubagentRecord(spawn("a"));
+    upsertSubagentRecord(
+      spawn("b", { objective: "  AUDIT the Billing\tpipeline for drift  " }),
+    );
+    upsertSubagentRecord(spawn("c", { parentConversationId: "parent-2" }));
+
+    expect(tally()).toEqual({
+      conversation: {
+        count: 2,
+        estimatedCost: 1,
+        inFlight: 0,
+        budgetStopped: 0,
+        budgetStoppedCost: 0,
+      },
+      assistant: {
+        count: 3,
+        estimatedCost: 1.5,
+        inFlight: 0,
+        budgetStopped: 0,
+        budgetStoppedCost: 0,
+      },
+    });
+  });
+
+  test("budget-stopped runs are counted apart from completions", () => {
+    // `aborted` normally reads as a dead end whose retry is the right move. A
+    // budget stop is the opposite: the run burned its whole allowance, and
+    // spawning it again burns it again, so it has to be visible to the guard.
+    upsertSubagentRecord(
+      spawn("a", {
+        status: "aborted",
+        budgetStopReason: "used its full budget of 2 tool calls",
+      }),
+    );
+    upsertSubagentRecord(
+      spawn("b", {
+        status: "aborted",
+        budgetStopReason: "ran past its time limit",
+      }),
+    );
+
+    const t = tally().conversation;
+    expect(t.budgetStopped).toBe(2);
+    expect(t.budgetStoppedCost).toBeCloseTo(1);
+    // Not readable work: nothing completed, and nothing is still running.
+    expect(t.count).toBe(0);
+    expect(t.inFlight).toBe(0);
+  });
+
+  test("a plain abort stays a dead end the guard ignores", () => {
+    // A run the user cancelled left no answer either, but retrying it is the
+    // right move, so it must not be counted.
+    upsertSubagentRecord(spawn("a", { status: "aborted" }));
+    upsertSubagentRecord(spawn("b", { status: "failed" }));
+
+    const t = tally().conversation;
+    expect(t.budgetStopped).toBe(0);
+    expect(t.count).toBe(0);
+    expect(t.inFlight).toBe(0);
+  });
+
+  test("a genuinely different objective is not a match", () => {
+    upsertSubagentRecord(spawn("a"));
+    upsertSubagentRecord(
+      spawn("b", { objective: "Audit the payouts pipeline for drift" }),
+    );
+
+    expect(tally().conversation.count).toBe(1);
+  });
+
+  test("a shared boilerplate prefix does not fold distinct objectives together", () => {
+    const preamble =
+      "Follow the audit checklist to the letter and report ".repeat(3);
+    upsertSubagentRecord(
+      spawn("a", { objective: `${preamble} on the billing service` }),
+    );
+    upsertSubagentRecord(
+      spawn("b", { objective: `${preamble} on the payouts service` }),
+    );
+
+    const forBilling = countRecentSimilarSpawns({
+      parentConversationId: "parent-1",
+      normalizedObjective: normalizeSpawnObjective(
+        `${preamble} on the billing service`,
+      ),
+      sinceMs: Date.now() - 24 * 60 * 60 * 1000,
+    });
+
+    expect(forBilling.conversation.count).toBe(1);
+  });
+
+  test("the same objective still matches however long its preamble", () => {
+    const objective = `${"e".repeat(200)} tail`;
+    upsertSubagentRecord(spawn("a", { objective }));
+    upsertSubagentRecord(spawn("b", { objective: `  ${objective}  ` }));
+
+    expect(
+      countRecentSimilarSpawns({
+        parentConversationId: "parent-1",
+        normalizedObjective: normalizeSpawnObjective(objective),
+        sinceMs: Date.now() - 24 * 60 * 60 * 1000,
+      }).conversation.count,
+    ).toBe(2);
+  });
+
+  test("spawns older than the cutoff are left out", () => {
+    upsertSubagentRecord(spawn("fresh"));
+    upsertSubagentRecord(
+      spawn("stale", { createdAt: Date.now() - 90_000_000 }),
+    );
+
+    expect(tally().assistant.count).toBe(1);
+  });
+
+  test("every role counts, advisor consults included", () => {
+    // A consult is a background child on a premium profile, so a standing
+    // re-ask of one brief is exactly the spend the guard exists to surface.
+    upsertSubagentRecord(spawn("built", { role: "builder" }));
+    upsertSubagentRecord(spawn("read", { role: "researcher" }));
+    upsertSubagentRecord(spawn("consult", { role: "advisor" }));
+    upsertSubagentRecord(
+      spawn("consult-running", { role: "advisor", status: "running" }),
+    );
+
+    expect(tally().assistant.count).toBe(3);
+    expect(tally().assistant.inFlight).toBe(1);
+  });
+
+  test("runs that ended without an answer are left out of both scopes", () => {
+    upsertSubagentRecord(spawn("done"));
+    for (const status of ["failed", "aborted", "interrupted"]) {
+      upsertSubagentRecord(
+        spawn(`ended-${status}`, { status, completedAt: Date.now() }),
+      );
+    }
+
+    expect(tally()).toEqual({
+      conversation: {
+        count: 1,
+        estimatedCost: 0.5,
+        inFlight: 0,
+        budgetStopped: 0,
+        budgetStoppedCost: 0,
+      },
+      assistant: {
+        count: 1,
+        estimatedCost: 0.5,
+        inFlight: 0,
+        budgetStopped: 0,
+        budgetStoppedCost: 0,
+      },
+    });
+  });
+
+  test("runs still under way are tallied apart from completed ones", () => {
+    // The burst shape the loop guard exists for: copies fired faster than any
+    // of them can finish are invisible to a completed-only count.
+    upsertSubagentRecord(spawn("done"));
+    upsertSubagentRecord(spawn("running", { status: "running" }));
+    upsertSubagentRecord(spawn("queued", { status: "pending" }));
+    upsertSubagentRecord(spawn("asking", { status: "awaiting_input" }));
+    upsertSubagentRecord(
+      spawn("running-elsewhere", {
+        status: "running",
+        parentConversationId: "parent-2",
+      }),
+    );
+
+    expect(tally()).toEqual({
+      // An unfinished run has no cost recorded yet, so it adds nothing to the
+      // completed tally's spend.
+      conversation: {
+        count: 1,
+        estimatedCost: 0.5,
+        inFlight: 3,
+        budgetStopped: 0,
+        budgetStoppedCost: 0,
+      },
+      assistant: {
+        count: 1,
+        estimatedCost: 0.5,
+        inFlight: 4,
+        budgetStopped: 0,
+        budgetStoppedCost: 0,
+      },
+    });
   });
 });

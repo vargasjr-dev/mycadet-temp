@@ -16,6 +16,7 @@ import {
 import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
 
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { WakeOptions } from "../../runtime/agent-wake.js";
 import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
@@ -1173,5 +1174,103 @@ describe("shell credentials and proxy sessions", () => {
       expect(def.input_schema.properties).toHaveProperty("network_mode");
       expect(def.input_schema.properties).toHaveProperty("credential_ids");
     });
+  });
+});
+
+describe("Shell tool input validation", () => {
+  const baseContext = {
+    workingDir: process.env.CADET_WORKSPACE_DIR!,
+    conversationId: "test-conv-1",
+    trustClass: "guardian" as const,
+    onOutput: () => {},
+  };
+
+  test("rejects empty command", async () => {
+    const result = await shellTool.execute(
+      { command: "", reason: "test" },
+      baseContext,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('Invalid input for tool "bash"');
+    expect(result.content).toContain(
+      "command: Too small: expected string to have >=1 characters",
+    );
+  });
+
+  test("rejects non-string command", async () => {
+    const result = await shellTool.execute(
+      { command: 123, reason: "test" },
+      baseContext,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('Invalid input for tool "bash"');
+    expect(result.content).toContain(
+      "command: Invalid input: expected string, received number",
+    );
+  });
+
+  test("rejects command with null bytes", async () => {
+    const result = await shellTool.execute(
+      { command: "echo hello\0world", reason: "test" },
+      baseContext,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("null bytes");
+  });
+
+  test("rejects missing command", async () => {
+    const result = await shellTool.execute({ reason: "test" }, baseContext);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('Invalid input for tool "bash"');
+    expect(result.content).toContain(
+      "command: Invalid input: expected string, received undefined",
+    );
+  });
+
+  test("executes simple command successfully", async () => {
+    const result = await shellTool.execute(
+      { command: "echo test_output_12345", reason: "testing" },
+      baseContext,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toContain("test_output_12345");
+  });
+
+  test("returns error for failed command", async () => {
+    const result = await shellTool.execute(
+      { command: "false", reason: "testing failure" },
+      baseContext,
+    );
+    expect(result.isError).toBe(true);
+  });
+
+  test("default network mode is off", async () => {
+    // When network_mode is not specified, it should default to 'off'.
+    // Verify by checking that the proxy session is never started — the
+    // observable effect of network_mode defaulting to 'off'.
+    getOrStartSessionCalls = [];
+    const result = await shellTool.execute(
+      { command: "echo network_default", reason: "testing" },
+      baseContext,
+    );
+    expect(result.isError).toBe(false);
+    expect(getOrStartSessionCalls).toHaveLength(0);
+  });
+
+  test("tool definition includes required schema fields", () => {
+    const def = shellTool;
+    const schema = z
+      .looseObject({
+        required: z.array(z.string()),
+        properties: jsonObjectSchema,
+      })
+      .parse(def.input_schema);
+    expect(def.name).toBe("bash");
+    expect(schema.required).toContain("command");
+    expect(schema.required).toContain("activity");
+    expect(schema.properties.command).toBeDefined();
+    expect(schema.properties.timeout_seconds).toBeDefined();
+    expect(schema.properties.network_mode).toBeDefined();
+    expect(schema.properties.credential_ids).toBeDefined();
   });
 });

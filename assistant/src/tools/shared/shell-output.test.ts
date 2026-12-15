@@ -154,3 +154,69 @@ describe("formatShellOutput kill reporting", () => {
     expect(result.status).toBe('<command_exit code="1" />');
   });
 });
+
+describe("formatShellOutput", () => {
+  test("successful command with output", () => {
+    const result = formatShellOutput("hello world", "", 0, false, 120);
+    expect(result.content).toBe("hello world");
+    expect(result.isError).toBe(false);
+    expect(result.status).toBeUndefined();
+  });
+
+  test("successful command with no output shows completion tag", () => {
+    const result = formatShellOutput("", "", 0, false, 120);
+    expect(result.content).toBe("<command_completed />");
+    expect(result.isError).toBe(false);
+  });
+
+  test("a close with exit 0 and empty pipes is an error when the process never started", () => {
+    const result = formatShellOutput("", "", 0, false, 120, { started: false });
+    expect(result.content).toBe(SHELL_DID_NOT_START_MESSAGE);
+    expect(result.isError).toBe(true);
+    expect(result.content).not.toBe("<command_completed />");
+  });
+
+  test("failed command with no output shows exit code tag and descriptive message", () => {
+    const result = formatShellOutput("", "", 1, false, 120);
+    expect(result.content).toContain('<command_exit code="1" />');
+    expect(result.content).toContain("Command failed with exit code 1");
+    expect(result.content).toContain("No stdout or stderr output was produced");
+    expect(result.isError).toBe(true);
+    expect(result.status).toContain('<command_exit code="1" />');
+  });
+
+  test("failed command with output includes exit code in status", () => {
+    const result = formatShellOutput(
+      "some output",
+      "some error",
+      1,
+      false,
+      120,
+    );
+    expect(result.content).toContain("some output");
+    expect(result.content).toContain("some error");
+    expect(result.isError).toBe(true);
+    expect(result.status).toContain('<command_exit code="1" />');
+  });
+
+  test("timed out command includes timeout tag", () => {
+    const result = formatShellOutput("partial output", "", null, true, 30);
+    expect(result.content).toContain('<command_timeout seconds="30" />');
+    expect(result.isError).toBe(true);
+    expect(result.status).toContain('<command_timeout seconds="30" />');
+  });
+
+  test("combines stderr with stdout", () => {
+    const result = formatShellOutput("stdout", "stderr", 0, false, 120);
+    expect(result.content).toContain("stdout");
+    expect(result.content).toContain("stderr");
+  });
+
+  test("truncates very long output", () => {
+    const longOutput = "x".repeat(30_000);
+    const result = formatShellOutput(longOutput, "", 0, false, 120);
+    expect(result.content).toContain(OUTPUT_TRUNCATED_TAG);
+    expect(result.content).not.toContain("file=");
+    expect(result.content.length).toBeLessThan(MAX_OUTPUT_LENGTH + 80);
+  });
+});

@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
-} from "./__tests__/helpers/secure-keys.js";
+} from "../../__tests__/helpers/secure-keys.js";
 import {
   invalidateConfigCache,
   loadRawConfig,
   saveRawConfig,
   setNestedValue,
-} from "./config/loader.js";
-import { credentialKey } from "./security/credential-key.js";
+} from "../../config/loader.js";
+import { credentialKey } from "../../security/credential-key.js";
 
 const secureKeyStore = useMemorySecureKeys();
 let oauthConnectionStore: Record<
@@ -28,8 +28,8 @@ const registerCallbackRouteMock = mock(
 // Spread the real module: it is a shared barrel and replacing it wholesale
 // breaks unrelated importers pulled in by the module under test.
 const actualPlatformCallbackRegistration =
-  await import("./inbound/cloud-callback-registration.js");
-mock.module("./inbound/cloud-callback-registration.js", () => ({
+  await import("../../inbound/cloud-callback-registration.js");
+mock.module("../../inbound/cloud-callback-registration.js", () => ({
   ...actualPlatformCallbackRegistration,
   registerCallbackRoute: registerCallbackRouteMock,
   resolveCloudCallbackRegistrationContext: async () => ({
@@ -42,7 +42,7 @@ mock.module("./inbound/cloud-callback-registration.js", () => ({
   }),
 }));
 
-mock.module("./daemon/handlers/shared.js", () => ({
+mock.module("./shared.js", () => ({
   log: {
     warn: () => {},
     info: () => {},
@@ -51,12 +51,12 @@ mock.module("./daemon/handlers/shared.js", () => ({
   },
 }));
 
-mock.module("./oauth/oauth-store.js", () => ({
+mock.module("../../oauth/oauth-store.js", () => ({
   getConnectionByProvider: (provider: string) =>
     oauthConnectionStore[provider] ?? undefined,
 }));
 
-mock.module("./oauth/manual-token-connection.js", () => ({
+mock.module("../../oauth/manual-token-connection.js", () => ({
   ensureManualTokenConnection: async () => {},
   removeManualTokenConnection: () => {},
   syncManualTokenConnection: async (provider: string, accountInfo?: string) => {
@@ -80,12 +80,12 @@ mock.module("./oauth/manual-token-connection.js", () => ({
   },
 }));
 
-mock.module("./telegram/bot-username.js", () => ({
+mock.module("../../telegram/bot-username.js", () => ({
   getTelegramBotId: () => "123456",
   getTelegramBotUsername: () => "testbot",
 }));
 
-mock.module("./tools/credentials/metadata-store.js", () => ({
+mock.module("../../tools/credentials/metadata-store.js", () => ({
   deleteCredentialMetadata: () => true,
   upsertCredentialMetadata: () => ({}),
 }));
@@ -93,7 +93,7 @@ mock.module("./tools/credentials/metadata-store.js", () => ({
 const originalFetch = globalThis.fetch;
 
 const { getTelegramConfig, setTelegramConfig } =
-  await import("./daemon/handlers/config-telegram.js");
+  await import("./config-telegram.js");
 
 function mockTelegramApi(): typeof fetch {
   return Object.assign(
