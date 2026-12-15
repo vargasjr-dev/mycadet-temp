@@ -8,9 +8,22 @@ import {
   test,
 } from "bun:test";
 
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import type { Conversation } from "../daemon/conversation.js";
+import type { UserMessageAttachment } from "../daemon/message-types/shared.js";
 import { ensureConversationExists } from "../persistence/conversation-crud.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import type { AssistantEvent } from "./index.js";
+import {
+  CardSurfaceDataSchema,
+  DocumentPreviewSurfaceDataSchema,
+  FileUploadSurfaceData,
+  FileUploadSurfaceDataSchema,
+  safeParseSurfaceData,
+  SurfaceType,
+} from "./surfaces.js";
+
 beforeAll(async () => {
   await initializeDb();
   setBroadcastOverrideForTesting((msg: AssistantEvent) =>
@@ -29,15 +42,6 @@ let broadcastedMessages: AssistantEvent[] = [];
 
 const { createSurfaceMutex, handleSurfaceAction, surfaceProxyResolver } =
   await import("../daemon/conversation-surfaces.js");
-
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import type { Conversation } from "../daemon/conversation.js";
-import type { UserMessageAttachment } from "../daemon/message-types/shared.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
-import { SurfaceType } from "./surfaces.js";
-import { CardSurfaceDataSchema } from "./surfaces.js";
-import { safeParseSurfaceData } from "./surfaces.js";
-import { DocumentPreviewSurfaceDataSchema } from "./surfaces.js";
 
 function findSurfaceShow(events: AssistantEvent[]) {
   const show = events.find((message) => message.type === "ui_surface_show");
@@ -592,5 +596,114 @@ describe("DocumentPreviewSurfaceDataSchema", () => {
 
     expect(parsed.content).toBeUndefined();
     expect(parsed.mimeType).toBeUndefined();
+  });
+});
+
+describe("FileUploadSurfaceData shape", () => {
+  test("accepts an object with prompt, acceptedTypes, and maxFiles", () => {
+    const data: FileUploadSurfaceData = {
+      prompt: "Please share the design file",
+      acceptedTypes: ["image/*", "application/pdf"],
+      maxFiles: 3,
+    };
+
+    expect(data.prompt).toBe("Please share the design file");
+    expect(data.acceptedTypes).toEqual(["image/*", "application/pdf"]);
+    expect(data.maxFiles).toBe(3);
+  });
+
+  test("acceptedTypes and maxFiles are optional", () => {
+    const data: FileUploadSurfaceData = {
+      prompt: "Upload a file",
+    };
+
+    expect(data.prompt).toBe("Upload a file");
+    expect(data.acceptedTypes).toBeUndefined();
+    expect(data.maxFiles).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// FileUploadSurfaceDataSchema coercion
+// ---------------------------------------------------------------------------
+//
+// `acceptedTypes` is contractually a string[], but the model frequently emits a
+// comma-joined string or a bare string. The renderer calls `.join`/`.some` on
+// it, so the schema coerces every shape to the array contract.
+
+describe("FileUploadSurfaceDataSchema coercion", () => {
+  test("passes a well-formed payload through unchanged", () => {
+    expect(
+      FileUploadSurfaceDataSchema.parse({
+        prompt: "Share the receipt PDF",
+        acceptedTypes: ["image/*", "application/pdf"],
+        maxFiles: 3,
+      }),
+    ).toEqual({
+      prompt: "Share the receipt PDF",
+      acceptedTypes: ["image/*", "application/pdf"],
+      maxFiles: 3,
+    });
+  });
+
+  test("coerces a comma-joined acceptedTypes string into an array", () => {
+    expect(
+      FileUploadSurfaceDataSchema.parse({
+        prompt: "p",
+        acceptedTypes: "image/*, application/pdf",
+      }).acceptedTypes,
+    ).toEqual(["image/*", "application/pdf"]);
+  });
+
+  test("wraps a single acceptedTypes string into a one-element array", () => {
+    expect(
+      FileUploadSurfaceDataSchema.parse({ acceptedTypes: "application/pdf" })
+        .acceptedTypes,
+    ).toEqual(["application/pdf"]);
+  });
+
+  test("the parsed acceptedTypes always supports .join", () => {
+    const parsed = FileUploadSurfaceDataSchema.parse({
+      acceptedTypes: "image/*,application/pdf",
+    });
+    // `.join` is the call the renderer makes on `acceptedTypes`.
+    expect(parsed.acceptedTypes?.join(",")).toBe("image/*,application/pdf");
+  });
+
+  test("drops blanks and non-string entries from an array", () => {
+    expect(
+      FileUploadSurfaceDataSchema.parse({
+        acceptedTypes: [" application/pdf ", "", null, 42, {}],
+      }).acceptedTypes,
+    ).toEqual(["application/pdf", "42"]);
+  });
+
+  test("treats a non-string, non-array acceptedTypes as absent", () => {
+    expect(
+      FileUploadSurfaceDataSchema.parse({ acceptedTypes: { pdf: true } })
+        .acceptedTypes,
+    ).toBeUndefined();
+    expect(
+      FileUploadSurfaceDataSchema.parse({ acceptedTypes: null }).acceptedTypes,
+    ).toBeUndefined();
+  });
+
+  test("coerces numeric-string maxFiles and drops invalid numbers", () => {
+    const parsed = FileUploadSurfaceDataSchema.parse({
+      maxFiles: "2",
+      maxSizeBytes: "not-a-number",
+    });
+    expect(parsed.maxFiles).toBe(2);
+    expect(parsed.maxSizeBytes).toBeUndefined();
+  });
+
+  test("never rejects a fully malformed payload", () => {
+    expect(
+      FileUploadSurfaceDataSchema.safeParse({
+        prompt: 5,
+        acceptedTypes: 99,
+        maxFiles: -1,
+      }).success,
+    ).toBe(true);
   });
 });

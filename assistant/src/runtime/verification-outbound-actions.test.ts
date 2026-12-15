@@ -11,13 +11,42 @@
  * - Rate limiting, missing/invalid destination, already_bound, and
  *   no_active_session error paths all produce the expected error codes.
  */
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
+import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-
+import {
+  resetVerificationSessionsSim,
+  updateSessionDelivery,
+} from "../__tests__/helpers/verification-sessions-ipc-sim.js";
+import * as discordApi from "../messaging/providers/discord/api.js";
+import * as discord from "../messaging/providers/discord/send.js";
+import * as slack from "../messaging/providers/slack/send.js";
+import * as telegram from "../messaging/providers/telegram-bot/send.js";
+import { initializeDb } from "../persistence/db-init.js";
+import {
+  handleCancelVerificationSession,
+  handleCreateVerificationSession,
+  handleResendVerificationSession,
+} from "./routes/channel-verification-routes.js";
+import { BadRequestError } from "./routes/errors.js";
+import {
+  cancelOutbound,
+  resendOutbound,
+  startOutbound,
+} from "./verification-outbound-actions.js";
 // ---------------------------------------------------------------------------
 // Test isolation: in-memory SQLite via temp directory
 // ---------------------------------------------------------------------------
@@ -108,28 +137,6 @@ mock.module("../contacts/guardian-delivery-reader.js", () => ({
     channelType: string,
   ) => list.find((g) => g.channelType === channelType && g.status === "active"),
 }));
-
-// ---------------------------------------------------------------------------
-// Now import modules under test (after mocks are in place)
-// ---------------------------------------------------------------------------
-
-import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
-import {
-  resetVerificationSessionsSim,
-  updateSessionDelivery,
-} from "../__tests__/helpers/verification-sessions-ipc-sim.js";
-import { initializeDb } from "../persistence/db-init.js";
-import {
-  handleCancelVerificationSession,
-  handleCreateVerificationSession,
-  handleResendVerificationSession,
-} from "./routes/channel-verification-routes.js";
-import { BadRequestError } from "./routes/errors.js";
-import {
-  cancelOutbound,
-  resendOutbound,
-  startOutbound,
-} from "./verification-outbound-actions.js";
 
 // Initialize the database (creates all tables)
 await initializeDb();
@@ -650,5 +657,123 @@ describe("origin conversation linkage", () => {
     );
     expect(resendCall).toBeDefined();
     expect(resendCall!.phoneNumber).toBe("+15552228888");
+  });
+});
+
+/**
+ * A destination shaped the way each channel's own addresses are.
+ *
+ * Email is absent: its transport goes through the cloud client, which is a
+ * heavier boundary than this file's concern. It reaches delivery through the
+ * same shared path as the two spec-driven channels here, so that path is
+ * covered.
+ */
+const DESTINATIONS: Array<{
+  channel: Parameters<typeof startOutbound>[0]["channel"];
+  destination: string;
+}> = [
+  { channel: "slack", destination: "U0123456789" },
+  { channel: "discord", destination: "900000000000000042" },
+  { channel: "telegram", destination: "123456789" },
+];
+
+describe("startOutbound delivers from inside the action", () => {
+  const deliveries: Array<{ transport: string; to: string; text: string }> = [];
+  let restore: () => void;
+  beforeEach(() => {
+    deliveries.length = 0;
+    const slackSend = spyOn(slack, "sendSlackReply").mockImplementation(
+      async (chatId, text) => {
+        deliveries.push({ transport: "slack", to: chatId, text });
+        return { ok: true };
+      },
+    );
+    const telegramSend = spyOn(
+      telegram,
+      "sendTelegramReply",
+    ).mockImplementation(async (chatId, text) => {
+      deliveries.push({ transport: "telegram", to: chatId, text });
+      return { messageIds: [] };
+    });
+    const openDm = spyOn(discordApi, "openDiscordDmChannel").mockImplementation(
+      async (id) => "dm-for-" + id,
+    );
+    const discordSend = spyOn(discord, "sendDiscordReply").mockImplementation(
+      async (target, text) => {
+        deliveries.push({ transport: "discord", to: target.channelId, text });
+        return { messageIds: [] };
+      },
+    );
+    restore = () => {
+      slackSend.mockRestore();
+      telegramSend.mockRestore();
+      openDm.mockRestore();
+      discordSend.mockRestore();
+    };
+  });
+  afterEach(() => restore());
+  for (const { channel, destination } of DESTINATIONS) {
+    test(`${channel} sends exactly one message`, async () => {
+      const result = await startOutbound({
+        channel,
+        destination,
+      });
+
+      expect(result.success).toBe(true);
+      const sent = deliveries.filter((d) => d.transport === channel);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].text.length).toBeGreaterThan(0);
+    });
+  }
+
+  test("resend delivers too, on every channel that starts", async () => {
+    // Start and resend run the same mint-and-send, so this is coverage of that
+    // shared path from its second entry point rather than of resend as a
+    // feature.
+    for (const { channel, destination } of DESTINATIONS) {
+      resetVerificationSessionsSim();
+      const start = await startOutbound({
+        channel,
+        destination,
+      });
+      expect(start.verificationSessionId).toBeDefined();
+
+      // A start stamps a 15-second resend cooldown. That cooldown is its own
+      // behaviour; clearing it here is what lets this reach the delivery.
+      updateSessionDelivery(start.verificationSessionId!, Date.now(), 1, null);
+      deliveries.length = 0;
+
+      const result = await resendOutbound({ channel });
+      expect(result.success).toBe(true);
+      expect(deliveries.filter((d) => d.transport === channel)).toHaveLength(1);
+    }
+  });
+
+  test("no channel returns a payload for the caller to send instead", async () => {
+    // A `_pending*` field means some channel is minting a session whose
+    // message it never sends, which no per-channel delivery assertion above
+    // would catch on its own: that channel simply would not appear.
+    for (const { channel, destination } of DESTINATIONS) {
+      const result = await startOutbound({
+        channel,
+        destination,
+      });
+      for (const key of Object.keys(result)) {
+        expect(key.startsWith("_pending")).toBe(false);
+      }
+    }
+  });
+
+  test("a Discord code is addressed to the opened DM, not the user id", async () => {
+    // The user snowflake has to be resolved to a channel before the send, and
+    // both are bare digits, so an unresolved delivery does not fail loudly.
+    await startOutbound({
+      channel: "discord",
+      destination: "900000000000000042",
+    });
+
+    const sent = deliveries.filter((d) => d.transport === "discord");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe("dm-for-900000000000000042");
   });
 });

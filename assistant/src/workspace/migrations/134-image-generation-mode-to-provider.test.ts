@@ -9,10 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { jsonObjectSchema } from "./__tests__/helpers/json-object-schema.js";
-import { AssistantConfigSchema } from "./config/schema.js";
-import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
-import { getLastWorkspaceMigrationId } from "./workspace/migrations/runner.js";
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { AssistantConfigSchema } from "../../config/schema.js";
+import { WORKSPACE_MIGRATIONS } from "./registry.js";
+import { getLastWorkspaceMigrationId } from "./runner.js";
 
 // Migration files expose no API to other code (see migrations AGENTS.md);
 // the registry is the one sanctioned importer, so the test exercises the

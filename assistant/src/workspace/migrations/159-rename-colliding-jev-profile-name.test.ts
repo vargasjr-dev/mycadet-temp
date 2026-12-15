@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { assertNotLiveDb } from "./__tests__/assert-not-live-db.js";
-import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
+import { assertNotLiveDb } from "../../__tests__/assert-not-live-db.js";
+import { WORKSPACE_MIGRATIONS } from "./registry.js";
 
 const migration = WORKSPACE_MIGRATIONS.find(
   (entry) => entry.id === "159-rename-colliding-jev-profile-name",

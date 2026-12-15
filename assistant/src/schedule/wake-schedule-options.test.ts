@@ -8,7 +8,7 @@
  * and this file covers both plus every way each one fails.
  *
  * Authorization of the firing ITSELF (who may edit, enable, or trigger a wake
- * schedule) is a route concern and lives in `wake-schedule-escalation.test.ts`.
+ * schedule) is a route concern and lives in `runtime/routes/schedule-routes.test.ts`.
  */
 
 import { beforeEach, describe, expect, test } from "bun:test";

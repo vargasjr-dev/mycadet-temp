@@ -3,8 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { DynamicPageSurfaceData } from "../../api/surfaces.js";
-import { UiSurfaceShowDynamicPage } from "../../daemon/message-types/surfaces.js";
-import { INTERACTIVE_SURFACE_TYPES } from "../../daemon/message-types/surfaces.js";
+import {
+  INTERACTIVE_SURFACE_TYPES,
+  UiSurfaceShowDynamicPage,
+} from "../../daemon/message-types/surfaces.js";
 import type { UsageAttributionSnapshot } from "../../usage/attribution.js";
 import { uiShowTool, uiUpdateTool } from "./definitions.js";
 
@@ -476,5 +478,25 @@ describe("UiSurfaceShowDynamicPage structure", () => {
 describe("dynamic_page interactivity", () => {
   test("dynamic_page is in the interactive surface types list", () => {
     expect(INTERACTIVE_SURFACE_TYPES).toContain("dynamic_page");
+  });
+});
+
+describe("ui_show tool includes file_upload", () => {
+  test("input_schema surface_type enum includes file_upload", () => {
+    const definition = uiShowTool;
+    const surfaceTypeEnum = z
+      .looseObject({
+        properties: z.looseObject({
+          surface_type: z.looseObject({ enum: z.array(z.string()) }),
+        }),
+      })
+      .parse(definition.input_schema).properties.surface_type.enum;
+
+    expect(surfaceTypeEnum).toContain("file_upload");
+  });
+
+  test("description mentions file_upload", () => {
+    const definition = uiShowTool;
+    expect(definition.description).toContain("file_upload");
   });
 });
