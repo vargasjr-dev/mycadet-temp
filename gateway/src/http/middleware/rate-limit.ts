@@ -2,6 +2,8 @@ import type { AuthRateLimiter } from "../../auth-rate-limiter.js";
 import { getLogger } from "../../logger.js";
 import { isLoopbackAddress } from "../../util/is-loopback-address.js";
 
+import { isLegacyHostBashResultPath } from "../utils.js";
+
 const log = getLogger("rate-limit");
 
 /**
@@ -58,6 +60,7 @@ function isRateLimitedRoute(url: URL): boolean {
   return (
     url.pathname === "/integrations/status" ||
     url.pathname === "/webhooks/oauth/callback" ||
+    isLegacyHostBashResultPath(url.pathname) ||
     url.pathname.startsWith("/v1/")
   );
 }

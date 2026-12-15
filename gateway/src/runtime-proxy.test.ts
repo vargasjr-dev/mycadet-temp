@@ -36,6 +36,39 @@ afterEach(() => {
 });
 
 describe("runtime proxy handler", () => {
+  test.each([
+    "/host-bash-result",
+    "/host-bash-result/",
+    "/v1/host-bash-result",
+  ])(
+    "routes authenticated POST %s to the canonical result endpoint",
+    async (path) => {
+      const body = JSON.stringify({ requestId: "req-1", exitCode: 0 });
+      const url = `http://localhost:7830${path}`;
+      const rejected = await handleRuntimeProxy(
+        new Request(url, { method: "POST", body }),
+      );
+      expect(rejected.status).toBe(401);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      const response = await handleRuntimeProxy(
+        new Request(url, {
+          method: "POST",
+          headers: { ...AUTH, "content-type": "application/json" },
+          body,
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [upstream, init] = fetchMock.mock.calls[0]!;
+      expect(String(upstream)).toBe(
+        "http://127.0.0.1:7821/v1/host-bash-result",
+      );
+      expect(init?.method).toBe("POST");
+      expect(await new Response(init?.body).text()).toBe(body);
+    },
+  );
+
   test("rewrites legacy /v1/assistants/:assistantId/... to flat /v1/... for upstream", async () => {
     const captured: { url: string }[] = [];
     fetchMock = mock(async (input: string | URL | Request) => {

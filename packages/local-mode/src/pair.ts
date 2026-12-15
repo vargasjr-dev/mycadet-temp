@@ -284,13 +284,17 @@ export function registerImportedPairing(result: {
 }): { ok: true } | { ok: false; status: number; error: string } {
   try {
     const gateway = new URL(result.gatewayUrl);
-    saveLockfileAssistant({
-      assistantId: result.assistantId,
-      name: result.name,
-      cloud: "custom",
-      ipAddress: gateway.hostname,
-      port: Number(gateway.port) || (gateway.protocol === "https:" ? 443 : 80),
-    });
+    saveLockfileAssistant(
+      {
+        assistantId: result.assistantId,
+        name: result.name,
+        cloud: "custom",
+        ipAddress: gateway.hostname,
+        port:
+          Number(gateway.port) || (gateway.protocol === "https:" ? 443 : 80),
+      },
+      result.assistantId,
+    );
     return { ok: true };
   } catch (err) {
     return {

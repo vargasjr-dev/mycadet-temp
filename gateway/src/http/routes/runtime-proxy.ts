@@ -25,6 +25,7 @@ import {
   extractBearerToken,
   hasAuthorizationHeader,
 } from "../middleware/auth.js";
+import { isLegacyHostBashResultPath } from "../utils.js";
 import { tryIpcProxy } from "./ipc-runtime-proxy.js";
 import { rewriteOAuthProxyUpstreamPath } from "./oauth-proxy-path.js";
 import type { RouteDefinition } from "./types.js";
@@ -124,6 +125,13 @@ export async function handleRuntimeProxy(
       { error: "Not found", source: "gateway" },
       { status: 404 },
     );
+  }
+
+  // Normalize the installed desktop client's bare result URL before
+  // either transport authenticates and dispatches it.
+  if (req.method === "POST" && isLegacyHostBashResultPath(url.pathname)) {
+    url.pathname = "/v1/host-bash-result";
+    req = new Request(url, req);
   }
 
   req = withOAuthProxyGrantPath(req);

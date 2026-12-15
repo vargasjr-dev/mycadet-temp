@@ -6,12 +6,12 @@ import path from "node:path";
 import { pairingSessionSurvives } from "@mycadet/service-contracts/remote-web-pairing";
 
 import { guardianTokenPath } from "./config";
-import { saveLockfileAssistant } from "./lockfile";
 import {
   pairAssistant,
   pairingCancel,
   pairingPoll,
   pairingStart,
+  registerImportedPairing,
   type PairedAssistantCredentials,
   type PairOptions,
   type PairResult,
@@ -195,34 +195,13 @@ const requestsInFlight = async (count: number): Promise<void> => {
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * The import side of a pairing, mirrored from the cli's connect-import
- * command: the IMPORT defines the entry from the exchange's identity facts
- * (the canonical custom encoding every reader derives from) and saves it
- * through the owning layer. Pairing itself never defines or saves an entry.
- */
-function registerImportedPairing(result: {
-  assistantId: string;
-  name: string;
-  gatewayUrl: string;
-}): void {
-  const gateway = new URL(result.gatewayUrl);
-  saveLockfileAssistant({
-    assistantId: result.assistantId,
-    name: result.name,
-    cloud: "custom",
-    ipAddress: gateway.hostname,
-    port: Number(gateway.port) || (gateway.protocol === "https:" ? 443 : 80),
-  });
-}
-
 /** The import side of a pairing exchange: pair, then register. */
 function pairAndRegister(configDir: string, opts: PairOptions): PairResult {
   const result = pairAssistant(opts);
   if (!result.ok) {
     return result;
   }
-  registerImportedPairing(result);
+  expect(registerImportedPairing(result)).toEqual({ ok: true });
   return result;
 }
 
@@ -235,7 +214,7 @@ async function pollAndRegister(
   if (!result.ok || result.status !== "imported") {
     return result;
   }
-  registerImportedPairing(result);
+  expect(registerImportedPairing(result)).toEqual({ ok: true });
   return result;
 }
 
@@ -412,8 +391,6 @@ describe("pairAssistant", () => {
     expect(result.accessOnly).toBe(true);
   });
 
-
-
   test("the derived id is path-safe whatever the deviceId carries", () => {
     const result = pairAssistant({
       credentials: credentials({ deviceId: "-/../../tmp/x" }),
@@ -491,6 +468,7 @@ describe("pairAssistant", () => {
     }
     expect(first.assistantId).toBe("paired-gw-example-com-assistant-1");
     expect(second.assistantId).toBe("paired-gw-example-com-assistant-2");
+    expect(readLockfileFromDisk().activeAssistant).toBe(second.assistantId);
 
     // Both pairings survive: two entries, two guardian tokens, each still
     // holding its own credential and address.
@@ -559,7 +537,6 @@ describe("pairAssistant", () => {
     expect(result.assistantId).toBe(DEFAULT_PAIRED_ID);
   });
 
-
   test("the assistant's own name is the display default over the raw id", () => {
     const result = pairAssistant({
       credentials: credentials({
@@ -596,8 +573,9 @@ describe("pairAssistant", () => {
     if (!second.ok) {
       return;
     }
-    const assistants = readLockfileFromDisk()
-      .assistants as Array<Record<string, unknown>>;
+    const assistants = readLockfileFromDisk().assistants as Array<
+      Record<string, unknown>
+    >;
     expect(assistants).toHaveLength(1);
     expect(assistants[0]!.assistantId).toBe("amber-fox");
     expect(readGuardianToken("amber-fox").accessToken).toBe("t2");
@@ -626,8 +604,9 @@ describe("pairAssistant", () => {
       return;
     }
     expect(result.status).toBe(409);
-    const assistants = readLockfileFromDisk()
-      .assistants as Array<Record<string, unknown>>;
+    const assistants = readLockfileFromDisk().assistants as Array<
+      Record<string, unknown>
+    >;
     expect(assistants).toHaveLength(1);
     expect(assistants[0]!.cloud).toBe("local");
   });
@@ -1057,6 +1036,7 @@ describe("pairingPoll", () => {
     expect(fetchCalls[0]!.body.platform).toBe("desktop");
     expect(fetchCalls[0]!.body.deviceId).toMatch(/^[A-Za-z0-9_-]{21}$/);
 
+    expect(readLockfileFromDisk().activeAssistant).toBe(result.assistantId);
     const entry = (
       readLockfileFromDisk().assistants as Array<Record<string, unknown>>
     )[0]!;
@@ -1297,8 +1277,9 @@ describe("pairingPoll", () => {
       accessOnly: false,
       gatewayUrl: "https://gw.example.com",
     });
-    const assistants = readLockfileFromDisk()
-      .assistants as Array<Record<string, unknown>>;
+    const assistants = readLockfileFromDisk().assistants as Array<
+      Record<string, unknown>
+    >;
     expect(assistants).toHaveLength(1);
     expect(readGuardianToken("amber-fox").accessToken).toBe("acc-tok");
   });
@@ -1777,7 +1758,7 @@ describe("pairingCancel", () => {
     if (!result.ok || result.status !== "imported") {
       return;
     }
-    registerImportedPairing(result);
+    expect(registerImportedPairing(result)).toEqual({ ok: true });
     const entry = (
       readLockfileFromDisk().assistants as Array<Record<string, unknown>>
     )[0]!;
