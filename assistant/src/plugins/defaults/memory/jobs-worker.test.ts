@@ -15,6 +15,7 @@ import {
   describe,
   expect,
   mock,
+  spyOn,
   test,
 } from "bun:test";
 
@@ -81,40 +82,6 @@ const { maybeEnqueueGraphMaintenanceJobs, consolidationFailureBackoffMs } =
 const { CONSOLIDATION_FAILURE_CHECKPOINT_KEY } =
   await import("./substrate/consolidation-job.js");
 const CONSOLIDATE_CHECKPOINT_KEY = "memory_v2_consolidate_last_run";
-
-const realJobsStore = await import("../../../persistence/jobs-store.js");
-const realProcessMessage = await import("../../../daemon/process-message.js");
-const realTitleService =
-  await import("../../../persistence/conversation-title-service.js");
-const realDbMaintenance =
-  await import("../../../persistence/db-maintenance.js");
-const realCleanupState =
-  await import("../../../persistence/cleanup-schedule-state.js");
-const realDiskGate =
-  await import("../../../daemon/disk-pressure-background-gate.js");
-const realPreFirstGate =
-  await import("../../../runtime/pre-first-message-gate.js");
-let workersMocked = false;
-let diskPressureSimulated = false;
-
-function gatedMockModule<M extends Record<string, unknown>>(
-  specifier: string,
-  real: M,
-  overrides: Record<string, unknown>,
-) {
-  mock.module(
-    specifier,
-    () =>
-      new Proxy(real, {
-        get(_target, prop: string) {
-          if (workersMocked && prop in overrides) {
-            return overrides[prop];
-          }
-          return real[prop];
-        },
-      }),
-  );
-}
 
 function buildConfig(overrides: {
   memoryEnabled?: boolean;
@@ -869,49 +836,52 @@ describe("maybeEnqueueGraphMaintenanceJobs — min buffer lines noop", () => {
   });
 });
 
-// Default the warm-pool gate to OPEN — these tests probe background-job
-// disk-pressure behavior, not the pre-first-message guard.
-
-const mockProcessMessage = mock(() => Promise.resolve({ messageId: "msg-1" }));
-
-const createdConversations: Array<{ conversationType: string }> = [];
-
-const mockFailStalledJobs = mock(() => 0);
-const mockClaimMemoryJobs = mock(() => []);
-
-const mockMaybeRunDbMaintenance = mock(() => {});
-const mockMaybeRunPassiveWalCheckpoint = mock(() => {});
-
 const { registerJobHandler, runMemoryJobsOnce } =
   await import("./jobs-worker.js");
 const { WorkspaceHeartbeatService } =
   await import("../../../workspace/heartbeat-service.js");
 
+const jobsStore = await import("../../../persistence/jobs-store.js");
+const maintenance = await import("../../../persistence/db-maintenance.js");
+const diskGuard = await import("../../../daemon/disk-pressure-guard.js");
+const firstMessage = await import("../../../runtime/pre-first-message-gate.js");
+
 describe("background workers disk pressure gate", () => {
   beforeEach(() => {
-    workersMocked = true;
-    diskPressureSimulated = true;
-    mockProcessMessage.mockClear();
-    createdConversations.length = 0;
-    mockFailStalledJobs.mockClear();
-    mockClaimMemoryJobs.mockClear();
-    mockMaybeRunDbMaintenance.mockClear();
-    mockMaybeRunPassiveWalCheckpoint.mockClear();
+    spyOn(firstMessage, "hasReceivedUserMessage").mockReturnValue(true);
+    const status = diskGuard.getDiskPressureStatus();
+    spyOn(diskGuard, "getDiskPressureStatus").mockReturnValue({
+      ...status,
+      enabled: true,
+      state: "critical",
+      locked: true,
+      acknowledged: true,
+      overrideActive: false,
+      effectivelyLocked: true,
+      lockId: "disk-pressure-test",
+      usagePercent: 98,
+      thresholdPercent: 95,
+      blockedCapabilities: ["agent-turns", "background-work", "remote-ingress"],
+    });
   });
 
   afterEach(() => {
-    workersMocked = false;
-    diskPressureSimulated = false;
+    mock.restore();
   });
 
   test("memory jobs worker skips before claiming or maintenance writes", async () => {
+    const stalled = spyOn(jobsStore, "failStalledJobs");
+    const claim = spyOn(jobsStore, "claimMemoryJobs");
+    const maintain = spyOn(maintenance, "maybeRunDbMaintenance");
+    const checkpoint = spyOn(maintenance, "maybeRunPassiveWalCheckpoint");
+
     const processed = await runMemoryJobsOnce({ enableScheduledCleanup: true });
 
     expect(processed).toBe(0);
-    expect(mockFailStalledJobs).not.toHaveBeenCalled();
-    expect(mockClaimMemoryJobs).not.toHaveBeenCalled();
-    expect(mockMaybeRunDbMaintenance).not.toHaveBeenCalled();
-    expect(mockMaybeRunPassiveWalCheckpoint).not.toHaveBeenCalled();
+    expect(stalled).not.toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+    expect(maintain).not.toHaveBeenCalled();
+    expect(checkpoint).not.toHaveBeenCalled();
   });
 
   test("workspace heartbeat skips auto-commit checks while locked", async () => {
@@ -924,124 +894,6 @@ describe("background workers disk pressure gate", () => {
     expect(getServices).not.toHaveBeenCalled();
   });
 });
-
-mock.module("../../../runtime/pre-first-message-gate.js", () => ({
-  ...realPreFirstGate,
-  hasReceivedUserMessage: () => true,
-  _resetPreFirstMessageGateCacheForTests: () => {},
-}));
-mock.module("../../../daemon/disk-pressure-background-gate.js", () => ({
-  ...realDiskGate,
-  checkDiskPressureBackgroundGate: () =>
-    diskPressureSimulated
-      ? ({
-          action: "skip",
-          reason: "disk_pressure",
-          blockedCapability: "background-work",
-          status: {
-            enabled: true,
-            state: "critical",
-            locked: true,
-            acknowledged: true,
-            overrideActive: false,
-            effectivelyLocked: true,
-            lockId: "disk-pressure-test",
-            usagePercent: 98,
-            thresholdPercent: 95,
-            path: "/",
-            lastCheckedAt: "2026-05-05T00:00:00.000Z",
-            blockedCapabilities: [
-              "agent-turns",
-              "background-work",
-              "remote-ingress",
-            ],
-            error: null,
-          },
-        } as const)
-      : realDiskGate.checkDiskPressureBackgroundGate(),
-  diskPressureBackgroundSkipLogFields: (
-    decision: Parameters<
-      typeof realDiskGate.diskPressureBackgroundSkipLogFields
-    >[0],
-  ) =>
-    diskPressureSimulated
-      ? ({
-          reason: "disk_pressure",
-          thresholdPercent: 95,
-          usagePercent: 98,
-          blockedCapability: "background-work",
-          lockId: "disk-pressure-test",
-          path: "/",
-        } as const)
-      : realDiskGate.diskPressureBackgroundSkipLogFields(decision),
-  shouldLogDiskPressureBackgroundSkip: (key: string, nowMs?: number) =>
-    diskPressureSimulated
-      ? true
-      : realDiskGate.shouldLogDiskPressureBackgroundSkip(
-          key,
-          nowMs ?? Date.now(),
-        ),
-}));
-gatedMockModule("../../../daemon/process-message.js", realProcessMessage, {
-  processMessage: mockProcessMessage,
-  processMessageInBackground: mock(() =>
-    Promise.resolve({ messageId: "msg-bg" }),
-  ),
-  resolveTurnChannel: () => "cadet",
-  resolveTurnInterface: () => "cadet",
-});
-gatedMockModule(
-  "../../../persistence/conversation-title-service.js",
-  realTitleService,
-  {
-    GENERATING_TITLE: "Generating title...",
-    AUTO_TITLE_DETERMINISTIC: 2,
-    deriveDeterministicTitle: (context: { systemHint?: string }) =>
-      context.systemHint ?? "Untitled Conversation",
-    isReplaceableTitle: () => true,
-    queueGenerateConversationTitle: () => {},
-    queueRegenerateConversationTitle: () => {},
-  },
-);
-gatedMockModule("../../../persistence/jobs-store.js", realJobsStore, {
-  claimMemoryJobs: mockClaimMemoryJobs,
-  completeMemoryJob: mock(() => {}),
-  deferMemoryJob: mock(() => "deferred"),
-  EMBED_JOB_TYPES: [],
-  enqueueMemoryJob: mock(() => "job-1"),
-  enqueuePruneOldConversationsJob: mock(() => "job-prune-conv"),
-  enqueuePruneOldLlmRequestLogsJob: mock(() => "job-prune-llm"),
-  enqueuePruneOldToolInvocationsJob: mock(() => "job-prune-tool"),
-  failMemoryJob: mock(() => {}),
-  failStalledJobs: mockFailStalledJobs,
-  getMemoryJobCounts: mock(() => ({})),
-  hasActiveJobOfType: mock(() => false),
-  hasPendingJobOfType: mock(() => false),
-  isMemoryEnabled: () => true,
-  MEMORY_V2_CONSOLIDATION_JOB_TRIGGERS: {
-    automatic: "automatic",
-    manual: "manual",
-  },
-  MESSAGE_LEXICAL_JOB_TYPES: [],
-  rescheduleMemoryJob: mock(() => {}),
-  resetRunningJobsToPending: mock(() => 0),
-  upsertEmbedGraphNodeJob: mock(() => "job-embed-node"),
-  SLOW_LLM_JOB_TYPES: [],
-  upsertDebouncedJob: mock(() => "job-debounced"),
-  upsertMemoryRetrospectiveJob: mock(() => "job-memory-retrospective"),
-});
-gatedMockModule("../../../persistence/db-maintenance.js", realDbMaintenance, {
-  maybeRunDbMaintenance: mockMaybeRunDbMaintenance,
-  maybeRunPassiveWalCheckpoint: mockMaybeRunPassiveWalCheckpoint,
-});
-gatedMockModule(
-  "../../../persistence/cleanup-schedule-state.js",
-  realCleanupState,
-  {
-    getLastScheduledCleanupEnqueueMs: () => 0,
-    markScheduledCleanupEnqueued: mock(() => {}),
-  },
-);
 
 type CompletionRecord = {
   type: string;
