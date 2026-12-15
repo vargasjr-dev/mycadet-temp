@@ -86,11 +86,12 @@ let providerSendMessage: (
 // deterministic fallback, so LLM-path tests set it before calling in.
 let toolUseBlock: unknown = null;
 
-let configuredProvider: {
+type DecisionProvider = {
   sendMessage: (
     ...args: Parameters<Provider["sendMessage"]>
   ) => Promise<unknown>;
-} | null | undefined;
+};
+let configuredProvider: DecisionProvider | null | undefined;
 let capturedSystemPrompt: string | undefined;
 
 mock.module("../providers/provider-send-message.js", () => ({
