@@ -174,7 +174,7 @@ jobs:
 
   publish:
     needs: build-and-upload
-    if: vars.GCP_WIF_ENABLED == 'true' && (inputs.environment == 'production' || inputs.environment == 'dev') && needs.build-and-upload.outputs.artifact_name != ''
+    if: (inputs.environment == 'production' || inputs.environment == 'dev') && needs.build-and-upload.outputs.artifact_name != ''
     runs-on: ubuntu-24.04
     continue-on-error: ${{ inputs.tolerate_failure }}
     environment: play-${{ inputs.environment }}
