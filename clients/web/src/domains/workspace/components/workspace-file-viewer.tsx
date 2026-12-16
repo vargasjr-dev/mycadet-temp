@@ -6,7 +6,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileIcon, FileText, Loader2 } from "lucide-react";
+import { Download, FileIcon, FileText, History, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Typography } from "@mycadet/design-library";
 
@@ -33,6 +33,7 @@ import { downloadWorkspaceFile } from "@/utils/download-workspace-file";
 import { workspaceBasenameOf } from "@/utils/workspace-path-links";
 
 import { workspaceFileRetrieveOptions } from "../utils/workspace-file-query";
+import { WorkspaceFileHistory } from "./workspace-file-history";
 import { WorkspaceFileHeader } from "./workspace-file-header";
 import type { WorkspaceFilePickerControl } from "./workspace-file-switcher";
 
@@ -360,6 +361,10 @@ export function WorkspaceFileViewer({
     );
   }, [pathDelete]);
 
+  // Tied to the path, so opening another file shows that file.
+  const [historyPath, setHistoryPath] = useState<string | null>(null);
+  const showHistory = historyPath != null && historyPath === selectedPath;
+
   const isEditing = editingPath != null && editingPath === selectedPath;
   const originalContent = data?.content ?? "";
   const editableContent =
@@ -422,6 +427,10 @@ export function WorkspaceFileViewer({
   const isMedia =
     mimeType.startsWith("image/") || mimeType.startsWith("video/");
 
+  const historyLabel = showHistory
+    ? t("workspaceFileHistory.hideHistory")
+    : t("workspaceFileHistory.showHistory");
+
   function renderContent() {
     if (!selectedPath) {
       return (
@@ -471,6 +480,17 @@ export function WorkspaceFileViewer({
             {t("workspaceFileViewer.fileNotFound")}
           </p>
         </div>
+      );
+    }
+
+    if (showHistory) {
+      return (
+        <WorkspaceFileHistory
+          assistantId={assistantId}
+          path={selectedPath}
+          name={name}
+          onRestored={() => setHistoryPath(null)}
+        />
       );
     }
 
@@ -582,23 +602,43 @@ export function WorkspaceFileViewer({
           size={data?.size}
           picker={picker}
           rightContent={
-            hasViewModes ? (
-              <FileViewModeControl
-                mode={viewMode}
-                onChange={(mode) => {
-                  if (isEditing) {
-                    stopEditing();
-                  }
-                  onChangeViewMode(mode);
-                }}
-              />
-            ) : hasContent && data.content == null && isMedia ? (
-              <HeaderDownloadButton
-                assistantId={assistantId}
-                path={selectedPath}
-                name={name}
-                showHidden={showHidden}
-              />
+            hasContent ? (
+              <div className="flex items-center gap-1">
+                {hasViewModes && !showHistory ? (
+                  <FileViewModeControl
+                    mode={viewMode}
+                    onChange={(mode) => {
+                      if (isEditing) {
+                        stopEditing();
+                      }
+                      onChangeViewMode(mode);
+                    }}
+                  />
+                ) : data.content == null && isMedia ? (
+                  <HeaderDownloadButton
+                    assistantId={assistantId}
+                    path={selectedPath}
+                    name={name}
+                    showHidden={showHidden}
+                  />
+                ) : null}
+                {/* Hidden files have no history, and a restore under an open
+                    draft would be undone by saving it. */}
+                {!readOnly && !isEditing ? (
+                  <Button
+                    variant="ghost"
+                    size="regular"
+                    iconOnly={<History aria-hidden />}
+                    active={showHistory}
+                    aria-pressed={showHistory}
+                    aria-label={historyLabel}
+                    tooltip={historyLabel}
+                    onClick={() =>
+                      setHistoryPath(showHistory ? null : selectedPath)
+                    }
+                  />
+                ) : null}
+              </div>
             ) : null
           }
         />
