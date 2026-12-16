@@ -13,6 +13,7 @@ let waitForToolDiscovery = false;
 const unexpectedCloseHandlers = new Map<string, () => void>();
 
 mock.module("./client.js", () => ({
+  McpSessionExpiredError: class extends Error {},
   McpClient: class {
     constructor(
       serverId: string,

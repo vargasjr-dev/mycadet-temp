@@ -71,3 +71,46 @@ describe("MCP tool risk from annotations", () => {
     ).toBe(RiskLevel.Medium);
   });
 });
+
+describe("MCP tool images", () => {
+  const PNG =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+  function run(data: string) {
+    const tool = createMcpTool(
+      toolWithAnnotations(),
+      "server",
+      serverConfig("workspace"),
+      {
+        callTool: async () => ({
+          content: "Screenshot taken",
+          isError: false,
+          images: [{ data, mimeType: "image/png" }],
+        }),
+      },
+    );
+    return tool.execute(
+      {},
+      { conversationId: "c", workingDir: "/tmp", trustClass: "guardian" },
+    );
+  }
+
+  test("reach the model as image blocks, not text", async () => {
+    const result = await run(PNG);
+    expect(result.contentBlocks).toEqual([
+      {
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data: PNG },
+      },
+    ]);
+    expect(result.content).toContain("Screenshot taken");
+    expect(result.content).not.toContain(PNG);
+  });
+
+  test("a broken image is described instead of failing the request", async () => {
+    const result = await run(btoa("not an image"));
+    expect(result.isError).toBe(false);
+    expect(result.contentBlocks).toEqual([]);
+    expect(result.content).toContain("could not detect image format");
+  });
+});

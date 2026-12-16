@@ -16,11 +16,11 @@
 import { type StopTask } from "@mycadet/shared/lifecycle";
 
 import { invalidateConfigCache } from "../config/loader.js";
-import { createMcpToolsFromServer } from "../tools/mcp/mcp-tool-factory.js";
-import { registerMcpTools, unregisterAllMcpTools } from "../tools/registry.js";
+import { unregisterAllMcpTools } from "../tools/registry.js";
 import { getLogger } from "../util/logger.js";
 import { buildEffectiveMcpConfig } from "./effective-config.js";
 import { getMcpServerManager, stopMcpServerManager } from "./manager.js";
+import { replaceMcpTools } from "./register-tools.js";
 import {
   EMPTY_MCP_STARTUP_SNAPSHOT,
   type McpStartupSnapshot,
@@ -49,17 +49,13 @@ export async function startConfiguredMcpServers(): Promise<StopTask> {
     }
 
     const manager = getMcpServerManager();
-    const started = await manager.start(mcpConfig);
-    let registered = 0;
-    for (const { serverId, serverConfig, tools } of started.servers) {
-      const mcpTools = createMcpToolsFromServer(
-        tools,
-        serverId,
-        serverConfig,
-        manager,
-      );
-      registered += registerMcpTools(serverId, mcpTools).length;
-    }
+    const started = await manager.start(mcpConfig, (servers) =>
+      replaceMcpTools(manager, servers),
+    );
+    const registered = replaceMcpTools(manager, started.servers).reduce(
+      (sum, { toolNames }) => sum + toolNames.length,
+      0,
+    );
     snapshot = {
       configuredServerCount: started.configuredServerCount,
       connectedServerCount: started.connectedServerCount,

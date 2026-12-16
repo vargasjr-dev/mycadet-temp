@@ -2,10 +2,11 @@ import {
   mcpSourceRiskLevel,
   type ResolvedMcpServerConfig,
 } from "../../config/schemas/mcp.js";
-import type { McpToolAnnotations } from "../../mcp/client.js";
+import type { McpCallResult, McpToolAnnotations } from "../../mcp/client.js";
 import type { McpServerManager } from "../../mcp/manager.js";
 import { toProviderSafeToolName } from "../provider-tool-name.js";
 import { schemaDefinesProperty } from "../schema-transforms.js";
+import { readImageBase64 } from "../shared/filesystem/image-read.js";
 import { RiskLevel } from "../tool-types.js";
 import type { Tool, ToolContext, ToolExecutionResult } from "../types.js";
 
@@ -125,10 +126,7 @@ export function createMcpTool(
           forwardInput,
           context.signal,
         );
-        return {
-          content: result.content,
-          isError: result.isError,
-        };
+        return await withImages(result, metadata.name);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         return {
@@ -137,6 +135,30 @@ export function createMcpTool(
         };
       }
     },
+  };
+}
+
+/**
+ * Attach a result's images so the model sees them. Each goes through the same
+ * checks as an image file, since providers reject a whole request over one bad
+ * image; one that fails is described in the text instead.
+ */
+async function withImages(
+  { content, isError, images = [] }: McpCallResult,
+  toolName: string,
+): Promise<ToolExecutionResult> {
+  if (images.length === 0) {
+    return { content, isError };
+  }
+  const loaded = await Promise.all(
+    images.map(({ data }, index) =>
+      readImageBase64(data, `${toolName} image ${index + 1}`),
+    ),
+  );
+  return {
+    content: [content, ...loaded.map((image) => image.content)].join("\n"),
+    isError,
+    contentBlocks: loaded.flatMap((image) => image.contentBlocks ?? []),
   };
 }
 

@@ -21,6 +21,7 @@ mock.module("../config/loader.js", () => ({
 }));
 
 mock.module("./client.js", () => ({
+  McpSessionExpiredError: class extends Error {},
   McpClient: class {
     constructor(readonly serverId: string) {}
     get isConnected() {

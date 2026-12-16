@@ -2,8 +2,14 @@ import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type {
+  Tool as SdkTool,
+  ToolAnnotations,
+} from "@modelcontextprotocol/sdk/types.js";
 
 import type {
   McpServerSource,
@@ -23,6 +29,9 @@ const log = getLogger("mcp-client");
 
 const CONNECT_TIMEOUT_MS = 30_000;
 
+/** Collapses a burst of "tool list changed" notices into one re-read. */
+const TOOL_LIST_CHANGE_DEBOUNCE_MS = 500;
+
 /**
  * Behavioral hints a server may attach to a tool (MCP `ToolAnnotations`).
  * Self-reported by the server, so consumers treat them as hints rather than
@@ -37,9 +46,29 @@ export interface McpToolInfo {
   annotations?: McpToolAnnotations;
 }
 
+/** An image a tool returned, as sent by the server: not yet validated. */
+export interface McpImage {
+  /** Base64-encoded bytes. */
+  data: string;
+  mimeType: string;
+}
+
 export interface McpCallResult {
   content: string;
   isError: boolean;
+  images?: McpImage[];
+}
+
+/**
+ * The server no longer knows this client's session, typically because it
+ * restarted. It refused the request without running it, so the call is safe to
+ * repeat on a new session.
+ */
+export class McpSessionExpiredError extends Error {
+  constructor(serverId: string, options?: ErrorOptions) {
+    super(`MCP server "${serverId}" ended the session`, options);
+    this.name = "McpSessionExpiredError";
+  }
 }
 
 export class McpClient {
@@ -59,6 +88,7 @@ export class McpClient {
     | null = null;
   private connected = false;
   protected oauthProvider: McpOAuthProvider | null = null;
+  private callsInFlight = 0;
   private _lastError: Error | null = null;
 
   /** The last connection error, if any. Null when connected or not yet attempted. */
@@ -74,6 +104,7 @@ export class McpClient {
     serverId: string,
     sourceOrConfig: McpServerSource | ResolvedMcpServerConfig = "workspace",
     private readonly onUnexpectedClose?: () => void,
+    onToolListChanged?: () => void,
   ) {
     this.serverId = serverId;
     this.source =
@@ -82,10 +113,19 @@ export class McpClient {
         : sourceOrConfig.source;
     this.serverConfig =
       typeof sourceOrConfig === "string" ? null : sourceOrConfig;
-    this.client = new Client({
-      name: "mycadet",
-      version: "1.0.0",
-    });
+    this.client = new Client(
+      { name: "mycadet", version: "1.0.0" },
+      onToolListChanged && {
+        listChanged: {
+          tools: {
+            // The SDK's own refresh reads one page; `listTools` reads them all.
+            autoRefresh: false,
+            debounceMs: TOOL_LIST_CHANGE_DEBOUNCE_MS,
+            onChanged: onToolListChanged,
+          },
+        },
+      },
+    );
 
     // Prevent SDK-internal transport errors (e.g. SSE reconnection auth
     // failures) from surfacing as unhandled rejections that crash the daemon
@@ -225,7 +265,7 @@ export class McpClient {
     }
 
     const result = await Promise.race([
-      this.client.listTools(),
+      this.listAllTools(),
       new Promise<never>((_, reject) =>
         setTimeout(
           () =>
@@ -238,12 +278,35 @@ export class McpClient {
         ),
       ),
     ]);
-    return result.tools.map((tool) => ({
+    return result.map((tool) => ({
       name: tool.name,
       description: tool.description ?? "",
       inputSchema: tool.inputSchema,
       annotations: tool.annotations,
     }));
+  }
+
+  private async listAllTools(): Promise<SdkTool[]> {
+    const tools: SdkTool[] = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = await this.client.listTools(cursor ? { cursor } : undefined);
+      tools.push(...page.tools);
+      cursor = page.nextCursor;
+      // A server that hands back a cursor it already gave would loop forever.
+      if (cursor !== undefined && seenCursors.has(cursor)) {
+        log.warn(
+          { serverId: this.serverId },
+          "MCP server repeated a tool list cursor; stopping there",
+        );
+        break;
+      }
+      if (cursor !== undefined) {
+        seenCursors.add(cursor);
+      }
+    } while (cursor);
+    return tools;
   }
 
   async callTool(
@@ -255,49 +318,67 @@ export class McpClient {
       throw new Error(`MCP client "${this.serverId}" is not connected`);
     }
 
-    const result = await this.client.callTool(
-      { name, arguments: args },
-      undefined,
-      signal ? { signal } : undefined,
-    );
+    const result = await this.sendToolCall(name, args, signal);
     const isError = result.isError === true;
 
-    // Handle structuredContent if present
-    if (result.structuredContent !== undefined) {
-      return {
-        content: JSON.stringify(result.structuredContent),
-        isError,
-      };
-    }
-
-    // Concatenate all content blocks into a single string
     const textParts: string[] = [];
+    const images: McpImage[] = [];
     if (Array.isArray(result.content)) {
       for (const block of result.content) {
-        if (typeof block === "object" && block !== null && "type" in block) {
-          if (block.type === "text" && "text" in block) {
-            textParts.push(String(block.text));
-          } else if (block.type === "resource" && "resource" in block) {
-            const resource = block.resource;
-            textParts.push(
-              isObjectRecord(resource) && typeof resource.text === "string"
-                ? resource.text
-                : JSON.stringify(resource),
-            );
-          } else {
-            // For other content types (image, etc.), include type and any available data
-            textParts.push(`[${block.type} content: ${JSON.stringify(block)}]`);
-          }
+        const part = readContentBlock(block);
+        if (typeof part === "string") {
+          textParts.push(part);
+        } else if (part) {
+          images.push(part);
         }
       }
     }
 
+    // Structured content replaces the text, which repeats it. Images do not
+    // appear in it, so they are kept either way.
+    const text =
+      result.structuredContent !== undefined
+        ? JSON.stringify(result.structuredContent)
+        : textParts.join("\n");
+
     return {
       content:
-        textParts.join("\n") ||
+        text ||
         (isError ? "Tool execution failed" : "Tool executed successfully"),
       isError,
+      ...(images.length > 0 ? { images } : {}),
     };
+  }
+
+  private async sendToolCall(
+    name: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
+    this.callsInFlight += 1;
+    try {
+      return await this.client.callTool(
+        { name, arguments: args },
+        undefined,
+        signal ? { signal } : undefined,
+      );
+    } catch (err) {
+      if (!(err instanceof StreamableHTTPError && err.code === 404)) {
+        throw err;
+      }
+      if (this.connected) {
+        this.connected = false;
+        this.onUnexpectedClose?.();
+      }
+      throw new McpSessionExpiredError(this.serverId, { cause: err });
+    } finally {
+      this.callsInFlight -= 1;
+      // Closing fails every call in flight, so after an expired session the
+      // last one closes: the others need their own refusal to be repeatable.
+      if (!this.connected && this.callsInFlight === 0) {
+        await this.client.close().catch(() => {});
+      }
+    }
   }
 
   async disconnect(): Promise<void> {
@@ -344,6 +425,48 @@ export class McpClient {
         });
     }
   }
+}
+
+/**
+ * Read one content block as text or an image. Other binary content is named
+ * rather than included: the model cannot read base64, and it is billed for it.
+ */
+function readContentBlock(block: unknown): string | McpImage | undefined {
+  if (!isObjectRecord(block)) {
+    return undefined;
+  }
+  if (block.type === "text") {
+    return String(block.text);
+  }
+  if (block.type === "resource" && isObjectRecord(block.resource)) {
+    const { text, blob, mimeType, uri } = block.resource;
+    if (typeof text === "string") {
+      return text;
+    }
+    return typeof blob === "string"
+      ? readBinary(blob, mimeType, String(uri))
+      : JSON.stringify(block.resource);
+  }
+  if (
+    (block.type === "image" || block.type === "audio") &&
+    typeof block.data === "string"
+  ) {
+    return readBinary(block.data, block.mimeType, block.type);
+  }
+  return `[${String(block.type)} content: ${JSON.stringify(block)}]`;
+}
+
+function readBinary(
+  data: string,
+  mimeType: unknown,
+  label: string,
+): string | McpImage {
+  const type = typeof mimeType === "string" ? mimeType : "unknown type";
+  if (type.startsWith("image/")) {
+    return { data, mimeType: type };
+  }
+  const sizeKb = Math.ceil((data.length * 3) / 4 / 1024);
+  return `[${label}: ${type}, ${sizeKb} KB, not shown]`;
 }
 
 /**

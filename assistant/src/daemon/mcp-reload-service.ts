@@ -12,11 +12,11 @@ import {
 } from "../mcp/effective-config.js";
 import { getMcpServerManager } from "../mcp/manager.js";
 import { migrateLegacyMcpHeaders } from "../mcp/mcp-header-store.js";
+import { replaceMcpTools } from "../mcp/register-tools.js";
 import { signalMcpReloaded } from "../mcp/reload-signal.js";
 import { loadWorkspaceMcpConfig } from "../mcp/workspace-mcp-config.js";
 import { publishMcpChanged } from "../runtime/sync/resource-sync-events.js";
-import { createMcpToolsFromServer } from "../tools/mcp/mcp-tool-factory.js";
-import { registerMcpTools, unregisterAllMcpTools } from "../tools/registry.js";
+import { unregisterAllMcpTools } from "../tools/registry.js";
 import { getLogger } from "../util/logger.js";
 
 const log = getLogger("mcp-reload-service");
@@ -116,22 +116,19 @@ async function doReload(): Promise<McpReloadResult> {
     const servers: McpReloadServerResult[] = [];
 
     if (serverIds.length > 0) {
-      const { servers: serverToolInfos } = await manager.start(mcpConfig);
-      for (const { serverId, serverConfig, tools } of serverToolInfos) {
-        const mcpTools = createMcpToolsFromServer(
-          tools,
-          serverId,
-          serverConfig,
-          manager,
-        );
-        const accepted = registerMcpTools(serverId, mcpTools);
-        const acceptedNames = accepted.map((t) => t.name);
-        toolCount += accepted.length;
+      const started = await manager.start(mcpConfig, (changed) =>
+        replaceMcpTools(manager, changed),
+      );
+      for (const { serverId, toolNames } of replaceMcpTools(
+        manager,
+        started.servers,
+      )) {
+        toolCount += toolNames.length;
         servers.push({
           id: serverId,
           connected: true,
-          toolCount: accepted.length,
-          tools: acceptedNames,
+          toolCount: toolNames.length,
+          tools: toolNames,
         });
       }
       // Include servers that were configured but failed to connect
