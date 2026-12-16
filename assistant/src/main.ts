@@ -4,6 +4,7 @@ process.title = "cadet-assistant";
 import { type StopTask, type Task } from "@mycadet/shared/lifecycle";
 import { config as dotenvConfig } from "dotenv";
 
+import { disposeAcpSessionManager } from "./acp/index.js";
 import { startAppPinReconcileSweep } from "./apps/app-pin-reconciler.js";
 import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
 import { reconcileCallsOnStartup } from "./calls/call-recovery.js";
@@ -17,6 +18,7 @@ import { seedInferenceProfiles } from "./config/seed-inference-profiles.js";
 import { initializeCesClient } from "./credential-execution/ces-runtime.js";
 import { startConfigWatcher } from "./daemon/config-watcher.js";
 import { startConversationEvictor } from "./daemon/conversation-evictor.js";
+import { stopConversations } from "./daemon/conversation-store.js";
 import { startPidFile } from "./daemon/daemon-control.js";
 import {
   setDbMigrating,
@@ -35,7 +37,6 @@ import { startResourcePressureGuardForLifecycle } from "./daemon/resource-pressu
 import {
   exitDuringStartup,
   installShutdownHandlers,
-  prepareConversationShutdown,
   stopBackgroundServices,
   stopDatabase,
   stopRemainingServices,
@@ -80,6 +81,7 @@ import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { ensureByokDefaultProfiles } from "./workspace/byok-default-profile-ensure.js";
 import { ensureCompleteCustomProfiles } from "./workspace/custom-profile-ensure.js";
+import { commitWorkspaceOnShutdown } from "./workspace/heartbeat-service.js";
 import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
 import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
 
@@ -496,7 +498,7 @@ async function main(): Promise<void> {
   applyModuleLogLevels(config.logFile?.levels);
 
   // Open the assistant's CES RPC client (handshake + reconnect wiring).
-  await initializeCesClient();
+  const stopCes = initializeCesClient();
 
   // Bring up the plugin layer: install the runtime bridge, register the
   // first-party defaults, load user plugins, and run every plugin's
@@ -505,7 +507,7 @@ async function main(): Promise<void> {
   // they can't block daemon startup. The memory plugin's `init` hook registers
   // the job handlers (its own plus the host's non-plugin domain handlers) and
   // starts the jobs worker here.
-  await initializePlugins();
+  const stopPlugins = await initializePlugins();
 
   // Initialize providers before Qdrant so HTTP routes can begin accepting
   // requests while Qdrant initializes, then best-effort sync the workspace
@@ -522,18 +524,23 @@ async function main(): Promise<void> {
     () => stopBackgroundServices,
     () => stopDatabase,
     () => stopRemainingServices,
+    () => commitWorkspaceOnShutdown("post_stop"),
+    () => stopCes,
+    () => stopConversations,
     () => stopCliIpcServer,
     startConfigWatcher,
     startConversationEvictor,
-    // Keep the services above available to shutdown hooks.
-    () => prepareConversationShutdown,
     startDiskPressureGuardForLifecycle,
     startResourcePressureGuardForLifecycle,
     startOrphanReaper,
     startEventLoopWatchdog,
-    startAppPinReconcileSweep,
     startWorkflowManager,
+    () => disposeAcpSessionManager,
     startSubagentManager,
+    // Shutdown runs in reverse. Hooks and the first commit need live sessions.
+    () => commitWorkspaceOnShutdown("pre_stop"),
+    () => stopPlugins,
+    startAppPinReconcileSweep,
     startScheduler,
     startLexicalBackfillOnUpgrade,
     startRouteHost,

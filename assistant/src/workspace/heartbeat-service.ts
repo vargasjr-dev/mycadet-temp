@@ -1,3 +1,5 @@
+import type { StopTask } from "@mycadet/shared/lifecycle";
+
 import {
   checkDiskPressureBackgroundGate,
   diskPressureBackgroundSkipLogFields,
@@ -419,6 +421,20 @@ export async function commitAllPendingWorkspaceChanges(): Promise<void> {
     instance = new WorkspaceHeartbeatService();
   }
   await instance.commitAllPending();
+}
+
+/** Flush once before teardown and again for writes made while draining. */
+export function commitWorkspaceOnShutdown(
+  phase: "pre_stop" | "post_stop",
+): StopTask {
+  return async () => {
+    try {
+      log.info({ phase }, "Committing pending workspace changes");
+      await commitAllPendingWorkspaceChanges();
+    } catch (err) {
+      log.warn({ err, phase }, "Shutdown workspace commit failed");
+    }
+  };
 }
 
 /**

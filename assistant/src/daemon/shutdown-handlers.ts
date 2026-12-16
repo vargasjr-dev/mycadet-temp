@@ -1,7 +1,5 @@
 import { type StopTask } from "@mycadet/shared/lifecycle";
 
-import { disposeAcpSessionManager } from "../acp/index.js";
-import { stopCes } from "../credential-execution/ces-runtime.js";
 import { stopMcpServerManager } from "../mcp/manager.js";
 import { stopMonitoring } from "../monitoring/control.js";
 import {
@@ -11,18 +9,12 @@ import {
 import { getSqlite, isDbOpen, resetDb } from "../persistence/db-connection.js";
 import { shutdownEmbeddingBackends } from "../persistence/embeddings/embedding-backend.js";
 import { stopQdrantManager } from "../persistence/embeddings/qdrant-manager.js";
-import { HOOKS } from "../plugin-api/constants.js";
-import { runHook } from "../plugins/pipeline.js";
 import { stopRouteHost } from "../routes/control.js";
 import { stopRuntimeHttpServer } from "../runtime/http-server.js";
 import { stopScheduler } from "../schedule/scheduler.js";
-import { getSubagentManager } from "../subagent/manager.js";
 import { browserManager } from "../tools/browser/browser-manager.js";
 import { getLogger } from "../util/logger.js";
-import { APP_VERSION } from "../version.js";
 import { getEnrichmentService } from "../workspace/commit-message-enrichment-service.js";
-import { commitAllPendingWorkspaceChanges } from "../workspace/heartbeat-service.js";
-import { stopConversations } from "./conversation-store.js";
 import { cleanupPidFileIfOwner } from "./daemon-control.js";
 import { isStartupComplete } from "./daemon-readiness.js";
 import { stopDiskPressureGuardForLifecycle } from "./disk-pressure-guard-lifecycle.js";
@@ -54,35 +46,6 @@ function reportStopError(err: unknown): void {
 // mid-drain can upgrade the exit code of an already-running graceful shutdown
 // from 0 to 1, ensuring supervisors and CI still see the failure.
 let exitCode = 0;
-
-export async function prepareConversationShutdown(): Promise<void> {
-  // Fire plugin / user / workspace / skill `shutdown` hooks through the unified
-  // hook pipeline — the same dispatch path every other lifecycle hook uses —
-  // before stopping the server so any teardown work still has live transports.
-  // We don't unregister tool/route surfaces here: the daemon is exiting, so that
-  // in-memory registry state is discarded with the process anyway.
-  try {
-    await runHook(HOOKS.SHUTDOWN, {
-      assistantVersion: APP_VERSION,
-      reason: "shutdown",
-    });
-  } catch (err) {
-    log.warn({ err }, "Plugin shutdown hooks failed (non-fatal)");
-  }
-
-  // Commit any uncommitted workspace changes before stopping the server.
-  // This ensures no workspace state is lost during graceful shutdown.
-  try {
-    log.info({ phase: "pre_stop" }, "Committing pending workspace changes");
-    await commitAllPendingWorkspaceChanges();
-  } catch (err) {
-    log.warn({ err, phase: "pre_stop" }, "Shutdown workspace commit failed");
-  }
-
-  // Abort all running subagents and tear down conversation-related state.
-  getSubagentManager().disposeAll();
-  disposeAcpSessionManager();
-}
 
 async function shutdown(): Promise<void> {
   if (shuttingDown) {
@@ -127,19 +90,6 @@ async function shutdown(): Promise<void> {
 }
 
 export async function stopRemainingServices(): Promise<void> {
-  stopConversations();
-  await stopCes();
-
-  // Final commit sweep: catch any writes that occurred during the
-  // subagent/conversation teardown (e.g. in-flight tool executions
-  // completing during drain).
-  try {
-    log.info({ phase: "post_stop" }, "Final workspace commit sweep");
-    await commitAllPendingWorkspaceChanges();
-  } catch (err) {
-    log.warn({ err, phase: "post_stop" }, "Post-stop workspace commit failed");
-  }
-
   // Flush in-flight enrichment jobs so shutdown commit notes are not dropped.
   // The enrichment service's shutdown() drains active jobs and discards pending ones.
   try {
@@ -151,10 +101,6 @@ export async function stopRemainingServices(): Promise<void> {
   await stopRuntimeHttpServer();
   await browserManager.closeAllPages();
   stopScheduler();
-
-  // The memory jobs worker process is SIGTERM'd by the memory plugin's own
-  // `shutdown` hook (fired via runHook(HOOKS.SHUTDOWN) above), which owns that
-  // plugin's process lifecycle.
 
   // Stop the resource monitor process if it's actually running.
   stopMonitoring();

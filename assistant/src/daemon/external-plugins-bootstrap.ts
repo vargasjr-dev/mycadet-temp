@@ -36,8 +36,7 @@
  *    failing plugin absent rather than blacking out the whole plugin layer.
  *
  * Plugin `shutdown` hooks fire through the unified `runHook(HOOKS.SHUTDOWN, …)`
- * pipeline that the daemon shutdown handler runs — the same path every other
- * lifecycle hook uses; this module does not register a shutdown hook of its own.
+ * pipeline when the daemon invokes the stop returned by initializePlugins().
  * Surfaces (tools/injectors) are not unregistered at daemon shutdown: the
  * process is exiting, so that in-memory registry state is discarded anyway.
  * Surfaces are only torn down when a single plugin is rolled back after a failed
@@ -45,6 +44,8 @@
  */
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+
+import type { StopTask } from "@mycadet/shared/lifecycle";
 
 import { getConfig } from "../config/loader.js";
 import type { AssistantConfig } from "../config/schema.js";
@@ -60,6 +61,7 @@ import {
   unregisterPluginInjectors,
 } from "../plugins/injector-registry.js";
 import { registerDeclaredCredentialKeyPatterns } from "../plugins/mtime-cache.js";
+import { runHook } from "../plugins/pipeline.js";
 import { runInPluginContext } from "../plugins/plugin-execution-context.js";
 import { getRegisteredPlugins, unregisterPlugin } from "../plugins/registry.js";
 import { type Plugin, PluginExecutionError } from "../plugins/types.js";
@@ -142,7 +144,7 @@ function ensurePluginStorageDir(pluginName: string): string {
  * Plugin bootstrap is wrapped so a failing plugin cannot block daemon startup —
  * the daemon comes up with degraded plugin functionality instead.
  */
-export async function initializePlugins(): Promise<void> {
+export async function initializePlugins(): Promise<StopTask> {
   registerDefaultPlugins();
   await loadUserPlugins();
   try {
@@ -152,6 +154,18 @@ export async function initializePlugins(): Promise<void> {
       { err },
       "Plugin bootstrap failed — continuing startup with degraded plugin functionality",
     );
+  }
+  return stopPlugins;
+}
+
+async function stopPlugins(): Promise<void> {
+  try {
+    await runHook(HOOKS.SHUTDOWN, {
+      assistantVersion: APP_VERSION,
+      reason: "shutdown",
+    });
+  } catch (err) {
+    log.warn({ err }, "Plugin shutdown hooks failed (non-fatal)");
   }
 }
 

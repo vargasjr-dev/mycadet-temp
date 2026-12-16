@@ -2238,9 +2238,10 @@ export function getSubagentManager(): SubagentManager {
  * not auto-resume). Mirrors the workflow-run reconciliation; never blocks
  * startup, and runs before the scheduler so no new spawn races it.
  */
-export function startSubagentManager(): void {
+export function startSubagentManager(): () => void {
+  const manager = getSubagentManager();
   try {
-    const { rehydrated, interrupted } = getSubagentManager().rehydrateFromDb();
+    const { rehydrated, interrupted } = manager.rehydrateFromDb();
     if (rehydrated > 0) {
       log.info(
         { rehydrated, interrupted },
@@ -2250,4 +2251,5 @@ export function startSubagentManager(): void {
   } catch (err) {
     log.error({ err }, "Subagent rehydration failed — continuing startup");
   }
+  return () => manager.disposeAll();
 }

@@ -1,5 +1,6 @@
 import type { CesRpcClient as CesClient } from "@mycadet/ces-client/rpc-client";
 import type { CesRpcHandshakeOptions as CesClientHandshakeOptions } from "@mycadet/ces-client/rpc-client";
+import type { StopTask } from "@mycadet/shared/lifecycle";
 
 import { getCloudAssistantId } from "../config/env.js";
 import { resolveCloudProxyContext } from "../providers/cloud-proxy/context.js";
@@ -33,7 +34,7 @@ let clientGeneration = 0;
  * reads route through the record backend's own lazily opened session, and
  * `clientRef` is updated once the handshake resolves.
  */
-export async function initializeCesClient(): Promise<void> {
+export function initializeCesClient(): StopTask {
   const generation = ++clientGeneration;
 
   // Snapshot the API key inside this promise (not before it) to avoid a
@@ -72,6 +73,7 @@ export async function initializeCesClient(): Promise<void> {
       return undefined;
     }
   })();
+  return stopCes;
 }
 
 /**
@@ -83,7 +85,7 @@ export function getCesClient(): CesClient | undefined {
 }
 
 /** Tear down the CES connection during daemon shutdown. */
-export async function stopCes(): Promise<void> {
+async function stopCes(): Promise<void> {
   // Drop the record backend's own session too.
   await cesRecordBackend.close().catch(() => {});
   // Force-stop the live session's transport — forceStop() works even if

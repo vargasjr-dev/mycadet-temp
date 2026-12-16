@@ -35,7 +35,10 @@ import {
 import { RiskLevel } from "../tools/tool-types.js";
 import type { Tool, ToolContext, ToolExecutionResult } from "../tools/types.js";
 import { APP_VERSION } from "../version.js";
-import { bootstrapPlugins } from "./external-plugins-bootstrap.js";
+import {
+  bootstrapPlugins,
+  initializePlugins,
+} from "./external-plugins-bootstrap.js";
 /**
  * Tests for plugin bootstrap (PR 14).
  *
@@ -261,14 +264,9 @@ describe("plugin bootstrap", () => {
       }),
     );
 
-    await bootstrapPlugins();
-    // The plugins' `shutdown` hooks fire through the unified pipeline — the same
-    // dispatch path (and registration order) as every other lifecycle hook, so
-    // the first plugin to register runs first.
-    await runHook(HOOKS.SHUTDOWN, {
-      assistantVersion: APP_VERSION,
-      reason: "shutdown",
-    });
+    const stopPlugins = await initializePlugins();
+    expect(callOrder).toEqual([]);
+    await stopPlugins();
 
     expect(callOrder).toEqual(["first-registered", "second-registered"]);
   });

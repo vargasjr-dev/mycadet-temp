@@ -30,6 +30,7 @@ import {
   _resetHeartbeatServiceForTests,
   _resetHeartbeatState,
   commitAllPendingWorkspaceChanges,
+  commitWorkspaceOnShutdown,
   startWorkspaceHeartbeatService,
   stopWorkspaceHeartbeatService,
   WorkspaceHeartbeatService,
@@ -591,6 +592,26 @@ describe("WorkspaceHeartbeatService", () => {
       startWorkspaceHeartbeatService();
       startWorkspaceHeartbeatService();
       await stopWorkspaceHeartbeatService();
+    });
+
+    test("shutdown commits both pending changes and writes made during teardown", async () => {
+      await getWorkspaceGitService(testDir).ensureInitialized();
+      const before = commitWorkspaceOnShutdown("pre_stop");
+      const after = commitWorkspaceOnShutdown("post_stop");
+      const file = join(testDir, "session.txt");
+      const committed = () =>
+        execFileSync("git", ["show", "HEAD:session.txt"], {
+          cwd: testDir,
+          encoding: "utf-8",
+        });
+
+      writeFileSync(file, "pending");
+      await before();
+      expect(committed()).toBe("pending");
+
+      writeFileSync(file, "final");
+      await after();
+      expect(committed()).toBe("final");
     });
 
     test("commitAllPendingWorkspaceChanges constructs on demand", async () => {
