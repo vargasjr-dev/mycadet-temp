@@ -17,7 +17,7 @@ import { seedInferenceProfiles } from "./config/seed-inference-profiles.js";
 import { initializeCesClient } from "./credential-execution/ces-runtime.js";
 import { startConfigWatcher } from "./daemon/config-watcher.js";
 import { startConversationEvictor } from "./daemon/conversation-evictor.js";
-import { writePid } from "./daemon/daemon-control.js";
+import { startPidFile } from "./daemon/daemon-control.js";
 import {
   setDbMigrating,
   setDbMigrationFailed,
@@ -32,7 +32,10 @@ import { startResumeConversations } from "./daemon/interrupted-turn-reconciler.j
 import { startOrphanReaper } from "./daemon/orphan-reaper.js";
 import { runProfilerSweep } from "./daemon/profiler-run-store.js";
 import { startResourcePressureGuardForLifecycle } from "./daemon/resource-pressure-guard-lifecycle.js";
-import { installShutdownHandlers } from "./daemon/shutdown-handlers.js";
+import {
+  installShutdownHandlers,
+  prepareConversationShutdown,
+} from "./daemon/shutdown-handlers.js";
 import { emitError } from "./daemon/startup-error.js";
 import { startHeartbeatService } from "./heartbeat/heartbeat-service.js";
 import { backfillRelationshipStateIfMissing } from "./home/relationship-state-writer.js";
@@ -106,8 +109,7 @@ async function main(): Promise<void> {
   );
 
   const shutdownTasks: StopTask[] = [];
-  const serviceStops: StopTask[] = [];
-  installShutdownHandlers(shutdownTasks, serviceStops);
+  installShutdownHandlers(shutdownTasks);
 
   ensureDataDir();
 
@@ -508,50 +510,42 @@ async function main(): Promise<void> {
   syncWorkspaceIdentityToPlatform();
   syncAvatarToCloud();
 
-  // Bind CLI IPC before publishing our PID or starting background jobs.
-  // EADDRINUSE means another daemon already owns the workspace.
-  await startTasks(
-    [startConversationEvictor, startConfigWatcher, startCliIpcServer],
-    serviceStops,
-  );
-
-  writePid(process.pid);
-
-  await startTasks(
-    [
-      startDiskPressureGuardForLifecycle,
-      startResourcePressureGuardForLifecycle,
-      startOrphanReaper,
-      startEventLoopWatchdog,
-      startAppPinReconcileSweep,
-      startWorkflowManager,
-      startSubagentManager,
-      startScheduler,
-      startLexicalBackfillOnUpgrade,
-      startRouteHost,
-      startHeartbeatService,
-      startResumeConversations,
-      startEmbeddingRuntimeManager,
-      startMonitoring,
-      startWatcherEngine,
-    ],
-    shutdownTasks,
-  );
+  // Start in order and stop in reverse. A duplicate daemon must fail the
+  // socket bind before publishing its PID or starting background jobs.
+  const tasks: Task[] = [
+    startCliIpcServer,
+    startPidFile,
+    startConfigWatcher,
+    startConversationEvictor,
+    // Keep the services above available to shutdown hooks.
+    () => prepareConversationShutdown,
+    startDiskPressureGuardForLifecycle,
+    startResourcePressureGuardForLifecycle,
+    startOrphanReaper,
+    startEventLoopWatchdog,
+    startAppPinReconcileSweep,
+    startWorkflowManager,
+    startSubagentManager,
+    startScheduler,
+    startLexicalBackfillOnUpgrade,
+    startRouteHost,
+    startHeartbeatService,
+    startResumeConversations,
+    startMonitoring,
+    startWatcherEngine,
+    // A cold embedding runtime download can take minutes.
+    startEmbeddingRuntimeManager,
+  ];
+  for (const task of tasks) {
+    const stop = await task();
+    if (stop) {
+      shutdownTasks.push(stop);
+    }
+  }
 
   setStartupComplete();
 
   log.info({ durationMs: Date.now() - startupStartedAt }, "Assistant started");
-}
-
-async function startTasks(tasks: Task[], stops: StopTask[]): Promise<void> {
-  await Promise.all(
-    tasks.map(async (task) => {
-      const stop = await task();
-      if (stop) {
-        stops.push(stop);
-      }
-    }),
-  );
 }
 
 main().catch((err) => {

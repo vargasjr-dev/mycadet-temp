@@ -173,14 +173,21 @@ function readPid(): number | null {
   }
 }
 
-export function writePid(pid: number): void {
+export function startPidFile(): void {
+  writePid(process.pid);
+  // Keep the PID visible until the daemon exits, including during database
+  // teardown. The exit event also covers failed startup and forced shutdown.
+  process.once("exit", () => cleanupPidFileIfOwner(process.pid));
+}
+
+function writePid(pid: number): void {
   if (getIsContainerized()) {
     return;
   } // Docker manages process lifecycle
   writeFileSync(getPidPath(), String(pid));
 }
 
-export function cleanupPidFile(): void {
+function cleanupPidFile(): void {
   if (getIsContainerized()) {
     return;
   } // Docker manages process lifecycle

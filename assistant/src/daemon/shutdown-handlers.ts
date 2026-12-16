@@ -23,7 +23,7 @@ import { APP_VERSION } from "../version.js";
 import { getEnrichmentService } from "../workspace/commit-message-enrichment-service.js";
 import { commitAllPendingWorkspaceChanges } from "../workspace/heartbeat-service.js";
 import { stopConversations } from "./conversation-store.js";
-import { cleanupPidFile, cleanupPidFileIfOwner } from "./daemon-control.js";
+import { cleanupPidFileIfOwner } from "./daemon-control.js";
 import { isStartupComplete } from "./daemon-readiness.js";
 import { stopDiskPressureGuardForLifecycle } from "./disk-pressure-guard-lifecycle.js";
 import { stopEventLoopWatchdog } from "./event-loop-watchdog.js";
@@ -33,20 +33,12 @@ import { stopResourcePressureGuardForLifecycle } from "./resource-pressure-guard
 const log = getLogger("lifecycle");
 
 let shutdownTasks: StopTask[] = [];
-// Keep IPC and workspace services live through shutdown hooks and the first commit.
-let serviceStops: StopTask[] = [];
 
-/**
- * Stop the daemon's background services and remove the PID file. Invoked on
- * both the graceful-shutdown and force-exit-timeout paths so the process never
- * leaves a stale PID file or orphaned timers behind.
- */
-function stopBackgroundServicesAndCleanupPidFile(): void {
+function stopBackgroundServices(): void {
   stopDiskPressureGuardForLifecycle();
   stopResourcePressureGuardForLifecycle();
   stopOrphanReaper();
   stopEventLoopWatchdog();
-  cleanupPidFile();
 }
 
 let shuttingDown = false;
@@ -55,6 +47,35 @@ let shuttingDown = false;
 // mid-drain can upgrade the exit code of an already-running graceful shutdown
 // from 0 to 1, ensuring supervisors and CI still see the failure.
 let exitCode = 0;
+
+export async function prepareConversationShutdown(): Promise<void> {
+  // Fire plugin / user / workspace / skill `shutdown` hooks through the unified
+  // hook pipeline — the same dispatch path every other lifecycle hook uses —
+  // before stopping the server so any teardown work still has live transports.
+  // We don't unregister tool/route surfaces here: the daemon is exiting, so that
+  // in-memory registry state is discarded with the process anyway.
+  try {
+    await runHook(HOOKS.SHUTDOWN, {
+      assistantVersion: APP_VERSION,
+      reason: "shutdown",
+    });
+  } catch (err) {
+    log.warn({ err }, "Plugin shutdown hooks failed (non-fatal)");
+  }
+
+  // Commit any uncommitted workspace changes before stopping the server.
+  // This ensures no workspace state is lost during graceful shutdown.
+  try {
+    log.info({ phase: "pre_stop" }, "Committing pending workspace changes");
+    await commitAllPendingWorkspaceChanges();
+  } catch (err) {
+    log.warn({ err, phase: "pre_stop" }, "Shutdown workspace commit failed");
+  }
+
+  // Abort all running subagents and tear down conversation-related state.
+  getSubagentManager().disposeAll();
+  disposeAcpSessionManager();
+}
 
 async function shutdown(): Promise<void> {
   if (shuttingDown) {
@@ -87,7 +108,7 @@ async function shutdown(): Promise<void> {
         "No sqlite3 CLI on host — WAL left at high-water mark on force-exit",
       );
     }
-    stopBackgroundServicesAndCleanupPidFile();
+    stopBackgroundServices();
     process.exit(1);
   }, 30_000);
   forceTimer.unref();
@@ -97,35 +118,6 @@ async function shutdown(): Promise<void> {
     await stopTask();
   }
 
-  // Fire plugin / user / workspace / skill `shutdown` hooks through the unified
-  // hook pipeline — the same dispatch path every other lifecycle hook uses —
-  // before stopping the server so any teardown work still has live transports.
-  // We don't unregister tool/route surfaces here: the daemon is exiting, so that
-  // in-memory registry state is discarded with the process anyway.
-  try {
-    await runHook(HOOKS.SHUTDOWN, {
-      assistantVersion: APP_VERSION,
-      reason: "shutdown",
-    });
-  } catch (err) {
-    log.warn({ err }, "Plugin shutdown hooks failed (non-fatal)");
-  }
-
-  // Commit any uncommitted workspace changes before stopping the server.
-  // This ensures no workspace state is lost during graceful shutdown.
-  try {
-    log.info({ phase: "pre_stop" }, "Committing pending workspace changes");
-    await commitAllPendingWorkspaceChanges();
-  } catch (err) {
-    log.warn({ err, phase: "pre_stop" }, "Shutdown workspace commit failed");
-  }
-
-  // Abort all running subagents and tear down conversation-related state.
-  getSubagentManager().disposeAll();
-  disposeAcpSessionManager();
-  for (const stop of serviceStops) {
-    await stop();
-  }
   stopConversations();
   await stopCes();
 
@@ -230,7 +222,7 @@ async function shutdown(): Promise<void> {
   }
 
   clearTimeout(forceTimer);
-  stopBackgroundServicesAndCleanupPidFile();
+  stopBackgroundServices();
   process.exit(exitCode);
 }
 
@@ -282,11 +274,7 @@ function handleFatalError(err: unknown, message: string): void {
  * mode until `setStartupComplete()` marks the daemon ready; from then on
  * signals run the full graceful `shutdown()`.
  */
-export function installShutdownHandlers(
-  shutdownTasksRef: StopTask[],
-  serviceStopsRef: StopTask[],
-): void {
-  serviceStops = serviceStopsRef;
+export function installShutdownHandlers(shutdownTasksRef: StopTask[]): void {
   shutdownTasks = shutdownTasksRef;
   process.on("SIGTERM", () => {
     handleShutdownSignal(
