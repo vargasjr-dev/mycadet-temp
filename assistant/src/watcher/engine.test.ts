@@ -10,17 +10,22 @@ import { z } from "zod";
 
 import { useOAuthConnections } from "../__tests__/helpers/oauth-connections.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
+import { createConversation } from "../persistence/conversation-crud.js";
 import { getDb } from "../persistence/db-connection.js";
 import {
   watcherEvents,
   watchers,
 } from "../persistence/schema/infrastructure.js";
 import { oauthConnections } from "../persistence/schema/oauth.js";
+import { recordToolInvocation } from "../persistence/tool-usage-store.js";
 import type {
   RunBackgroundJobOptions,
   RunBackgroundJobResult,
 } from "../runtime/background-job-runner.js";
-import { WATCHER_PAYLOAD_TEXT_MAX_CHARS } from "./constants.js";
+import {
+  WATCHER_EVENT_RETRY_DELAYS_MS,
+  WATCHER_PAYLOAD_TEXT_MAX_CHARS,
+} from "./constants.js";
 import {
   listWatcherEvents,
   listWatchers,
@@ -137,6 +142,8 @@ function makeEvent(overrides: Partial<WatcherEvent> = {}): WatcherEvent {
     disposition: "pending",
     llmAction: null,
     processedAt: null,
+    attempts: 0,
+    retryAt: null,
     createdAt: Date.now(),
     ...overrides,
   };
@@ -267,7 +274,7 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
     }
   });
 
-  test("on failure: persists conversation id and marks events with error reason", async () => {
+  test("on failure: persists conversation id and keeps the events for a retry", async () => {
     seedWatcher(makeWatcher());
     seedEvents([makeEvent()]);
     runJobImpl = async () => ({
@@ -277,14 +284,20 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
       errorKind: "exception",
     });
 
+    const before = Date.now();
     await runWatchersOnce(() => {});
 
     expect(conversations()).toEqual([
       { watcherId: "watcher-1", conversationId: "conv-fail" },
     ]);
-    expect(processed()).toHaveLength(1);
-    expect(processed()[0].disposition).toBe("error");
-    expect(processed()[0].llmAction).toBe("model exploded");
+    expect(processed()).toHaveLength(0);
+    const [event] = listWatcherEvents({ limit: 10 });
+    expect(event.disposition).toBe("pending");
+    expect(event.attempts).toBe(1);
+    expect(event.llmAction).toBe("model exploded");
+    expect(event.retryAt! - before).toBeGreaterThanOrEqual(
+      WATCHER_EVENT_RETRY_DELAYS_MS[0],
+    );
   });
 
   test("on bootstrap failure (conversationId: ''): does not overwrite prior conversation id", async () => {
@@ -304,10 +317,98 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
     // Critical: we must NOT have called setWatcherConversationId with "",
     // which would clobber a valid prior conversation id in the DB.
     expect(conversations()).toEqual([]);
-    // No conversation was bootstrapped, so no usage breadcrumb either.
-    // Failure path still updates event dispositions.
+    // Nothing ran, so the event waits for a retry.
+    expect(processed()).toHaveLength(0);
+    expect(listWatcherEvents({ limit: 10 })[0].attempts).toBe(1);
+  });
+
+  test("on failure: each event waits according to its own attempts, then gives up", async () => {
+    seedWatcher(makeWatcher());
+    seedEvents([
+      makeEvent({ id: "new", attempts: 0 }),
+      makeEvent({ id: "third", attempts: 2 }),
+      makeEvent({ id: "last", attempts: WATCHER_EVENT_RETRY_DELAYS_MS.length }),
+    ]);
+    runJobImpl = async () => ({
+      conversationId: "",
+      ok: false,
+      error: new Error("provider down"),
+      errorKind: "model_provider",
+    });
+
+    const before = Date.now();
+    await runWatchersOnce(() => {});
+
+    const byId = new Map(
+      listWatcherEvents({ limit: 10 }).map((event) => [event.id, event]),
+    );
+    expect(byId.get("new")!.retryAt! - before).toBeGreaterThanOrEqual(
+      WATCHER_EVENT_RETRY_DELAYS_MS[0],
+    );
+    expect(byId.get("third")!.retryAt! - before).toBeGreaterThanOrEqual(
+      WATCHER_EVENT_RETRY_DELAYS_MS[2],
+    );
+    expect(byId.get("last")!.disposition).toBe("error");
+    expect(byId.get("last")!.llmAction).toBe("provider down");
+  });
+
+  test("on failure after a tool ran: marks the events error instead of repeating the action", async () => {
+    const conversation = createConversation("Watcher run");
+    recordToolInvocation({
+      conversationId: conversation.id,
+      toolName: "bash",
+      input: "{}",
+      result: "sent",
+      decision: "allow",
+      riskLevel: "low",
+      durationMs: 1,
+    });
+    seedWatcher(makeWatcher());
+    seedEvents([makeEvent()]);
+    runJobImpl = async () => ({
+      conversationId: conversation.id,
+      ok: false,
+      error: new Error("model exploded"),
+      errorKind: "model_provider",
+    });
+
+    await runWatchersOnce(() => {});
+
     expect(processed()).toHaveLength(1);
     expect(processed()[0].disposition).toBe("error");
+    expect(processed()[0].attempts).toBe(0);
+  });
+
+  test("on timeout: marks the events error, since the run is still going", async () => {
+    seedWatcher(makeWatcher());
+    seedEvents([makeEvent()]);
+    runJobImpl = async () => ({
+      conversationId: "conv-slow",
+      ok: false,
+      error: new Error("timed out"),
+      errorKind: "timeout",
+    });
+
+    await runWatchersOnce(() => {});
+
+    expect(processed()).toHaveLength(1);
+    expect(processed()[0].disposition).toBe("error");
+  });
+
+  test("a skipped run leaves the events pending", async () => {
+    seedWatcher(makeWatcher());
+    seedEvents([makeEvent()]);
+    runJobImpl = async () => ({
+      conversationId: "",
+      ok: true,
+      skipReason: "pre_first_user_message",
+    });
+
+    await runWatchersOnce(() => {});
+
+    const [event] = listWatcherEvents({ limit: 10 });
+    expect(event.disposition).toBe("pending");
+    expect(event.attempts).toBe(0);
   });
 
   test("skips runBackgroundJob entirely when no pending events", async () => {

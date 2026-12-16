@@ -503,6 +503,7 @@ import { migrateWorkflowRunMaxCost } from "./migrations/391-workflow-run-max-cos
 import { migrateNotificationInbox } from "./migrations/392-notification-inbox.js";
 import { migratePendingInteractions } from "./migrations/393-pending-interactions.js";
 import { migrateOAuthAppsDropProviderForeignKey } from "./migrations/394-oauth-apps-drop-provider-foreign-key.js";
+import { migrateWatcherEventRetries } from "./migrations/395-watcher-event-retries.js";
 import type { MigrationStep } from "./migrations/run-migrations.js";
 
 export const migrationSteps: MigrationStep[] = [
@@ -1683,4 +1684,5 @@ export const migrationSteps: MigrationStep[] = [
     run: migrateOAuthAppsDropProviderForeignKey,
     dependsOn: ["migrateOAuthAppsClientSecretPath"],
   },
+  migrateWatcherEventRetries,
 ];

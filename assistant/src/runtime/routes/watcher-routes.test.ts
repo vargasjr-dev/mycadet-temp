@@ -40,3 +40,12 @@ describe("watcher route body validation", () => {
     ).toThrow(BadRequestError);
   });
 });
+
+describe("watcher route access", () => {
+  test("apps can list and update watchers; the rest stays local", () => {
+    const openToApps = ROUTES.filter((route) =>
+      route.policy?.allowedPrincipalTypes?.includes("actor"),
+    ).map((route) => route.operationId);
+    expect(openToApps).toEqual(["watcher_list", "watcher_update"]);
+  });
+});

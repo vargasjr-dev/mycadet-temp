@@ -20,7 +20,10 @@ import type { SystemTaskKind } from "@/domains/settings/types/schedules";
 import { ScheduleDetailPanel } from "./components/schedule-detail-panel";
 import { SchedulesPanel } from "./components/schedules-panel";
 import { SystemTaskDetailPanel } from "./components/system-task-detail-panel";
+import { WatcherDetailPanel } from "./components/watcher-detail-panel";
+import { WatchersSection } from "./components/watchers-section";
 import { useSchedulesData } from "./hooks/use-schedules-data";
+import { useWatchers } from "./hooks/use-watchers";
 
 export function SchedulesPage() {
   const navigate = useNavigate();
@@ -31,11 +34,16 @@ export function SchedulesPage() {
 
   const schedules = useSchedulesData(assistantId);
   const systemTasks = useSystemTasks(assistantId, tz);
+  const { watchers, update: updateWatcher } = useWatchers(assistantId);
 
   const [createScheduleOpen, setCreateScheduleOpen] = useState(false);
   const selectedScheduleId = scheduleId ?? null;
   const [selectedSystemTaskKind, setSelectedSystemTaskKind] =
     useState<SystemTaskKind | null>(null);
+  const [selectedWatcherId, setSelectedWatcherId] = useState<string | null>(
+    null,
+  );
+  const selectedWatcher = watchers.find((w) => w.id === selectedWatcherId);
   // The "Past" accordion open-state is lifted here so it survives the section
   // remount that happens when the detail drawer opens (the section reparents
   // into ResizablePanel). Otherwise opening a row collapses the accordion.
@@ -96,6 +104,7 @@ export function SchedulesPage() {
   const handleSelectSchedule = useCallback(
     (id: string) => {
       setSelectedSystemTaskKind(null);
+      setSelectedWatcherId(null);
       handleSelectScheduleId(id);
     },
     [handleSelectScheduleId],
@@ -108,7 +117,19 @@ export function SchedulesPage() {
       if (selectedScheduleId) {
         handleSelectScheduleId(null);
       }
+      setSelectedWatcherId(null);
       setSelectedSystemTaskKind(kind);
+    },
+    [handleSelectScheduleId, selectedScheduleId],
+  );
+
+  const handleSelectWatcher = useCallback(
+    (id: string) => {
+      if (selectedScheduleId) {
+        handleSelectScheduleId(null);
+      }
+      setSelectedSystemTaskKind(null);
+      setSelectedWatcherId(id);
     },
     [handleSelectScheduleId, selectedScheduleId],
   );
@@ -157,7 +178,17 @@ export function SchedulesPage() {
       />
     ) : null;
 
-  const detail = scheduleDetail ?? systemTaskDetail;
+  const watcherDetail = selectedWatcher ? (
+    <WatcherDetailPanel
+      key={selectedWatcher.id}
+      assistantId={assistantId}
+      watcher={selectedWatcher}
+      update={updateWatcher}
+      onClose={() => setSelectedWatcherId(null)}
+    />
+  ) : null;
+
+  const detail = scheduleDetail ?? systemTaskDetail ?? watcherDetail;
 
   const section = (
     <SchedulesPanel
@@ -179,6 +210,18 @@ export function SchedulesPage() {
         profileRebase.canRebase ? profileRebase.requestRebase : undefined
       }
       defaultProfileLabel={profileRebase.defaultProfileLabel ?? undefined}
+      watchersSlot={
+        watchers.length > 0 ? (
+          <WatchersSection
+            watchers={watchers}
+            selectedWatcherId={selectedWatcherId}
+            onSelect={handleSelectWatcher}
+            onToggle={(id, enabled) =>
+              updateWatcher.mutate({ id, changes: { enabled } })
+            }
+          />
+        ) : null
+      }
       systemTasksSlot={
         <SystemTasksSection
           heartbeatConfig={systemTasks.heartbeatConfig}
@@ -218,7 +261,12 @@ export function SchedulesPage() {
       {detail && !isMobile ? (
         <DetailDrawer
           storageKey="schedulesDetailDrawerWidth"
-          detailKey={selectedScheduleId ?? selectedSystemTaskKind ?? undefined}
+          detailKey={
+            selectedScheduleId ??
+            selectedSystemTaskKind ??
+            selectedWatcherId ??
+            undefined
+          }
           section={section}
           detail={detail}
         />

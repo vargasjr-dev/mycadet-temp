@@ -148,6 +148,8 @@ export const watcherEvents = sqliteTable("watcher_events", {
   disposition: text("disposition").notNull().default("pending"), // pending | silent | notify | escalate | error
   llmAction: text("llm_action"),
   processedAt: integer("processed_at"),
+  attempts: integer("attempts").notNull().default(0),
+  retryAt: integer("retry_at"),
   createdAt: integer("created_at").notNull(),
 });
 

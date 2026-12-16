@@ -43,6 +43,8 @@ export interface SchedulesPanelProps {
    * when there are no system tasks to show.
    */
   systemTasksSlot?: ReactNode;
+  /** The watchers section, rendered above the system schedules. */
+  watchersSlot?: ReactNode;
 }
 
 export function SchedulesPanel({
@@ -63,6 +65,7 @@ export function SchedulesPanel({
   onRebaseProfiles,
   defaultProfileLabel,
   systemTasksSlot,
+  watchersSlot,
 }: SchedulesPanelProps) {
   const { t } = useTranslation("schedules");
   const renderScheduleRow = (schedule: Schedule) => (
@@ -209,6 +212,9 @@ export function SchedulesPanel({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       {renderBody()}
+      {watchersSlot ? (
+        <div className="mt-[var(--app-spacing-lg)]">{watchersSlot}</div>
+      ) : null}
       {systemTasksSlot ? (
         <div className="mt-[var(--app-spacing-lg)]">{systemTasksSlot}</div>
       ) : null}

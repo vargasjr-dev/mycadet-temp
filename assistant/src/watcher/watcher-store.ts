@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lte, min, or } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
 import { getDb } from "../persistence/db-connection.js";
@@ -44,6 +44,10 @@ export interface WatcherEvent {
   disposition: string;
   llmAction: string | null;
   processedAt: number | null;
+  /** Runs that failed to process this event. */
+  attempts: number;
+  /** When a pending event may be tried again; null means right away. */
+  retryAt: number | null;
   createdAt: number;
 }
 
@@ -219,6 +223,8 @@ export function claimDueWatchers(now: number): Watcher[] {
 
 /**
  * Complete a watcher poll: update watermark, advance nextPollAt, reset errors.
+ * The next poll comes early when an event is due for a retry before it, since
+ * events are only processed when their watcher is polled.
  */
 export function completeWatcherPoll(
   id: string,
@@ -235,7 +241,10 @@ export function completeWatcherPoll(
     status: "idle",
     watermark: result.watermark,
     lastPollAt: now,
-    nextPollAt: now + watcher.pollIntervalMs,
+    nextPollAt: Math.min(
+      now + watcher.pollIntervalMs,
+      nextEventRetryAt(id, now) ?? Infinity,
+    ),
     consecutiveErrors: 0,
     lastError: null,
     updatedAt: now,
@@ -424,7 +433,49 @@ export function updateEventDisposition(
 }
 
 /**
- * Get pending events for a watcher.
+ * Keep a failed event pending until `retryAt`, and make sure its watcher is
+ * polled by then.
+ */
+export function scheduleEventRetry(
+  event: WatcherEvent,
+  retryAt: number,
+  error: string,
+): void {
+  const db = getDb();
+  db.update(watcherEvents)
+    .set({
+      attempts: event.attempts + 1,
+      retryAt,
+      llmAction: error.slice(0, 5000),
+    })
+    .where(eq(watcherEvents.id, event.id))
+    .run();
+  db.update(watchers)
+    .set({ nextPollAt: retryAt })
+    .where(
+      and(eq(watchers.id, event.watcherId), gt(watchers.nextPollAt, retryAt)),
+    )
+    .run();
+}
+
+/** The earliest upcoming retry among a watcher's pending events. */
+function nextEventRetryAt(watcherId: string, now: number): number | null {
+  const row = getDb()
+    .select({ retryAt: min(watcherEvents.retryAt) })
+    .from(watcherEvents)
+    .where(
+      and(
+        eq(watcherEvents.watcherId, watcherId),
+        eq(watcherEvents.disposition, "pending"),
+        gt(watcherEvents.retryAt, now),
+      ),
+    )
+    .get();
+  return row?.retryAt ?? null;
+}
+
+/**
+ * Get a watcher's pending events, leaving out those waiting for a retry.
  */
 export function getPendingEvents(watcherId: string): WatcherEvent[] {
   const db = getDb();
@@ -435,6 +486,10 @@ export function getPendingEvents(watcherId: string): WatcherEvent[] {
       and(
         eq(watcherEvents.watcherId, watcherId),
         eq(watcherEvents.disposition, "pending"),
+        or(
+          isNull(watcherEvents.retryAt),
+          lte(watcherEvents.retryAt, Date.now()),
+        ),
       ),
     )
     .orderBy(asc(watcherEvents.createdAt))
@@ -506,6 +561,8 @@ function parseEventRow(row: typeof watcherEvents.$inferSelect): WatcherEvent {
     disposition: row.disposition,
     llmAction: row.llmAction,
     processedAt: row.processedAt,
+    attempts: row.attempts,
+    retryAt: row.retryAt,
     createdAt: row.createdAt,
   };
 }

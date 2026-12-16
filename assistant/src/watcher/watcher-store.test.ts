@@ -17,7 +17,14 @@ import {
   handleWatcherList,
   handleWatcherUpdate,
 } from "../runtime/routes/watcher-routes.js";
-import type { Watcher } from "./watcher-store.js";
+import {
+  claimDueWatchers,
+  completeWatcherPoll,
+  getPendingEvents,
+  insertWatcherEvent,
+  scheduleEventRetry,
+  type Watcher,
+} from "./watcher-store.js";
 
 // ---------------------------------------------------------------------------
 // DB + provider setup
@@ -208,5 +215,67 @@ describe("watcher routes", () => {
   test("watcher_create accepts valid poll_interval_ms", () => {
     const watcher = createTestWatcher({ poll_interval_ms: 30000 });
     expect(watcher.pollIntervalMs).toBe(30000);
+  });
+});
+
+describe("event retries", () => {
+  const HOUR_MS = 3_600_000;
+
+  /** An hourly watcher, just polled, with one pending event. */
+  function watcherWithEvent() {
+    const watcher = createTestWatcher({ poll_interval_ms: HOUR_MS });
+    insertWatcherEvent({
+      watcherId: watcher.id,
+      externalId: "ext-1",
+      eventType: "issue_created",
+      summary: "Flaky CI",
+      payloadJson: "{}",
+    });
+    completeWatcherPoll(watcher.id, { watermark: "wm" });
+    return { watcher, event: getPendingEvents(watcher.id)[0] };
+  }
+
+  function detailOf(watcherId: string) {
+    const detail = handleWatcherList({ body: { watcher_id: watcherId } });
+    if (Array.isArray(detail)) {
+      throw new Error("expected the watcher detail");
+    }
+    return detail;
+  }
+
+  test("a failed event waits for its retry time and then comes back", () => {
+    const { watcher, event } = watcherWithEvent();
+
+    scheduleEventRetry(event, Date.now() + 60_000, "provider down");
+    expect(getPendingEvents(watcher.id)).toEqual([]);
+    expect(detailOf(watcher.id).events[0]).toMatchObject({
+      disposition: "pending",
+      attempts: 1,
+      llmAction: "provider down",
+    });
+
+    scheduleEventRetry(event, Date.now() - 1, "provider down");
+    expect(getPendingEvents(watcher.id)).toHaveLength(1);
+  });
+
+  test("the watcher is polled in time for the retry, not at its next interval", () => {
+    const { watcher, event } = watcherWithEvent();
+    const retryAt = Date.now() + 60_000;
+
+    scheduleEventRetry(event, retryAt, "provider down");
+    expect(detailOf(watcher.id).watcher.nextPollAt).toBe(retryAt);
+    expect(claimDueWatchers(retryAt).map((w) => w.id)).toContain(watcher.id);
+
+    // A poll that completes before the retry is due keeps the early poll.
+    completeWatcherPoll(watcher.id, { watermark: "wm" });
+    expect(detailOf(watcher.id).watcher.nextPollAt).toBe(retryAt);
+  });
+
+  test("a retry later than the next poll does not delay it", () => {
+    const { watcher, event } = watcherWithEvent();
+    const { nextPollAt } = detailOf(watcher.id).watcher;
+
+    scheduleEventRetry(event, nextPollAt + HOUR_MS, "provider down");
+    expect(detailOf(watcher.id).watcher.nextPollAt).toBe(nextPollAt);
   });
 });
