@@ -1,7 +1,7 @@
-import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { expect, test } from "bun:test";
 
 for (const replaced of [false, true]) {
   test(`PID task ${replaced ? "preserves a successor's PID" : "removes its own PID"} on exit`, () => {
