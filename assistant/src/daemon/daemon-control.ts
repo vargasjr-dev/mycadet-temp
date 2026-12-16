@@ -173,11 +173,9 @@ function readPid(): number | null {
   }
 }
 
-export function startPidFile(): void {
+export function startPidFile(): () => void {
   writePid(process.pid);
-  // Keep the PID visible until the daemon exits, including during database
-  // teardown. The exit event also covers failed startup and forced shutdown.
-  process.once("exit", () => cleanupPidFileIfOwner(process.pid));
+  return () => cleanupPidFileIfOwner(process.pid);
 }
 
 function writePid(pid: number): void {

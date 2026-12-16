@@ -29,12 +29,13 @@ import { stopDiskPressureGuardForLifecycle } from "./disk-pressure-guard-lifecyc
 import { stopEventLoopWatchdog } from "./event-loop-watchdog.js";
 import { stopOrphanReaper } from "./orphan-reaper.js";
 import { stopResourcePressureGuardForLifecycle } from "./resource-pressure-guard-lifecycle.js";
+import { drainStopTasks } from "./stop-tasks.js";
 
 const log = getLogger("lifecycle");
 
 let shutdownTasks: StopTask[] = [];
 
-function stopBackgroundServices(): void {
+export function stopBackgroundServices(): void {
   stopDiskPressureGuardForLifecycle();
   stopResourcePressureGuardForLifecycle();
   stopOrphanReaper();
@@ -42,6 +43,12 @@ function stopBackgroundServices(): void {
 }
 
 let shuttingDown = false;
+let forcingExit = false;
+
+function reportStopError(err: unknown): void {
+  exitCode = 1;
+  log.error({ err }, "Shutdown task failed");
+}
 
 // Shared so a fatal error (unhandledRejection / uncaughtException) arriving
 // mid-drain can upgrade the exit code of an already-running graceful shutdown
@@ -96,8 +103,10 @@ async function shutdown(): Promise<void> {
   // in under a second, so this only changes behavior for the stuck-shutdown
   // path. Forcing the exit before the embedding reap finishes would orphan the
   // worker this shutdown exists to collect.
+  // Keep the timer referenced even if a pending stop owns no active handles.
   const forceTimer = setTimeout(() => {
     log.warn("Graceful shutdown timed out, forcing exit");
+    forcingExit = true;
     // A stuck shutdown may never reach the graceful WAL checkpoint below —
     // fold the WAL from a detached subprocess that survives this exit, so
     // the next boot opens a small WAL instead of paying a multi-minute
@@ -108,16 +117,16 @@ async function shutdown(): Promise<void> {
         "No sqlite3 CLI on host — WAL left at high-water mark on force-exit",
       );
     }
-    stopBackgroundServices();
+    void drainStopTasks(shutdownTasks, "forced", reportStopError);
     process.exit(1);
   }, 30_000);
-  forceTimer.unref();
 
-  // Drain the tasks' stop methods as a stack — first in, last out.
-  for (const stopTask of [...shutdownTasks].reverse()) {
-    await stopTask();
-  }
+  await drainStopTasks(shutdownTasks, "graceful", reportStopError);
+  clearTimeout(forceTimer);
+  process.exit(exitCode);
+}
 
+export async function stopRemainingServices(): Promise<void> {
   stopConversations();
   await stopCes();
 
@@ -170,6 +179,14 @@ async function shutdown(): Promise<void> {
   }
 
   await stopQdrantManager();
+}
+
+export async function stopDatabase(): Promise<void> {
+  // The timeout already requested a detached checkpoint. Never start a
+  // competing checkpoint or block forced exit on a synchronous SQLite call.
+  if (forcingExit) {
+    return;
+  }
 
   // Optimize query planner statistics before closing so they persist for
   // the next session. Checkpoint WAL and close SQLite so no writes are
@@ -220,10 +237,6 @@ async function shutdown(): Promise<void> {
       log.warn({ err }, "Database close failed (non-fatal)");
     }
   }
-
-  clearTimeout(forceTimer);
-  stopBackgroundServices();
-  process.exit(exitCode);
 }
 
 /**
@@ -235,7 +248,7 @@ async function shutdown(): Promise<void> {
  * the PID file when this process wrote it — ownership-checked so a duplicate
  * daemon exiting early never deletes the live daemon's PID file.
  */
-function exitDuringStartup(code: number): void {
+export function exitDuringStartup(code: number): void {
   if (isDbOpen()) {
     spawnDetachedWalCheckpoint();
   }

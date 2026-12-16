@@ -33,8 +33,12 @@ import { startOrphanReaper } from "./daemon/orphan-reaper.js";
 import { runProfilerSweep } from "./daemon/profiler-run-store.js";
 import { startResourcePressureGuardForLifecycle } from "./daemon/resource-pressure-guard-lifecycle.js";
 import {
+  exitDuringStartup,
   installShutdownHandlers,
   prepareConversationShutdown,
+  stopBackgroundServices,
+  stopDatabase,
+  stopRemainingServices,
 } from "./daemon/shutdown-handlers.js";
 import { emitError } from "./daemon/startup-error.js";
 import { startHeartbeatService } from "./heartbeat/heartbeat-service.js";
@@ -510,11 +514,15 @@ async function main(): Promise<void> {
   syncWorkspaceIdentityToPlatform();
   syncAvatarToCloud();
 
-  // Start in order and stop in reverse. A duplicate daemon must fail the
-  // socket bind before publishing its PID or starting background jobs.
+  // Claim the socket before publishing our PID. Register its stop after the
+  // services it uses so IPC closes before those services start draining.
+  const stopCliIpcServer = await startCliIpcServer();
   const tasks: Task[] = [
-    startCliIpcServer,
     startPidFile,
+    () => stopBackgroundServices,
+    () => stopDatabase,
+    () => stopRemainingServices,
+    () => stopCliIpcServer,
     startConfigWatcher,
     startConversationEvictor,
     // Keep the services above available to shutdown hooks.
@@ -558,5 +566,5 @@ main().catch((err) => {
     console.error(err);
   }
   emitError(err);
-  process.exit(1);
+  exitDuringStartup(1);
 });
