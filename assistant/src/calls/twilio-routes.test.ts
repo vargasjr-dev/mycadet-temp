@@ -159,10 +159,6 @@ mock.module("./telephony-credential-preflight.js", () => ({
 mock.module("../config/env.js", () => ({
   isHttpAuthDisabled: () => true,
   getGatewayInternalBaseUrl: () => "http://gateway.internal:7830",
-  getIngressPublicBaseUrl: () => mockIngressPublicBaseUrl,
-  setIngressPublicBaseUrl: (value: string | undefined) => {
-    mockIngressPublicBaseUrl = value ?? "";
-  },
 }));
 
 mock.module("./twilio-provider.js", () => ({

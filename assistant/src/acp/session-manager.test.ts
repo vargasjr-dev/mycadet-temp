@@ -1928,17 +1928,19 @@ function insertRow(opts: {
 }
 
 describe("AcpSessionManager — startup cleanup", () => {
-  test("daemon startup reconciles stale sessions and releases the singleton on stop", async () => {
-    const { startAcpSessionManager, peekAcpSessionManager } =
+  test("Assistant startup reconciles stale sessions and releases the singleton on stop", async () => {
+    const { startAcpSessionManager, getAcpSessionManager } =
       await import("./index.js");
     insertRow({ id: "daemon-start", status: "running" });
     const stop = startAcpSessionManager();
-    expect(peekAcpSessionManager()).not.toBeNull();
+    const sessions = getAcpSessionManager();
     expect(readHistoryRow("daemon-start")?.stop_reason).toBe(
       "daemon_restarted",
     );
     stop();
-    expect(peekAcpSessionManager()).toBeNull();
+    const stopNext = startAcpSessionManager();
+    expect(getAcpSessionManager()).not.toBe(sessions);
+    stopNext();
   });
 
   test("flips a 'running' row to cancelled+daemon_restarted on construction", () => {

@@ -1,30 +1,6 @@
 /**
  * Centralized URL builders for all public-facing ingress endpoints.
- *
- * ## Source-of-truth precedence
- *
- * The canonical public base URL is resolved through a two-level chain:
- *
- *   1. **User Settings** (`config.ingress.publicBaseUrl`) — set via
- *      the in-chat config flow, the Settings UI, or `config set ingress.publicBaseUrl`. This is the
- *      primary source of truth. When the assistant spawns or restarts
- *      the gateway, the workspace config file is read so both processes
- *      agree on the same URL.
- *
- *   2. **Module-level state** (`getIngressPublicBaseUrl()`) — serves as a
- *      fallback for operational use (e.g. runtime tunnel updates). When
- *      tunnels start or stop, `setIngressPublicBaseUrl()` updates this
- *      value in-process.
- *
- * This chain ensures that:
- *   - The assistant's outbound callback URLs (Twilio webhooks, OAuth
- *     redirect URIs, etc.) match the gateway's inbound signature
- *     reconstruction URL.
- *   - Changing the URL in Settings immediately updates outbound callback
- *     registration, while the gateway can validate inbound Twilio signatures
- *     using forwarded public URL headers from tunnels/proxies.
- *
- * All public-facing ingress URL construction is centralized here.
+ * The workspace config supplies the public URL for both the Assistant and gateway.
  */
 
 import {
@@ -37,8 +13,6 @@ import {
   buildTwilioVoiceWebhookUrl,
   normalizePublicBaseUrl,
 } from "@mycadet/service-contracts/twilio-ingress";
-
-import { getIngressPublicBaseUrl } from "../config/env.js";
 
 export interface IngressConfig {
   ingress?: {
@@ -86,14 +60,11 @@ function assertPublicIngressEnabled(config: IngressConfig): void {
 }
 
 /**
- * Resolve the canonical public base URL using the precedence chain
- * documented at the top of this module.
- *
  * When `ingress.enabled` is explicitly `false`, the public ingress is
  * considered disabled regardless of whether a URL is configured. This
  * allows the user to toggle ingress off without clearing the URL value.
  *
- * Throws if no source provides a non-empty value or if ingress is disabled.
+ * Throws if the URL is missing or if ingress is disabled.
  */
 export function getPublicBaseUrl(config: IngressConfig): string {
   assertPublicIngressEnabled(config);
@@ -102,12 +73,6 @@ export function getPublicBaseUrl(config: IngressConfig): string {
   const normalizedIngressValue = normalizePublicBaseUrl(ingressValue);
   if (normalizedIngressValue) {
     return normalizedIngressValue;
-  }
-
-  const ingressEnvValue = getIngressPublicBaseUrl();
-  const normalizedIngressEnvValue = normalizePublicBaseUrl(ingressEnvValue);
-  if (normalizedIngressEnvValue) {
-    return normalizedIngressEnvValue;
   }
 
   throw new Error(

@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   unlinkSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -15,8 +16,9 @@ import {
   getDebugStdoutLogs,
   getIsContainerized,
 } from "../config/env-registry.js";
-import { LOG_LEVELS } from "../config/schemas/logging.js";
-import { getLogsDir } from "./layout.js";
+import { LOG_LEVELS, LogFileConfigSchema } from "../config/schemas/logging.js";
+import { isMainDaemonProcess } from "../runtime/process-role.js";
+import { getLogsDir, getWorkspaceConfigPath } from "./layout.js";
 import { logSerializers } from "./log-redact.js";
 import { getObjectProperty } from "./object.js";
 
@@ -90,6 +92,7 @@ function prettyOpts(extra?: PrettyOptions): PrettyOptions {
 export type LogFileConfig = {
   dir: string | undefined;
   retentionDays: number;
+  levels?: Record<string, string>;
 };
 
 const LOG_FILE_PREFIX = "assistant-";
@@ -153,7 +156,7 @@ type ModuleLogLevel = (typeof LOG_LEVELS)[number];
 
 /**
  * Per-module ("kind") level overrides from `logFile.levels` config, applied
- * without a restart: the daemon re-applies them whenever workspace
+ * without a restart: the Assistant re-applies them whenever workspace
  * config.json changes (daemon/config-watcher.ts and the config_set route)
  * and at boot. Defaults are empty — every module runs at the root level
  * (info). `assistant logs set --kind http --level silent` quiets a kind;
@@ -228,7 +231,8 @@ function buildRotatingLogger(config: LogFileConfig): Logger {
   const filePath = logFilePathForDate(dir, new Date());
   const fileDest = pino.destination({
     dest: filePath,
-    sync: false,
+    // Short-lived CLI commands can exit before an asynchronous open finishes.
+    sync: !isMainDaemonProcess(),
     mkdir: true,
     mode: 0o600,
   });
@@ -249,7 +253,7 @@ function buildRotatingLogger(config: LogFileConfig): Logger {
   // write to the rotating file only — the hatch log already captured early
   // startup output and echoing pino output there is unnecessary duplication.
   // DEBUG_STDOUT_LOGS opts in to stdout output for any non-TTY environment
-  // (containers, background daemons, etc.).
+  // (containers, background processes, etc.).
   if (!process.stdout.isTTY && !getDebugStdoutLogs()) {
     return pino(
       { name: "assistant", level: "info", serializers: logSerializers },
@@ -279,89 +283,58 @@ function ensureCurrentDate(): void {
   }
 }
 
-export function initLogger(config: LogFileConfig): void {
+// The config loader logs while recovering malformed files. Read only the
+// logging section here so the first log cannot recursively load the workspace.
+function readLogConfig(): LogFileConfig {
+  const dir = getLogsDir();
+  try {
+    const raw: unknown = JSON.parse(
+      readFileSync(getWorkspaceConfigPath(), "utf8"),
+    );
+    const config = LogFileConfigSchema.parse(
+      getObjectProperty(raw, "logFile") ?? {},
+    );
+    return { ...config, dir: config.dir || dir };
+  } catch {
+    // Missing or malformed workspace config must not block startup diagnostics.
+    return { ...LogFileConfigSchema.parse({}), dir };
+  }
+}
+
+export function initLogger(config: LogFileConfig = readLogConfig()): Logger {
+  applyModuleLogLevels(config.levels);
   rootLogger = buildRotatingLogger(config);
+  return rootLogger;
 }
 
 function getRootLogger(): Logger {
-  if (activeLogFileConfig) {
+  if (rootLogger) {
     ensureCurrentDate();
+    return rootLogger;
   }
-  if (!rootLogger) {
-    const pino = loadPino();
-    const pinoPretty = loadPinoPretty();
-    const isTest =
-      process.env.BUN_TEST === "1" || process.env.NODE_ENV === "test";
-    if (isTest) {
-      // Silent by default so test output stays readable without per-file
-      // `mock.module("../util/logger.js", …)` boilerplate — the mocks this
-      // replaces did exactly this, module-wide. Set CADET_TEST_LOG_LEVEL
-      // (e.g. "info", "debug") to see log output on stderr when debugging
-      // a test run.
-      rootLogger = pino(
-        {
-          level: process.env.CADET_TEST_LOG_LEVEL ?? "silent",
-          serializers: logSerializers,
-        },
-        pino.destination(2),
-      );
-      return rootLogger;
-    }
 
-    try {
-      const logDir = getLogsDir();
-      const logPath = logFilePathForDate(logDir, new Date());
-      // Use sync: true so the fd is opened immediately. This prevents
-      // "sonic boom is not ready yet" errors when commander calls
-      // process.exit(0) for --help/--version before the async fd is ready.
-      const fileDest = pino.destination({
-        dest: logPath,
-        sync: true,
-        mkdir: true,
-        mode: 0o600,
-      });
-      // Tighten permissions on pre-existing log files that may have been created with looser modes
-      try {
-        chmodSync(logPath, 0o600);
-      } catch {
-        /* best-effort */
-      }
-      const fileStream = pinoPretty(
-        prettyOpts({ destination: fileDest, colorize: false }),
-      );
-
-      if (getDebugStdoutLogs()) {
-        rootLogger = pino(
-          { level: "info", serializers: logSerializers },
-          pino.multistream([
-            { stream: fileStream, level: "info" as const },
-            {
-              stream: pinoPretty(prettyOpts({ destination: 1 })),
-              level: "info" as const,
-            },
-          ]),
-        );
-      } else {
-        rootLogger = pino(
-          { level: "info", serializers: logSerializers },
-          fileStream,
-        );
-      }
-
-      // Register state so ensureCurrentDate() rebuilds across UTC midnight.
-      activeLogFileConfig = { dir: logDir, retentionDays: 0 };
-      activeLogDate = formatDate(new Date());
-    } catch {
-      rootLogger = pino(
-        {
-          level: "info",
-          serializers: logSerializers,
-        },
-        pinoPretty(prettyOpts({ destination: 2 })),
-      );
-    }
+  const pino = loadPino();
+  if (process.env.BUN_TEST === "1" || process.env.NODE_ENV === "test") {
+    // Tests stay silent unless explicitly configured to log to stderr.
+    rootLogger = pino(
+      {
+        level: process.env.CADET_TEST_LOG_LEVEL ?? "silent",
+        serializers: logSerializers,
+      },
+      pino.destination(2),
+    );
+    return rootLogger;
   }
-  return rootLogger;
+
+  try {
+    return initLogger();
+  } catch {
+    rootLogger = pino(
+      { level: "info", serializers: logSerializers },
+      loadPinoPretty()(prettyOpts({ destination: 2 })),
+    );
+    return rootLogger;
+  }
 }
 
 /**

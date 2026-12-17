@@ -1,4 +1,4 @@
-import { peekAcpSessionManager } from "../../acp/index.js";
+import { getAcpSessionManager } from "../../acp/index.js";
 import { GUARDIAN_TERMINAL_REASON_SUPERSEDED } from "../../api/responses/home.js";
 import { syncTerminalGuardianRequestStatus } from "../../approvals/guardian-request-status-sync.js";
 import {
@@ -130,9 +130,8 @@ export function cancelGeneration(conversationId: string): boolean {
   // Cancel any in-flight ACP agent sessions this conversation spawned, for the
   // same reason: a backgrounded ACP prompt would otherwise keep running (and
   // holding a child process) past the stop and, on completion, enqueue a
-  // follow-up message back into the conversation the user just cancelled. Peek
-  // the singleton so a conversation that never used ACP doesn't spin one up.
-  peekAcpSessionManager()?.cancelForParent(conversationId);
+  // follow-up message back into the conversation the user just cancelled.
+  getAcpSessionManager().cancelForParent(conversationId);
   // The processing flag is cleared by the in-flight turn's `finally`, not here.
   // Abort propagates into the provider call and tool execution (and is backed
   // by the agent loop's abort watchdog), so the turn reaches its `finally`
