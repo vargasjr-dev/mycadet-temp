@@ -18,10 +18,10 @@ import {
 
 import { z } from "zod";
 
-import { desktopDependencies } from "../desktop/desktop-dependencies.js";
-import * as desktopFeature from "../desktop/virtual-desktop-feature.js";
-import { browserManager } from "../tools/browser/browser-manager.js";
-import type { ToolExecutionResult } from "../tools/types.js";
+import { desktopDependencies } from "../../desktop/desktop-dependencies.js";
+import * as desktopFeature from "../../desktop/virtual-desktop-feature.js";
+import { browserManager } from "../../tools/browser/browser-manager.js";
+import type { ToolExecutionResult } from "../../tools/types.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -53,7 +53,7 @@ let mockConversation: {
 
 let mockFindConversationCalls: string[] = [];
 
-mock.module("../browser/operations.js", () => ({
+mock.module("../../browser/operations.js", () => ({
   executeBrowserOperation: async (
     operation: string,
     input: Record<string, unknown>,
@@ -76,7 +76,7 @@ mock.module("../browser/operations.js", () => ({
   },
 }));
 
-mock.module("../daemon/conversation-registry.js", () => ({
+mock.module("../../daemon/conversation-registry.js", () => ({
   findConversation: (conversationId: string) => {
     mockFindConversationCalls.push(conversationId);
     return mockConversation ?? undefined;
@@ -99,11 +99,11 @@ afterAll(() => {
   readySpy.mockRestore();
 });
 
-let desktopContext: import("../tools/types.js").ToolContext | undefined;
-mock.module("../desktop/desktop-browser-operations.js", () => ({
+let desktopContext: import("../../tools/types.js").ToolContext | undefined;
+mock.module("../../desktop/desktop-browser-operations.js", () => ({
   executeDesktopBrowserTabs: async (
     _params: unknown,
-    context: import("../tools/types.js").ToolContext,
+    context: import("../../tools/types.js").ToolContext,
   ) => {
     desktopContext = context;
     return {
@@ -114,7 +114,7 @@ mock.module("../desktop/desktop-browser-operations.js", () => ({
   executeDesktopBrowserOperation: async (
     _operation: string,
     _input: Record<string, unknown>,
-    context: import("../tools/types.js").ToolContext,
+    context: import("../../tools/types.js").ToolContext,
   ) => {
     desktopContext = context;
     return {
@@ -125,9 +125,8 @@ mock.module("../desktop/desktop-browser-operations.js", () => ({
 }));
 
 // Import after mocking — now from the shared routes location
-const { ROUTES } = await import("../runtime/routes/browser-routes.js");
-const { browserCliConversationKey } =
-  await import("../runtime/routes/browser-context.js");
+const { ROUTES } = await import("./browser-routes.js");
+const { browserCliConversationKey } = await import("./browser-context.js");
 
 const browserExecuteHandler = ROUTES.find(
   (r) => r.operationId === "browser_execute",
@@ -637,7 +636,7 @@ test("native clients can explicitly select the streamed browser", async () => {
 
 test("web tab commands share the streamed browser default", async () => {
   webConversation();
-  const { ROUTES } = await import("../runtime/routes/browser-tabs-routes.js");
+  const { ROUTES } = await import("./browser-tabs-routes.js");
   const result = await ROUTES[0].handler({
     body: { command: "list", conversationId: "conv-default-browser" },
   });

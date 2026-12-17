@@ -10,10 +10,19 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
+import * as jobsStore from "../../../../persistence/jobs-store.js";
 import type { RouteDefinition } from "../../../../runtime/routes/types.js";
 import { writePage } from "../substrate/page-store.js";
 import type { ConceptPage } from "../substrate/types.js";
@@ -202,5 +211,116 @@ describe("memory_v2_ema_scores route registration", () => {
     }
     expect(() => requestBody.parse({ extra: true })).toThrow();
     expect(() => requestBody.parse({})).not.toThrow();
+  });
+});
+
+describe("memory_v2_backfill route", () => {
+  const enqueueCalls: Array<{
+    type: string;
+    payload: Record<string, unknown>;
+  }> = [];
+  let nextJobId = 0;
+
+  type BackfillResult = { jobId: string };
+
+  const backfillRoute = ROUTES.find(
+    (r) => r.operationId === "memory_v2_backfill",
+  )!;
+
+  async function runRoute(
+    params: Record<string, unknown>,
+  ): Promise<BackfillResult> {
+    return z
+      .looseObject({ jobId: z.string() })
+      .parse(await backfillRoute.handler({ body: params }));
+  }
+
+  beforeEach(() => {
+    enqueueCalls.length = 0;
+    nextJobId = 0;
+    spyOn(jobsStore, "enqueueMemoryJob").mockImplementation((type, payload) => {
+      enqueueCalls.push({ type, payload });
+      return `test-job-${++nextJobId}`;
+    });
+  });
+  afterEach(() => {
+    mock.restore();
+  });
+  test("operationId is 'memory_v2_backfill'", () => {
+    expect(backfillRoute.operationId).toBe("memory_v2_backfill");
+  });
+
+  test("rejects unknown op", async () => {
+    await expect(runRoute({ op: "wat" })).rejects.toThrow();
+    expect(enqueueCalls).toEqual([]);
+  });
+
+  test("rejects unknown params", async () => {
+    await expect(runRoute({ op: "migrate", extra: 1 })).rejects.toThrow();
+    expect(enqueueCalls).toEqual([]);
+  });
+
+  test("rejects missing op", async () => {
+    await expect(runRoute({})).rejects.toThrow();
+    expect(enqueueCalls).toEqual([]);
+  });
+
+  test("migrate enqueues memory_v2_migrate with empty payload by default", async () => {
+    const result = await runRoute({ op: "migrate" });
+
+    expect(enqueueCalls).toEqual([{ type: "memory_v2_migrate", payload: {} }]);
+    expect(result.jobId).toBe("test-job-1");
+  });
+
+  test("migrate with force: true propagates force in payload", async () => {
+    await runRoute({ op: "migrate", force: true });
+
+    expect(enqueueCalls).toEqual([
+      { type: "memory_v2_migrate", payload: { force: true } },
+    ]);
+  });
+
+  test("migrate with force: false omits force from payload", async () => {
+    // We never write `force: false` because the migration runner already
+    // defaults to false and a queued column should not carry a no-op flag.
+    await runRoute({ op: "migrate", force: false });
+
+    expect(enqueueCalls).toEqual([{ type: "memory_v2_migrate", payload: {} }]);
+  });
+
+  test("rebuild-edges op is rejected (no longer supported)", async () => {
+    await expect(runRoute({ op: "rebuild-edges" })).rejects.toThrow();
+    expect(enqueueCalls).toEqual([]);
+  });
+
+  test("reembed enqueues memory_v2_reembed with empty payload", async () => {
+    await runRoute({ op: "reembed" });
+
+    expect(enqueueCalls).toEqual([{ type: "memory_v2_reembed", payload: {} }]);
+  });
+
+  test("reembed ignores force flag", async () => {
+    // `force` only has meaning for `migrate`. For other ops we still accept
+    // the field (so a single CLI flag works across all ops without
+    // branching) but never forward it to the queue.
+    await runRoute({ op: "reembed", force: true });
+
+    expect(enqueueCalls).toEqual([{ type: "memory_v2_reembed", payload: {} }]);
+  });
+
+  test("activation-recompute enqueues memory_v2_activation_recompute with empty payload", async () => {
+    await runRoute({ op: "activation-recompute" });
+
+    expect(enqueueCalls).toEqual([
+      { type: "memory_v2_activation_recompute", payload: {} },
+    ]);
+  });
+
+  test("returns the jobId emitted by enqueueMemoryJob", async () => {
+    const first = await runRoute({ op: "reembed" });
+    const second = await runRoute({ op: "activation-recompute" });
+
+    expect(first.jobId).toBe("test-job-1");
+    expect(second.jobId).toBe("test-job-2");
   });
 });

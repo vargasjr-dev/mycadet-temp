@@ -7,10 +7,14 @@
  * stays `unknown`/interactive and its body `cronRunId` and `scheduleId` are
  * ignored.
  */
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { describe, expect, mock, test } from "bun:test";
+import { installIpcDispatch } from "../../cli/__tests__/in-process-ipc.js";
+import { runAssistantCommandFull } from "../../cli/__tests__/run-assistant-command.js";
 
+let wakeResult = { invoked: true, producedToolCalls: false };
 interface CapturedWake {
+  source: string;
   conversationId: string;
   hint: string;
   trustContext?: { sourceChannel: string; trustClass: string };
@@ -24,7 +28,7 @@ const wakeCalls: CapturedWake[] = [];
 mock.module("../agent-wake.js", () => ({
   wakeAgentForOpportunity: (opts: CapturedWake) => {
     wakeCalls.push(opts);
-    return { invoked: true, producedToolCalls: false };
+    return wakeResult;
   },
 }));
 
@@ -174,5 +178,147 @@ describe("wake_conversation fencing", () => {
     });
     expect(wakeCalls[0].persistTriggerAsEvent).toBe(true);
     expect(wakeCalls[0].untrustedOutput).toBeUndefined();
+  });
+});
+
+let ipc: ReturnType<typeof installIpcDispatch>;
+describe("assistant conversations wake (CLI)", () => {
+  beforeEach(() => {
+    ipc = installIpcDispatch(ROUTES);
+    wakeCalls.length = 0;
+    process.exitCode = 0;
+  });
+  afterEach(() => {
+    ipc.restore();
+    wakeResult = { invoked: true, producedToolCalls: false };
+    process.exitCode = 0;
+  });
+  test("successful wake prints confirmation", async () => {
+    wakeResult = { invoked: true, producedToolCalls: true };
+
+    const conversationId = makeConversation();
+    const { stdout } = await runAssistantCommandFull(
+      "conversations",
+      "wake",
+      conversationId,
+      "--hint",
+      "test hint",
+    );
+
+    expect(stdout).toContain(
+      `Wake produced output on conversation ${conversationId}`,
+    );
+    expect(process.exitCode).toBe(0);
+  });
+
+  test("wake invoked but no output", async () => {
+    wakeResult = { invoked: true, producedToolCalls: false };
+
+    const { stdout } = await runAssistantCommandFull(
+      "conversations",
+      "wake",
+      makeConversation(),
+      "--hint",
+      "quiet check",
+    );
+
+    expect(stdout).toContain("no output produced");
+    expect(process.exitCode).toBe(0);
+  });
+
+  test("--json outputs structured success", async () => {
+    wakeResult = { invoked: true, producedToolCalls: true };
+
+    const { stdout } = await runAssistantCommandFull(
+      "conversations",
+      "wake",
+      makeConversation(),
+      "--hint",
+      "json test",
+      "--json",
+    );
+
+    const parsed = JSON.parse(stdout.trim());
+    expect(parsed.ok).toBe(true);
+    expect(parsed.invoked).toBe(true);
+    expect(parsed.producedToolCalls).toBe(true);
+  });
+
+  test("--json outputs structured error when IPC fails", async () => {
+    // Daemon down
+    ipc.disconnect();
+
+    const { stdout } = await runAssistantCommandFull(
+      "conversations",
+      "wake",
+      "conv-nope",
+      "--hint",
+      "will fail",
+      "--json",
+    );
+
+    const parsed = JSON.parse(stdout.trim());
+    expect(parsed.ok).toBe(false);
+    expect(parsed.error).toBeDefined();
+    expect(process.exitCode).toBe(1);
+  });
+
+  test("conversation not found sets exit code 1", async () => {
+    await runAssistantCommandFull(
+      "conversations",
+      "wake",
+      "nonexistent",
+      "--hint",
+      "test",
+    );
+
+    expect(process.exitCode).toBe(1);
+  });
+
+  test("IPC connection error sets exit code 1", async () => {
+    // Daemon down
+    ipc.disconnect();
+
+    await runAssistantCommandFull(
+      "conversations",
+      "wake",
+      "conv-nope",
+      "--hint",
+      "will fail",
+    );
+
+    expect(process.exitCode).toBe(1);
+  });
+
+  test("--source passes through to IPC handler", async () => {
+    wakeResult = { invoked: true, producedToolCalls: false };
+
+    await runAssistantCommandFull(
+      "conversations",
+      "wake",
+      makeConversation(),
+      "--hint",
+      "source test",
+      "--source",
+      "github-ci",
+    );
+
+    expect(wakeCalls).toHaveLength(1);
+    expect(wakeCalls[0].source).toBe("github-ci");
+  });
+
+  test("defaults source to cli when --source omitted", async () => {
+    wakeResult = { invoked: true, producedToolCalls: false };
+
+    await runAssistantCommandFull(
+      "conversations",
+      "wake",
+      makeConversation(),
+      "--hint",
+      "default source",
+    );
+
+    expect(wakeCalls).toHaveLength(1);
+    expect(wakeCalls[0].source).toBe("cli");
   });
 });
