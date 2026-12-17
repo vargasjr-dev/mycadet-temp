@@ -41,6 +41,7 @@ import {
   stopDatabase,
   stopRemainingServices,
 } from "./daemon/shutdown-handlers.js";
+import { startTasks } from "./daemon/start-tasks.js";
 import { emitError } from "./daemon/startup-error.js";
 import { startHeartbeatService } from "./heartbeat/heartbeat-service.js";
 import { backfillRelationshipStateIfMissing } from "./home/relationship-state-writer.js";
@@ -81,7 +82,10 @@ import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { ensureByokDefaultProfiles } from "./workspace/byok-default-profile-ensure.js";
 import { ensureCompleteCustomProfiles } from "./workspace/custom-profile-ensure.js";
-import { commitWorkspaceOnShutdown } from "./workspace/heartbeat-service.js";
+import {
+  commitWorkspaceOnShutdown,
+  startWorkspaceHeartbeatService,
+} from "./workspace/heartbeat-service.js";
 import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
 import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
 
@@ -497,37 +501,17 @@ async function main(): Promise<void> {
   // (config-watcher). The http-request default lives in the logger itself.
   applyModuleLogLevels(config.logFile?.levels);
 
-  // Open the assistant's CES RPC client (handshake + reconnect wiring).
-  const stopCes = initializeCesClient();
-
-  // Bring up the plugin layer: install the runtime bridge, register the
-  // first-party defaults, load user plugins, and run every plugin's
-  // `init()`. Ordering is load-bearing (defaults register ahead of user
-  // plugins so they compose innermost) and plugin failures are contained so
-  // they can't block daemon startup. The memory plugin's `init` hook registers
-  // the job handlers (its own plus the host's non-plugin domain handlers) and
-  // starts the jobs worker here.
-  const stopPlugins = await initializePlugins();
-
-  // Initialize providers before Qdrant so HTTP routes can begin accepting
-  // requests while Qdrant initializes, then best-effort sync the workspace
-  // identity name and avatar to the cloud record.
-  await initializeProviders();
-  syncWorkspaceIdentityToPlatform();
-  syncAvatarToCloud();
-
-  // Claim the socket before publishing our PID. Register its stop after the
-  // services it uses so IPC closes before those services start draining.
-  const stopCliIpcServer = await startCliIpcServer();
+  // Register stops in reverse shutdown order. PID cleanup must run last,
+  // IPC must close before conversations, and hooks need live sessions.
   const tasks: Task[] = [
     startPidFile,
     () => stopBackgroundServices,
     () => stopDatabase,
     () => stopRemainingServices,
-    () => commitWorkspaceOnShutdown("post_stop"),
-    () => stopCes,
+    startWorkspaceHeartbeatService,
+    initializeCesClient,
     () => stopConversations,
-    () => stopCliIpcServer,
+    startCliIpcServer,
     startConfigWatcher,
     startConversationEvictor,
     startDiskPressureGuardForLifecycle,
@@ -539,7 +523,7 @@ async function main(): Promise<void> {
     startSubagentManager,
     // Shutdown runs in reverse. Hooks and the first commit need live sessions.
     () => commitWorkspaceOnShutdown("pre_stop"),
-    () => stopPlugins,
+    initializePlugins,
     startAppPinReconcileSweep,
     startScheduler,
     startLexicalBackfillOnUpgrade,
@@ -551,12 +535,17 @@ async function main(): Promise<void> {
     // A cold embedding runtime download can take minutes.
     startEmbeddingRuntimeManager,
   ];
-  for (const task of tasks) {
-    const stop = await task();
-    if (stop) {
-      shutdownTasks.push(stop);
-    }
-  }
+
+  // Providers need CES and plugins. Bind IPC only once providers are ready,
+  // but before publishing the PID or starting background jobs.
+  await startTasks(tasks, shutdownTasks, [
+    initializeCesClient,
+    initializePlugins,
+    initializeProviders,
+    syncWorkspaceIdentityToPlatform,
+    syncAvatarToCloud,
+    startCliIpcServer,
+  ]);
 
   setStartupComplete();
 

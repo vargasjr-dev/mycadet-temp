@@ -7,14 +7,18 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { getWorkspaceDir } from "../util/layout.js";
 import {
   _resetGitServiceRegistry,
   getAllWorkspaceGitServices,
 } from "../workspace/git-service.js";
-import { _resetHeartbeatServiceForTests } from "../workspace/heartbeat-service.js";
+import {
+  _resetHeartbeatServiceForTests,
+  startWorkspaceHeartbeatService,
+  WorkspaceHeartbeatService,
+} from "../workspace/heartbeat-service.js";
 import { startWorkspaceGitHeartbeat } from "./workspace-git-heartbeat.js";
 
 const SRC_ROOT = join(import.meta.dir, "..");
@@ -44,12 +48,26 @@ describe("workspace git heartbeat on the monitoring worker", () => {
     await handle.stop();
   });
 
+  test("only the monitor starts the periodic timer", async () => {
+    const start = spyOn(WorkspaceHeartbeatService.prototype, "start");
+    try {
+      const stop = startWorkspaceHeartbeatService();
+      expect(start).not.toHaveBeenCalled();
+      await stop();
+      const handle = startWorkspaceGitHeartbeat();
+      expect(start).toHaveBeenCalledTimes(1);
+      await handle.stop();
+    } finally {
+      start.mockRestore();
+    }
+  });
+
   test("resource monitor starts the heartbeat and daemon lifecycle does not", () => {
     const worker = readFileSync(join(SRC_ROOT, "monitoring/worker.ts"), "utf8");
     const lifecycle = readFileSync(join(SRC_ROOT, "main.ts"), "utf8");
     expect(worker).toContain("startWorkspaceGitHeartbeat(");
     expect(worker).toContain("await workspaceGitHeartbeat?.stop()");
-    expect(lifecycle).not.toContain("startWorkspaceHeartbeatService");
+    expect(lifecycle).not.toContain("startWorkspaceHeartbeatTimer");
   });
 
   test("daemon lifecycle does not stop the in-process heartbeat singleton", () => {

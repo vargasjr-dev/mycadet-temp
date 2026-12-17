@@ -391,16 +391,16 @@ export class WorkspaceHeartbeatService {
 
 let instance: WorkspaceHeartbeatService | null = null;
 
-/**
- * Construct (if needed) and start the workspace heartbeat service singleton.
- * Idempotent: a second call reuses the existing instance and does not start
- * a second timer.
- */
-export function startWorkspaceHeartbeatService(): void {
-  if (!instance) {
-    instance = new WorkspaceHeartbeatService();
-  }
+/** Only the monitoring worker schedules periodic Git work. */
+export function startWorkspaceHeartbeatTimer(): void {
+  instance ??= new WorkspaceHeartbeatService();
   instance.start();
+}
+
+/** The daemon owns its workspace registry and flushes it after teardown. */
+export function startWorkspaceHeartbeatService(): StopTask {
+  instance ??= new WorkspaceHeartbeatService();
+  return commitWorkspaceOnShutdown("post_stop");
 }
 
 /**

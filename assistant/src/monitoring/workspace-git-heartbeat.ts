@@ -19,7 +19,7 @@ import { getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { getWorkspaceGitService } from "../workspace/git-service.js";
 import {
-  startWorkspaceHeartbeatService,
+  startWorkspaceHeartbeatTimer,
   stopWorkspaceHeartbeatService,
 } from "../workspace/heartbeat-service.js";
 
@@ -35,7 +35,7 @@ export interface WorkspaceGitHeartbeatHandle {
  */
 export function startWorkspaceGitHeartbeat(): WorkspaceGitHeartbeatHandle {
   getWorkspaceGitService(getWorkspaceDir());
-  startWorkspaceHeartbeatService();
+  startWorkspaceHeartbeatTimer();
   log.info("Workspace git heartbeat started in resource monitor");
   return {
     async stop() {

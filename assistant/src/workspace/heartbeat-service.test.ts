@@ -32,6 +32,7 @@ import {
   commitAllPendingWorkspaceChanges,
   commitWorkspaceOnShutdown,
   startWorkspaceHeartbeatService,
+  startWorkspaceHeartbeatTimer,
   stopWorkspaceHeartbeatService,
   WorkspaceHeartbeatService,
 } from "./heartbeat-service.js";
@@ -587,17 +588,17 @@ describe("WorkspaceHeartbeatService", () => {
       await stopWorkspaceHeartbeatService();
     });
 
-    test("startWorkspaceHeartbeatService is idempotent", async () => {
+    test("startWorkspaceHeartbeatTimer is idempotent", async () => {
       await _resetHeartbeatServiceForTests();
-      startWorkspaceHeartbeatService();
-      startWorkspaceHeartbeatService();
+      startWorkspaceHeartbeatTimer();
+      startWorkspaceHeartbeatTimer();
       await stopWorkspaceHeartbeatService();
     });
 
     test("shutdown commits both pending changes and writes made during teardown", async () => {
       await getWorkspaceGitService(testDir).ensureInitialized();
       const before = commitWorkspaceOnShutdown("pre_stop");
-      const after = commitWorkspaceOnShutdown("post_stop");
+      const after = startWorkspaceHeartbeatService();
       const file = join(testDir, "session.txt");
       const committed = () =>
         execFileSync("git", ["show", "HEAD:session.txt"], {
