@@ -5,7 +5,6 @@ import { z } from "zod";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
-import { setIngressPublicBaseUrl } from "../config/env.js";
 import type { IpcRegisterWebhookRouteResult } from "../ipc/gateway-client.js";
 import { credentialKey } from "../security/credential-key.js";
 
@@ -86,7 +85,6 @@ describe("platform callback registration", () => {
     secureKeyStore.clear();
     setAllUnreachable(false);
     mockConfig = {};
-    setIngressPublicBaseUrl(undefined);
     delete process.env.ASSISTANT_API_KEY;
     globalThis.fetch = originalFetch;
   });
@@ -275,10 +273,11 @@ describe("platform callback registration", () => {
     ).resolves.toBe("https://my-assistant.example.com/v1/gateway/callbacks/x/");
   });
 
-  test("self-hosted registerCallbackRoute sends detected module-level callback_base_url", async () => {
+  test("self-hosted registerCallbackRoute sends normalized configured callback_base_url", async () => {
     mockIsPlatform = false;
-    mockConfig = {};
-    setIngressPublicBaseUrl("https://detected.example.com/");
+    mockConfig = {
+      ingress: { publicBaseUrl: "https://detected.example.com/" },
+    };
     mockCloudBaseUrl = "https://platform.example.com";
     mockCloudAssistantId = "22222222-3333-4444-8555-666666666666";
     secureKeyStore.set(
@@ -445,7 +444,6 @@ describe("resolveCallbackUrl resolution order", () => {
     secureKeyStore.clear();
     setAllUnreachable(false);
     mockConfig = {};
-    setIngressPublicBaseUrl(undefined);
     delete process.env.ASSISTANT_API_KEY;
     registerCalls = 0;
     ipcRegisterCalls = [];

@@ -85,7 +85,7 @@ export const homeFeedNotificationOnlyMigration: WorkspaceMigration = {
     try {
       raw = JSON.parse(readFileSync(path, "utf-8"));
     } catch (err) {
-      // Daemon startup must never block on a parse failure here. The
+      // Assistant startup must never block on a parse failure here. The
       // writer's read path also treats malformed files as empty, so
       // skipping the migration just means the next append cycle will
       // overwrite the file with a fresh v2 snapshot.

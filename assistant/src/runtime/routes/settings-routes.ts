@@ -12,7 +12,6 @@ import { z } from "zod";
 import {
   getGatewayInternalBaseUrl,
   resolveCloudBaseUrl,
-  setIngressPublicBaseUrl,
 } from "../../config/env.js";
 import {
   getConfig,
@@ -840,12 +839,6 @@ function handleUpdateIngressConfig({ body = {} }: RouteHandlerArgs) {
     saveRawConfig({ ...raw, ingress });
 
     const isEnabled = booleanParam(ingress.enabled) ?? false;
-    if (value && isEnabled) {
-      setIngressPublicBaseUrl(value);
-    } else {
-      setIngressPublicBaseUrl(undefined);
-    }
-
     return {
       enabled: isEnabled,
       publicBaseUrl: value ?? "",

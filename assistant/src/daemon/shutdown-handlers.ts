@@ -54,7 +54,7 @@ async function shutdown(): Promise<void> {
   // 30s budget: 15s reserved for Meet session teardown
   // (`MeetSessionManager.shutdownAll`), up to
   // `EMBEDDING_SHUTDOWN_BUDGET_MS` for reaping the embedding worker
-  // subprocesses, plus ~5s for the remaining daemon work (workspace commits,
+  // subprocesses, plus ~5s for the remaining Assistant work (workspace commits,
   // server drain, enrichment, telemetry, mcp, qdrant, sqlite checkpoint).
   // Without a live Meet session the rest of the shutdown routinely completes
   // in under a second, so this only changes behavior for the stuck-shutdown
@@ -148,7 +148,7 @@ export async function stopDatabase(): Promise<void> {
  * this path does only the work that matters mid-boot: fold the WAL when the
  * DB is already open (detached, so the fold survives the exit) and remove
  * the PID file when this process wrote it — ownership-checked so a duplicate
- * daemon exiting early never deletes the live daemon's PID file.
+ * Assistant process exiting early never deletes the live Assistant's PID file.
  */
 export function exitDuringStartup(code: number): void {
   if (isDbOpen()) {
@@ -186,7 +186,7 @@ function handleFatalError(err: unknown, message: string): void {
  * work — a boot that inherits a large WAL can spend minutes in DB init, and
  * without handlers a SIGTERM in that window is the default hard kill (no WAL
  * fold, no PID cleanup). Handlers stay in the minimal `exitDuringStartup`
- * mode until `setStartupComplete()` marks the daemon ready; from then on
+ * mode until `setStartupComplete()` marks the Assistant ready; from then on
  * signals run the full graceful `shutdown()`.
  */
 export function installShutdownHandlers(shutdownTasksRef: StopTask[]): void {

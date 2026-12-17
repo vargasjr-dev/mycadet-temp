@@ -1,7 +1,6 @@
 import { createHmac } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import { setIngressPublicBaseUrl } from "../config/env.js";
 import { IngressConfigSchema } from "../config/schemas/ingress.js";
 import {
   getMcpOAuthClientMetadataUrl,
@@ -50,18 +49,10 @@ describe("IngressConfigSchema", () => {
 });
 
 // ---------------------------------------------------------------------------
-// getPublicBaseUrl — fallback chain
+// getPublicBaseUrl
 // ---------------------------------------------------------------------------
 
 describe("getPublicBaseUrl", () => {
-  beforeEach(() => {
-    setIngressPublicBaseUrl(undefined);
-  });
-
-  afterEach(() => {
-    setIngressPublicBaseUrl(undefined);
-  });
-
   test("returns ingress.publicBaseUrl when set", () => {
     const result = getPublicBaseUrl({
       ingress: { publicBaseUrl: "https://ingress.example.com/" },
@@ -69,21 +60,7 @@ describe("getPublicBaseUrl", () => {
     expect(result).toBe("https://ingress.example.com");
   });
 
-  test("falls back to module-level ingress state when ingress.publicBaseUrl is empty", () => {
-    setIngressPublicBaseUrl("https://ingress-env.example.com/");
-    const result = getPublicBaseUrl({
-      ingress: { publicBaseUrl: "" },
-    });
-    expect(result).toBe("https://ingress-env.example.com");
-  });
-
-  test("falls back to module-level ingress state when config is empty", () => {
-    setIngressPublicBaseUrl("https://ingress-env.example.com");
-    const result = getPublicBaseUrl({});
-    expect(result).toBe("https://ingress-env.example.com");
-  });
-
-  test("throws when no source provides a value", () => {
+  test("throws when the configured URL is empty", () => {
     expect(() =>
       getPublicBaseUrl({
         ingress: { publicBaseUrl: "" },
@@ -91,7 +68,7 @@ describe("getPublicBaseUrl", () => {
     ).toThrow(/No public base URL configured/);
   });
 
-  test("throws when all sources are undefined", () => {
+  test("throws without ingress config", () => {
     expect(() => getPublicBaseUrl({})).toThrow(/No public base URL configured/);
   });
 
@@ -125,14 +102,6 @@ describe("getPublicBaseUrl", () => {
     expect(result).toBe("https://example.com");
   });
 
-  test("falls back to module-level state when enabled is undefined and no publicBaseUrl", () => {
-    setIngressPublicBaseUrl("https://env-fallback.example.com");
-    const result = getPublicBaseUrl({
-      ingress: { enabled: undefined, publicBaseUrl: "" },
-    });
-    expect(result).toBe("https://env-fallback.example.com");
-  });
-
   test("normalizes trailing slashes from ingress.publicBaseUrl", () => {
     const result = getPublicBaseUrl({
       ingress: { publicBaseUrl: "https://example.com///" },
@@ -146,35 +115,16 @@ describe("getPublicBaseUrl", () => {
     });
     expect(result).toBe("https://example.com");
   });
-
-  test("skips whitespace-only ingress.publicBaseUrl and falls through to module state", () => {
-    setIngressPublicBaseUrl("https://ingress-env.example.com");
-    const result = getPublicBaseUrl({
-      ingress: { publicBaseUrl: "   " },
-    });
-    expect(result).toBe("https://ingress-env.example.com");
-  });
-
-  test("normalizes trailing slashes from module-level ingress state", () => {
-    setIngressPublicBaseUrl("https://ingress-env.example.com///");
-    const result = getPublicBaseUrl({});
-    expect(result).toBe("https://ingress-env.example.com");
-  });
-
-  test("trims whitespace from module-level ingress state", () => {
-    setIngressPublicBaseUrl("  https://ingress-env.example.com  ");
-    const result = getPublicBaseUrl({});
-    expect(result).toBe("https://ingress-env.example.com");
-  });
 });
 
 describe("tryGetPublicBaseUrl", () => {
-  beforeEach(() => {
-    setIngressPublicBaseUrl(undefined);
-  });
-
-  afterEach(() => {
-    setIngressPublicBaseUrl(undefined);
+  test("clearing a configured URL does not reuse the previous URL", () => {
+    const config = {
+      ingress: { enabled: true, publicBaseUrl: "https://example.com" },
+    };
+    expect(tryGetPublicBaseUrl(config)).toBe("https://example.com");
+    config.ingress.publicBaseUrl = "   ";
+    expect(tryGetPublicBaseUrl(config)).toBeUndefined();
   });
 
   test("returns the configured public base URL", () => {
@@ -183,11 +133,6 @@ describe("tryGetPublicBaseUrl", () => {
         ingress: { publicBaseUrl: "https://ingress.example.com/" },
       }),
     ).toBe("https://ingress.example.com");
-  });
-
-  test("returns the detected module-level ingress URL", () => {
-    setIngressPublicBaseUrl("https://detected.example.com/");
-    expect(tryGetPublicBaseUrl({})).toBe("https://detected.example.com");
   });
 
   test("returns undefined when no URL is configured", () => {
@@ -208,14 +153,6 @@ describe("tryGetPublicBaseUrl", () => {
 // ---------------------------------------------------------------------------
 
 describe("Twilio URL builders use publicBaseUrl", () => {
-  beforeEach(() => {
-    setIngressPublicBaseUrl(undefined);
-  });
-
-  afterEach(() => {
-    setIngressPublicBaseUrl(undefined);
-  });
-
   test("Twilio URL builders use ingress.publicBaseUrl", () => {
     const config = {
       ingress: {
@@ -232,16 +169,6 @@ describe("Twilio URL builders use publicBaseUrl", () => {
     expect(getTwilioMediaStreamUrl(config)).toBe(
       "wss://example.com/webhooks/twilio/media-stream",
     );
-  });
-
-  test("Twilio URL builders fall back to module-level ingress state", () => {
-    setIngressPublicBaseUrl("https://ingress-env.example.com");
-
-    expect(
-      getTwilioStatusCallbackUrl({
-        ingress: { publicBaseUrl: "" },
-      }),
-    ).toBe("https://ingress-env.example.com/webhooks/twilio/status");
   });
 
   test("all URL builders share the same publicBaseUrl", () => {
@@ -407,14 +334,6 @@ function computeTwilioSignature(
 // ---------------------------------------------------------------------------
 
 describe("Ingress URL consistency between assistant and gateway", () => {
-  beforeEach(() => {
-    setIngressPublicBaseUrl(undefined);
-  });
-
-  afterEach(() => {
-    setIngressPublicBaseUrl(undefined);
-  });
-
   test("assistant callback URL and gateway signature reconstruction use same base when config is set", () => {
     const config: IngressConfig = {
       ingress: { publicBaseUrl: "https://my-tunnel.ngrok.io" },
@@ -527,35 +446,6 @@ describe("Ingress URL consistency between assistant and gateway", () => {
       authToken,
     );
     expect(recomputedWith).toBe(twilioSignature);
-  });
-
-  test("module-level state fallback produces consistent URLs across assistant and gateway", () => {
-    // When no config.ingress.publicBaseUrl is set, the assistant falls back
-    // to the module-level ingress state.
-    setIngressPublicBaseUrl("https://env-tunnel.example.com");
-
-    const config: IngressConfig = {};
-
-    // Assistant resolves the base URL from module state
-    const assistantBase = getPublicBaseUrl(config);
-    expect(assistantBase).toBe("https://env-tunnel.example.com");
-
-    // Gateway would read the same value from the workspace config file
-    // via ConfigFileCache.getString("ingress", "publicBaseUrl").
-    const gatewayIngressPublicBaseUrl = "https://env-tunnel.example.com";
-
-    // Callback URL generated by assistant
-    const callbackUrl = getTwilioVoiceWebhookUrl(config, "session-xyz");
-
-    // Gateway canonical URL reconstruction
-    const localUrl =
-      "http://127.0.0.1:7830/webhooks/twilio/voice?callSessionId=session-xyz";
-    const gatewayCanonical = reconstructGatewayCanonicalUrl(
-      gatewayIngressPublicBaseUrl,
-      localUrl,
-    );
-
-    expect(gatewayCanonical).toBe(callbackUrl);
   });
 
   test("trailing slashes are normalized consistently", () => {

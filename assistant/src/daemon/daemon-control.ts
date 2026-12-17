@@ -43,10 +43,10 @@ function isPositiveInteger(v: unknown): v is number {
 }
 
 /**
- * Read daemon timeout values directly from the config JSON file, bypassing
+ * Read Assistant timeout values directly from the config JSON file, bypassing
  * getConfig() and its ensureDataDir() side effects.
  * Falls back to hardcoded defaults on any error (missing file, malformed JSON,
- * unexpected shape) so daemon stop/start never fails due to config issues.
+ * unexpected shape) so Assistant stop/start never fails due to config issues.
  */
 function readDaemonTimeouts(): typeof DAEMON_TIMEOUT_DEFAULTS {
   try {
@@ -71,7 +71,7 @@ function readDaemonTimeouts(): typeof DAEMON_TIMEOUT_DEFAULTS {
 }
 
 /**
- * Kill the stale daemon recorded in this workspace's PID file, if any.
+ * Kill the stale Assistant recorded in this workspace's PID file, if any.
  * Only targets the exact PID from our PID file — never scans globally —
  * so isolated daemons (e.g., dev instances with a different CADET_WORKSPACE_DIR)
  * are never affected.
@@ -97,11 +97,11 @@ function killStaleDaemon(): void {
     return;
   }
 
-  // The PID file references a live cadet daemon process, but getDaemonStatus()
-  // (called earlier in startDaemon) already returns early when the daemon is
+  // The PID file references a live Assistant process, but getDaemonStatus()
+  // (called earlier in startDaemon) already returns early when the Assistant is
   // healthy. If we reach here, the recorded process is alive but non-responsive.
   try {
-    log.info({ pid }, "Killing stale daemon process from PID file");
+    log.info({ pid }, "Killing stale Assistant process from PID file");
     process.kill(pid, "SIGKILL");
   } catch {
     // Process may have exited between the check and the kill.
@@ -119,7 +119,7 @@ function isProcessRunning(pid: number): boolean {
 }
 
 /**
- * Check whether a PID belongs to a cadet daemon process. Prevents signalling
+ * Check whether a PID belongs to an Assistant process. Prevents signalling
  * an unrelated process that reused a stale PID.
  */
 function isCadetDaemonProcess(pid: number): boolean {
@@ -143,7 +143,7 @@ function healthCheckHost(host: string): string {
   return host;
 }
 
-/** Hit the daemon's HTTP /healthz endpoint. Returns true if it responds
+/** Hit the Assistant's HTTP /healthz endpoint. Returns true if it responds
  *  with HTTP 200 within the timeout — false on connection refused, timeout,
  *  or any other error. */
 async function isHttpHealthy(): Promise<boolean> {
@@ -184,8 +184,8 @@ function writePid(pid: number): void {
   if (getIsContainerized()) {
     return;
   } // Docker manages process lifecycle
-  // The launcher and the daemon can both publish the same child PID.
-  // A second daemon must not overwrite it before discovering a busy socket.
+  // The launcher and the Assistant can both publish the same child PID.
+  // A second Assistant must not overwrite it before discovering a busy socket.
   const owner = readPid();
   if (owner === pid) {
     return;
@@ -219,7 +219,7 @@ function cleanupPidFile(): void {
 }
 
 /** Only remove the PID file if it belongs to the given process. Prevents a
- *  failing second startup from deleting the PID of an already-running daemon. */
+ *  failing second startup from deleting the PID of an already-running Assistant. */
 export function cleanupPidFileIfOwner(ownerPid: number): void {
   if (getIsContainerized()) {
     return;
@@ -256,14 +256,14 @@ async function getDaemonStatus(): Promise<{
     return { running: false };
   }
   // Process is alive and is ours — verify HTTP /healthz is responsive. A
-  // deadlocked or wedged daemon will pass the PID liveness check but fail
+  // deadlocked or wedged Assistant will pass the PID liveness check but fail
   // to accept connections, and should be treated as not running so
   // killStaleDaemon() can clean it up.
   const responsive = await isHttpHealthy();
   if (!responsive) {
     log.warn(
       { pid },
-      "Daemon process alive but HTTP health check unresponsive",
+      "Assistant process alive but HTTP health check unresponsive",
     );
     return { running: false, pid };
   }
@@ -307,7 +307,7 @@ function releaseStartupLock(): void {
   }
 }
 
-// NOTE: startDaemon() is the assistant-side daemon lifecycle manager.
+// NOTE: startDaemon() is the Assistant lifecycle manager.
 // It should eventually converge with cli/src/lib/local.ts::startLocalDaemon
 // which is the CLI-side equivalent.
 async function startDaemon(): Promise<{
@@ -320,7 +320,7 @@ async function startDaemon(): Promise<{
   }
 
   // Serialize concurrent startup attempts. If another caller already holds
-  // the lock, wait for it to finish and then re-check daemon status.
+  // the lock, wait for it to finish and then re-check Assistant status.
   if (!acquireStartupLock()) {
     log.info("Another startup in progress, waiting for lock");
     const lockWaitMs = 10_000;
@@ -343,11 +343,11 @@ async function startDaemon(): Promise<{
         return { pid: recheck.pid, alreadyRunning: true };
       }
       throw new DaemonError(
-        "Timed out waiting for concurrent daemon startup to finish",
+        "Timed out waiting for concurrent Assistant startup to finish",
       );
     }
     // Acquired the lock after waiting — re-check in case the other caller
-    // already started the daemon successfully.
+    // already started the Assistant successfully.
     const recheck = await getDaemonStatus();
     if (recheck.running && recheck.pid) {
       releaseStartupLock();
@@ -366,16 +366,16 @@ async function startDaemonLocked(): Promise<{
   pid: number;
   alreadyRunning: boolean;
 }> {
-  // Kill a stale daemon recorded in this workspace's PID file (e.g., after
+  // Kill a stale Assistant process recorded in this workspace's PID file (e.g., after
   // a crash where the process is alive but non-responsive).
   killStaleDaemon();
 
-  // Ensure root + workspace dirs exist before spawning. The daemon itself
+  // Ensure root + workspace dirs exist before spawning. The Assistant itself
   // handles full ensureDataDir() during runDaemon(), but we need at least
   // the root dir for the PID file and stderr log.
   ensureDataDir();
 
-  // Spawn the daemon as a detached child process
+  // Spawn the Assistant as a detached child process
   const mainPath = resolve(import.meta.dirname ?? __dirname, "main.ts");
 
   const spawnEnv = { ...process.env };
@@ -387,7 +387,7 @@ async function startDaemonLocked(): Promise<{
   // Redirect the child's stderr to a file instead of piping it back to the
   // parent. A pipe's read end is destroyed when the parent exits, leaving
   // fd 2 broken in the child. Bun (unlike Node.js) does not ignore SIGPIPE,
-  // so any later stderr write would silently kill the daemon.
+  // so any later stderr write would silently kill the Assistant.
   const stderrPath = getDaemonStderrLogPath();
   const stderrFd = openSync(stderrPath, "w");
 
@@ -412,12 +412,12 @@ async function startDaemonLocked(): Promise<{
 
   const pid = child.pid;
   if (!pid) {
-    throw new DaemonError("Failed to start daemon: no PID returned");
+    throw new DaemonError("Failed to start Assistant: no PID returned");
   }
 
   // Wait for HTTP /healthz to respond before writing the PID file. Writing
-  // it earlier would leave an orphaned PID file if the daemon crashes during
-  // initialization — callers would think the daemon is still running.
+  // it earlier would leave an orphaned PID file if the Assistant crashes during
+  // initialization — callers would think the Assistant is still running.
   const timeouts = readDaemonTimeouts();
   const maxWait = timeouts.startupSocketWaitMs;
   const interval = 200;
@@ -429,7 +429,7 @@ async function startDaemonLocked(): Promise<{
         ? `\n${stderr}`
         : `\nCheck logs at ${getDataDir()}/logs/ for details.`;
       throw new DaemonError(
-        `Daemon exited immediately (code ${
+        `Assistant exited immediately (code ${
           childExitCode ?? "unknown"
         }).${detail}`,
       );
@@ -447,7 +447,7 @@ async function startDaemonLocked(): Promise<{
   // still track and manage the orphaned process.
   writePid(pid);
   throw new DaemonError(
-    `Daemon started but health check not responding after ${maxWait}ms`,
+    `Assistant started but health check not responding after ${maxWait}ms`,
   );
 }
 
