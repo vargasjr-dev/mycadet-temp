@@ -13,6 +13,27 @@ afterEach(() => {
   }
 });
 
+test("startup preserves another live process's PID before IPC binds", () => {
+  writeFileSync(path, String(process.ppid));
+  expect(startPidFile).toThrow(/already owned/);
+  expect(readFileSync(path, "utf8")).toBe(String(process.ppid));
+});
+
+test("startup accepts our PID published by the launcher", () => {
+  writeFileSync(path, String(process.pid));
+  const stop = startPidFile();
+  expect(readFileSync(path, "utf8")).toBe(String(process.pid));
+  stop();
+  expect(existsSync(path)).toBe(false);
+});
+
+test("startup replaces a stale PID", () => {
+  writeFileSync(path, "2147483647");
+  const stop = startPidFile();
+  expect(readFileSync(path, "utf8")).toBe(String(process.pid));
+  stop();
+});
+
 test("PID remains published until database cleanup completes", async () => {
   const closed = Promise.withResolvers<void>();
   const tasks = [startPidFile(), () => closed.promise];

@@ -496,30 +496,21 @@ async function main(): Promise<void> {
   // (config-watcher). The http-request default lives in the logger itself.
   applyModuleLogLevels(config.logFile?.levels);
 
-  // Plugins and IPC must be ready before publishing the PID, but their
-  // shutdown hooks need different lifetimes. Keep each stop independently
-  // reachable if the shutdown deadline expires.
-  let stopCes: StopTask;
-  let stopPlugins: StopTask;
-  let stopIpc: StopTask;
+  // The PID stays published until all other tasks have drained.
   const tasks: Task[] = [
-    async function startDaemonRuntime() {
-      stopCes = initializeCesClient();
-      stopPlugins = await initializePlugins();
-      await initializeProviders();
-      syncWorkspaceIdentityToPlatform();
-      syncAvatarToCloud();
-      stopIpc = await startCliIpcServer();
-      return startPidFile();
-    },
+    startPidFile,
     () => stopBackgroundServices,
     () => stopDatabase,
     () => stopRemainingServices,
-    () => stopCes,
+    initializeCesClient,
     // The monitor commits pending workspace changes after conversations drain.
     startMonitoring,
     () => stopConversations,
-    () => stopIpc,
+    initializePlugins,
+    initializeProviders,
+    syncWorkspaceIdentityToPlatform,
+    syncAvatarToCloud,
+    startCliIpcServer,
     startConfigWatcher,
     startConversationEvictor,
     startDiskPressureGuardForLifecycle,
@@ -529,8 +520,6 @@ async function main(): Promise<void> {
     startWorkflowManager,
     () => disposeAcpSessionManager,
     startSubagentManager,
-    // Plugin shutdown hooks need live sessions and IPC.
-    () => stopPlugins,
     startAppPinReconcileSweep,
     startScheduler,
     startLexicalBackfillOnUpgrade,

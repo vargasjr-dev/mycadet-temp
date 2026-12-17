@@ -12,6 +12,7 @@ import { resolve } from "node:path";
 import { getRuntimeHttpHost, getRuntimeHttpPort } from "../config/env.js";
 import { getIsContainerized } from "../config/env-registry.js";
 import { ensureBun } from "../util/bun-runtime.js";
+import { getErrorCode } from "../util/error-details.js";
 import { DaemonError } from "../util/errors.js";
 import {
   ensureDataDir,
@@ -24,6 +25,7 @@ import {
 import { getLogger } from "../util/logger.js";
 import { readRawProcessCommand } from "../util/process-table.js";
 import { isDaemonCommand } from "../util/worker-ownership.js";
+import { makeAddrInUseError } from "./startup-error.js";
 
 const log = getLogger("lifecycle");
 
@@ -111,8 +113,8 @@ function isProcessRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    return getErrorCode(err) === "EPERM";
   }
 }
 
@@ -182,7 +184,28 @@ function writePid(pid: number): void {
   if (getIsContainerized()) {
     return;
   } // Docker manages process lifecycle
-  writeFileSync(getPidPath(), String(pid));
+  // The launcher and the daemon can both publish the same child PID.
+  // A second daemon must not overwrite it before discovering a busy socket.
+  const owner = readPid();
+  if (owner === pid) {
+    return;
+  }
+  if (owner !== null) {
+    if (owner > 0 && isProcessRunning(owner)) {
+      throw makeAddrInUseError(`Workspace already owned by process ${owner}`);
+    }
+    cleanupPidFileIfOwner(owner);
+  }
+  try {
+    writeFileSync(getPidPath(), String(pid), { flag: "wx" });
+  } catch (err) {
+    if (getErrorCode(err) !== "EEXIST") {
+      throw err;
+    }
+    if (readPid() !== pid) {
+      throw makeAddrInUseError("Workspace PID file already in use", err);
+    }
+  }
 }
 
 function cleanupPidFile(): void {
