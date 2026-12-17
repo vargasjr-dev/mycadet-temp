@@ -496,19 +496,30 @@ async function main(): Promise<void> {
   // (config-watcher). The http-request default lives in the logger itself.
   applyModuleLogLevels(config.logFile?.levels);
 
-  const tasks: (Task | (() => Promise<void>))[] = [
+  // Plugins and IPC must be ready before publishing the PID, but their
+  // shutdown hooks need different lifetimes. Keep each stop independently
+  // reachable if the shutdown deadline expires.
+  let stopCes: StopTask;
+  let stopPlugins: StopTask;
+  let stopIpc: StopTask;
+  const tasks: Task[] = [
+    async function startDaemonRuntime() {
+      stopCes = initializeCesClient();
+      stopPlugins = await initializePlugins();
+      await initializeProviders();
+      syncWorkspaceIdentityToPlatform();
+      syncAvatarToCloud();
+      stopIpc = await startCliIpcServer();
+      return startPidFile();
+    },
     () => stopBackgroundServices,
     () => stopDatabase,
     () => stopRemainingServices,
-    initializeCesClient,
+    () => stopCes,
+    // The monitor commits pending workspace changes after conversations drain.
+    startMonitoring,
     () => stopConversations,
-    initializePlugins,
-    initializeProviders,
-    syncWorkspaceIdentityToPlatform,
-    syncAvatarToCloud,
-    // A duplicate daemon must fail the bind before publishing its PID.
-    startCliIpcServer,
-    startPidFile,
+    () => stopIpc,
     startConfigWatcher,
     startConversationEvictor,
     startDiskPressureGuardForLifecycle,
@@ -518,38 +529,23 @@ async function main(): Promise<void> {
     startWorkflowManager,
     () => disposeAcpSessionManager,
     startSubagentManager,
+    // Plugin shutdown hooks need live sessions and IPC.
+    () => stopPlugins,
     startAppPinReconcileSweep,
     startScheduler,
     startLexicalBackfillOnUpgrade,
     startRouteHost,
     startHeartbeatService,
     startResumeConversations,
-    startMonitoring,
     startWatcherEngine,
     // A cold embedding runtime download can take minutes.
     startEmbeddingRuntimeManager,
   ];
 
-  let stopPlugins: StopTask | undefined;
   for (const task of tasks) {
     const stop = await task();
-    if (!stop) {
-      continue;
-    }
-    if (task === startPidFile) {
-      // Keep the PID published through database teardown.
-      shutdownTasks.unshift(stop);
-    } else if (task === startMonitoring) {
-      // The monitor makes the final Git commit after conversations drain.
-      shutdownTasks.splice(shutdownTasks.indexOf(stopConversations), 0, stop);
-    } else if (task === initializePlugins) {
-      // Hooks need live sessions and IPC, even though plugins start first.
-      stopPlugins = stop;
-    } else {
+    if (stop) {
       shutdownTasks.push(stop);
-      if (task === startSubagentManager && stopPlugins) {
-        shutdownTasks.push(stopPlugins);
-      }
     }
   }
 

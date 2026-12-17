@@ -22,31 +22,14 @@ import { WorkspaceHeartbeatService } from "../workspace/heartbeat-service.js";
 
 const log = getLogger("workspace-git-heartbeat");
 
-export interface WorkspaceGitHeartbeatHandle {
-  stop(): Promise<void>;
-}
-
-let active: WorkspaceGitHeartbeatHandle | undefined;
-
-export function startWorkspaceGitHeartbeat(): WorkspaceGitHeartbeatHandle {
-  if (active) {
-    return active;
-  }
+export function startWorkspaceGitHeartbeat(): () => Promise<void> {
   getWorkspaceGitService(getWorkspaceDir());
   const heartbeat = new WorkspaceHeartbeatService();
   heartbeat.start();
   log.info("Workspace git heartbeat started in resource monitor");
 
-  async function shutdown(): Promise<void> {
-    try {
-      await heartbeat.stop();
-      await heartbeat.commitAllPending();
-    } finally {
-      active = undefined;
-    }
-  }
-
-  let stopping: Promise<void> | undefined;
-  active = { stop: () => (stopping ??= shutdown()) };
-  return active;
+  return async () => {
+    await heartbeat.stop();
+    await heartbeat.commitAllPending();
+  };
 }
