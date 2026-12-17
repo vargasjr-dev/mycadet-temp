@@ -105,7 +105,9 @@ import {
   CANCELLED_TOOL_RESULT,
   CANCELLED_UNSETTLED_TOOL_RESULT,
 } from "../tools/execution-timeout.js";
-import { ToolDefinition } from "../tools/tool-types.js";
+import { registerTool } from "../tools/registry.js";
+import { RiskLevel, ToolDefinition } from "../tools/tool-types.js";
+import type { ToolContext, ToolExecutionResult } from "../tools/types.js";
 import { resetSubagentAttributionCacheForTests } from "../usage/subagent-attribution.js";
 import { ProviderError } from "../util/errors.js";
 import { getWorkspaceDir } from "../util/layout.js";
@@ -9165,5 +9167,447 @@ describe("runAgentLoopImpl per-turn view state", () => {
 
     expect(ctx.visibleAppId).toBeUndefined();
     expect(ctx.currentTurnVisibleAppId).toBeUndefined();
+  });
+});
+
+const endTurn = (text: string): ProviderResponse => ({
+  content: [{ type: "text", text }],
+  model: "mock-model",
+  usage: { inputTokens: 1, outputTokens: 1 },
+  stopReason: "end_turn",
+});
+
+const toolUseTurn = (
+  blocks: Array<{ id: string; name: string }>,
+): ProviderResponse => ({
+  content: [
+    { type: "text", text: "working" },
+    ...blocks.map((b) => ({
+      type: "tool_use" as const,
+      id: b.id,
+      name: b.name,
+      input: {},
+    })),
+  ],
+  model: "mock-model",
+  usage: { inputTokens: 1, outputTokens: 1 },
+  stopReason: "tool_use",
+});
+
+describe("AgentLoop — exclusive tool deferral", () => {
+  // The loop reads exclusivity straight from the registry (`getTool(name)
+  // ?.exclusive`), so seed a registered tool the loop can look up. Other tool
+  // names in these turns are absent from the registry, so they read as
+  // non-exclusive — exactly the mixed state the deferral logic branches on.
+  beforeAll(() => {
+    registerTool({
+      name: "exclusive_tool",
+      description: "Exclusive test tool",
+      category: "test",
+      defaultRiskLevel: RiskLevel.Low,
+      executionTarget: "sandbox",
+      exclusive: true,
+      input_schema: { type: "object", properties: {}, required: [] },
+      async execute(
+        _input: Record<string, unknown>,
+        _context: ToolContext,
+      ): Promise<ToolExecutionResult> {
+        return { content: "ok", isError: false };
+      },
+    });
+  });
+
+  function toolResults(history: { content: ContentBlock[] }[]) {
+    return history
+      .flatMap((m) => m.content)
+      .filter(
+        (b): b is Extract<ContentBlock, { type: "tool_result" }> =>
+          b.type === "tool_result",
+      );
+  }
+
+  const baseRun = {
+    requestId: "req-excl",
+    onEvent: () => {},
+    callSite: "mainAgent" as const,
+    trust: { sourceChannel: "cadet" as const, trustClass: "unknown" as const },
+  };
+
+  test("runs the exclusive tool alone and defers sibling calls un-run", async () => {
+    const { provider } = createMockProvider([
+      toolUseTurn([
+        { id: "call-exclusive", name: "exclusive_tool" },
+        { id: "call-edit", name: "write_file" },
+      ]),
+      endTurn("done"),
+    ]);
+
+    const executed: string[] = [];
+    const loop = new AgentLoop({
+      provider,
+      systemPrompt: "sys",
+      conversationId: "excl-1",
+      tools: [
+        {
+          name: "exclusive_tool",
+          description: "",
+          input_schema: { type: "object" },
+        },
+        {
+          name: "write_file",
+          description: "",
+          input_schema: { type: "object" },
+        },
+      ],
+      toolExecutor: async (name) => {
+        executed.push(name);
+        return { content: `ran ${name}`, isError: false };
+      },
+    });
+
+    const { history } = await loop.run({
+      ...baseRun,
+      messages: [{ role: "user", content: [{ type: "text", text: "do it" }] }],
+    });
+
+    // Only the exclusive tool actually executed.
+    expect(executed).toEqual(["exclusive_tool"]);
+
+    const results = toolResults(history);
+    const exclusiveResult = results.find(
+      (b) => b.tool_use_id === "call-exclusive",
+    )!;
+    const editResult = results.find((b) => b.tool_use_id === "call-edit")!;
+
+    // The exclusive tool ran; the sibling came back un-run (not an error) so the
+    // model can re-issue it after reading the guidance.
+    expect(exclusiveResult.content).toBe("ran exclusive_tool");
+    expect(editResult.content).toContain("not run");
+    expect(editResult.content).toContain("exclusive_tool");
+    expect(editResult.is_error).toBe(false);
+  });
+
+  test("runs sibling tools normally when no exclusive tool is present", async () => {
+    const { provider } = createMockProvider([
+      toolUseTurn([
+        { id: "call-read", name: "read_file" },
+        { id: "call-write", name: "write_file" },
+      ]),
+      endTurn("done"),
+    ]);
+
+    const executed: string[] = [];
+    const loop = new AgentLoop({
+      provider,
+      systemPrompt: "sys",
+      conversationId: "excl-2",
+      tools: [
+        {
+          name: "read_file",
+          description: "",
+          input_schema: { type: "object" },
+        },
+        {
+          name: "write_file",
+          description: "",
+          input_schema: { type: "object" },
+        },
+      ],
+      toolExecutor: async (name) => {
+        executed.push(name);
+        return { content: `ran ${name}`, isError: false };
+      },
+    });
+
+    const { history } = await loop.run({
+      ...baseRun,
+      messages: [{ role: "user", content: [{ type: "text", text: "do it" }] }],
+    });
+
+    // Both non-exclusive tools ran; nothing was deferred.
+    expect(executed.sort()).toEqual(["read_file", "write_file"]);
+    for (const result of toolResults(history)) {
+      expect(result.content).not.toContain("not run");
+    }
+  });
+});
+
+describe("AgentLoop — provider-native web search gate", () => {
+  const baseRun = {
+    requestId: "req-web",
+    onEvent: () => {},
+    callSite: "subagentSpawn" as const,
+    trust: { sourceChannel: "cadet" as const, trustClass: "unknown" as const },
+  };
+
+  const userMessages = [
+    {
+      role: "user" as const,
+      content: [{ type: "text" as const, text: "advise" }],
+    },
+  ];
+
+  /** Build a tool-less loop (mirrors the advisor consult) with the given flag. */
+  function buildAdvisorLoop(
+    provider: Provider,
+    enableNativeWebSearch: boolean,
+  ): AgentLoop {
+    return new AgentLoop({
+      provider,
+      systemPrompt: "advisor system",
+      conversationId: "advisor-1",
+      // Tool-less for client tools — exactly the advisor role's empty allowlist.
+      config: { enableNativeWebSearch },
+    });
+  }
+
+  test("attaches the native web_search server tool when the provider supports it", async () => {
+    const { provider, calls } = createMockProvider([endTurn("guidance")]);
+    provider.supportsNativeWebSearch = true;
+
+    const loop = buildAdvisorLoop(provider, true);
+    await loop.run({ ...baseRun, messages: userMessages });
+
+    expect(calls).toHaveLength(1);
+    const sent = calls[0];
+    // The native web_search SERVER tool is the only tool surfaced.
+    expect(sent.tools?.map((t) => t.name)).toEqual(["web_search"]);
+    // tool_choice is forced to auto so the model may invoke the search.
+    expect(sent.options?.config?.tool_choice).toEqual({ type: "auto" });
+  });
+
+  test("attaches nothing on a non-native provider (consult stays tool-less)", async () => {
+    const { provider, calls } = createMockProvider([endTurn("guidance")]);
+    // supportsNativeWebSearch is absent (falsy) — a non-native provider.
+
+    const loop = buildAdvisorLoop(provider, true);
+    await loop.run({ ...baseRun, messages: userMessages });
+
+    expect(calls).toHaveLength(1);
+    const sent = calls[0];
+    // No web_search tool surfaced — no client tool the one-shot consult can't run.
+    expect(sent.tools).toBeUndefined();
+    // No tool_choice forced when nothing is attached.
+    expect(sent.options?.config?.tool_choice).toBeUndefined();
+  });
+
+  test("attaches nothing when the flag is off, even on a native provider", async () => {
+    const { provider, calls } = createMockProvider([endTurn("guidance")]);
+    provider.supportsNativeWebSearch = true;
+
+    const loop = buildAdvisorLoop(provider, false);
+    await loop.run({ ...baseRun, messages: userMessages });
+
+    expect(calls).toHaveLength(1);
+    const sent = calls[0];
+    expect(sent.tools).toBeUndefined();
+    expect(sent.options?.config?.tool_choice).toBeUndefined();
+  });
+
+  test("does not duplicate web_search when a tool of that name is already present", async () => {
+    const { provider, calls } = createMockProvider([endTurn("guidance")]);
+    provider.supportsNativeWebSearch = true;
+
+    // A loop that already exposes a `web_search` client tool (e.g. researcher
+    // role). The gate must not append a second `web_search` entry.
+    const loop = new AgentLoop({
+      provider,
+      systemPrompt: "sys",
+      conversationId: "advisor-dup",
+      config: { enableNativeWebSearch: true },
+      tools: [
+        {
+          name: "web_search",
+          description: "",
+          input_schema: { type: "object" },
+        },
+      ],
+    });
+    await loop.run({ ...baseRun, messages: userMessages });
+
+    const sent = calls[0];
+    expect(sent.tools?.filter((t) => t.name === "web_search")).toHaveLength(1);
+  });
+
+  // ── Routed capability drives the decision (not the static default) ────────
+
+  test("false positive: static flag is native but the ROUTED target is not — attaches nothing", async () => {
+    const { provider, calls } = createMockProvider([endTurn("guidance")]);
+    // The construction-time default supports native search…
+    provider.supportsNativeWebSearch = true;
+    // …but the advisorProfile routes `subagentSpawn` to a provider/model that
+    // does NOT. The routing-aware probe wins, so no unexecutable client tool is
+    // surfaced to the otherwise tool-less advisor.
+    provider.supportsNativeWebSearchFor = () => false;
+
+    const loop = buildAdvisorLoop(provider, true);
+    await loop.run({ ...baseRun, messages: userMessages });
+
+    const sent = calls[0];
+    expect(sent.tools).toBeUndefined();
+    expect(sent.options?.config?.tool_choice).toBeUndefined();
+  });
+
+  test("false negative: static flag is non-native but the ROUTED target is — attaches the tool", async () => {
+    const { provider, calls } = createMockProvider([endTurn("guidance")]);
+    // The construction-time default lacks native search (flag absent/falsy)…
+    // …but the advisorProfile routes to a provider/model that has it.
+    provider.supportsNativeWebSearchFor = () => true;
+
+    const loop = buildAdvisorLoop(provider, true);
+    await loop.run({ ...baseRun, messages: userMessages });
+
+    const sent = calls[0];
+    expect(sent.tools?.map((t) => t.name)).toEqual(["web_search"]);
+    expect(sent.options?.config?.tool_choice).toEqual({ type: "auto" });
+  });
+
+  test("the routing probe receives the loop's callSite", async () => {
+    const { provider, calls } = createMockProvider([endTurn("guidance")]);
+    const probeOptions: (SendMessageOptions | undefined)[] = [];
+    provider.supportsNativeWebSearchFor = (o) => {
+      probeOptions.push(o);
+      return true;
+    };
+
+    const loop = buildAdvisorLoop(provider, true);
+    await loop.run({ ...baseRun, messages: userMessages });
+
+    expect(calls).toHaveLength(1);
+    // The probe is resolved against the same callSite the dispatch uses
+    // (`subagentSpawn` per `baseRun`), so the routed (provider, model) matches.
+    expect(probeOptions[0]?.config?.callSite).toBe("subagentSpawn");
+  });
+});
+
+describe("AgentLoop: duplicate tool_use ids", () => {
+  function blocksOfType<T extends ContentBlock["type"]>(
+    history: Array<{ content: ContentBlock[] }>,
+    type: T,
+  ): Array<Extract<ContentBlock, { type: T }>> {
+    return history
+      .flatMap((m) => m.content)
+      .filter((b): b is Extract<ContentBlock, { type: T }> => b.type === type);
+  }
+
+  function buildLoop(
+    provider: ReturnType<typeof createMockProvider>["provider"],
+    conversationId: string,
+    executed: string[],
+  ) {
+    return new AgentLoop({
+      provider,
+      systemPrompt: "sys",
+      conversationId,
+      tools: [
+        {
+          name: "read_file",
+          description: "",
+          input_schema: { type: "object" },
+        },
+      ],
+      toolExecutor: async (name) => {
+        executed.push(name);
+        return { content: `ran ${name}`, isError: false };
+      },
+    });
+  }
+
+  const baseRun = {
+    requestId: "req-dedup",
+    onEvent: () => {},
+    callSite: "mainAgent" as const,
+    trust: { sourceChannel: "cadet" as const, trustClass: "unknown" as const },
+    messages: [
+      {
+        role: "user" as const,
+        content: [{ type: "text" as const, text: "go" }],
+      },
+    ],
+  };
+
+  /** A call the provider emits twice under one id runs a single time. */
+  test("executes a call id once when the provider emits it twice", async () => {
+    // GIVEN a provider turn carrying the same tool_use id twice
+    const { provider } = createMockProvider([
+      toolUseTurn([
+        { id: "call-dup", name: "read_file" },
+        { id: "call-dup", name: "read_file" },
+      ]),
+      endTurn("done"),
+    ]);
+
+    // WHEN the loop runs the turn
+    const executed: string[] = [];
+    const toolUseEventIds: string[] = [];
+    const { history } = await buildLoop(provider, "dedup-1", executed).run({
+      ...baseRun,
+      onEvent: (event) => {
+        if (event.type === "tool_use") {
+          toolUseEventIds.push(event.id);
+        }
+      },
+    });
+
+    // THEN the tool runs once and the client sees one tool_use
+    expect(executed).toEqual(["read_file"]);
+    expect(toolUseEventIds).toEqual(["call-dup"]);
+
+    // AND history stays well-formed: providers require one tool_result per
+    // tool_use id, so the coalesced copy must not survive into history.
+    const toolUses = blocksOfType(history, "tool_use");
+    expect(toolUses.map((b) => b.id)).toEqual(["call-dup"]);
+    const results = blocksOfType(history, "tool_result");
+    expect(results.map((b) => b.tool_use_id)).toEqual(["call-dup"]);
+    expect(results[0]!.content).toBe("ran read_file");
+    expect(results[0]!.is_error).toBe(false);
+  });
+
+  /** Two independent calls of one tool are not collapsed by name. */
+  test("runs repeat calls of one tool when their ids differ", async () => {
+    // GIVEN a provider turn calling one tool twice under distinct ids
+    const { provider } = createMockProvider([
+      toolUseTurn([
+        { id: "call-a", name: "read_file" },
+        { id: "call-b", name: "read_file" },
+      ]),
+      endTurn("done"),
+    ]);
+
+    // WHEN the loop runs the turn
+    const executed: string[] = [];
+    const { history } = await buildLoop(provider, "dedup-2", executed).run(
+      baseRun,
+    );
+
+    // THEN both calls execute and each gets its own result
+    expect(executed).toEqual(["read_file", "read_file"]);
+    expect(
+      blocksOfType(history, "tool_result").map((b) => b.tool_use_id),
+    ).toEqual(["call-a", "call-b"]);
+  });
+
+  /** An id-less call still executes, under a generated id. */
+  test("assigns a call id when the provider emits a tool_use without one", async () => {
+    // GIVEN a provider turn whose tool_use block carries no id
+    const { provider } = createMockProvider([
+      toolUseTurn([{ id: "", name: "read_file" }]),
+      endTurn("done"),
+    ]);
+
+    // WHEN the loop runs the turn
+    const executed: string[] = [];
+    const { history } = await buildLoop(provider, "dedup-3", executed).run(
+      baseRun,
+    );
+
+    // THEN the call executes under a generated id its result correlates to
+    expect(executed).toEqual(["read_file"]);
+    const toolUses = blocksOfType(history, "tool_use");
+    expect(toolUses).toHaveLength(1);
+    expect(toolUses[0]!.id.length).toBeGreaterThan(0);
+    expect(
+      blocksOfType(history, "tool_result").map((b) => b.tool_use_id),
+    ).toEqual([toolUses[0]!.id]);
   });
 });

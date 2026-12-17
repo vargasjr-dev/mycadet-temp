@@ -86,15 +86,15 @@ function seedGatewayGuardian(
   });
 }
 
-import type {
-  SimGuardianDelivery,
-  SimGuardianRequest,
-} from "../__tests__/guardian-gateway-sim.js";
 import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import { bridgeState } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import type {
+  SimGuardianDelivery,
+  SimGuardianRequest,
+} from "../test-support/guardian-gateway-sim.js";
 import {
   maybeNotifyGuardianOfAdmittedContact,
   notifyGuardianOfAccessRequest,

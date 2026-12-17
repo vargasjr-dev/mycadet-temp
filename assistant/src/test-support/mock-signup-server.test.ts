@@ -600,12 +600,11 @@ describe("MockSignupServer", () => {
 
       const s3 = await postForm(`${baseUrl}/signup/step3`, { code }, cookies);
       cookies = extractCookies(s3, cookies);
-      const s4 = await postForm(
+      await postForm(
         `${baseUrl}/signup/step4`,
         { captcha_solved: "true" },
         cookies,
       );
-      cookies = extractCookies(s4, cookies);
     }
 
     const accts = server.getAccounts();

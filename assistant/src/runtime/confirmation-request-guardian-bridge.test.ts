@@ -65,9 +65,9 @@ mock.module(
   () => gatewayGuardianRequestsStoreBridge,
 );
 
-import type { SimGuardianRequest } from "../__tests__/guardian-gateway-sim.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { initializeDb } from "../persistence/db-init.js";
+import type { SimGuardianRequest } from "../test-support/guardian-gateway-sim.js";
 import { bridgeConfirmationRequestToGuardian } from "./confirmation-request-guardian-bridge.js";
 
 await initializeDb();

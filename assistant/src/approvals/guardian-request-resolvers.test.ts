@@ -13,7 +13,6 @@ import {
 import { GuardianRequestWire } from "@mycadet/gateway-client";
 import { z } from "zod";
 
-import { createGuardianGatewaySim } from "../__tests__/guardian-gateway-sim.js";
 import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
@@ -24,6 +23,7 @@ import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { serializeRequesterSignals } from "../runtime/introduction-policy.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
+import { createGuardianGatewaySim } from "../test-support/guardian-gateway-sim.js";
 import { getObjectProperty } from "../util/object.js";
 import { applyGuardianDecision } from "./guardian-decision-primitive.js";
 import type {

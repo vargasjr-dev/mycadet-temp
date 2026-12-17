@@ -8,7 +8,6 @@ import {
   test,
 } from "bun:test";
 
-import type { SimGuardianRequest } from "../__tests__/guardian-gateway-sim.js";
 import {
   bridgeState,
   gatewayGuardianRequestsStoreBridge,
@@ -21,6 +20,7 @@ import {
 } from "../notifications/guardian-delivery-recorder.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
+import type { SimGuardianRequest } from "../test-support/guardian-gateway-sim.js";
 import { withdrawGuardianRequestCards } from "./guardian-card-withdrawal.js";
 
 const withdrawSlackApprovalCard = mock(

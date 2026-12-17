@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { createGuardianGatewaySim } from "./guardian-gateway-sim.js";
 
-import "./test-preload.js";
-
 /**
  * Pins the simulator to the gateway's authorization-lifecycle contract.
  * Fifteen assistant suites prove behavior against this sim, so a sim whose
