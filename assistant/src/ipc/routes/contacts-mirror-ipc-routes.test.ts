@@ -1082,26 +1082,34 @@ describe("contacts_mirror_upsert_full", () => {
   // ── assistant_contact_metadata upsert ─────────────────────────────────
 
   test("metadata upsert: insert then conflict-update, assistant contactType only", () => {
+    const gatewayUrl = "https://gateway.example";
+    const initial = { assistantId: "a1", gatewayUrl };
+    const updated = { assistantId: "a2", gatewayUrl };
     upsertFull({
       contactId: "co-bot",
       displayName: "Bot",
       contactType: "assistant",
-      assistantMetadata: { species: "cadet", metadata: { assistantId: "a1" } },
+      assistantMetadata: { species: "cadet", metadata: initial },
     });
     expect(metadataRow("co-bot")).toEqual({
       species: "cadet",
-      metadata: JSON.stringify({ assistantId: "a1" }),
+      metadata: JSON.stringify(initial),
     });
 
     // Second call updates in place (ON CONFLICT DO UPDATE).
     upsertFull({
       contactId: "co-bot",
       contactType: "assistant",
-      assistantMetadata: { species: "cadet", metadata: { assistantId: "a2" } },
+      assistantMetadata: { species: "cadet", metadata: updated },
     });
     expect(metadataRow("co-bot")).toEqual({
       species: "cadet",
-      metadata: JSON.stringify({ assistantId: "a2" }),
+      metadata: JSON.stringify(updated),
+    });
+    expect(contactStore.getAssistantContactMetadata("co-bot")).toEqual({
+      contactId: "co-bot",
+      species: "cadet",
+      metadata: updated,
     });
   });
 
