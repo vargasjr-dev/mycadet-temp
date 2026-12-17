@@ -14,7 +14,7 @@
  * unref'd so it never holds a process open.
  */
 
-import type { LogFileConfig } from "../util/logger.js";
+import type { LogFileConfig } from "../config/schemas/logging.js";
 import { getLogger, pruneOldLogFiles } from "../util/logger.js";
 
 const log = getLogger("log-retention-sweeper");
@@ -31,7 +31,7 @@ const LOG_RETENTION_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
  * (retention itself short-circuits on `retentionDays <= 0`).
  */
 export function startLogRetentionSweeper(
-  config: LogFileConfig | { dir?: string; retentionDays: number },
+  config: Pick<LogFileConfig, "dir" | "retentionDays">,
 ): LogRetentionSweeperHandle {
   if (!config.dir) {
     return { stop() {} };

@@ -79,7 +79,7 @@ import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { ensureByokDefaultProfiles } from "./workspace/byok-default-profile-ensure.js";
 import { startCommitEnrichmentService } from "./workspace/commit-message-enrichment-service.js";
-import { ensureCompleteCustomProfiles } from "./workspace/custom-profile-ensure.js";
+import { initializeCustomProfiles } from "./workspace/custom-profile-ensure.js";
 import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
 import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
 
@@ -126,25 +126,13 @@ async function main(): Promise<void> {
 
   setDbMigrating();
 
-  // Materialize partial custom profiles BEFORE any transport binds: routes
-  // are gated on DB readiness, not on the config-shaping steps further down,
-  // so a fast-reconnecting client could otherwise resolve a turn against a
-  // partial profile in the window between readiness and the post-seed
-  // ensure call below. Sync, DB-free, and idempotent.
-  try {
-    ensureCompleteCustomProfiles(getWorkspaceDir());
-  } catch (err) {
-    log.warn(
-      { err },
-      "Pre-transport custom profile materialization failed — continuing startup",
-    );
-  }
-
   // The PID stays published until all other tasks have drained.
   const tasks: Task[] = [
     startPidFile,
     () => stopBackgroundServices,
     () => stopDatabase,
+    // Complete restored or manually edited profiles before any request can resolve them.
+    initializeCustomProfiles,
     startBrowserManager,
     // Serve health probes while migrations run. Drain HTTP before SQLite.
     startRuntimeHttpServer,
@@ -478,12 +466,7 @@ async function initializeWorkspace(): Promise<void> {
     log.warn({ err }, "Inference profile seeding failed — continuing startup");
   }
 
-  // Runs on every boot, after the default-provider ensure (it keys off
-  // the llm.default blob) and before custom-profile materialization (so
-  // copies it retires this boot are never pointlessly materialized first;
-  // its comparison normalizes both sides through the same completion, so
-  // ordering is not correctness-bearing).
-  // See workspace/byok-default-profile-ensure.ts for the full rationale.
+  // BYOK conversion compares completed profiles against the seeded default.
   try {
     ensureByokDefaultProfiles(getWorkspaceDir());
     log.info("BYOK default profile ensure pass complete");
@@ -491,20 +474,6 @@ async function initializeWorkspace(): Promise<void> {
     log.warn(
       { err },
       "BYOK default profile ensure pass failed; continuing startup",
-    );
-  }
-
-  // Runs on every boot, after the overlay merge and profile seeding and
-  // before the first getConfig(), so no resolution ever sees a partial
-  // custom profile. See workspace/custom-profile-ensure.ts for why this is
-  // an ensure pass rather than a workspace migration.
-  try {
-    ensureCompleteCustomProfiles(getWorkspaceDir());
-    log.info("Custom profile materialization ensure pass complete");
-  } catch (err) {
-    log.warn(
-      { err },
-      "Custom profile materialization ensure pass failed — continuing startup",
     );
   }
 }

@@ -40,6 +40,8 @@ afterAll(() => {
 });
 
 import { CADET_CLOUD_PROVIDER } from "../providers/cadet-model-routing.js";
+import { ensureByokDefaultProfiles } from "../workspace/byok-default-profile-ensure.js";
+import { initializeCustomProfiles } from "../workspace/custom-profile-ensure.js";
 import { invalidateConfigCache } from "./loader.js";
 import { LLMSchema } from "./schemas/llm.js";
 import {
@@ -94,6 +96,27 @@ describe("seedInferenceProfiles / llm.default", () => {
   afterEach(() => {
     delete process.env.IS_CLOUD;
     invalidateConfigCache();
+  });
+
+  test("a restored custom profile stays complete through seeding and BYOK cleanup", () => {
+    writeConfig({
+      llm: {
+        default: { provider: "anthropic", maxTokens: 12345 },
+        profiles: { restored: { model: "claude-haiku-4-5-20251001" } },
+      },
+    });
+
+    initializeCustomProfiles();
+    const restored = LLMSchema.parse(readLLM()).profiles.restored;
+    expect(restored).toMatchObject({
+      model: "claude-haiku-4-5-20251001",
+      provider: "anthropic",
+      maxTokens: 12345,
+    });
+
+    seedInferenceProfiles();
+    ensureByokDefaultProfiles(WORKSPACE_DIR);
+    expect(LLMSchema.parse(readLLM()).profiles.restored).toEqual(restored);
   });
 
   test("platform hatch writes cadet", () => {

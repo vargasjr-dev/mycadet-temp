@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
 
+import { LogFileConfigSchema } from "../config/schemas/logging.js";
 import { getLogger, initLogger, LOG_FILE_PATTERN } from "./logger.js";
 
 const LOG_FILE_WAIT_MS = 2_000;
@@ -36,7 +37,7 @@ afterAll(() => {
   // Detach the module-level rootLogger from the temp dirs we're about to
   // delete. Without this, a later flush (or the test runner's shutdown)
   // could try to write into a removed directory.
-  initLogger({ dir: undefined, retentionDays: 0 });
+  initLogger(LogFileConfigSchema.parse({}));
   rmSync(dirA, { recursive: true, force: true });
   rmSync(dirB, { recursive: true, force: true });
 });
@@ -45,7 +46,7 @@ describe("getLogger() proxy rebind", () => {
   test("a proxy created BEFORE initLogger() still routes to the post-init root", async () => {
     const log = getLogger("early-binding");
 
-    initLogger({ dir: dirA, retentionDays: 0 });
+    initLogger(LogFileConfigSchema.parse({ dir: dirA }));
 
     log.info("first: should land in dirA");
 
@@ -53,12 +54,12 @@ describe("getLogger() proxy rebind", () => {
   });
 
   test("subsequent log calls follow rootLogger swaps from initLogger()", async () => {
-    initLogger({ dir: dirA, retentionDays: 0 });
+    initLogger(LogFileConfigSchema.parse({ dir: dirA }));
     const log = getLogger("rebind-target");
     log.info("warm-up against dirA so the child is cached");
     await waitForDailyLogFile(dirA);
 
-    initLogger({ dir: dirB, retentionDays: 0 });
+    initLogger(LogFileConfigSchema.parse({ dir: dirB }));
     log.info("post-swap: should land in dirB if the proxy rebound");
 
     await waitForDailyLogFile(dirB);
@@ -72,7 +73,8 @@ function exerciseLogger(workspace: string): void {
     [
       "-e",
       `
-      import { getLogger, applyModuleLogLevels } from ${JSON.stringify(join(import.meta.dir, "logger.ts"))};
+      import { LogFileConfigSchema } from "../config/schemas/logging.js";
+import { getLogger, applyModuleLogLevels } from ${JSON.stringify(join(import.meta.dir, "logger.ts"))};
       const log = getLogger("db-init");
       log.info("hidden-at-boot");
       getLogger("startup").info("visible-at-boot");

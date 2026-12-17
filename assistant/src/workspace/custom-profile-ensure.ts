@@ -8,10 +8,22 @@ import {
   mergePreservingUnknownKeys,
 } from "../config/profile-materialization.js";
 import { LLMConfigBase, ProfileEntry } from "../config/schemas/llm.js";
+import { getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { isPlainObject } from "../util/object.js";
 
 const log = getLogger("custom-profile-ensure");
+
+export function initializeCustomProfiles(): void {
+  try {
+    ensureCompleteCustomProfiles(getWorkspaceDir());
+  } catch (err) {
+    log.warn(
+      { err },
+      "Custom profile materialization failed — continuing startup",
+    );
+  }
+}
 
 // Materializes partial custom profiles into complete overrides on every boot.
 //
@@ -21,11 +33,8 @@ const log = getLogger("custom-profile-ensure");
 // are frozen self-contained snapshots that may not import it (see
 // workspace/migrations/AGENTS.md). Using the live helper keeps this pass and
 // the write-path normalization in `commitConfigWrite` identical by
-// construction. Running
-// unconditionally each boot also covers configs restored from backups
-// and entries injected after the migration registry checkpoints — and it
-// completes before the first `getConfig()`, so no resolution ever sees a
-// partial custom profile.
+// construction. Running before HTTP starts also covers restored backups and
+// manual edits before clients can resolve a partial profile.
 //
 // Idempotent and write-avoidant: entries that are already complete (and mix
 // profiles, managed-source entries, and entries that do not parse as a
