@@ -54,11 +54,15 @@ beforeEach(() => {
 });
 
 describe("startRouteHost", () => {
-  test("is a no-op when the route host is disabled", async () => {
+  test("skips pre-warming when disabled but stops a host started later", async () => {
     enabled = false;
-    startRouteHost();
-    await Promise.resolve();
+    const stop = await startRouteHost();
     expect(spawnArgs).toHaveLength(0);
+    stopStatus = { status: "running", pid: 555 };
+    if (stop) {
+      await stop();
+    }
+    expect(stopCalls).toBe(1);
   });
 
   test("spawns the host as a daemon child when enabled", async () => {

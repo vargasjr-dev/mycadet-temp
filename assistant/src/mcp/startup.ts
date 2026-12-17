@@ -45,7 +45,7 @@ export async function startConfiguredMcpServers(): Promise<StopTask> {
     const mcpConfig = buildEffectiveMcpConfig(loadWorkspaceMcpConfig());
     const configuredServerCount = Object.keys(mcpConfig.servers).length;
     if (configuredServerCount === 0) {
-      return () => {};
+      return stopMcpServerManager;
     }
 
     const manager = getMcpServerManager();
@@ -78,7 +78,7 @@ export async function startConfiguredMcpServers(): Promise<StopTask> {
     );
   }
   lastStartSnapshot = snapshot;
-  return () => getMcpServerManager().stop();
+  return stopMcpServerManager;
 }
 
 /**

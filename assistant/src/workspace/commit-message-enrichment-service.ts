@@ -315,6 +315,17 @@ export class CommitEnrichmentService {
 /** Singleton enrichment service instance. */
 let enrichmentService: CommitEnrichmentService | null = null;
 
+export function startCommitEnrichmentService(): () => Promise<void> {
+  const service = getEnrichmentService();
+  return async () => {
+    try {
+      await service.shutdown();
+    } catch (err) {
+      log.warn({ err }, "Enrichment service shutdown failed (non-fatal)");
+    }
+  };
+}
+
 /**
  * Get the global enrichment service singleton.
  * Created lazily on first access.

@@ -4,7 +4,7 @@ process.title = "cadet-assistant";
 import { type StopTask, type Task } from "@mycadet/shared/lifecycle";
 import { config as dotenvConfig } from "dotenv";
 
-import { disposeAcpSessionManager } from "./acp/index.js";
+import { startAcpSessionManager } from "./acp/index.js";
 import { startAppPinReconcileSweep } from "./apps/app-pin-reconciler.js";
 import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
 import { reconcileCallsOnStartup } from "./calls/call-recovery.js";
@@ -17,8 +17,7 @@ import { getConfig } from "./config/loader.js";
 import { seedInferenceProfiles } from "./config/seed-inference-profiles.js";
 import { initializeCesClient } from "./credential-execution/ces-runtime.js";
 import { startConfigWatcher } from "./daemon/config-watcher.js";
-import { startConversationEvictor } from "./daemon/conversation-evictor.js";
-import { stopConversations } from "./daemon/conversation-store.js";
+import { startConversationStore } from "./daemon/conversation-store.js";
 import { startPidFile } from "./daemon/daemon-control.js";
 import {
   setDbMigrating,
@@ -39,12 +38,12 @@ import {
   installShutdownHandlers,
   stopBackgroundServices,
   stopDatabase,
-  stopRemainingServices,
 } from "./daemon/shutdown-handlers.js";
 import { emitError } from "./daemon/startup-error.js";
 import { startHeartbeatService } from "./heartbeat/heartbeat-service.js";
 import { backfillRelationshipStateIfMissing } from "./home/relationship-state-writer.js";
 import { startCliIpcServer } from "./ipc/assistant-server.js";
+import { startConfiguredMcpServers } from "./mcp/startup.js";
 import { startMonitoring } from "./monitoring/control.js";
 import { recordDaemonBootTime } from "./monitoring/daemon-boot-time.js";
 import { backfillManualTokenConnections } from "./oauth/manual-token-connection.js";
@@ -68,6 +67,7 @@ import {
 import { markCurrentProcessAsMain } from "./runtime/process-role.js";
 import { startScheduler } from "./schedule/scheduler.js";
 import { startSubagentManager } from "./subagent/manager.js";
+import { startBrowserManager } from "./tools/browser/browser-manager.js";
 import {
   ensureDataDir,
   getDotEnvPath,
@@ -80,6 +80,7 @@ import { drainOrphanedWatchTimelineEntries } from "./watch/watch-timeline.js";
 import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { ensureByokDefaultProfiles } from "./workspace/byok-default-profile-ensure.js";
+import { startCommitEnrichmentService } from "./workspace/commit-message-enrichment-service.js";
 import { ensureCompleteCustomProfiles } from "./workspace/custom-profile-ensure.js";
 import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
 import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
@@ -141,12 +142,58 @@ async function main(): Promise<void> {
     );
   }
 
-  // Start the runtime HTTP server early so /healthz answers ASAP. Throws on
-  // EADDRINUSE to abort startup: another process holds the port every HTTP
-  // client (and the gateway's /v1/* proxy) targets, so an IPC-only daemon
-  // would look healthy while all HTTP traffic 502s.
-  await startRuntimeHttpServer();
+  // The PID stays published until all other tasks have drained.
+  const tasks: Task[] = [
+    startPidFile,
+    () => stopBackgroundServices,
+    () => stopDatabase,
+    startBrowserManager,
+    // Serve health probes while migrations run. Drain HTTP before SQLite.
+    startRuntimeHttpServer,
+    initializeWorkspace,
+    startCommitEnrichmentService,
+    initializeCesClient,
+    // The monitor commits pending workspace changes after conversations drain.
+    startMonitoring,
+    startConversationStore,
+    initializePlugins,
+    initializeProviders,
+    syncWorkspaceIdentityToPlatform,
+    syncAvatarToCloud,
+    startCliIpcServer,
+    startConfiguredMcpServers,
+    startConfigWatcher,
+    startDiskPressureGuardForLifecycle,
+    startResourcePressureGuardForLifecycle,
+    startOrphanReaper,
+    startEventLoopWatchdog,
+    startWorkflowManager,
+    startAcpSessionManager,
+    startSubagentManager,
+    startAppPinReconcileSweep,
+    startScheduler,
+    startLexicalBackfillOnUpgrade,
+    startRouteHost,
+    startHeartbeatService,
+    startResumeConversations,
+    startWatcherEngine,
+    // A cold embedding runtime download can take minutes.
+    startEmbeddingRuntimeManager,
+  ];
 
+  for (const task of tasks) {
+    const stop = await task();
+    if (stop) {
+      shutdownTasks.push(stop);
+    }
+  }
+
+  setStartupComplete();
+
+  log.info({ durationMs: Date.now() - startupStartedAt }, "Assistant started");
+}
+
+async function initializeWorkspace(): Promise<void> {
   // Warms the configured-probe cache (credential reads only, no DB). Fired
   // immediately after the transport binds, ahead of DB init and readiness,
   // so an urgent signal arriving the moment requests are admitted is not
@@ -495,52 +542,6 @@ async function main(): Promise<void> {
   // Log-level overrides from config apply at boot and hot-apply on change
   // (config-watcher). The http-request default lives in the logger itself.
   applyModuleLogLevels(config.logFile?.levels);
-
-  // The PID stays published until all other tasks have drained.
-  const tasks: Task[] = [
-    startPidFile,
-    () => stopBackgroundServices,
-    () => stopDatabase,
-    () => stopRemainingServices,
-    initializeCesClient,
-    // The monitor commits pending workspace changes after conversations drain.
-    startMonitoring,
-    () => stopConversations,
-    initializePlugins,
-    initializeProviders,
-    syncWorkspaceIdentityToPlatform,
-    syncAvatarToCloud,
-    startCliIpcServer,
-    startConfigWatcher,
-    startConversationEvictor,
-    startDiskPressureGuardForLifecycle,
-    startResourcePressureGuardForLifecycle,
-    startOrphanReaper,
-    startEventLoopWatchdog,
-    startWorkflowManager,
-    () => disposeAcpSessionManager,
-    startSubagentManager,
-    startAppPinReconcileSweep,
-    startScheduler,
-    startLexicalBackfillOnUpgrade,
-    startRouteHost,
-    startHeartbeatService,
-    startResumeConversations,
-    startWatcherEngine,
-    // A cold embedding runtime download can take minutes.
-    startEmbeddingRuntimeManager,
-  ];
-
-  for (const task of tasks) {
-    const stop = await task();
-    if (stop) {
-      shutdownTasks.push(stop);
-    }
-  }
-
-  setStartupComplete();
-
-  log.info({ durationMs: Date.now() - startupStartedAt }, "Assistant started");
 }
 
 main().catch((err) => {

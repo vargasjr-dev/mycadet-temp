@@ -1010,3 +1010,8 @@ class BrowserManager {
 }
 
 export const browserManager = new BrowserManager();
+
+/** Browser contexts remain lazy until the first tool request. */
+export function startBrowserManager(): () => Promise<void> {
+  return () => browserManager.closeAllPages();
+}

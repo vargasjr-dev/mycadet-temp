@@ -12,24 +12,32 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {
+  beginShutdown,
+  resetReadinessForTest,
   setDbMigrating,
   setDbMigrationFailed,
   setDbReady,
 } from "../daemon/daemon-readiness.js";
 import {
-  buildDbMigrationGateResponse,
+  buildReadinessGateResponse,
   type IpcResponse,
 } from "./assistant-server.js";
 
 function gate(method: string): IpcResponse | null {
-  return buildDbMigrationGateResponse(method, "req-1");
+  return buildReadinessGateResponse(method, "req-1");
 }
 
 describe("AssistantIpcServer DB migration readiness gate", () => {
   afterEach(() => {
     // Readiness is process-global module state; restore the ready default so it
     // does not leak into other tests.
-    setDbReady(true);
+    resetReadinessForTest();
+  });
+
+  test("rejects new work during shutdown but permits cancellation", () => {
+    beginShutdown();
+    expect(gate("routes_worker_start")?.statusCode).toBe(503);
+    expect(gate("$cancel")).toBeNull();
   });
 
   test("refuses ORM-touching methods with a retryable 503 while migrating", () => {

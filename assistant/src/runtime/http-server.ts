@@ -4,6 +4,7 @@
  * Runs in the same process as the daemon. Always started on the
  * configured port (default: 7821).
  */
+import type { StopTask } from "@mycadet/shared/lifecycle";
 import type { ServerWebSocket } from "bun";
 
 import {
@@ -26,6 +27,7 @@ import { trackDaemonActivity } from "../daemon/activity-trail.js";
 import {
   getDbMigrationReadiness,
   isDbMigrationGateBypassed,
+  isShuttingDown,
 } from "../daemon/daemon-readiness.js";
 import { processMessage } from "../daemon/process-message.js";
 import { makeAddrInUseError } from "../daemon/startup-error.js";
@@ -768,6 +770,9 @@ export class RuntimeHttpServer {
     req: Request,
     server: ReturnType<typeof Bun.serve>,
   ): Promise<Response> {
+    if (isShuttingDown()) {
+      return new Response("Assistant is shutting down", { status: 503 });
+    }
     server.timeout(req, 1800);
     // Skip request logging entirely for the bare-bones liveness/readiness
     // probes Bun's load balancer hits — these don't go through the
@@ -1146,7 +1151,7 @@ let instance: RuntimeHttpServer | null = null;
  * against a foreign listener. Any other bind failure (permission denied, fd
  * exhaustion) is non-fatal, logged with the singleton left unset.
  */
-export async function startRuntimeHttpServer(): Promise<void> {
+export async function startRuntimeHttpServer(): Promise<StopTask | void> {
   const port = getRuntimeHttpPort();
   const hostname = getRuntimeHttpHost();
   log.info({ port }, "Daemon startup: starting runtime HTTP server");
@@ -1158,6 +1163,7 @@ export async function startRuntimeHttpServer(): Promise<void> {
       { port, hostname },
       "Daemon startup: runtime HTTP server listening",
     );
+    return stopRuntimeHttpServer;
   } catch (err) {
     if (getErrorCode(err) === "EADDRINUSE") {
       log.error(

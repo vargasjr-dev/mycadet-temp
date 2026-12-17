@@ -28,12 +28,11 @@ export function peekAcpSessionManager(): AcpSessionManager | null {
   return manager;
 }
 
-/**
- * Disposes the singleton AcpSessionManager and nulls the reference.
- */
-export function disposeAcpSessionManager(): void {
-  if (manager) {
-    manager.dispose();
+/** Reconcile stale sessions at boot, even if no new ACP session is opened. */
+export function startAcpSessionManager(): () => void {
+  const sessions = getAcpSessionManager();
+  return () => {
+    sessions.dispose();
     manager = null;
-  }
+  };
 }

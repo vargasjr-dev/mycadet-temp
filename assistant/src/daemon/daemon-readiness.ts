@@ -9,6 +9,7 @@ import { broadcastLifecycleStatus } from "./status.js";
 // never gate readiness.
 
 let startupComplete = false;
+let shuttingDown = false;
 
 export type FailedMigrationDetail = {
   name: string;
@@ -141,7 +142,17 @@ export function isStartupComplete(): boolean {
   return startupComplete;
 }
 
+// The transports can outlive services they dispatch to during the reverse drain.
+export function beginShutdown(): void {
+  shuttingDown = true;
+}
+
+export function isShuttingDown(): boolean {
+  return shuttingDown;
+}
+
 export function resetReadinessForTest(): void {
+  shuttingDown = false;
   setDbReady(true);
   startupComplete = false;
 }

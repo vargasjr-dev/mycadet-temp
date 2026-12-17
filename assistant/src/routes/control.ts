@@ -100,14 +100,10 @@ export function stopRouteHostWorkerProcess(): WorkerProcessStatus {
  * (a request lazily spawns it if the flag is flipped on at runtime). Runs
  * fire-and-forget: a spawn failure must never block boot.
  */
-/**
- * The startup task: pre-warms the route host subprocess when
- * `userRoutes.host.enabled` is set (no-op otherwise). Fire-and-forget — the
- * spawn never blocks boot. Its stop SIGTERMs the host.
- */
 export const startRouteHost: Task = () => {
   if (!isRouteHostEnabled()) {
-    return () => {};
+    // A later config change or CLI request can still start the host.
+    return stopRouteHost;
   }
   void spawnRouteHostWorkerProcess()
     .then((r) =>

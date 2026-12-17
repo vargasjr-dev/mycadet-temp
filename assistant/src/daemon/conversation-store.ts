@@ -32,6 +32,7 @@ import { Conversation } from "./conversation.js";
 import { conversationEventSink } from "./conversation-event-sink.js";
 import {
   removeFromEvictor,
+  startConversationEvictor,
   touchConversation,
 } from "./conversation-evictor.js";
 import { resolveInitialSystemPrompt } from "./conversation-initial-prompt.js";
@@ -397,17 +398,13 @@ export function destroyActiveConversation(
   deleteConversationOptions(conversationId);
 }
 
-/**
- * Dispose all in-memory conversations and clear the store during daemon
- * shutdown. Subagent teardown and evictor stop are driven separately by the
- * shutdown sequence, so this only releases the conversation instances and
- * resets the registry.
- */
-export function stopConversations(): void {
-  for (const conversation of allConversations()) {
-    conversation.dispose();
-  }
-  clearConversations();
+/** Stop eviction before disposing the conversations it tracks. */
+export function startConversationStore(): () => void {
+  const stopEviction = startConversationEvictor();
+  return () => {
+    stopEviction();
+    disposeConversations();
+  };
 }
 
 /**
@@ -425,12 +422,16 @@ export function clearAllActiveConversations(): number {
   for (const id of conversationIds()) {
     removeFromEvictor(id);
   }
+  disposeConversations();
+  return count;
+}
+
+function disposeConversations(): void {
   for (const conversation of allConversations()) {
     conversation.dispose();
   }
   clearConversations();
   clearConversationOptions();
-  return count;
 }
 
 /**
