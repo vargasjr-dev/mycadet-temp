@@ -62,7 +62,14 @@ import {
   getEffectiveProfiles,
   getEffectiveProfilesForProvider,
 } from "./default-profile-catalog.js";
-import { getConfig, invalidateConfigCache } from "./loader.js";
+import { resolveCallSiteConfig } from "./llm-resolver.js";
+import {
+  _recoverFromInvalidConfigForTests,
+  _resetLastKnownGoodConfigForTests,
+  getConfig,
+  getConfigReadOnly,
+  invalidateConfigCache,
+} from "./loader.js";
 import { deepMergeOverwrite } from "./loader.js";
 import { loadRawConfig, saveRawConfig } from "./loader.js";
 import { _writeQuarantineNotice } from "./loader.js";
@@ -2374,6 +2381,413 @@ describe("deployment-context embedding-provider default (via getConfig)", () => 
 
       expect(config.memory.v3.live).toBe(true);
       expect(readV3Raw()).toEqual({ live: true });
+    });
+  });
+});
+
+describe("config recovery", () => {
+  let savedCloud: string | undefined;
+  beforeEach(() => {
+    savedCloud = process.env.IS_CLOUD;
+    delete process.env.IS_CLOUD;
+    resetWorkspace();
+    invalidateConfigCache();
+    _resetLastKnownGoodConfigForTests();
+  });
+  afterEach(() => {
+    if (savedCloud === undefined) {
+      delete process.env.IS_CLOUD;
+    } else {
+      process.env.IS_CLOUD = savedCloud;
+    }
+    rmSync(CONFIG_PATH, { force: true });
+    invalidateConfigCache();
+    _resetLastKnownGoodConfigForTests();
+  });
+  /**
+   * Base config where the active profile resolves to a DIFFERENT model than the
+   * `balanced` profile. This lets each test distinguish the failure modes:
+   *   - active profile applied (prune fallback)  -> model "active-model"
+   *   - balanced anchor applied (no active set)  -> model "balanced-model"
+   */
+  function baseLlm(callSites: Record<string, unknown>): unknown {
+    return {
+      llm: {
+        default: { provider: "anthropic", model: "default-model" },
+        profiles: {
+          balanced: { provider: "anthropic", model: "balanced-model" },
+          speedy: { provider: "anthropic", model: "active-model" },
+        },
+        activeProfile: "speedy",
+        callSites,
+      },
+    };
+  }
+
+  describe("config recovery prunes call-site overrides emptied by a strip", () => {
+    test("an undefined call-site profile ref falls past the override rung to the active profile", () => {
+      // The `.profile` ref is invalid (no such profile), so schema recovery
+      // strips it. Before the fix this left `callSites.memoryV3SelectL2 = {}`,
+      // which the resolver treats as a present override. The prune keeps the
+      // chain honest: the site carries no override, so resolution proceeds down
+      // the single-winner chain to the active profile.
+      writeConfig(baseLlm({ memoryV3SelectL2: { profile: "ghost-profile" } }));
+
+      const config = getConfig();
+
+      // The emptied call-site entry must be pruned entirely, not left as `{}`.
+      expect(config.llm.callSites?.memoryV3SelectL2).toBeUndefined();
+
+      // With no override (rung 2) the chain lands on the active profile
+      // ("speedy" -> "active-model"), never on the stripped ghost ref.
+      const resolved = resolveCallSiteConfig("memoryV3SelectL2", config.llm);
+      expect(resolved.model).toBe("active-model");
+    });
+
+    test("a valid sibling call-site override survives while the invalid one is pruned", () => {
+      // memoryRouter -> balanced is valid and must be preserved; only the invalid
+      // memoryV3SelectL2 entry is pruned. Guards against over-pruning the parent.
+      writeConfig(
+        baseLlm({
+          memoryV3SelectL2: { profile: "missing" },
+          memoryRouter: { profile: "balanced" },
+        }),
+      );
+
+      const config = getConfig();
+
+      expect(config.llm.callSites?.memoryV3SelectL2).toBeUndefined();
+      expect(config.llm.callSites?.memoryRouter).toEqual({
+        profile: "balanced",
+      });
+    });
+
+    test("a partial override keeping other fields is not pruned", () => {
+      // Stripping the invalid `.profile` leaves a non-empty `{temperature:0.5}`,
+      // a legitimate user override the resolver should keep (and which therefore
+      // still shadows the shipped default per existing either/or semantics).
+      writeConfig(
+        baseLlm({ memoryV3SelectL2: { profile: "missing", temperature: 0.5 } }),
+      );
+
+      const config = getConfig();
+
+      expect(config.llm.callSites?.memoryV3SelectL2).toEqual({
+        temperature: 0.5,
+      });
+    });
+  });
+
+  /**
+   * Pins the `deepMergeOverwrite` behaviour that the Action Overrides editor
+   * depends on when it builds an `llm.callSites` patch (LUM-2949).
+   *
+   * A persisted call-site entry may carry tuning the web editor renders no
+   * control for (`effort`, `thinking`, `maxTokens`, ...). The editor decides
+   * per entry whether to send the picker triple, send `null`, or omit the key
+   * entirely, and each of those choices is only correct because of how this
+   * merge treats it. Asserting on the patch body alone would not catch a
+   * change here, so the contract is pinned where it lives.
+   */
+
+  type Raw = Record<string, unknown>;
+
+  function callSites(entries: Raw) {
+    return { llm: { callSites: entries } };
+  }
+
+  function mergedCallSites(before: Raw, patch: Raw): Raw {
+    const raw = callSites(before);
+    deepMergeOverwrite(raw, callSites(patch));
+    return raw.llm.callSites;
+  }
+
+  const TUNED = {
+    profile: "latency-optimized",
+    effort: "low",
+    thinking: { enabled: false },
+  };
+
+  describe("llm.callSites patch merge", () => {
+    test("an omitted key keeps its persisted value", () => {
+      // What the editor sends for an active row: the picker triple only.
+      const after = mergedCallSites(
+        { voiceFrontDoor: TUNED },
+        {
+          voiceFrontDoor: { profile: "balanced", provider: null, model: null },
+        },
+      );
+      expect(after.voiceFrontDoor).toEqual({
+        profile: "balanced",
+        effort: "low",
+        thinking: { enabled: false },
+      });
+    });
+
+    test("a null on an absent key is a no-op, not a write", () => {
+      const after = mergedCallSites(
+        { voiceFrontDoor: TUNED },
+        { heartbeatAgent: null },
+      );
+      expect(after).toEqual({ voiceFrontDoor: TUNED });
+    });
+
+    test("a null deletes the whole entry, tuning included", () => {
+      // Why the editor must not send `null` for a row the user left alone:
+      // an entry holding only tuning would be erased.
+      const after = mergedCallSites(
+        { tuningOnly: { effort: "low", thinking: { enabled: false } } },
+        { tuningOnly: null },
+      );
+      expect("tuningOnly" in after).toBe(false);
+    });
+
+    test("omitting a tuning-only entry leaves it untouched", () => {
+      const before = {
+        tuningOnly: { effort: "low", thinking: { enabled: false } },
+      };
+      const after = mergedCallSites(before, {
+        heartbeatAgent: { profile: "balanced", provider: null, model: null },
+      });
+      expect(after.tuningOnly).toEqual({
+        effort: "low",
+        thinking: { enabled: false },
+      });
+    });
+
+    test("an explicit null clears a scalar that is present", () => {
+      // The picker triple relies on this to drop a stale provider/model pin.
+      const after = mergedCallSites(
+        { pinned: { provider: "anthropic", model: "claude-fable-5" } },
+        { pinned: { profile: "balanced", provider: null, model: null } },
+      );
+      expect(after.pinned).toEqual({
+        profile: "balanced",
+        provider: null,
+        model: null,
+      });
+    });
+  });
+  /** Write raw bytes to config.json without JSON-stringifying them. */
+  function writeRawConfig(contents: string): void {
+    writeFileSync(CONFIG_PATH, contents);
+  }
+
+  /** A synthetic irreparable-issue set for driving the ladder directly. */
+  const IRREPARABLE_ISSUES = [
+    { path: [], message: "synthetic irreparable issue" },
+  ];
+
+  describe("config recovery ladder for cleanup-resistant invalid config", () => {
+    test("keeps the last-known-good config when recovery runs after a good load", () => {
+      // A valid load captures the last-known-good snapshot for this process.
+      writeConfig({ maxStepsPerSession: 123 });
+      expect(getConfig().maxStepsPerSession).toBe(123);
+
+      // Recovery for an irreparable config returns the snapshot — the whole
+      // config is NOT reset to schema defaults (which would be 50).
+      const recovered = _recoverFromInvalidConfigForTests(
+        {},
+        IRREPARABLE_ISSUES,
+        [""],
+      );
+      expect(recovered.maxStepsPerSession).toBe(123);
+    });
+
+    test("salvages valid sections on first load and defaults only the invalid one", () => {
+      // No last-known-good config exists (fresh process). One section is valid
+      // and distinctive; another cannot validate on its own.
+      const recovered = _recoverFromInvalidConfigForTests(
+        { maxStepsPerSession: 123, tools: "not-an-object" },
+        IRREPARABLE_ISSUES,
+        ["tools"],
+      );
+
+      // The valid section survives untouched...
+      expect(recovered.maxStepsPerSession).toBe(123);
+      // ...while only the invalid section is reset to its schema default.
+      expect(recovered.tools.exclude).toEqual([]);
+    });
+
+    test("a single invalid leaf key falls back to default for that key only", () => {
+      // `maxStepsPerSession` is out of range (max 200) but `tools.exclude` is a
+      // valid distinctive value. Per-key cleanup strips only the invalid leaf, so
+      // the sibling value is preserved and the recovery ladder is never reached.
+      writeConfig({
+        maxStepsPerSession: 9999,
+        tools: { exclude: ["keep-me"] },
+      });
+
+      const config = getConfig();
+
+      expect(config.maxStepsPerSession).toBe(50);
+      expect(config.tools.exclude).toEqual(["keep-me"]);
+    });
+
+    test("an invalid array element heals in place across a reload — valid siblings and sections survive", () => {
+      // A non-string element inside `tools.exclude` is stripped and the array
+      // compacted, so the cleaned config re-parses successfully: no recovery
+      // rung runs, the valid element survives, and sibling sections keep their
+      // values from the file (not from the last-known-good snapshot).
+      writeConfig({ maxStepsPerSession: 42 });
+      expect(getConfig().maxStepsPerSession).toBe(42);
+
+      writeConfig({
+        maxStepsPerSession: 123,
+        tools: { exclude: ["valid-tool", 456] },
+      });
+      invalidateConfigCache();
+      const healed = getConfig();
+
+      expect(healed.maxStepsPerSession).toBe(123);
+      expect(healed.tools.exclude).toEqual(["valid-tool"]);
+    });
+
+    test("invalidateConfigCache does not clear the last-known-good safety net", () => {
+      writeConfig({ maxStepsPerSession: 77 });
+      expect(getConfig().maxStepsPerSession).toBe(77);
+
+      // A bare cache invalidation must not drop the safety net.
+      invalidateConfigCache();
+
+      const recovered = _recoverFromInvalidConfigForTests(
+        {},
+        IRREPARABLE_ISSUES,
+        [""],
+      );
+      expect(recovered.maxStepsPerSession).toBe(77);
+    });
+
+    test("getConfigReadOnly returns schema defaults for a top-level `null` config without throwing", () => {
+      // `JSON.parse("null")` is valid JSON, so it reaches validateWithSchema as a
+      // non-object top-level value. `getConfig` quarantines non-object files
+      // before validation, so `getConfigReadOnly` (which validates the parsed
+      // value directly) is the path that exercises the recovery ladder's
+      // non-object guard. It must degrade to schema defaults, not throw on
+      // `Object.entries(null)`.
+      writeRawConfig("null");
+
+      const config = getConfigReadOnly();
+
+      expect(config.maxStepsPerSession).toBe(50);
+      expect(config.tools.exclude).toEqual([]);
+    });
+
+    test("getConfigReadOnly returns schema defaults for a top-level array config without throwing", () => {
+      writeRawConfig("[]");
+
+      const config = getConfigReadOnly();
+
+      expect(config.maxStepsPerSession).toBe(50);
+      expect(config.tools.exclude).toEqual([]);
+    });
+
+    test("recovery on a cloud daemon returns the context-filled effective config", () => {
+      process.env.IS_CLOUD = "true";
+
+      // First load with no config.json seeds the file and fills the
+      // deployment-context cloud OAuth service modes in memory; the
+      // last-known-good snapshot is refreshed AFTER that fill.
+      const seeded = getConfig();
+      expect(seeded.services["outlook-oauth"].mode).toBe("managed");
+
+      // Recovery keeps the last-known-good EFFECTIVE config, so the cloud mode
+      // survives rather than reverting to the schema default ("your-own").
+      const recovered = _recoverFromInvalidConfigForTests(
+        {},
+        IRREPARABLE_ISSUES,
+        [""],
+      );
+      expect(recovered.services["outlook-oauth"].mode).toBe("managed");
+    });
+  });
+  describe("config recovery compacts arrays after stripping invalid elements", () => {
+    test("one invalid array element is dropped and the valid elements survive", () => {
+      // `tools.exclude` is z.array(z.string()); the numeric element is invalid.
+      // Stripping it leaves a sparse hole, which re-parse reads as `undefined`
+      // and rejects unless the array is compacted first.
+      writeConfig({
+        tools: { exclude: ["tool-a", 123, "tool-b"] },
+        maxStepsPerSession: 77,
+      });
+
+      const config = getConfig();
+
+      expect(config.tools.exclude).toEqual(["tool-a", "tool-b"]);
+      // The rest of the config survives — cleanup succeeded, so recovery never
+      // reaches the drop-everything fallbacks.
+      expect(config.maxStepsPerSession).toBe(77);
+    });
+
+    test("multiple invalid elements in one array are all dropped", () => {
+      writeConfig({
+        tools: { exclude: [1, "tool-a", 2, "tool-b", 3] },
+      });
+
+      const config = getConfig();
+
+      expect(config.tools.exclude).toEqual(["tool-a", "tool-b"]);
+    });
+
+    test("an array emptied by stripping all invalid elements reverts to its schema default", () => {
+      // `tools.exclude` defaults to `[]`, so a fully-invalid array reverting to
+      // the default still resolves to `[]` — but it must not parse-fail, and the
+      // rest of the config must survive.
+      writeConfig({
+        tools: { exclude: [1, 2] },
+        maxStepsPerSession: 66,
+      });
+
+      const config = getConfig();
+
+      expect(config.tools.exclude).toEqual([]);
+      expect(config.maxStepsPerSession).toBe(66);
+    });
+
+    test("emptied-by-compaction array reverts to a non-empty schema default (skills.allowBundled)", () => {
+      // `skills.allowBundled` defaults to `null`, where `null` means "load all
+      // bundled skills" and `[]` means "load none". Stripping the sole invalid
+      // element must NOT leave an explicit `[]` that overrides the default —
+      // it must fall back to the schema default `null`.
+      writeConfig({
+        skills: { allowBundled: [123] },
+        maxStepsPerSession: 66,
+      });
+
+      const config = getConfig();
+
+      expect(config.skills.allowBundled).toBeNull();
+      expect(config.maxStepsPerSession).toBe(66);
+    });
+
+    test("emptied-by-compaction array reverts to a non-empty schema default (skills.allowBundled)", () => {
+      // `skills.allowBundled` defaults to `null` (load all bundled skills); an
+      // explicit `[]` would exclude ALL bundled skills. Stripping every invalid
+      // element must revert to the default, not silently disable all skills.
+      writeConfig({
+        skills: { allowBundled: [1, 2] },
+        maxStepsPerSession: 66,
+      });
+
+      const config = getConfig();
+
+      expect(config.skills.allowBundled).toBeNull();
+      expect(config.maxStepsPerSession).toBe(66);
+    });
+
+    test("an explicitly-empty array on disk is preserved as the user's choice", () => {
+      // `skills.allowBundled: []` has no invalid elements to strip, so it is
+      // never touched by compaction. An unrelated invalid field forces the
+      // cleanup path to run over the whole tree; the empty array must survive
+      // as the user's explicit "load no bundled skills" choice.
+      writeConfig({
+        skills: { allowBundled: [] },
+        maxStepsPerSession: "not-a-number",
+      });
+
+      const config = getConfig();
+
+      expect(config.skills.allowBundled).toEqual([]);
     });
   });
 });

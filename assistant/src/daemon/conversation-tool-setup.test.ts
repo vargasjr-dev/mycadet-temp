@@ -12,18 +12,21 @@ import {
 
 import { z } from "zod";
 
+import { mockTrustContext } from "../__tests__/helpers/mock-actor-context.js";
 import {
   asConversation,
   mockChannelCapabilities,
 } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import * as configLoader from "../config/loader.js";
+import { AssistantConfigSchema } from "../config/schema.js";
 import { shouldUseVirtualDesktop } from "../desktop/virtual-desktop-feature.js";
 import type { ProxyApprovalRequest } from "../outbound-proxy/index.js";
 import { PermissionPrompter } from "../permissions/prompter.js";
 import { SecretPrompter } from "../permissions/secret-prompter.js";
 import * as bindingStore from "../persistence/external-conversation-store.js";
 import { CONSOLIDATION_ALLOWED_TOOLS } from "../plugins/defaults/memory/substrate/consolidation-tool-surface.js";
+import * as disabledState from "../plugins/disabled-state.js";
 import type { Message } from "../providers/types.js";
 import {
   setBroadcastOverrideForTesting,
@@ -48,6 +51,7 @@ import type { Conversation } from "./conversation.js";
 import type { ChannelCapabilities } from "./conversation-assembly-types.js";
 import { createSurfaceMutex } from "./conversation-surfaces.js";
 import {
+  canSpawnSubagentsForTurn,
   createProxyApprovalCallback,
   createResolveToolsCallback,
   createToolExecutor,
@@ -3167,6 +3171,471 @@ describe("Subagent tool gating", () => {
 
       expect(resolve(EMPTY_HISTORY).map((t) => t.name)).toEqual(["remember"]);
       expect(replay.map((t) => t.name)).toEqual(["remember"]);
+    });
+  });
+});
+
+describe("turn tool availability", () => {
+  function def(name: string): ToolDefinition {
+    return { name, description: name, input_schema: { type: "object" } };
+  }
+
+  function testTool(name: string): Tool {
+    return finalizeTool({
+      name,
+      description: name,
+      input_schema: def(name).input_schema,
+    });
+  }
+
+  function makeCtx(overrides: Partial<Conversation> = {}): Conversation {
+    return asConversation({
+      skillProjectionState: new Map(),
+      skillProjectionCache: {},
+      toolsDisabledDepth: 0,
+      ...overrides,
+    });
+  }
+
+  function withExclude(exclude: string[]) {
+    const stub = AssistantConfigSchema.parse({ tools: { exclude } });
+    return spyOn(configLoader, "getConfig").mockReturnValue(stub);
+  }
+
+  let getConfigSpy: ReturnType<typeof withExclude> | undefined;
+  let disabledSpy: ReturnType<typeof spyOn> | undefined;
+
+  /** Stub the workspace `.disabled` sentinel so the named plugins read disabled. */
+  function disableWorkspacePlugins(...names: string[]) {
+    const set = new Set(names);
+    disabledSpy = spyOn(disabledState, "isPluginDisabled").mockImplementation(
+      (name: string) => set.has(name),
+    );
+  }
+
+  beforeEach(() => {
+    __clearRegistryForTesting();
+  });
+
+  afterEach(() => {
+    getConfigSpy?.mockRestore();
+    getConfigSpy = undefined;
+    disabledSpy?.mockRestore();
+    disabledSpy = undefined;
+    __clearRegistryForTesting();
+  });
+
+  describe("createResolveToolsCallback — config.tools.exclude", () => {
+    test("excluded core tool is omitted from the resolved tool list", () => {
+      getConfigSpy = withExclude(["bash"]);
+      const resolver = createResolveToolsCallback(
+        [def("bash"), def("file_read")],
+        makeCtx(),
+      );
+      const result = resolver!([]);
+      expect(result.map((d) => d.name)).toEqual(["file_read"]);
+    });
+
+    test("excluded core tool is removed from ctx.allowedToolNames", () => {
+      getConfigSpy = withExclude(["bash"]);
+      const ctx = makeCtx();
+      const resolver = createResolveToolsCallback(
+        [def("bash"), def("file_read")],
+        ctx,
+      );
+      resolver!([]);
+      expect(ctx.allowedToolNames?.has("bash")).toBe(false);
+      expect(ctx.allowedToolNames?.has("file_read")).toBe(true);
+    });
+
+    test("excluded MCP tool is omitted from the resolved tool list", () => {
+      registerMcpTools("test-server", [
+        testTool("mcp__server__navigate"),
+        testTool("mcp__server__click"),
+      ]);
+      getConfigSpy = withExclude(["mcp__server__navigate"]);
+      const resolver = createResolveToolsCallback(
+        [def("mcp__server__navigate"), def("mcp__server__click")],
+        makeCtx(),
+      );
+      const result = resolver!([]);
+      expect(result.map((d) => d.name)).toEqual(["mcp__server__click"]);
+    });
+
+    test("unknown name in exclude list is silently ignored", () => {
+      getConfigSpy = withExclude(["does_not_exist"]);
+      const resolver = createResolveToolsCallback(
+        [def("file_read")],
+        makeCtx(),
+      );
+      expect(() => resolver!([])).not.toThrow();
+      expect(resolver!([]).map((d) => d.name)).toEqual(["file_read"]);
+    });
+
+    test("empty exclude list leaves the tool set unchanged", () => {
+      getConfigSpy = withExclude([]);
+      const resolver = createResolveToolsCallback(
+        [def("bash"), def("file_read")],
+        makeCtx(),
+      );
+      expect(
+        resolver!([])
+          .map((d) => d.name)
+          .sort(),
+      ).toEqual(["bash", "file_read"]);
+    });
+
+    test("memory.enabled=false hides remember but keeps recall available", () => {
+      const stub = AssistantConfigSchema.parse({
+        memory: { enabled: false },
+        tools: { exclude: [] },
+      });
+      getConfigSpy = spyOn(configLoader, "getConfig").mockReturnValue(stub);
+      const resolver = createResolveToolsCallback(
+        [def("remember"), def("recall"), def("file_read")],
+        makeCtx(),
+      );
+
+      const names = resolver!([]).map((d) => d.name);
+
+      expect(names).toEqual(["recall", "file_read"]);
+    });
+
+    test("plugin tool registered after resolver creation is picked up next turn", () => {
+      getConfigSpy = withExclude([]);
+      // Resolver created when only a core tool exists — no plugin yet, mirroring
+      // a conversation that started before the plugin was installed.
+      const resolver = createResolveToolsCallback(
+        [def("file_read")],
+        makeCtx(),
+      );
+      expect(resolver!([]).map((d) => d.name)).toEqual(["file_read"]);
+
+      // A plugin installed + activated mid-conversation lands its tool in the
+      // registry. The resolver must surface it on the next turn without the
+      // conversation being recreated (the plugin equivalent of `mcp reload`).
+      registerPluginTools("late-plugin", [testTool("admin_copilot_prefs")]);
+      const names = resolver!([]).map((d) => d.name);
+      expect(names).toContain("admin_copilot_prefs");
+      expect(names).toContain("file_read");
+    });
+
+    test("excluded plugin tool is omitted from the resolved tool list", () => {
+      registerPluginTools("ex-plugin", [testTool("ex_plugin_tool")]);
+      getConfigSpy = withExclude(["ex_plugin_tool"]);
+      const resolver = createResolveToolsCallback(
+        [def("file_read"), def("ex_plugin_tool")],
+        makeCtx(),
+      );
+      expect(resolver!([]).map((d) => d.name)).toEqual(["file_read"]);
+    });
+
+    test("workspace-disabled plugin tool stays hidden with no per-chat scope", () => {
+      registerPluginTools("scoped-plugin", [testTool("scoped_plugin_tool")]);
+      disableWorkspacePlugins("scoped-plugin");
+      getConfigSpy = withExclude([]);
+
+      // enabledPlugins undefined -> null scope: the workspace `.disabled` gate
+      // hides the plugin's tools (the default, non-overridden behaviour).
+      const resolver = createResolveToolsCallback(
+        [def("file_read")],
+        makeCtx(),
+      );
+      expect(resolver!([]).map((d) => d.name)).not.toContain(
+        "scoped_plugin_tool",
+      );
+    });
+
+    test("explicit per-chat scope re-enables a workspace-disabled plugin's tool", () => {
+      // A plugin disabled at the workspace level whose tool the conversation
+      // explicitly re-enables. Rule 1 (per-conversation enable) beats rule 2
+      // (workspace disable): the tool must surface for this chat even though a
+      // scope-less chat would not see it (see getEffectiveEnabledPluginSet).
+      registerPluginTools("scoped-plugin", [testTool("scoped_plugin_tool")]);
+      disableWorkspacePlugins("scoped-plugin");
+      getConfigSpy = withExclude([]);
+
+      const resolver = createResolveToolsCallback(
+        [def("file_read")],
+        makeCtx({ enabledPlugins: ["scoped-plugin"] }),
+      );
+      const names = resolver!([]).map((d) => d.name);
+      expect(names).toContain("scoped_plugin_tool");
+      expect(names).toContain("file_read");
+    });
+
+    test("per-chat scope omitting a workspace-disabled plugin keeps it hidden", () => {
+      // Two workspace-disabled plugins; the chat re-enables only one. The other
+      // must stay filtered out — the explicit scope is an allowlist, so a
+      // disabled plugin it does not list is not resurrected.
+      registerPluginTools("keep-plugin", [testTool("keep_plugin_tool")]);
+      registerPluginTools("drop-plugin", [testTool("drop_plugin_tool")]);
+      disableWorkspacePlugins("keep-plugin", "drop-plugin");
+      getConfigSpy = withExclude([]);
+
+      const resolver = createResolveToolsCallback(
+        [def("file_read")],
+        makeCtx({ enabledPlugins: ["keep-plugin"] }),
+      );
+      const names = resolver!([]).map((d) => d.name);
+      expect(names).toContain("keep_plugin_tool");
+      expect(names).not.toContain("drop_plugin_tool");
+    });
+
+    test("excluded tool stays excluded under disk-pressure cleanup mode", () => {
+      // `bash` is a cleanup-safe tool and would normally survive cleanup mode;
+      // the exclude filter must still suppress it.
+      getConfigSpy = withExclude(["bash"]);
+      const ctx = makeCtx({ diskPressureCleanupModeActive: true });
+      const resolver = createResolveToolsCallback(
+        [def("bash"), def("file_read")],
+        ctx,
+      );
+      const result = resolver!([]);
+      expect(result.map((d) => d.name)).not.toContain("bash");
+      expect(ctx.allowedToolNames?.has("bash")).toBe(false);
+    });
+  });
+
+  test("managed browser guidance follows each turn without changing native or shared tool definitions", () => {
+    const platform = process.env.IS_CLOUD;
+    const containerized = process.env.IS_CONTAINERIZED;
+    process.env.IS_CLOUD = "true";
+    process.env.IS_CONTAINERIZED = "true";
+    const bash = def("bash");
+    const ctx = makeCtx({
+      conversationId: "conv-browser-guidance",
+      transportInterface: "web",
+      currentTurnClientOs: "web",
+      trustContext: mockTrustContext(),
+      getTurnActorPrincipalId: () => "user-123",
+    });
+    const resolve = createResolveToolsCallback([bash], ctx)!;
+    try {
+      expect(
+        resolve([]).find((tool) => tool.name === "bash")?.description,
+      ).toContain("assistant browser navigate");
+      expect(bash.description).toBe("bash");
+      for (const clientOs of ["macos", "windows", "linux"] as const) {
+        ctx.currentTurnClientOs = clientOs;
+        expect(
+          resolve([]).find((tool) => tool.name === "bash")?.description,
+        ).toBe("bash");
+      }
+      ctx.currentTurnClientOs = "web";
+      expect(
+        resolve([]).find((tool) => tool.name === "bash")?.description,
+      ).toContain("assistant browser navigate");
+    } finally {
+      if (platform === undefined) {
+        delete process.env.IS_CLOUD;
+      } else {
+        process.env.IS_CLOUD = platform;
+      }
+      if (containerized === undefined) {
+        delete process.env.IS_CONTAINERIZED;
+      } else {
+        process.env.IS_CONTAINERIZED = containerized;
+      }
+    }
+  });
+  describe("createResolveToolsCallback — per-chat plugin scope", () => {
+    beforeEach(() => {
+      getConfigSpy = withExclude([]);
+    });
+    test("set {a} keeps plugin a's tools and core tools, drops plugin b's", () => {
+      registerPluginTools("a", [testTool("a_tool")]);
+      registerPluginTools("b", [testTool("b_tool")]);
+
+      const resolver = createResolveToolsCallback(
+        [def("file_read")],
+        makeCtx({ enabledPlugins: ["a"] }),
+      );
+      const names = resolver!([]).map((d) => d.name);
+
+      expect(names).toContain("a_tool");
+      expect(names).toContain("file_read");
+      expect(names).not.toContain("b_tool");
+    });
+
+    test("null scope leaves all plugin tools in the resolved list", () => {
+      registerPluginTools("a", [testTool("a_tool")]);
+      registerPluginTools("b", [testTool("b_tool")]);
+
+      const resolver = createResolveToolsCallback(
+        [def("file_read")],
+        makeCtx({ enabledPlugins: null }),
+      );
+      const names = resolver!([]).map((d) => d.name);
+
+      expect(names).toContain("a_tool");
+      expect(names).toContain("b_tool");
+      expect(names).toContain("file_read");
+    });
+
+    test("absent enabledPlugins behaves like null (no restriction)", () => {
+      registerPluginTools("a", [testTool("a_tool")]);
+      registerPluginTools("b", [testTool("b_tool")]);
+
+      const resolver = createResolveToolsCallback(
+        [def("file_read")],
+        makeCtx(),
+      );
+      const names = resolver!([]).map((d) => d.name);
+
+      expect(names).toContain("a_tool");
+      expect(names).toContain("b_tool");
+    });
+
+    test("empty scope drops every plugin tool but keeps core tools", () => {
+      registerPluginTools("a", [testTool("a_tool")]);
+
+      const resolver = createResolveToolsCallback(
+        [def("file_read")],
+        makeCtx({ enabledPlugins: [] }),
+      );
+      const names = resolver!([]).map((d) => d.name);
+
+      expect(names).not.toContain("a_tool");
+      expect(names).toContain("file_read");
+    });
+  });
+  function ctx(overrides: Partial<Conversation> = {}): Conversation {
+    return asConversation({
+      toolsDisabledDepth: 0,
+      hasNoClient: false,
+      ...overrides,
+    });
+  }
+
+  describe("canSpawnSubagentsForTurn", () => {
+    test("an ordinary turn can spawn", () => {
+      getConfigSpy = withExclude([]);
+      expect(canSpawnSubagentsForTurn(ctx())).toBe(true);
+    });
+
+    test("a workspace tools.exclude entry on any step of the path answers no", () => {
+      for (const name of ["subagent_spawn", "skill_execute", "skill_load"]) {
+        getConfigSpy = withExclude([name]);
+        expect(canSpawnSubagentsForTurn(ctx())).toBe(false);
+        getConfigSpy?.mockRestore();
+        getConfigSpy = undefined;
+      }
+    });
+
+    test("a turn with tools disabled answers no", () => {
+      getConfigSpy = withExclude([]);
+      expect(canSpawnSubagentsForTurn(ctx({ toolsDisabledDepth: 1 }))).toBe(
+        false,
+      );
+    });
+
+    test("a disk-pressure cleanup turn answers no", () => {
+      // Cleanup mode narrows the surface to `DISK_PRESSURE_CLEANUP_TOOL_NAMES`,
+      // which carries `skill_load` but neither the dispatcher nor the spawn tool.
+      getConfigSpy = withExclude([]);
+      expect(
+        canSpawnSubagentsForTurn(ctx({ diskPressureCleanupModeActive: true })),
+      ).toBe(false);
+    });
+
+    test("a wire-scoped background run whose allowlist omits the path answers no", () => {
+      getConfigSpy = withExclude([]);
+      expect(
+        canSpawnSubagentsForTurn(
+          ctx({ subagentAllowedTools: new Set(["file_read", "web_search"]) }),
+        ),
+      ).toBe(false);
+    });
+
+    test("an allowlist naming only the spawn tool answers no", () => {
+      // The spawn tool is never called by name: without the dispatcher there is
+      // no callable path to it, so the turn must not be told to delegate.
+      getConfigSpy = withExclude([]);
+      expect(
+        canSpawnSubagentsForTurn(
+          ctx({ subagentAllowedTools: new Set(["subagent_spawn"]) }),
+        ),
+      ).toBe(false);
+    });
+
+    test("an allowlist naming only the skill loader answers no", () => {
+      getConfigSpy = withExclude([]);
+      expect(
+        canSpawnSubagentsForTurn(
+          ctx({ subagentAllowedTools: new Set(["skill_load"]) }),
+        ),
+      ).toBe(false);
+    });
+
+    test("a background run that allowlists the whole path can spawn", () => {
+      getConfigSpy = withExclude([]);
+      expect(
+        canSpawnSubagentsForTurn(
+          ctx({
+            subagentAllowedTools: new Set([
+              "skill_load",
+              "skill_execute",
+              "subagent_spawn",
+            ]),
+          }),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  describe("an execution-gated wake's allowlist", () => {
+    /**
+     * `isToolActiveForContext` skips the allowlist in execution mode by design:
+     * that mode keeps the full surface on the wire for provider-cache parity and
+     * rejects the call in the executor instead. The delegation gate is asking a
+     * different question, so it checks the allowlist itself.
+     */
+    test("the memory retrospective's shape cannot spawn", () => {
+      getConfigSpy = withExclude([]);
+      expect(
+        canSpawnSubagentsForTurn(
+          ctx({
+            subagentToolGateMode: "execution",
+            // The wake's real list: `skill_load` is on it, the dispatcher and the
+            // spawn tool are not, so a spawn is denied at execution.
+            subagentAllowedTools: new Set([
+              "remember",
+              "scaffold_cloud_skill",
+              "skill_load",
+              "find_similar_skills",
+            ]),
+          }),
+        ),
+      ).toBe(false);
+    });
+
+    test("a remember-only execution-mode wake cannot spawn", () => {
+      getConfigSpy = withExclude([]);
+      expect(
+        canSpawnSubagentsForTurn(
+          ctx({
+            subagentToolGateMode: "execution",
+            subagentAllowedTools: new Set(["remember"]),
+          }),
+        ),
+      ).toBe(false);
+    });
+
+    test("an execution-mode allowlist naming the whole path can spawn", () => {
+      getConfigSpy = withExclude([]);
+      expect(
+        canSpawnSubagentsForTurn(
+          ctx({
+            subagentToolGateMode: "execution",
+            subagentAllowedTools: new Set([
+              "skill_load",
+              "skill_execute",
+              "subagent_spawn",
+            ]),
+          }),
+        ),
+      ).toBe(true);
     });
   });
 });

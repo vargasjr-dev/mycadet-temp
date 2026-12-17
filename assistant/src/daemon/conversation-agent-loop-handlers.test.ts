@@ -52,6 +52,8 @@ import type {
 import {
   createEventHandlerState,
   dispatchAgentEvent,
+  formatFetchStatusText,
+  formatSearchStatusText,
   handleInputJsonDelta,
   handleLlmCallStarted,
   handleMaxTokensReached,
@@ -953,7 +955,12 @@ const persistedRows: Array<{
   metadata: string | null;
 }> = [];
 
+const setLastNotifiedInferenceProfile = mock(
+  (_conversationId: string, _profileKey: string) => {},
+);
+
 mock.module("../persistence/conversation-crud.js", () => ({
+  setLastNotifiedInferenceProfile,
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,
   addMessage: (
@@ -3240,5 +3247,324 @@ describe("Tool start timestamps", () => {
       // THEN no persisted-content write is attempted
       expect(updates).toHaveLength(0);
     });
+  });
+});
+
+describe("inference-profile-change notification persistence", () => {
+  beforeEach(() => {
+    setConfig("memory", { enabled: false, v2: { enabled: false } });
+    setLastNotifiedInferenceProfile.mockClear();
+  });
+  const CONVERSATION_ID = "conv-profile-notify";
+  const PROFILE_KEY = "quality-optimized";
+
+  function makeDeps(): EventHandlerDeps {
+    return {
+      ctx: asConversation({
+        conversationId: CONVERSATION_ID,
+        provider: {
+          name: "mock-provider",
+          sendMessage: async () => {
+            throw new Error("Event-handler tests do not call the model");
+          },
+        },
+        currentTurnSurfaces: [],
+        trustContext: undefined,
+      }),
+      onEvent: () => {},
+      reqId: "req-profile-notify",
+      isFirstMessage: false,
+      shouldGenerateTitle: false,
+      rlog: pino({ enabled: false }),
+      turnChannelContext: {
+        userMessageChannel: "cadet",
+        assistantMessageChannel: "cadet",
+      },
+      turnInterfaceContext: {
+        userMessageInterface: "macos",
+        assistantMessageInterface: "macos",
+      },
+      applyCompaction: async () => {},
+    };
+  }
+
+  function messageCompleteEvent(): Extract<
+    AgentEvent,
+    { type: "message_complete" }
+  > {
+    const message: Message = {
+      role: "assistant",
+      content: [{ type: "text", text: "response" }],
+    };
+    return { type: "message_complete", message };
+  }
+
+  // A reserved assistant row id is the precondition `handleMessageComplete`
+  // asserts before finalizing; the row reservation itself is exercised elsewhere.
+  function readyState(): EventHandlerState {
+    const state = createEventHandlerState();
+    state.lastAssistantMessageId = "assistant-row-1";
+    return state;
+  }
+
+  test("persists on the first message_complete and clears the pending slot", async () => {
+    const state = readyState();
+    state.pendingNotifiedInferenceProfile = PROFILE_KEY;
+
+    await dispatchAgentEvent(state, makeDeps(), messageCompleteEvent());
+
+    expect(setLastNotifiedInferenceProfile).toHaveBeenCalledTimes(1);
+    expect(setLastNotifiedInferenceProfile).toHaveBeenCalledWith(
+      CONVERSATION_ID,
+      PROFILE_KEY,
+    );
+    expect(state.pendingNotifiedInferenceProfile).toBeNull();
+  });
+
+  test("does not persist when the turn carries no profile-change notice", async () => {
+    const state = readyState();
+
+    await dispatchAgentEvent(state, makeDeps(), messageCompleteEvent());
+
+    expect(setLastNotifiedInferenceProfile).not.toHaveBeenCalled();
+  });
+
+  test("persists exactly once across a multi-call turn", async () => {
+    const state = readyState();
+    state.pendingNotifiedInferenceProfile = PROFILE_KEY;
+    const deps = makeDeps();
+
+    await dispatchAgentEvent(state, deps, messageCompleteEvent());
+    await dispatchAgentEvent(state, deps, messageCompleteEvent());
+
+    expect(setLastNotifiedInferenceProfile).toHaveBeenCalledTimes(1);
+  });
+});
+interface ActivityStateCapture {
+  phase: string;
+  reason: string;
+  anchor?: string;
+  requestId?: string;
+  statusText?: string;
+}
+
+function createCollectorDeps(): {
+  deps: EventHandlerDeps;
+  activityStates: ActivityStateCapture[];
+} {
+  const activityStates: ActivityStateCapture[] = [];
+  const deps: EventHandlerDeps = {
+    ctx: asConversation({
+      conversationId: "conv-status-text",
+      provider: {
+        name: "anthropic",
+        sendMessage: async () => {
+          throw new Error("Event-handler tests do not call the model");
+        },
+      },
+      streamThinking: false,
+      emitActivityState: (
+        phase: string,
+        reason: string,
+        options?: { anchor?: string; requestId?: string; statusText?: string },
+      ) => {
+        activityStates.push({
+          phase,
+          reason,
+          anchor: options?.anchor,
+          requestId: options?.requestId,
+          statusText: options?.statusText,
+        });
+      },
+      markWorkspaceTopLevelDirty: () => {},
+      currentTurnSurfaces: [],
+    }),
+    onEvent: (_msg: AssistantEvent) => {},
+    reqId: "req-status-text",
+    isFirstMessage: false,
+    shouldGenerateTitle: false,
+    rlog: pino({ enabled: false }),
+    turnChannelContext: {
+      userMessageChannel: "cadet",
+      assistantMessageChannel: "cadet",
+    },
+    turnInterfaceContext: {
+      userMessageInterface: "macos",
+      assistantMessageInterface: "macos",
+    },
+    applyCompaction: async () => {},
+  };
+  return { deps, activityStates };
+}
+
+// ── Pure helper tests ─────────────────────────────────────────────────────────
+
+describe("formatSearchStatusText", () => {
+  test("surfaces the query in quotes", () => {
+    expect(formatSearchStatusText("web_search", "foo")).toBe('Searching "foo"');
+  });
+
+  test("truncates queries longer than 60 chars with an ellipsis", () => {
+    const longQuery = "a".repeat(120);
+    const result = formatSearchStatusText("web_search", longQuery);
+    // 57 chars + "..." = 60 char body, wrapped in 'Searching "..."'
+    expect(result).toBe(`Searching "${"a".repeat(57)}..."`);
+  });
+
+  test("preserves 60-char queries as-is (no truncation at the boundary)", () => {
+    const sixty = "a".repeat(60);
+    expect(formatSearchStatusText("web_search", sixty)).toBe(
+      `Searching "${sixty}"`,
+    );
+  });
+
+  test("falls back to the generic phrasing when the query is empty", () => {
+    expect(formatSearchStatusText("web_search", "")).toBe("Searching the web");
+    expect(formatSearchStatusText("web_search", "   ")).toBe(
+      "Searching the web",
+    );
+  });
+
+  test("emits 'Running <tool>' for non-web_search tools", () => {
+    expect(formatSearchStatusText("other_tool", "x")).toBe(
+      "Running other_tool",
+    );
+  });
+});
+
+describe("formatFetchStatusText", () => {
+  test("returns the domain when given a parseable URL", () => {
+    expect(formatFetchStatusText("https://example.com/path")).toBe(
+      "Reading example.com",
+    );
+  });
+
+  test("lowercases the host", () => {
+    expect(formatFetchStatusText("https://EXAMPLE.COM/x")).toBe(
+      "Reading example.com",
+    );
+  });
+
+  test("falls back when the URL is unparseable or missing", () => {
+    expect(formatFetchStatusText("not a url")).toBe("Reading a page");
+    expect(formatFetchStatusText(undefined)).toBe("Reading a page");
+    expect(formatFetchStatusText(42)).toBe("Reading a page");
+  });
+});
+
+// ── Dispatch-path tests ───────────────────────────────────────────────────────
+
+describe("server_tool_start status text", () => {
+  let state: EventHandlerState;
+
+  beforeEach(() => {
+    state = createEventHandlerState();
+  });
+
+  test("native web_search emits 'Searching \"<query>\"'", async () => {
+    const { deps, activityStates } = createCollectorDeps();
+
+    await dispatchAgentEvent(state, deps, {
+      type: "server_tool_start",
+      name: "web_search",
+      toolUseId: "tu_native_q",
+      input: { query: "foo" },
+    });
+
+    const toolStart = activityStates.find((s) => s.reason === "tool_use_start");
+    expect(toolStart?.statusText).toBe('Searching "foo"');
+  });
+
+  test("native web_search with long query truncates", async () => {
+    const { deps, activityStates } = createCollectorDeps();
+    const longQuery = "a".repeat(120);
+
+    await dispatchAgentEvent(state, deps, {
+      type: "server_tool_start",
+      name: "web_search",
+      toolUseId: "tu_native_long",
+      input: { query: longQuery },
+    });
+
+    const toolStart = activityStates.find((s) => s.reason === "tool_use_start");
+    expect(toolStart?.statusText).toBe(`Searching "${"a".repeat(57)}..."`);
+  });
+
+  test("native web_search with missing query falls back to the generic phrasing", async () => {
+    const { deps, activityStates } = createCollectorDeps();
+
+    await dispatchAgentEvent(state, deps, {
+      type: "server_tool_start",
+      name: "web_search",
+      toolUseId: "tu_native_empty",
+      input: {},
+    });
+
+    const toolStart = activityStates.find((s) => s.reason === "tool_use_start");
+    expect(toolStart?.statusText).toBe("Searching the web");
+  });
+});
+
+describe("tool_use status text (non-native)", () => {
+  let state: EventHandlerState;
+
+  beforeEach(() => {
+    state = createEventHandlerState();
+  });
+
+  test("web_search emits 'Searching \"<query>\"'", async () => {
+    const { deps, activityStates } = createCollectorDeps();
+
+    await dispatchAgentEvent(state, deps, {
+      type: "tool_use",
+      id: "tu_ws",
+      name: "web_search",
+      input: { query: "bar" },
+    });
+
+    const toolStart = activityStates.find((s) => s.reason === "tool_use_start");
+    expect(toolStart?.statusText).toBe('Searching "bar"');
+  });
+
+  test("web_fetch emits 'Reading <domain>'", async () => {
+    const { deps, activityStates } = createCollectorDeps();
+
+    await dispatchAgentEvent(state, deps, {
+      type: "tool_use",
+      id: "tu_wf",
+      name: "web_fetch",
+      input: { url: "https://www.nytimes.com/article" },
+    });
+
+    const toolStart = activityStates.find((s) => s.reason === "tool_use_start");
+    expect(toolStart?.statusText).toBe("Reading www.nytimes.com");
+  });
+
+  test("web_fetch with malformed url falls back to a generic phrase", async () => {
+    const { deps, activityStates } = createCollectorDeps();
+
+    await dispatchAgentEvent(state, deps, {
+      type: "tool_use",
+      id: "tu_wf_bad",
+      name: "web_fetch",
+      input: { url: "not-a-url" },
+    });
+
+    const toolStart = activityStates.find((s) => s.reason === "tool_use_start");
+    expect(toolStart?.statusText).toBe("Reading a page");
+  });
+
+  test("unrelated tools keep the existing 'Running <friendly>' fallback", async () => {
+    const { deps, activityStates } = createCollectorDeps();
+
+    await dispatchAgentEvent(state, deps, {
+      type: "tool_use",
+      id: "tu_bash",
+      name: "bash",
+      input: { command: "ls" },
+    });
+
+    const toolStart = activityStates.find((s) => s.reason === "tool_use_start");
+    expect(toolStart?.statusText).toBe("Running command");
   });
 });

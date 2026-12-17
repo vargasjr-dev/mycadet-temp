@@ -25,6 +25,7 @@ import {
   textResponse,
 } from "../__tests__/helpers/mock-provider.js";
 import { seedApp } from "../__tests__/helpers/seed-app.js";
+import { OpenConversationEventSchema } from "../api/events/open-conversation.js";
 import type { UISurfaceCompleteEvent } from "../api/events/ui-surface-complete.js";
 import { UISurfaceUpdateEvent } from "../api/events/ui-surface-update.js";
 import type { AssistantEvent, AssistantEventEnvelope } from "../api/index.js";
@@ -47,6 +48,7 @@ import {
 import { initializeDb } from "../persistence/db-init.js";
 import { contentBlockArraySchema } from "../providers/content-block-schema.js";
 import type { ContentBlock } from "../providers/types.js";
+import { setHubPublishOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import {
   assistantEventHub,
   setBroadcastOverrideForTesting,
@@ -110,6 +112,9 @@ const {
   surfaceProxyResolver,
 } = await import("./conversation-surfaces.js");
 loggerSpy.mockRestore();
+const processMessage = await import("./process-message.js");
+const conversationStore = await import("./conversation-store.js");
+const keyStore = await import("../persistence/conversation-key-store.js");
 
 interface ContextOptions {
   hasNoClient?: boolean;
@@ -7766,5 +7771,397 @@ describe("Surface completion before turn persistence", () => {
       // Nothing to stamp: a standalone surface never enters the turn snapshot.
       expect(ctx.currentTurnSurfaces).toHaveLength(0);
     });
+  });
+});
+
+describe("handleSurfaceAction — launch_conversation dispatch", () => {
+  const publishCalls: unknown[] = [];
+  let nextKeyStoreResult = { conversationId: "conv-new" };
+  let trustContextOnConversation: unknown | null = null;
+  const fakeConversation = {
+    setTrustContext: (c: unknown) => {
+      trustContextOnConversation = c;
+    },
+  };
+  const processMessageCalls: Array<{
+    conversationId: string;
+    content: string;
+  }> = [];
+  let resolveProcess = () => {};
+  let rejectProcess: (err: Error) => void = () => {};
+  let markProcessStarted = () => {};
+  let processStartedPromise = new Promise<void>((resolve) => {
+    markProcessStarted = resolve;
+  });
+  beforeEach(() => {
+    publishCalls.length = 0;
+    resetProcessHarness();
+    nextKeyStoreResult = { conversationId: "conv-new" };
+    setHubPublishOverrideForTesting((event) => {
+      publishCalls.push(event);
+    });
+    spyOn(keyStore, "getOrCreateConversation").mockImplementation(() => ({
+      ...nextKeyStoreResult,
+      conversationType: "chat",
+      created: true,
+    }));
+    spyOn(crudModule, "updateConversationTitle").mockImplementation(() => {});
+    spyOn(conversationStore, "getOrCreateConversation").mockImplementation(
+      async () => asConversation(fakeConversation),
+    );
+    spyOn(processMessage, "processMessageInBackground").mockImplementation(
+      (conversationId, content) => {
+        processMessageCalls.push({ conversationId, content });
+        markProcessStarted();
+        return new Promise<{ messageId: string }>((resolve, reject) => {
+          resolveProcess = () => resolve({ messageId: "msg-1" });
+          rejectProcess = reject;
+        });
+      },
+    );
+  });
+  afterEach(() => {
+    setHubPublishOverrideForTesting();
+    mock.restore();
+  });
+  type SurfaceType = import("../api/surfaces.js").SurfaceType;
+
+  // ── Harness reset helper ───────────────────────────────────────────
+
+  function resetProcessHarness(): void {
+    processMessageCalls.length = 0;
+
+    trustContextOnConversation = null;
+    resolveProcess = () => {};
+    rejectProcess = () => {};
+    processStartedPromise = new Promise<void>((resolve) => {
+      markProcessStarted = resolve;
+    });
+  }
+
+  // ── Surface-context harness ────────────────────────────────────────
+
+  interface HarnessContext extends Conversation {
+    sent: AssistantEvent[];
+    enqueueCalls: Array<{ content: string }>;
+    processCalls: Array<{ content: string }>;
+  }
+
+  function makeContext(overrides?: Partial<Conversation>): HarnessContext {
+    const sent: AssistantEvent[] = [];
+    const enqueueCalls: Array<{ content: string }> = [];
+    const processCalls: Array<{ content: string }> = [];
+
+    const base = asConversation({
+      conversationId: "origin-conv-id",
+      emit: (msg) => sent.push(msg),
+      pendingSurfaceActions: new Map<string, { surfaceType: SurfaceType }>(),
+      lastSurfaceAction: new Map<
+        string,
+        { actionId: string; data?: Record<string, unknown> }
+      >(),
+      surfaceState: new Map(),
+      surfaceUndoStacks: new Map<string, string[]>(),
+      accumulatedSurfaceState: new Map<string, Record<string, unknown>>(),
+      surfaceActionRequestIds: new Set<string>(),
+      currentTurnSurfaces: [],
+      isProcessing: () => false,
+      enqueueMessage: (options) => {
+        enqueueCalls.push({ content: options.content });
+        return { queued: false, requestId: "enq-req" };
+      },
+      getQueueDepth: () => 0,
+      processMessage: async (options) => {
+        processCalls.push({ content: options.content });
+        return "ok";
+      },
+      withSurface: createSurfaceMutex(),
+      ...overrides,
+    });
+
+    return Object.assign(base, {
+      sent,
+      enqueueCalls,
+      processCalls,
+    });
+  }
+
+  /**
+   * Register a surface on `ctx`. Launcher cards arrive as history-restored
+   * surfaces (no `pendingSurfaceActions` entry) — matching how the card
+   * actually reaches `handleSurfaceAction` after reconstruction.
+   */
+  function registerCardSurface(ctx: Conversation, surfaceId: string): void {
+    ctx.surfaceState.set(surfaceId, {
+      surfaceType: "card",
+      data: { title: "Launch" },
+    });
+  }
+
+  // Helper: filter captured publish calls down to `open_conversation`
+  // events. Typed so assertions can reach the inner `message` payload.
+  function openConversationEvents(): Array<{
+    conversationId?: string;
+    message: {
+      type: "open_conversation";
+      conversationId: string;
+      title?: string;
+      anchorMessageId?: string;
+      focus?: boolean;
+    };
+  }> {
+    return publishCalls
+      .filter((e): e is { message: { type: "open_conversation" } } => {
+        const ev = z
+          .looseObject({
+            message: z.looseObject({ type: z.string().optional() }).optional(),
+          })
+          .parse(e);
+        return ev.message?.type === "open_conversation";
+      })
+      .map((event) =>
+        z
+          .object({
+            conversationId: z.string().optional(),
+            message: OpenConversationEventSchema,
+          })
+          .parse(event),
+      );
+  }
+
+  // ── Tests ──────────────────────────────────────────────────────────
+
+  test("launches new conversation with inherited trust context and no chat message", async () => {
+    nextKeyStoreResult = { conversationId: "conv-launched-1" };
+
+    const originTrustContext: TrustContext = {
+      sourceChannel: "cadet",
+      trustClass: "guardian",
+      guardianChatId: "chat-guardian",
+      guardianPrincipalId: "principal-guardian",
+    };
+    const ctx = makeContext({ trustContext: originTrustContext });
+    registerCardSurface(ctx, "surface-1");
+
+    const result = await handleSurfaceAction(ctx, "surface-1", "launch", {
+      _action: "launch_conversation",
+      title: "New Thread",
+      seedPrompt: "S",
+    });
+
+    // 1. Response shape.
+    expect(result).toEqual({
+      accepted: true,
+      conversationId: "conv-launched-1",
+    });
+
+    // 2. Exactly ONE `open_conversation` event was published for the new
+    //    id, with focus: false. `launchConversation` is the sole emitter;
+    //    `handleSurfaceAction` delegates entirely to it.
+    const openEvents = openConversationEvents();
+    expect(openEvents).toHaveLength(1);
+    expect(openEvents[0].message.conversationId).toBe("conv-launched-1");
+    expect(openEvents[0].message.focus).toBe(false);
+    expect(openEvents[0].message.title).toBe("New Thread");
+
+    // 3. The spawned conversation inherited the origin's trust context.
+    expect(trustContextOnConversation).toEqual(originTrustContext);
+
+    // 4. Seed turn was kicked off fire-and-forget — resolve it to clean
+    //    up the pending promise the harness stubbed.
+    await processStartedPromise;
+    expect(processMessageCalls).toHaveLength(1);
+    expect(processMessageCalls[0].content).toBe("S");
+    resolveProcess();
+
+    // 5. No chat message side effect on the origin conversation — neither
+    //    the LLM pipeline nor the `[User action on app: ...]` text echo.
+    expect(ctx.enqueueCalls).toHaveLength(0);
+    expect(ctx.processCalls).toHaveLength(0);
+    const anyUserActionEcho = ctx.sent.some(
+      (msg) =>
+        "text" in msg &&
+        typeof msg.text === "string" &&
+        msg.text.includes("[User action on app:"),
+    );
+    expect(anyUserActionEcho).toBe(false);
+  });
+
+  test("returns error when title or seedPrompt is missing", async () => {
+    const ctx = makeContext();
+    registerCardSurface(ctx, "surface-2");
+
+    // Missing seedPrompt.
+    const missingSeed = await handleSurfaceAction(ctx, "surface-2", "launch", {
+      _action: "launch_conversation",
+      title: "T",
+    });
+    expect(missingSeed).toEqual({
+      accepted: false,
+      error: "missing_title_or_seedPrompt",
+    });
+
+    // Missing title.
+    const missingTitle = await handleSurfaceAction(ctx, "surface-2", "launch", {
+      _action: "launch_conversation",
+      seedPrompt: "S",
+    });
+    expect(missingTitle).toEqual({
+      accepted: false,
+      error: "missing_title_or_seedPrompt",
+    });
+
+    // Neither field: still the same validation error.
+    const missingBoth = await handleSurfaceAction(ctx, "surface-2", "launch", {
+      _action: "launch_conversation",
+    });
+    expect(missingBoth).toEqual({
+      accepted: false,
+      error: "missing_title_or_seedPrompt",
+    });
+
+    // No launch-side effects in any of the failed validations — no events,
+    // no queued origin-conversation messages.
+    expect(publishCalls).toHaveLength(0);
+    expect(ctx.enqueueCalls).toHaveLength(0);
+  });
+
+  test("omits originTrustContext when origin conversation has none", async () => {
+    nextKeyStoreResult = { conversationId: "conv-launched-3" };
+
+    // No `trustContext` on the origin context — simulating the
+    // no-inherited-guardian path.
+    const ctx = makeContext();
+    registerCardSurface(ctx, "surface-3");
+
+    const result = await handleSurfaceAction(ctx, "surface-3", "launch", {
+      _action: "launch_conversation",
+      title: "T",
+      seedPrompt: "S",
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      conversationId: "conv-launched-3",
+    });
+
+    // Trust context was never applied to the spawned conversation.
+    expect(trustContextOnConversation).toBeNull();
+
+    // Still exactly one open_conversation event with focus: false.
+    const openEvents = openConversationEvents();
+    expect(openEvents).toHaveLength(1);
+    expect(openEvents[0].message.focus).toBe(false);
+
+    await processStartedPromise;
+    resolveProcess();
+  });
+
+  test("handler returns before the seed turn resolves (fire-and-forget)", async () => {
+    nextKeyStoreResult = { conversationId: "conv-nonblocking" };
+
+    const ctx = makeContext();
+    registerCardSurface(ctx, "surface-4");
+
+    // The harness's `persistAndProcessMessage` returns a pending Promise
+    // that only resolves when we call `resolveProcess()`. If the helper
+    // (or handler) awaited it, `await handleSurfaceAction(...)` below
+    // would hang. The fact that it resolves while the seed turn is still
+    // pending proves the fire-and-forget behavior that the HTTP route
+    // relies on for the fan-out multi-launch UX.
+    const result = await handleSurfaceAction(ctx, "surface-4", "launch", {
+      _action: "launch_conversation",
+      title: "T",
+      seedPrompt: "S",
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      conversationId: "conv-nonblocking",
+    });
+
+    // Seed turn is in-flight but not yet resolved. Prove the helper
+    // actually invoked it (so we know fire-and-forget is wired), then
+    // resolve it to clean up.
+    await processStartedPromise;
+    expect(processMessageCalls).toHaveLength(1);
+    resolveProcess();
+  });
+
+  test("seed turn rejection is swallowed by the helper's .catch()", async () => {
+    nextKeyStoreResult = { conversationId: "conv-seed-fails" };
+
+    const ctx = makeContext();
+    registerCardSurface(ctx, "surface-5");
+
+    const result = await handleSurfaceAction(ctx, "surface-5", "launch", {
+      _action: "launch_conversation",
+      title: "T",
+      seedPrompt: "boom",
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      conversationId: "conv-seed-fails",
+    });
+
+    // Reject the pending seed turn — the helper's `.catch()` handler
+    // must swallow it. If it didn't, Bun would surface the unhandled
+    // rejection at test-end and this test would fail.
+    await processStartedPromise;
+    rejectProcess(new Error("seed-turn-failed"));
+    // Give the microtask queue a tick so the `.catch()` runs before
+    // the test completes.
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  test("dispatches launch even when pendingSurfaceActions has an entry for the surface (first-click case)", async () => {
+    // Regression for the gap that left the launch branch unreachable on the
+    // FIRST click of a freshly-rendered persistent launcher card. `ui_show`
+    // unconditionally sets `pendingSurfaceActions` for any interactive card
+    // (regardless of `persistent`), so without this fix `handleSurfaceAction`
+    // saw `pending` truthy, skipped the launch dispatch, and fell through to
+    // the pending path — emitting the `[User action on card surface: ...]`
+    // message and triggering a full LLM round-trip on every click. The plan
+    // claimed to eliminate that round-trip; this test enforces it.
+    nextKeyStoreResult = { conversationId: "conv-pending-set" };
+
+    const ctx = makeContext({});
+    registerCardSurface(ctx, "surface-pending");
+    // Simulate `ui_show` having stamped a pending entry for this surface
+    // (which it does for any interactive card, including persistent ones).
+    ctx.pendingSurfaceActions.set("surface-pending", { surfaceType: "card" });
+
+    const result = await handleSurfaceAction(ctx, "surface-pending", "launch", {
+      _action: "launch_conversation",
+      title: "T",
+      seedPrompt: "S",
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      conversationId: "conv-pending-set",
+    });
+
+    // Exactly one open_conversation event with focus: false — the launch
+    // branch ran, not the pending fallthrough.
+    const openEvents = openConversationEvents();
+    expect(openEvents).toHaveLength(1);
+    expect(openEvents[0].message.conversationId).toBe("conv-pending-set");
+    expect(openEvents[0].message.focus).toBe(false);
+
+    // Critical: NO message was enqueued onto the origin conversation. If the
+    // launch dispatch had fallen through to the pending path, the
+    // `[User action on card surface: ...]` text would have been enqueued and
+    // an LLM turn would have started.
+    expect(ctx.enqueueCalls).toHaveLength(0);
+
+    // Pending entry was deleted so subsequent sibling clicks on the same
+    // persistent card aren't blocked behind a stale "owes-an-answer" flag.
+    expect(ctx.pendingSurfaceActions.has("surface-pending")).toBe(false);
+
+    await processStartedPromise;
+    resolveProcess();
   });
 });

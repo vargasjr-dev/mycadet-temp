@@ -5,7 +5,15 @@
  * conversation fresh and skip once it is gone, rather than rebuilding a deleted
  * conversation's directory from in-memory history.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import pino from "pino";
 
@@ -30,10 +38,6 @@ const truncateCalls: string[] = [];
 const diskSyncCalls: string[] = [];
 
 const TRUNCATED_MESSAGES: Message[] = [{ role: "user", content: [] }];
-
-mock.module("../notifications/assistant-reply-producer.js", () => ({
-  emitAssistantReplyNotification: (): Promise<void> => Promise.resolve(),
-}));
 
 function makeConversation(): ConversationRow {
   return {
@@ -71,52 +75,12 @@ function makeConversation(): ConversationRow {
   };
 }
 
-const realCrud = await import("../persistence/conversation-crud.js");
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...realCrud,
-  getConversation: (): ConversationRow | null => {
-    getConversationCalls += 1;
-    return conversationDeleted ? null : makeConversation();
-  },
-}));
-
-const realDirectories =
-  await import("../persistence/conversation-directories.js");
-mock.module("../persistence/conversation-directories.js", () => ({
-  ...realDirectories,
-  getResolvedConversationDirPath: (id: string): string => {
-    resolvedDirCalls.push(id);
-    return CONVERSATION_DIR;
-  },
-}));
-
-const realTruncation =
-  await import("../context/post-turn-tool-result-truncation.js");
-mock.module("../context/post-turn-tool-result-truncation.js", () => ({
-  ...realTruncation,
-  derefToolResultReReads: (messages: Message[]) => ({
-    messages,
-    dereferencedCount: 0,
-  }),
-  postTurnTruncateToolResults: (
-    _messages: Message[],
-    options: { conversationDir: string },
-  ) => {
-    truncateCalls.push(options.conversationDir);
-    return { messages: TRUNCATED_MESSAGES, truncatedCount: 0 };
-  },
-}));
-
-const realDiskView = await import("../persistence/conversation-disk-view.js");
-mock.module("../persistence/conversation-disk-view.js", () => ({
-  ...realDiskView,
-  syncMessageToDisk: (_conversationId: string, messageId: string): void => {
-    diskSyncCalls.push(messageId);
-  },
-}));
-
-const { settleTurnContent } = await import("./conversation-turn-finalize.js");
-
+import * as truncation from "../context/post-turn-tool-result-truncation.js";
+import * as notifications from "../notifications/assistant-reply-producer.js";
+import * as crud from "../persistence/conversation-crud.js";
+import * as directories from "../persistence/conversation-directories.js";
+import * as diskView from "../persistence/conversation-disk-view.js";
+import { settleTurnContent } from "./conversation-turn-finalize.js";
 const rlog = pino({ level: "silent" });
 
 /** Settles one turn's content and hands back the history it left behind. */
@@ -134,7 +98,35 @@ async function runSettle(): Promise<Message[]> {
   return ctx.messages;
 }
 
+afterEach(() => {
+  mock.restore();
+});
 beforeEach(() => {
+  spyOn(notifications, "emitAssistantReplyNotification").mockResolvedValue(
+    undefined,
+  );
+  spyOn(crud, "getConversation").mockImplementation(() => {
+    getConversationCalls++;
+    return conversationDeleted ? null : makeConversation();
+  });
+  spyOn(directories, "getResolvedConversationDirPath").mockImplementation(
+    (id) => {
+      resolvedDirCalls.push(id);
+      return CONVERSATION_DIR;
+    },
+  );
+  spyOn(truncation, "postTurnTruncateToolResults").mockImplementation(
+    (_messages, options) => {
+      truncateCalls.push(options.conversationDir);
+      return { messages: TRUNCATED_MESSAGES, truncatedCount: 0 };
+    },
+  );
+  spyOn(diskView, "syncMessageToDisk").mockImplementation(
+    (_conversationId, messageId) => {
+      diskSyncCalls.push(messageId);
+    },
+  );
+
   conversationDeleted = false;
   getConversationCalls = 0;
   resolvedDirCalls.length = 0;
