@@ -1,372 +1,353 @@
 /**
- * Tests for provider_connections: migration, CRUD, and
- * mix-and-match E2E (two profiles, same provider, different connections).
+ * CLI plumbing tests for `assistant inference send` and the `llm send` alias.
+ *
+ * The actual `sendMessage` call runs inside the daemon; the CLI shells out
+ * via `cliIpcCall(...)`. Tests here cover pure CLI surface concerns: help
+ * rendering, argument validation, and the no-message guard. They run
+ * entirely inside the CLI process and need no daemon stub.
+ *
+ * The IPC client is mocked with canned responses so tests can assert the
+ * request contract without opening an assistant socket.
  */
-import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
 
-import { drizzle } from "drizzle-orm/bun-sqlite";
-import { z } from "zod";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { DrizzleDb } from "../../persistence/db-connection.js";
-import { getSqliteFrom } from "../../persistence/db-connection.js";
-import { migrateCreateProviderConnections } from "../../persistence/migrations/243-provider-connections.js";
-import { migrateProviderConnectionStatusLabel } from "../../persistence/migrations/244-provider-connection-status-label.js";
-import { migrateProviderConnectionBaseUrlAndModels } from "../../persistence/migrations/250-provider-connection-base-url-and-models.js";
-import { schema } from "../../persistence/schema/index.js";
-import { AuthSchema } from "../../providers/inference/auth.js";
-import {
-  createConnection,
-  deleteConnection,
-  getConnection,
-  listConnections,
-  seedCanonicalConnections,
-  updateConnection,
-} from "../../providers/inference/connections.js";
+import { Command } from "commander";
 
 // ---------------------------------------------------------------------------
-// Setup — each test gets a fresh in-memory DB
+// Mock state
 // ---------------------------------------------------------------------------
 
-function setupDb(): { db: DrizzleDb; raw: Database } {
-  const sqlite = new Database(":memory:");
-  sqlite.exec("PRAGMA journal_mode=WAL");
-  sqlite.exec("PRAGMA foreign_keys = ON");
-  const db = drizzle(sqlite, { schema });
-  const raw = getSqliteFrom(db);
-  migrateCreateProviderConnections(db);
-  migrateProviderConnectionStatusLabel(db);
-  migrateProviderConnectionBaseUrlAndModels(db);
-  return { db, raw };
+let mockStdinContent: string | null = null;
+let lastIpcCall: {
+  method: string;
+  params?: Record<string, unknown>;
+  options?: { timeoutMs?: number };
+} | null = null;
+let mockIpcResult: {
+  ok: boolean;
+  result?: unknown;
+  error?: string;
+} = {
+  ok: true,
+  result: {
+    response: "Hello from the model.",
+    model: "test-model",
+    usage: { inputTokens: 3, outputTokens: 4 },
+  },
+};
+
+mock.module("../../ipc/cli-client.js", () => ({
+  cliIpcCall: async (
+    method: string,
+    params?: Record<string, unknown>,
+    options?: { timeoutMs?: number },
+  ) => {
+    lastIpcCall = { method, params, options };
+    return mockIpcResult;
+  },
+}));
+
+mock.module("../../providers/provider-send-message.js", () => ({
+  // The handler under test calls getConfiguredProvider before any of the
+  // validation paths exercised here are reached. Return a stub so module
+  // loads cleanly even though no test actually drives a request.
+  getConfiguredProvider: async () => null,
+  extractAllText: () => "",
+  userMessage: (text: string) => ({
+    role: "user",
+    content: [{ type: "text", text }],
+  }),
+}));
+
+// Stdin is read via fd 0 through the shared helper, never by reopening
+// "/dev/stdin" (which fails ENXIO for pipe read-ends). A null content
+// simulates stdin with no readable data.
+mock.module("../../util/read-stdin.js", () => ({
+  STDIN_FD: 0,
+  readStdinSync: () => {
+    if (mockStdinContent === null) {
+      throw new Error("EAGAIN: resource temporarily unavailable");
+    }
+    return mockStdinContent;
+  },
+}));
+
+const { registerInferenceCommand } = await import("./inference.js");
+
+// ---------------------------------------------------------------------------
+// Test helper
+// ---------------------------------------------------------------------------
+
+async function runCommand(
+  args: string[],
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const originalStdoutWrite = process.stdout.write.bind(process.stdout);
+  const originalStderrWrite = process.stderr.write.bind(process.stderr);
+  const stdoutChunks: string[] = [];
+  const stderrChunks: string[] = [];
+
+  // Mock isTTY to undefined so the stdin fallback path is reachable even
+  // when tests run from an interactive terminal (where isTTY === true).
+  const originalIsTTY = process.stdin.isTTY;
+  Object.defineProperty(process.stdin, "isTTY", {
+    value: undefined,
+    configurable: true,
+  });
+
+  process.stdout.write = (chunk: unknown) => {
+    stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
+    return true;
+  };
+
+  process.stderr.write = (chunk: unknown) => {
+    stderrChunks.push(typeof chunk === "string" ? chunk : String(chunk));
+    return true;
+  };
+
+  process.exitCode = 0;
+
+  try {
+    const program = new Command();
+    program.exitOverride();
+    program.configureOutput({
+      writeErr: () => {},
+      writeOut: (str: string) => stdoutChunks.push(str),
+    });
+    registerInferenceCommand(program);
+    await program.parseAsync(["node", "assistant", ...args]);
+  } catch {
+    if (process.exitCode === 0) {
+      process.exitCode = 1;
+    }
+  } finally {
+    process.stdout.write = originalStdoutWrite;
+    process.stderr.write = originalStderrWrite;
+    Object.defineProperty(process.stdin, "isTTY", {
+      value: originalIsTTY,
+      configurable: true,
+    });
+  }
+
+  const exitCode = process.exitCode ?? 0;
+  process.exitCode = 0;
+
+  return {
+    exitCode,
+    stdout: stdoutChunks.join(""),
+    stderr: stderrChunks.join(""),
+  };
 }
 
+beforeEach(() => {
+  mockStdinContent = null;
+  lastIpcCall = null;
+  mockIpcResult = {
+    ok: true,
+    result: {
+      response: "Hello from the model.",
+      model: "test-model",
+      usage: { inputTokens: 3, outputTokens: 4 },
+    },
+  };
+  process.exitCode = 0;
+});
+
 // ---------------------------------------------------------------------------
-// Migration idempotency
+// Help text
 // ---------------------------------------------------------------------------
 
-describe("migrateCreateProviderConnections", () => {
-  test("creates the provider_connections table", () => {
-    const { raw } = setupDb();
-    const rows = z
-      .array(z.looseObject({ name: z.string() }))
-      .parse(raw.query("SELECT name FROM provider_connections").all());
-    expect(Array.isArray(rows)).toBe(true);
+describe("help text", () => {
+  test("inference send --help renders argument docs", async () => {
+    const { stdout } = await runCommand(["inference", "send", "--help"]);
+    expect(stdout).toContain("send");
+    expect(stdout).toContain("--system-prompt");
+    expect(stdout).toContain("--model");
+    expect(stdout).toContain("--profile");
+    expect(stdout).toContain("--max-tokens");
+    expect(stdout).toContain("--timeout-seconds");
+    expect(stdout).toContain("--json");
+    expect(stdout).toContain("[message...]");
   });
 
-  test("seedCanonicalConnections seeds the provider-agnostic cadet connection", () => {
-    const { db } = setupDb();
-    seedCanonicalConnections(db);
-    const cadet = getConnection(db, "cadet");
-    expect(cadet).not.toBeNull();
-    expect(cadet?.provider).toBe("cadet");
-    expect(cadet?.auth.type).toBe("platform");
-    // Derived from MANAGED_CONNECTION_NAMES → write-protected at the route layer.
-    expect(cadet?.isManaged).toBe(true);
+  test("llm send --help renders argument docs", async () => {
+    const { stdout } = await runCommand(["llm", "send", "--help"]);
+    expect(stdout).toContain("send");
+    expect(stdout).toContain("--system-prompt");
+    expect(stdout).toContain("--model");
+    expect(stdout).toContain("--profile");
+    expect(stdout).toContain("--max-tokens");
+    expect(stdout).toContain("--timeout-seconds");
+    expect(stdout).toContain("--json");
+    expect(stdout).toContain("[message...]");
   });
 
-  test("seedCanonicalConnections is idempotent", () => {
-    const { db } = setupDb();
-    // Run twice — should not throw or create duplicate cadet rows.
-    seedCanonicalConnections(db);
-    seedCanonicalConnections(db);
-    const managed = listConnections(db, { provider: "cadet" });
-    expect(managed.filter((c) => c.name === "cadet").length).toBe(1);
+  test("inference --help renders with examples", async () => {
+    const { stdout } = await runCommand(["inference", "--help"]);
+    expect(stdout).toContain("inference");
+    expect(stdout).toContain("Examples:");
   });
 
-  test("seedCanonicalConnections does not clobber a user connection named cadet", () => {
-    const { db } = setupDb();
-    // `cadet` was not reserved before consolidation, so an install may already
-    // have a BYOK connection keyed `cadet`. Seeding must not rewrite it to the
-    // cloud-auth sentinel.
-    createConnection(db, {
-      name: "cadet",
-      provider: "anthropic",
-      auth: { type: "api_key", credential: "credential/anthropic/api_key" },
-    });
-
-    seedCanonicalConnections(db);
-
-    const conn = getConnection(db, "cadet");
-    expect(conn?.provider).toBe("anthropic");
-    expect(conn?.auth.type).toBe("api_key");
+  test("llm --help renders with examples", async () => {
+    const { stdout } = await runCommand(["llm", "--help"]);
+    expect(stdout).toContain("llm");
+    expect(stdout).toContain("Examples:");
   });
 });
 
 // ---------------------------------------------------------------------------
-// Connection CRUD
+// No message provided
 // ---------------------------------------------------------------------------
 
-describe("Connection CRUD", () => {
-  test("createConnection — happy path", () => {
-    const { db } = setupDb();
-    const result = createConnection(db, {
-      name: "my-anthropic",
-      provider: "anthropic",
-      auth: { type: "api_key", credential: "credential/anthropic/api_key" },
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.connection.name).toBe("my-anthropic");
-    expect(result.connection.provider).toBe("anthropic");
-    expect(result.connection.auth.type).toBe("api_key");
+describe("no message provided", () => {
+  test("exits with code 1 when no args and no stdin", async () => {
+    const { exitCode, stdout } = await runCommand([
+      "inference",
+      "send",
+      "--json",
+    ]);
+
+    expect(exitCode).toBe(1);
+    const parsed = JSON.parse(stdout);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.error).toContain("No message provided");
   });
 
-  test("createConnection — rejects unknown provider", () => {
-    const { db } = setupDb();
-    const result = createConnection(db, {
-      name: "bad-conn",
-      provider: "unknown-llm",
-      auth: { type: "none" },
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-    expect(result.error.code).toBe("invalid_provider");
-  });
+  test("exits with code 1 when empty stdin", async () => {
+    mockStdinContent = "   ";
 
-  test("createConnection — rejects duplicate name", () => {
-    const { db } = setupDb();
-    createConnection(db, {
-      name: "dup-conn",
-      provider: "openai",
-      auth: { type: "platform" },
-    });
-    const result = createConnection(db, {
-      name: "dup-conn",
-      provider: "openai",
-      auth: { type: "platform" },
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-    expect(result.error.code).toBe("already_exists");
-  });
+    const { exitCode, stdout } = await runCommand([
+      "inference",
+      "send",
+      "--json",
+    ]);
 
-  test("getConnection — returns null for unknown name", () => {
-    const { db } = setupDb();
-    expect(getConnection(db, "nonexistent")).toBeNull();
+    expect(exitCode).toBe(1);
+    const parsed = JSON.parse(stdout);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.error).toContain("No message provided");
   });
+});
 
-  test("listConnections — filters by provider", () => {
-    const { db } = setupDb();
-    createConnection(db, {
-      name: "test-openai",
-      provider: "openai",
-      auth: { type: "api_key", credential: "credential/openai/api_key" },
-    });
-    const openai = listConnections(db, { provider: "openai" });
-    expect(openai.every((c) => c.provider === "openai")).toBe(true);
-  });
+// ---------------------------------------------------------------------------
+// Runtime evidence passthrough
+// ---------------------------------------------------------------------------
 
-  test("updateConnection — happy path", () => {
-    const { db } = setupDb();
-    createConnection(db, {
-      name: "updatable",
-      provider: "anthropic",
-      auth: { type: "platform" },
-    });
-    const result = updateConnection(db, "updatable", {
-      auth: { type: "api_key", credential: "credential/anthropic/api_key" },
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.connection.auth.type).toBe("api_key");
-    const fetched = getConnection(db, "updatable");
-    expect(fetched?.auth.type).toBe("api_key");
-  });
-
-  test("updateConnection: provider correction rides an auth rewrite", () => {
-    // The ChatGPT sign-in flow stamps provider "openai" when it writes
-    // subscription auth, so a claiming row with another provider cannot
-    // strand the fresh token behind derived platform auth.
-    const { db } = setupDb();
-    createConnection(db, {
-      name: "chatgpt-subscription",
-      provider: "cadet",
-      auth: { type: "platform" },
-    });
-    const result = updateConnection(db, "chatgpt-subscription", {
-      auth: {
-        type: "oauth_subscription",
-        credential: "credential/chatgpt/access_token",
+describe("evidence passthrough", () => {
+  test("forwards evidence.resolved_endpoint into --json output", async () => {
+    // GIVEN the daemon reports a runtime-resolved endpoint in the IPC result
+    mockIpcResult = {
+      ok: true,
+      result: {
+        response: "Hello from the model.",
+        model: "test-model",
+        usage: { inputTokens: 3, outputTokens: 4 },
+        evidence: { resolved_endpoint: "https://inference.example.test/v1" },
       },
-      provider: "openai",
+    };
+
+    // WHEN the CLI runs `inference send --json`
+    const { exitCode, stdout } = await runCommand([
+      "inference",
+      "send",
+      "--json",
+      "Hello",
+    ]);
+
+    // THEN the JSON output carries the evidence verbatim for callers to read
+    expect(exitCode).toBe(0);
+    const parsed = JSON.parse(stdout);
+    expect(parsed.evidence).toEqual({
+      resolved_endpoint: "https://inference.example.test/v1",
     });
-    expect(result.ok).toBe(true);
-    const fetched = getConnection(db, "chatgpt-subscription");
-    expect(fetched?.provider).toBe("openai");
-    expect(fetched?.auth.type).toBe("oauth_subscription");
   });
 
-  test("updateConnection: rejects an unknown provider", () => {
-    const { db } = setupDb();
-    createConnection(db, {
-      name: "updatable-provider",
-      provider: "anthropic",
-      auth: { type: "api_key", credential: "credential/anthropic/api_key" },
-    });
-    const result = updateConnection(db, "updatable-provider", {
-      auth: { type: "api_key", credential: "credential/anthropic/api_key" },
-      provider: "not-a-provider",
-    });
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe("invalid_provider");
-    }
-  });
+  test("omits evidence from --json output when the daemon reports none", async () => {
+    // GIVEN an IPC result with no evidence field (default fixture)
+    // WHEN the CLI runs `inference send --json`
+    const { exitCode, stdout } = await runCommand([
+      "inference",
+      "send",
+      "--json",
+      "Hello",
+    ]);
 
-  test("updateConnection — rejects unknown name", () => {
-    const { db } = setupDb();
-    const result = updateConnection(db, "ghost", { auth: { type: "none" } });
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-    expect(result.error.code).toBe("not_found");
-  });
-
-  test("deleteConnection — happy path", () => {
-    const { db } = setupDb();
-    createConnection(db, {
-      name: "to-delete",
-      provider: "gemini",
-      auth: { type: "platform" },
-    });
-    const result = deleteConnection(db, "to-delete");
-    expect(result.ok).toBe(true);
-    expect(getConnection(db, "to-delete")).toBeNull();
-  });
-
-  test("deleteConnection — rejects unknown name", () => {
-    const { db } = setupDb();
-    const result = deleteConnection(db, "ghost");
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-    expect(result.error.code).toBe("not_found");
-  });
-
-  test("deleteConnection — rejects when profiles reference it (no --force)", () => {
-    const { db } = setupDb();
-    createConnection(db, {
-      name: "referenced",
-      provider: "anthropic",
-      auth: { type: "platform" },
-    });
-    const result = deleteConnection(db, "referenced", {
-      force: false,
-      referencingProfiles: ["profile-a", "profile-b"],
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-    expect(result.error.code).toBe("has_references");
-    if (result.error.code !== "has_references") {
-      return;
-    }
-    expect(result.error.count).toBe(2);
-  });
-
-  test("deleteConnection --force removes even with references", () => {
-    const { db } = setupDb();
-    createConnection(db, {
-      name: "force-delete",
-      provider: "anthropic",
-      auth: { type: "platform" },
-    });
-    const result = deleteConnection(db, "force-delete", {
-      force: true,
-      referencingProfiles: ["some-profile"],
-    });
-    expect(result.ok).toBe(true);
-    expect(getConnection(db, "force-delete")).toBeNull();
+    // THEN no evidence key is emitted
+    expect(exitCode).toBe(0);
+    const parsed = JSON.parse(stdout);
+    expect(parsed).not.toHaveProperty("evidence");
   });
 });
 
 // ---------------------------------------------------------------------------
-// Auth schema validation
+// --max-tokens validation
 // ---------------------------------------------------------------------------
 
-describe("AuthSchema", () => {
-  test("api_key variant requires credential", () => {
-    const ok = AuthSchema.safeParse({
-      type: "api_key",
-      credential: "cred/foo/api_key",
-    });
-    expect(ok.success).toBe(true);
+describe("--max-tokens", () => {
+  test("errors on invalid max-tokens value", async () => {
+    const { exitCode, stdout } = await runCommand([
+      "inference",
+      "send",
+      "--max-tokens",
+      "abc",
+      "--json",
+      "Hello",
+    ]);
 
-    const bad = AuthSchema.safeParse({ type: "api_key" }); // missing credential
-    expect(bad.success).toBe(false);
-  });
-
-  test("platform variant has no extra fields", () => {
-    const ok = AuthSchema.safeParse({ type: "platform" });
-    expect(ok.success).toBe(true);
-  });
-
-  test("none variant parses", () => {
-    const ok = AuthSchema.safeParse({ type: "none" });
-    expect(ok.success).toBe(true);
-  });
-
-  test("oauth_subscription and service_account parse (v2 variants, runtime-rejected)", () => {
-    expect(
-      AuthSchema.safeParse({ type: "oauth_subscription", credential: "x" })
-        .success,
-    ).toBe(true);
-    expect(
-      AuthSchema.safeParse({ type: "service_account", credential: "x" })
-        .success,
-    ).toBe(true);
+    expect(exitCode).toBe(1);
+    const parsed = JSON.parse(stdout);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.error).toContain("Invalid --max-tokens");
   });
 });
 
 // ---------------------------------------------------------------------------
-// Mix-and-match correctness
+// IPC timeout
 // ---------------------------------------------------------------------------
 
-describe("Mix-and-match: two profiles, same provider, different connections", () => {
-  test("getConnection returns the right auth for each connection name", () => {
-    const { db } = setupDb();
+describe("--timeout-seconds", () => {
+  test("uses a long default IPC timeout for inference calls", async () => {
+    const { exitCode, stdout } = await runCommand([
+      "inference",
+      "send",
+      "--json",
+      "Hello",
+    ]);
 
-    // Two connections for the same provider with distinct auth resolve
-    // independently: one cloud-auth, one personal api_key.
-    createConnection(db, {
-      name: "anthropic-platform",
-      provider: "anthropic",
-      auth: { type: "platform" },
-    });
-    createConnection(db, {
-      name: "anthropic-personal",
-      provider: "anthropic",
-      auth: { type: "api_key", credential: "credential/anthropic/api_key" },
-    });
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(stdout).ok).toBe(true);
+    expect(lastIpcCall!.method).toBe("inference_send");
+    expect(lastIpcCall!.options!.timeoutMs).toBe(32 * 60 * 1000);
+  });
 
-    expect(getConnection(db, "anthropic-platform")?.auth.type).toBe("platform");
-    expect(getConnection(db, "anthropic-personal")?.auth.type).toBe("api_key");
+  test("passes custom timeout to IPC call", async () => {
+    const { exitCode } = await runCommand([
+      "llm",
+      "send",
+      "--timeout-seconds",
+      "300",
+      "Hello",
+    ]);
 
-    // Both connections exist for the same provider.
-    const anthropicConns = listConnections(db, { provider: "anthropic" });
-    const names = anthropicConns.map((c) => c.name);
-    expect(names).toContain("anthropic-platform");
-    expect(names).toContain("anthropic-personal");
+    expect(exitCode).toBe(0);
+    expect(lastIpcCall!.method).toBe("inference_send");
+    expect(lastIpcCall!.options!.timeoutMs).toBe(300_000);
+  });
 
-    // Auth is distinct per connection.
-    const platform = anthropicConns.find(
-      (c) => c.name === "anthropic-platform",
-    );
-    const personal = anthropicConns.find(
-      (c) => c.name === "anthropic-personal",
-    );
-    expect(platform?.auth.type).toBe("platform");
-    expect(personal?.auth.type).toBe("api_key");
+  test("errors on invalid timeout value", async () => {
+    const { exitCode, stdout } = await runCommand([
+      "inference",
+      "send",
+      "--timeout-seconds",
+      "0",
+      "--json",
+      "Hello",
+    ]);
+
+    expect(exitCode).toBe(1);
+    expect(lastIpcCall).toBeNull();
+    const parsed = JSON.parse(stdout);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.error).toContain("Invalid --timeout-seconds");
   });
 });

@@ -40,7 +40,7 @@ import {
   createGuardianGatewaySim,
   type SimGuardianDelivery,
   type SimGuardianRequest,
-} from "../../test-support/guardian-gateway-sim.js";
+} from "../guardian-gateway-sim.js";
 
 /** Backing rows + failure-injection seams; reset between tests. */
 export const bridgeState = createGuardianGatewaySim();

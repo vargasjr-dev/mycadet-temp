@@ -18,6 +18,7 @@ import {
   resetThresholdReaderMock,
   thresholdReaderMock,
 } from "../__tests__/gateway-threshold-reader-mock.js";
+import { createGuardianGatewaySim } from "../__tests__/guardian-gateway-sim.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -39,7 +40,6 @@ import { scopedApprovalGrants } from "../persistence/schema/guardian.js";
 import { bridgeConfirmationRequestToGuardian } from "../runtime/confirmation-request-guardian-bridge.js";
 import { resolveRoutingState } from "../runtime/trust-context-resolver.js";
 import { computeToolApprovalDigest } from "../security/tool-approval-digest.js";
-import { createGuardianGatewaySim } from "../test-support/guardian-gateway-sim.js";
 import {
   type ApprovalCellThreshold,
   buildInactiveToolMessage,

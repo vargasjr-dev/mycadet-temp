@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 
+import { createGuardianGatewaySim } from "../../__tests__/guardian-gateway-sim.js";
 import {
   asConversation,
   mockMessageQueue,
@@ -19,7 +20,6 @@ import type { QuestionPromptResult } from "../../permissions/question-prompter.j
 import { questionPromptResultSchema } from "../../permissions/question-prompter.js";
 import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../../runtime/pending-interactions.js";
-import { createGuardianGatewaySim } from "../../test-support/guardian-gateway-sim.js";
 import type { Conversation } from "../conversation.js";
 import type {
   QueuedMessage,

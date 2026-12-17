@@ -25,6 +25,7 @@ import {
   test,
 } from "bun:test";
 
+import { createGuardianGatewaySim } from "../__tests__/guardian-gateway-sim.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -38,7 +39,6 @@ import {
 } from "../runtime/guardian-reply-router.js";
 import { parseCallbackData } from "../runtime/routes/channel-route-shared.js";
 import { listGuardianDecisionPrompts } from "../runtime/routes/guardian-action-routes.js";
-import { createGuardianGatewaySim } from "../test-support/guardian-gateway-sim.js";
 import {
   applyGuardianDecision,
   GRANT_TTL_MS,
