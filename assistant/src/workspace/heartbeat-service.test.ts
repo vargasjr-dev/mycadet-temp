@@ -23,17 +23,10 @@ import type {
 import {
   _getConsecutiveFailures,
   _resetGitServiceRegistry,
-  getWorkspaceGitService,
   WorkspaceGitService,
 } from "./git-service.js";
 import {
-  _resetHeartbeatServiceForTests,
   _resetHeartbeatState,
-  commitAllPendingWorkspaceChanges,
-  commitWorkspaceOnShutdown,
-  startWorkspaceHeartbeatService,
-  startWorkspaceHeartbeatTimer,
-  stopWorkspaceHeartbeatService,
   WorkspaceHeartbeatService,
 } from "./heartbeat-service.js";
 
@@ -575,62 +568,6 @@ describe("WorkspaceHeartbeatService", () => {
       expect(capturedCtx!.trigger).toBe("shutdown");
       expect(capturedCtx!.workspaceDir).toBe(testDir);
       expect(capturedCtx!.changedFiles).toContain("shutdown-file.txt");
-    });
-  });
-
-  describe("process singleton", () => {
-    afterEach(async () => {
-      await _resetHeartbeatServiceForTests();
-    });
-
-    test("stopWorkspaceHeartbeatService is a no-op when never started", async () => {
-      await _resetHeartbeatServiceForTests();
-      await stopWorkspaceHeartbeatService();
-    });
-
-    test("startWorkspaceHeartbeatTimer is idempotent", async () => {
-      await _resetHeartbeatServiceForTests();
-      startWorkspaceHeartbeatTimer();
-      startWorkspaceHeartbeatTimer();
-      await stopWorkspaceHeartbeatService();
-    });
-
-    test("shutdown commits both pending changes and writes made during teardown", async () => {
-      await getWorkspaceGitService(testDir).ensureInitialized();
-      const before = commitWorkspaceOnShutdown("pre_stop");
-      const after = startWorkspaceHeartbeatService();
-      const file = join(testDir, "session.txt");
-      const committed = () =>
-        execFileSync("git", ["show", "HEAD:session.txt"], {
-          cwd: testDir,
-          encoding: "utf-8",
-        });
-
-      writeFileSync(file, "pending");
-      await before();
-      expect(committed()).toBe("pending");
-
-      writeFileSync(file, "final");
-      await after();
-      expect(committed()).toBe("final");
-    });
-
-    test("commitAllPendingWorkspaceChanges constructs on demand", async () => {
-      await _resetHeartbeatServiceForTests();
-      _resetGitServiceRegistry();
-      const registered = getWorkspaceGitService(testDir);
-      await registered.ensureInitialized();
-      writeFileSync(join(testDir, "shutdown-on-demand.txt"), "pending");
-
-      await commitAllPendingWorkspaceChanges();
-
-      const commitMsg = execFileSync("git", ["log", "-1", "--pretty=%B"], {
-        cwd: testDir,
-        encoding: "utf-8",
-      });
-      expect(commitMsg).toContain("auto-commit");
-      expect(commitMsg).toContain("shutdown");
-      expect(commitMsg).toContain("safety net");
     });
   });
 });

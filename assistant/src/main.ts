@@ -41,7 +41,6 @@ import {
   stopDatabase,
   stopRemainingServices,
 } from "./daemon/shutdown-handlers.js";
-import { startTasks } from "./daemon/start-tasks.js";
 import { emitError } from "./daemon/startup-error.js";
 import { startHeartbeatService } from "./heartbeat/heartbeat-service.js";
 import { backfillRelationshipStateIfMissing } from "./home/relationship-state-writer.js";
@@ -82,10 +81,6 @@ import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { ensureByokDefaultProfiles } from "./workspace/byok-default-profile-ensure.js";
 import { ensureCompleteCustomProfiles } from "./workspace/custom-profile-ensure.js";
-import {
-  commitWorkspaceOnShutdown,
-  startWorkspaceHeartbeatService,
-} from "./workspace/heartbeat-service.js";
 import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
 import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
 
@@ -501,17 +496,19 @@ async function main(): Promise<void> {
   // (config-watcher). The http-request default lives in the logger itself.
   applyModuleLogLevels(config.logFile?.levels);
 
-  // Register stops in reverse shutdown order. PID cleanup must run last,
-  // IPC must close before conversations, and hooks need live sessions.
-  const tasks: Task[] = [
-    startPidFile,
+  const tasks: (Task | (() => Promise<void>))[] = [
     () => stopBackgroundServices,
     () => stopDatabase,
     () => stopRemainingServices,
-    startWorkspaceHeartbeatService,
     initializeCesClient,
     () => stopConversations,
+    initializePlugins,
+    initializeProviders,
+    syncWorkspaceIdentityToPlatform,
+    syncAvatarToCloud,
+    // A duplicate daemon must fail the bind before publishing its PID.
     startCliIpcServer,
+    startPidFile,
     startConfigWatcher,
     startConversationEvictor,
     startDiskPressureGuardForLifecycle,
@@ -521,9 +518,6 @@ async function main(): Promise<void> {
     startWorkflowManager,
     () => disposeAcpSessionManager,
     startSubagentManager,
-    // Shutdown runs in reverse. Hooks and the first commit need live sessions.
-    () => commitWorkspaceOnShutdown("pre_stop"),
-    initializePlugins,
     startAppPinReconcileSweep,
     startScheduler,
     startLexicalBackfillOnUpgrade,
@@ -536,16 +530,28 @@ async function main(): Promise<void> {
     startEmbeddingRuntimeManager,
   ];
 
-  // Providers need CES and plugins. Bind IPC only once providers are ready,
-  // but before publishing the PID or starting background jobs.
-  await startTasks(tasks, shutdownTasks, [
-    initializeCesClient,
-    initializePlugins,
-    initializeProviders,
-    syncWorkspaceIdentityToPlatform,
-    syncAvatarToCloud,
-    startCliIpcServer,
-  ]);
+  let stopPlugins: StopTask | undefined;
+  for (const task of tasks) {
+    const stop = await task();
+    if (!stop) {
+      continue;
+    }
+    if (task === startPidFile) {
+      // Keep the PID published through database teardown.
+      shutdownTasks.unshift(stop);
+    } else if (task === startMonitoring) {
+      // The monitor makes the final Git commit after conversations drain.
+      shutdownTasks.splice(shutdownTasks.indexOf(stopConversations), 0, stop);
+    } else if (task === initializePlugins) {
+      // Hooks need live sessions and IPC, even though plugins start first.
+      stopPlugins = stop;
+    } else {
+      shutdownTasks.push(stop);
+      if (task === startSubagentManager && stopPlugins) {
+        shutdownTasks.push(stopPlugins);
+      }
+    }
+  }
 
   setStartupComplete();
 

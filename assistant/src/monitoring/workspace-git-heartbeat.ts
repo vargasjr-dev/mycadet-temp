@@ -18,10 +18,7 @@
 import { getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { getWorkspaceGitService } from "../workspace/git-service.js";
-import {
-  startWorkspaceHeartbeatTimer,
-  stopWorkspaceHeartbeatService,
-} from "../workspace/heartbeat-service.js";
+import { WorkspaceHeartbeatService } from "../workspace/heartbeat-service.js";
 
 const log = getLogger("workspace-git-heartbeat");
 
@@ -29,17 +26,27 @@ export interface WorkspaceGitHeartbeatHandle {
   stop(): Promise<void>;
 }
 
-/**
- * Register the default workspace in this process and start the heartbeat
- * timer. Idempotent: a second call reuses the singleton.
- */
+let active: WorkspaceGitHeartbeatHandle | undefined;
+
 export function startWorkspaceGitHeartbeat(): WorkspaceGitHeartbeatHandle {
+  if (active) {
+    return active;
+  }
   getWorkspaceGitService(getWorkspaceDir());
-  startWorkspaceHeartbeatTimer();
+  const heartbeat = new WorkspaceHeartbeatService();
+  heartbeat.start();
   log.info("Workspace git heartbeat started in resource monitor");
-  return {
-    async stop() {
-      await stopWorkspaceHeartbeatService();
-    },
-  };
+
+  async function shutdown(): Promise<void> {
+    try {
+      await heartbeat.stop();
+      await heartbeat.commitAllPending();
+    } finally {
+      active = undefined;
+    }
+  }
+
+  let stopping: Promise<void> | undefined;
+  active = { stop: () => (stopping ??= shutdown()) };
+  return active;
 }

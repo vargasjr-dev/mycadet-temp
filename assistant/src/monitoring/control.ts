@@ -96,7 +96,7 @@ export function startMonitoring(): StopTask {
  * Keyed off live state rather than config: it may have been spawned at startup
  * or out of band via `assistant monitoring start`. Never throws.
  */
-export function stopMonitoring(): void {
+function stopMonitoring(): void {
   try {
     const status = stopMonitoringWorkerProcess();
     if (status.status === "running") {

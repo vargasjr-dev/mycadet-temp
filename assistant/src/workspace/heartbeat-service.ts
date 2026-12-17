@@ -1,5 +1,3 @@
-import type { StopTask } from "@mycadet/shared/lifecycle";
-
 import {
   checkDiskPressureBackgroundGate,
   diskPressureBackgroundSkipLogFields,
@@ -75,9 +73,8 @@ const firstSeenDirty = new Map<string, number>();
  *
  * The monitoring worker owns the periodic timer so git add/commit of large
  * working trees cannot stall the daemon event loop. Turn-boundary commits
- * still run in the daemon process. Daemon shutdown still flushes pending
- * changes via commitAllPendingWorkspaceChanges() against the daemon's
- * GitService registry.
+ * still run in the daemon process. The monitor also flushes pending changes
+ * after stopping the timer during shutdown.
  */
 export class WorkspaceHeartbeatService {
   private readonly ageThresholdMs: number;
@@ -219,7 +216,7 @@ export class WorkspaceHeartbeatService {
 
   /**
    * Commit any pending changes in all tracked workspaces as a shutdown safety net.
-   * Called during graceful daemon shutdown to ensure no workspace state is lost.
+   * Called during graceful monitor shutdown to ensure no workspace state is lost.
    */
   async commitAllPending(): Promise<HeartbeatCheckResult> {
     const result: HeartbeatCheckResult = {
@@ -385,70 +382,7 @@ export class WorkspaceHeartbeatService {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Singleton
-// ---------------------------------------------------------------------------
-
-let instance: WorkspaceHeartbeatService | null = null;
-
-/** Only the monitoring worker schedules periodic Git work. */
-export function startWorkspaceHeartbeatTimer(): void {
-  instance ??= new WorkspaceHeartbeatService();
-  instance.start();
-}
-
-/** The daemon owns its workspace registry and flushes it after teardown. */
-export function startWorkspaceHeartbeatService(): StopTask {
-  instance ??= new WorkspaceHeartbeatService();
-  return commitWorkspaceOnShutdown("post_stop");
-}
-
-/**
- * Stop the periodic timer and wait for any in-flight check. The instance
- * is retained so a later commitAllPendingWorkspaceChanges() can still flush.
- */
-export async function stopWorkspaceHeartbeatService(): Promise<void> {
-  await instance?.stop();
-}
-
-/**
- * Commit any uncommitted workspace changes via the singleton. Constructs the
- * service if it was never started, so daemon shutdown can flush pending
- * workspace git changes even when the periodic timer runs in another process.
- */
-export async function commitAllPendingWorkspaceChanges(): Promise<void> {
-  if (!instance) {
-    instance = new WorkspaceHeartbeatService();
-  }
-  await instance.commitAllPending();
-}
-
-/** Flush once before teardown and again for writes made while draining. */
-export function commitWorkspaceOnShutdown(
-  phase: "pre_stop" | "post_stop",
-): StopTask {
-  return async () => {
-    try {
-      log.info({ phase }, "Committing pending workspace changes");
-      await commitAllPendingWorkspaceChanges();
-    } catch (err) {
-      log.warn({ err, phase }, "Shutdown workspace commit failed");
-    }
-  };
-}
-
-/**
- * @internal Test-only: clear the dirty tracking state
- */
+/** @internal Test-only: clear the dirty tracking state. */
 export function _resetHeartbeatState(): void {
-  firstSeenDirty.clear();
-}
-
-/**
- * @internal Test-only: stop the singleton and drop it so later tests start clean.
- */
-export async function _resetHeartbeatServiceForTests(): Promise<void> {
-  await instance?.stop();
-  instance = null;
   firstSeenDirty.clear();
 }

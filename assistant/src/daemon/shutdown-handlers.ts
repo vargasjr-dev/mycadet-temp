@@ -1,7 +1,6 @@
 import { type StopTask } from "@mycadet/shared/lifecycle";
 
 import { stopMcpServerManager } from "../mcp/manager.js";
-import { stopMonitoring } from "../monitoring/control.js";
 import {
   runAsyncSqlite,
   spawnDetachedWalCheckpoint,
@@ -101,9 +100,6 @@ export async function stopRemainingServices(): Promise<void> {
   await stopRuntimeHttpServer();
   await browserManager.closeAllPages();
   stopScheduler();
-
-  // Stop the resource monitor process if it's actually running.
-  stopMonitoring();
 
   // Stop the route host process if it's running (spawned at boot, via the CLI,
   // or lazily on a request) so it isn't orphaned past daemon shutdown.
