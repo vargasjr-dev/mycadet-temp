@@ -34,13 +34,15 @@ import {
   isDeduplicatedDeliveryOwnedBySibling,
   markDeliveryDelivered,
   markProcessed,
-  markRetryableFailure,
-  recordDeliveryFailure,
-  recordProcessingFailure,
 } from "../persistence/delivery-status.js";
 import { parseJsonRecord } from "../util/json.js";
 import { getLogger } from "../util/logger.js";
 import { isObjectRecord } from "../util/object.js";
+import {
+  reportDeliveryFailure,
+  reportProcessingFailure,
+  reportRetryableFailure,
+} from "./channel-dead-letter-alert.js";
 import {
   deliverReplyViaCallback,
   findAssistantReplyMessageIdForTurn,
@@ -285,7 +287,7 @@ export async function sweepFailedEvents(
   for (const event of events) {
     if (!event.rawPayload) {
       // No payload stored -- can't replay, move to dead letter
-      recordProcessingFailure(
+      reportProcessingFailure(
         event.id,
         new Error("No raw payload stored for replay"),
       );
@@ -296,7 +298,7 @@ export async function sweepFailedEvents(
     try {
       payload = parseJsonRecord(event.rawPayload);
     } catch {
-      recordProcessingFailure(
+      reportProcessingFailure(
         event.id,
         new Error("Failed to parse stored raw payload"),
       );
@@ -312,7 +314,7 @@ export async function sweepFailedEvents(
       : undefined;
     const sourceChannel = parseChannelId(payload.sourceChannel);
     if (!sourceChannel) {
-      recordProcessingFailure(
+      reportProcessingFailure(
         event.id,
         new Error(`Invalid sourceChannel: ${String(payload.sourceChannel)}`),
       );
@@ -326,7 +328,7 @@ export async function sweepFailedEvents(
       payload.sourceMetadata,
     );
     if (!parsedSourceMetadata.success) {
-      recordProcessingFailure(
+      reportProcessingFailure(
         event.id,
         new Error("Invalid sourceMetadata in stored channel event"),
       );
@@ -348,7 +350,7 @@ export async function sweepFailedEvents(
         { eventId: event.id },
         "Stored trustCtx could not be parsed into canonical form; marking event as failed to prevent privilege escalation",
       );
-      markRetryableFailure(
+      reportRetryableFailure(
         event.id,
         "Unparseable guardian context in stored payload — refusing to process without trust classification",
       );
@@ -623,7 +625,7 @@ export async function sweepFailedEvents(
         continue;
       }
       log.error({ err, eventId: event.id }, "Retry failed for channel event");
-      recordProcessingFailure(event.id, err);
+      reportProcessingFailure(event.id, err);
       continue;
     }
 
@@ -670,7 +672,7 @@ export async function sweepFailedEvents(
 
   for (const event of deliveryEvents) {
     if (!event.rawPayload) {
-      recordDeliveryFailure(
+      reportDeliveryFailure(
         event.id,
         new Error("No raw payload stored for delivery retry"),
       );
@@ -681,7 +683,7 @@ export async function sweepFailedEvents(
     try {
       payload = parseJsonRecord(event.rawPayload);
     } catch {
-      recordDeliveryFailure(
+      reportDeliveryFailure(
         event.id,
         new Error("Failed to parse stored raw payload for delivery retry"),
       );
@@ -710,7 +712,7 @@ export async function sweepFailedEvents(
         ? payload.slackStreamMessageTs
         : undefined;
     if (!replyCallbackUrl || !externalChatId) {
-      recordDeliveryFailure(
+      reportDeliveryFailure(
         event.id,
         new Error("Stored payload is missing delivery callback details"),
       );
@@ -726,7 +728,7 @@ export async function sweepFailedEvents(
       }
     }
     if (!replyMessageId) {
-      recordDeliveryFailure(
+      reportDeliveryFailure(
         event.id,
         new Error("Stored payload is missing assistant reply message id"),
       );
@@ -757,7 +759,7 @@ export async function sweepFailedEvents(
         { err, eventId: event.id },
         "Retry delivery failed for processed channel event",
       );
-      recordDeliveryFailure(event.id, err);
+      reportDeliveryFailure(event.id, err);
     }
   }
 }

@@ -70,6 +70,8 @@ const ASSISTANT_SUPPORTED_COMMAND_PATHS = [
   "channels get",
   "channels request",
   "channels send",
+  "channels failures",
+  "channels retry",
   "clients",
   "clients disconnect",
   "clients history",
@@ -829,6 +831,12 @@ const riskOverrides: AssistantRiskOverride[] = [
     risk: "high",
     reason:
       "Posts a message people will read, as the assistant's bot, which nobody can take back; the same effect as the messaging tool's send, which carries the same rating",
+  },
+  {
+    path: "channels retry",
+    risk: "high",
+    reason:
+      "Answers failed incoming messages again, posting replies people will read, which nobody can take back",
   },
   {
     path: "oauth connect",

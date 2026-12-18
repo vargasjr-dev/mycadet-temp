@@ -6,7 +6,7 @@
  * retryable and dead-lettered events, and replaying dead letters.
  */
 
-import { and, eq, lte, ne, or } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lte, ne, or } from "drizzle-orm";
 
 import { getDb } from "./db-connection.js";
 import {
@@ -115,8 +115,13 @@ function errorMessage(err: unknown): string {
  * the event should be retried (status='failed') or dead-lettered
  * (status='dead_letter') when the error is fatal or max attempts
  * are exhausted.
+ *
+ * Returns true when this failure dead-lettered the event.
  */
-export function recordProcessingFailure(eventId: string, err: unknown): void {
+export function recordProcessingFailure(
+  eventId: string,
+  err: unknown,
+): boolean {
   const db = getDb();
   const now = Date.now();
 
@@ -141,6 +146,7 @@ export function recordProcessingFailure(eventId: string, err: unknown): void {
       })
       .where(eq(channelInboundEvents.id, eventId))
       .run();
+    return true;
   } else {
     const delay = retryDelayForAttempt(attempts);
     db.update(channelInboundEvents)
@@ -153,6 +159,7 @@ export function recordProcessingFailure(eventId: string, err: unknown): void {
       })
       .where(eq(channelInboundEvents.id, eventId))
       .run();
+    return false;
   }
 }
 
@@ -160,8 +167,10 @@ export function recordProcessingFailure(eventId: string, err: unknown): void {
  * Record an outbound callback delivery failure without changing the processing
  * status. Delivery uses its own retry budget so a turn that needed processing
  * retries still gets a full delivery retry window.
+ *
+ * Returns true when this failure dead-lettered the delivery.
  */
-export function recordDeliveryFailure(eventId: string, err: unknown): void {
+export function recordDeliveryFailure(eventId: string, err: unknown): boolean {
   const db = getDb();
   const now = Date.now();
 
@@ -186,6 +195,7 @@ export function recordDeliveryFailure(eventId: string, err: unknown): void {
       })
       .where(eq(channelInboundEvents.id, eventId))
       .run();
+    return true;
   } else {
     const delay = retryDelayForAttempt(attempts);
     db.update(channelInboundEvents)
@@ -198,6 +208,7 @@ export function recordDeliveryFailure(eventId: string, err: unknown): void {
       })
       .where(eq(channelInboundEvents.id, eventId))
       .run();
+    return false;
   }
 }
 
@@ -205,11 +216,13 @@ export function recordDeliveryFailure(eventId: string, err: unknown): void {
  * Mark an event as failed with a specific error message, bypassing error
  * classification. Use this when the failure reason is known and the event
  * should remain retryable (up to max attempts).
+ *
+ * Returns true when this failure dead-lettered the event.
  */
 export function markRetryableFailure(
   eventId: string,
   errorMessage: string,
-): void {
+): boolean {
   const db = getDb();
   const now = Date.now();
 
@@ -232,6 +245,7 @@ export function markRetryableFailure(
       })
       .where(eq(channelInboundEvents.id, eventId))
       .run();
+    return true;
   } else {
     const delay = retryDelayForAttempt(attempts);
     db.update(channelInboundEvents)
@@ -244,6 +258,7 @@ export function markRetryableFailure(
       })
       .where(eq(channelInboundEvents.id, eventId))
       .run();
+    return false;
   }
 }
 
@@ -380,17 +395,30 @@ export function isDeduplicatedDeliveryOwnedBySibling(
   );
 }
 
-/** Fetch dead-lettered events. */
-export function getDeadLetterEvents(): Array<{
+/** Which half of handling a channel message gave up. */
+export type DeadLetterStage = "processing" | "delivery";
+
+export interface DeadLetterEvent {
   id: string;
   sourceChannel: string;
   externalChatId: string;
   externalMessageId: string;
   conversationId: string;
+  /**
+   * `processing`: the message never got a finished turn. `delivery`: the
+   * reply was written but did not reach the channel.
+   */
+  stage: DeadLetterStage;
   processingAttempts: number;
+  deliveryAttempts: number;
   lastProcessingError: string | null;
+  /** False when the stored payload is gone, so a retry can only fail again. */
+  replayable: boolean;
   createdAt: number;
-}> {
+}
+
+/** Fetch dead-lettered events, newest first. */
+export function getDeadLetterEvents(): DeadLetterEvent[] {
   const db = getDb();
   return db
     .select({
@@ -399,8 +427,11 @@ export function getDeadLetterEvents(): Array<{
       externalChatId: channelInboundEvents.externalChatId,
       externalMessageId: channelInboundEvents.externalMessageId,
       conversationId: channelInboundEvents.conversationId,
+      processingStatus: channelInboundEvents.processingStatus,
       processingAttempts: channelInboundEvents.processingAttempts,
+      deliveryAttempts: channelInboundEvents.deliveryAttempts,
       lastProcessingError: channelInboundEvents.lastProcessingError,
+      replayable: isNotNull(channelInboundEvents.rawPayload).mapWith(Boolean),
       createdAt: channelInboundEvents.createdAt,
     })
     .from(channelInboundEvents)
@@ -413,7 +444,26 @@ export function getDeadLetterEvents(): Array<{
         ),
       ),
     )
-    .all();
+    .orderBy(desc(channelInboundEvents.createdAt))
+    .all()
+    .map(({ processingStatus, ...event }) => ({
+      ...event,
+      stage: processingStatus === "dead_letter" ? "processing" : "delivery",
+    }));
+}
+
+/** The channel and conversation a channel event belongs to. */
+export function getChannelEventOrigin(
+  eventId: string,
+): { sourceChannel: string; conversationId: string } | undefined {
+  return getDb()
+    .select({
+      sourceChannel: channelInboundEvents.sourceChannel,
+      conversationId: channelInboundEvents.conversationId,
+    })
+    .from(channelInboundEvents)
+    .where(eq(channelInboundEvents.id, eventId))
+    .get();
 }
 
 /**

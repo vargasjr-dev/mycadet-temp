@@ -134,6 +134,11 @@ export const NOTIFICATION_SOURCE_EVENT_NAMES = [
     description:
       "Telegram webhook is not delivering (unregistered, or failing per getWebhookInfo)",
   },
+  {
+    id: "channel.message_failed",
+    description:
+      "Channel message could not be processed or its reply delivered, and retries have stopped",
+  },
 ] as const;
 
 export type NotificationSourceEventName =

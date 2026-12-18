@@ -1,8 +1,6 @@
 import { updateDeliveredSegmentCount } from "../persistence/delivery-channels.js";
-import {
-  markDeliveryDelivered,
-  recordDeliveryFailure,
-} from "../persistence/delivery-status.js";
+import { markDeliveryDelivered } from "../persistence/delivery-status.js";
+import { reportDeliveryFailure } from "./channel-dead-letter-alert.js";
 import { deliverReplyViaCallback } from "./channel-reply-delivery.js";
 import type { ChannelReplySession } from "./channel-reply-session.js";
 
@@ -80,7 +78,7 @@ export async function finalizeEventDelivery(params: {
     );
     markDeliveryDelivered(eventId);
   } catch (err) {
-    recordDeliveryFailure(eventId, err);
+    reportDeliveryFailure(eventId, err);
     throw err;
   }
 }
