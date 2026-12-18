@@ -4,10 +4,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import {
-  IpcFrameReader,
-  type StreamCallbacks,
-} from "@mycadet/ipc-server-utils";
+import { IpcFrameReader, type StreamCallbacks } from "./ipc-framing.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
