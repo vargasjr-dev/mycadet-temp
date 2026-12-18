@@ -3,9 +3,9 @@ import { describe, expect, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-import { getSqliteFrom } from "../../../persistence/db-connection.js";
-import { migrateMessageBookmarks } from "../../../persistence/migrations/242-message-bookmarks.js";
-import { schema } from "../../../persistence/schema/index.js";
+import { getSqliteFrom } from "../db-connection.js";
+import { schema } from "../schema/index.js";
+import { migrateMessageBookmarks } from "./242-message-bookmarks.js";
 
 interface ColumnRow {
   name: string;

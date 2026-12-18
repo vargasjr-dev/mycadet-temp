@@ -308,3 +308,45 @@ describe("spawnDetachedWalCheckpoint", () => {
     30_000,
   );
 });
+
+test.if(sqlite3Available)(
+  "runAsyncSqlite({ dbPath }) targets the given file, not the main DB",
+  async () => {
+    const targetPath = join(tmpdir(), `cadet-async-dbpath-${Date.now()}.db`);
+    try {
+      const result = await runAsyncSqlite(
+        "CREATE TABLE dbpath_probe (x INTEGER); INSERT INTO dbpath_probe VALUES (42); SELECT changes();",
+        "test:logs-attach-dbpath",
+        { dbPath: targetPath, forceBackend: "sqlite3-cli" },
+      );
+      expect(result.ok).toBe(true);
+      expect(result.backend).toBe("sqlite3-cli");
+
+      // The target file got the table…
+
+      const probe = new Database(targetPath, { readonly: true });
+      try {
+        const row = probe
+          .query<
+            { name: string },
+            []
+          >("SELECT name FROM sqlite_master WHERE name = 'dbpath_probe'")
+          .get();
+        expect(row?.name).toBe("dbpath_probe");
+      } finally {
+        probe.close();
+      }
+
+      // …and the main DB did not.
+      const inMain = getSqlite()
+        .query<
+          { name: string },
+          []
+        >("SELECT name FROM main.sqlite_master WHERE name = 'dbpath_probe'")
+        .get();
+      expect(inMain).toBeNull();
+    } finally {
+      removeTestDbFiles(targetPath);
+    }
+  },
+);

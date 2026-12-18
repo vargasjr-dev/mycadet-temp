@@ -13,9 +13,6 @@
  * watchdog fails a row, a late `completeMemoryJob` from the abandoned
  * execution must not flip it back to `completed`.
  */
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   afterAll,
   beforeAll,
@@ -23,51 +20,11 @@ import {
   describe,
   expect,
   mock,
+  spyOn,
   test,
 } from "bun:test";
 
 import { eq } from "drizzle-orm";
-
-import type { MemoryRetrospectiveOutcome } from "./memory-retrospective-job.js";
-import type { ConsolidationOutcome } from "./substrate/consolidation-job.js";
-
-// Scripted handler outcomes, set per-test.
-let retrospectiveOutcome: MemoryRetrospectiveOutcome = {
-  kind: "no_new_messages",
-};
-let consolidationOutcome: ConsolidationOutcome = { kind: "empty_buffer" };
-
-mock.module("./memory-retrospective-job.js", () => ({
-  memoryRetrospectiveJob: async () => retrospectiveOutcome,
-  STALE_SOURCE_PROCESSING_OVERRIDE_MS: 6 * 60 * 60 * 1000,
-}));
-
-mock.module("./substrate/consolidation-job.js", () => ({
-  memoryV2ConsolidateJob: async () => consolidationOutcome,
-  // Scheduler helpers the worker reads on every pass.
-  countBufferLines: () => 0,
-  readConsolidationFailureState: () => null,
-}));
-
-// The real `graph/graph-search.js` module is fine to import here; the handler
-// entry points it exports are replaced with no-ops directly in the worker
-// registry in `beforeAll` — no `mock.module`, which a static dispatch table
-// would freeze out.
-
-mock.module("./v1/graph/graph-search.js", () => ({
-  searchGraphNodes: async () => [],
-}));
-
-mock.module("../../../persistence/db-maintenance.js", () => ({
-  maybeRunDbMaintenance: async () => {},
-  maybeRunPassiveWalCheckpoint: async () => {},
-}));
-
-const tmpWorkspace = mkdtempSync(
-  join(tmpdir(), "jobs-worker-outcome-contract-"),
-);
-const previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
-process.env.CADET_WORKSPACE_DIR = tmpWorkspace;
 
 import { getMemoryDb } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
@@ -80,6 +37,16 @@ import {
 import { memoryJobs } from "../../../persistence/schema/memory-core.js";
 import { registerMemoryPluginJobHandlers } from "./job-handler-registration.js";
 import { registerJobHandler, runMemoryJobsOnce } from "./jobs-worker.js";
+import type { MemoryRetrospectiveOutcome } from "./memory-retrospective-job.js";
+import * as retrospective from "./memory-retrospective-job.js";
+import type { ConsolidationOutcome } from "./substrate/consolidation-job.js";
+import * as consolidation from "./substrate/consolidation-job.js";
+
+// Scripted handler outcomes, set per-test.
+let retrospectiveOutcome: MemoryRetrospectiveOutcome = {
+  kind: "no_new_messages",
+};
+let consolidationOutcome: ConsolidationOutcome = { kind: "empty_buffer" };
 
 function jobRow(jobId: string) {
   return getMemoryDb()!
@@ -91,24 +58,21 @@ function jobRow(jobId: string) {
 
 describe("job outcome truthfulness", () => {
   beforeAll(async () => {
+    spyOn(retrospective, "memoryRetrospectiveJob").mockImplementation(
+      async () => retrospectiveOutcome,
+    );
+    spyOn(consolidation, "memoryV2ConsolidateJob").mockImplementation(
+      async () => consolidationOutcome,
+    );
     registerMemoryPluginJobHandlers();
-    // Defensive no-ops for the handler entry points the deleted graph-search
-    // module mock used to stub — registered straight into the worker registry
-    // (later registrations overwrite earlier ones).
     registerJobHandler("embed_graph_node", async () => {});
     registerJobHandler("graph_trigger_embed", async () => {});
     await initializeDb();
   });
 
   afterAll(() => {
-    if (previousWorkspaceEnv === undefined) {
-      delete process.env.CADET_WORKSPACE_DIR;
-    } else {
-      process.env.CADET_WORKSPACE_DIR = previousWorkspaceEnv;
-    }
-    rmSync(tmpWorkspace, { recursive: true, force: true });
+    mock.restore();
   });
-
   beforeEach(() => {
     getMemoryDb()!.run("DELETE FROM memory_jobs");
     _resetQdrantBreaker();
