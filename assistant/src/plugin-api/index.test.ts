@@ -21,6 +21,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import * as pluginApi from "./index.js";
+
 const PLUGIN_API_DIR = import.meta.dir;
 
 let probeDir: string | null = null;
@@ -63,5 +65,17 @@ describe("plugin-api import graph", () => {
     // reached a name the partial mock left undefined.
     expect(`${result.stdout}${result.stderr}`).not.toContain("SyntaxError");
     expect(result.status).toBe(0);
+  });
+});
+
+describe("plugin-api OAuth callback export", () => {
+  test("is exported from the plugin-api surface", () => {
+    expect(typeof pluginApi.resolveOauthCallbackUrl).toEqual("function");
+  });
+
+  test("takes no arguments, so a plugin cannot vary the URI", () => {
+    // The value a Client ID Metadata Document publishes and the value the
+    // host later authorizes with have to be the same string.
+    expect(pluginApi.resolveOauthCallbackUrl.length).toEqual(0);
   });
 });

@@ -7,9 +7,30 @@ import assert from "node:assert/strict";
  * conversation reuse decisions, binding-key reuse for continue_existing channels,
  * and that errors in pairing never break the notification pipeline.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
-// ── Mocks — declared before imports that depend on them ─────────────
+import * as crud from "../persistence/conversation-crud.js";
+import { getOrCreateConversation } from "../persistence/conversation-key-store.js";
+import { initializeDb } from "../persistence/db-init.js";
+import {
+  buildScopedConversationKey,
+  resolveInboundConversation,
+} from "../persistence/delivery-crud.js";
+import * as bindings from "../persistence/external-conversation-store.js";
+import * as sync from "../runtime/sync/resource-sync-events.js";
+import { enforceGuardianRequestConversationAffinity } from "./decision-engine.js";
+import type { NotificationDecision } from "./types.js";
+
+await initializeDb();
 
 let mockConversationId = "conv-001";
 let mockMessageId = "msg-001";
@@ -21,7 +42,7 @@ let mockExistingConversations: Record<
   string,
   {
     id: string;
-    source: string | null;
+    source: string;
     title: string | null;
     conversationType?: string;
   }
@@ -49,33 +70,6 @@ const getConversationMock = mock((id: string) => {
 
 const messagesInvalidated: string[] = [];
 
-mock.module("../runtime/sync/resource-sync-events.js", () => ({
-  publishConversationMessagesChanged: (conversationId: string) => {
-    messagesInvalidated.push(conversationId);
-  },
-}));
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  setConversationOriginChannelIfUnset: () => {},
-  updateConversationContextWindow: () => {},
-  deleteMessageById: () => {},
-  updateConversationTitle: () => {},
-  updateConversationUsage: () => {},
-  getMessages: () => [],
-  provenanceFromTrustContext: () => ({
-    source: "user",
-    trustContext: undefined,
-  }),
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  createConversation: createConversationMock,
-  addMessage: addMessageMock,
-  getConversation: getConversationMock,
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
 /** Simulated bindings for external-conversation-store mock. */
 let mockBindings: Record<
   string,
@@ -93,17 +87,15 @@ const upsertOutboundBindingMock = mock(
   (..._args: Parameters<typeof upsertOutboundBinding>) => {},
 );
 
-mock.module("../persistence/external-conversation-store.js", () => ({
-  getBindingByChannelChat: getBindingByChannelChatMock,
-  upsertOutboundBinding: upsertOutboundBindingMock,
-}));
-
 import type {
   addMessage,
   createConversation,
 } from "../persistence/conversation-crud.js";
 import type { upsertOutboundBinding } from "../persistence/external-conversation-store.js";
-import { pairDeliveryWithConversation } from "./conversation-pairing.js";
+import {
+  pairDeliveryWithConversation,
+  resolveProactiveHomeConversation,
+} from "./conversation-pairing.js";
 import type { RenderedChannelCopy } from "./rendered-channel-copy.js";
 import type { NotificationSignal } from "./signal.js";
 import type { ConversationAction, DestinationBindingContext } from "./types.js";
@@ -155,6 +147,47 @@ function makeCopy(
 }
 
 describe("pairDeliveryWithConversation", () => {
+  beforeAll(async () => {
+    const conversation = crud.createConversation("Pairing fixture");
+    const message = await crud.addMessage(
+      conversation.id,
+      "assistant",
+      "Fixture",
+      { skipIndexing: true },
+    );
+    const stored = crud.getConversation(conversation.id);
+    assert(stored);
+    spyOn(sync, "publishConversationMessagesChanged").mockImplementation(
+      (id) => {
+        messagesInvalidated.push(id);
+      },
+    );
+    spyOn(crud, "createConversation").mockImplementation((...args) => ({
+      ...conversation,
+      ...createConversationMock(...args),
+    }));
+    spyOn(crud, "addMessage").mockImplementation(async (...args) => ({
+      ...message,
+      ...addMessageMock(...args),
+    }));
+    spyOn(crud, "getConversation").mockImplementation((id) => {
+      const row = getConversationMock(id);
+      return row ? { ...stored, ...row } : null;
+    });
+    spyOn(bindings, "getBindingByChannelChat").mockImplementation(
+      (channel, chat) => {
+        const binding = getBindingByChannelChatMock(channel, chat);
+        return binding ? { ...binding, createdAt: 0, updatedAt: 0 } : null;
+      },
+    );
+    spyOn(bindings, "upsertOutboundBinding").mockImplementation(
+      upsertOutboundBindingMock,
+    );
+  });
+  afterAll(() => {
+    mock.restore();
+  });
+
   beforeEach(() => {
     createConversationMock.mockClear();
     addMessageMock.mockClear();
@@ -441,13 +474,13 @@ describe("pairDeliveryWithConversation", () => {
   // ── Inbound conversation continuity ──────────────────────────────
 
   test("prefers inbound conversation over notification-scoped conversation for reply continuity", async () => {
-    // An inbound conversation exists (un-prefixed binding, source: null)
+    // An inbound conversation exists (un-prefixed binding, source: "user")
     // AND a notification conversation exists (prefixed binding, source: "notification").
     // The inbound conversation should win so that the user's replies
     // include the notification in their conversation history.
     mockExistingConversations["conv-inbound"] = {
       id: "conv-inbound",
-      source: null,
+      source: "user",
       title: "Slack DM",
     };
     mockBindings["slack:D0ASABGUTQR"] = {
@@ -491,17 +524,17 @@ describe("pairDeliveryWithConversation", () => {
   });
 
   test("uses inbound conversation regardless of source field for reply continuity", async () => {
-    // The inbound conversation has source: null (typical for conversations
+    // The inbound conversation has source: "user" (typical for conversations
     // created by the inbound handler). The notification would normally
     // skip this because effectiveSource is "notification". But the inbound
     // path intentionally skips the source check.
-    mockExistingConversations["conv-inbound-null-source"] = {
-      id: "conv-inbound-null-source",
-      source: null,
+    mockExistingConversations["conv-inbound-user-source"] = {
+      id: "conv-inbound-user-source",
+      source: "user",
       title: "Slack DM",
     };
     mockBindings["slack:D0CHATID123"] = {
-      conversationId: "conv-inbound-null-source",
+      conversationId: "conv-inbound-user-source",
       sourceChannel: "slack",
       externalChatId: "D0CHATID123",
     };
@@ -519,7 +552,7 @@ describe("pairDeliveryWithConversation", () => {
       bindingContext,
     });
 
-    expect(result.conversationId).toBe("conv-inbound-null-source");
+    expect(result.conversationId).toBe("conv-inbound-user-source");
     expect(result.createdNewConversation).toBe(false);
     expect(createConversationMock).not.toHaveBeenCalled();
     expect(addMessageMock).not.toHaveBeenCalled();
@@ -1297,5 +1330,254 @@ describe("pairDeliveryWithConversation", () => {
 
     expect(result.conversationId).toBe("conv-001");
     expect(result.messageId).toBe("msg-001");
+  });
+});
+
+/**
+ * Regression tests for guardian-card cadet destination routing (LUM-2870).
+ *
+ * Two unrelated guardian requests must never share a cadet conversation:
+ * un-pinned requests are forced to `start_new` by the decision engine's
+ * guardian-request affinity guard (overriding any LLM `reuse_existing`
+ * choice), so each request pairs with its own fresh conversation; pinned
+ * requests land in their originating conversation via the affinity hint.
+ */
+
+describe("guardian cadet destination pinning", () => {
+  function makeSignal(
+    overrides?: Partial<NotificationSignal>,
+  ): NotificationSignal {
+    return {
+      signalId: `sig-${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: Date.now(),
+      sourceChannel: "slack",
+      sourceContextId: "ctx-1",
+      sourceEventName: "guardian.question",
+      contextPayload: {},
+      attentionHints: {
+        requiresAction: true,
+        urgency: "high",
+        isAsyncBackground: false,
+        visibleInSourceNow: false,
+      },
+      requiresConversation: true,
+      ...overrides,
+    };
+  }
+
+  function makeLlmDecisionReusing(
+    conversationId: string,
+  ): NotificationDecision {
+    return {
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "llm chose reuse",
+      renderedCopy: {
+        cadet: { title: "Approval needed", body: "Please decide." },
+      },
+      conversationActions: {
+        cadet: { action: "reuse_existing", conversationId },
+      },
+      dedupeKey: "test-key",
+      confidence: 0.9,
+      fallbackUsed: false,
+    };
+  }
+
+  /** Run a signal's decision through the guard and pair the cadet delivery. */
+  async function routeCadetDelivery(
+    signal: NotificationSignal,
+    decision: NotificationDecision,
+  ) {
+    const guarded = enforceGuardianRequestConversationAffinity(
+      decision,
+      signal,
+    );
+    const conversationAction = guarded.conversationActions?.cadet;
+    return pairDeliveryWithConversation(
+      signal,
+      "cadet",
+      guarded.renderedCopy.cadet!,
+      { conversationAction },
+    );
+  }
+
+  beforeEach(() => {
+    // Seed the two conversations the LLM decisions reference, for real.
+    crud.ensureConversationExists("conv-catchall", "cadet");
+    crud.ensureConversationExists("conv-origin", "cadet");
+  });
+
+  test("two unrelated un-pinned guardian requests land in two different conversations", async () => {
+    // Both decisions simulate the LLM steering to the same catch-all.
+    const accessRequest = makeSignal({
+      sourceEventName: "ingress.access_request",
+      contextPayload: { requestId: "access-req-1" },
+    });
+    const toolGrant = makeSignal({
+      sourceEventName: "guardian.question",
+      contextPayload: {
+        requestId: "tool-grant-1",
+        requestKind: "tool_grant_request",
+        toolName: "host_bash",
+      },
+    });
+
+    const first = await routeCadetDelivery(
+      accessRequest,
+      makeLlmDecisionReusing("conv-catchall"),
+    );
+    const second = await routeCadetDelivery(
+      toolGrant,
+      makeLlmDecisionReusing("conv-catchall"),
+    );
+
+    expect(first.conversationId).toBeTruthy();
+    expect(second.conversationId).toBeTruthy();
+    expect(first.conversationId).not.toBe(second.conversationId);
+    expect(first.createdNewConversation).toBe(true);
+    expect(second.createdNewConversation).toBe(true);
+    // The catch-all never receives either card.
+    expect(crud.getMessages("conv-catchall")).toHaveLength(0);
+  });
+
+  test("a pinned guardian request lands in its originating conversation", async () => {
+    const pinned = makeSignal({
+      sourceEventName: "guardian.question",
+      contextPayload: {
+        requestId: "tool-approval-1",
+        requestKind: "tool_approval",
+        toolName: "bash",
+      },
+      conversationAffinityHint: { cadet: "conv-origin" },
+      conversationMetadata: { source: "user" },
+    });
+
+    // With a hint the guard is a no-op; affinity enforcement (exercised in
+    // decision-engine tests) rewrites the action to reuse the pinned target.
+    const guarded = enforceGuardianRequestConversationAffinity(
+      makeLlmDecisionReusing("conv-catchall"),
+      pinned,
+    );
+    expect(guarded.conversationActions?.cadet).toEqual({
+      action: "reuse_existing",
+      conversationId: "conv-catchall",
+    });
+
+    const pairing = await pairDeliveryWithConversation(
+      pinned,
+      "cadet",
+      guarded.renderedCopy.cadet!,
+      {
+        conversationAction: {
+          action: "reuse_existing",
+          conversationId: "conv-origin",
+        },
+      },
+    );
+
+    expect(pairing.conversationId).toBe("conv-origin");
+    expect(pairing.createdNewConversation).toBe(false);
+    expect(crud.getMessages("conv-origin")).toHaveLength(1);
+  });
+});
+
+// A proactive post into a thread must be recorded in the conversation the
+// thread's replies resolve to, so the record and the replies meet. These
+// cases run the real resolvers against the test workspace's database, so
+// the home and the reply's resolution are compared, not restated. The sync
+// publisher is observed, since a conversation minted here has to reach the
+// conversation list on its own.
+
+const listChanged = mock((_reason: string) => {});
+const homeParams = {
+  source: "notification",
+  conversationType: "background" as const,
+  title: "Messages to a chat",
+};
+
+describe("a post into a thread lives where the thread's replies arrive", () => {
+  beforeAll(() => {
+    spyOn(sync, "publishConversationListChanged").mockImplementation(
+      listChanged,
+    );
+  });
+  beforeEach(() => {
+    listChanged.mockClear();
+  });
+  afterAll(() => {
+    mock.restore();
+  });
+
+  test("telegram topic: the topic's own conversation, minted and announced when absent, found afterwards", async () => {
+    const home = await resolveProactiveHomeConversation({
+      ...homeParams,
+      sourceChannel: "telegram",
+      externalChatId: "555000111",
+      threadId: "42",
+    });
+    expect(home.createdNewConversation).toBe(true);
+    expect(listChanged).toHaveBeenCalledTimes(1);
+    expect(listChanged).toHaveBeenCalledWith("created");
+
+    const reply = resolveInboundConversation("telegram", "555000111", "42");
+    expect(reply.conversationId).toBe(home.conversationId);
+
+    listChanged.mockClear();
+    const again = await resolveProactiveHomeConversation({
+      ...homeParams,
+      sourceChannel: "telegram",
+      externalChatId: "555000111",
+      threadId: "42",
+    });
+    expect(again).toEqual({
+      conversationId: home.conversationId,
+      createdNewConversation: false,
+    });
+    expect(listChanged).not.toHaveBeenCalled();
+  });
+
+  test("slack thread with a conversation of its own: that conversation, never the flat channel's", async () => {
+    const flat = getOrCreateConversation(
+      buildScopedConversationKey("slack", "C0THREADED"),
+    );
+    const threaded = getOrCreateConversation(
+      buildScopedConversationKey("slack", "C0THREADED", "1700000000.000500"),
+    );
+    const home = await resolveProactiveHomeConversation({
+      ...homeParams,
+      sourceChannel: "slack",
+      externalChatId: "C0THREADED",
+      threadId: "1700000000.000500",
+    });
+    expect(home.conversationId).toBe(threaded.conversationId);
+    expect(home.conversationId).not.toBe(flat.conversationId);
+    expect(listChanged).not.toHaveBeenCalled();
+  });
+
+  test("a thread-less delivery keeps the chat-level home", async () => {
+    const first = await resolveProactiveHomeConversation({
+      ...homeParams,
+      sourceChannel: "telegram",
+      externalChatId: "555000222",
+    });
+    const second = await resolveProactiveHomeConversation({
+      ...homeParams,
+      sourceChannel: "telegram",
+      externalChatId: "555000222",
+    });
+    expect(first.createdNewConversation).toBe(true);
+    expect(listChanged).toHaveBeenCalledTimes(1);
+    expect(second).toEqual({
+      conversationId: first.conversationId,
+      createdNewConversation: false,
+    });
+    const topic = await resolveProactiveHomeConversation({
+      ...homeParams,
+      sourceChannel: "telegram",
+      externalChatId: "555000222",
+      threadId: "7",
+    });
+    expect(topic.conversationId).not.toBe(first.conversationId);
   });
 });

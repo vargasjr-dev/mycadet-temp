@@ -1,3 +1,5 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   afterAll,
   afterEach,
@@ -15,6 +17,7 @@ import { z } from "zod";
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
 import { DEFAULT_CONFIG } from "../../config/defaults.js";
 import {
+  getConfig,
   invalidateConfigCache,
   loadRawConfig,
   saveRawConfig,
@@ -26,6 +29,7 @@ import {
   unregisterPluginHooks,
 } from "../../hooks/registry.js";
 import memoryConversationDeleted from "../../plugins/defaults/memory/hooks/conversation-deleted.js";
+import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { isObjectRecord } from "../../util/object.js";
 import type { MessageRole } from "../conversation-crud.js";
 import {
@@ -48,7 +52,9 @@ import { enqueueMemoryJob } from "../jobs-store.js";
 import { conversations, messages } from "../schema/conversations.js";
 import { memoryJobs } from "../schema/memory-core.js";
 import {
+  enqueueDeleteMessageLexical,
   enqueueLexicalIndexForMessage,
+  enqueuePurgeConversationLexical,
   indexMessageLexicalJob,
   purgeConversationLexicalJob,
 } from "./message-lexical.js";
@@ -61,7 +67,11 @@ const upsertCalls: Array<{
 }> = [];
 const deleteByConversationCalls: string[] = [];
 
+const deleteByMessageIdCalls: string[] = [];
 const fakeIndex = {
+  deleteByMessageId: async (messageId: string) => {
+    deleteByMessageIdCalls.push(messageId);
+  },
   upsertMessage: async (
     messageId: string,
     sparse: SparseEmbedding,
@@ -694,5 +704,111 @@ describe("delete paths dispatch the conversation-deleted hook", () => {
       deletedConversations.includes(conv.id) ? true : undefined,
     );
     expect(seen).toBe(true);
+  });
+});
+
+describe("lexical job enqueueing", () => {
+  const MEMORY_PLUGIN_NAME = "default-memory";
+  function memoryPluginDir(): string {
+    return join(getWorkspacePluginsDir(), MEMORY_PLUGIN_NAME);
+  }
+
+  function setMemoryPluginDisabled(disabled: boolean): void {
+    const dir = memoryPluginDir();
+    if (disabled) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, ".disabled"), "");
+    } else {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  function setMemoryEnabled(enabled: boolean): void {
+    const raw = loadRawConfig();
+    const memory = isObjectRecord(raw.memory) ? raw.memory : {};
+    saveRawConfig({ ...raw, memory: { ...memory, enabled } });
+    invalidateConfigCache();
+  }
+
+  function jobCount(type: (typeof memoryJobs.$inferSelect)["type"]): number {
+    return getMemoryDb()!
+      .select({ id: memoryJobs.id })
+      .from(memoryJobs)
+      .where(eq(memoryJobs.type, type))
+      .all().length;
+  }
+
+  // Let any stray fire-and-forget promise settle before asserting.
+  const flush = () => new Promise((r) => setTimeout(r, 5));
+
+  beforeEach(() => {
+    resetLexicalSingleton(true);
+    getMemoryDb()!.delete(memoryJobs).run();
+    deleteByConversationCalls.length = 0;
+    deleteByMessageIdCalls.length = 0;
+    setMemoryEnabled(true);
+    setMemoryPluginDisabled(false);
+  });
+
+  describe("lexical enqueues with memory enabled", () => {
+    test("index, purge, and delete each enqueue a job and never touch Qdrant inline", async () => {
+      enqueueLexicalIndexForMessage("msg-1");
+      enqueuePurgeConversationLexical("conv-1");
+      enqueueDeleteMessageLexical("msg-2");
+      await flush();
+      expect(jobCount("index_message_lexical")).toBe(1);
+      expect(jobCount("purge_conversation_lexical")).toBe(1);
+      expect(jobCount("delete_message_lexical")).toBe(1);
+      expect(deleteByConversationCalls).toEqual([]);
+      expect(deleteByMessageIdCalls).toEqual([]);
+    });
+  });
+
+  describe("lexical enqueues with memory DISABLED — unchanged", () => {
+    test("index, purge, and delete still enqueue jobs (the worker drains lexical types while memory is off)", async () => {
+      setMemoryEnabled(false);
+      enqueueLexicalIndexForMessage("msg-9");
+      enqueuePurgeConversationLexical("conv-9");
+      enqueueDeleteMessageLexical("msg-10");
+      await flush();
+      expect(jobCount("index_message_lexical")).toBe(1);
+      expect(jobCount("purge_conversation_lexical")).toBe(1);
+      expect(jobCount("delete_message_lexical")).toBe(1);
+      expect(deleteByConversationCalls).toEqual([]);
+      expect(deleteByMessageIdCalls).toEqual([]);
+      // Sanity: config really is disabled for this test.
+      expect(getConfig().memory.enabled).toBe(false);
+    });
+
+    test("empty ids no-op", async () => {
+      setMemoryEnabled(false);
+      enqueueLexicalIndexForMessage("");
+      enqueuePurgeConversationLexical("");
+      enqueueDeleteMessageLexical("");
+      await flush();
+      expect(jobCount("index_message_lexical")).toBe(0);
+      expect(jobCount("purge_conversation_lexical")).toBe(0);
+      expect(jobCount("delete_message_lexical")).toBe(0);
+    });
+  });
+
+  describe("plugin disabled via the .disabled sentinel — unchanged", () => {
+    test("index write still enqueues (search indexing is not a plugin feature)", async () => {
+      setMemoryPluginDisabled(true);
+      enqueueLexicalIndexForMessage("msg-idx");
+      await flush();
+      expect(jobCount("index_message_lexical")).toBe(1);
+    });
+
+    test("cleanup still enqueues purge + delete jobs", async () => {
+      setMemoryPluginDisabled(true);
+      enqueuePurgeConversationLexical("conv-x");
+      enqueueDeleteMessageLexical("msg-x");
+      await flush();
+      expect(jobCount("purge_conversation_lexical")).toBe(1);
+      expect(jobCount("delete_message_lexical")).toBe(1);
+      expect(deleteByConversationCalls).toEqual([]);
+      expect(deleteByMessageIdCalls).toEqual([]);
+    });
   });
 });

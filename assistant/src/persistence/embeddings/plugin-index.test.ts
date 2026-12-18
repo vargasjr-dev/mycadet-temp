@@ -138,47 +138,74 @@ const fakeQdrant = {
   },
 };
 
-// The client is already initialized in this process, so the ops resolve it
-// straight from the singleton. `plugin-index-qdrant-init.test.ts` covers the
-// other side: a process where it is not.
+interface InitCall {
+  url: string;
+  collection: string;
+  vectorSize: number;
+  onDisk: boolean;
+  quantization: string;
+  embeddingModel?: string;
+}
+
+/** Stands in for the module singleton in `qdrant-client.ts`: null until set. */
+let instance: typeof fakeQdrant | null = null;
+
 mock.module("./qdrant-client.js", () => ({
-  getQdrantClient: () => fakeQdrant,
-  initQdrantClient: () => fakeQdrant,
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
+  getQdrantClient: () => {
+    if (!instance) {
+      throw new Error("Qdrant client not initialized. Call initQdrantClient()");
+    }
+    return instance;
+  },
+  initQdrantClient: (cfg: InitCall) => {
+    initCalls.push(cfg);
+    instance = fakeQdrant;
+    return instance;
+  },
+  resolveQdrantUrl: () => "http://127.0.0.1:7777",
 }));
-mock.module("../../config/loader.js", () => ({
-  getConfig: () => ({
-    memory: {
-      qdrant: {
-        collection: "cadet_memory",
-        vectorSize: 3,
-        onDisk: true,
-        quantization: "none",
-      },
-      embeddings: { provider: "gemini" },
+/** The workspace config `getConfig()` returns; mutated to simulate a reload. */
+const baseConfig = AssistantConfigSchema.parse({
+  memory: {
+    qdrant: {
+      collection: "cadet_memory",
+      vectorSize: 768,
+      onDisk: true,
+      quantization: "scalar",
     },
-  }),
+    embeddings: { provider: "gemini", geminiModel: "test-embed-model" },
+  },
+});
+
+mock.module("../../config/loader.js", () => ({
+  getConfig: () => liveConfig,
 }));
+
+let liveConfig = baseConfig;
+const initCalls: InitCall[] = [];
 mock.module("./qdrant-circuit-breaker.js", () => ({
   withQdrantBreaker: <T>(fn: () => Promise<T>) => fn(),
 }));
 mock.module("./embed.js", () => ({
   embedWithRetry: async () => ({
     provider: "gemini",
-    model: "test-embed-model",
+    model: liveConfig.memory.embeddings.geminiModel,
     vectors: [[0.1, 0.2, 0.3]],
   }),
 }));
 mock.module("./embedding-backend.js", () => ({
   selectEmbeddingBackend: async () => ({
-    backend: { provider: "gemini", model: "test-embed-model" },
+    backend: {
+      provider: "gemini",
+      model: liveConfig.memory.embeddings.geminiModel,
+    },
     reason: null,
   }),
   getMemoryBackendStatus: async () => ({
     enabled: true,
     degraded: false,
     provider: "gemini",
-    model: "test-embed-model",
+    model: liveConfig.memory.embeddings.geminiModel,
     reason: null,
   }),
   // Mirror the real encoder: text with word chars yields a non-empty sparse
@@ -204,6 +231,9 @@ const CONFIG = AssistantConfigSchema.parse({});
 
 beforeEach(() => {
   store.clear();
+  instance = null;
+  initCalls.length = 0;
+  liveConfig = baseConfig;
   calls.upserts.length = 0;
   calls.hybrid.length = 0;
   calls.search.length = 0;
@@ -322,5 +352,96 @@ describe("compute-only", () => {
     expect(calls.deletePlugin).toEqual(["ledger"]);
     // The other plugin's document survives.
     expect([...store.values()].map((p) => p.plugin)).toEqual(["other"]);
+  });
+});
+
+describe("plugin index without a pre-initialized Qdrant client", () => {
+  test("indexDocument initializes the client from config instead of throwing", async () => {
+    const res = await indexDocument(liveConfig, "ledger", "Morning coffee");
+
+    expect(res.documentId).toBeTruthy();
+    expect(calls.upserts).toMatchObject([
+      { targetType: "plugin_index", targetId: `ledger:${res.documentId}` },
+    ]);
+    // Same shared collection, same dimension, and the dense model identity so
+    // the collection keeps its create/migrate semantics.
+    expect(initCalls).toEqual([
+      {
+        url: "http://127.0.0.1:7777",
+        collection: "cadet_memory",
+        vectorSize: 768,
+        onDisk: true,
+        quantization: "scalar",
+        embeddingModel: "gemini:test-embed-model",
+      },
+    ]);
+  });
+
+  test("query/get/remove also work without a pre-initialized client", async () => {
+    await expect(queryIndex(liveConfig, "ledger", "coffee")).resolves.toEqual(
+      [],
+    );
+    await expect(getDocument("ledger", "doc-1")).resolves.toBeNull();
+    await expect(removeDocument("ledger", "doc-1")).resolves.toBeUndefined();
+
+    expect(calls.get).toMatchObject([{ targetId: "ledger:doc-1" }]);
+    expect(calls.deleteScoped).toMatchObject([{ targetId: "ledger:doc-1" }]);
+  });
+
+  test("an unchanged config reuses the client instead of rebuilding it", async () => {
+    await indexDocument(liveConfig, "ledger", "one");
+    await indexDocument(liveConfig, "ledger", "two");
+    await getDocument("ledger", "doc-1");
+
+    expect(calls.upserts).toHaveLength(2);
+    expect(initCalls).toHaveLength(1);
+  });
+
+  test("a live embedding-config change rebuilds the client", async () => {
+    await indexDocument(liveConfig, "ledger", "before");
+    expect(initCalls).toHaveLength(1);
+    initCalls.length = 0;
+
+    // A model swap at the same dimension: the client's captured model identity
+    // is now wrong, so reusing it would mix two models' vectors in one
+    // collection without tripping the sentinel migration.
+    liveConfig = {
+      ...liveConfig,
+      memory: {
+        ...liveConfig.memory,
+        embeddings: {
+          ...liveConfig.memory.embeddings,
+          geminiModel: "swapped-embed-model",
+        },
+      },
+    };
+    await indexDocument(liveConfig, "ledger", "after");
+
+    expect(initCalls).toEqual([
+      {
+        url: "http://127.0.0.1:7777",
+        collection: "cadet_memory",
+        vectorSize: 768,
+        onDisk: true,
+        quantization: "scalar",
+        embeddingModel: "gemini:swapped-embed-model",
+      },
+    ]);
+  });
+
+  test("a dimension change rebuilds the client", async () => {
+    await indexDocument(liveConfig, "ledger", "before");
+    initCalls.length = 0;
+    liveConfig = {
+      ...liveConfig,
+      memory: {
+        ...liveConfig.memory,
+        qdrant: { ...liveConfig.memory.qdrant, vectorSize: 1536 },
+      },
+    };
+    await indexDocument(liveConfig, "ledger", "resized");
+
+    expect(initCalls).toHaveLength(1);
+    expect(initCalls[0].vectorSize).toBe(1536);
   });
 });

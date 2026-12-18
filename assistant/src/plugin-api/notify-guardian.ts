@@ -14,7 +14,7 @@
  * The notification pipeline is loaded on first use, not imported statically:
  * it reaches the persistence graph, and a static edge from plugin-api into
  * that graph breaks plugin suites that partial-mock a module in it (see
- * `import-graph-partial-mock.test.ts`).
+ * `index.test.ts`).
  */
 
 import type { Urgency } from "../notifications/urgency.js";
