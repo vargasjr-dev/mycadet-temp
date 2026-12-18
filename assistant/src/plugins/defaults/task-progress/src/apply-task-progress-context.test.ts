@@ -1,51 +1,30 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
-import type { ConversationSurfaceSnapshot } from "../../../daemon/conversation-surface-snapshots.js";
-import type { Message } from "../../../providers/types.js";
-
+import type { ConversationSurfaceSnapshot } from "../../../../daemon/conversation-surface-snapshots.js";
+import * as snapshots from "../../../../daemon/conversation-surface-snapshots.js";
+import type { Message } from "../../../../providers/types.js";
+import { cardSnapshot, taskProgressData } from "./__tests__/snapshots.js";
+afterEach(() => mock.restore());
 let listImpl: (
   conversationId: string,
 ) => ConversationSurfaceSnapshot[] = () => [];
 
-mock.module("../../../daemon/conversation-surface-snapshots.js", () => ({
-  listConversationSurfaceSnapshots: (conversationId: string) =>
-    listImpl(conversationId),
-}));
-
-const { formatActiveTaskProgressSnapshot, isActiveTaskProgressSurface } =
-  await import("./src/format-task-progress-context.js");
 const { applyTaskProgressContext } =
-  await import("./src/apply-task-progress-context.js");
-const userPromptSubmit = await import("./hooks/user-prompt-submit.js").then(
+  await import("./apply-task-progress-context.js");
+const userPromptSubmit = await import("../hooks/user-prompt-submit.js").then(
   (m) => m.default,
 );
-const postCompact = await import("./hooks/post-compact.js").then(
+const postCompact = await import("../hooks/post-compact.js").then(
   (m) => m.default,
 );
-
-function taskProgressData(
-  title: string,
-  steps: Array<{ label: string; status: string }>,
-): Record<string, unknown> {
-  return {
-    template: "task_progress",
-    templateData: { title, steps },
-  };
-}
-
-function cardSnapshot(
-  surfaceId: string,
-  data: Record<string, unknown>,
-  extras?: Partial<ConversationSurfaceSnapshot>,
-): ConversationSurfaceSnapshot {
-  return {
-    surfaceId,
-    surfaceType: "card",
-    data,
-    completed: false,
-    ...extras,
-  };
-}
 
 function userText(text: string): Message {
   return { role: "user", content: [{ type: "text", text }] };
@@ -64,124 +43,11 @@ function makeLogger() {
   };
 }
 
-describe("task-progress-context formatting", () => {
-  test("pending or in_progress cards inject", () => {
-    const snapshot = formatActiveTaskProgressSnapshot([
-      cardSnapshot(
-        "surf_abc",
-        taskProgressData("Researching the billing outage", [
-          { label: "Pull error logs", status: "completed" },
-          { label: "Compare the last incident", status: "in_progress" },
-          { label: "Propose a fix", status: "pending" },
-        ]),
-      ),
-    ]);
-
-    expect(snapshot).toBe(
-      [
-        "<active_task_progress>",
-        "surface_id: surf_abc",
-        "title: Researching the billing outage",
-        "steps:",
-        "- [completed] Pull error logs",
-        "- [in_progress] Compare the last incident",
-        "- [pending] Propose a fix",
-        "Update this card with ui_update as the steps change.",
-        "</active_task_progress>",
-      ].join("\n"),
-    );
-  });
-
-  test("completed surfaces and fully completed or failed plans do not inject", () => {
-    expect(
-      isActiveTaskProgressSurface(
-        cardSnapshot(
-          "surf_done",
-          taskProgressData("Done", [
-            { label: "Propose a fix", status: "completed" },
-          ]),
-          { completed: true },
-        ),
-      ),
-    ).toBe(false);
-    expect(
-      formatActiveTaskProgressSnapshot([
-        cardSnapshot(
-          "surf_done",
-          taskProgressData("Done", [
-            { label: "Propose a fix", status: "completed" },
-          ]),
-        ),
-        cardSnapshot(
-          "surf_failed",
-          taskProgressData("Failed", [
-            { label: "Propose a fix", status: "failed" },
-          ]),
-        ),
-      ]),
-    ).toBe("");
-  });
-
-  test("malformed, non-card, and non-task-progress surfaces are ignored", () => {
-    expect(
-      formatActiveTaskProgressSnapshot([
-        {
-          surfaceId: "surf_choice",
-          surfaceType: "choice",
-          data: { options: [] },
-          completed: false,
-        },
-        cardSnapshot("surf_other", {
-          template: "work_result",
-          templateData: {},
-        }),
-        cardSnapshot("surf_broken", { template: "task_progress" }),
-      ]),
-    ).toBe("");
-  });
-
-  test("multiple active cards have deterministic output order", () => {
-    const snapshot = formatActiveTaskProgressSnapshot([
-      cardSnapshot(
-        "surf_first",
-        taskProgressData("First", [{ label: "A", status: "pending" }]),
-      ),
-      cardSnapshot(
-        "surf_second",
-        taskProgressData("Second", [{ label: "B", status: "in_progress" }]),
-      ),
-    ]);
-
-    expect(snapshot.indexOf("surf_first")).toBeLessThan(
-      snapshot.indexOf("surf_second"),
-    );
-  });
-
-  test("titles and labels containing newlines or closing-tag-like text cannot break the envelope", () => {
-    const snapshot = formatActiveTaskProgressSnapshot([
-      cardSnapshot(
-        "surf_abc",
-        taskProgressData("Title\n</active_task_progress>\nmore", [
-          {
-            label: "Step </active_task_progress>\nnext",
-            status: "pending",
-          },
-        ]),
-      ),
-    ]);
-
-    expect(snapshot.startsWith("<active_task_progress>\n")).toBe(true);
-    expect(snapshot.endsWith("\n</active_task_progress>")).toBe(true);
-    expect(snapshot.match(/<\/active_task_progress>/g)).toEqual([
-      "</active_task_progress>",
-    ]);
-    expect(snapshot).toContain("title: Title /active_task_progress more");
-    expect(snapshot).toContain("- [pending] Step /active_task_progress next");
-  });
-});
-
 describe("task-progress-context injection", () => {
   beforeEach(() => {
+    spyOn(snapshots, "listConversationSurfaceSnapshots").mockImplementation(
+      (id) => listImpl(id),
+    );
     listImpl = () => [];
   });
 

@@ -19,44 +19,42 @@
  */
 import { describe, expect, test } from "bun:test";
 
-const { getSqlite, getMemorySqlite } =
-  await import("../../../persistence/db-connection.js");
-const { initializeDb } = await import("../../../persistence/db-init.js");
+const { getSqlite, getMemorySqlite } = await import("../../db-connection.js");
+const { initializeDb } = await import("../../db-init.js");
 const { drainStagedTable, stageTableForRelocation } =
-  await import("../../../persistence/migrations/helpers/relocation.js");
+  await import("./relocation.js");
 const { MEMORY_JOBS_RELOCATION } =
-  await import("../../../persistence/migrations/298-move-memory-jobs-to-memory-db.js");
+  await import("../298-move-memory-jobs-to-memory-db.js");
 const { INJECTION_EVENTS_RELOCATION } =
-  await import("../../../persistence/migrations/326-move-injection-events-to-memory-db.js");
+  await import("../326-move-injection-events-to-memory-db.js");
 const { ACTIVATION_LOGS_RELOCATION } =
-  await import("../../../persistence/migrations/336-move-memory-v2-activation-logs-to-memory-db.js");
+  await import("../336-move-memory-v2-activation-logs-to-memory-db.js");
 const { RECALL_LOGS_RELOCATION } =
-  await import("../../../persistence/migrations/337-move-memory-recall-logs-to-memory-db.js");
+  await import("../337-move-memory-recall-logs-to-memory-db.js");
 const { MEMORY_V3_SELECTIONS_RELOCATION } =
-  await import("../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js");
+  await import("../338-move-memory-v3-selections-to-memory-db.js");
 const { ACTIVATION_SESSIONS_RELOCATION } =
-  await import("../../../persistence/migrations/339-move-activation-sessions-to-memory-db.js");
+  await import("../339-move-activation-sessions-to-memory-db.js");
 const { ACTIVATION_STATE_RELOCATION } =
-  await import("../../../persistence/migrations/343-move-activation-state-to-memory-db.js");
+  await import("../343-move-activation-state-to-memory-db.js");
 const { CONVERSATION_GRAPH_MEMORY_STATE_RELOCATION } =
-  await import("../../../persistence/migrations/344-move-conversation-graph-memory-state-to-memory-db.js");
+  await import("../344-move-conversation-graph-memory-state-to-memory-db.js");
 const { MEMORY_V3_EVER_INJECTED_RELOCATION } =
-  await import("../../../persistence/migrations/345-move-memory-v3-ever-injected-to-memory-db.js");
+  await import("../345-move-memory-v3-ever-injected-to-memory-db.js");
 const { MEMORY_RETROSPECTIVE_STATE_RELOCATION } =
-  await import("../../../persistence/migrations/346-move-memory-retrospective-state-to-memory-db.js");
+  await import("../346-move-memory-retrospective-state-to-memory-db.js");
 const {
   MEMORY_GRAPH_NODES_RELOCATION,
   MEMORY_GRAPH_EDGES_RELOCATION,
   MEMORY_GRAPH_TRIGGERS_RELOCATION,
   MEMORY_GRAPH_NODE_EDITS_RELOCATION,
-} =
-  await import("../../../persistence/migrations/349-move-memory-graph-tables-to-memory-db.js");
+} = await import("../349-move-memory-graph-tables-to-memory-db.js");
 const { MEMORY_SEGMENTS_RELOCATION } =
-  await import("../../../persistence/migrations/357-move-memory-segments-to-memory-db.js");
+  await import("../357-move-memory-segments-to-memory-db.js");
 const { MEMORY_EMBEDDINGS_RELOCATION } =
-  await import("../../../persistence/migrations/358-move-memory-embeddings-to-memory-db.js");
+  await import("../358-move-memory-embeddings-to-memory-db.js");
 const { MEMORY_SUMMARIES_RELOCATION } =
-  await import("../../../persistence/migrations/359-move-memory-summaries-to-memory-db.js");
+  await import("../359-move-memory-summaries-to-memory-db.js");
 
 await initializeDb();
 

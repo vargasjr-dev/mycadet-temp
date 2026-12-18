@@ -17,6 +17,7 @@ import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
 import type { RecallMetadata } from "../../../api/events/tool-result.js";
 import type { ToolContext } from "../../../tools/types.js";
+import { pageExists, writePage } from "./substrate/page-store.js";
 
 let tmpWorkspace: string;
 let previousWorkspaceEnv: string | undefined;
@@ -89,7 +90,8 @@ afterAll(() => {
 });
 
 // Import after the env var is set so getWorkspaceDir() resolves to the tmpdir.
-const { recallTool, rememberTool } = await import("./tools.js");
+const { deleteMemoryPageTool, recallTool, rememberTool } =
+  await import("./tools.js");
 const { getConfig } = await import("../../../config/loader.js");
 
 function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
@@ -511,5 +513,71 @@ describe("rememberTool definition — page-hint guidance gating", () => {
     expect(contentDescription(schema)).toContain("[[slug]]");
     setConfig("memory", { v2: { enabled: false } });
     expect(contentDescription(schema)).not.toContain("[[slug]]");
+  });
+});
+
+function ctx(trustClass: ToolContext["trustClass"]): ToolContext {
+  return { conversationId: "conv-test", workingDir: tmpWorkspace, trustClass };
+}
+
+async function seedPage(slug: string): Promise<void> {
+  await writePage(tmpWorkspace, {
+    slug,
+    frontmatter: { edges: [], ref_files: [], ref_urls: [] },
+    body: "seed body\n",
+  });
+}
+
+describe("delete_memory_page tool", () => {
+  test("removes the concept page for a guardian turn", async () => {
+    await seedPage("people/alice");
+    expect(await pageExists(tmpWorkspace, "people/alice")).toBe(true);
+
+    const result = await deleteMemoryPageTool.execute(
+      { slug: "people/alice", activity: "retire merged page" },
+      ctx("guardian"),
+    );
+
+    expect(result.isError).toBeFalsy();
+    expect(await pageExists(tmpWorkspace, "people/alice")).toBe(false);
+  });
+
+  test("refuses outside guardian trust and leaves the page intact", async () => {
+    await seedPage("alice");
+
+    const result = await deleteMemoryPageTool.execute(
+      { slug: "alice", activity: "attempt delete" },
+      ctx("trusted_contact"),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(await pageExists(tmpWorkspace, "alice")).toBe(true);
+  });
+
+  test("rejects an empty/whitespace slug", async () => {
+    const result = await deleteMemoryPageTool.execute(
+      { slug: "   ", activity: "x" },
+      ctx("guardian"),
+    );
+
+    expect(result.isError).toBe(true);
+  });
+
+  test("is idempotent on a page that does not exist", async () => {
+    const result = await deleteMemoryPageTool.execute(
+      { slug: "never-existed", activity: "x" },
+      ctx("guardian"),
+    );
+
+    expect(result.isError).toBeFalsy();
+  });
+
+  test("surfaces an error for a traversal-shaped slug rather than escaping the tree", async () => {
+    const result = await deleteMemoryPageTool.execute(
+      { slug: "../escape", activity: "x" },
+      ctx("guardian"),
+    );
+
+    expect(result.isError).toBe(true);
   });
 });

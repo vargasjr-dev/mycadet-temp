@@ -279,7 +279,7 @@ export const memoryJobHandlers: readonly JobHandlerEntry[] = [
   // corpus reembed — shared by the v2 injection engine and v3, so they
   // outlive v1 and v2 alike. `graph_trigger_embed` deliberately lives here
   // rather than with the v1 graph jobs: it embeds trigger text the substrate
-  // reads (locked by `__tests__/jobs-worker-v2-graph-trigger-embed.test.ts`).
+  // reads (locked by `job-handlers.test.ts`).
   {
     type: "graph_trigger_embed",
     handler: embedGraphTriggerJob,

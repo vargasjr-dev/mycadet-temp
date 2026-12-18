@@ -1,11 +1,3 @@
-/**
- * Tests for the memory v2 route handlers in `memory-v2-routes.ts`.
- *
- * Currently focused on `memory_v2_list_concept_pages`:
- *   - empty workspace → returns no pages
- *   - populated workspace → surfaces slug, bodyBytes, edgeCount, updatedAtMs
- *   - corrupt page on disk → logged-and-skipped, does not poison listing
- */
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,13 +12,24 @@ import {
   test,
 } from "bun:test";
 
+import type {
+  Message,
+  Provider,
+  SendMessageOptions,
+} from "@mycadet/plugin-api";
+import * as pluginApi from "@mycadet/plugin-api";
 import { z } from "zod";
 
 import * as jobsStore from "../../../../persistence/jobs-store.js";
 import type { RouteDefinition } from "../../../../runtime/routes/types.js";
+import type { ToolDefinition } from "../llm-helpers.js";
+import { invalidatePageIndex } from "../substrate/page-index.js";
 import { writePage } from "../substrate/page-store.js";
+import * as skills from "../substrate/skill-store.js";
 import type { ConceptPage } from "../substrate/types.js";
-import { ROUTES } from "./memory-v2-routes.js";
+import * as events from "../v2/injection-events.js";
+import * as now from "../v2/now-text.js";
+import { handleSimulateRouter, ROUTES } from "./memory-v2-routes.js";
 
 // ─── Setup ─────────────────────────────────────────────────────────────────
 
@@ -322,5 +325,167 @@ describe("memory_v2_backfill route", () => {
 
     expect(first.jobId).toBe("test-job-1");
     expect(second.jobId).toBe("test-job-2");
+  });
+});
+
+const recordCalls: Array<{ slugs: readonly string[]; at: number }> = [];
+let providerStub: Provider | null = null;
+interface ProviderCall {
+  messages: Message[];
+  tools: ToolDefinition[] | undefined;
+  systemPrompt: string | undefined;
+  options: SendMessageOptions | undefined;
+}
+const providerCalls: ProviderCall[] = [];
+function makeProvider(pageIds: number[]): Provider {
+  return {
+    name: "stub",
+    sendMessage: async (messages, options) => {
+      providerCalls.push({
+        messages,
+        tools: options?.tools,
+        systemPrompt: options?.systemPrompt,
+        options,
+      });
+      return {
+        model: "stub-model",
+        stopReason: "tool_use",
+        usage: { inputTokens: 0, outputTokens: 0 },
+        content: [
+          {
+            type: "tool_use",
+            id: "tu-1",
+            name: "select_pages_to_inject",
+            input: { page_ids: pageIds },
+          },
+        ],
+      };
+    },
+  };
+}
+
+function makePage(slug: string, summary: string) {
+  return {
+    slug,
+    frontmatter: {
+      edges: [],
+      ref_files: [],
+      ref_urls: [],
+      summary,
+    },
+    body: "",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Per-test setup / teardown
+// ---------------------------------------------------------------------------
+
+describe("handleSimulateRouter", () => {
+  beforeEach(() => {
+    spyOn(skills, "listSkillEntries").mockReturnValue([]);
+    spyOn(now, "loadNowText").mockResolvedValue("2026-05-22 14:00 PT");
+    spyOn(events, "recordInjectionEvents").mockImplementation((slugs, at) => {
+      recordCalls.push({ slugs, at });
+    });
+    spyOn(events, "computeInjectionScores").mockImplementation(
+      (slugs) => new Map(slugs.map((s) => [s, 0])),
+    );
+    spyOn(pluginApi, "getConfiguredProvider").mockImplementation(
+      async () => providerStub,
+    );
+    recordCalls.length = 0;
+    providerCalls.length = 0;
+    providerStub = null;
+    invalidatePageIndex();
+  });
+  afterEach(() => {
+    mock.restore();
+    invalidatePageIndex();
+  });
+
+  test("returns selectedSlugs + sourceBySlug populated for each pick", async () => {
+    await writePage(workspaceDir, makePage("alice", "A"));
+    await writePage(workspaceDir, makePage("bob", "B"));
+    await writePage(workspaceDir, makePage("carol", "C"));
+    providerStub = makeProvider([3, 1]);
+
+    const result = await handleSimulateRouter({
+      body: {
+        recentTurnPairs: [
+          { assistantMessage: "", userMessage: "what's relevant?" },
+        ],
+      },
+    });
+
+    expect(result.failureReason).toBeNull();
+    expect(result.selectedSlugs).toEqual(["carol", "alice"]);
+    expect(result.sourceBySlug["carol"]).toBe("tier3:0");
+    expect(result.sourceBySlug["alice"]).toBe("tier3:0");
+    expect(result.scores["carol"]).toBe(0);
+    expect(result.scores["alice"]).toBe(0);
+    expect(result.totalCandidatePages).toBe(3);
+  });
+
+  test("propagates overrides into effectiveConfig and reports them in overrides", async () => {
+    await writePage(workspaceDir, makePage("alice", "A"));
+    providerStub = makeProvider([1]);
+
+    const result = await handleSimulateRouter({
+      body: {
+        recentTurnPairs: [{ assistantMessage: "", userMessage: "test" }],
+        configOverrides: {
+          tier1_size: 50,
+          batch_size: 25,
+        },
+      },
+    });
+
+    expect(result.effectiveConfig.tier1_size).toBe(50);
+    expect(result.effectiveConfig.tier2_size).toBeNull(); // not overridden, inherits live
+    expect(result.effectiveConfig.batch_size).toBe(25);
+    expect(result.effectiveConfig.max_page_ids).toBe(25);
+    expect(result.overrides).toEqual({ tier1_size: 50, batch_size: 25 });
+  });
+
+  test("never writes to the EMA event log (recordInjectionEvents not called)", async () => {
+    await writePage(workspaceDir, makePage("alice", "A"));
+    await writePage(workspaceDir, makePage("bob", "B"));
+    providerStub = makeProvider([1, 2]);
+
+    await handleSimulateRouter({
+      body: {
+        recentTurnPairs: [
+          { assistantMessage: "", userMessage: "should not record" },
+        ],
+      },
+    });
+
+    expect(recordCalls).toEqual([]);
+  });
+
+  test("rejects an empty last-pair userMessage at the schema layer", async () => {
+    await expect(
+      handleSimulateRouter({
+        body: { recentTurnPairs: [{ assistantMessage: "", userMessage: "" }] },
+      }),
+    ).rejects.toThrow();
+  });
+
+  test("rejects an empty recentTurnPairs array at the schema layer", async () => {
+    await expect(
+      handleSimulateRouter({ body: { recentTurnPairs: [] } }),
+    ).rejects.toThrow();
+  });
+
+  test("rejects negative tier size at the schema layer", async () => {
+    await expect(
+      handleSimulateRouter({
+        body: {
+          recentTurnPairs: [{ assistantMessage: "", userMessage: "test" }],
+          configOverrides: { tier1_size: -5 },
+        },
+      }),
+    ).rejects.toThrow();
   });
 });
