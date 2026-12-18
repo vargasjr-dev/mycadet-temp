@@ -79,7 +79,6 @@ import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { ensureByokDefaultProfiles } from "./workspace/byok-default-profile-ensure.js";
 import { startCommitEnrichmentService } from "./workspace/commit-message-enrichment-service.js";
-import { initializeCustomProfiles } from "./workspace/custom-profile-ensure.js";
 import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
 import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
 
@@ -131,8 +130,6 @@ async function main(): Promise<void> {
     startPidFile,
     () => stopBackgroundServices,
     () => stopDatabase,
-    // Complete restored or manually edited profiles before any request can resolve them.
-    initializeCustomProfiles,
     startBrowserManager,
     // Serve health probes while migrations run. Drain HTTP before SQLite.
     startRuntimeHttpServer,
@@ -466,7 +463,7 @@ async function initializeWorkspace(): Promise<void> {
     log.warn({ err }, "Inference profile seeding failed — continuing startup");
   }
 
-  // BYOK conversion compares completed profiles against the seeded default.
+  // BYOK conversion compares legacy copies against the seeded default.
   try {
     ensureByokDefaultProfiles(getWorkspaceDir());
     log.info("BYOK default profile ensure pass complete");

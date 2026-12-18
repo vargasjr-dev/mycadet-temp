@@ -22,9 +22,9 @@ import {
   USER_PROFILE_TEMPLATES,
 } from "../config/default-profile-catalog.js";
 import type { DefaultProfileProvider } from "../config/default-profile-names.js";
-import type { ProfileEntry } from "../config/schemas/llm.js";
+import { completeCustomProfile } from "../config/profile-materialization.js";
+import { LLMConfigBase, ProfileEntry } from "../config/schemas/llm.js";
 import { ensureByokDefaultProfiles } from "./byok-default-profile-ensure.js";
-import { ensureCompleteCustomProfiles } from "./custom-profile-ensure.js";
 
 let workspaceDir: string;
 let originalIsPlatform: string | undefined;
@@ -59,6 +59,22 @@ const profileMapSchema = z.record(z.string(), jsonObjectSchema);
 
 function profiles(): Record<string, Record<string, unknown>> {
   return profileMapSchema.parse(llm().profiles);
+}
+
+// Older releases saved default fields on the editable hatch copies.
+function writeLegacyByokConfig(
+  config: ReturnType<typeof uneditedByokConfig>,
+): void {
+  const base = LLMConfigBase.parse(config.llm.default);
+  for (const [key, body] of Object.entries(config.llm.profiles)) {
+    if (key.startsWith("custom-")) {
+      Object.assign(
+        body,
+        completeCustomProfile(base, ProfileEntry.parse(body)),
+      );
+    }
+  }
+  writeConfig(config);
 }
 
 function hatchBody(
@@ -245,9 +261,19 @@ describe("ensureByokDefaultProfiles", () => {
     expect(callSites.subagentSpawn?.profile).toBe("cost-optimized");
   });
 
-  test("bodies baked by ensureCompleteCustomProfiles on a prior boot convert fully", () => {
-    writeConfig(uneditedByokConfig());
-    ensureCompleteCustomProfiles(workspaceDir);
+  test("comparison preserves a custom copy with an unknown nested setting", () => {
+    const config = uneditedByokConfig();
+    const copy = config.llm.profiles["custom-balanced"];
+    copy.contextWindow = { futureSetting: true };
+    writeConfig(config);
+
+    ensureByokDefaultProfiles(workspaceDir);
+
+    expect(profiles()["custom-balanced"]).toEqual(copy);
+  });
+
+  test("legacy copies saved with default fields convert fully", () => {
+    writeLegacyByokConfig(uneditedByokConfig());
     // Sanity: completion actually baked defaulted fields onto the copies.
     expect(profiles()["custom-balanced"]?.speed).toBe("standard");
     expect(
@@ -422,9 +448,7 @@ describe("ensureByokDefaultProfiles", () => {
       enabled: true,
       streamThinking: true,
     };
-    writeConfig(config);
-    // Real installs booted with the completion pass baking the copies first.
-    ensureCompleteCustomProfiles(workspaceDir);
+    writeLegacyByokConfig(config);
 
     ensureByokDefaultProfiles(workspaceDir);
 
@@ -829,7 +853,7 @@ describe("ensureByokDefaultProfiles", () => {
     // platform-connected, stubs re-enabled through the UI, the
     // onboarding-authored copy stamped with the bare "anthropic" connection,
     // and call sites pinned at custom-balanced.
-    writeConfig({
+    writeLegacyByokConfig({
       llm: {
         default: {
           provider: "cadet",
@@ -882,8 +906,6 @@ describe("ensureByokDefaultProfiles", () => {
         },
       },
     });
-    // The live workspace booted with completion baking the copies first.
-    ensureCompleteCustomProfiles(workspaceDir);
 
     ensureByokDefaultProfiles(workspaceDir);
 
