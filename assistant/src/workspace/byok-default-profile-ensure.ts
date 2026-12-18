@@ -23,6 +23,7 @@ import {
   RawDefaultSelectionSchema,
 } from "../config/schemas/llm.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
+import { getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { isPlainObject } from "../util/object.js";
 
@@ -63,7 +64,7 @@ const log = getLogger("byok-default-profile-ensure");
 // as a thin managed stub on the bare key (except a rename colliding with
 // the frozen hatch-stub label, which is dropped at the carry arm).
 // `llm.advisorProfile` and `llm.activeProfile` are re-validated in the same
-// write because `seedInferenceProfiles` runs earlier in boot and judged the
+// write because `repairInferenceProfiles` runs earlier in boot and judged the
 // pre-conversion state.
 //
 // This is a boot ensure pass rather than a workspace migration because
@@ -262,12 +263,20 @@ const HISTORICAL_INTENT_MODELS: Record<
   },
 };
 
+export function repairLegacyByokProfiles(): void {
+  try {
+    ensureByokDefaultProfiles(getWorkspaceDir());
+  } catch (err) {
+    log.warn(
+      { err },
+      "Legacy BYOK profile conversion failed — continuing startup",
+    );
+  }
+}
+
 export function ensureByokDefaultProfiles(workspaceDir: string): void {
   const configPath = join(workspaceDir, "config.json");
-  if (!existsSync(configPath)) {
-    return;
-  }
-  if (getIsCloud()) {
+  if (getIsCloud() || !existsSync(configPath)) {
     return;
   }
 
@@ -382,8 +391,6 @@ export function ensureByokDefaultProfiles(workspaceDir: string): void {
   repairProfileSelections(llm, profiles, blob, carriedDisables);
 
   writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n");
-  // The lifecycle call site runs before the first getConfig() of this boot;
-  // this guards callers that read config earlier (and future reordering).
   invalidateConfigCache();
 }
 
@@ -622,7 +629,7 @@ function repointRetiredReferences(
 }
 
 /**
- * Advisor fallback order, mirroring the cloud list `seedInferenceProfiles`
+ * Advisor fallback order, mirroring the cloud list `repairInferenceProfiles`
  * repairs from.
  */
 const ADVISOR_FALLBACK_ORDER = [
@@ -632,7 +639,7 @@ const ADVISOR_FALLBACK_ORDER = [
 ] as const;
 
 /**
- * `seedInferenceProfiles` runs earlier in boot, so its advisor/active repair
+ * `repairInferenceProfiles` runs earlier in boot, so its advisor/active repair
  * judged the pre-conversion state: on the conversion boot it can have
  * dropped `llm.advisorProfile` outright (every default was still a disabled
  * stub when it looked). Re-validate both references against the

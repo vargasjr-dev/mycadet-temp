@@ -852,12 +852,8 @@ export async function handleSetConfigByKey({ body }: { body?: unknown }) {
 
   await handleSetConfig(merged);
 
-  // A hatch's first provider selection arrives through this route — the
-  // retired boot-time config overlay's replacement — so re-run the profile
-  // seeder in its hatch mode: the personal provider connection, the
-  // active-profile stamp, and the BYOK matrix land exactly as they did when
-  // the seeder consumed the overlay before boot. Once-only, gated on the
-  // workspace having had no `llm.default.provider` before this write.
+  // Only the first provider selection creates a personal connection and
+  // initializes hatch defaults. Later edits preserve the user's selections.
   if (
     path === "llm.default.provider" &&
     !hadDefaultProviderBefore &&
@@ -865,7 +861,7 @@ export async function handleSetConfigByKey({ body }: { body?: unknown }) {
     value.length > 0
   ) {
     try {
-      seedInferenceProfiles({ isHatch: true, db: getDb() });
+      seedInferenceProfiles({ db: getDb() });
     } catch (err) {
       log.warn(
         { err },

@@ -40,10 +40,11 @@ afterAll(() => {
 });
 
 import { CADET_CLOUD_PROVIDER } from "../providers/cadet-model-routing.js";
-import { ensureByokDefaultProfiles } from "../workspace/byok-default-profile-ensure.js";
+import { repairLegacyByokProfiles } from "../workspace/byok-default-profile-ensure.js";
 import { invalidateConfigCache } from "./loader.js";
 import { LLMSchema } from "./schemas/llm.js";
 import {
+  repairInferenceProfiles,
   seedInferenceProfiles,
   type SeedInferenceProfilesOptions,
 } from "./seed-inference-profiles.js";
@@ -73,7 +74,7 @@ function readLLM(): RawLLM {
 
 function seed(
   config: Record<string, unknown>,
-  options: SeedInferenceProfilesOptions,
+  options: SeedInferenceProfilesOptions = {},
 ): RawLLM {
   writeConfig(config);
   invalidateConfigCache();
@@ -97,7 +98,7 @@ describe("seedInferenceProfiles / llm.default", () => {
     invalidateConfigCache();
   });
 
-  test("seeding and BYOK cleanup leave a model-only custom profile partial", () => {
+  test("profile repair and BYOK cleanup leave a model-only custom profile partial", () => {
     writeConfig({
       llm: {
         default: { provider: "anthropic", maxTokens: 12345 },
@@ -105,8 +106,8 @@ describe("seedInferenceProfiles / llm.default", () => {
       },
     });
 
-    seedInferenceProfiles();
-    ensureByokDefaultProfiles(WORKSPACE_DIR);
+    repairInferenceProfiles();
+    repairLegacyByokProfiles();
 
     const restored = LLMSchema.parse(readLLM()).profiles.restored;
     expect(restored.model).toBe("claude-haiku-4-5-20251001");
@@ -114,9 +115,29 @@ describe("seedInferenceProfiles / llm.default", () => {
     expect(restored.maxTokens).toBeUndefined();
   });
 
+  test("legacy BYOK cleanup restores the advisor after disabled stubs are removed", () => {
+    const disabled = { provider: "cadet", status: "disabled" };
+    writeConfig({
+      llm: {
+        default: { provider: "anthropic" },
+        profiles: {
+          balanced: { ...disabled, label: "Balanced (Managed)" },
+          "quality-optimized": { ...disabled, label: "Quality (Managed)" },
+          "cost-optimized": { ...disabled, label: "Speed (Managed)" },
+        },
+      },
+    });
+
+    repairInferenceProfiles();
+    expect(readLLM().advisorProfile).toBeUndefined();
+    repairLegacyByokProfiles();
+    expect(readLLM().advisorProfile).toBe("quality-optimized");
+    expect(readLLM().profiles).toEqual({});
+  });
+
   test("platform hatch writes cadet", () => {
     process.env.IS_CLOUD = "true";
-    const llm = seed({ llm: {} }, { isHatch: true });
+    const llm = seed({ llm: {} });
     expect(llm.default).toEqual({ provider: "cadet" });
   });
 
@@ -124,63 +145,42 @@ describe("seedInferenceProfiles / llm.default", () => {
     // Every real platform hatch either writes cadet (no overlay provider) or
     // carries the hatch's own choice; a usable blob is never overwritten.
     process.env.IS_CLOUD = "true";
-    const llm = seed(
-      { llm: { default: { provider: "anthropic" } } },
-      { isHatch: true },
-    );
+    const llm = seed({ llm: { default: { provider: "anthropic" } } });
     expect(llm.default).toEqual({ provider: "anthropic" });
   });
 
   test("BYOK hatch with an anthropic key writes anthropic", () => {
-    const llm = seed(
-      { llm: { default: { provider: "anthropic" } } },
-      { isHatch: true },
-    );
+    const llm = seed({ llm: { default: { provider: "anthropic" } } });
     expect(llm.default).toEqual({ provider: "anthropic" });
   });
 
   test("BYOK hatch with an openai key writes openai", () => {
-    const llm = seed(
-      { llm: { default: { provider: "openai" } } },
-      { isHatch: true },
-    );
+    const llm = seed({ llm: { default: { provider: "openai" } } });
     expect(llm.default).toEqual({ provider: "openai" });
   });
 
   test("BYOK hatch with a non-matrix API-key provider keeps that provider", () => {
-    const llm = seed(
-      { llm: { default: { provider: "together" } } },
-      { isHatch: true },
-    );
+    const llm = seed({ llm: { default: { provider: "together" } } });
     expect(llm.default).toEqual({ provider: "together" });
   });
 
   test("BYOK hatch with a user-endpoint provider falls back to anthropic", () => {
-    const llm = seed(
-      { llm: { default: { provider: "openai-compatible" } } },
-      { isHatch: true },
-    );
+    const llm = seed({ llm: { default: { provider: "openai-compatible" } } });
     expect(llm.default).toEqual({ provider: "anthropic" });
   });
 
   test("BYOK hatch with a router provider (litellm) keeps that provider", () => {
-    const llm = seed(
-      { llm: { default: { provider: "litellm" } } },
-      { isHatch: true },
-    );
+    const llm = seed({ llm: { default: { provider: "litellm" } } });
     expect(llm.default).toEqual({ provider: "litellm" });
   });
 
   test("BYOK hatch with provider ollama falls back to anthropic", () => {
-    const llm = seed(
-      { llm: { default: { provider: "ollama" } } },
-      { isHatch: true },
-    );
+    const llm = seed({ llm: { default: { provider: "ollama" } } });
     expect(llm.default).toEqual({ provider: "anthropic" });
   });
 
   test("BYOK hatch with no provider entered falls back to anthropic", () => {
-    const llm = seed({ llm: {} }, { isHatch: true });
+    const llm = seed({ llm: {} });
     expect(llm.default).toEqual({ provider: "anthropic" });
   });
 
@@ -190,25 +190,19 @@ describe("seedInferenceProfiles / llm.default", () => {
     // the resolved decision.
     const llm = seed(
       { llm: { activeProfile: "balanced" } },
-      { isHatch: true, preserveActiveProfile: true },
+      { preserveActiveProfile: true },
     );
     expect(llm.default).toEqual({ provider: "cadet" });
   });
 
   test("a pre-existing selection survives a cloud hatch untouched", () => {
     process.env.IS_CLOUD = "true";
-    const llm = seed(
-      { llm: { default: { provider: "anthropic" } } },
-      { isHatch: true },
-    );
+    const llm = seed({ llm: { default: { provider: "anthropic" } } });
     expect(llm.default).toEqual({ provider: "anthropic" });
   });
 
   test("a pre-existing selection survives a BYOK hatch untouched", () => {
-    const llm = seed(
-      { llm: { default: { provider: "anthropic" } } },
-      { isHatch: true },
-    );
+    const llm = seed({ llm: { default: { provider: "anthropic" } } });
     expect(llm.default).toEqual({ provider: "anthropic" });
   });
 
@@ -220,41 +214,44 @@ describe("seedInferenceProfiles / llm.default", () => {
           activeProfile: "balanced",
         },
       },
-      { isHatch: true, preserveActiveProfile: true },
+      { preserveActiveProfile: true },
     );
     expect(llm.default).toEqual({ provider: "anthropic" });
   });
 
-  test("non-hatch boot writes nothing", () => {
-    const llm = seed({ llm: { default: { provider: "anthropic" } } }, {});
+  test("a second boot preserves the config file and skips hatch defaults", () => {
+    writeConfig({ llm: { default: { provider: "anthropic" } } });
+    repairInferenceProfiles();
+    const llm = readLLM();
     expect(llm.default).toEqual({ provider: "anthropic" });
+    expect(llm.activeProfile).toBe("balanced");
+    expect(llm.advisorProfile).toBe("quality-optimized");
+
+    // A typed rewrite would discard this unknown key and change formatting.
+    const original = JSON.stringify({ llm: { ...llm, futureOption: true } });
+    writeFileSync(CONFIG_PATH, original);
+    invalidateConfigCache();
+    repairInferenceProfiles();
+    repairLegacyByokProfiles();
+    expect(readFileSync(CONFIG_PATH, "utf8")).toBe(original);
   });
 
   test("seeded config round-trips through LLMSchema.parse with the field intact", () => {
-    const llm = seed(
-      { llm: { default: { provider: "anthropic" } } },
-      { isHatch: true },
-    );
+    const llm = seed({ llm: { default: { provider: "anthropic" } } });
     const parsed = LLMSchema.parse(llm);
     expect(parsed.default).toEqual({ provider: "anthropic" });
   });
 
   test("no connectionName is ever written", () => {
     process.env.IS_CLOUD = "true";
-    const platformLLM = seed(
-      { llm: { default: { provider: "anthropic" } } },
-      { isHatch: true },
-    );
+    const platformLLM = seed({ llm: { default: { provider: "anthropic" } } });
     expect(platformLLM.default?.provider_connection).toBeUndefined();
 
     delete process.env.IS_CLOUD;
-    const byokLLM = seed(
-      { llm: { default: { provider: "openai" } } },
-      { isHatch: true },
-    );
+    const byokLLM = seed({ llm: { default: { provider: "openai" } } });
     expect(byokLLM.default?.provider_connection).toBeUndefined();
 
-    const fallbackLLM = seed({ llm: {} }, { isHatch: true });
+    const fallbackLLM = seed({ llm: {} });
     expect(fallbackLLM.default?.provider_connection).toBeUndefined();
   });
 
@@ -273,7 +270,7 @@ describe("seedInferenceProfiles / llm.default", () => {
       // user API key must not be created.
       seed(
         { llm: { default: { provider: CADET_CLOUD_PROVIDER } } },
-        { isHatch: true, db: getDb() },
+        { db: getDb() },
       );
       expect(
         getConnection(getDb(), `${CADET_CLOUD_PROVIDER}-personal`),
@@ -295,7 +292,7 @@ describe("seedInferenceProfiles / llm.default", () => {
     try {
       const llm = seed(
         { llm: { default: { provider: "anthropic" } } },
-        { isHatch: true, db: getDb() },
+        { db: getDb() },
       );
       expect(llm.default).toEqual({ provider: "anthropic" });
       const conn = getConnection(getDb(), "anthropic-personal");

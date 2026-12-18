@@ -75,7 +75,10 @@ import { loadRawConfig, saveRawConfig } from "./loader.js";
 import { _writeQuarantineNotice } from "./loader.js";
 import { withSuppressedConfigDiskWritesSync } from "./loader.js";
 import { LLMSchema } from "./schemas/llm.js";
-import { seedInferenceProfiles } from "./seed-inference-profiles.js";
+import {
+  repairInferenceProfiles,
+  seedInferenceProfiles,
+} from "./seed-inference-profiles.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -310,7 +313,7 @@ describe("cloud-managed config defaults", () => {
 
   test("IS_CLOUD=true, config file exists without a services key → in-memory config has all managed modes", () => {
     // Regression guard for the cloud-managed boot order: by the time
-    // `getConfig()` runs, lifecycle steps such as `seedInferenceProfiles`
+    // `getConfig()` runs, earlier workspace migrations
     // have already written `config.json` (with `llm.profiles` etc.), so
     // `configFileExisted` is true even on a brand-new cloud-managed
     // assistant. Deployment-context defaults must still be applied to the
@@ -434,10 +437,6 @@ function writeConfig(obj: unknown): void {
   writeFileSync(CONFIG_PATH, JSON.stringify(obj, null, 2) + "\n");
 }
 
-function seedProfilesAtBoot(db?: DrizzleDb): void {
-  seedInferenceProfiles({ db });
-}
-
 /**
  * Mirror the config overlay's replacement flow: the hatch CLI config-sets
  * `llm.default.model` (when provided) and then `llm.default.provider`
@@ -475,7 +474,7 @@ function applyHatchProviderSelection(options: {
   writeFileSync(CONFIG_PATH, JSON.stringify({ ...raw, llm }, null, 2) + "\n");
   invalidateConfigCache();
   if (!hadDefaultProviderBefore) {
-    seedInferenceProfiles({ isHatch: true, db: options.db });
+    seedInferenceProfiles({ db: options.db });
   }
 }
 
@@ -850,7 +849,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.placeholder).toBeUndefined();
@@ -887,7 +886,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.placeholder).toBeUndefined();
@@ -1004,7 +1003,7 @@ describe("getConfig startup behavior", () => {
     });
 
     // Non-hatch boot (no overlay).
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.balanced).toEqual(drifted);
@@ -1020,7 +1019,7 @@ describe("getConfig startup behavior", () => {
   test("defaults the advisor profile to the cloud Quality profile", () => {
     writeConfig({ llm: { default: { provider: "anthropic" } } });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     // The strongest active managed default via the effective view. No
@@ -1054,7 +1053,7 @@ describe("getConfig startup behavior", () => {
     });
 
     // Non-hatch boot (no overlay).
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.balanced).toEqual(drifted);
@@ -1086,7 +1085,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.balanced).toEqual(edited);
@@ -1109,7 +1108,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     // The stub is untouched, and the user's label rides on top of the
@@ -1131,7 +1130,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.balanced).toEqual(stub);
@@ -1155,7 +1154,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.balanced).toEqual(stub);
@@ -1172,7 +1171,7 @@ describe("getConfig startup behavior", () => {
     // has none either.
     writeConfig({ llm: {} });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.balanced).toBeUndefined();
@@ -1197,7 +1196,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.balanced.label).toBeNull();
@@ -1210,7 +1209,7 @@ describe("getConfig startup behavior", () => {
     // plain boot serves the bare catalog labels through the effective view.
     writeConfig({});
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.balanced).toBeUndefined();
@@ -1241,7 +1240,7 @@ describe("getConfig startup behavior", () => {
     const config = getConfig();
     expect(config.llm.activeProfile).toBe("balanced-backup");
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
 
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
     expect(raw.llm.activeProfile).toBe("balanced-backup");
@@ -1267,7 +1266,7 @@ describe("getConfig startup behavior", () => {
     const config = getConfig();
     expect(config.llm.activeProfile).toBeUndefined();
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
 
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
     expect(raw.llm.activeProfile).toBe("balanced");
@@ -1335,7 +1334,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const config = getConfig();
 
     // Advisor repair only considers the cloud defaults; a user profile is
@@ -1364,7 +1363,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const config = getConfig();
 
     expect(config.llm.advisorProfile).toBe("quality-optimized");
@@ -1433,7 +1432,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profileOrder).toEqual([
@@ -1479,7 +1478,7 @@ describe("getConfig startup behavior", () => {
     });
 
     // No overlay → not a hatch.
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles).toEqual(legacyProfiles);
@@ -1516,7 +1515,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
 
     expect(raw.llm.profiles.balanced.label).toBe("My Balanced");
@@ -1542,7 +1541,7 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const config = getConfig();
 
     expect(config.llm.profiles.balanced?.label).toBe("Balanced");
@@ -1573,7 +1572,7 @@ describe("getConfig startup behavior", () => {
     });
 
     // No overlay → this is a normal boot, not a hatch.
-    seedProfilesAtBoot();
+    repairInferenceProfiles();
     const config = getConfig();
 
     // User's "active" decision survives the boot upsert.

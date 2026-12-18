@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
 
 import type { DrizzleDb } from "../persistence/db-connection.js";
@@ -30,46 +32,33 @@ const MIX_MIN_ARMS = 2;
 
 export type SeedInferenceProfilesOptions = {
   preserveActiveProfile?: boolean;
-  /** True when a hatch overlay was consumed this startup. */
-  isHatch?: boolean;
   /** DB handle for creating user provider connections at hatch time. */
   db?: DrizzleDb;
 };
 
-/**
- * Seed inference profiles into the workspace config.
- *
- * Runs on every daemon startup. Default profile CONTENT is code-owned
- * (`default-profile-catalog.ts`) and resolves through the effective view
- * whether or not `llm.profiles` carries an entry, so nothing here writes
- * default bodies. Three responsibilities remain:
- *
- * 1. **Personal provider connection**: a BYOK hatch creates the
- *    `<provider>-personal` connection backed by the user's API key in CES.
- *    The BYOK columns of the intent × provider matrix stamp exactly that
- *    connection name (via `resolveDefaultConnectionName`), so the default
- *    profiles dispatch through it. Skipped for the cloud provider — the
- *    `cadet` column routes through the canonical platform-backed row, never
- *    a user key, so no `cadet-personal` connection exists or is needed.
- *
- * 2. **`llm.default`**: the base blob's `provider` field is written once at
- *    hatch time, mirroring the cloud/managed/BYOK decision, and never
- *    overwritten afterward. The default profiles resolve through this
- *    provider's matrix column.
- *
- * 3. **Active/advisor profile resolution**: hatches activate `balanced`;
- *    boots repair dangling or disabled selections.
- */
+/** Keep an ordinary boot read-only when the profile selections and order are current. */
+export function repairInferenceProfiles(): void {
+  try {
+    const current = getConfig().llm;
+    const repaired = structuredClone(current);
+    repairProfiles(repaired);
+    if (!isDeepStrictEqual(current, repaired)) {
+      saveProfiles(repaired);
+    }
+  } catch (err) {
+    log.warn({ err }, "Inference profile repair failed — continuing startup");
+  }
+}
+
+/** The first provider selection during hatch owns connection creation and default selection. */
 export function seedInferenceProfiles(
   options: SeedInferenceProfilesOptions = {},
 ): void {
-  const config = getConfig();
-  const llm = config.llm;
+  const llm = structuredClone(getConfig().llm);
   const profiles = llm.profiles;
-
   const isCloud = getIsCloud();
 
-  // A hatch overlay that explicitly selected a cloud connection routes the
+  // A hatch that explicitly selected a cloud connection routes the
   // default provider through cadet rather than the entered BYOK key.
   const hatchSelectedManagedConnection = didHatchSelectManagedConnection(
     llm,
@@ -83,8 +72,8 @@ export function seedInferenceProfiles(
   //    `resolveDefaultConnectionName`), so the connection must exist for the
   //    default profiles to dispatch.
   let usableHatchProvider: string | undefined;
-  if (options.isHatch && !isCloud) {
-    // The hatch overlay writes `llm.default.provider` directly.
+  if (!isCloud) {
+    // The config route writes `llm.default.provider` directly.
     const hatchProvider = llm.default?.provider;
     if (
       hatchProvider &&
@@ -130,10 +119,7 @@ export function seedInferenceProfiles(
   //    for a key explainably rather than hitting an unset branch.
   const blob = llm.default;
   const blobProvider = blob?.provider;
-  if (
-    options.isHatch &&
-    (blobProvider == null || !isDefaultProviderChoice(blobProvider))
-  ) {
+  if (blobProvider == null || !isDefaultProviderChoice(blobProvider)) {
     llm.default = {
       ...blob,
       provider: resolveHatchDefaultProvider(
@@ -144,6 +130,15 @@ export function seedInferenceProfiles(
     };
   }
 
+  if (!options.preserveActiveProfile) {
+    llm.activeProfile = "balanced";
+  }
+  repairProfiles(llm);
+  saveProfiles(llm);
+}
+
+function repairProfiles(llm: LLMConfig): void {
+  const profiles = llm.profiles;
   pruneNonDispatchableProfiles(llm, profiles);
 
   // Profile lookups below go through the effective view: a default profile
@@ -156,20 +151,11 @@ export function seedInferenceProfiles(
   // is repaired to `balanced` below.
   const effectiveProfiles = getEffectiveProfilesForProvider(llm);
 
-  // Active profile resolution.
-  const requestedActiveProfile = llm.activeProfile;
-  const requestedActiveEntry =
-    requestedActiveProfile !== undefined
-      ? effectiveProfiles[requestedActiveProfile]
-      : undefined;
-  const requestedActiveExists = requestedActiveEntry !== undefined;
-  const shouldPreserveActiveProfile =
-    options.preserveActiveProfile === true && requestedActiveExists;
-
-  if (!shouldPreserveActiveProfile) {
-    if (options.isHatch || !requestedActiveExists) {
-      llm.activeProfile = "balanced";
-    }
+  if (
+    llm.activeProfile === undefined ||
+    effectiveProfiles[llm.activeProfile] === undefined
+  ) {
+    llm.activeProfile = "balanced";
   }
 
   // Advisor profile: defaults to the strongest active managed default. A
@@ -228,7 +214,9 @@ export function seedInferenceProfiles(
     }
   }
   llm.profileOrder = profileOrder;
+}
 
+function saveProfiles(llm: LLMConfig): void {
   // Persist: the seed only ever rewrites the `llm` section, so the typed
   // view's `llm` lands on the raw base verbatim and every other section the
   // user has on disk survives untouched.
@@ -341,7 +329,7 @@ function didHatchSelectManagedConnection(
   profiles: Record<string, ProfileEntry>,
   options: SeedInferenceProfilesOptions,
 ): boolean {
-  if (!options.isHatch || options.preserveActiveProfile !== true) {
+  if (!options.preserveActiveProfile) {
     return false;
   }
 
