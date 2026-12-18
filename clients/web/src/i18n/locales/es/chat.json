@@ -1310,6 +1310,9 @@
     "input": "Entrada",
     "noSubagentsYet": "Aún no hay subagentes",
     "output": "Salida",
+    "resume": "Reanudar",
+    "resumeFailed": "No se pudo reanudar el flujo de trabajo. Inténtalo de nuevo.",
+    "resumeNeedsApproval": "Este flujo de trabajo puede hacer cambios, así que pide a tu asistente que lo reanude. Antes te pedirá tu aprobación.",
     "stopWorkflow": "Detener flujo de trabajo",
     "subagents": "Subagentes"
   },

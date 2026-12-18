@@ -19,7 +19,11 @@
 import { create } from "zustand";
 
 import { getActiveAssistantId } from "@/stores/resolved-assistant-store";
-import { workflowsRunsByIdAbortPost } from "@/generated/daemon/sdk.gen";
+import {
+  workflowsRunsByIdAbortPost,
+  workflowsRunsByIdResumePost,
+} from "@/generated/daemon/sdk.gen";
+import { captureError } from "@/lib/error-reporting/capture-error";
 import { createSelectors } from "@/utils/create-selectors";
 import { isActiveStatus } from "@/utils/workflow-status";
 import type {
@@ -36,10 +40,7 @@ import { setToolUseAnchor } from "./store-helpers/by-tool-use-id-index";
 // ---------------------------------------------------------------------------
 
 export type WorkflowLeafStatus =
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  "running" | "completed" | "failed" | "cancelled";
 
 export interface WorkflowLeaf {
   seq: number;
@@ -206,8 +207,27 @@ export interface WorkflowActions {
    */
   abortRun: (runId: string) => Promise<void>;
 
+  /**
+   * Resume a run an assistant restart interrupted, and show it as running
+   * again once the daemon accepts.
+   */
+  resumeRun: (runId: string) => Promise<WorkflowResumeOutcome>;
+
+  /**
+   * Re-read every run shown as running. A restart interrupts runs without
+   * sending an event, so after a reconnect the row is the only place the new
+   * status appears.
+   */
+  reconcileActiveRuns: (assistantId: string) => Promise<void>;
+
   reset: () => void;
 }
+
+/**
+ * `needs_approval`: the run can have side effects, so the daemon resumes it
+ * only through the assistant, which asks first.
+ */
+export type WorkflowResumeOutcome = "resumed" | "needs_approval" | "failed";
 
 export type WorkflowStore = WorkflowState & WorkflowActions;
 
@@ -735,6 +755,67 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
     } catch {
       // Best-effort — the workflow may have already completed.
     }
+  },
+
+  resumeRun: async (runId) => {
+    const assistantId = getActiveAssistantId();
+    if (!assistantId) {
+      return "failed";
+    }
+    const generation = get().generation;
+    try {
+      const { response } = await workflowsRunsByIdResumePost({
+        path: { assistant_id: assistantId, id: runId },
+        throwOnError: false,
+      });
+      if (!response?.ok) {
+        return response?.status === 403 ? "needs_approval" : "failed";
+      }
+    } catch (err) {
+      captureError(err, { context: "resumeWorkflowRun" });
+      return "failed";
+    }
+    if (get().generation === generation) {
+      // The run will reach a terminal state a second time, so let its journal
+      // be fetched again then.
+      const fetchedAt = new Map(get().fetchedAt);
+      fetchedAt.delete(`${runId}:final`);
+      set({ fetchedAt });
+      get().applyProgress({ runId });
+    }
+    return "resumed";
+  },
+
+  reconcileActiveRuns: async (assistantId) => {
+    const generation = get().generation;
+    const active = Object.values(get().byId).filter((entry) =>
+      isActiveStatus(entry.status),
+    );
+    await Promise.all(
+      active.map(async ({ runId }) => {
+        const run = await fetchWorkflowRun(assistantId, runId);
+        if (run === null || run === "not_found" || isActiveStatus(run.status)) {
+          return;
+        }
+        // Bail if the conversation changed, or an event settled the run, while
+        // the row was being read.
+        const current = get().byId[runId];
+        if (
+          get().generation !== generation ||
+          !current ||
+          !isActiveStatus(current.status)
+        ) {
+          return;
+        }
+        get().completeRun({
+          runId,
+          status: run.status,
+          agentsSpawned: run.agentsSpawned,
+          inputTokens: run.inputTokens,
+          outputTokens: run.outputTokens,
+        });
+      }),
+    );
   },
 
   reset: () =>

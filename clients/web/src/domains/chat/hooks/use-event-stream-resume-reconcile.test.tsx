@@ -7,6 +7,7 @@ import { resetReconnectCursor } from "@/lib/streaming/reconnect-cursor";
 import { __resetLocalSeqForTesting } from "@/lib/streaming/local-seq";
 
 import { useEventStream } from "@/domains/chat/hooks/use-event-stream";
+import { useWorkflowStore } from "@/domains/chat/workflow-store";
 import type { ReconcileTrigger } from "@/domains/chat/hooks/use-message-reconciliation";
 
 function renderEventStream(params: {
@@ -215,6 +216,19 @@ describe("useEventStream — sse.opened reconcile triggers", () => {
     // instrumented path each fired their own reconcile). After the
     // restructure they share a single reconcile.
     expect(reconcile).toHaveBeenCalledTimes(1);
+  });
+
+  test("re-reads active workflow runs, which a restart interrupts without an event", () => {
+    const { reconcileActiveRuns } = useWorkflowStore.getState();
+    const reread = mock(async (_assistantId: string) => {});
+    useWorkflowStore.setState({ reconcileActiveRuns: reread });
+    try {
+      renderEventStream({ activeConversationId: "conv-A" });
+      publish("sse.opened", { assistantId: "asst-1", cause: "error" });
+      expect(reread.mock.calls).toEqual([["asst-1"]]);
+    } finally {
+      useWorkflowStore.setState({ reconcileActiveRuns });
+    }
   });
 
   test("ignores opens for a different assistantId", () => {

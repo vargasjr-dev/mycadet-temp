@@ -1292,6 +1292,9 @@
     "input": "输入",
     "noSubagentsYet": "暂无子代理",
     "output": "输出",
+    "resume": "继续",
+    "resumeFailed": "无法继续此工作流。请重试。",
+    "resumeNeedsApproval": "此工作流可能会做出更改，请让助手来继续它。助手会先征求你的批准。",
     "stopWorkflow": "停止工作流",
     "subagents": "子代理"
   },
