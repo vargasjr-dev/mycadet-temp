@@ -13,6 +13,7 @@ const upsertCalls: Array<{
   payload: { conversationId: string };
   runAfter: number;
 }> = [];
+let memoryEnabled: boolean | undefined;
 let cfgRequireUserActivity = true;
 let cfgRetrospectiveEnabled = true;
 let cfgThrows = false;
@@ -55,6 +56,7 @@ mock.module("../../../config/loader.js", () => ({
     }
     return {
       memory: {
+        enabled: memoryEnabled,
         retrospective: {
           enabled: cfgRetrospectiveEnabled,
           requireUserActivity: cfgRequireUserActivity,
@@ -89,6 +91,7 @@ import {
 
 describe("enqueueMemoryRetrospectiveIfEnabled", () => {
   beforeEach(() => {
+    memoryEnabled = undefined;
     sourceTag = null;
     convType = "standard";
     convSource = "user";
@@ -100,6 +103,33 @@ describe("enqueueMemoryRetrospectiveIfEnabled", () => {
     tailQualifies = true;
     gateProbeThrows = false;
     gateProbeCalls = [];
+  });
+
+  test("does NOT enqueue when memory.enabled is false", () => {
+    memoryEnabled = false;
+    enqueueMemoryRetrospectiveIfEnabled({
+      conversationId: "conv-1",
+      trigger: "interval",
+    });
+    expect(upsertCalls.length).toBe(0);
+  });
+
+  test("enqueues when memory.enabled is true", () => {
+    memoryEnabled = true;
+    enqueueMemoryRetrospectiveIfEnabled({
+      conversationId: "conv-1",
+      trigger: "interval",
+    });
+    expect(upsertCalls.length).toBeGreaterThan(0);
+  });
+
+  test("enqueues when memory.enabled is the schema default (enabled)", () => {
+    memoryEnabled = undefined;
+    enqueueMemoryRetrospectiveIfEnabled({
+      conversationId: "conv-1",
+      trigger: "interval",
+    });
+    expect(upsertCalls.length).toBeGreaterThan(0);
   });
 
   test("standard source — interval trigger enqueues with runAfter ≈ now", () => {

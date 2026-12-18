@@ -1,12 +1,16 @@
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import * as configLoader from "../config/loader.js";
 import { getMemoryDb } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
-import { enqueueMemoryJob, hasPendingJobOfType } from "./jobs-store.js";
 import {
   EMBED_JOB_TYPES,
+  enqueueMemoryJob,
+  hasPendingJobOfType,
+  isMemoryEnabled,
   type MemoryJobType,
   SLOW_LLM_JOB_TYPES,
 } from "./jobs-store.js";
@@ -105,5 +109,43 @@ describe("memory job classes", () => {
     expect(SLOW_LLM_JOB_TYPES).not.toContain("memory_v3_consolidate");
     expect(SLOW_LLM_JOB_TYPES).not.toContain("memory_v3_index_maintenance");
     expect(SLOW_LLM_JOB_TYPES).not.toContain("memory_v3_edge_learning");
+  });
+});
+
+function seedMemoryEnabled(enabled: boolean): void {
+  setConfig("memory", { enabled, v2: { enabled: false } });
+}
+
+describe("isMemoryEnabled", () => {
+  test("returns true when memory.enabled is true", () => {
+    seedMemoryEnabled(true);
+    expect(isMemoryEnabled()).toBe(true);
+  });
+
+  test("returns true when memory.enabled is the schema default (enabled)", () => {
+    // A bare `memory: {}` fills the schema default (`enabled: true`), the same
+    // "not explicitly false" case the code's `!== false` guard admits.
+    setConfig("memory", {});
+    expect(isMemoryEnabled()).toBe(true);
+  });
+
+  test("returns false ONLY when memory.enabled is explicitly false", () => {
+    seedMemoryEnabled(false);
+    expect(isMemoryEnabled()).toBe(false);
+  });
+
+  test("returns true (defensive) when getConfig throws", () => {
+    // If config can't be read, we can't tell whether memory has been
+    // disabled, so default to "enabled". Callers that already have their
+    // own getConfig try/catch keep controlling the silent-failure
+    // semantic for the rest of their flow.
+    const spy = spyOn(configLoader, "getConfig").mockImplementation(() => {
+      throw new Error("config load failed");
+    });
+    try {
+      expect(isMemoryEnabled()).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -23,8 +23,19 @@ import { eq } from "drizzle-orm";
 
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
+import {
+  type AssistantConfig,
+  AssistantConfigSchema,
+} from "../../../config/schema.js";
 import { _resetQdrantBreaker } from "../../../persistence/embeddings/qdrant-circuit-breaker.js";
-import { enqueueMemoryJob } from "../../../persistence/jobs-store.js";
+import {
+  claimMemoryJobs,
+  enqueueMemoryJob,
+} from "../../../persistence/jobs-store.js";
+import {
+  clearLifecycleQuiesce,
+  setLifecycleQuiesce,
+} from "../../../persistence/lifecycle-quiesce.js";
 
 /**
  * Tests for v1/v2 mutual exclusion in `maybeEnqueueGraphMaintenanceJobs`.
@@ -48,9 +59,6 @@ import { enqueueMemoryJob } from "../../../persistence/jobs-store.js";
  * lives under `tmpdir()` and `~/.cadet/` is never touched.
  */
 
-// Workspace pin must precede the `db` import below — the DB singleton
-// resolves its path at first call, so we need the env var set before
-// anything touches sqlite.
 let tmpWorkspace: string;
 let previousWorkspaceEnv: string | undefined;
 
@@ -77,8 +85,13 @@ const { memoryJobs } = (await import("../../../persistence/schema/index.js"))
 const { applyNestedDefaults } = await import("../../../config/loader.js");
 const { getMemoryCheckpoint, setMemoryCheckpoint, deleteMemoryCheckpoint } =
   await import("../../../persistence/checkpoints.js");
-const { maybeEnqueueGraphMaintenanceJobs, consolidationFailureBackoffMs } =
-  await import("./jobs-worker.js");
+const {
+  GRAPH_MAINTENANCE_CHECKPOINTS,
+  maybeEnqueueRetrospectiveSweepJob,
+  RETROSPECTIVE_SWEEP_CHECKPOINT,
+  maybeEnqueueGraphMaintenanceJobs,
+  consolidationFailureBackoffMs,
+} = await import("./jobs-worker.js");
 const { CONSOLIDATION_FAILURE_CHECKPOINT_KEY } =
   await import("./substrate/consolidation-job.js");
 const CONSOLIDATE_CHECKPOINT_KEY = "memory_v2_consolidate_last_run";
@@ -1011,3 +1024,418 @@ function countSlowByStatus(
     .all()
     .filter((row) => row.status === status).length;
 }
+
+describe("maybeEnqueueGraphMaintenanceJobs — PKB filing/compaction", () => {
+  const FILING_KEY = GRAPH_MAINTENANCE_CHECKPOINTS.pkbFiling;
+  const COMPACTION_KEY = GRAPH_MAINTENANCE_CHECKPOINTS.pkbCompaction;
+
+  /** A checkpoint value far older than any PKB interval, so the job is due. */
+  function staleCheckpoint(nowMs: number): string {
+    return String(nowMs - 1000 * 60 * 60 * 1000);
+  }
+
+  function buildConfig(overrides: {
+    v2Enabled?: boolean;
+    filingEnabled?: boolean;
+    compactionEnabled?: boolean;
+    activeHoursStart?: number | null;
+    activeHoursEnd?: number | null;
+  }) {
+    const partial = applyNestedDefaults({});
+    if (overrides.v2Enabled !== undefined) {
+      partial.memory.v2.enabled = overrides.v2Enabled;
+    }
+    if (overrides.filingEnabled !== undefined) {
+      partial.filing.enabled = overrides.filingEnabled;
+    }
+    if (overrides.compactionEnabled !== undefined) {
+      partial.filing.compactionEnabled = overrides.compactionEnabled;
+    }
+    if (overrides.activeHoursStart !== undefined) {
+      partial.filing.activeHoursStart = overrides.activeHoursStart;
+    }
+    if (overrides.activeHoursEnd !== undefined) {
+      partial.filing.activeHoursEnd = overrides.activeHoursEnd;
+    }
+    return partial;
+  }
+
+  function writePkbBuffer(content: string): void {
+    const pkbDir = join(tmpWorkspace, "pkb");
+    mkdirSync(pkbDir, { recursive: true });
+    writeFileSync(join(pkbDir, "buffer.md"), content);
+  }
+
+  function removePkbBuffer(): void {
+    rmSync(join(tmpWorkspace, "pkb", "buffer.md"), { force: true });
+  }
+
+  beforeEach(removePkbBuffer);
+  test("first tick with no checkpoints: seeds both without enqueuing", () => {
+    const config = buildConfig({ v2Enabled: false });
+    writePkbBuffer("- a filable fact\n");
+
+    const now = Date.now();
+    maybeEnqueueGraphMaintenanceJobs(config, now);
+
+    // Nothing runs at boot — the first run lands a full interval after the
+    // schedule's first sighting of the job.
+    expect(countPendingJobs("pkb_filing")).toBe(0);
+    expect(countPendingJobs("pkb_compaction")).toBe(0);
+    expect(getMemoryCheckpoint(FILING_KEY)).toBe(String(now));
+    expect(getMemoryCheckpoint(COMPACTION_KEY)).toBe(String(now));
+  });
+
+  test("enqueues filing and compaction on stale checkpoints when v1 is active", () => {
+    const config = buildConfig({ v2Enabled: false });
+    writePkbBuffer("- a filable fact\n");
+
+    const now = Date.now();
+    setMemoryCheckpoint(FILING_KEY, staleCheckpoint(now));
+    setMemoryCheckpoint(COMPACTION_KEY, staleCheckpoint(now));
+    maybeEnqueueGraphMaintenanceJobs(config, now);
+
+    expect(countPendingJobs("pkb_filing")).toBe(1);
+    // Compaction is skipped this tick — filing was just enqueued and both
+    // jobs rewrite the PKB tree, so the exclusion gate defers it. Its
+    // checkpoint is untouched, so the next tick picks it up.
+    expect(countPendingJobs("pkb_compaction")).toBe(0);
+    expect(getMemoryCheckpoint(FILING_KEY)).toBe(String(now));
+    expect(getMemoryCheckpoint(COMPACTION_KEY)).toBe(staleCheckpoint(now));
+  });
+
+  test("does not enqueue PKB jobs when memory v2 is active", () => {
+    const config = buildConfig({ v2Enabled: true });
+    writePkbBuffer("- a filable fact\n");
+
+    const now = Date.now();
+    setMemoryCheckpoint(FILING_KEY, staleCheckpoint(now));
+    setMemoryCheckpoint(COMPACTION_KEY, staleCheckpoint(now));
+    maybeEnqueueGraphMaintenanceJobs(config, now);
+
+    expect(countPendingJobs("pkb_filing")).toBe(0);
+    expect(countPendingJobs("pkb_compaction")).toBe(0);
+  });
+
+  test("does not enqueue before the interval has elapsed", () => {
+    const config = buildConfig({ v2Enabled: false });
+    writePkbBuffer("- a filable fact\n");
+
+    const now = Date.now();
+    // Default filing interval is 4h; stamp the checkpoint one minute ago.
+    setMemoryCheckpoint(FILING_KEY, String(now - 60_000));
+    setMemoryCheckpoint(COMPACTION_KEY, String(now - 60_000));
+
+    maybeEnqueueGraphMaintenanceJobs(config, now);
+
+    expect(countPendingJobs("pkb_filing")).toBe(0);
+    expect(countPendingJobs("pkb_compaction")).toBe(0);
+  });
+
+  test("respects the enabled flags independently", () => {
+    const config = buildConfig({
+      v2Enabled: false,
+      filingEnabled: false,
+      compactionEnabled: true,
+    });
+    writePkbBuffer("- a filable fact\n");
+
+    const now = Date.now();
+    setMemoryCheckpoint(FILING_KEY, staleCheckpoint(now));
+    setMemoryCheckpoint(COMPACTION_KEY, staleCheckpoint(now));
+    maybeEnqueueGraphMaintenanceJobs(config, now);
+
+    expect(countPendingJobs("pkb_filing")).toBe(0);
+    expect(countPendingJobs("pkb_compaction")).toBe(1);
+    expect(getMemoryCheckpoint(COMPACTION_KEY)).toBe(String(now));
+  });
+
+  test("outside active hours: skips but advances the checkpoint", () => {
+    const now = Date.now();
+    const hour = new Date(now).getHours();
+    const config = buildConfig({
+      v2Enabled: false,
+      // A two-hour window that does not include the current hour.
+      activeHoursStart: (hour + 2) % 24,
+      activeHoursEnd: (hour + 4) % 24,
+    });
+    writePkbBuffer("- a filable fact\n");
+
+    setMemoryCheckpoint(FILING_KEY, staleCheckpoint(now));
+    setMemoryCheckpoint(COMPACTION_KEY, staleCheckpoint(now));
+    maybeEnqueueGraphMaintenanceJobs(config, now);
+
+    expect(countPendingJobs("pkb_filing")).toBe(0);
+    expect(countPendingJobs("pkb_compaction")).toBe(0);
+    // Checkpoints advance so the next attempt lands a full interval later —
+    // the interval cadence, not a busy-retry against a closed window.
+    expect(getMemoryCheckpoint(FILING_KEY)).toBe(String(now));
+    expect(getMemoryCheckpoint(COMPACTION_KEY)).toBe(String(now));
+  });
+
+  test("filing with an empty buffer: skips but advances the checkpoint", () => {
+    const config = buildConfig({ v2Enabled: false, compactionEnabled: false });
+    // Comment-only buffer counts as empty (`_`-prefixed lines are the
+    // comment convention stripCommentLines removes).
+    writePkbBuffer("_ nothing filable here\n\n");
+
+    const now = Date.now();
+    setMemoryCheckpoint(FILING_KEY, staleCheckpoint(now));
+    maybeEnqueueGraphMaintenanceJobs(config, now);
+
+    expect(countPendingJobs("pkb_filing")).toBe(0);
+    expect(getMemoryCheckpoint(FILING_KEY)).toBe(String(now));
+  });
+
+  test("an active PKB job defers both types without advancing checkpoints", () => {
+    const config = buildConfig({ v2Enabled: false });
+    writePkbBuffer("- a filable fact\n");
+    enqueueMemoryJob("pkb_compaction", {});
+
+    const now = Date.now();
+    setMemoryCheckpoint(FILING_KEY, staleCheckpoint(now));
+    setMemoryCheckpoint(COMPACTION_KEY, staleCheckpoint(now));
+    maybeEnqueueGraphMaintenanceJobs(config, now);
+
+    // Nothing new enqueued while the pending compaction holds the PKB tree.
+    expect(countPendingJobs("pkb_filing")).toBe(0);
+    expect(countPendingJobs("pkb_compaction")).toBe(1);
+    // Checkpoints untouched — the next worker tick retries.
+    expect(getMemoryCheckpoint(FILING_KEY)).toBe(staleCheckpoint(now));
+    expect(getMemoryCheckpoint(COMPACTION_KEY)).toBe(staleCheckpoint(now));
+  });
+});
+
+describe("maybeEnqueueRetrospectiveSweepJob", () => {
+  const SWEEP_INTERVAL_MS = 8 * 60 * 60 * 1000; // 8h default
+
+  function buildConfig(
+    overrides: { memoryEnabled?: boolean; retrospectiveEnabled?: boolean } = {},
+  ): AssistantConfig {
+    const config = AssistantConfigSchema.parse(applyNestedDefaults({}));
+    if (overrides.memoryEnabled !== undefined) {
+      config.memory.enabled = overrides.memoryEnabled;
+    }
+    if (overrides.retrospectiveEnabled !== undefined) {
+      config.memory.retrospective.enabled = overrides.retrospectiveEnabled;
+    }
+    return config;
+  }
+
+  function countSweepJobs(): number {
+    return getMemoryDb()!
+      .select()
+      .from(memoryJobs)
+      .where(eq(memoryJobs.type, "memory_retrospective_sweep"))
+      .all().length;
+  }
+
+  /** A checkpoint value older than the sweep interval, so the sweep is due. */
+  function staleCheckpoint(nowMs: number): string {
+    return String(nowMs - SWEEP_INTERVAL_MS - 60_000);
+  }
+
+  test("first tick with no checkpoint: seeds to now WITHOUT enqueuing", () => {
+    const now = Date.now();
+
+    const enqueued = maybeEnqueueRetrospectiveSweepJob(buildConfig(), now);
+
+    expect(enqueued).toBe(false);
+    expect(countSweepJobs()).toBe(0);
+    expect(getMemoryCheckpoint(RETROSPECTIVE_SWEEP_CHECKPOINT)).toBe(
+      String(now),
+    );
+  });
+
+  test("enqueues once the interval has elapsed and advances the checkpoint", () => {
+    const now = Date.now();
+    setMemoryCheckpoint(RETROSPECTIVE_SWEEP_CHECKPOINT, staleCheckpoint(now));
+
+    const enqueued = maybeEnqueueRetrospectiveSweepJob(buildConfig(), now);
+
+    expect(enqueued).toBe(true);
+    expect(countSweepJobs()).toBe(1);
+    expect(getMemoryCheckpoint(RETROSPECTIVE_SWEEP_CHECKPOINT)).toBe(
+      String(now),
+    );
+  });
+
+  test("does not enqueue before the interval has elapsed", () => {
+    const now = Date.now();
+    setMemoryCheckpoint(
+      RETROSPECTIVE_SWEEP_CHECKPOINT,
+      String(now - SWEEP_INTERVAL_MS / 2),
+    );
+
+    const enqueued = maybeEnqueueRetrospectiveSweepJob(buildConfig(), now);
+
+    expect(enqueued).toBe(false);
+    expect(countSweepJobs()).toBe(0);
+  });
+
+  test("does not enqueue when memory is disabled", () => {
+    const now = Date.now();
+    setMemoryCheckpoint(RETROSPECTIVE_SWEEP_CHECKPOINT, staleCheckpoint(now));
+
+    const enqueued = maybeEnqueueRetrospectiveSweepJob(
+      buildConfig({ memoryEnabled: false }),
+      now,
+    );
+
+    expect(enqueued).toBe(false);
+    expect(countSweepJobs()).toBe(0);
+  });
+
+  test("does not enqueue when retrospectives are disabled, and leaves the checkpoint alone", () => {
+    const now = Date.now();
+    const stale = staleCheckpoint(now);
+    setMemoryCheckpoint(RETROSPECTIVE_SWEEP_CHECKPOINT, stale);
+
+    const enqueued = maybeEnqueueRetrospectiveSweepJob(
+      buildConfig({ retrospectiveEnabled: false }),
+      now,
+    );
+
+    expect(enqueued).toBe(false);
+    expect(countSweepJobs()).toBe(0);
+    // Checkpoint untouched, so re-enabling sweeps on the next tick rather
+    // than waiting out another full interval.
+    expect(getMemoryCheckpoint(RETROSPECTIVE_SWEEP_CHECKPOINT)).toBe(stale);
+
+    expect(maybeEnqueueRetrospectiveSweepJob(buildConfig(), now)).toBe(true);
+    expect(countSweepJobs()).toBe(1);
+  });
+
+  test("does not stack a second sweep while one is still in flight, but advances the checkpoint", () => {
+    const now = Date.now();
+    // A prior sweep is already pending.
+    enqueueMemoryJob("memory_retrospective_sweep", {});
+    setMemoryCheckpoint(RETROSPECTIVE_SWEEP_CHECKPOINT, staleCheckpoint(now));
+
+    const enqueued = maybeEnqueueRetrospectiveSweepJob(buildConfig(), now);
+
+    expect(enqueued).toBe(false);
+    expect(countSweepJobs()).toBe(1); // no second copy
+    expect(getMemoryCheckpoint(RETROSPECTIVE_SWEEP_CHECKPOINT)).toBe(
+      String(now),
+    );
+  });
+});
+
+describe("memory job claim quiesce gate", () => {
+  const QUIESCE_KEY = "lifecycle:quiesce_until";
+  const ALL_LANES = { slowLlm: 1, fast: 1, embed: 1 };
+
+  function jobStatus(id: string): string | undefined {
+    return getMemoryDb()!
+      .select({ status: memoryJobs.status })
+      .from(memoryJobs)
+      .where(eq(memoryJobs.id, id))
+      .get()?.status;
+  }
+
+  beforeEach(() => {
+    clearLifecycleQuiesce();
+  });
+  afterEach(() => {
+    clearLifecycleQuiesce();
+  });
+  test("active lease: claimMemoryJobs claims nothing", () => {
+    const jobId = enqueueMemoryJob("index_message_lexical", {});
+    setLifecycleQuiesce(60_000);
+
+    const claimed = claimMemoryJobs(ALL_LANES);
+
+    expect(claimed).toHaveLength(0);
+    expect(jobStatus(jobId)).toBe("pending");
+  });
+
+  test("no lease: claiming is fully open (fail-open default)", () => {
+    const jobId = enqueueMemoryJob("index_message_lexical", {});
+
+    const claimed = claimMemoryJobs(ALL_LANES);
+
+    expect(claimed).toHaveLength(1);
+    expect(jobStatus(jobId)).toBe("running");
+  });
+
+  test("expired lease: claiming is open again (TTL fail-open)", () => {
+    setMemoryCheckpoint(QUIESCE_KEY, String(Date.now() - 1));
+    const jobId = enqueueMemoryJob("index_message_lexical", {});
+
+    const claimed = claimMemoryJobs(ALL_LANES);
+
+    expect(claimed).toHaveLength(1);
+    expect(jobStatus(jobId)).toBe("running");
+  });
+
+  test("worker tick under an active lease leaves the queue untouched", async () => {
+    const jobId = enqueueMemoryJob("index_message_lexical", {});
+    setLifecycleQuiesce(60_000);
+
+    const processed = await runMemoryJobsOnce();
+
+    expect(processed).toBe(0);
+    expect(jobStatus(jobId)).toBe("pending");
+  });
+});
+
+describe("runMemoryJobsOnce with memory disabled", () => {
+  function seedMemoryEnabled(enabled: boolean): void {
+    setConfig("memory", { enabled });
+  }
+
+  const processed: string[] = [];
+  beforeAll(() => {
+    registerJobHandler("index_message_lexical", async (job) => {
+      processed.push(job.type);
+    });
+    registerJobHandler("memory_v2_activation_recompute", async (job) => {
+      processed.push(job.type);
+    });
+  });
+  function jobStatuses(
+    type: (typeof memoryJobs.$inferSelect)["type"],
+  ): string[] {
+    return getMemoryDb()!
+      .select({ status: memoryJobs.status })
+      .from(memoryJobs)
+      .where(eq(memoryJobs.type, type))
+      .all()
+      .map((row) => row.status);
+  }
+
+  beforeEach(() => {
+    getMemoryDb()!.delete(memoryJobs).run();
+    processed.length = 0;
+    seedMemoryEnabled(false);
+  });
+
+  test("drains lexical jobs while leaving memory jobs pending", async () => {
+    enqueueMemoryJob("index_message_lexical", { messageId: "msg-1" });
+    // A fast-lane MEMORY job type: proves the restriction is by type, not
+    // just by zeroing the slow/embed lane budgets.
+    enqueueMemoryJob("memory_v2_activation_recompute", {});
+
+    const ran = await runMemoryJobsOnce();
+
+    expect(ran).toBe(1);
+    expect(processed).toEqual(["index_message_lexical"]);
+    expect(jobStatuses("index_message_lexical")).toEqual(["completed"]);
+    expect(jobStatuses("memory_v2_activation_recompute")).toEqual(["pending"]);
+  });
+
+  test("drains both once memory is re-enabled", async () => {
+    enqueueMemoryJob("index_message_lexical", { messageId: "msg-2" });
+    enqueueMemoryJob("memory_v2_activation_recompute", {});
+
+    seedMemoryEnabled(true);
+    const ran = await runMemoryJobsOnce();
+
+    expect(ran).toBe(2);
+    expect(jobStatuses("index_message_lexical")).toEqual(["completed"]);
+    expect(jobStatuses("memory_v2_activation_recompute")).toEqual([
+      "completed",
+    ]);
+  });
+});

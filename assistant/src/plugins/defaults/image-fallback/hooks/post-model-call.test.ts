@@ -1,85 +1,22 @@
-/**
- * Tests for the image-fallback plugin's vision-not-supported recovery: the
- * `post-model-call` hook that captions raw image blocks after a provider
- * vision rejection and retries once per turn, and the `stop` hook that clears
- * the per-conversation recovery bound.
- */
-
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type {
   ContentBlock,
   ImageContent,
   Message,
-  ModelProfileInfo,
   PluginLogger,
   PostModelCallContext,
   StopContext,
 } from "@mycadet/plugin-api";
 
-// The classifier and the current-turn boundary are the real host helpers the
-// hook reaches through `@mycadet/plugin-api`; wire them into the mock so the
-// tests exercise the shipped behavior (broad rejection patterns, media scope)
-// rather than a stand-in.
-import { lastToolResultUserMessageIndex } from "../../../context/outbound-sanitize.js";
-import { isVisionNotSupportedError } from "../../../util/provider-error-patterns.js";
+import { useVisionFixture } from "../__tests__/vision-fixture.js";
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
+const fixture = useVisionFixture();
 
-let mockProfiles: ModelProfileInfo[];
-let visionProfiles: Set<string>;
-
-const fakeProvider = {
-  name: "mock-vision-provider",
-  async sendMessage() {
-    return { content: [{ type: "text", text: "A bar chart of Q3 revenue." }] };
-  },
-};
-
-const mockResolveMediaSourceData = (source: ImageContent["source"]) =>
-  source.type === "base64"
-    ? { data: source.data, media_type: source.media_type }
-    : null;
-
-mock.module("@mycadet/plugin-api", () => ({
-  doesSupportVision: (arg: ModelProfileInfo | string) =>
-    typeof arg === "string" ? false : visionProfiles.has(arg.key),
-  getModelProfiles: () => mockProfiles,
-  resolveMediaSourceData: mockResolveMediaSourceData,
-  getConfiguredProvider: async () => fakeProvider,
-  isVisionNotSupportedError,
-  lastToolResultUserMessageIndex,
-  // The module registry is process-wide, so this surface covers every
-  // plugin-api export the plugin's hooks import, including the transcript
-  // notice only the sibling test file exercises.
-  persistSystemCard: async () => "card-1",
-}));
-
-mock.module("./src/image-persist.js", () => ({
-  persistImage: () => "/workspace/data/attachments/mock-hash.png",
-}));
-
-// ─── Imports (after mocks are registered) ───────────────────────────────────
-
-const postModelCall = (await import("./hooks/post-model-call.js")).default;
-const stop = (await import("./hooks/stop.js")).default;
+const postModelCall = (await import("./post-model-call.js")).default;
+const stop = (await import("./stop.js")).default;
 const { resetVisionRecoveryStoreForTests, isVisionRecoveryAttempted } =
-  await import("./src/recovery-state.js");
-const { closeCaptionStore, initCaptionStore, resetCaptionCacheForTests } =
-  await import("./src/caption-cache.js");
-
-const STORAGE_DIR = mkdtempSync(join(tmpdir(), "vision-recovery-test-"));
-initCaptionStore(STORAGE_DIR);
-
-afterAll(() => {
-  closeCaptionStore();
-  rmSync(STORAGE_DIR, { recursive: true, force: true });
-});
-
-// ─── Helpers ────────────────────────────────────────────────────────────────
+  await import("../src/recovery-state.js");
 
 const VISION_ERROR_MESSAGE =
   "This model (glm-5p2) doesn't support image input. Remove the image or switch to a vision-capable model.";
@@ -145,8 +82,8 @@ function makeStopCtx(): StopContext {
 
 beforeEach(() => {
   resetVisionRecoveryStoreForTests();
-  resetCaptionCacheForTests();
-  mockProfiles = [
+
+  fixture.profiles = [
     {
       key: "vision-profile",
       label: "Vision profile",
@@ -156,7 +93,7 @@ beforeEach(() => {
       isMix: false,
     },
   ];
-  visionProfiles = new Set(["vision-profile"]);
+  fixture.visionProfiles = new Set(["vision-profile"]);
 });
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
@@ -250,8 +187,8 @@ describe("image-fallback post-model-call vision recovery", () => {
   });
 
   test("substitutes a fail-open placeholder when no vision profile exists", async () => {
-    mockProfiles = [];
-    visionProfiles = new Set();
+    fixture.profiles = [];
+    fixture.visionProfiles = new Set();
     const messages = [userMessage(makeImage())];
     const ctx = makeCtx({ messages, error: new Error(VISION_ERROR_MESSAGE) });
 

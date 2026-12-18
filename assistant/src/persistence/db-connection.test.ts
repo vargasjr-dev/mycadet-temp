@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -11,9 +12,17 @@ import { afterEach, expect, test } from "bun:test";
 import { beforeEach, describe } from "bun:test";
 import { afterAll, mock } from "bun:test";
 
+import { z } from "zod";
+
 import { assertNotLiveDb } from "../__tests__/assert-not-live-db.js";
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { getLogsDbPath } from "../util/logs-db-path.js";
+import {
+  getLogsSqlite,
+  getSqlite,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "./db-connection.js";
 import { getDb } from "./db-connection.js";
 import { getLogsDb } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
@@ -439,4 +448,61 @@ describe("main DB read-only mode (resource monitor posture)", () => {
       rmSync(workspaceDir, { recursive: true, force: true });
     }
   }, 60_000);
+});
+
+/**
+ * Locks in that every assistant SQLite connection shares one busy_timeout.
+ *
+ * `runAsyncSqlite` can open an out-of-process (sqlite3 CLI) or transient
+ * in-process connection that writes the same database file as the live
+ * daemon connection. If those connections don't wait the same amount of
+ * time for a lock, a concurrent writer fails immediately with SQLITE_BUSY
+ * instead of waiting its turn. The shared `SQLITE_BUSY_TIMEOUT_MS` constant
+ * is the single source of truth; this test guards against the live daemon
+ * connection drifting away from it.
+ */
+test("the daemon connection runs with the shared busy_timeout", () => {
+  const sqlite = getSqlite();
+  const value = z
+    .looseObject({ timeout: z.number() })
+    .parse(sqlite.query("PRAGMA busy_timeout").get()).timeout;
+  expect(value).toBe(SQLITE_BUSY_TIMEOUT_MS);
+});
+
+describe("logs database connection", () => {
+  test("opens the logs file and creates it on disk in WAL mode", () => {
+    const logs = getLogsSqlite();
+    expect(logs).not.toBeNull();
+    expect(existsSync(getLogsDbPath())).toBe(true);
+
+    const mode = logs!
+      .query<{ journal_mode: string }, []>("PRAGMA journal_mode")
+      .get();
+    expect(mode?.journal_mode).toBe("wal");
+  });
+
+  test("the main connection does not attach the logs file", () => {
+    const attached = getSqlite()
+      .query<{ name: string }, []>("PRAGMA database_list")
+      .all();
+    expect(attached.some((e) => e.name === "logs")).toBe(false);
+  });
+
+  test("llm_request_logs lives in the logs connection, not main", () => {
+    const inLogs = getLogsSqlite()!
+      .query<
+        { name: string },
+        []
+      >(`SELECT name FROM sqlite_master WHERE type='table' AND name='llm_request_logs'`)
+      .get();
+    expect(inLogs?.name).toBe("llm_request_logs");
+
+    const inMain = getSqlite()
+      .query<
+        { name: string },
+        []
+      >(`SELECT name FROM main.sqlite_master WHERE name='llm_request_logs'`)
+      .get();
+    expect(inMain).toBeNull();
+  });
 });
