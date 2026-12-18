@@ -16,7 +16,7 @@ import {
   listWatchers,
   updateWatcher,
 } from "../../watcher/watcher-store.js";
-import { LOCAL_PRINCIPALS } from "../auth/route-policy.js";
+import { ACTOR_PRINCIPALS, LOCAL_PRINCIPALS } from "../auth/route-policy.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
 import { parseBody } from "./parse-body.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -59,6 +59,54 @@ const WatcherDigestParams = z.object({
 // ── Response schemas ──────────────────────────────────────────────────
 
 const WatcherResponse = z.object({}).passthrough();
+
+const WatcherSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  providerId: z.string(),
+  enabled: z.boolean(),
+  pollIntervalMs: z.number(),
+  actionPrompt: z.string(),
+  watermark: z.string().nullable(),
+  conversationId: z.string().nullable(),
+  status: z.string(),
+  consecutiveErrors: z.number(),
+  lastError: z.string().nullable(),
+  lastPollAt: z.number().nullable(),
+  nextPollAt: z.number(),
+  configJson: z.string().nullable(),
+  credentialService: z.string(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+const WatcherEventSchema = z.object({
+  id: z.string(),
+  watcherId: z.string(),
+  externalId: z.string(),
+  eventType: z.string(),
+  summary: z.string(),
+  payloadJson: z.string(),
+  disposition: z
+    .string()
+    .describe("pending, silent (processed), notify, escalate or error"),
+  llmAction: z
+    .string()
+    .nullable()
+    .describe("What was done with the event, or why processing it failed"),
+  processedAt: z.number().nullable(),
+  attempts: z.number().describe("Runs that failed to process the event"),
+  retryAt: z
+    .number()
+    .nullable()
+    .describe("When a pending event is tried again, after a failed run"),
+  createdAt: z.number(),
+});
+
+const WatcherListResponse = z.union([
+  z.array(WatcherSchema),
+  z.object({ watcher: WatcherSchema, events: z.array(WatcherEventSchema) }),
+]);
 
 // ── Handlers ──────────────────────────────────────────────────────────
 
@@ -221,7 +269,7 @@ export const ROUTES: RouteDefinition[] = [
     method: "POST",
     policy: {
       requiredScopes: ["settings.read"],
-      allowedPrincipalTypes: LOCAL_PRINCIPALS,
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
     },
     handler: handleWatcherList,
     summary: "List watchers",
@@ -229,7 +277,7 @@ export const ROUTES: RouteDefinition[] = [
       "List all watchers, or get details for a specific watcher by ID.",
     tags: ["watchers"],
     requestBody: WatcherListParams,
-    responseBody: WatcherResponse,
+    responseBody: WatcherListResponse,
   },
   {
     operationId: "watcher_update",
@@ -237,14 +285,14 @@ export const ROUTES: RouteDefinition[] = [
     method: "POST",
     policy: {
       requiredScopes: ["settings.write"],
-      allowedPrincipalTypes: LOCAL_PRINCIPALS,
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
     },
     handler: handleWatcherUpdate,
     summary: "Update a watcher",
     description: "Update an existing watcher's configuration.",
     tags: ["watchers"],
     requestBody: WatcherUpdateParams,
-    responseBody: WatcherResponse,
+    responseBody: WatcherSchema,
   },
   {
     operationId: "watcher_delete",

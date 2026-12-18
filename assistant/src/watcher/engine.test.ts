@@ -11,7 +11,15 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { WATCHER_PAYLOAD_TEXT_MAX_CHARS } from "./constants.js";
+import { createConversation } from "../persistence/conversation-crud.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { recordToolInvocation } from "../persistence/tool-usage-store.js";
+import {
+  WATCHER_EVENT_RETRY_DELAYS_MS,
+  WATCHER_PAYLOAD_TEXT_MAX_CHARS,
+} from "./constants.js";
+
+await initializeDb();
 
 // ── Module mocks ──────────────────────────────────────────────────────
 
@@ -45,6 +53,8 @@ interface FakeEvent {
   disposition: string;
   llmAction: string | null;
   processedAt: number | null;
+  attempts: number;
+  retryAt: number | null;
   createdAt: number;
 }
 
@@ -60,6 +70,8 @@ const dispositionCalls: Array<{
   disposition: string;
   reason: string;
 }> = [];
+const retryCalls: Array<{ eventId: string; retryAt: number; error: string }> =
+  [];
 
 mock.module("./watcher-store.js", () => ({
   claimDueWatchers: () => fakeWatchers,
@@ -82,6 +94,9 @@ mock.module("./watcher-store.js", () => ({
     reason: string,
   ) => {
     dispositionCalls.push({ eventId, disposition, reason });
+  },
+  scheduleEventRetry: (event: FakeEvent, retryAt: number, error: string) => {
+    retryCalls.push({ eventId: event.id, retryAt, error });
   },
 }));
 
@@ -115,6 +130,7 @@ let runJobImpl: () => Promise<{
   ok: boolean;
   error?: Error;
   errorKind?: string;
+  skipReason?: string;
 }> = async () => ({ conversationId: "conv-stub", ok: true });
 
 mock.module("../runtime/background-job-runner.js", () => ({
@@ -164,6 +180,8 @@ function makeEvent(overrides: Partial<FakeEvent> = {}): FakeEvent {
     disposition: "pending",
     llmAction: null,
     processedAt: null,
+    attempts: 0,
+    retryAt: null,
     createdAt: Date.now(),
     ...overrides,
   };
@@ -174,6 +192,7 @@ beforeEach(() => {
   fakePending = [];
   setConvCalls.length = 0;
   dispositionCalls.length = 0;
+  retryCalls.length = 0;
   runJobCalls.length = 0;
   fakeProviderSource = "webhook";
   insertedEvents.length = 0;
@@ -297,7 +316,7 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
     }
   });
 
-  test("on failure: persists conversation id and marks events with error reason", async () => {
+  test("on failure: persists conversation id and schedules a retry", async () => {
     fakeWatchers = [makeWatcher()];
     fakePending = [makeEvent()];
     runJobImpl = async () => ({
@@ -312,9 +331,99 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
     expect(setConvCalls).toEqual([
       { watcherId: "watcher-1", conversationId: "conv-fail" },
     ]);
-    expect(dispositionCalls).toHaveLength(1);
+    expect(dispositionCalls).toEqual([]);
+    expect(retryCalls).toHaveLength(1);
+    expect(retryCalls[0]).toMatchObject({
+      eventId: "evt-1",
+      error: "model exploded",
+    });
+  });
+
+  test("on failure: each event waits according to its own attempts, then gives up", async () => {
+    fakeWatchers = [makeWatcher()];
+    fakePending = [
+      makeEvent({ id: "new", attempts: 0 }),
+      makeEvent({ id: "third", attempts: 2 }),
+      makeEvent({
+        id: "last",
+        attempts: WATCHER_EVENT_RETRY_DELAYS_MS.length,
+      }),
+    ];
+    runJobImpl = async () => ({
+      conversationId: "",
+      ok: false,
+      error: new Error("provider down"),
+      errorKind: "model_provider",
+    });
+
+    const before = Date.now();
+    await runWatchersOnce(() => {});
+
+    expect(retryCalls.map((call) => call.eventId)).toEqual(["new", "third"]);
+    expect(retryCalls[0].retryAt - before).toBeGreaterThanOrEqual(60_000);
+    expect(retryCalls[1].retryAt - before).toBeGreaterThanOrEqual(30 * 60_000);
+    expect(dispositionCalls).toEqual([
+      { eventId: "last", disposition: "error", reason: "provider down" },
+    ]);
+  });
+
+  test("on failure after a tool ran: marks the events error instead of repeating the action", async () => {
+    const conversation = createConversation("Watcher run");
+    recordToolInvocation({
+      conversationId: conversation.id,
+      toolName: "bash",
+      input: "{}",
+      result: "sent",
+      decision: "allow",
+      riskLevel: "low",
+      durationMs: 1,
+    });
+    fakeWatchers = [makeWatcher()];
+    fakePending = [makeEvent()];
+    runJobImpl = async () => ({
+      conversationId: conversation.id,
+      ok: false,
+      error: new Error("model exploded"),
+      errorKind: "model_provider",
+    });
+
+    await runWatchersOnce(() => {});
+
+    expect(retryCalls).toEqual([]);
+    expect(dispositionCalls).toEqual([
+      { eventId: "evt-1", disposition: "error", reason: "model exploded" },
+    ]);
+  });
+
+  test("on timeout: marks the events error, since the run is still going", async () => {
+    fakeWatchers = [makeWatcher()];
+    fakePending = [makeEvent()];
+    runJobImpl = async () => ({
+      conversationId: "conv-slow",
+      ok: false,
+      error: new Error("timed out"),
+      errorKind: "timeout",
+    });
+
+    await runWatchersOnce(() => {});
+
+    expect(retryCalls).toEqual([]);
     expect(dispositionCalls[0].disposition).toBe("error");
-    expect(dispositionCalls[0].reason).toBe("model exploded");
+  });
+
+  test("a skipped run leaves the events pending", async () => {
+    fakeWatchers = [makeWatcher()];
+    fakePending = [makeEvent()];
+    runJobImpl = async () => ({
+      conversationId: "",
+      ok: true,
+      skipReason: "pre_first_user_message",
+    });
+
+    await runWatchersOnce(() => {});
+
+    expect(dispositionCalls).toEqual([]);
+    expect(retryCalls).toEqual([]);
   });
 
   test("on bootstrap failure (conversationId: ''): does not overwrite prior conversation id", async () => {
@@ -335,9 +444,8 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
     // which would clobber a valid prior conversation id in the DB.
     expect(setConvCalls).toEqual([]);
     // No conversation was bootstrapped, so no usage breadcrumb either.
-    // Failure path still updates event dispositions.
-    expect(dispositionCalls).toHaveLength(1);
-    expect(dispositionCalls[0].disposition).toBe("error");
+    // Nothing ran, so the event is retried.
+    expect(retryCalls).toHaveLength(1);
   });
 
   test("skips runBackgroundJob entirely when no pending events", async () => {

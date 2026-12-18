@@ -502,6 +502,7 @@ import { migrateDropConversationStarters } from "./migrations/388-drop-conversat
 import { migrateScheduleMaxRunCost } from "./migrations/389-schedule-max-run-cost.js";
 import { migrateLlmUsageRunIdIndex } from "./migrations/390-llm-usage-run-id-index.js";
 import { migrateWorkflowRunMaxCost } from "./migrations/391-workflow-run-max-cost.js";
+import { migrateWatcherEventRetries } from "./migrations/392-watcher-event-retries.js";
 import type { MigrationStep } from "./migrations/run-migrations.js";
 
 export const migrationSteps: MigrationStep[] = [
@@ -1677,4 +1678,5 @@ export const migrationSteps: MigrationStep[] = [
   migrateScheduleMaxRunCost,
   migrateLlmUsageRunIdIndex,
   migrateWorkflowRunMaxCost,
+  migrateWatcherEventRetries,
 ];

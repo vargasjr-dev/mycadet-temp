@@ -1,4 +1,4 @@
-import { count, desc, lt } from "drizzle-orm";
+import { count, desc, eq, lt } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
 import { runAsyncSqlite } from "../persistence/db-async-query.js";
@@ -47,6 +47,17 @@ export function recordToolInvocation(record: ToolInvocationRecord): void {
       inferenceProfileSource: record.inferenceProfileSource,
     })
     .run();
+}
+
+/** Whether any tool call was recorded for the conversation. */
+export function hasToolInvocations(conversationId: string): boolean {
+  const row = getDb()
+    .select({ id: toolInvocations.id })
+    .from(toolInvocations)
+    .where(eq(toolInvocations.conversationId, conversationId))
+    .limit(1)
+    .get();
+  return row !== undefined;
 }
 
 export function getRecentInvocations(limit: number) {

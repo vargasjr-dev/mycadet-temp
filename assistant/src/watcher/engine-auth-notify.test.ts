@@ -71,6 +71,7 @@ mock.module("./watcher-store.js", () => ({
   startWatcherEngine: () => undefined,
   setWatcherConversationId: () => {},
   updateEventDisposition: () => {},
+  scheduleEventRetry: () => {},
 }));
 
 let providerFetchImpl: () => Promise<{
