@@ -1,14 +1,56 @@
+import assert from "node:assert/strict";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
+
+import { z } from "zod";
+
+import {
+  fakeHeifHeaderBytes,
+  PNG_1PX_BYTES,
+} from "../../__tests__/heic-fixture.js";
+import {
+  attachInlineAttachmentToMessage,
+  getAttachmentById,
+  getFilePathForAttachment,
+  uploadAttachment,
+  uploadAttachmentFromBytes,
+} from "../../persistence/attachments-store.js";
+import {
+  addMessage,
+  createConversation,
+} from "../../persistence/conversation-crud.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import { getWorkspaceDir } from "../../util/layout.js";
+import {
+  attachmentMetadataSchema,
+  handleAttachmentLookup,
+  handleAttachmentRegister,
+  resolveAllowedFileBackedAttachmentPath,
+  ROUTES,
+} from "./attachment-routes.js";
+import { RouteError } from "./errors.js";
+import type { RouteHandlerArgs } from "./types.js";
 
 // realpathSync resolves the macOS /var → /private/var symlink so the paths
 // match what resolveAllowedFileBackedAttachmentPath returns (it canonicalizes
@@ -30,35 +72,6 @@ const outsideDir = mkdtempSync(join(tmpdir(), "attachment-routes-outside-"));
 
 const originalHome = process.env.HOME;
 process.env.HOME = testHomeDir;
-
-import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { beforeEach } from "bun:test";
-import { mock } from "bun:test";
-
-import { z } from "zod";
-
-import {
-  fakeHeifHeaderBytes,
-  PNG_1PX_BYTES,
-} from "../../__tests__/heic-fixture.js";
-import {
-  attachInlineAttachmentToMessage,
-  getAttachmentById,
-  getFilePathForAttachment,
-  uploadAttachment,
-  uploadAttachmentFromBytes,
-} from "../../persistence/attachments-store.js";
-import {
-  addMessage,
-  createConversation,
-} from "../../persistence/conversation-crud.js";
-import { initializeDb } from "../../persistence/db-init.js";
-import { getWorkspaceDir } from "../../util/layout.js";
-import { resolveAllowedFileBackedAttachmentPath } from "./attachment-routes.js";
-import { attachmentMetadataSchema, ROUTES } from "./attachment-routes.js";
-import { RouteError } from "./errors.js";
-import type { RouteHandlerArgs } from "./types.js";
 
 beforeAll(() => {
   mkdirSync(attachmentsDir, { recursive: true });
@@ -504,3 +517,213 @@ mock.module("../../util/image-conversion.js", () => ({
           { mimeType: "image/png", dataBase64, converted: false }
         : { mimeType, dataBase64, converted: false },
 }));
+
+describe("attachment registration and lookup", () => {
+  beforeAll(async () => {
+    await initializeDb();
+  });
+  const tempFiles: string[] = [];
+
+  /** Create a temp file inside the workspace directory. */
+  function createWorkspaceFile(content: string, filename?: string): string {
+    const dir = join(getWorkspaceDir(), "data", "test-attachments");
+    mkdirSync(dir, { recursive: true });
+    const name = filename ?? `test-attachment-${Date.now()}.txt`;
+    const filePath = join(dir, name);
+    writeFileSync(filePath, content);
+    tempFiles.push(filePath);
+    return filePath;
+  }
+
+  /** Create a temp file outside the workspace directory (in system tmpdir). */
+  function createOutsideFile(content: string, filename?: string): string {
+    const name = filename ?? `outside-attachment-${Date.now()}.txt`;
+    const filePath = join(tmpdir(), name);
+    writeFileSync(filePath, content);
+    tempFiles.push(filePath);
+    return filePath;
+  }
+
+  afterEach(() => {
+    // Clean up temp files.
+    for (const filePath of tempFiles) {
+      try {
+        unlinkSync(filePath);
+      } catch {
+        /* file may already be gone */
+      }
+    }
+    tempFiles.length = 0;
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tests
+  // ---------------------------------------------------------------------------
+
+  describe("attachment routes", () => {
+    // -- attachment_register success ----------------------------------------
+
+    test("attachment_register returns stored attachment for valid file", () => {
+      const filePath = createWorkspaceFile("hello world");
+
+      const result = handleAttachmentRegister({
+        body: {
+          path: filePath,
+          mimeType: "text/plain",
+        },
+      });
+
+      expect(typeof result.id).toBe("string");
+      expect(result.id.length).toBeGreaterThan(0);
+      expect(result.originalFilename).toContain("test-attachment-");
+      expect(result.mimeType).toBe("text/plain");
+      expect(result.sizeBytes).toBe(11); // "hello world".length
+      expect(result.kind).toBe("document");
+      expect(typeof result.createdAt).toBe("number");
+    });
+
+    test("attachment_register uses custom filename when provided", () => {
+      const filePath = createWorkspaceFile("custom name test");
+
+      const result = handleAttachmentRegister({
+        body: {
+          path: filePath,
+          mimeType: "image/png",
+          filename: "screenshot.png",
+        },
+      });
+
+      expect(result.originalFilename).toBe("screenshot.png");
+      expect(result.mimeType).toBe("image/png");
+      expect(result.kind).toBe("image");
+    });
+
+    // -- attachment_register workspace restriction --------------------------
+
+    test("attachment_register rejects paths outside workspace", () => {
+      const filePath = createOutsideFile("sensitive data");
+
+      expect(() =>
+        handleAttachmentRegister({
+          body: {
+            path: filePath,
+            mimeType: "text/plain",
+          },
+        }),
+      ).toThrow(/must be within the workspace directory/);
+    });
+
+    test("attachment_register rejects absolute paths outside workspace", () => {
+      expect(() =>
+        handleAttachmentRegister({
+          body: {
+            path: "/etc/passwd",
+            mimeType: "text/plain",
+          },
+        }),
+      ).toThrow(/must be within the workspace directory/);
+    });
+
+    test("attachment_register rejects traversal attempts", () => {
+      const workspaceDir = getWorkspaceDir();
+      const traversalPath = join(workspaceDir, "..", "..", "etc", "passwd");
+
+      expect(() =>
+        handleAttachmentRegister({
+          body: {
+            path: traversalPath,
+            mimeType: "text/plain",
+          },
+        }),
+      ).toThrow(/must be within the workspace directory/);
+    });
+
+    // -- attachment_register errors -----------------------------------------
+
+    test("attachment_register errors when file does not exist", () => {
+      const workspaceDir = getWorkspaceDir();
+
+      expect(() =>
+        handleAttachmentRegister({
+          body: {
+            path: join(
+              workspaceDir,
+              "nonexistent-file-that-should-not-exist-12345.txt",
+            ),
+            mimeType: "text/plain",
+          },
+        }),
+      ).toThrow(/File not found/);
+    });
+
+    test("attachment_register rejects missing path", () => {
+      expect(() =>
+        handleAttachmentRegister({
+          body: {
+            mimeType: "text/plain",
+          },
+        }),
+      ).toThrow();
+    });
+
+    test("attachment_register rejects missing mimeType", () => {
+      const filePath = createWorkspaceFile("missing mime type");
+
+      expect(() =>
+        handleAttachmentRegister({
+          body: {
+            path: filePath,
+          },
+        }),
+      ).toThrow();
+    });
+
+    // -- attachment_lookup workspace restriction ----------------------------
+
+    test("attachment_lookup rejects paths outside workspace", () => {
+      expect(() =>
+        handleAttachmentLookup({
+          body: {
+            sourcePath: "/etc/passwd",
+            conversationId: "some-conversation-id",
+          },
+        }),
+      ).toThrow(/must be within the workspace directory/);
+    });
+
+    // -- attachment_lookup errors -------------------------------------------
+
+    test("attachment_lookup errors when no attachment matches", () => {
+      const workspaceDir = getWorkspaceDir();
+
+      expect(() =>
+        handleAttachmentLookup({
+          body: {
+            sourcePath: join(workspaceDir, "nonexistent", "path", "file.txt"),
+            conversationId: "nonexistent-conversation-id",
+          },
+        }),
+      ).toThrow(/No attachment found/);
+    });
+
+    test("attachment_lookup rejects missing sourcePath", () => {
+      expect(() =>
+        handleAttachmentLookup({
+          body: {
+            conversationId: "some-conversation-id",
+          },
+        }),
+      ).toThrow();
+    });
+
+    test("attachment_lookup rejects missing conversationId", () => {
+      expect(() =>
+        handleAttachmentLookup({
+          body: {
+            sourcePath: "/some/path",
+          },
+        }),
+      ).toThrow();
+    });
+  });
+});

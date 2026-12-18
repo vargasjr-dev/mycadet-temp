@@ -1,310 +1,363 @@
-/**
- * Tests for the domain register CLI subcommand (thin IPC wrapper).
- *
- * Validates:
- *   - register calls domain_register with subdomain param
- *   - register without subdomain sends empty body
- *   - --json outputs structured response
- *   - error responses are surfaced correctly
- */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { Socket } from "node:net";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { Command } from "commander";
+import { writeMessage } from "@mycadet/ipc-server-utils";
 
-import type { CliIpcCallResult } from "./cli-client.js";
+import { AssistantIpcServer } from "./assistant-server.js";
+import {
+  cliIpcCall,
+  cliIpcCallBinary,
+  cliIpcCallStream,
+  exitFromIpcResult,
+} from "./cli-client.js";
 
-// ---------------------------------------------------------------------------
-// Mock state
-// ---------------------------------------------------------------------------
-
-type IpcHandler = (
-  method: string,
-  ...args: unknown[]
-) => Promise<CliIpcCallResult>;
-
-let mockIpcCallFn = mock<IpcHandler>(() =>
-  Promise.resolve({ ok: true, result: {} }),
-);
+// Ensure tests use a workspace-based socket path rather than any pre-existing
+// system socket (e.g. stale root-owned /run/assistant-ipc/assistant.sock).
+delete process.env.ASSISTANT_IPC_SOCKET_DIR;
 
 // ---------------------------------------------------------------------------
-// Mocks — must be declared before importing the module under test
+// Fixture routes
 // ---------------------------------------------------------------------------
 
-mock.module("./cli-client.js", () => ({
-  cliIpcCall: mockIpcCallFn,
-  exitFromIpcResult: mock((r: { error?: string }) => {
-    process.stderr.write((r.error ?? "Unknown error") + "\n");
-    process.exitCode = 10;
-  }),
-}));
-
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
-beforeEach(() => {
-  mockIpcCallFn = mock<IpcHandler>(() =>
-    Promise.resolve({ ok: true, result: {} }),
-  );
-  process.exitCode = 0;
-});
-
-afterEach(() => {
-  process.exitCode = 0;
-});
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-async function runDomainCommand(...args: string[]) {
-  mock.module("./cli-client.js", () => ({
-    cliIpcCall: mockIpcCallFn,
-    exitFromIpcResult: mock((r: { error?: string }) => {
-      process.stderr.write((r.error ?? "Unknown error") + "\n");
-      process.exitCode = 10;
+const STREAM_FIXTURE_ROUTE = {
+  operationId: "stream_fixture",
+  handler: async () => ({
+    stream: new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        ctrl.enqueue(new TextEncoder().encode("chunk1"));
+        ctrl.enqueue(new TextEncoder().encode("chunk2"));
+        ctrl.close();
+      },
     }),
-  }));
+    headers: { "x-fixture": "streaming" },
+  }),
+};
 
-  const { registerDomainCommand } = await import("../cli/commands/domain.js");
+const BINARY_FIXTURE_ROUTE = {
+  operationId: "binary_fixture",
+  handler: async () => ({
+    binary: new TextEncoder().encode("hello"),
+    headers: { "content-type": "application/octet-stream" },
+  }),
+};
 
-  const stdoutChunks: string[] = [];
-  const origWrite = process.stdout.write.bind(process.stdout);
-  process.stdout.write = (chunk: unknown) => {
-    stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
-    return true;
-  };
+let slowStreamAborted = false;
+const SLOW_STREAM_FIXTURE_ROUTE = {
+  operationId: "slow_stream_fixture",
+  // Delays 50 ms before returning the stream so the test can destroy the
+  // socket first, exercising the sendStreamingResponse early-return path.
+  handler: async (params: { abortSignal?: AbortSignal }) => {
+    slowStreamAborted = false;
+    const signal = params.abortSignal;
+    signal?.addEventListener(
+      "abort",
+      () => {
+        slowStreamAborted = true;
+      },
+      { once: true },
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    return {
+      stream: new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          ctrl.close();
+        },
+      }),
+      headers: {} satisfies Record<string, string>,
+    };
+  },
+};
 
-  try {
-    const program = new Command();
-    program.exitOverride();
-    program.configureOutput({ writeErr: () => {}, writeOut: () => {} });
-    registerDomainCommand(program);
-    await program.parseAsync(["node", "assistant", ...args]);
-  } finally {
-    process.stdout.write = origWrite;
+let cancelAborted = false;
+const CANCEL_FIXTURE_ROUTE = {
+  operationId: "cancel_fixture",
+  // Returns a stream immediately that holds open until the abortSignal fires.
+  // This lets cliIpcCallStream resolve (opening envelope arrives), then the
+  // test can call abort() and verify the signal is delivered to the handler.
+  handler: async (params: { abortSignal?: AbortSignal }) => {
+    cancelAborted = false;
+    const signal = params.abortSignal;
+    return {
+      stream: new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          if (signal?.aborted) {
+            cancelAborted = true;
+            ctrl.error(new DOMException("Aborted", "AbortError"));
+            return;
+          }
+          signal?.addEventListener(
+            "abort",
+            () => {
+              cancelAborted = true;
+              ctrl.error(new DOMException("Aborted", "AbortError"));
+            },
+            { once: true },
+          );
+          // Hold open — no close() until aborted
+        },
+      }),
+      headers: {} satisfies Record<string, string>,
+    };
+  },
+};
+
+let server: AssistantIpcServer | null = null;
+
+async function startServer(): Promise<void> {
+  server = new AssistantIpcServer({ watchdogIntervalMs: 0 });
+  for (const route of [
+    STREAM_FIXTURE_ROUTE,
+    BINARY_FIXTURE_ROUTE,
+    CANCEL_FIXTURE_ROUTE,
+    SLOW_STREAM_FIXTURE_ROUTE,
+  ]) {
+    server["methods"].set(route.operationId, route.handler);
   }
-
-  return stdoutChunks.join("");
+  await server.start();
+  await new Promise((r) => setTimeout(r, 50));
 }
 
+afterEach(() => {
+  server?.stop();
+  server = null;
+  cancelAborted = false;
+  slowStreamAborted = false;
+});
+
 // ---------------------------------------------------------------------------
-// register
+// cliIpcCallStream tests
 // ---------------------------------------------------------------------------
 
-describe("assistant domain register", () => {
-  test("calls domain_register with subdomain param", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "becky.mycadet.bot",
-          status: "active",
-          verified: true,
-          created_at: "2026-04-15T19:00:00Z",
-        },
-      }),
-    );
+describe("cliIpcCallStream", () => {
+  test("resolves ok with correct headers", async () => {
+    await startServer();
+    const r = await cliIpcCallStream("stream_fixture");
+    expect(r.ok).toBe(true);
+    if (!r.ok) {
+      return;
+    }
+    expect(r.headers["x-fixture"]).toBe("streaming");
+    // Drain the body to avoid resource leaks
+    const reader = r.body.getReader();
+    while (true) {
+      const { done } = await reader.read();
+      if (done) {
+        break;
+      }
+    }
+  });
 
-    await runDomainCommand("domain", "register", "becky");
+  test("chunks arrive in order", async () => {
+    await startServer();
+    const r = await cliIpcCallStream("stream_fixture");
+    expect(r.ok).toBe(true);
+    if (!r.ok) {
+      return;
+    }
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("domain_register", {
-      body: { subdomain: "becky" },
+    const chunks: string[] = [];
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      chunks.push(dec.decode(value));
+    }
+    expect(chunks.join("")).toBe("chunk1chunk2");
+  });
+
+  test("abort() cancels mid-stream", async () => {
+    await startServer();
+    const r = await cliIpcCallStream("cancel_fixture");
+    expect(r.ok).toBe(true);
+    if (!r.ok) {
+      return;
+    }
+
+    const bodyReader = r.body.getReader();
+    r.abort();
+
+    // The stream should error after abort — either DOMException or connection close
+    try {
+      await bodyReader.read();
+    } catch (err) {
+      expect(err).toBeDefined();
+    }
+
+    // Give the server a tick to process the $cancel envelope
+    await new Promise((res) => setTimeout(res, 200));
+    expect(cancelAborted).toBe(true);
+  });
+
+  test("returns ok: false when no server", async () => {
+    const r = await cliIpcCallStream("stream_fixture");
+    expect(r.ok).toBe(false);
+  });
+
+  test("body.cancel() sends $cancel to server (Fix F)", async () => {
+    await startServer();
+    const r = await cliIpcCallStream("cancel_fixture");
+    expect(r.ok).toBe(true);
+    if (!r.ok) {
+      return;
+    }
+
+    // Cancel the ReadableStream body — the cancel() callback should call abort()
+    // which sends $cancel on the wire and ends the socket.
+    await r.body.cancel();
+
+    // Give the server a tick to process the $cancel envelope
+    await new Promise((res) => setTimeout(res, 200));
+    expect(cancelAborted).toBe(true);
+  });
+
+  test("abortController cleaned up when socket destroyed before stream starts (Fix E)", async () => {
+    await startServer();
+    const socketPath = server!.getSocketPath();
+
+    // Use a raw socket so we can destroy it immediately after sending the
+    // request, before slow_stream_fixture's 50ms handler delay expires.
+    const rawSocket = new Socket();
+    await new Promise<void>((res) => rawSocket.connect(socketPath, res));
+    writeMessage(rawSocket, {
+      id: crypto.randomUUID(),
+      method: "slow_stream_fixture",
+      params: {},
     });
-    expect(process.exitCode).toBe(0);
+    rawSocket.destroy();
+
+    // Wait for the handler to complete and sendStreamingResponse to run
+    await new Promise((res) => setTimeout(res, 200));
+
+    // Handler's abortSignal fired → confirms abort+delete ran in the
+    // sendStreamingResponse early-return (socket already destroyed) path.
+    expect(slowStreamAborted).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// cliIpcCallBinary tests
+// ---------------------------------------------------------------------------
+
+describe("cliIpcCallBinary", () => {
+  test("returns bytes from binary route", async () => {
+    await startServer();
+    const r = await cliIpcCallBinary("binary_fixture");
+    expect(r.ok).toBe(true);
+    if (!r.ok) {
+      return;
+    }
+    expect(new TextDecoder().decode(r.bytes)).toBe("hello");
+    expect(r.headers["content-type"]).toBe("application/octet-stream");
   });
 
-  test("registration without subdomain sends empty body", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "my-assistant.mycadet.bot",
-          status: "active",
-          verified: true,
-          created_at: "2026-04-15T19:00:00Z",
-        },
-      }),
-    );
+  test("returns ok: false when no server", async () => {
+    const r = await cliIpcCallBinary("binary_fixture");
+    expect(r.ok).toBe(false);
+  });
+});
 
-    await runDomainCommand("domain", "register");
+/**
+ * Unit tests for exitFromIpcResult exit-code matrix and daemon-down message.
+ */
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("domain_register", {
-      body: {},
+// ---------------------------------------------------------------------------
+// Exit-code matrix tests
+// ---------------------------------------------------------------------------
+
+describe("exitFromIpcResult", () => {
+  let exitSpy: ReturnType<typeof spyOn>;
+  let stderrSpy: ReturnType<typeof spyOn>;
+
+  const setupSpies = () => {
+    exitSpy = spyOn(process, "exit").mockImplementation((code?: number) => {
+      throw new Error(`exit:${code}`);
     });
-    expect(process.exitCode).toBe(0);
+    stderrSpy = spyOn(process.stderr, "write").mockImplementation(() => true);
+  };
+
+  afterEach(() => {
+    exitSpy?.mockRestore();
+    stderrSpy?.mockRestore();
   });
 
-  test("--json outputs structured response", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "becky.mycadet.bot",
-          status: "active",
-          verified: true,
-          created_at: "2026-04-15T19:00:00Z",
-        },
-      }),
-    );
-
-    const output = await runDomainCommand(
-      "domain",
-      "--json",
-      "register",
-      "becky",
-    );
-
-    const parsed = JSON.parse(output.trim());
-    expect(parsed.domain).toBe("becky.mycadet.bot");
-    expect(parsed.verified).toBe(true);
-    expect(process.exitCode).toBe(0);
+  test("statusCode undefined → exit 10 (transport error)", () => {
+    setupSpies();
+    expect(() =>
+      exitFromIpcResult({ ok: false, error: "Can't connect" }),
+    ).toThrow("exit:10");
   });
 
-  test("IPC error with --json outputs error envelope", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
+  test("statusCode 404 → exit 2 (4xx)", () => {
+    setupSpies();
+    expect(() =>
+      exitFromIpcResult({ ok: false, error: "Not found", statusCode: 404 }),
+    ).toThrow("exit:2");
+  });
+
+  test("statusCode 422 → exit 2 (4xx boundary)", () => {
+    setupSpies();
+    expect(() =>
+      exitFromIpcResult({ ok: false, error: "Unprocessable", statusCode: 422 }),
+    ).toThrow("exit:2");
+  });
+
+  test("statusCode 500 → exit 3 (5xx)", () => {
+    setupSpies();
+    expect(() =>
+      exitFromIpcResult({ ok: false, error: "Server error", statusCode: 500 }),
+    ).toThrow("exit:3");
+  });
+
+  test("statusCode 503 → exit 3 (5xx boundary)", () => {
+    setupSpies();
+    expect(() =>
+      exitFromIpcResult({ ok: false, error: "Unavailable", statusCode: 503 }),
+    ).toThrow("exit:3");
+  });
+
+  test("statusCode 302 → exit 1 (generic fallback)", () => {
+    setupSpies();
+    expect(() =>
+      exitFromIpcResult({ ok: false, error: "Redirect", statusCode: 302 }),
+    ).toThrow("exit:1");
+  });
+
+  test("writes error message to stderr", () => {
+    setupSpies();
+    expect(() =>
+      exitFromIpcResult({
         ok: false,
-        error: "This assistant already has a registered domain.",
-        statusCode: 400,
+        error: "Something went wrong",
+        statusCode: 404,
       }),
-    );
-
-    const output = await runDomainCommand(
-      "domain",
-      "--json",
-      "register",
-      "becky",
-    );
-
-    expect(process.exitCode).not.toBe(0);
-    const parsed = JSON.parse(output.trim());
-    expect(parsed.error).toContain("already has a registered domain");
+    ).toThrow();
+    expect(stderrSpy).toHaveBeenCalledWith("Something went wrong\n");
   });
 
-  test("IPC error without --json calls exitFromIpcResult", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: false,
-        error: "Platform credentials not configured",
-        statusCode: 401,
-      }),
-    );
-
-    await runDomainCommand("domain", "register", "velly");
-    expect(process.exitCode).not.toBe(0);
+  test("falls back to 'Unknown error' when error is undefined", () => {
+    setupSpies();
+    expect(() => exitFromIpcResult({ ok: false })).toThrow("exit:10");
+    expect(stderrSpy).toHaveBeenCalledWith("Unknown error\n");
   });
+});
 
-  test("--email-username is included in IPC body", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "velly.mycadet.bot",
-          status: "active",
-          verified: true,
-        },
-      }),
-    );
+// ---------------------------------------------------------------------------
+// Daemon-down message test
+// ---------------------------------------------------------------------------
 
-    await runDomainCommand(
-      "domain",
-      "register",
-      "velly",
-      "--email-username",
-      "hello",
-    );
+describe("daemon-down message", () => {
+  test("contains socket path and assistant status hint", async () => {
+    // Attempt to connect to a non-existent socket and check the error message
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("domain_register", {
-      body: { subdomain: "velly", email_username: "hello" },
-    });
-    expect(process.exitCode).toBe(0);
-  });
-
-  test("email error in response is surfaced as warning", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "velly.mycadet.bot",
-          status: "active",
-          verified: true,
-          email_error: {
-            detail: "MX records not ready",
-            code: "email_setup_failed",
-          },
-        },
-      }),
-    );
-
-    await runDomainCommand(
-      "domain",
-      "register",
-      "velly",
-      "--email-username",
-      "hello",
-    );
-
-    expect(process.exitCode).toBe(0);
-  });
-
-  test("--json includes email_error in output", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "velly.mycadet.bot",
-          status: "active",
-          verified: true,
-          email_error: {
-            detail: "MX records not ready",
-            code: "email_setup_failed",
-          },
-        },
-      }),
-    );
-
-    const output = await runDomainCommand(
-      "domain",
-      "--json",
-      "register",
-      "velly",
-      "--email-username",
-      "hello",
-    );
-
-    const parsed = JSON.parse(output.trim());
-    expect(parsed.email_error).toEqual({
-      detail: "MX records not ready",
-      code: "email_setup_failed",
-    });
-    expect(process.exitCode).toBe(0);
-  });
-
-  test("without --email-username behavior is unchanged", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "velly.mycadet.bot",
-          status: "active",
-          verified: true,
-        },
-      }),
-    );
-
-    await runDomainCommand("domain", "register", "velly");
-
-    expect(mockIpcCallFn).toHaveBeenCalledWith("domain_register", {
-      body: { subdomain: "velly" },
-    });
-    expect(process.exitCode).toBe(0);
+    const r = await cliIpcCall("any_method", {}, { timeoutMs: 100 });
+    expect(r.ok).toBe(false);
+    if (r.ok) {
+      return;
+    }
+    expect(r.error).toContain("connect to the assistant at ");
+    expect(r.error).toContain("assistant status");
   });
 });
