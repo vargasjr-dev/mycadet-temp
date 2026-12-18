@@ -7,8 +7,7 @@ import { isPlainObject } from "../util/object.js";
 
 // Enable adaptive thinking on the cloud "balanced" and "quality-optimized"
 // profiles.
-//
-// The assistant-side seed defaults (MANAGED_PROFILE_TEMPLATES in
+// The profile catalog already ships thinking: { enabled: true,
 // seed-inference-profiles.ts) already ship thinking: { enabled: true,
 // streamThinking: true } for both profiles, which normalizes to
 // { type: "adaptive" } on the wire. Off-platform (BYOK) instances pick this

@@ -1561,8 +1561,16 @@ describe("config GET serves profiles verbatim", () => {
     seedRawConfig();
   });
 
+  test("GET /v1/config resolves selection defaults without persisting them", async () => {
+    const before = structuredClone(rawConfigFixture);
+    expect(await configGetRoute.handler({})).toMatchObject({
+      llm: { activeProfile: "balanced", advisorProfile: "quality-optimized" },
+    });
+    expect(rawConfigFixture).toEqual(before);
+  });
+
   test("GET /v1/config returns profile entries verbatim — no wire-only flags stamped", async () => {
-    // The response is the raw loaded config: managed-ness reads off the
+    // Managed-ness reads off the
     // entry's own `source`, and capabilities come from the profiles API
     // (`GET inference/profiles`), not from flags stamped here.
     const body = await configGetRoute.handler({});

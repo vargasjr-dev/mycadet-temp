@@ -42,6 +42,7 @@ import {
   withSuppressedConfigDiskWrites,
   withSuppressedConfigDiskWritesSync,
 } from "../../config/loader.js";
+import { withProfileDefaults } from "../../config/profile-defaults.js";
 import {
   type AssistantConfig,
   AssistantConfigSchema,
@@ -55,7 +56,6 @@ import {
 } from "../../config/schemas/llm.js";
 import { VALID_MEMORY_EMBEDDING_PROVIDERS } from "../../config/schemas/memory-storage.js";
 import { ServiceModeSchema } from "../../config/schemas/services.js";
-import { seedInferenceProfiles } from "../../config/seed-inference-profiles.js";
 import {
   describeShadowedConfigSet,
   findSubstrateShadowing,
@@ -737,6 +737,12 @@ export async function commitConfigWrite(
   publishConfigChanged();
 }
 
+// Expose the same defaults as runtime consumers without writing them back on unrelated edits.
+function getConfigForDisplay(): AssistantConfig {
+  const config = getConfig();
+  return { ...config, llm: withProfileDefaults(config.llm) };
+}
+
 async function handlePatchConfig({ body }: RouteHandlerArgs) {
   // First-class body parse — the same schema the route spec declares — so a
   // malformed subtree is rejected with path-qualified messages before any
@@ -776,7 +782,7 @@ async function handlePatchConfig({ body }: RouteHandlerArgs) {
 
   await handleSetConfig(merged);
 
-  return getConfig();
+  return getConfigForDisplay();
 }
 
 /**
@@ -839,9 +845,6 @@ export async function handleSetConfigByKey({ body }: { body?: unknown }) {
   const value = parsedBody.data.value;
 
   const merged: AssistantConfig = structuredClone(getConfig());
-  // Captured before the write: a fresh workspace has no `llm.default`
-  // provider yet — the marker of a hatch's first provider selection.
-  const hadDefaultProviderBefore = merged.llm?.default?.provider != null;
   // `assistant config set ingress.publicBaseUrl <url>`, what the webhook
   // diagnostics tell users to run, retargets ingress like the settings route.
   if (path === "ingress.publicBaseUrl") {
@@ -851,24 +854,6 @@ export async function handleSetConfigByKey({ body }: { body?: unknown }) {
   scrubNulledAcpAgentLeaves(merged);
 
   await handleSetConfig(merged);
-
-  // Only the first provider selection creates a personal connection and
-  // initializes hatch defaults. Later edits preserve the user's selections.
-  if (
-    path === "llm.default.provider" &&
-    !hadDefaultProviderBefore &&
-    typeof value === "string" &&
-    value.length > 0
-  ) {
-    try {
-      seedInferenceProfiles({ db: getDb() });
-    } catch (err) {
-      log.warn(
-        { err },
-        "Post-provider-write inference profile seeding failed — continuing",
-      );
-    }
-  }
 
   // A `memory.v2` substrate tunable whose `memory.substrate` twin is set does
   // not mean what an unpaired write means: the substrate namespace wins in
@@ -1537,10 +1522,10 @@ export const ROUTES: RouteDefinition[] = [
       allowedPrincipalTypes: ACTOR_PRINCIPALS,
     },
     summary: "Get full config",
-    description: "Return the raw settings.json configuration object.",
+    description: "Return the effective Assistant configuration.",
     tags: ["config"],
     responseBody: ConfigGetResponseSchema,
-    handler: getConfig,
+    handler: getConfigForDisplay,
   },
   {
     operationId: "config_patch",

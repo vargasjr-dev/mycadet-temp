@@ -8,10 +8,13 @@
  * hatch and a local hatch speak the same route.
  */
 
+import {
+  formatProviderName,
+  isSupportedLlmProvider,
+} from "../../provider-credentials";
+
 /**
- * Ensure hatch always provides enough initial LLM config for the assistant to
- * detect a fresh off-cloud hatch and seed BYOK profiles, and seed the
- * assistant's home timezone from the hatching client's clock.
+ * Supply the provider choice and timezone from the hatching client.
  *
  * The timezone seed is what keeps zone-less recurring schedules off the
  * container's host clock (UTC): the scheduler resolves a schedule's zone as
@@ -45,7 +48,7 @@ export interface ApplyHatchConfigOptions {
   bearerToken?: string;
   /** Flat dot-notation config values to set, e.g. `llm.default.provider`. */
   configValues: Record<string, string>;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
   log?: (message: string) => void;
 }
 
@@ -78,20 +81,48 @@ export async function applyHatchConfig(
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
+  const base = options.gatewayUrl.replace(/\/+$/, "");
+  const post = (endpoint: string, body: unknown) =>
+    fetchImpl(`${base}/v1/${endpoint}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${options.bearerToken}`,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+
+  // The Assistant's connection backfill already ran before hatch. The
+  // catalog resolves BYOK defaults through this name on the very first turn.
+  const provider = options.configValues["llm.default.provider"];
+  if (provider && isSupportedLlmProvider(provider)) {
+    const name = `${provider}-personal`;
+    try {
+      const response = await post("inference/provider-connections", {
+        name,
+        provider,
+        label: `${formatProviderName(provider)} (Personal)`,
+        credential: `credential/${provider}/api_key`,
+      });
+      // A retry or a restored workspace may already own this connection.
+      if (!response.ok && response.status !== 409) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log(
+        `⚠️  Failed to create ${name}: ${message}. Check the provider connection in Settings before sending a message.`,
+      );
+    }
+  }
+
   for (const path of keys) {
     try {
-      const response = await fetchImpl(
-        `${options.gatewayUrl.replace(/\/$/, "")}/v1/config/set`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${options.bearerToken}`,
-          },
-          body: JSON.stringify({ path, value: options.configValues[path] }),
-          signal: AbortSignal.timeout(10_000),
-        },
-      );
+      const response = await post("config/set", {
+        path,
+        value: options.configValues[path],
+      });
       if (!response.ok) {
         const body = await response.text().catch(() => "");
         throw new Error(`HTTP ${response.status}${body ? `: ${body}` : ""}`);

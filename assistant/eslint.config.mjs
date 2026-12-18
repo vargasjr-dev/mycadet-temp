@@ -119,7 +119,6 @@ const eslintConfig = defineConfig([
     files: ["src/**/*.ts"],
     ignores: [
       "src/config/default-profile-catalog.ts",
-      "src/config/seed-inference-profiles.ts",
       "src/config/inference-profile-validation.ts",
       "**/__tests__/**",
       "**/*.test.ts",

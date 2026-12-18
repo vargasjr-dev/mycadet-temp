@@ -12,7 +12,6 @@ import { TwilioVoiceProvider } from "./calls/twilio-provider.js";
 import { expireInteractionBoundGuardianRequests } from "./channels/gateway-guardian-requests.js";
 import { syncWorkspaceIdentityToPlatform } from "./cloud/sync-identity.js";
 import { validateEnv } from "./config/env.js";
-import { repairInferenceProfiles } from "./config/seed-inference-profiles.js";
 import { initializeCesClient } from "./credential-execution/ces-runtime.js";
 import { startConfigWatcher } from "./daemon/config-watcher.js";
 import { startConversationStore } from "./daemon/conversation-store.js";
@@ -77,7 +76,6 @@ import { APP_VERSION } from "./version.js";
 import { drainOrphanedWatchTimelineEntries } from "./watch/watch-timeline.js";
 import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
-import { repairLegacyByokProfiles } from "./workspace/byok-default-profile-ensure.js";
 import { startCommitEnrichmentService } from "./workspace/commit-message-enrichment-service.js";
 import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
 import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
@@ -134,9 +132,6 @@ async function main(): Promise<void> {
     // Serve health probes while migrations run. Drain HTTP before SQLite.
     startRuntimeHttpServer,
     initializeWorkspace,
-    repairInferenceProfiles,
-    // BYOK conversion repoints selections after legacy copies are retired.
-    repairLegacyByokProfiles,
     startCommitEnrichmentService,
     initializeCesClient,
     // The monitor commits pending workspace changes after conversations drain.

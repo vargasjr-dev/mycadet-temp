@@ -598,8 +598,7 @@ async function handleDeleteConnection({ pathParams = {} }: RouteHandlerArgs) {
 
   // Cloud connections are write-protected: `seedCanonicalConnections` would
   // re-upsert them on the next daemon boot anyway, so a successful delete here
-  // produces a confusing delete → reappear loop. Reject outright. Mirrors
-  // re-overlaid by `seed-inference-profiles.ts` on boot).
+  // produces a confusing delete → reappear loop. Reject outright.
   //
   // Gated on the row, not the name: an install predating the reserved name can
   // hold a user-owned row here, which boot seeding refuses to overwrite and
