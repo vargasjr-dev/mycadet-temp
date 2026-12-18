@@ -156,7 +156,7 @@ async function resolveModelCommand(
   const config = getConfig();
   const profiles = getConversationProfilesForProvider(config.llm);
   const profileNames = orderProfileKeys(profiles, config.llm.profileOrder);
-  const activeProfile = config.llm.activeProfile;
+  const activeProfile = config.llm.activeProfile ?? "balanced";
 
   if (parse.kind === "list") {
     if (profileNames.length === 0) {

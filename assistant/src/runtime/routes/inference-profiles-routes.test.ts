@@ -777,7 +777,7 @@ describe("GET inference/profiles honors the llm.default blob", () => {
     expect(names.has("balanced")).toBe(true);
   });
 
-  test("lists profiles in profileOrder, then the rest alphabetically", async () => {
+  test("fills missing catalog siblings while preserving relative user order", async () => {
     setConfig("llm", {
       profiles: {
         "zed-custom": { source: "user", provider: "anthropic" },
@@ -790,10 +790,14 @@ describe("GET inference/profiles honors the llm.default blob", () => {
       await call("inference_profiles_list", {}),
     );
     const names = listed.profiles.map((profile) => profile.name);
-    expect(names.slice(0, 3)).toEqual(["auto", "balanced", "zed-custom"]);
-    const tail = names.slice(3);
-    expect(tail).toEqual([...tail].sort());
-    expect(tail).toContain("alpha-custom");
+    expect(names.slice(0, 5)).toEqual([
+      "auto",
+      "balanced",
+      "quality-optimized",
+      "cost-optimized",
+      "latency-optimized",
+    ]);
+    expect(names.slice(-2)).toEqual(["zed-custom", "alpha-custom"]);
   });
 
   test("expands balanced through a BYOK default provider, not the cadet column", async () => {

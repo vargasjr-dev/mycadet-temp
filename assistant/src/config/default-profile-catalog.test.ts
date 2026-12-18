@@ -17,10 +17,7 @@ import {
   PROFILE_IMPLS,
   resolveDefaultProfileForProvider,
 } from "./default-profile-catalog.js";
-import {
-  MANAGED_PROFILE_NAMES,
-  MANAGED_PROFILE_TEMPLATES,
-} from "./default-profile-catalog.js";
+import { MANAGED_PROFILE_NAMES } from "./default-profile-catalog.js";
 import {
   BACKUP_PROFILE_KEYS,
   DEFAULT_PROFILE_KEYS,
@@ -736,10 +733,7 @@ describe("managed-column-only scoping", () => {
       expect(effective[key]).toBeDefined();
       expect(effective[key]?.provider).toBe("cadet");
     }
-    // The seeder inserts missing managed keys in MANAGED_PROFILE_TEMPLATES
-    // order, which is what places backups after the primaries in
-    // `profileOrder` presentation.
-    expect(Object.keys(MANAGED_PROFILE_TEMPLATES)).toEqual([
+    expect([...MANAGED_PROFILE_NAMES]).toEqual([
       ...DEFAULT_PROFILE_KEYS,
       ...BACKUP_PROFILE_KEYS,
       "jev-managed",

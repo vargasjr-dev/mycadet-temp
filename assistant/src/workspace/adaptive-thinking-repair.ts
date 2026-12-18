@@ -7,16 +7,8 @@ import { isPlainObject } from "../util/object.js";
 
 // Enable adaptive thinking on the cloud "balanced" and "quality-optimized"
 // profiles.
-//
-// The assistant-side seed defaults (MANAGED_PROFILE_TEMPLATES in
-// seed-inference-profiles.ts) already ship thinking: { enabled: true,
-// streamThinking: true } for both profiles, which normalizes to
-// { type: "adaptive" } on the wire. Off-platform (BYOK) instances pick this
-// up on every boot because the seeder overwrites cloud profiles. On-platform
-// instances preserve existing profiles (the cloud overlay is authoritative),
-// so instances that were hatched before thinking was enabled in the templates
-// are stuck with thinking disabled or absent. lifecycle.ts calls this repair
-// after the overlay merge + profile seeding so the fix sticks.
+// Older workspaces can still carry explicit profile bodies that predate
+// the adaptive thinking defaults in the catalog.
 //
 // The repair patches both profiles, adding thinking: { enabled: true,
 // streamThinking: true } where it's missing or explicitly disabled. It skips

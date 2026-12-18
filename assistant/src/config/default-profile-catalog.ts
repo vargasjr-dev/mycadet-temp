@@ -395,63 +395,6 @@ const JEV_MANAGED_PROFILE_TEMPLATE: DefaultProfileTemplate = {
 };
 
 /**
- * Cloud profiles, i.e. the `cadet` column keyed by profile name, plus the
- * managed backup profiles and the cloud Jev profile. Backups come after the
- * primaries, which is what places them after the primaries in the seeded
- * `profileOrder`: the seeder inserts missing managed keys in this record's
- * order. Keyed by the user-facing defaults only: an internal profile is
- * code-resolved and never listed or ordered.
- */
-export const MANAGED_PROFILE_TEMPLATES: Record<string, DefaultProfileTemplate> =
-  Object.fromEntries([
-    ...DEFAULT_PROFILE_KEYS.map((key) => [key, PROFILE_IMPLS[key].cadet]),
-    ...BACKUP_PROFILE_KEYS.map((key) => [key, BACKUP_PROFILE_IMPLS[key]]),
-    [JEV_MANAGED_PROFILE_KEY, JEV_MANAGED_PROFILE_TEMPLATE],
-  ]);
-
-/**
- * The values BYOK hatch seeding wrote onto each `custom-*` copy, for the keys
- * whose live template carries something else. The conversion pass recognizes
- * an unedited copy by comparing it field-by-field against the frozen body, so
- * every field here must describe what sits on disk, not what the profile
- * resolves to today. A field the live template alone supplies makes every
- * unedited copy read as user-edited and stop converting.
- *
- * `intent` selects the copy's model through `materializeProfile`, so it is the
- * load-bearing pin. `label` is compared nowhere in the body, but
- * `userOverlayState` reads it to tell a user rename from the hatch's own
- * label, and a mismatch there carries a phantom rename onto the bare key.
- */
-const HATCH_ERA_TEMPLATE_FIELDS: Partial<
-  Record<DefaultProfileKey, Partial<DefaultProfileTemplate>>
-> = {
-  "cost-optimized": {
-    intent: "latency-optimized",
-    label: "Speed",
-    description: "Fastest responses at lower cost",
-    effort: "low",
-  },
-};
-
-/**
- * Frozen record of the `custom-*` profile bodies that pre-conversion BYOK
- * hatches wrote to workspace config (the anthropic column; provider and
- * connection were overridden per hatch). Consumed by the existing-install
- * conversion pass as the reference for recognizing unedited copies, which
- * are safe to remove in favor of the code-resolved defaults.
- *
- * The `latency-optimized` entry exists for shape only: hatch seeding writes no
- * `custom-latency-optimized`, so no install holds one to recognize.
- */
-export const USER_PROFILE_TEMPLATES: Record<string, DefaultProfileTemplate> =
-  Object.fromEntries(
-    DEFAULT_PROFILE_KEYS.map((key) => [
-      `custom-${key}`,
-      { ...PROFILE_IMPLS[key].anthropic, ...HATCH_ERA_TEMPLATE_FIELDS[key] },
-    ]),
-  );
-
-/**
  * Profiles whose body is code-owned outright: no workspace overlay, and no
  * user-owned shadow. The shadow rule below lets a user replace a default they
  * can select, but `latency-optimized` serves `voiceFrontDoor` and
@@ -635,8 +578,7 @@ export const CODE_DEFAULT_PROFILE_ENTRIES: Readonly<
 > = buildDefaultProfileEntries();
 
 /**
- * The per-default-profile fields that remain workspace-owned state: the
- * exact whitelist `seedInferenceProfiles` preserves across reseeds (user
+ * The per-default-profile fields that remain workspace-owned (user
  * renames, user disables, topP overrides). Carried by key-presence rather
  * than truthiness so an explicit `null` (cleared field) survives too.
  */

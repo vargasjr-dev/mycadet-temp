@@ -41,21 +41,10 @@ afterAll(() => {
   mock.restore();
 });
 
-import { Database } from "bun:sqlite";
-
-import { drizzle } from "drizzle-orm/bun-sqlite";
-
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-import type { DrizzleDb } from "../persistence/db-connection.js";
-import { migrateCreateProviderConnections } from "../persistence/migrations/243-provider-connections.js";
-import { migrateProviderConnectionStatusLabel } from "../persistence/migrations/244-provider-connection-status-label.js";
-import { migrateProviderConnectionBaseUrlAndModels } from "../persistence/migrations/250-provider-connection-base-url-and-models.js";
-import { schema } from "../persistence/schema/index.js";
-import { getConnection } from "../providers/inference/connections.js";
 import { getProviderDefaultModel } from "../providers/model-intents.js";
 import { getConfigQuarantineNoticePath } from "../util/layout.js";
 import { getConfigValidationResetNoticePath } from "../util/layout.js";
-import { getObjectProperty } from "../util/object.js";
 import {
   CODE_DEFAULT_PROFILE_ENTRIES,
   getEffectiveProfile,
@@ -74,9 +63,8 @@ import { deepMergeOverwrite } from "./loader.js";
 import { loadRawConfig, saveRawConfig } from "./loader.js";
 import { _writeQuarantineNotice } from "./loader.js";
 import { withSuppressedConfigDiskWritesSync } from "./loader.js";
-import { LLMSchema } from "./schemas/llm.js";
-import { seedInferenceProfiles } from "./seed-inference-profiles.js";
-
+import { withProfileDefaults } from "./profile-defaults.js";
+import { LLMSchema, type ProfileEntry } from "./schemas/llm.js";
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -310,7 +298,7 @@ describe("cloud-managed config defaults", () => {
 
   test("IS_CLOUD=true, config file exists without a services key → in-memory config has all managed modes", () => {
     // Regression guard for the cloud-managed boot order: by the time
-    // `getConfig()` runs, lifecycle steps such as `seedInferenceProfiles`
+    // `getConfig()` runs, earlier workspace migrations
     // have already written `config.json` (with `llm.profiles` etc.), so
     // `configFileExisted` is true even on a brand-new cloud-managed
     // assistant. Deployment-context defaults must still be applied to the
@@ -434,51 +422,6 @@ function writeConfig(obj: unknown): void {
   writeFileSync(CONFIG_PATH, JSON.stringify(obj, null, 2) + "\n");
 }
 
-function seedProfilesAtBoot(db?: DrizzleDb): void {
-  seedInferenceProfiles({ db });
-}
-
-/**
- * Mirror the config overlay's replacement flow: the hatch CLI config-sets
- * `llm.default.model` (when provided) and then `llm.default.provider`
- * through the assistant's config API, and the config-write route re-runs
- * the profile seeder in hatch mode on that first provider write (see
- * handleSetConfigByKey). The helper performs the same write-then-seed
- * sequence against the workspace config on disk.
- */
-function applyHatchProviderSelection(options: {
-  provider: string;
-  model?: string;
-  activeProfile?: string;
-  profiles?: Record<string, unknown>;
-  db?: DrizzleDb;
-}): void {
-  const raw = existsSync(CONFIG_PATH)
-    ? jsonObjectSchema.parse(JSON.parse(readFileSync(CONFIG_PATH, "utf-8")))
-    : {};
-  const llm: Record<string, unknown> = {
-    ...jsonObjectSchema.parse(raw.llm ?? {}),
-  };
-  const hadDefaultProviderBefore =
-    getObjectProperty(llm.default, "provider") != null;
-  if (options.profiles !== undefined) {
-    llm.profiles = options.profiles;
-  }
-  if (options.activeProfile !== undefined) {
-    llm.activeProfile = options.activeProfile;
-  }
-  llm.default = {
-    ...jsonObjectSchema.parse(llm.default ?? {}),
-    ...(options.model !== undefined ? { model: options.model } : {}),
-    provider: options.provider,
-  };
-  writeFileSync(CONFIG_PATH, JSON.stringify({ ...raw, llm }, null, 2) + "\n");
-  invalidateConfigCache();
-  if (!hadDefaultProviderBefore) {
-    seedInferenceProfiles({ isHatch: true, db: options.db });
-  }
-}
-
 /**
  * Profile names that must stay absent from `llm.profiles` after a BYOK
  * hatch: the default keys (no disabled stubs) and their `custom-*`
@@ -501,16 +444,6 @@ const LEGACY_HATCH_PROFILE_NAMES = [
 const MANAGED_BALANCED_MODEL = z
   .string()
   .parse(CODE_DEFAULT_PROFILE_ENTRIES.balanced.model);
-
-function createProviderConnectionsDb(): DrizzleDb {
-  const sqlite = new Database(":memory:");
-  sqlite.exec("PRAGMA journal_mode=WAL");
-  const db = drizzle(sqlite, { schema });
-  migrateCreateProviderConnections(db);
-  migrateProviderConnectionStatusLabel(db);
-  migrateProviderConnectionBaseUrlAndModels(db);
-  return db;
-}
 
 // ---------------------------------------------------------------------------
 // Tests: deepMergeOverwrite (unit) — JSON-null-as-deletion semantics
@@ -838,82 +771,47 @@ describe("getConfig startup behavior", () => {
     expect(raw.calls?.voice?.telephonyStreaming).toBe(false);
   });
 
-  test("boot repairs a non-dispatchable active profile", () => {
-    writeConfig({
-      llm: {
-        default: { provider: "anthropic", model: "claude-opus-4-7" },
-        profiles: {
-          placeholder: { label: "Placeholder" },
+  test("reading a legacy BYOK workspace preserves edited copies and their references", () => {
+    const llm = {
+      default: { provider: "anthropic" },
+      activeProfile: "custom-balanced",
+      advisorProfile: "custom-quality-optimized",
+      profiles: {
+        balanced: {
+          provider: "cadet",
+          status: "disabled",
+          label: "Balanced (Managed)",
         },
-        profileOrder: ["placeholder"],
-        activeProfile: "placeholder",
-      },
-    });
-
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
-
-    expect(raw.llm.profiles.placeholder).toBeUndefined();
-    expect(raw.llm.profileOrder).not.toContain("placeholder");
-    expect(raw.llm.activeProfile).toBe("balanced");
-  });
-
-  test("boot removes non-dispatchable profile references", () => {
-    writeConfig({
-      llm: {
-        default: { provider: "anthropic", model: "claude-opus-4-7" },
-        profiles: {
-          placeholder: { label: "Placeholder" },
-          pinned: {
-            provider: "anthropic",
-            model: "claude-opus-4-7",
-          },
-          blend: {
-            mix: [
-              { profile: "placeholder", weight: 1 },
-              { profile: "pinned", weight: 1 },
-            ],
-          },
+        "custom-balanced": {
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          label: "My edits",
         },
-        profileOrder: ["placeholder", "blend", "pinned"],
-        activeProfile: "blend",
-        advisorProfile: "placeholder",
-        callSites: {
-          commitMessage: {
-            profile: "placeholder",
-            maxTokens: 256,
-          },
+        "custom-quality-optimized": {
+          provider: "anthropic",
+          model: "claude-opus-4-8",
         },
       },
-    });
-
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
-
-    expect(raw.llm.profiles.placeholder).toBeUndefined();
-    expect(raw.llm.profiles.blend).toBeUndefined();
-    expect(raw.llm.profiles.pinned.provider).toBe("anthropic");
-    expect(raw.llm.profileOrder).not.toContain("placeholder");
-    expect(raw.llm.profileOrder).not.toContain("blend");
-    expect(raw.llm.activeProfile).toBe("balanced");
-    expect(raw.llm.advisorProfile).toBe("quality-optimized");
-    expect(raw.llm.callSites.commitMessage.profile).toBeUndefined();
-    expect(raw.llm.callSites.commitMessage.maxTokens).toBe(256);
+    };
+    writeConfig({ llm });
+    const before = readFileSync(CONFIG_PATH, "utf8");
+    expect(withProfileDefaults(getConfig().llm)).toMatchObject(llm);
+    expect(readFileSync(CONFIG_PATH, "utf8")).toBe(before);
   });
 
   test("off-cloud hatch with openai resolves the defaults through the openai column", () => {
-    applyHatchProviderSelection({ provider: "openai" });
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    writeConfig({ llm: { default: { provider: "openai" } } });
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.activeProfile).toBe("balanced");
-    expect(raw.llm.default).toEqual({ provider: "openai" });
+    expect(view.activeProfile).toBe("balanced");
+    expect(view.default).toEqual({ provider: "openai" });
     for (const name of LEGACY_HATCH_PROFILE_NAMES) {
-      expect(raw.llm.profiles[name]).toBeUndefined();
+      expect(view.profiles[name]).toBeUndefined();
     }
 
     // The defaults resolve active through the openai column of the matrix,
     // stamped with the personal connection.
-    const effective = getEffectiveProfilesForProvider(LLMSchema.parse(raw.llm));
+    const effective = getEffectiveProfilesForProvider(LLMSchema.parse(view));
     expect(effective.balanced?.provider).toBe("openai");
     expect(effective.balanced?.model).toBe("gpt-5.6-luna");
     expect(effective.balanced?.provider_connection).toBe("openai-personal");
@@ -927,23 +825,17 @@ describe("getConfig startup behavior", () => {
     // `together` has no column in PROFILE_IMPLS and no intent table: the
     // defaults must still anchor on it (not fall back to anthropic), backed
     // by the `together-personal` connection and its catalog defaultModel.
-    const db = createProviderConnectionsDb();
 
-    applyHatchProviderSelection({ provider: "together", db });
-    const config = getConfig();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    writeConfig({ llm: { default: { provider: "together" } } });
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.activeProfile).toBe("balanced");
-    expect(raw.llm.default).toEqual({ provider: "together" });
-    // The parsed schema keeps the blob — the partial-fragment field must not
-    // drop it.
-    expect(config.llm.default).toEqual({ provider: "together" });
+    expect(view.activeProfile).toBe("balanced");
+    expect(view.default).toEqual({ provider: "together" });
     for (const name of LEGACY_HATCH_PROFILE_NAMES) {
-      expect(raw.llm.profiles[name]).toBeUndefined();
+      expect(view.profiles[name]).toBeUndefined();
     }
-    expect(getConnection(db, "together-personal")).not.toBeNull();
 
-    const effective = getEffectiveProfilesForProvider(LLMSchema.parse(raw.llm));
+    const effective = getEffectiveProfilesForProvider(LLMSchema.parse(view));
     for (const name of [
       "balanced",
       "quality-optimized",
@@ -952,39 +844,6 @@ describe("getConfig startup behavior", () => {
       expect(effective[name]?.provider).toBe("together");
       expect(effective[name]?.provider_connection).toBe("together-personal");
       expect(effective[name]?.model).toBe(getProviderDefaultModel("together"));
-    }
-  });
-
-  test("off-cloud hatch with a connection-eligible provider that is not a default-provider choice falls back to anthropic", () => {
-    // `typesafe` passes the connection gate (API-key catalog provider, and
-    // not in PROVIDERS_REQUIRING_BASE_URL_AND_MODELS) but it is not a known
-    // LLM provider, so no profile can reference it and it is not a
-    // DEFAULT_PROVIDER_CHOICES member. The key and `typesafe-personal`
-    // connection are still stored for manually-created profiles, but the
-    // defaults anchor on anthropic: the seeder re-anchors the freshly
-    // written provider on its way through.
-    const db = createProviderConnectionsDb();
-
-    applyHatchProviderSelection({ provider: "typesafe", db });
-    const config = getConfig();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
-
-    expect(raw.llm.activeProfile).toBe("balanced");
-    expect(raw.llm.default).toEqual({ provider: "anthropic" });
-    expect(config.llm.default).toEqual({ provider: "anthropic" });
-    for (const name of LEGACY_HATCH_PROFILE_NAMES) {
-      expect(raw.llm.profiles[name]).toBeUndefined();
-    }
-    expect(getConnection(db, "typesafe-personal")).not.toBeNull();
-
-    const effective = getEffectiveProfilesForProvider(LLMSchema.parse(raw.llm));
-    for (const name of [
-      "balanced",
-      "quality-optimized",
-      "cost-optimized",
-    ] as const) {
-      expect(effective[name]?.provider).toBe("anthropic");
-      expect(effective[name]?.provider_connection).toBe("anthropic-personal");
     }
   });
 
@@ -1003,16 +862,14 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    // Non-hatch boot (no overlay).
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profiles.balanced).toEqual(drifted);
-    expect(raw.llm.activeProfile).toBe("balanced");
+    expect(view.profiles.balanced).toEqual(drifted);
+    expect(view.activeProfile).toBe("balanced");
     // Resolution ignores the drifted body: a cadet-provider entry
     // contributes only label/status/topP, everything else comes from the
     // catalog.
-    const effectiveBalanced = getEffectiveProfile(raw.llm.profiles, "balanced");
+    const effectiveBalanced = getEffectiveProfile(view.profiles, "balanced");
     expect(effectiveBalanced?.model).toBe(MANAGED_BALANCED_MODEL);
     expect(effectiveBalanced?.provider_connection).toBeUndefined();
   });
@@ -1020,15 +877,14 @@ describe("getConfig startup behavior", () => {
   test("defaults the advisor profile to the cloud Quality profile", () => {
     writeConfig({ llm: { default: { provider: "anthropic" } } });
 
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
     // The strongest active managed default via the effective view. No
     // workspace entry backs it — the content is code-owned.
-    expect(raw.llm.advisorProfile).toBe("quality-optimized");
-    expect(raw.llm.profiles["quality-optimized"]).toBeUndefined();
+    expect(view.advisorProfile).toBe("quality-optimized");
+    expect(view.profiles["quality-optimized"]).toBeUndefined();
     const effectiveQuality = getEffectiveProfile(
-      raw.llm.profiles,
+      view.profiles,
       "quality-optimized",
     );
     expect(effectiveQuality?.model).toBe("gpt-5.6-sol");
@@ -1053,13 +909,11 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    // Non-hatch boot (no overlay).
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profiles.balanced).toEqual(drifted);
-    expect(raw.llm.activeProfile).toBe("balanced");
-    const effectiveBalanced = getEffectiveProfile(raw.llm.profiles, "balanced");
+    expect(view.profiles.balanced).toEqual(drifted);
+    expect(view.activeProfile).toBe("balanced");
+    const effectiveBalanced = getEffectiveProfile(view.profiles, "balanced");
     expect(effectiveBalanced?.model).toBe(MANAGED_BALANCED_MODEL);
     expect(effectiveBalanced?.maxTokens).toBe(32000);
     expect(effectiveBalanced?.provider_connection).toBeUndefined();
@@ -1074,7 +928,7 @@ describe("getConfig startup behavior", () => {
     // view overlays them onto the code-owned body.
     process.env.IS_CLOUD = "true";
 
-    const edited = {
+    const edited: ProfileEntry = {
       provider: "cadet",
       label: "My Default",
       status: "disabled",
@@ -1086,11 +940,10 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profiles.balanced).toEqual(edited);
-    const effectiveBalanced = getEffectiveProfile(raw.llm.profiles, "balanced");
+    expect(view.profiles.balanced).toEqual(edited);
+    const effectiveBalanced = getEffectiveProfile(view.profiles, "balanced");
     // Content is served from the catalog...
     expect(effectiveBalanced?.model).toBe(MANAGED_BALANCED_MODEL);
     // ...with the user's label and status overlaid.
@@ -1109,13 +962,12 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
     // The stub is untouched, and the user's label rides on top of the
     // catalog body in the effective view.
-    expect(raw.llm.profiles.balanced).toEqual(stub);
-    const effectiveBalanced = getEffectiveProfile(raw.llm.profiles, "balanced");
+    expect(view.profiles.balanced).toEqual(stub);
+    const effectiveBalanced = getEffectiveProfile(view.profiles, "balanced");
     expect(effectiveBalanced?.label).toBe("My Default");
     expect(effectiveBalanced?.model).toBe(MANAGED_BALANCED_MODEL);
   });
@@ -1123,7 +975,7 @@ describe("getConfig startup behavior", () => {
   test("off-cloud boot preserves user-toggled status on a managed stub", () => {
     // Simulate a user who disabled the cloud "balanced" profile via
     // PUT /v1/config/llm/profiles/balanced { status: "disabled" }.
-    const stub = { provider: "cadet", status: "disabled" };
+    const stub: ProfileEntry = { provider: "cadet", status: "disabled" };
     writeConfig({
       llm: {
         profiles: { balanced: stub },
@@ -1131,11 +983,10 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profiles.balanced).toEqual(stub);
-    const effectiveBalanced = getEffectiveProfile(raw.llm.profiles, "balanced");
+    expect(view.profiles.balanced).toEqual(stub);
+    const effectiveBalanced = getEffectiveProfile(view.profiles, "balanced");
     expect(effectiveBalanced?.status).toBe("disabled");
     // Content still comes from the catalog — only label/status/topP are
     // workspace-owned.
@@ -1155,11 +1006,10 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profiles.balanced).toEqual(stub);
-    const effectiveBalanced = getEffectiveProfile(raw.llm.profiles, "balanced");
+    expect(view.profiles.balanced).toEqual(stub);
+    const effectiveBalanced = getEffectiveProfile(view.profiles, "balanced");
     expect(effectiveBalanced?.topP).toBe(0.5);
     // Content still comes from the catalog — topP is workspace-owned, the
     // rest is code-owned.
@@ -1172,15 +1022,14 @@ describe("getConfig startup behavior", () => {
     // has none either.
     writeConfig({ llm: {} });
 
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profiles.balanced).toBeUndefined();
-    const effectiveBalanced = getEffectiveProfile(raw.llm.profiles, "balanced");
+    expect(view.profiles.balanced).toBeUndefined();
+    const effectiveBalanced = getEffectiveProfile(view.profiles, "balanced");
     expect("topP" in (effectiveBalanced ?? {})).toBe(false);
   });
 
-  test("off-cloud reseed preserves an explicit null label (user cleared it)", () => {
+  test("off-cloud profile resolution preserves an explicit null label (user cleared it)", () => {
     // Setting label to null is the "clear" intent — must survive too,
     // otherwise the next boot would re-stamp the template's default
     // label and ignore the user's clear action.
@@ -1197,10 +1046,9 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profiles.balanced.label).toBeNull();
+    expect(view.profiles.balanced.label).toBeNull();
   });
 
   test("non-hatch off-cloud boot writes no managed entries; defaults resolve bare-labeled from the catalog", () => {
@@ -1210,11 +1058,10 @@ describe("getConfig startup behavior", () => {
     // plain boot serves the bare catalog labels through the effective view.
     writeConfig({});
 
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profiles.balanced).toBeUndefined();
-    const effectiveBalanced = getEffectiveProfile(raw.llm.profiles, "balanced");
+    expect(view.profiles.balanced).toBeUndefined();
+    const effectiveBalanced = getEffectiveProfile(view.profiles, "balanced");
     expect(effectiveBalanced?.label).toBe("Balanced");
     expect(effectiveBalanced?.model).toBe(MANAGED_BALANCED_MODEL);
     // Status is unset — the default resolves active.
@@ -1226,8 +1073,7 @@ describe("getConfig startup behavior", () => {
     // materialized in `llm.profiles`, so selecting one persists nothing but
     // the reference. If the schema did not treat backup keys as
     // always-available references, the strip-and-reparse in `getConfig`
-    // would drop `activeProfile` and the seeder would reset the user's
-    // chat-model selection to `balanced` on the next boot.
+    // would drop `activeProfile` and fall back to balanced.
     writeConfig({
       llm: {
         default: {
@@ -1238,22 +1084,15 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    const config = getConfig();
-    expect(config.llm.activeProfile).toBe("balanced-backup");
-
-    seedProfilesAtBoot();
-
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
-    expect(raw.llm.activeProfile).toBe("balanced-backup");
-    expect(raw.llm.profiles["balanced-backup"]).toBeUndefined();
+    const view = withProfileDefaults(getConfig().llm);
+    expect(view.activeProfile).toBe("balanced-backup");
+    expect(view.profiles["balanced-backup"]).toBeUndefined();
   });
 
-  test("an active managed backup profile is repaired on a BYOK install", () => {
+  test("an active managed backup profile falls back on a BYOK install", () => {
     // Backups live on the cloud column alone, so under a BYOK default
     // provider the selection names a profile that resolves to nothing. The
-    // schema rejects the reference on load and the seeder, which resolves
-    // availability through the same provider-aware view, repairs the stored
-    // selection instead of preserving a dead pointer.
+    // schema rejects the reference on load. Only the read view supplies the default.
     writeConfig({
       llm: {
         default: {
@@ -1264,13 +1103,10 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    const config = getConfig();
-    expect(config.llm.activeProfile).toBeUndefined();
+    expect(getConfig().llm.activeProfile).toBeUndefined();
 
-    seedProfilesAtBoot();
-
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
-    expect(raw.llm.activeProfile).toBe("balanced");
+    const view = withProfileDefaults(getConfig().llm);
+    expect(view.activeProfile).toBe("balanced");
   });
 
   test("a call site pinned to a cloud backup profile survives a reload", () => {
@@ -1285,19 +1121,20 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    const config = getConfig();
-    expect(config.llm.callSites.recall?.profile).toBe("cost-optimized-backup");
+    expect(getConfig().llm.callSites.recall?.profile).toBe(
+      "cost-optimized-backup",
+    );
 
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
-    expect(raw.llm.callSites.recall.profile).toBe("cost-optimized-backup");
+    const view = withProfileDefaults(getConfig().llm);
+    expect(view.callSites.recall?.profile).toBe("cost-optimized-backup");
   });
 
   test("off-cloud BYOK hatch defaults advisor to quality-optimized", () => {
-    applyHatchProviderSelection({ provider: "anthropic" });
-    const config = getConfig();
+    writeConfig({ llm: { default: { provider: "anthropic" } } });
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(config.llm.activeProfile).toBe("balanced");
-    expect(config.llm.advisorProfile).toBe("quality-optimized");
+    expect(view.activeProfile).toBe("balanced");
+    expect(view.advisorProfile).toBe("quality-optimized");
   });
 
   test("off-cloud boot clears a disabled managed advisor even when a personal profile exists", () => {
@@ -1335,12 +1172,11 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
-    const config = getConfig();
+    const view = withProfileDefaults(getConfig().llm);
 
     // Advisor repair only considers the cloud defaults; a user profile is
     // never auto-selected, so a fully-disabled managed set clears the field.
-    expect(config.llm.advisorProfile).toBeUndefined();
+    expect(view.advisorProfile).toBeUndefined();
   });
 
   test("platform boot repairs a disabled managed advisor to an active cloud profile", () => {
@@ -1364,50 +1200,22 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
-    const config = getConfig();
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(config.llm.advisorProfile).toBe("quality-optimized");
-  });
-
-  test("off-cloud managed-inference hatch respects explicit non-managed active connection", () => {
-    const db = createProviderConnectionsDb();
-
-    applyHatchProviderSelection({
-      provider: "anthropic",
-      activeProfile: "balanced",
-      profiles: {
-        balanced: {
-          provider: "cadet",
-          provider_connection: "anthropic-personal",
-          model: "claude-sonnet-4-6",
-        },
-      },
-      db,
-    });
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
-
-    expect(raw.llm.activeProfile).toBe("balanced");
-    expect(raw.llm.profiles.balanced.provider_connection).toBe(
-      "anthropic-personal",
-    );
-    // Connections exist (status is no longer a connection-level concept).
-    expect(getConnection(db, "anthropic-managed")).not.toBeNull();
-    expect(getConnection(db, "openai-managed")).not.toBeNull();
-    expect(getConnection(db, "gemini-managed")).not.toBeNull();
+    expect(view.advisorProfile).toBe("quality-optimized");
   });
 
   test("on-cloud hatch writes no managed stubs; catalog labels stay bare", () => {
     process.env.IS_CLOUD = "true";
 
-    applyHatchProviderSelection({ provider: "anthropic" });
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    writeConfig({ llm: { default: { provider: "anthropic" } } });
+    const view = withProfileDefaults(getConfig().llm);
 
     // Platform hatches materialize nothing, and the catalog labels carry no
     // "(Managed)" suffix — the personal profiles don't exist here so there's
     // nothing to disambiguate from.
-    expect(raw.llm.profiles).toEqual({});
-    const effective = getEffectiveProfiles(raw.llm.profiles);
+    expect(view.profiles).toEqual({});
+    const effective = getEffectiveProfiles(view.profiles);
     expect(effective.balanced?.label).toBe("Balanced");
     expect(effective["quality-optimized"]?.label).toBe("Quality");
     expect(effective["cost-optimized"]?.label).toBe("Budget");
@@ -1433,10 +1241,9 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profileOrder).toEqual([
+    expect(view.profileOrder).toEqual([
       "balanced",
       "quality-optimized",
       "cost-optimized",
@@ -1478,12 +1285,10 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    // No overlay → not a hatch.
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profiles).toEqual(legacyProfiles);
-    const effective = getEffectiveProfiles(raw.llm.profiles);
+    expect(view.profiles).toEqual(legacyProfiles);
+    const effective = getEffectiveProfiles(view.profiles);
     expect(effective.balanced?.label).toBe("Balanced");
     expect(effective["quality-optimized"]?.label).toBe("Quality");
     expect(effective["cost-optimized"]?.label).toBe("Speed");
@@ -1516,12 +1321,11 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
-    const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(raw.llm.profiles.balanced.label).toBe("My Balanced");
-    expect(raw.llm.profiles["quality-optimized"].label).toBeNull();
-    expect(raw.llm.profiles["cost-optimized"].label).toBe("Speed (Managed)");
+    expect(view.profiles.balanced.label).toBe("My Balanced");
+    expect(view.profiles["quality-optimized"].label).toBeNull();
+    expect(view.profiles["cost-optimized"].label).toBe("Speed (Managed)");
   });
 
   test("platform boot leaves a bare label on a cloud entry untouched", () => {
@@ -1542,10 +1346,9 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    seedProfilesAtBoot();
-    const config = getConfig();
+    const view = withProfileDefaults(getConfig().llm);
 
-    expect(config.llm.profiles.balanced?.label).toBe("Balanced");
+    expect(view.profiles.balanced?.label).toBe("Balanced");
   });
 
   test("subsequent off-cloud boot preserves user-set status on cloud profiles", () => {
@@ -1572,14 +1375,12 @@ describe("getConfig startup behavior", () => {
       },
     });
 
-    // No overlay → this is a normal boot, not a hatch.
-    seedProfilesAtBoot();
-    const config = getConfig();
+    const view = withProfileDefaults(getConfig().llm);
 
     // User's "active" decision survives the boot upsert.
-    expect(config.llm.profiles.balanced?.status).toBe("active");
+    expect(view.profiles.balanced?.status).toBe("active");
     // Label is still suffixed (Cadet can push label updates).
-    expect(config.llm.profiles.balanced?.label).toBe("Balanced (Managed)");
+    expect(view.profiles.balanced?.label).toBe("Balanced (Managed)");
   });
 });
 

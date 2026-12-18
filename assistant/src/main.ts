@@ -12,7 +12,6 @@ import { TwilioVoiceProvider } from "./calls/twilio-provider.js";
 import { expireInteractionBoundGuardianRequests } from "./channels/gateway-guardian-requests.js";
 import { syncWorkspaceIdentityToPlatform } from "./cloud/sync-identity.js";
 import { validateEnv } from "./config/env.js";
-import { seedInferenceProfiles } from "./config/seed-inference-profiles.js";
 import { initializeCesClient } from "./credential-execution/ces-runtime.js";
 import { startConfigWatcher } from "./daemon/config-watcher.js";
 import { startConversationStore } from "./daemon/conversation-store.js";
@@ -77,7 +76,6 @@ import { APP_VERSION } from "./version.js";
 import { drainOrphanedWatchTimelineEntries } from "./watch/watch-timeline.js";
 import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
-import { ensureByokDefaultProfiles } from "./workspace/byok-default-profile-ensure.js";
 import { startCommitEnrichmentService } from "./workspace/commit-message-enrichment-service.js";
 import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
 import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
@@ -446,33 +444,6 @@ async function initializeWorkspace(): Promise<void> {
       log.warn({ err }, "Call recovery failed — continuing startup");
     }
   } // end if (dbReady)
-
-  // Seed inference profiles into the workspace config: active/advisor
-  // resolution plus, on off-cloud hatches, `llm.default` and a
-  // personal provider connection for the hatch provider. A hatch's own
-  // values (provider, model, onboarding keys) no longer ride a boot-time
-  // overlay — they arrive after wake through the config API, and the
-  // first `llm.default.provider` config write re-runs this seeder with
-  // isHatch (see the config-write routes).
-  try {
-    seedInferenceProfiles({
-      db: dbReady ? getDb() : undefined,
-    });
-    log.info("Inference profile seeding complete");
-  } catch (err) {
-    log.warn({ err }, "Inference profile seeding failed — continuing startup");
-  }
-
-  // BYOK conversion compares legacy copies against the seeded default.
-  try {
-    ensureByokDefaultProfiles(getWorkspaceDir());
-    log.info("BYOK default profile ensure pass complete");
-  } catch (err) {
-    log.warn(
-      { err },
-      "BYOK default profile ensure pass failed; continuing startup",
-    );
-  }
 }
 
 main().catch((err) => {

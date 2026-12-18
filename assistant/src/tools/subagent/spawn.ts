@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { validateInferenceProfileKey } from "../../config/inference-profile-validation.js";
 import { getConfig } from "../../config/loader.js";
+import { resolveAdvisorProfile } from "../../config/profile-defaults.js";
 import { profileSupportsTools } from "../../config/profile-tool-support.js";
 import { findConversation } from "../../daemon/conversation-registry.js";
 import {
@@ -334,7 +335,7 @@ async function spawnReservedSubagent(args: {
     // A consult is worth having only when it brings a stronger read than the
     // agent's own, so the advisor runs on `llm.advisorProfile` unless the
     // caller pinned a profile itself.
-    inheritedOverrideProfile = llm.advisorProfile;
+    inheritedOverrideProfile = resolveAdvisorProfile(llm);
     forceOverrideProfile = inheritedOverrideProfile !== undefined;
   }
   if (inheritedOverrideProfile === undefined) {

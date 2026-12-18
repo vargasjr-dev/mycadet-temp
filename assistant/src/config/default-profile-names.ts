@@ -1,9 +1,8 @@
 /**
  * Names of the code-defined default inference profiles.
  *
- * This module is intentionally import-free so any config module (the
- * catalog, the seeder, the flag reconcile) can share the names without
- * import cycles.
+ * Keep this module import-free so the catalog and picker can share names
+ * without import cycles.
  */
 
 /**
