@@ -56,5 +56,25 @@
   },
   "workspaceFilePicker": {
     "dismiss": "Close file list"
+  },
+  "workspaceFileHistory": {
+    "showHistory": "Show file history",
+    "hideHistory": "Back to file",
+    "heading": "Recent versions",
+    "empty": "No saved versions yet. Changes are saved here shortly after they are made. Images, archives, and other ignored files are not kept.",
+    "loadError": "Couldn't load the file's history.",
+    "unsupported": "File history needs a newer version of your assistant.",
+    "truncatedNotice": "Older versions are no longer available.",
+    "currentBadge": "Current",
+    "deleted": "File deleted",
+    "noPreview": "No preview for this change.",
+    "restore": "Restore this version",
+    "restoreTitle": "Restore this version?",
+    "restoreMessage": "<name>{name}</name> will go back to how it was on {when}. The current version stays in the history, so you can switch back.",
+    "restoreConfirm": "Restore",
+    "restoring": "Restoring…",
+    "restoredToast": "File restored",
+    "restoreFailed": "Couldn't restore it. The file was not changed.",
+    "cancel": "Cancel"
   }
 }

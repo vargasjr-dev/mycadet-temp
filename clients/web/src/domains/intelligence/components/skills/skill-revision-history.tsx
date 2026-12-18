@@ -16,7 +16,7 @@ import { useMemo } from "react";
 
 import { DiffRows } from "@/components/diff-rows";
 import { SkillsLoadingState } from "@/domains/intelligence/components/skills/skills-loading-state";
-import { parseUnifiedDiff } from "@/domains/intelligence/skills/parse-unified-diff";
+import { parseUnifiedDiff } from "@/utils/parse-unified-diff";
 import { useSkillHistory, type SkillRevision } from "@/hooks/use-skill-history";
 import { useTranslation } from "@/i18n";
 import { formatFullLocalDate, formatRelativeDate } from "@/utils/format-date";
@@ -107,7 +107,7 @@ function RevisionRow({
   // Parsing walks the whole diff, and the collapsed row needs it only for the
   // +/- counts, so keep it off the render path for a list that may hold 20.
   const parsed = useMemo(
-    () => parseUnifiedDiff(revision.diff, skillId),
+    () => parseUnifiedDiff(revision.diff, `skills/${skillId}/`),
     [revision.diff, skillId],
   );
 

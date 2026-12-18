@@ -56,5 +56,25 @@
   },
   "workspaceFilePicker": {
     "dismiss": "关闭文件列表"
+  },
+  "workspaceFileHistory": {
+    "showHistory": "显示文件历史",
+    "hideHistory": "返回文件",
+    "heading": "最近版本",
+    "empty": "还没有已保存的版本。更改后不久会保存到这里。图片、压缩包和其他被忽略的文件不会保留。",
+    "loadError": "无法加载文件历史。",
+    "unsupported": "文件历史需要更新版本的助手。",
+    "truncatedNotice": "更早的版本已不可用。",
+    "currentBadge": "当前",
+    "deleted": "文件已删除",
+    "noPreview": "此更改没有预览。",
+    "restore": "恢复此版本",
+    "restoreTitle": "恢复此版本？",
+    "restoreMessage": "<name>{name}</name> 将恢复到 {when} 的状态。当前版本会保留在历史中，您可以随时切换回来。",
+    "restoreConfirm": "恢复",
+    "restoring": "正在恢复…",
+    "restoredToast": "文件已恢复",
+    "restoreFailed": "无法恢复。文件未更改。",
+    "cancel": "取消"
   }
 }

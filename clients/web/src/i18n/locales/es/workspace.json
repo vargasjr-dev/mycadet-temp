@@ -56,5 +56,25 @@
   },
   "workspaceFilePicker": {
     "dismiss": "Cerrar la lista de archivos"
+  },
+  "workspaceFileHistory": {
+    "showHistory": "Mostrar historial del archivo",
+    "hideHistory": "Volver al archivo",
+    "heading": "Versiones recientes",
+    "empty": "Aún no hay versiones guardadas. Los cambios se guardan aquí poco después de hacerse. No se conservan imágenes, archivos comprimidos ni otros archivos ignorados.",
+    "loadError": "No se pudo cargar el historial del archivo.",
+    "unsupported": "El historial de archivos requiere una versión más reciente de tu asistente.",
+    "truncatedNotice": "Las versiones anteriores ya no están disponibles.",
+    "currentBadge": "Actual",
+    "deleted": "Archivo eliminado",
+    "noPreview": "No hay vista previa de este cambio.",
+    "restore": "Restaurar esta versión",
+    "restoreTitle": "¿Restaurar esta versión?",
+    "restoreMessage": "<name>{name}</name> volverá a la versión del {when}. La versión actual se conserva en el historial, así que puedes volver a ella.",
+    "restoreConfirm": "Restaurar",
+    "restoring": "Restaurando…",
+    "restoredToast": "Archivo restaurado",
+    "restoreFailed": "No se pudo restaurar. El archivo no ha cambiado.",
+    "cancel": "Cancelar"
   }
 }

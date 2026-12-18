@@ -56,5 +56,25 @@
   },
   "workspaceFilePicker": {
     "dismiss": "關閉檔案清單"
+  },
+  "workspaceFileHistory": {
+    "showHistory": "顯示檔案歷史",
+    "hideHistory": "返回檔案",
+    "heading": "最近版本",
+    "empty": "還沒有已儲存的版本。變更後不久會儲存到這裡。圖片、壓縮檔和其他被忽略的檔案不會保留。",
+    "loadError": "無法載入檔案歷史。",
+    "unsupported": "檔案歷史需要較新版本的助理。",
+    "truncatedNotice": "更早的版本已無法使用。",
+    "currentBadge": "目前",
+    "deleted": "檔案已刪除",
+    "noPreview": "此變更沒有預覽。",
+    "restore": "還原此版本",
+    "restoreTitle": "還原此版本？",
+    "restoreMessage": "<name>{name}</name> 將還原到 {when} 的狀態。目前版本會保留在歷史中，您可以隨時切換回來。",
+    "restoreConfirm": "還原",
+    "restoring": "正在還原…",
+    "restoredToast": "檔案已還原",
+    "restoreFailed": "無法還原。檔案未變更。",
+    "cancel": "取消"
   }
 }
