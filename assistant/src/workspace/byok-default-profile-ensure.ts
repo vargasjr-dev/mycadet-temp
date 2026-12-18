@@ -11,6 +11,10 @@ import type { DefaultProfileKey } from "../config/default-profile-names.js";
 import { getIsCloud } from "../config/env-registry.js";
 import { invalidateConfigCache } from "../config/loader.js";
 import {
+  completeCustomProfile,
+  mergePreservingUnknownKeys,
+} from "../config/profile-materialization.js";
+import {
   isDefaultProviderChoice,
   LLMConfigBase,
   type LLMDefaultConfig,
@@ -21,7 +25,6 @@ import {
 import { ROUTING_IDENTITY_PROVIDERS } from "../providers/inference/auth.js";
 import { getLogger } from "../util/logger.js";
 import { isPlainObject } from "../util/object.js";
-import { completedProfileBody } from "./custom-profile-ensure.js";
 
 /**
  * Default-provider choices whose profiles materialize from the shared BYOK
@@ -53,8 +56,8 @@ const log = getLogger("byok-default-profile-ensure");
 //
 // "Unedited" is judged against what hatch seeding actually left on disk, not
 // the raw template: both the copy and the template are normalized through the
-// completion `ensureCompleteCustomProfiles` bakes onto every user-source
-// profile each boot, the model is accepted from the current intent resolution
+// same defaults older releases saved on disk. The model can match the
+// current intent resolution
 // or a git-verified historical era (`HISTORICAL_INTENT_MODELS`), and `label`/
 // `status` are user overlay state: a rename or disable survives conversion
 // as a thin managed stub on the bare key (except a rename colliding with
@@ -506,22 +509,18 @@ function hatchBodyVariants(
   });
 }
 
-/**
- * Run a body through the exact completion `ensureCompleteCustomProfiles`
- * (custom-profile-ensure.ts) bakes onto every user-source profile each boot,
- * so a copy whose absent-field defaults are already baked onto disk compares
- * equal to the template put through the same completion (and a not-yet-baked
- * copy compares equal too, since both sides normalize). A body completion
- * never touches is returned as-is.
- */
+/** Normalize both sides for comparison only. Preserve unknown fields as user edits. */
 function withCompletionBaked(
   body: Record<string, unknown>,
   base: LLMConfigBase | undefined,
 ): Record<string, unknown> {
-  if (base === undefined) {
+  if (!base) {
     return body;
   }
-  return completedProfileBody(body, base) ?? body;
+  const parsed = ProfileEntry.safeParse(body);
+  return parsed.success
+    ? mergePreservingUnknownKeys(body, completeCustomProfile(base, parsed.data))
+    : body;
 }
 
 /**

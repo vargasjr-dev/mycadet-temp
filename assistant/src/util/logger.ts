@@ -16,7 +16,11 @@ import {
   getDebugStdoutLogs,
   getIsContainerized,
 } from "../config/env-registry.js";
-import { LOG_LEVELS, LogFileConfigSchema } from "../config/schemas/logging.js";
+import {
+  LOG_LEVELS,
+  type LogFileConfig,
+  LogFileConfigSchema,
+} from "../config/schemas/logging.js";
 import { isMainDaemonProcess } from "../runtime/process-role.js";
 import { getLogsDir, getWorkspaceConfigPath } from "./layout.js";
 import { logSerializers } from "./log-redact.js";
@@ -89,12 +93,6 @@ function prettyOpts(extra?: PrettyOptions): PrettyOptions {
   };
 }
 
-export type LogFileConfig = {
-  dir: string | undefined;
-  retentionDays: number;
-  levels?: Record<string, string>;
-};
-
 const LOG_FILE_PREFIX = "assistant-";
 const LOG_FILE_SUFFIX = ".log";
 export const LOG_FILE_PATTERN = /^assistant-(\d{4}-\d{2}-\d{2})\.log$/;
@@ -162,7 +160,7 @@ type ModuleLogLevel = (typeof LOG_LEVELS)[number];
  * (info). `assistant logs set --kind http --level silent` quiets a kind;
  * set it back to info to restore.
  */
-const moduleLevels = new Map<string, ModuleLogLevel>();
+let moduleLevels = new Map<string, ModuleLogLevel>();
 let moduleLevelsVersion = 0;
 
 /**
@@ -171,19 +169,9 @@ let moduleLevelsVersion = 0;
  * their next call.
  */
 export function applyModuleLogLevels(
-  levels: Record<string, string> | undefined,
+  levels: LogFileConfig["levels"] | undefined,
 ): void {
-  moduleLevels.clear();
-  for (const [name, level] of Object.entries(levels ?? {})) {
-    const knownLevel = LOG_LEVELS.find((candidate) => candidate === level);
-    if (knownLevel !== undefined) {
-      moduleLevels.set(name, knownLevel);
-    } else {
-      console.warn(
-        `[logger] ignoring logFile.levels.${name}: "${level}" is not a log level`,
-      );
-    }
-  }
+  moduleLevels = new Map(Object.entries(levels ?? {}));
   moduleLevelsVersion++;
 }
 

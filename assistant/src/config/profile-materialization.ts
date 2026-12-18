@@ -172,9 +172,8 @@ export function completeCustomProfile(
 
 /**
  * `{...raw, ...completed}` recursively: completed (schema-known) values win,
- * raw keys the schema stripped survive at every depth. Used by boot
- * materialization and the config write path so both preserve unknown keys
- * the same way after `safeParse`.
+ * raw keys the schema stripped survive at every depth so BYOK conversion
+ * can distinguish user edits from historical defaults.
  */
 export function mergePreservingUnknownKeys(
   raw: Record<string, unknown>,
