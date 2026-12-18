@@ -1,9 +1,10 @@
 import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 /**
- * Migration filename prefixes are the at-a-glance ordering signal for this
- * directory. Execution order and checkpointing are driven by the
+ * Migration filename prefixes are the at-a-glance ordering signal for the
+ * migrations directory. Execution order and checkpointing are driven by the
  * `migrationSteps` array in `steps.ts` (checkpointed by function name), so a
  * duplicate prefix does not break installs — but it makes two unrelated
  * migrations read as one step and hides where each sits in the sequence. The
@@ -51,7 +52,7 @@ const FROZEN_DUPLICATE_PREFIX_GROUPS: Record<string, readonly string[]> = {
 const MIGRATION_FILE_PATTERN = /^(\d+[a-z]?)-.+\.ts$/;
 
 function collectPrefixGroups(): Map<string, string[]> {
-  const migrationsDir = import.meta.dir;
+  const migrationsDir = join(import.meta.dir, "migrations");
   const groups = new Map<string, string[]>();
   for (const fileName of readdirSync(migrationsDir).sort()) {
     if (fileName.endsWith(".test.ts")) {

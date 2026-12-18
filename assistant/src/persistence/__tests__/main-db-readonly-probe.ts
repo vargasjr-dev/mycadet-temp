@@ -2,7 +2,7 @@
  * Subprocess probe for the main DB's read-only connection posture — the
  * resource monitor's shape: reads through the dedicated read-only connection
  * work, writes through it fail loudly instead of contending for the write
- * lock. Spawned by `main-db-readonly.test.ts` with CADET_WORKSPACE_DIR
+ * lock. Spawned by `db-connection.test.ts` with CADET_WORKSPACE_DIR
  * pointing at a fresh temp workspace, so the process-scoped posture and
  * connection singletons never leak into the test runner process.
  *
