@@ -26,6 +26,7 @@ import {
   evictConversationsForReload,
   getOrCreateConversation,
   isSameIncarnation,
+  startConversationStore,
   withoutTurnScopedTransport,
 } from "./conversation-store.js";
 import type { ConversationCreateOptions } from "./handlers/shared.js";
@@ -522,6 +523,17 @@ function register(
   setConversation(id, fake);
   return fake;
 }
+
+test("stopping the store disposes and unregisters active conversations", () => {
+  const stop = startConversationStore();
+  const conversation = register("shutdown", {
+    processing: false,
+    queued: false,
+  });
+  stop();
+  expect(conversation.disposed).toBe(true);
+  expect(conversationCount()).toBe(0);
+});
 
 describe("evictConversationsForReload", () => {
   const manager = getSubagentManager();

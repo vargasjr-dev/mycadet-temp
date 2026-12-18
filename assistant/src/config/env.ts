@@ -67,20 +67,6 @@ export function getGatewayInternalBaseUrl(): string {
   return str("GATEWAY_INTERNAL_URL") ?? `http://127.0.0.1:${getGatewayPort()}`;
 }
 
-// ── Ingress ──────────────────────────────────────────────────────────────────
-
-let _ingressPublicBaseUrl: string | undefined;
-
-/** Read the ingress public base URL (module-level state, mutated at runtime by config handlers). */
-export function getIngressPublicBaseUrl(): string | undefined {
-  return _ingressPublicBaseUrl;
-}
-
-/** Set or clear the ingress public base URL (used by config handlers). */
-export function setIngressPublicBaseUrl(value: string | undefined): void {
-  _ingressPublicBaseUrl = value;
-}
-
 // ── Runtime HTTP ─────────────────────────────────────────────────────────────
 
 export function getRuntimeHttpPort(): number {

@@ -31,10 +31,7 @@ import {
 } from "../tools/background-tool-registry.js";
 import { getLogger } from "../util/logger.js";
 import { describeScheduleSource } from "../util/schedule-source-key.js";
-import {
-  createWorkerSupervisor,
-  type WorkerSupervisor,
-} from "../util/worker-process.js";
+import { createWorkerSupervisor } from "../util/worker-process.js";
 import { runWatchersOnce } from "../watcher/engine.js";
 import { normalizeCapabilityManifest } from "../workflows/capabilities.js";
 import { getWorkflowRunManager } from "../workflows/run-manager.js";
@@ -507,12 +504,6 @@ function resolveScheduleProviderScope(job: ScheduleJob): string | undefined {
   }
 }
 
-/** The running scheduler, retained so shutdown can stop it. */
-let instance: SchedulerHandle | null = null;
-
-/** The schedule worker liveness watchdog, disposed by {@link stopScheduler}. */
-let scheduleWorkerSupervisor: WorkerSupervisor | null = null;
-
 /**
  * Notify the user once per outage when the worker cannot be respawned after
  * repeated attempts, so schedules being paused is not silent. A stable
@@ -557,7 +548,7 @@ export function startScheduler(): StopTask {
   // and nothing respawned it, so schedules could stop for days silently. Probe
   // and respawn off the existing tick — recovery latency drops from days to
   // ~one tick. Detects process death, not a wedged-but-alive worker.
-  scheduleWorkerSupervisor = createWorkerSupervisor({
+  const scheduleWorkerSupervisor = createWorkerSupervisor({
     label: "Schedule worker",
     probe: probeScheduleWorker,
     respawn: spawnScheduleWorkerProcess,
@@ -595,7 +586,7 @@ export function startScheduler(): StopTask {
     try {
       // Respawn the schedule worker if it has died (fire-and-forget; never
       // throws). Idempotent — a live PID file short-circuits to alreadyRunning.
-      void scheduleWorkerSupervisor?.ensureAlive();
+      void scheduleWorkerSupervisor.ensureAlive();
       await runScheduleOnce();
     } catch (err) {
       log.error({ err }, "Schedule tick failed");
@@ -610,39 +601,13 @@ export function startScheduler(): StopTask {
   timer.unref();
   void tick();
 
-  instance = {
-    async runOnce(): Promise<number> {
-      return runScheduleOnce();
-    },
-    async runDueWorkOnce(
-      options?: SchedulerRunDueWorkOptions,
-    ): Promise<SchedulerDueWorkResult> {
-      return runScheduleDueWorkOnce(options);
-    },
-    stop(): void {
-      stopped = true;
-      clearInterval(timer);
-    },
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    // Disarm respawns before signalling the worker, including in-flight ones.
+    scheduleWorkerSupervisor.dispose();
+    stopScheduleWorker();
   };
-
-  return instance.stop;
-}
-
-/**
- * Stop the running scheduler if one was started, and SIGTERM the schedule
- * worker process if one is running.
- */
-export function stopScheduler(): void {
-  // Stop the tick FIRST so no tick can respawn the worker we are about to kill.
-  if (instance) {
-    instance.stop();
-    instance = null;
-  }
-  // No further respawns; a respawn already in flight kills its child on resolve.
-  scheduleWorkerSupervisor?.dispose();
-  scheduleWorkerSupervisor = null;
-  // Then SIGTERM the running worker via its PID file.
-  stopScheduleWorker();
 }
 
 export async function runScheduleOnce(): Promise<number> {

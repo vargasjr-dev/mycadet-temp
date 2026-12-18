@@ -4,6 +4,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import {
+  beginShutdown,
+  resetReadinessForTest,
+} from "../daemon/daemon-readiness.js";
 import { emitError } from "../daemon/startup-error.js";
 import {
   startRuntimeHttpServer,
@@ -20,6 +24,7 @@ describe("runtime HTTP port collision", () => {
   const originalPort = process.env.RUNTIME_HTTP_PORT;
 
   afterEach(async () => {
+    resetReadinessForTest();
     await stopRuntimeHttpServer();
     if (originalPort === undefined) {
       delete process.env.RUNTIME_HTTP_PORT;
@@ -127,10 +132,15 @@ describe("runtime HTTP port collision", () => {
     process.env.RUNTIME_HTTP_PORT = String(freePort);
 
     // WHEN the daemon starts its runtime HTTP server
-    await startRuntimeHttpServer();
+    const stop = await startRuntimeHttpServer();
+    expect(stop).toBe(stopRuntimeHttpServer);
 
     // THEN the server answers its liveness probe
     const response = await fetch(`http://127.0.0.1:${freePort}/healthz`);
     expect(response.status).toBe(200);
+
+    beginShutdown();
+    const draining = await fetch(`http://127.0.0.1:${freePort}/x/example`);
+    expect(draining.status).toBe(503);
   });
 });

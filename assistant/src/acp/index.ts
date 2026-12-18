@@ -3,7 +3,7 @@ export type { AcpAgentConfig, AcpSessionState } from "./types.js";
 import { getConfig } from "../config/loader.js";
 import { AcpSessionManager } from "./session-manager.js";
 
-/** Singleton AcpSessionManager instance shared across the daemon. */
+/** Singleton AcpSessionManager instance shared across the Assistant. */
 let manager: AcpSessionManager | null = null;
 
 /**
@@ -18,22 +18,11 @@ export function getAcpSessionManager(): AcpSessionManager {
   return manager;
 }
 
-/**
- * Returns the existing AcpSessionManager singleton, or null when none has been
- * created yet. Use this on cleanup hot paths (e.g. cancelling a conversation)
- * that must not spin up a manager just to discover there are no sessions to
- * act on.
- */
-export function peekAcpSessionManager(): AcpSessionManager | null {
-  return manager;
-}
-
-/**
- * Disposes the singleton AcpSessionManager and nulls the reference.
- */
-export function disposeAcpSessionManager(): void {
-  if (manager) {
-    manager.dispose();
+/** Reconcile stale sessions at boot, even if no new ACP session is opened. */
+export function startAcpSessionManager(): () => void {
+  const sessions = getAcpSessionManager();
+  return () => {
+    sessions.dispose();
     manager = null;
-  }
+  };
 }

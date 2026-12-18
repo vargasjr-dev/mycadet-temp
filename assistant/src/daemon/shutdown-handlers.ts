@@ -1,21 +1,17 @@
 import { type StopTask } from "@mycadet/shared/lifecycle";
 
-import { stopMcpServerManager } from "../mcp/manager.js";
 import {
   runAsyncSqlite,
   spawnDetachedWalCheckpoint,
 } from "../persistence/db-async-query.js";
 import { getSqlite, isDbOpen, resetDb } from "../persistence/db-connection.js";
-import { shutdownEmbeddingBackends } from "../persistence/embeddings/embedding-backend.js";
-import { stopQdrantManager } from "../persistence/embeddings/qdrant-manager.js";
-import { stopRouteHost } from "../routes/control.js";
-import { stopRuntimeHttpServer } from "../runtime/http-server.js";
-import { stopScheduler } from "../schedule/scheduler.js";
-import { browserManager } from "../tools/browser/browser-manager.js";
 import { getLogger } from "../util/logger.js";
-import { getEnrichmentService } from "../workspace/commit-message-enrichment-service.js";
 import { cleanupPidFileIfOwner } from "./daemon-control.js";
-import { isStartupComplete } from "./daemon-readiness.js";
+import {
+  beginShutdown,
+  isShuttingDown,
+  isStartupComplete,
+} from "./daemon-readiness.js";
 import { stopDiskPressureGuardForLifecycle } from "./disk-pressure-guard-lifecycle.js";
 import { stopEventLoopWatchdog } from "./event-loop-watchdog.js";
 import { stopOrphanReaper } from "./orphan-reaper.js";
@@ -33,7 +29,6 @@ export function stopBackgroundServices(): void {
   stopEventLoopWatchdog();
 }
 
-let shuttingDown = false;
 let forcingExit = false;
 
 function reportStopError(err: unknown): void {
@@ -47,10 +42,10 @@ function reportStopError(err: unknown): void {
 let exitCode = 0;
 
 async function shutdown(): Promise<void> {
-  if (shuttingDown) {
+  if (isShuttingDown()) {
     return;
   }
-  shuttingDown = true;
+  beginShutdown();
 
   // Force exit if graceful shutdown takes too long.
   // Set this BEFORE awaiting heartbeat stop so it covers all
@@ -59,7 +54,7 @@ async function shutdown(): Promise<void> {
   // 30s budget: 15s reserved for Meet session teardown
   // (`MeetSessionManager.shutdownAll`), up to
   // `EMBEDDING_SHUTDOWN_BUDGET_MS` for reaping the embedding worker
-  // subprocesses, plus ~5s for the remaining daemon work (workspace commits,
+  // subprocesses, plus ~5s for the remaining Assistant work (workspace commits,
   // server drain, enrichment, telemetry, mcp, qdrant, sqlite checkpoint).
   // Without a live Meet session the rest of the shutdown routinely completes
   // in under a second, so this only changes behavior for the stuck-shutdown
@@ -86,41 +81,6 @@ async function shutdown(): Promise<void> {
   await drainStopTasks(shutdownTasks, "graceful", reportStopError);
   clearTimeout(forceTimer);
   process.exit(exitCode);
-}
-
-export async function stopRemainingServices(): Promise<void> {
-  // Flush in-flight enrichment jobs so shutdown commit notes are not dropped.
-  // The enrichment service's shutdown() drains active jobs and discards pending ones.
-  try {
-    await getEnrichmentService().shutdown();
-  } catch (err) {
-    log.warn({ err }, "Enrichment service shutdown failed (non-fatal)");
-  }
-
-  await stopRuntimeHttpServer();
-  await browserManager.closeAllPages();
-  stopScheduler();
-
-  // Stop the route host process if it's running (spawned at boot, via the CLI,
-  // or lazily on a request) so it isn't orphaned past daemon shutdown.
-  stopRouteHost();
-
-  try {
-    await stopMcpServerManager();
-  } catch (err) {
-    log.warn({ err }, "MCP server manager shutdown failed (non-fatal)");
-  }
-
-  // Local embedding backends own an ONNX worker subprocess each. Nothing else
-  // reaps them, so without this they outlive the daemon holding ~570 MB apiece
-  // until the next boot happens to reclaim them (JARVIS-1125).
-  try {
-    await shutdownEmbeddingBackends();
-  } catch (err) {
-    log.warn({ err }, "Embedding backend shutdown failed (non-fatal)");
-  }
-
-  await stopQdrantManager();
 }
 
 export async function stopDatabase(): Promise<void> {
@@ -188,7 +148,7 @@ export async function stopDatabase(): Promise<void> {
  * this path does only the work that matters mid-boot: fold the WAL when the
  * DB is already open (detached, so the fold survives the exit) and remove
  * the PID file when this process wrote it — ownership-checked so a duplicate
- * daemon exiting early never deletes the live daemon's PID file.
+ * Assistant process exiting early never deletes the live Assistant's PID file.
  */
 export function exitDuringStartup(code: number): void {
   if (isDbOpen()) {
@@ -226,7 +186,7 @@ function handleFatalError(err: unknown, message: string): void {
  * work — a boot that inherits a large WAL can spend minutes in DB init, and
  * without handlers a SIGTERM in that window is the default hard kill (no WAL
  * fold, no PID cleanup). Handlers stay in the minimal `exitDuringStartup`
- * mode until `setStartupComplete()` marks the daemon ready; from then on
+ * mode until `setStartupComplete()` marks the Assistant ready; from then on
  * signals run the full graceful `shutdown()`.
  */
 export function installShutdownHandlers(shutdownTasksRef: StopTask[]): void {

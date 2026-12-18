@@ -4,7 +4,9 @@
  * The worker-control module is mocked so the test pins only the delegation, not
  * the process teardown.
  */
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
+
+import { createQdrantManager } from "../../../persistence/embeddings/qdrant-manager.js";
 
 const stopCalls = { count: 0 };
 mock.module("./worker-control.js", () => ({
@@ -21,11 +23,15 @@ mock.module("./skill-md-mtime-poll.js", () => ({
 const memoryShutdown = (await import("./hooks/shutdown.js")).default;
 
 describe("memory shutdown hook", () => {
-  test("stops the memory jobs worker process", async () => {
+  test("stops the memory jobs worker and Qdrant", async () => {
+    const manager = createQdrantManager({ url: "http://127.0.0.1:6333" });
+    const stop = spyOn(manager, "stop").mockResolvedValue(undefined);
     await memoryShutdown({
       assistantVersion: "0.0.0-test",
       reason: "shutdown",
     });
     expect(stopCalls.count).toBe(1);
+    expect(stop).toHaveBeenCalledTimes(1);
+    stop.mockRestore();
   });
 });

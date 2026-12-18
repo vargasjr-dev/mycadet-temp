@@ -31,6 +31,7 @@ function startResult(servers: unknown[] = []) {
   };
 }
 
+const stopManager = jest.fn(async () => {});
 const start = jest.fn(async () => startResult());
 
 mock.module("./manager.js", () => ({
@@ -40,7 +41,7 @@ mock.module("./manager.js", () => ({
     callTool: jest.fn(),
     getClient: () => undefined,
   }),
-  stopMcpServerManager: jest.fn(async () => {}),
+  stopMcpServerManager: stopManager,
 }));
 
 // Plugin-declared servers are read off disk, so leaving this real would make
@@ -100,6 +101,7 @@ function workspaceConfigWith(serverId: string) {
 
 afterEach(() => {
   start.mockClear();
+  stopManager.mockClear();
   setWorkspaceMcp({});
   __resetRegistryForTesting();
 });
@@ -116,10 +118,11 @@ describe("startConfiguredMcpServers", () => {
     expect(getTool("mcp__fastmail__search_email")).toBeDefined();
   });
 
-  test("does nothing when no servers are configured", async () => {
-    await startConfiguredMcpServers();
-
+  test("registers cleanup for later reloads even when no servers are configured", async () => {
+    const stop = await startConfiguredMcpServers();
     expect(start).not.toHaveBeenCalled();
+    await stop();
+    expect(stopManager).toHaveBeenCalledTimes(1);
   });
 
   test("a server that cannot be started leaves the process running", async () => {

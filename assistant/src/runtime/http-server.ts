@@ -1,9 +1,10 @@
 /**
  * Optional HTTP server that exposes the canonical runtime API.
  *
- * Runs in the same process as the daemon. Always started on the
+ * Runs in the same process as the Assistant. Always started on the
  * configured port (default: 7821).
  */
+import type { StopTask } from "@mycadet/shared/lifecycle";
 import type { ServerWebSocket } from "bun";
 
 import {
@@ -26,6 +27,7 @@ import { trackDaemonActivity } from "../daemon/activity-trail.js";
 import {
   getDbMigrationReadiness,
   isDbMigrationGateBypassed,
+  isShuttingDown,
 } from "../daemon/daemon-readiness.js";
 import { processMessage } from "../daemon/process-message.js";
 import { makeAddrInUseError } from "../daemon/startup-error.js";
@@ -406,7 +408,7 @@ export class RuntimeHttpServer {
                       guardianPrincipalId: data.guardianPrincipalId,
                     }
                   : {}),
-                // Lets the daemon hang up on a client that stopped answering.
+                // Lets the Assistant hang up on a client that stopped answering.
                 // A normal close (not a retryable one) so the client ends the
                 // call rather than reconnecting into a session that is gone.
                 close: () => {
@@ -622,7 +624,7 @@ export class RuntimeHttpServer {
     // binds early in startup (so /healthz answers ASAP) — before DB migrations
     // run. The sweeps touch the ORM (retry sweep → processMessage, guardian
     // expiry, profile reaper), so starting them now would race async migrations
-    // and hit "no such table". The daemon calls
+    // and hit "no such table". The Assistant calls
     // startRuntimeHttpServerBackgroundSweeps() only after migrations settle
     // (success or failed degraded mode).
 
@@ -660,7 +662,7 @@ export class RuntimeHttpServer {
    * Start background sweep timers: retry sweep for failed channel events,
    * the guardian-request expiry sweep, and the inference-profile session reaper.
    *
-   * These all touch the ORM, so the daemon defers this until DB migrations
+   * These all touch the ORM, so the Assistant defers this until DB migrations
    * have settled — successfully or in the failed degraded mode, where the DB
    * is open and the expiry/reaper maintenance still applies. Idempotent —
    * safe to call once per settle; repeat calls are no-ops.
@@ -768,6 +770,9 @@ export class RuntimeHttpServer {
     req: Request,
     server: ReturnType<typeof Bun.serve>,
   ): Promise<Response> {
+    if (isShuttingDown()) {
+      return new Response("Assistant is shutting down", { status: 503 });
+    }
     server.timeout(req, 1800);
     // Skip request logging entirely for the bare-bones liveness/readiness
     // probes Bun's load balancer hits — these don't go through the
@@ -927,7 +932,7 @@ export class RuntimeHttpServer {
   }
 
   /**
-   * Gate for the gateway-proxied WebSocket upgrades. The daemon verifies no
+   * Gate for the gateway-proxied WebSocket upgrades. The Assistant verifies no
    * tokens; the gateway authenticates the client at its edge and dials
    * upstream asserting its own service identity in `x-cadet-*` headers
    * (re-derived from verified claims, never passed through). The private-
@@ -1136,33 +1141,34 @@ export class RuntimeHttpServer {
 let instance: RuntimeHttpServer | null = null;
 
 /**
- * Start the runtime HTTP server singleton early in daemon startup so /healthz
+ * Start the runtime HTTP server singleton early in Assistant startup so /healthz
  * answers ASAP.
  *
  * An occupied address (`EADDRINUSE`) aborts startup: whatever holds the port
  * owns every HTTP client of this workspace, including the gateway proxy that
- * fronts `/v1/*`. Continuing would leave a daemon that answers IPC (so `cadet
+ * fronts `/v1/*`. Continuing would leave an Assistant that answers IPC (so `cadet
  * ps` and platform status read healthy) while every proxied HTTP route 502s
  * against a foreign listener. Any other bind failure (permission denied, fd
  * exhaustion) is non-fatal, logged with the singleton left unset.
  */
-export async function startRuntimeHttpServer(): Promise<void> {
+export async function startRuntimeHttpServer(): Promise<StopTask | void> {
   const port = getRuntimeHttpPort();
   const hostname = getRuntimeHttpHost();
-  log.info({ port }, "Daemon startup: starting runtime HTTP server");
+  log.info({ port }, "Assistant startup: starting runtime HTTP server");
   const server = new RuntimeHttpServer({ port, hostname });
   try {
     await server.start();
     instance = server;
     log.info(
       { port, hostname },
-      "Daemon startup: runtime HTTP server listening",
+      "Assistant startup: runtime HTTP server listening",
     );
+    return stopRuntimeHttpServer;
   } catch (err) {
     if (getErrorCode(err) === "EADDRINUSE") {
       log.error(
         { err, port, hostname },
-        "Runtime HTTP port already in use, aborting startup to avoid an HTTP-blind daemon",
+        "Runtime HTTP port already in use, aborting startup because the Assistant needs HTTP",
       );
       throw makeAddrInUseError(
         `Runtime HTTP port ${hostname}:${port} is already in use by another process. Stop it, or set RUNTIME_HTTP_PORT to a free port.`,
@@ -1178,7 +1184,7 @@ export async function startRuntimeHttpServer(): Promise<void> {
 
 /**
  * Start the runtime HTTP server's ORM-touching background sweeps. Called by the
- * daemon once DB migrations have settled — on success, or in the failed
+ * Assistant once DB migrations have settled — on success, or in the failed
  * degraded mode where the DB opened and maintenance (guardian approval/action
  * expiry, profile reaping) must still run; the retry sweep additionally skips
  * its cycles while readiness is unready. Never called before migrations settle,

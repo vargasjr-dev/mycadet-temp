@@ -4,8 +4,8 @@
  * Boots the Qdrant vector store, reconciles the embedding-identity and v2
  * concept-page collections, runs the PKB and BM25 reconciles, and seeds the
  * capability graph. Kicked off fire-and-forget from the memory plugin's `init`
- * hook during daemon plugin bootstrap (after the runtime HTTP server is up), so
- * the daemon accepts requests without waiting on Qdrant. Each step contains its
+ * hook during Assistant plugin bootstrap (after the runtime HTTP server is up), so
+ * the Assistant accepts requests without waiting on Qdrant. Each step contains its
  * own failure so a memory-subsystem problem never blocks boot.
  *
  * Job-handler registration happens in the plugin's `init` hook, synchronously,
@@ -65,7 +65,7 @@ export async function runMemoryStartup(config: AssistantConfig): Promise<void> {
   // ---- shared infra ----
   // Boot the Qdrant process every tier's vector work sits on.
   const qdrantUrl = resolveQdrantUrl();
-  log.info({ qdrantUrl }, "Daemon startup: initializing Qdrant");
+  log.info({ qdrantUrl }, "Assistant startup: initializing Qdrant");
   const manager = createQdrantManager({ url: qdrantUrl });
   const QDRANT_START_MAX_ATTEMPTS = 3;
   let qdrantStarted = false;
@@ -245,12 +245,12 @@ export async function runMemoryStartup(config: AssistantConfig): Promise<void> {
 
   // ---- shared infra ----
   // `startMemoryJobsWorker` spawns the out-of-process memory worker as a child
-  // of the daemon; it is the sole drainer of the memory job queue. Shutdown
+  // of the Assistant; it is the sole drainer of the memory job queue. Shutdown
   // stops it — see shutdown-handlers.ts and the memory plugin's `shutdown`
   // hook. The job handlers were registered synchronously by the plugin's `init`
   // hook before this function was kicked off, so the dispatch table is
   // populated before the worker's first claim.
-  log.info("Daemon startup: starting memory worker");
+  log.info("Assistant startup: starting memory worker");
   startMemoryJobsWorker();
 
   // Seed capability graph nodes (new memory graph system). All-tier, not v1:

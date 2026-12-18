@@ -13,7 +13,6 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { setIngressPublicBaseUrl } from "../../config/env.js";
 import { setDbReady } from "../../daemon/daemon-readiness.js";
 import {
   getWorkspacePluginsDir,
@@ -198,11 +197,9 @@ describe("public URL", () => {
     setDbReady(true);
     server = new RuntimeHttpServer({ port: 0 });
     await server.start();
-    setIngressPublicBaseUrl(`http://127.0.0.1:${server.actualPort}`);
   });
 
   afterEach(async () => {
-    setIngressPublicBaseUrl(undefined);
     await server.stop();
   });
 

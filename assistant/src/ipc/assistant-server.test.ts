@@ -13,6 +13,8 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import {
+  beginShutdown,
+  resetReadinessForTest,
   setDbMigrating,
   setDbMigrationFailed,
   setDbReady,
@@ -27,8 +29,8 @@ import {
 import { RouteResponse } from "../runtime/routes/types.js";
 import {
   AssistantIpcServer,
-  buildDbMigrationGateResponse,
   buildIpcErrorResponse,
+  buildReadinessGateResponse,
   injectLocalActorHeader,
   type IpcResponse,
   planIpcResult,
@@ -206,14 +208,20 @@ describe("AssistantIpcServer result classification", () => {
  */
 
 function gate(method: string): IpcResponse | null {
-  return buildDbMigrationGateResponse(method, "req-1");
+  return buildReadinessGateResponse(method, "req-1");
 }
 
 describe("AssistantIpcServer DB migration readiness gate", () => {
   afterEach(() => {
     // Readiness is process-global module state; restore the ready default so it
     // does not leak into other tests.
-    setDbReady(true);
+    resetReadinessForTest();
+  });
+
+  test("rejects new work during shutdown but permits cancellation", () => {
+    beginShutdown();
+    expect(gate("routes_worker_start")?.statusCode).toBe(503);
+    expect(gate("$cancel")).toBeNull();
   });
 
   test("refuses ORM-touching methods with a retryable 503 while migrating", () => {

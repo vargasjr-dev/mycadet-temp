@@ -4,21 +4,18 @@ process.title = "cadet-assistant";
 import { type StopTask, type Task } from "@mycadet/shared/lifecycle";
 import { config as dotenvConfig } from "dotenv";
 
-import { disposeAcpSessionManager } from "./acp/index.js";
+import { startAcpSessionManager } from "./acp/index.js";
 import { startAppPinReconcileSweep } from "./apps/app-pin-reconciler.js";
 import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
 import { reconcileCallsOnStartup } from "./calls/call-recovery.js";
 import { TwilioVoiceProvider } from "./calls/twilio-provider.js";
 import { expireInteractionBoundGuardianRequests } from "./channels/gateway-guardian-requests.js";
-import { isCloudClientConfigured } from "./cloud/client.js";
 import { syncWorkspaceIdentityToPlatform } from "./cloud/sync-identity.js";
-import { setIngressPublicBaseUrl, validateEnv } from "./config/env.js";
-import { getConfig } from "./config/loader.js";
+import { validateEnv } from "./config/env.js";
 import { seedInferenceProfiles } from "./config/seed-inference-profiles.js";
 import { initializeCesClient } from "./credential-execution/ces-runtime.js";
 import { startConfigWatcher } from "./daemon/config-watcher.js";
-import { startConversationEvictor } from "./daemon/conversation-evictor.js";
-import { stopConversations } from "./daemon/conversation-store.js";
+import { startConversationStore } from "./daemon/conversation-store.js";
 import { startPidFile } from "./daemon/daemon-control.js";
 import {
   setDbMigrating,
@@ -39,12 +36,12 @@ import {
   installShutdownHandlers,
   stopBackgroundServices,
   stopDatabase,
-  stopRemainingServices,
 } from "./daemon/shutdown-handlers.js";
 import { emitError } from "./daemon/startup-error.js";
 import { startHeartbeatService } from "./heartbeat/heartbeat-service.js";
 import { backfillRelationshipStateIfMissing } from "./home/relationship-state-writer.js";
 import { startCliIpcServer } from "./ipc/assistant-server.js";
+import { startConfiguredMcpServers } from "./mcp/startup.js";
 import { startMonitoring } from "./monitoring/control.js";
 import { recordDaemonBootTime } from "./monitoring/daemon-boot-time.js";
 import { backfillManualTokenConnections } from "./oauth/manual-token-connection.js";
@@ -68,18 +65,20 @@ import {
 import { markCurrentProcessAsMain } from "./runtime/process-role.js";
 import { startScheduler } from "./schedule/scheduler.js";
 import { startSubagentManager } from "./subagent/manager.js";
+import { startBrowserManager } from "./tools/browser/browser-manager.js";
 import {
   ensureDataDir,
   getDotEnvPath,
   getWorkspaceDir,
 } from "./util/layout.js";
-import { applyModuleLogLevels, getLogger, initLogger } from "./util/logger.js";
+import { getLogger } from "./util/logger.js";
 import { DAEMON_OOM_SCORE_ADJ, setOomScoreAdj } from "./util/oom-priority.js";
 import { APP_VERSION } from "./version.js";
 import { drainOrphanedWatchTimelineEntries } from "./watch/watch-timeline.js";
 import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { ensureByokDefaultProfiles } from "./workspace/byok-default-profile-ensure.js";
+import { startCommitEnrichmentService } from "./workspace/commit-message-enrichment-service.js";
 import { ensureCompleteCustomProfiles } from "./workspace/custom-profile-ensure.js";
 import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
 import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
@@ -91,12 +90,12 @@ function loadDotEnv(): void {
 }
 
 async function main(): Promise<void> {
-  // Identify this process as the daemon before anything can publish: it owns
+  // Identify this process as the Assistant before anything can publish: it owns
   // the event hub real clients subscribe to, so plugin-facing publishes made
-  // here fan out locally rather than routing to a daemon over IPC.
+  // here fan out locally rather than routing to the Assistant over IPC.
   markCurrentProcessAsMain();
   // Before the first spawn: every child inherits this value and resets its
-  // own, so the kernel OOM killer takes a tool or worker before the daemon.
+  // own, so the kernel OOM killer takes a tool or worker before the Assistant.
   const oomProtected = setOomScoreAdj(DAEMON_OOM_SCORE_ADJ);
 
   const startupStartedAt = Date.now();
@@ -141,21 +140,59 @@ async function main(): Promise<void> {
     );
   }
 
-  // Start the runtime HTTP server early so /healthz answers ASAP. Throws on
-  // EADDRINUSE to abort startup: another process holds the port every HTTP
-  // client (and the gateway's /v1/* proxy) targets, so an IPC-only daemon
-  // would look healthy while all HTTP traffic 502s.
-  await startRuntimeHttpServer();
+  // The PID stays published until all other tasks have drained.
+  const tasks: Task[] = [
+    startPidFile,
+    () => stopBackgroundServices,
+    () => stopDatabase,
+    startBrowserManager,
+    // Serve health probes while migrations run. Drain HTTP before SQLite.
+    startRuntimeHttpServer,
+    initializeWorkspace,
+    startCommitEnrichmentService,
+    initializeCesClient,
+    // The monitor commits pending workspace changes after conversations drain.
+    startMonitoring,
+    startConversationStore,
+    initializePlugins,
+    initializeProviders,
+    syncWorkspaceIdentityToPlatform,
+    syncAvatarToCloud,
+    startCliIpcServer,
+    startConfiguredMcpServers,
+    startConfigWatcher,
+    startDiskPressureGuardForLifecycle,
+    startResourcePressureGuardForLifecycle,
+    startOrphanReaper,
+    startEventLoopWatchdog,
+    startWorkflowManager,
+    startAcpSessionManager,
+    startSubagentManager,
+    startAppPinReconcileSweep,
+    startScheduler,
+    startLexicalBackfillOnUpgrade,
+    startRouteHost,
+    startHeartbeatService,
+    startResumeConversations,
+    startWatcherEngine,
+    // A cold embedding runtime download can take minutes.
+    startEmbeddingRuntimeManager,
+  ];
 
-  // Warms the configured-probe cache (credential reads only, no DB). Fired
-  // immediately after the transport binds, ahead of DB init and readiness,
-  // so an urgent signal arriving the moment requests are admitted is not
-  // decided on an empty cache.
-  void isCloudClientConfigured().catch((err) =>
-    log.warn({ err }, "Platform configured-probe warmup failed"),
-  );
+  for (const task of tasks) {
+    const stop = await task();
+    if (stop) {
+      shutdownTasks.push(stop);
+    }
+  }
 
-  log.info("Daemon startup: initializing DB");
+  setStartupComplete();
+
+  log.info({ durationMs: Date.now() - startupStartedAt }, "Assistant started");
+}
+
+async function initializeWorkspace(): Promise<void> {
+  log.info("Assistant startup: initializing DB");
   ensurePromptFiles();
 
   // DB must be initialized before workspace migrations because some
@@ -163,11 +200,10 @@ async function main(): Promise<void> {
   // depend on DB migrations having run (e.g. the inline-attachment-to-disk
   // backfill that populates attachment filePaths).
   //
-  // The daemon continues in a degraded state on either DB failure mode:
+  // The Assistant continues in a degraded state on either DB failure mode:
   // (a) initializeDb() throws (e.g. the DB can't be opened), or (b) the DB
   // opens but one or more migrations failed (initializeDb resolves with
-  // migrationsOk:false rather than throwing, per the daemon-never-blocks
-  // philosophy). In both cases DB-dependent features won't work, but the
+  // migrationsOk:false). In both cases DB-dependent features won't work, but the
   // HTTP server and config-based subsystems still start so the process remains
   // reachable for diagnostics. The trivial /healthz probe stays green while
   // detailed health reports the migration state, and /readyz fails only when
@@ -212,7 +248,7 @@ async function main(): Promise<void> {
       validationError: initResult.validationError,
     };
     if (migrationsOk) {
-      log.info("Daemon startup: DB initialized");
+      log.info("Assistant startup: DB initialized");
     } else {
       setDbMigrationFailed(undefined, migrationFailureDetails);
     }
@@ -223,7 +259,7 @@ async function main(): Promise<void> {
           deferredMigrations: initResult.deferredMigrations,
           validationError: initResult.validationError,
         },
-        "Daemon startup: DB migrations failed; /readyz will remain unready",
+        "Assistant startup: DB migrations failed; /readyz will remain unready",
       );
     }
     // Migrations have settled (successfully or in the failed degraded mode),
@@ -261,13 +297,16 @@ async function main(): Promise<void> {
       getWorkspaceDir(),
       WORKSPACE_MIGRATIONS,
     );
-    log.info(migrationSummary, "Daemon startup: workspace migrations complete");
+    log.info(
+      migrationSummary,
+      "Assistant startup: workspace migrations complete",
+    );
 
     // Migrations (DB + workspace) have settled — open the readiness gate the
     // transports' migration gates and the gateway's boot wait read. Without
     // this flip the latch keeps the boot's "running" state for the process
     // lifetime, so every migration-gated surface (the gateway's 300s wait,
-    // guardian leases) 503s forever on a fresh boot even though the daemon
+    // guardian leases) 503s forever on a fresh boot even though the Assistant
     // is perfectly healthy (PR QA 47535668536: the gateway polled a healthy
     // assistant reporting "running" until its deadline).
     if (migrationsSettledOk) {
@@ -389,7 +428,7 @@ async function main(): Promise<void> {
     // Expire interaction-bound guardian requests (tool_approval,
     // pending_question) left over from before this process started: their
     // in-memory pending-interaction session references are gone, so they
-    // can never be completed. Daemon-keyed by design: the daemon triggers
+    // can never be completed. The Assistant triggers
     // the gateway op at its own boot, and the gateway never runs it on its
     // own restart. Persistent kinds (access_request, tool_grant_request) are
     // never touched here, whatever their deadline: their expiry belongs to
@@ -397,7 +436,7 @@ async function main(): Promise<void> {
     // requester-notice fan-out, and the dedupe reads are deadline-aware so
     // a past-deadline row waiting for the sweep suppresses nothing.
     //
-    // Startup must not block on the gateway (daemon startup philosophy):
+    // Startup must not block on the gateway:
     // on failure the periodic sweep still reaps time-expired rows, and
     // decide paths reject interaction-bound strays via pendingInteractions.
     try {
@@ -468,79 +507,6 @@ async function main(): Promise<void> {
       "Custom profile materialization ensure pass failed — continuing startup",
     );
   }
-
-  log.info("Assistant startup: loading config");
-  const config = getConfig();
-
-  // Seed module-level ingress state from the workspace config so that
-  // getIngressPublicBaseUrl() returns the correct value immediately after
-  // startup (before any handleIngressConfig("set") call). Without this,
-  // code paths that read the module-level state directly (e.g. session-slash
-  // pairing info) would see undefined until an explicit set.
-  if (config.ingress.enabled && config.ingress.publicBaseUrl) {
-    setIngressPublicBaseUrl(config.ingress.publicBaseUrl);
-    log.info(
-      { url: config.ingress.publicBaseUrl },
-      "Daemon startup: seeded ingress URL from workspace config",
-    );
-  }
-
-  if (config.logFile.dir) {
-    initLogger({
-      dir: config.logFile.dir,
-      retentionDays: config.logFile.retentionDays,
-    });
-  }
-
-  // Log-level overrides from config apply at boot and hot-apply on change
-  // (config-watcher). The http-request default lives in the logger itself.
-  applyModuleLogLevels(config.logFile?.levels);
-
-  // The PID stays published until all other tasks have drained.
-  const tasks: Task[] = [
-    startPidFile,
-    () => stopBackgroundServices,
-    () => stopDatabase,
-    () => stopRemainingServices,
-    initializeCesClient,
-    // The monitor commits pending workspace changes after conversations drain.
-    startMonitoring,
-    () => stopConversations,
-    initializePlugins,
-    initializeProviders,
-    syncWorkspaceIdentityToPlatform,
-    syncAvatarToCloud,
-    startCliIpcServer,
-    startConfigWatcher,
-    startConversationEvictor,
-    startDiskPressureGuardForLifecycle,
-    startResourcePressureGuardForLifecycle,
-    startOrphanReaper,
-    startEventLoopWatchdog,
-    startWorkflowManager,
-    () => disposeAcpSessionManager,
-    startSubagentManager,
-    startAppPinReconcileSweep,
-    startScheduler,
-    startLexicalBackfillOnUpgrade,
-    startRouteHost,
-    startHeartbeatService,
-    startResumeConversations,
-    startWatcherEngine,
-    // A cold embedding runtime download can take minutes.
-    startEmbeddingRuntimeManager,
-  ];
-
-  for (const task of tasks) {
-    const stop = await task();
-    if (stop) {
-      shutdownTasks.push(stop);
-    }
-  }
-
-  setStartupComplete();
-
-  log.info({ durationMs: Date.now() - startupStartedAt }, "Assistant started");
 }
 
 main().catch((err) => {

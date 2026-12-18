@@ -45,6 +45,7 @@ import {
 import {
   getDbMigrationReadiness,
   isDbMigrationGateBypassed,
+  isShuttingDown,
 } from "../daemon/daemon-readiness.js";
 import { RouteError } from "../runtime/routes/errors.js";
 import { ROUTES } from "../runtime/routes/index.js";
@@ -391,9 +392,9 @@ export class AssistantIpcServer {
     // asynchronously during startup, so the IPC server can be answering before
     // the schema exists; dispatching a handler that calls getDb()/getSqlite()
     // would hit a "no such table" error.
-    const migrationGate = buildDbMigrationGateResponse(req.method, req.id);
-    if (migrationGate) {
-      this.sendResponse(socket, reader, migrationGate);
+    const readinessGate = buildReadinessGateResponse(req.method, req.id);
+    if (readinessGate) {
+      this.sendResponse(socket, reader, readinessGate);
       return;
     }
 
@@ -707,14 +708,22 @@ export function planIpcResult(
 }
 
 /**
- * Build the DB-migration readiness gate response for an IPC method, or `null`
+ * Build the daemon readiness gate response for an IPC method, or `null`
  * when the method may proceed. Extracted from the server class so tests can
  * exercise the gate without instantiating the server.
  */
-export function buildDbMigrationGateResponse(
+export function buildReadinessGateResponse(
   method: string,
   id: string,
 ): IpcResponse | null {
+  if (isShuttingDown() && method !== "$cancel") {
+    return {
+      id,
+      statusCode: 503,
+      errorCode: "DAEMON_SHUTTING_DOWN",
+      error: "Assistant is shutting down",
+    };
+  }
   // `$cancel` only aborts an in-flight request and never reads the DB.
   if (method === "$cancel" || isDbMigrationGateBypassed(method)) {
     return null;
