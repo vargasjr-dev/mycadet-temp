@@ -40,6 +40,20 @@ channels and receive the same eligible events. Existing notification permission,
 active-conversation suppression, tap navigation, and logout behavior apply.
 Opening From me or reconnecting does not replay historical chats as alerts.
 
+## Retrying urgent notifications
+
+A high or critical notification that Telegram, Slack, or Discord refused is
+sent again by `delivery-retry.ts`, from the runtime's 30-second sweep. The first
+retry comes after a minute, later ones wait longer, and retries stop two hours
+after the first attempt or at the signal's deadline. The resent text says how
+late it is.
+
+Only a failure the provider cannot have accepted is retried: it was rate
+limited, its proxy answered 502 or 503, or no connection was made. After a
+timeout, a reset, or any other error the message may already be posted, so it
+is left alone. Text long enough to be split into several posts is left alone
+too. Guardian requests are not retried, since they may be settled by then.
+
 ## Completion alerts
 
 `chat.assistant_reply`, `schedule.result`, and explicitly user-facing
