@@ -1,6 +1,6 @@
 /**
  * Wire-level token routing for the Slack routes (the routes-layer twin of
- * messaging/providers/slack/__tests__/adapter-token-routing.test.ts). Captures
+ * messaging/providers/slack/adapter.test.ts). Captures
  * the Authorization header the real Slack client puts on the wire, so it proves
  * each handler is actually wired to the identity slack/auth.ts resolves — a
  * class of bug the mocked-client handler tests can't catch.

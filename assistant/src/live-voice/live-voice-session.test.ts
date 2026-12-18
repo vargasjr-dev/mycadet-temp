@@ -1303,6 +1303,8 @@ class FakeParentConversation {
 /** The conversation `getOrCreateConversation` hands back. */
 let parentConversation: FakeParentConversation;
 /** `undefined` models an assistant with no local guardian binding. */
+let guardianLookups = 0;
+const trustLookups: string[] = [];
 let guardianPrincipalId: string | undefined;
 /** Trust class the local principal resolver returns for that guardian. */
 let resolvedTrustClass: TrustClass;
@@ -1319,10 +1321,13 @@ mock.module("../daemon/conversation-store.js", () => ({
 
 mock.module("../runtime/local-actor-identity.js", () => ({
   ...realLocalActorIdentityModule,
-  findLocalGuardianPrincipalId: async () =>
-    forkMocksActive
-      ? guardianPrincipalId
-      : realLocalActorIdentityModule.findLocalGuardianPrincipalId(),
+  findLocalGuardianPrincipalId: async () => {
+    if (!forkMocksActive) {
+      return realLocalActorIdentityModule.findLocalGuardianPrincipalId();
+    }
+    guardianLookups++;
+    return guardianPrincipalId;
+  },
 }));
 
 mock.module("../runtime/local-principal-trust.js", () => ({
@@ -1337,6 +1342,7 @@ mock.module("../runtime/local-principal-trust.js", () => ({
         input,
       );
     }
+    trustLookups.push(input.actorPrincipalId);
     return {
       sourceChannel: "cadet",
       trustClass: resolvedTrustClass,
@@ -1363,7 +1369,10 @@ mock.module("../subagent/manager.js", () => ({
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { defaultSpawnBackgroundContinuation } from "./live-voice-session.js";
+import {
+  defaultSpawnBackgroundContinuation,
+  resolveLocalLiveVoiceIdentity,
+} from "./live-voice-session.js";
 
 async function spawnContinuation(): Promise<string> {
   return await defaultSpawnBackgroundContinuation({
@@ -1474,5 +1483,72 @@ describe("duplex continuation fork-parent hydration", () => {
 
     expect(parentConversation.loadTrustContexts).toEqual([undefined]);
     expect(spawnConfigs[0]?.trustContext).toBeUndefined();
+  });
+});
+/**
+ * What a turn is stamped with, given what the gateway admitted.
+ *
+ * The two answers fail apart on purpose. A socket the gateway admitted
+ * without naming a guardian still has a cached binding to say what the turn
+ * may DO, and nothing to say whose desktop it may reach.
+ */
+describe("live voice turn identity", () => {
+  beforeEach(() => {
+    forkMocksActive = true;
+    guardianLookups = 0;
+    trustLookups.length = 0;
+    guardianPrincipalId = "principal-cached";
+    resolvedTrustClass = "guardian";
+  });
+  afterAll(() => {
+    forkMocksActive = false;
+  });
+
+  test("stamps the guardian the gateway admitted", async () => {
+    const identity = await resolveLocalLiveVoiceIdentity("conv-1", {
+      principalId: "principal-admitted",
+    });
+
+    expect(identity.actorPrincipalId).toBe("principal-admitted");
+    expect(identity.trustContext).toBeDefined();
+    // The gateway's answer, never a second read behind its back. Resolving
+    // one here is what let an admitted session run as a different guardian.
+    expect(guardianLookups).toBe(0);
+    expect(trustLookups).toEqual(["principal-admitted"]);
+  });
+
+  /**
+   * The whole point of failing closed. Stamping the cached principal here
+   * risks reaching another user's desktop; stamping nothing costs this
+   * session its host proxies and nothing else.
+   */
+  test("leaves the actor unset when the gateway named no guardian", async () => {
+    const identity = await resolveLocalLiveVoiceIdentity("conv-2", {
+      principalId: undefined,
+    });
+
+    expect(identity.actorPrincipalId).toBeUndefined();
+  });
+
+  /**
+   * The call still runs in that state: trust is answered from the cached
+   * binding, so the turn keeps the capabilities it always had and only the
+   * host proxies go quiet.
+   */
+  test("still answers trust when the actor is left unset", async () => {
+    const identity = await resolveLocalLiveVoiceIdentity("conv-3", {
+      principalId: undefined,
+    });
+
+    expect(identity.trustContext?.trustClass).toBe("guardian");
+    expect(trustLookups).toEqual(["principal-cached"]);
+  });
+
+  /** The background continuation asks nothing and uses only the trust answer. */
+  test("a caller with no session read is answered from the cache", async () => {
+    const identity = await resolveLocalLiveVoiceIdentity("conv-4");
+
+    expect(identity.actorPrincipalId).toBe("principal-cached");
+    expect(identity.trustContext?.trustClass).toBe("guardian");
   });
 });

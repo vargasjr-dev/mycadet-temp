@@ -11,9 +11,10 @@
  * loudly. It either 404s or, worse, addresses whatever channel happens to
  * carry that id.
  */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { fetchMock } from "../../../__tests__/helpers/fetch-mock.js";
+import { channelForCallback } from "../callback-routing.js";
 
 const BOT_TOKEN = "discord-bot-token";
 
@@ -25,12 +26,6 @@ import { credentialKey } from "../../../security/credential-key.js";
 useMemorySecureKeys({
   [credentialKey("discord_channel", "bot_token")]: BOT_TOKEN,
 });
-
-// Pulled in by `send.js`; stubbed so importing the transport does not reach
-// the attachment store. No test here sends an attachment.
-mock.module("../../../persistence/attachments-store.js", () => ({
-  getAttachmentContent: () => null,
-}));
 
 const { openDiscordDmChannel, resetDiscordDmChannelCache } =
   await import("./api.js");
@@ -202,4 +197,22 @@ describe("discordTransport with dm=1", () => {
       `https://discord.com/api/v10/channels/${GUILD_CHANNEL}/messages`,
     );
   });
+});
+
+test("discord: a chat with a thread, which is its own channel", () => {
+  const thread = discordTransport.addressFor!({
+    kind: "chat",
+    chatId: "C1",
+    threadId: "T1",
+  });
+  expect(thread).toEqual({
+    ctx: {
+      callbackUrl: "/deliver/discord?threadId=T1",
+      params: { threadId: "T1" },
+    },
+    chatId: "C1",
+    threadId: "T1",
+  });
+  expect(channelForCallback(thread!.ctx.callbackUrl)).toBe("discord");
+  expect(discordTransport.bindsChatOnProactiveSend).toBeUndefined();
 });
