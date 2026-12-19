@@ -14,8 +14,6 @@
  */
 
 export const HOOKS = {
-  /** Only the plugin that issued a durable interaction receives its decision. */
-  INTERACTION_RESPONSE: "interaction-response",
   /** Plugin bootstrap. Fires once when the daemon loads the plugin. */
   INIT: "init",
   /** Plugin teardown. Fires once when the daemon unloads the plugin. */

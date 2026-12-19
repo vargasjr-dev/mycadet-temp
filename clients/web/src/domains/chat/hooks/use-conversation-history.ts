@@ -212,7 +212,6 @@ export function useConversationHistory({
    */
   const reconcileGenerationRef = useRef(0);
   const lastPendingSnapshot = useRef<{
-    assistantId: string;
     conversationId: string;
     revision: number;
   } | null>(null);
@@ -507,13 +506,11 @@ export function useConversationHistory({
         const previous = lastPendingSnapshot.current;
         const revision = pagination.dataUpdatedAt;
         lastPendingSnapshot.current = {
-          assistantId,
           conversationId: requestedConversationId,
           revision,
         };
         if (
-          previous?.assistantId === assistantId &&
-          previous.conversationId === requestedConversationId &&
+          previous?.conversationId === requestedConversationId &&
           previous.revision !== revision &&
           queryClient.isFetching({ queryKey: options.queryKey })
         ) {

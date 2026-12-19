@@ -39,7 +39,7 @@ import {
 } from "./pending-store.js";
 import {
   dispatchInteractionResponse,
-  type InteractionRequest,
+  type StoredInteraction,
 } from "./plugin-interaction.js";
 import { ConflictError } from "./routes/errors.js";
 
@@ -113,7 +113,7 @@ export type PendingInteraction = InteractionLifecycle &
     | {
         kind: "plugin";
         conversationId: string;
-        pluginDetails: { request: InteractionRequest; plugin: string };
+        pluginDetails: StoredInteraction;
       }
     | { kind: "confirmation"; confirmationDetails?: ConfirmationDetails }
     | { kind: "acp_confirmation"; confirmationDetails?: ConfirmationDetails }

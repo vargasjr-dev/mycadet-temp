@@ -8,26 +8,29 @@ import { requestInteraction } from "@mycadet/plugin-api";
 const { requestId } = await requestInteraction({
   title: "Save this note?",
   fields: [{ type: "textarea", name: "note", value: "Pack lunch" }],
-  accept: { label: "Save note", action: "notes.save" },
+  accept: { label: "Save note", command: ["fieldnotes", "save"] },
   dismiss: { label: "Discard" },
 });
 ```
 
 The caller can exit as soon as registration returns. An outstanding draft survives later turns and daemon restarts. The request ID acknowledges registration only. Inspect outstanding requests with `assistant pending list --kind plugin`. Listings omit draft contents.
 
-Export a handler in `hooks/interaction-response.ts` in the same plugin. The host selects the action from the stored request. Omit the dismissal action to discard without invoking a hook.
+The host runs the stored argument list directly in the plugin directory. The first item names an executable in the same plugin’s `bin/` directory. Remaining items are literal arguments. For example, `["fieldnotes", "save"]` invokes `bin/fieldnotes save`. Omit the dismissal command to discard without running anything.
+
+Read one JSON decision from standard input. An executable `bin/fieldnotes` could handle the save command as follows.
 
 ```ts
+#!/usr/bin/env bun
 import type { InteractionResponseContext } from "@mycadet/plugin-api";
 import { saveNote } from "../lib/notes";
 
-export default async function respond(ctx: InteractionResponseContext) {
-  if (ctx.accepted && ctx.action === "notes.save") {
-    await saveNote(ctx.requestId, ctx.values.note);
-  }
+if (process.argv[2] === "save") {
+  const decision: InteractionResponseContext = await Bun.stdin.json();
+  if (!decision.accepted) throw new Error("Expected an accepted note");
+  await saveNote(decision.requestId, decision.values.note);
 }
 ```
 
-Use distinct plain-text labels and one textarea with a nonempty initial value of up to 4,096 characters. Only acceptance delivers edited values. Treat these as input, never as permission to run a tool. Keep secrets out of the form.
+The input includes `requestId`, `conversationId` and `accepted`. Only acceptance includes edited `values`. Keep user input out of command arguments. Use distinct plain-text labels and one textarea with a nonempty initial value of up to 4,096 characters. Keep secrets out of the form.
 
-Throw on failure to keep the request open for retry. Key writes by request ID so retrying after a crash cannot duplicate a save.
+Exit zero after saving. A nonzero exit or 30-second timeout leaves the request open for retry. Key writes by request ID so retrying after a crash cannot duplicate a save.
