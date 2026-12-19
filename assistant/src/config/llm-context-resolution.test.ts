@@ -1,24 +1,12 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-// Entry-name providers resolve context limits through their row's kind, so
-// the tests control the row store directly. A dangling label (no row) falls
-// back to the model's catalog owner.
-const connectionRows = new Map<string, { name: string; provider: string }>([
-  ["openai-work", { name: "openai-work", provider: "openai" }],
-  ["my-endpoint", { name: "my-endpoint", provider: "openai-compatible" }],
-]);
-mock.module("../persistence/db-connection.js", () => ({
-  getDb: () => ({}),
-}));
-mock.module("../providers/inference/connections.js", () => ({
-  getConnection: (_db: unknown, name: string) =>
-    connectionRows.get(name) ?? null,
-  listConnections: () => [],
-  canonicalCadetConnection: () => null,
-}));
-
+import { getDb } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { createConnection } from "../providers/inference/connections.js";
 import { resolveEffectiveContextWindow } from "./llm-context-resolution.js";
 import { LLMSchema } from "./schemas/llm.js";
+
+await initializeDb();
 
 describe("resolveEffectiveContextWindow", () => {
   test("call-site config without context override resolves to 200k", () => {
@@ -154,6 +142,12 @@ describe("resolveEffectiveContextWindow", () => {
     // The entries collapse stores connection names in the provider field;
     // the row's kind carries the model's limits, so an entry label must not
     // fall back to the 200k default when its kind serves the model.
+    const connection = createConnection(getDb(), {
+      name: "openai-work",
+      provider: "openai",
+      auth: { type: "api_key", credential: "credential/openai-work/api_key" },
+    });
+    expect(connection.ok).toBe(true);
     const llm = LLMSchema.parse({
       profiles: {
         work: { provider: "openai-work", model: "gpt-5.5" },
@@ -173,6 +167,14 @@ describe("resolveEffectiveContextWindow", () => {
   test("a custom-endpoint entry keeps the conservative default for a catalog-colliding model id", () => {
     // An openai-compatible endpoint's "gpt-5.5" is not OpenAI's; inheriting
     // the built-in 1.05M limit would let oversized requests through.
+    const connection = createConnection(getDb(), {
+      name: "my-endpoint",
+      provider: "openai-compatible",
+      auth: { type: "api_key", credential: "credential/my-endpoint/api_key" },
+      baseUrl: "https://example.test/v1",
+      models: [{ id: "gpt-5.5" }],
+    });
+    expect(connection.ok).toBe(true);
     const llm = LLMSchema.parse({
       profiles: {
         custom: { provider: "my-endpoint", model: "gpt-5.5" },

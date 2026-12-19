@@ -51,9 +51,6 @@ mock.module("../config/skills.js", () => ({
   loadSkillBySelector: () => ({ skill: null }),
   ensureSkillIcon: async () => null,
 }));
-mock.module("../config/skill-state.js", () => ({
-  resolveSkillStates: () => [],
-}));
 
 mock.module("../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},

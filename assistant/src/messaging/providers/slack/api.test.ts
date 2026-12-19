@@ -1,10 +1,11 @@
-import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
 import { fetchMock } from "../../../__tests__/helpers/fetch-mock.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
+import { initializeDb } from "../../../persistence/db-init.js";
 import { credentialKey } from "../../../security/credential-key.js";
 
 const BOT_TOKEN = "xoxb-test";
@@ -15,15 +16,8 @@ const USER_TOKEN = "xoxp-test";
 const secureKeys = useMemorySecureKeys();
 secureKeys[credentialKey("slack_channel", "bot_token")] = BOT_TOKEN;
 
-// With `userTokenStored` false, `resolveSlackAuth` looks for a `slack` OAuth
-// connection before falling back to the bot token. This suite builds no
-// database, so the lookup has to be answered here; spread for the same reason
-// the secure-keys mock above does.
-const realOauthStore = await import("../../../oauth/oauth-store.js");
-mock.module("../../../oauth/oauth-store.js", () => ({
-  ...realOauthStore,
-  getConnectionByProvider: () => undefined,
-}));
+// The bot-token fallback checks for an existing Slack OAuth connection.
+await initializeDb();
 
 const { appendSlackStream, getSlackConversationInfo, startSlackStream } =
   await import("./api.js");
@@ -32,10 +26,6 @@ const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-});
-
-afterAll(() => {
-  mock.restore();
 });
 
 describe("getSlackConversationInfo", () => {

@@ -153,9 +153,6 @@ mock.module("../config/skills.js", () => ({
   loadSkillBySelector: () => ({ skill: null }),
   ensureSkillIcon: async () => null,
 }));
-mock.module("../config/skill-state.js", () => ({
-  resolveSkillStates: () => [],
-}));
 
 // Rows written for restart and abort tests, so a fresh `Conversation` can
 // `loadFromDb` what the live one persisted. Other conversations persist

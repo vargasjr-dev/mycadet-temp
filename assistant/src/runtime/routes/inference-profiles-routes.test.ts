@@ -23,16 +23,11 @@ import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js"
 
 let initializeProvidersCalls = 0;
 
-// commitConfigWrite (reached by the happy-path delete/active-set) reinitializes
-// the provider registry and clears the embedding backend cache; stub both.
+// Track provider reinitialization after successful config writes.
 mock.module("../../providers/registry.js", () => ({
   initializeProviders: async () => {
     initializeProvidersCalls += 1;
   },
-}));
-
-mock.module("../../persistence/embeddings/embedding-backend.js", () => ({
-  clearEmbeddingBackendCache: () => {},
 }));
 
 // The availability guard judges the Cadet Cloud route and the credential
