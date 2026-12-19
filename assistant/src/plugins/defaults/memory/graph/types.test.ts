@@ -218,7 +218,7 @@ describe("assembleInjectionBlock", () => {
     const node = makeScoredNode({
       type: "procedural",
       content:
-        'cli:bash\nThe "assistant bash" CLI command is available. Execute a shell command.',
+        'cli:tools\nThe "assistant tools" CLI command is available. List registered tools.',
     });
     const result = assembleInjectionBlock([node]);
     expect(result).not.toContain("[skill]");
@@ -243,7 +243,7 @@ describe("assembleContextBlock — procedural nodes", () => {
     const node = makeScoredNode({
       type: "procedural",
       content:
-        'cli:bash\nThe "assistant bash" CLI command is available. Execute a shell command.',
+        'cli:tools\nThe "assistant tools" CLI command is available. List registered tools.',
     });
     const result = assembleContextBlock([node]);
     expect(result).toContain("### Skills You Can Use");

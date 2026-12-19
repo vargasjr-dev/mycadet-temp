@@ -1,6 +1,6 @@
 /**
  * The assistant's own shell-spawn builder for assistant-owned shell children
- * (sandbox bash, sanitized CLI bash, skill runners, inline commands,
+ * (sandbox bash, skill runners, inline commands,
  * scheduled scripts, ACP agents).
  *
  * The contract an opaque command string rides on: bash on POSIX, Windows
@@ -83,7 +83,7 @@ export interface ShellSpawnFlags {
 
 /**
  * Spawn flags for assistant-owned shell children (sandbox bash, local
- * host_bash fallback, sanitized CLI bash, skill runners, scheduled scripts).
+ * host_bash fallback, skill runners, scheduled scripts).
  *
  * POSIX uses a new process group so timeout/abort can SIGKILL the tree via
  * `-pid`. Windows process trees are torn down with `taskkill /T`, which does

@@ -12,7 +12,6 @@ import { registerAttachmentCommand } from "./commands/attachment.js";
 import { registerAuditCommand } from "./commands/audit.js";
 import { registerAuthCommand } from "./commands/auth.js";
 import { registerAvatarCommand } from "./commands/avatar.js";
-import { registerBashCommand } from "./commands/bash.js";
 import { registerBrowserCommand } from "./commands/browser.js";
 import { registerCacheCommand } from "./commands/cache.js";
 import { registerChangelogCommand } from "./commands/changelog.js";
@@ -95,7 +94,6 @@ Examples:
   registerAuthCommand(program);
   registerAvatarCommand(program);
   registerAcpCommand(program);
-  registerBashCommand(program);
   registerBrowserCommand(program);
   registerCacheCommand(program);
   registerChangelogCommand(program);

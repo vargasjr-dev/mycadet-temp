@@ -1171,22 +1171,6 @@ describe("assistant subcommand classification", () => {
     expect(result.riskLevel).toBe("high");
   });
 
-  test("assistant bash ls → high", async () => {
-    const result = await classifier.classify({
-      command: "assistant bash ls",
-      toolName: "bash",
-    });
-    expect(result.riskLevel).toBe("high");
-  });
-
-  test("assistant bash --help → low", async () => {
-    const result = await classifier.classify({
-      command: "assistant bash --help",
-      toolName: "bash",
-    });
-    expect(result.riskLevel).toBe("low");
-  });
-
   // Roadmap writes are public and attributed to the assistant, so a real
   // invocation of each must classify above the auto-approve floor.
   const roadmapCases = [
