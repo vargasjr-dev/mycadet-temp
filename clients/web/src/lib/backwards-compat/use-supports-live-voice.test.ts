@@ -45,9 +45,6 @@ describe("useSupportsLiveVoice", () => {
   test("false for assistants on 0.10.11 and older", () => {
     expect(readGate("0.10.11")).toBe(false);
     expect(readGate("0.9.0")).toBe(false);
-    // The `/v1/live-voice` WebSocket shell shipped in 0.7.0, but without the
-    // preflight route the entry point still fails open into a raw connection
-    // error — the gate deliberately tracks preflight, not the shell.
     expect(readGate("0.7.0")).toBe(false);
   });
 

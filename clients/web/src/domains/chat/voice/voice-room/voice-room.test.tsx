@@ -1,21 +1,3 @@
-/**
- * Tests for `VoiceRoom`.
- *
- * The room is a pure function of {@link useIsVoiceRoomVisible} (session active
- * AND the on-screen composer owns it), so tests drive the real live-voice and
- * conversation stores and mock only the modules with heavy dependency graphs:
- * router hooks (mutable pathname), the viewer store (generated SDK imports),
- * the `useIsMobile` media-query hook, and `VoiceAvatar` (which pulls in the
- * assistant-avatar React Query graph — irrelevant to room chrome, and stubbed
- * so the exit control's independence from avatar readiness is testable).
- *
- * Dismissal is the load-bearing behavior: the ✕ control (which renders even
- * with no assistant resolved) ends the session; the minimize control and
- * Escape dismiss the room while the session keeps running (`roomMinimized`
- * flips, session state untouched); and the key listener is removed on
- * unmount (no leaks).
- */
-
 import { type ReactNode } from "react";
 
 import {
@@ -135,10 +117,6 @@ mock.module("@/domains/chat/voice/voice-room/voice-reactive-waves", () => ({
   VoiceReactiveWaves: waveStub,
 }));
 
-// The room resolves its look (color-with-eyes vs the ambient void) and the
-// wave accent from the session avatar; stub the hook — with mutable data so
-// look tests can exercise both — to avoid the assistant-avatar React Query
-// graph.
 let mockAvatarData: {
   components: unknown;
   traits: unknown;
@@ -441,7 +419,7 @@ function seedLiveCapableAssistant() {
     .setIdentity("test-asst", SIGHT_MIN_VERSION, ASSISTANT_ID);
 }
 
-describe("VoiceRoom — visibility", () => {
+describe("VoiceRoom - visibility", () => {
   test("renders nothing when no session is active", () => {
     render(<VoiceRoom />);
     expect(roomDialog()).toBeNull();
@@ -484,8 +462,6 @@ describe("VoiceRoom — visibility", () => {
   });
 
   test("renders nothing while the room is minimized, even on the owning composer", () => {
-    // Minimized, the composer's voice bar underneath is the session control —
-    // the session itself stays live.
     startOwnedSession("listening");
     useLiveVoiceStore.getState().setRoomMinimized(true);
     render(<VoiceRoom />);
@@ -718,7 +694,7 @@ describe("VoiceRoom: mobile sheet", () => {
     removeHeader();
   });
 
-  test("the other variants have no grabber — nothing to pull", () => {
+  test("the other variants have no grabber - nothing to pull", () => {
     startOwnedSession("listening");
     render(<VoiceRoom />);
     expect(screen.queryByTestId("voice-room-grabber")).toBeNull();
@@ -1045,7 +1021,7 @@ describe("VoiceRoom: voice bands (avatar still unresolved)", () => {
   });
 });
 
-describe("VoiceRoom — ending the call", () => {
+describe("VoiceRoom - ending the call", () => {
   test("the row's ✕ ends the session via controls.stop", () => {
     startOwnedSession("listening");
     render(<VoiceRoom />);
@@ -1075,9 +1051,6 @@ describe("VoiceRoom — ending the call", () => {
   });
 });
 
-// The three things a caller does mid-call sit in one centred row: mute the
-// mic, stop the assistant talking, end the session. Minimizing is NOT
-// among them — it lives in the corner.
 describe("VoiceRoom: centred session controls", () => {
   const controlRow = () => screen.getByTestId("voice-room-controls");
 
@@ -1120,7 +1093,7 @@ describe("VoiceRoom: centred session controls", () => {
   });
 });
 
-describe("VoiceRoom — minimize (session keeps running)", () => {
+describe("VoiceRoom - minimize (session keeps running)", () => {
   test("the corner chevron dismisses the room without ending the session", () => {
     startOwnedSession("listening");
     render(<VoiceRoom />);
@@ -1166,7 +1139,7 @@ describe("VoiceRoom — minimize (session keeps running)", () => {
     input.remove();
   });
 
-  test("the key listener is removed on unmount — no stray Escape handling", () => {
+  test("the key listener is removed on unmount - no stray Escape handling", () => {
     startOwnedSession("listening");
     const { unmount } = render(<VoiceRoom />);
     unmount();
@@ -1429,7 +1402,7 @@ describe("VoiceRoom: the chrome band's corners", () => {
   });
 });
 
-describe("VoiceRoom — mute toggle", () => {
+describe("VoiceRoom - mute toggle", () => {
   test("mute drives the registered setMuted control", () => {
     startOwnedSession("listening");
     render(<VoiceRoom />);
@@ -1503,7 +1476,7 @@ describe("VoiceRoom: mute the assistant", () => {
   });
 });
 
-describe("VoiceRoom — connect feedback", () => {
+describe("VoiceRoom - connect feedback", () => {
   test("shows the connecting label while the session connects", () => {
     startOwnedSession("connecting");
     render(<VoiceRoom />);
@@ -1528,7 +1501,7 @@ describe("VoiceRoom — connect feedback", () => {
   });
 });
 
-describe("VoiceRoom — audio-aware status label (JARVIS-1279)", () => {
+describe("VoiceRoom - audio-aware status label (JARVIS-1279)", () => {
   // The sr-only aria-live region uses the "…"-suffixed state labels, distinct
   // from the caption's un-suffixed text (e.g. "Thinking" vs "Thinking…").
   test("announces Thinking… (not Speaking…) during a silent mid-turn speaking phase", () => {
@@ -1548,7 +1521,7 @@ describe("VoiceRoom — audio-aware status label (JARVIS-1279)", () => {
   });
 });
 
-describe("VoiceRoom — full-app takeover", () => {
+describe("VoiceRoom - full-app takeover", () => {
   test("the room is a modal full-viewport overlay", () => {
     startOwnedSession("listening");
     render(<VoiceRoom />);
@@ -1558,7 +1531,7 @@ describe("VoiceRoom — full-app takeover", () => {
   });
 });
 
-describe("VoiceRoom — looks (color-with-eyes vs ambient void)", () => {
+describe("VoiceRoom - looks (color-with-eyes vs ambient void)", () => {
   const eyes = () => screen.queryByTestId("voice-room-eyes");
 
   test("a character avatar gets the color-with-eyes look", () => {
@@ -1590,9 +1563,6 @@ describe("VoiceRoom — looks (color-with-eyes vs ambient void)", () => {
   });
 
   test("ink is what tells the two voices apart", () => {
-    // With position no longer carrying it, the color is the entire signal for
-    // whose voice is on screen — the pale sheet is the user, the dark one the
-    // assistant. If these ever match, the room stops distinguishing them.
     const listening = renderCharacterAt("listening")?.dataset.color;
     cleanup();
     const speaking = renderCharacterAt("speaking")?.dataset.color;
@@ -1783,7 +1753,7 @@ describe("VoiceRoom: live transcript (shared across looks)", () => {
   });
 });
 
-describe("VoiceRoom — state caption (shared across looks)", () => {
+describe("VoiceRoom - state caption (shared across looks)", () => {
   const caption = () => screen.queryByTestId("voice-state-caption");
 
   function renderCharacterLook(state: LiveVoiceSessionState) {
@@ -1800,12 +1770,7 @@ describe("VoiceRoom — state caption (shared across looks)", () => {
     render(<VoiceRoom />);
   }
 
-  // The room passes `captionEmphasis: "hidden"`, so nothing it can be told
-  // about transcripts will make a caption appear. The tests that used to
-  // exercise `showStateCaption` through the room have moved down to
-  // `VoiceStateCaption`, where the emphasis can be varied and the assertions
-  // still mean something — left here they would have passed unconditionally.
-  test("paints no caption by default — the bands carry the state", () => {
+  test("paints no caption by default - the bands carry the state", () => {
     renderCharacterLook("listening");
     expect(caption()).toBeNull();
   });
@@ -1818,7 +1783,7 @@ describe("VoiceRoom — state caption (shared across looks)", () => {
   });
 });
 
-describe("VoiceStateCaption — emphasis", () => {
+describe("VoiceStateCaption - emphasis", () => {
   const caption = () => screen.queryByTestId("voice-state-caption");
 
   test("hidden paints nothing", () => {
@@ -1855,12 +1820,7 @@ describe("VoiceStateCaption — emphasis", () => {
   });
 });
 
-describe("VoiceRoom — no push-to-talk / manual-release affordance (hands-free)", () => {
-  // Sessions are hands-free (server-VAD): the user just speaks, so the room
-  // offers no push-to-talk control and no manual "send now" — the controller's
-  // `release` seam is a no-op for hands-free sessions, so such a control would
-  // be dead (PR #37913 review). Space and Enter are not intercepted; a focused
-  // room control keeps its native Enter activation.
+describe("VoiceRoom - no push-to-talk / manual-release affordance (hands-free)", () => {
   test("Space does not release the current turn while listening", () => {
     startOwnedSession("listening");
     render(<VoiceRoom />);
@@ -1871,11 +1831,10 @@ describe("VoiceRoom — no push-to-talk / manual-release affordance (hands-free)
     });
     window.dispatchEvent(event);
     expect(controls.release).not.toHaveBeenCalled();
-    // The room leaves Space alone entirely — no preventDefault.
     expect(event.defaultPrevented).toBe(false);
   });
 
-  test("Enter is not intercepted while listening — no dead send-now shortcut", () => {
+  test("Enter is not intercepted while listening - no dead send-now shortcut", () => {
     startOwnedSession("listening");
     render(<VoiceRoom />);
     const event = new KeyboardEvent("keydown", {
@@ -3439,8 +3398,6 @@ describe("VoiceRoom: camera", () => {
         // and all the sheet's inert sweep spares.
         expect(roomDialog()?.contains(explainer())).toBe(true);
         expect(explainer()?.textContent).toContain("Photo or Live?");
-        // The name is the app-wide one (identity store first, the served
-        // entry as fallback) — here the identity seed is what reads.
         expect(explainer()?.textContent).toContain(
           "Pick how test-asst sees what you're pointing at. You can switch any time.",
         );

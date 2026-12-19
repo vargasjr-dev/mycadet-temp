@@ -25,25 +25,6 @@ export interface ChannelAdapterListProps {
   onSelect: (key: ChannelRowKey) => void;
 }
 
-/**
- * The Channels tab's left rail: a vertical list of the assistant's adapters
- * (Slack, Telegram, Phone), each row showing the adapter icon, its name, and
- * a connected / not-connected status badge. Selecting a row swaps the detail
- * panel beside it. Mirrors the Contacts tab's `ContactsList` — same `Card`
- * shell, same `PanelItem` selection treatment — so the two About Assistant
- * tabs read as siblings.
- *
- * The card carries no "Channels" heading of its own: every surface that
- * mounts it already names it (`IntelligenceLayout`'s section `<h1>` on
- * desktop, the `SideListDrawer` title in a pane too narrow to seat this
- * beside the detail), so one here would put the word on screen twice.
- *
- * Channels a plugin brings sit in the same list as the rest. They are
- * channels, they are selected the same way, and their panel is the thing
- * that differs; a heading over them would sort the list by who supplies a
- * channel, which is not what someone scanning it is looking for. A plug
- * marks them instead.
- */
 export function ChannelAdapterList({
   channels,
   pluginChannels = [],

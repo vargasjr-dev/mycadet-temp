@@ -2,12 +2,6 @@ import { Capacitor } from "@capacitor/core";
 import { useSyncExternalStore } from "react";
 
 /**
- * Platform detection for the Capacitor shells.
- *
- * This bundle never starts a login — the app bundle owns the auth flows and
- * hands the resulting session over (see `clients/app/src/runtime/native-login.ts`).
- */
-/**
  * True when we're running inside a Capacitor native shell. Safe to call
  * server-side, so it falls through to `false` before hydration.
  */

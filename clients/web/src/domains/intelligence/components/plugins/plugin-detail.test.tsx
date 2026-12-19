@@ -1,17 +1,3 @@
-/**
- * Tests for the in-tab `PluginDetail` panel: it renders the README, the
- * tracked metadata (source/homepage/license), and the install/remove/upgrade
- * actions that reflect whether the plugin is installed and whether it has
- * drifted behind the marketplace pin. The back button invokes `onBack`.
- *
- * `PluginDetail` is callback-driven with no routing, so there's no
- * `MemoryRouter` or identity-store seeding here — just the React Query cache
- * pre-populated so the detail (and, for installed copies, the drift inspect)
- * queries resolve on mount instead of hitting the network. Uses
- * `@testing-library/react` (happy-dom) so the back-button click can be
- * exercised.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
@@ -41,8 +27,8 @@ const ASSISTANT_ID = "asst-1";
 const LOCAL_COMMIT = "60a392b0000000000000000000000000000000aa";
 const REMOTE_COMMIT = "3eae1820000000000000000000000000000000bb";
 
-const PACKAGE = "\u{1F4E6}"; // 📦 — external (catalog) glyph
-const PUZZLE = "\u{1F9E9}"; // 🧩 — local glyph
+const PACKAGE = "\u{1F4E6}";
+const PUZZLE = "\u{1F9E9}";
 
 const realFetch = globalThis.fetch;
 
@@ -429,7 +415,6 @@ describe("PluginDetail", () => {
   });
 
   test("gate off (older daemon) renders no <img> even with hasIcon", () => {
-    // Version stays null (default) — the daemon doesn't serve the icon endpoint.
     const { container } = renderDetail(
       "simple-memory",
       {

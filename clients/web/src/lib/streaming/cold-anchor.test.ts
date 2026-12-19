@@ -10,13 +10,11 @@ mock.module("@/lib/streaming/reconnect-cursor", () => ({
   recordAbandonedGeneration: () => {},
   getSeqGeneration: () => 0,
   advanceSeqGeneration: () => {},
-  // Monotonic — matches the real implementation (won't lower the cursor).
   advanceReconnectCursor: (seq: number) => {
     if (globalCursor === null || seq > globalCursor) {
       globalCursor = seq;
     }
   },
-  // Unconditional — used for generation resets and gap resolves.
   replaceReconnectCursor: (seq: number) => {
     globalCursor = seq;
   },

@@ -99,10 +99,6 @@ export const AttachmentPreviewModal: FC<AttachmentPreviewModalProps> = ({
   const overlayRef = useRef<HTMLDivElement>(null);
   const portalContainer = usePortalContainer();
 
-  // Focus the overlay itself (not a child button) on open so the keydown
-  // handler receives ArrowLeft/ArrowRight reliably — a focused child can steal
-  // arrow semantics, and once a child button is clicked focus would otherwise
-  // leave the dialog entirely.
   useEffect(() => {
     if (open) {
       overlayRef.current?.focus();
@@ -186,11 +182,6 @@ export const AttachmentPreviewModal: FC<AttachmentPreviewModalProps> = ({
     onNavigate(siblingAttachments[nextIndex]!, nextIndex);
   }, [hasGallery, siblingAttachments, currentIndex, onNavigate]);
 
-  // Touch-first navigation (primarily iOS): swipe left/right to change item.
-  // This is an *additional* affordance on top of the chevron buttons and
-  // keyboard arrows — never a replacement. The buttons stay rendered on touch
-  // so users who can't swipe (assistive tech: VoiceOver, Switch Control) keep
-  // an operable control.
   const {
     dragOffset,
     isDragging,

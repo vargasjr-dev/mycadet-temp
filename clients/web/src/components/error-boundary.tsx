@@ -10,14 +10,6 @@ interface ErrorBoundaryState {
   hasError: boolean;
 }
 
-/**
- * Minimal render-error boundary. Keeps a crashed subtree from unwinding the
- * whole app: once `getDerivedStateFromError` fires, `fallback` renders until
- * the subtree is remounted with a new `key`.
- *
- * Pair it with `captureError` in an `onError`-style hook or the router's
- * `onError` for observability — this component only owns the UI swap.
- */
 export class ErrorBoundary extends Component<
   ErrorBoundaryProps,
   ErrorBoundaryState

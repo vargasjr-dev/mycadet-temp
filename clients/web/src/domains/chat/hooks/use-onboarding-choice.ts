@@ -1,12 +1,3 @@
-/**
- * Manages the lifecycle of the in-chat onboarding choice card.
- *
- * Phase transitions: `pending` → `visible` → `dismissed`.
- * The card becomes visible when all conditions are met (native, did onboarding,
- * greeting arrived, and the handoff is choice-eligible — see
- * `onboardingChoiceEligible` below). Once dismissed it never reappears.
- */
-
 import {
   useCallback,
   useEffect,
@@ -22,16 +13,6 @@ interface UseOnboardingChoiceOptions {
   isNative: boolean;
   didOnboarding: boolean;
   messages: DisplayMessage[];
-  /**
-   * True when the pre-chat handoff qualifies for the choice card: the user
-   * selected no tasks during prechat (so the card's task chooser has work to
-   * do) AND the handoff did not auto-send a hidden kickoff message
-   * (`initialMessageHidden` on the pre-chat context). Hidden-kickoff flows
-   * (research onboarding's "Let's chat") script the assistant's first reply —
-   * including its own choice surface — so the legacy card must never stack on
-   * top. Derived from the validated pre-chat context by
-   * `useOnboardingOrchestrator`.
-   */
   onboardingChoiceEligible: boolean;
   activeConversationId: string | null;
   onboardingConversationId: string | null;

@@ -15,26 +15,13 @@ import { captureError } from "@/lib/error-reporting/capture-error";
  */
 export const MAX_TEXT_PREVIEW_BYTES = 200 * 1024;
 
-/** Signals that a file is past {@link MAX_TEXT_PREVIEW_BYTES} — an expected
- *  outcome shown to the user, not a fault worth reporting to telemetry. */
 class TextTooLargeError extends Error {}
 
-/**
- * Read an attachment's text. By the time the preview renders, `url` is always a
- * *local* handle, so this never touches the network: inline attachments arrive
- * as a base64 `data:` URI (the bytes are already in memory — decode them
- * in-process, like {@link PdfPreview}, rather than round-tripping through
- * `fetch`), and daemon-backed attachments arrive as a `blob:` object URL the
- * modal already fetched.
- */
 async function loadText(
   url: string,
   sizeBytes: number,
   signal: AbortSignal,
 ): Promise<string> {
-  // The attachment's size is already known, so gate on it directly rather than
-  // measuring the content — this also skips the read entirely for a file we
-  // already know is too big to preview inline.
   if (sizeBytes > MAX_TEXT_PREVIEW_BYTES) {
     throw new TextTooLargeError();
   }
@@ -87,11 +74,6 @@ export function TextPreview({
   const { t } = useTranslation("chat");
   const [state, setState] = useState<LoadState>({ status: "loading" });
 
-  // Read the local URL straight into component state. This is deliberately not
-  // a React Query fetch: the bytes are already in the browser (an inline
-  // `data:` URI, or a `blob:` URL the modal already fetched), so there is no
-  // server state to cache/revalidate — caching it only forced a content-derived
-  // query key that can't be both short and collision-free. Mirrors PdfPreview.
   useEffect(() => {
     const controller = new AbortController();
     setState({ status: "loading" });

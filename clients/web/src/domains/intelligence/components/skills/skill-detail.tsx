@@ -73,10 +73,6 @@ interface SkillDetailProps {
   onRemove?: () => void;
   isInstalling?: boolean;
   isRemoving?: boolean;
-  /**
-   * Source conversation this skill was distilled from (assistant-memory
-   * skills only) — renders a quiet lineage link when present.
-   */
   sourceConversationId?: string;
 }
 

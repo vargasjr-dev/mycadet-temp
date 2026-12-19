@@ -1,42 +1,4 @@
 import { useTranslation } from "@/i18n";
-/**
- * Inline single-activity link — the lone affordance for ONE step of agent work,
- * in one of three variants:
- *
- *   - `variant="thinking"` — an assistant reasoning run. A bare "Thinking"
- *     label (no leading glyph) with exactly two states: rendered through the
- *     avatar-tinted {@link StreamingShimmerText} sweep while the reasoning
- *     streams, static text once settled.
- *     OWNS the streaming/loading state so it can be the single
- *     thinking affordance from the start of a turn, staying clickable so the
- *     live reasoning opens in the drawer as it arrives; no-ops once settled with
- *     empty content (see `shouldShowThinkingIndicator`).
- *   - `variant="tool"` — a LONE renderable tool call (non-web, no confirmation,
- *     no thinking). A bare activity label — no leading glyph and no inline
- *     risk badge (the risk assessment lives in the detail drawer's Reasoning
- *     section).
- *   - `variant="web"` — a LONE web search. An inline link reading
- *     "Web Search | <latest page title>" — while the search is in flight the
- *     info slot rotates the searched sites via {@link WebsiteCarousel}; once
- *     settled it shows the latest page title as static text. Unlike the other
- *     two variants it expands IN PLACE (controlled via `expanded`/`onExpandChange`)
- *     to reveal the clickable favicon result pills (and `+N more` overflow), or
- *     the error row for a `web_search_error` step — it does NOT open the drawer,
- *     so its trailing glyph is an up/down chevron rather than `ChevronRight`.
- *
- * The thinking/tool variants render the same minimal, container-less button
- * (label + trailing chevron, no leading glyph) and toggle
- * the shared tool-detail side drawer — clicking an already-open link closes it
- * (toggle). The trailing `ChevronRight` signals "opens a drawer" (vs the card's
- * expand-in-place up/down chevron), and it is an affordance rather than a
- * status: it fades in on hover / keyboard focus, or stays lit while this row's
- * drawer is open, so a settled run of rows reads as labels instead of a column
- * of glyphs. Consistent padding lets the active highlight fill behind the
- * content without shifting layout.
- *
- * This is the single-step counterpart to `MultiActivityGroup`, which renders a
- * contiguous run of interleaved thinking + tool steps as one combined card.
- */
 
 import { ChevronDown, ChevronUp, Globe } from "lucide-react";
 import { useMemo } from "react";
@@ -109,11 +71,6 @@ export function SingleActivity(props: SingleActivityProps) {
   const toggleToolDetail = useViewerStore.use.toggleToolDetail();
   const activeDetail = useViewerStore.use.activeToolDetail();
 
-  // The web variant feeds a rotating carousel into the header info slot. Memoize
-  // the element so it stays referentially stable (a fresh element each render
-  // would remount the carousel and reset its rotation). Computed unconditionally
-  // at the top level — accessing the web-only prop via a type guard — so this
-  // hook is never conditional regardless of variant.
   const carouselItems =
     props.variant === "web" ? props.carouselItems : undefined;
   const carouselNode = useMemo(
@@ -155,8 +112,6 @@ export function SingleActivity(props: SingleActivityProps) {
           >
             <Globe className="size-4 shrink-0" aria-hidden />
           </span>
-          {/* While the search is in flight the label carries the loading
-              signal — an avatar-tinted gradient glint sweeps across it. */}
           {state === "loading" ? (
             <StreamingShimmerText
               data-testid="inline-web-loading"
@@ -230,10 +185,6 @@ export function SingleActivity(props: SingleActivityProps) {
       label: "Thinking",
       shimmerLabel: isStreaming,
       tone: "default",
-      // Thinking payloads carry an empty `toolCallId`; the bare panel addresses
-      // the whole group (no segment index), so match on its (message, group)
-      // identity — `sameThinkingTarget` holds the highlight while the reasoning
-      // streams, and falls back to text for identity-less callers.
       active:
         activeDetail?.kind === "thinking" &&
         sameThinkingTarget(activeDetail, {

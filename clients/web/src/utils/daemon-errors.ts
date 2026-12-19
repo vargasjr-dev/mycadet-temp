@@ -1,33 +1,8 @@
-/**
- * Daemon error classification and retry utilities.
- *
- * Centralises detection of expected transient HTTP errors from daemon
- * API calls — startup races, auth-session hydration, org-header
- * propagation. Used by both the error reporter (`captureError`) and
- * TanStack Query retry predicates.
- *
- * References:
- * - https://tanstack.com/query/latest/docs/framework/react/guides/query-retries
- * - https://heyapi.dev/openapi-ts/clients/fetch#throwing-errors
- */
-
 import { ApiError } from "@/utils/api-errors";
 import { isTransientNetworkError } from "@mycadet/design-library/utils/is-transient-network-error";
 
 const MAX_DAEMON_RETRIES = 3;
 
-/**
- * Detects expected transient HTTP errors from daemon API calls that
- * occur during normal startup sequences and org-header propagation.
- *
- * - **503** — Daemon still starting up
- * - **502** — Reverse proxy cannot reach the daemon pod yet
- * - **400 with org-header message** — Org store has not hydrated yet
- *
- * Only `ApiError` instances are matched. Other error types (TypeError,
- * generic Error, plain objects) pass through — they represent network
- * failures (handled by `isTransientNetworkError`) or application bugs.
- */
 export function isExpectedDaemonTransientError(error: unknown): boolean {
   if (!(error instanceof ApiError)) {
     return false;

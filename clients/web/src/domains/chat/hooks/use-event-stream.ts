@@ -68,14 +68,6 @@ export function useEventStream({
   startReconciliationLoop,
   cancelReconciliation,
 }: UseEventStreamParams): void {
-  // ---- Ref-stabilize unstable callback params ----
-  //
-  // Updated in `useLayoutEffect` (commit phase) so refs only ever
-  // hold values from committed renders — matching the pattern used
-  // by `useBusSubscription` and `activeConversationIdLatestRef`.
-  // Under concurrent React a render can be aborted; a render-phase
-  // mutation would leave the ref pointing at an uncommitted value.
-  // See https://react.dev/reference/react/useRef#caveats
   const handleStreamEventRef = useRef(handleStreamEvent);
   const reconcileActiveConversationRef = useRef(reconcileActiveConversation);
   const startReconciliationLoopRef = useRef(startReconciliationLoop);
@@ -105,11 +97,6 @@ export function useEventStream({
     activeConversationIdLatestRef.current = activeConversationId;
   }, [activeConversationId]);
 
-  // --------------------------------------------------------------------------
-  // Stream context lifecycle — setup / teardown of the stream-store
-  // sentinel. Not a bus subscription; resource management that must
-  // track the active conversation's identity.
-  // --------------------------------------------------------------------------
   useEffect(() => {
     if (!assistantId || !activeConversationId) {
       return;
@@ -126,19 +113,11 @@ export function useEventStream({
       assistantId: capturedAssistantId,
       conversationId: capturedConversationId,
     });
-    // `use-send-message.ts` reads `stream` as a presence bit to decide
-    // whether SSE will deliver the response. We write a sentinel whose
-    // `cancel()` is a no-op — the real teardown is the bus unsubscribe
-    // in `useBusSubscription`.
     const presence: EventStream = { cancel: () => {} };
     ss.setStream(presence);
 
     return () => {
       useStreamStore.getState().bumpEpoch();
-      // Clear stream/context only if they still belong to this
-      // subscription — a newer subscription may have already replaced
-      // them. Uses identity check (stream) and value check (context),
-      // matching the original ref-based ownership checks.
       const s = useStreamStore.getState();
       if (s.stream === presence) {
         s.setStream(null);
@@ -153,11 +132,6 @@ export function useEventStream({
     };
   }, [assistantId, activeConversationId, conversationExistsOnServer]);
 
-  // --------------------------------------------------------------------------
-  // SSE event consumer — recreated per conversation so internal seq-
-  // tracking state resets on switch. Reads callback params from stable
-  // refs at call time, so the factory deps are only the identity keys.
-  // --------------------------------------------------------------------------
   const consumer = useMemo(() => {
     if (!assistantId || !activeConversationId || !conversationExistsOnServer) {
       return null;
@@ -180,11 +154,6 @@ export function useEventStream({
     });
   }, [assistantId, activeConversationId, conversationExistsOnServer]);
 
-  // --------------------------------------------------------------------------
-  // Post-reconnect reconcile handler — recreated per conversation so
-  // diagnostics capture the correct assistant/conversation pair and the
-  // handler's captured-id filter stays current.
-  // --------------------------------------------------------------------------
   const reconcileHandler = useMemo(() => {
     if (!assistantId || !activeConversationId) {
       return null;
@@ -205,20 +174,8 @@ export function useEventStream({
     });
   }, [assistantId, activeConversationId]);
 
-  // --------------------------------------------------------------------------
-  // Bus subscriptions — per EVENT_BUS.md, React code uses
-  // `useBusSubscription` instead of raw `subscribe` inside useEffect.
-  // The helper auto-stabilizes the handler ref (useLayoutEffect) so
-  // inline closures are safe and subscriptions are never torn down /
-  // re-registered on re-render.
-  // --------------------------------------------------------------------------
-
   useBusSubscription("sse.event", (envelope) => {
     consumer?.handleSseEvent(envelope);
-    // Fold the active conversation's events into the materialized snapshot.
-    // Idempotent by seq; a no-op until the snapshot is seeded — the seed
-    // replays the ring tail, so events that arrive first aren't lost. Gated on
-    // the same commit-phase active-conversation ref the consumer's filter uses.
     if (
       envelope.conversationId &&
       envelope.conversationId === activeConversationIdLatestRef.current

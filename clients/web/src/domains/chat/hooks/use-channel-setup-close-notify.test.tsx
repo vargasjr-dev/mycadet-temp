@@ -1,16 +1,3 @@
-/**
- * Tests for the channel-setup close-notify watcher hook.
- *
- * The hook subscribes directly to the viewer store (not render-path
- * selectors), so it must observe every wizard-visibility transition: explicit
- * closes, another panel replacing the drawer, and store mutations made from
- * any component tree. It must stay quiet for same-wizard re-shows and stop
- * observing after unmount.
- *
- * NOTE: `bun mock.module` can leak across files — run this file singly:
- *   bun test src/domains/chat/hooks/use-channel-setup-close-notify.test.tsx
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, render } from "@testing-library/react";
 
@@ -78,9 +65,6 @@ describe("useChannelSetupCloseNotify", () => {
   });
 
   test("treats another panel replacing the drawer as a close", () => {
-    // openToolDetail changes mainView but leaves activeChannelSetup set, and
-    // resolveViewBefore collapses overlay views so the wizard never returns —
-    // the drawer is gone for good and the assistant must still be notified.
     render(<Harness />);
 
     act(() => {
@@ -102,9 +86,6 @@ describe("useChannelSetupCloseNotify", () => {
   });
 
   test("stays quiet when the same wizard is re-shown over itself", () => {
-    // The assistant re-issuing ui_show for the channel it already has open
-    // swaps the payload object without closing anything — notifying would
-    // trigger a premature verification.
     render(<Harness />);
 
     act(() => {

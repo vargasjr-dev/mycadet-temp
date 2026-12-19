@@ -26,19 +26,7 @@ export interface AvatarTone {
   fgMuted: string;
   /** A subtle hover/fill wash at the matching tone. */
   wash: string;
-  /**
-   * Soft raised-surface fill for a user speech bubble — the room's analog of
-   * the app's `--surface-lift`: a translucent lift of the foreground over the
-   * avatar color (a subtle white wash over dark/saturated avatars, a subtle
-   * dark wash over the light one), not an opaque max-contrast chip.
-   */
   bubbleBg: string;
-  /**
-   * Text color for that bubble, chosen for WCAG-AA contrast against the
-   * *blended* bubble pixel (the lift composited over the avatar fill) — white
-   * over dark avatars, near-black over lighter/mid-tone ones — so live captions
-   * stay legible on every palette color, not a fixed room foreground.
-   */
   bubbleFg: string;
 }
 
@@ -214,11 +202,6 @@ export function toneForBg(bg: string): AvatarTone {
     fgDeep: darkenHex(bg, 0.6),
     fgMuted: isLight ? "rgba(0,0,0,0.6)" : "rgba(255,255,255,0.65)",
     wash: isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.12)",
-    // A soft raised surface (the room's analog of the app's --surface-lift user
-    // bubble): a translucent lift of the foreground over the avatar color — not
-    // an opaque max-contrast chip. Its text is chosen for WCAG-AA contrast
-    // against the *blended* bubble pixel (lift over the avatar fill), so mid-tone
-    // saturated avatars get near-black text instead of failing white-on-color.
     bubbleBg: isLight ? "rgba(0,0,0,0.10)" : "rgba(255,255,255,0.16)",
     bubbleFg: isLight
       ? contrastForeground(blendHex(bg, "#000000", 0.1))

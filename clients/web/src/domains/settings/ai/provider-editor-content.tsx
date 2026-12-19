@@ -88,8 +88,6 @@ export function ProviderEditorContent({
   const [label, setLabel] = useState(connection?.label ?? "");
   const name = connection?.name ?? "";
   const provider: ConnectionProvider = connection?.provider ?? "anthropic";
-  // Auth is fixed to the stored type — the editor rotates keys but never
-  // switches auth modality (that's a different provider entry).
   const authType: Auth["type"] = connection?.auth.type ?? "api_key";
   const [credential, setCredential] = useState(() => {
     if (connection?.auth.type === "api_key") {
@@ -135,9 +133,6 @@ export function ProviderEditorContent({
       enabled: needsCredentialCheck,
     });
 
-  // --- Available credentials list ---
-  // Create mode is fully owned by ProviderCreateForm (early return below), so
-  // the only reachable path here is edit — gate purely on auth.
   const needsCredentialsList = authType === "api_key";
 
   const { credentials: availableCredentials } = useProviderCredentialsList({
@@ -173,12 +168,6 @@ export function ProviderEditorContent({
     setIsSavingKey(false);
   }, [connection]);
 
-  // Only edit reaches this component's own Save. The internal provider name
-  // remains fixed, so a non-empty value is the only save gate.
-  // A custom provider must not take a built-in provider's name or another
-  // custom provider's — mirrors the daemon's route-side validation.
-  // Only a changed label is validated — keeping the stored label must never
-  // lock the row out of unrelated edits (key rotation).
   const labelChanged = label.trim() !== (connection?.label ?? "").trim();
   const nameConflict =
     isOpenAICompatible && labelChanged
@@ -242,8 +231,6 @@ export function ProviderEditorContent({
 
         auth = { type: "api_key", credential: effectiveCredential };
       } else if (connection) {
-        // Non-key auth (oauth_subscription, none, platform, service_account)
-        // is preserved verbatim — the editor only changes display fields.
         auth = connection.auth;
       } else {
         setError(t("providerEditorContent.nothingToEdit"));
@@ -252,9 +239,6 @@ export function ProviderEditorContent({
 
       const labelValue = label.trim() || null;
 
-      // Edit only — create mode is handled by ProviderCreateForm (see the
-      // early return above), which owns the POST path. This component never
-      // reaches handleSave in create mode.
       const input: InferenceProviderconnectionsByNamePatchData["body"] = {
         auth,
         label: labelValue,
@@ -306,14 +290,6 @@ export function ProviderEditorContent({
     (c) => c.service === provider,
   );
 
-  // Show the Advanced credential-reference disclosure only when there's
-  // at least one stored credential for the provider OR we're editing an
-  // existing `api_key` connection (so the user can always see their
-  // current reference, even if `availableCredentials` came back empty
-  // due to an out-of-band deletion or daemon hiccup). In the
-  // create-mode empty state the API Key field above is the only path
-  // needed — saving a key auto-creates `credential/<provider>/api_key`
-  // under the hood, so the disclosure has nothing meaningful to offer.
   const isEditingApiKeyConnection =
     mode !== "create" && connection?.auth.type === "api_key";
   const shouldShowAdvancedSection =
@@ -430,7 +406,6 @@ export function ProviderEditorContent({
         </div>
       )}
 
-      {/* API Key + Advanced disclosure — only shown for api_key auth */}
       {authType === "api_key" && (
         <ProviderEditorApiKeySection
           apiKeyValue={apiKeyValue}
@@ -446,7 +421,6 @@ export function ProviderEditorContent({
         />
       )}
 
-      {/* ChatGPT Subscription OAuth — shown when auth type is oauth_subscription */}
       {authType === "oauth_subscription" && (
         <ChatgptOAuthSection assistantId={assistantId} onConnected={onSave} />
       )}

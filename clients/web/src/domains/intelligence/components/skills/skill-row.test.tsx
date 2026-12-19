@@ -1,17 +1,3 @@
-/**
- * Tests for `SkillRow` action controls.
- *
- * The row is a `role="button"` whose primary click fires `onSelect`. The
- * trailing icon-only action button (remove for installed skills, install
- * for catalog skills) must:
- *   - expose the correct `aria-label`
- *   - fire its own handler (`onRemove` / `onInstall`)
- *   - NOT also bubble up to `onSelect` (stopPropagation)
- *
- * Mounted via `@testing-library/react` (happy-dom — see
- * `clients/web/test-setup.ts`).
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { cleanup, fireEvent, render } from "@testing-library/react";

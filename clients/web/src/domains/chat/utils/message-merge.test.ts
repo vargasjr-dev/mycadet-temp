@@ -596,8 +596,6 @@ describe("mergeAdjacentAssistantMessages · contentOrder remap", () => {
       ],
     });
     const result = mergeAdjacentAssistantMessages([survivor, donor]);
-    // text shifts by 1 (survivor.textSegments.length), tool shifts by 1
-    // (survivor.toolCalls.length) — independently.
     expect(result[0]!.contentOrder).toEqual([
       { type: "text", id: "0" },
       { type: "tool", id: "0" },
@@ -656,7 +654,7 @@ describe("mergeAdjacentAssistantMessages · skip predicates", () => {
     expect(result).toHaveLength(2);
   });
 
-  test("only folds assistant role — adjacent user/assistant stays split", () => {
+  test("only folds assistant role - adjacent user/assistant stays split", () => {
     const messages = [
       makeUser({ id: "u-1", ...textBody("ping"), timestamp: 1000 }),
       makeAssistant({ id: "a-1", ...textBody("pong"), timestamp: 1010 }),

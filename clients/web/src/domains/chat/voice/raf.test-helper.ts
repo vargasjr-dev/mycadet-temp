@@ -1,20 +1,3 @@
-/**
- * Manual `requestAnimationFrame` pump for tests of rAF-driven loops.
- *
- * `installRafTestHarness` swaps the global `requestAnimationFrame` /
- * `cancelAnimationFrame` pair for an id-tracking capture so tests drive frames
- * deterministically: `fireFrame` runs every pending callback once with a
- * controlled timestamp, and callbacks that reschedule land in the next frame's
- * batch. The harness also exposes the pending callbacks, the total number of
- * frame requests, and the ids passed to cancel — enough to assert loop
- * lifecycle (started, rescheduled, canceled on unmount).
- *
- * Install in `beforeEach` and call `restore` in `afterEach` to reinstate the
- * real globals. Callers whose frame callbacks update React state pump through
- * `pumpFrame`, which wraps `fireFrame` in `act()`; `fireFrame` stays raw for
- * loops with no React state involved (canvas draw loops).
- */
-
 import { act } from "@testing-library/react";
 
 export interface RafTestHarness {

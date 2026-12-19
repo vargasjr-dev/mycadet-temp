@@ -71,10 +71,6 @@ beforeEach(() => {
   addListener.mockClear();
 });
 
-// ---------------------------------------------------------------------------
-// Off-native — the browser and Electron paths
-// ---------------------------------------------------------------------------
-
 describe("outside a native mobile shell", () => {
   beforeEach(() => {
     onNativeIOS = false;
@@ -145,10 +141,6 @@ describe("with the plugin present", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// On the iOS shell, older shell without the plugin — the skew case
-// ---------------------------------------------------------------------------
-
 describe("with an older shell that has no plugin", () => {
   // What `registerPlugin` produces for a plugin the shell never registered:
   // every method rejects rather than being absent.
@@ -169,10 +161,6 @@ describe("with an older shell that has no plugin", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Island buttons — the one inbound path that acts on the session
-// ---------------------------------------------------------------------------
-
 describe("control events", () => {
   test("subscribes on the plugin's own event name", () => {
     const handler = mock((_event: { action: string }) => undefined);
@@ -185,10 +173,6 @@ describe("control events", () => {
   });
 
   test("a shell too old to send them is silent, not broken", () => {
-    // `addListener` is one of the few names the Capacitor plugin Proxy does
-    // not trap into a fabricated native method, so this is a subscription that
-    // simply never fires — the correct degradation for a shell whose island
-    // has no buttons on it.
     addListener.mockImplementation(async () => {
       throw new Error("VoiceLiveActivity does not have web implementation.");
     });
@@ -205,10 +189,10 @@ describe("control events", () => {
 describe("phase typing", () => {
   // `VoiceSessionAttributes.ContentState.Phase` has neither case: a Live
   // Activity exists only for a running session. The assertions are the
-  // `@ts-expect-error`s themselves — `bun run typecheck` fails if the union
+  // `@ts-expect-error`s themselves - `bun run typecheck` fails if the union
   // ever admits either value.
   test("rejects idle at compile time", () => {
-    // @ts-expect-error — "idle" is not a Live Activity phase.
+    // @ts-expect-error - "idle" is not a Live Activity phase.
     const idle: VoiceLiveActivityContent = { ...content, phase: "idle" };
     expect(idle).toBeDefined();
   });
@@ -216,7 +200,7 @@ describe("phase typing", () => {
   test("rejects failed at compile time", () => {
     // The mirror ends the activity on a failure rather than pushing a phase
     // for it, so `failed` is unreachable and must not typecheck either.
-    // @ts-expect-error — "failed" is not a Live Activity phase.
+    // @ts-expect-error - "failed" is not a Live Activity phase.
     const failed: VoiceLiveActivityContent = { ...content, phase: "failed" };
     expect(failed).toBeDefined();
   });

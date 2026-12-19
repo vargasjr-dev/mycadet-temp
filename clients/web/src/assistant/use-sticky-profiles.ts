@@ -14,22 +14,6 @@ export interface StickyProfiles {
 
 const EMPTY: StickyProfiles = { profiles: {}, profileOrder: [] };
 
-/**
- * Read `llm.profiles` / `llm.profileOrder` from the shared daemon-config query,
- * retaining the last non-empty snapshot.
- *
- * Cloud profiles are always daemon-seeded, so an empty profile map is never a
- * legitimate steady state — it only appears transiently (e.g. a partial config
- * payload written into the shared query cache while the daemon rewrites
- * settings.json). Falling back to the last non-empty list during that window
- * stops the profile pickers (composer Model Profile menu, settings Default
- * Profile dropdown) from blanking until the next good fetch. Before this guard,
- * a momentary empty config latched the picker empty until a full page reload.
- *
- * Pass `resetKey` (the assistant id) so the retained snapshot is dropped when
- * the context it belongs to changes — otherwise switching assistants could
- * briefly show the previous assistant's profiles before the new config loads.
- */
 export function useStickyProfiles(
   llm: Llm | undefined,
   resetKey?: string,

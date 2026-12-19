@@ -140,11 +140,6 @@ const { useIsVoiceRoomVisible } =
   await import("@/domains/chat/voice/voice-room/use-is-voice-room-visible");
 const { useVoicePrefsStore } = await import("@/stores/voice-prefs-store");
 
-/**
- * Wrap a bare `start` spy in the full starter contract. Only `start` is ever
- * asserted here — the deep-link path has no user gesture to prewarm from, so
- * the other two are inert stubs.
- */
 const asStarter = (start: (a: string, c: string | null) => void) => ({
   prewarm: () => {},
   cancelPrewarm: () => {},
@@ -320,7 +315,7 @@ describe("deeplink.openThread", () => {
     );
   });
 
-  test("runs the full conversation-switch path — subagent/workflow resets + active id sync", () => {
+  test("runs the full conversation-switch path - subagent/workflow resets + active id sync", () => {
     useSubagentStore.setState({ orderedIds: ["sub-1"] });
     useWorkflowStore.setState({ orderedIds: ["wf-1"] });
     useConversationStore.setState({ activeConversationId: "old-conversation" });
@@ -337,7 +332,7 @@ describe("deeplink.openThread", () => {
     );
   });
 
-  test("same-thread tap keeps live subagent/workflow state — the id doesn't change, so re-seed effects wouldn't re-run", () => {
+  test("same-thread tap keeps live subagent/workflow state - the id doesn't change, so re-seed effects wouldn't re-run", () => {
     useSubagentStore.setState({ orderedIds: ["sub-1"] });
     useWorkflowStore.setState({ orderedIds: ["wf-1"] });
     useConversationStore.setState({ activeConversationId: "abc-123" });
@@ -559,7 +554,6 @@ describe("deeplink.startVoice", () => {
     });
     await flush();
 
-    // No starter yet — the request survives rather than being dropped.
     expect(
       usePendingDeepLinkStore.getState().pendingVoiceStartAt,
     ).not.toBeNull();
@@ -578,9 +572,6 @@ describe("deeplink.startVoice", () => {
   });
 
   test("navigates but does not start when the assistant can't serve live voice", async () => {
-    // Below `useSupportsLiveVoice`'s MIN_VERSION — the gate that replaced the
-    // retired `voice-mode` flag, and the same one that hides the composer's
-    // voice button.
     seedEligibleAssistant("0.10.11");
     const starter = mock((_a: string, _c: string | null) => undefined);
     useLiveVoiceStore.getState().setStarter(asStarter(starter));
@@ -624,12 +615,7 @@ describe("deeplink.startVoice", () => {
     expect(isVoiceRoomVisible()).toBe(true);
   });
 
-  test("mode=resume un-minimizes the room — the island tap is what the room exists to answer", async () => {
-    // The real Live Activity flow: minimize the room to keep browsing, lock the
-    // phone, tap the island. `useIsVoiceRoomVisible` gates on `!roomMinimized`,
-    // so without an explicit restore the tap lands on the composer's voice bar
-    // and visibly does nothing — and on this same-conversation path the
-    // navigation is a no-op, so *nothing* on screen changes.
+  test("mode=resume un-minimizes the room - the island tap is what the room exists to answer", async () => {
     seedEligibleAssistant();
     const starter = mock((_a: string, _c: string | null) => undefined);
     useLiveVoiceStore.getState().setStarter(asStarter(starter));
@@ -654,7 +640,7 @@ describe("deeplink.startVoice", () => {
     expect(starter).not.toHaveBeenCalled();
   });
 
-  test("mode=new during a live call also un-minimizes — the Action Button mid-call surfaces the room too", async () => {
+  test("mode=new during a live call also un-minimizes - the Action Button mid-call surfaces the room too", async () => {
     seedEligibleAssistant();
     const starter = mock((_a: string, _c: string | null) => undefined);
     useLiveVoiceStore.getState().setStarter(asStarter(starter));
@@ -677,7 +663,7 @@ describe("deeplink.startVoice", () => {
     expect(isVoiceRoomVisible()).toBe(true);
   });
 
-  test("a start-voice link with nothing running leaves the room flag alone — no session to restore", async () => {
+  test("a start-voice link with nothing running leaves the room flag alone - no session to restore", async () => {
     seedEligibleAssistant();
     const starter = mock((_a: string, _c: string | null) => undefined);
     useLiveVoiceStore.getState().setStarter(asStarter(starter));
@@ -699,11 +685,6 @@ describe("deeplink.startVoice", () => {
   });
 
   test("mode=new during a live call surfaces that call instead of navigating away and starting nothing", async () => {
-    // The Action Button and the Control Center control both send `mode=new`,
-    // and a user can press either mid-call. The starter returns early for any
-    // active phase, so falling through to it would land on the draft composer
-    // — away from the conversation that owns the live session — and start
-    // nothing at all, which reads as the command being broken.
     seedEligibleAssistant();
     const starter = mock((_a: string, _c: string | null) => undefined);
     useLiveVoiceStore.getState().setStarter(asStarter(starter));
@@ -757,7 +738,7 @@ describe("deeplink.startVoice", () => {
   // case below asserts the *predicate*, not just the navigation target.
   // -------------------------------------------------------------------------
 
-  test("mode=resume prefers startedConversationId — the id the owning composer is bound to", async () => {
+  test("mode=resume prefers startedConversationId - the id the owning composer is bound to", async () => {
     // A composer-started session: the composer passed its routing-truth id (a
     // client-side draft id) and the server republished its own on `ready`.
     // `startedConversationId` is the one still on screen.
@@ -813,8 +794,6 @@ describe("deeplink.startVoice", () => {
   });
 
   test("mode=resume falls back to /assistant when the session has no conversation at all", async () => {
-    // Pre-`ready` window of a deep-link-started session: both ids are still
-    // `null`, so the draft composer — bound to no conversation — owns it.
     seedEligibleAssistant();
     const starter = mock((_a: string, _c: string | null) => undefined);
     useLiveVoiceStore.getState().setStarter(asStarter(starter));
@@ -838,15 +817,11 @@ describe("deeplink.startVoice", () => {
   });
 
   test("tapping the island for a killed app starts a fresh session instead of an empty room", async () => {
-    // Force-quit: the Live Activity outlives the session it described, so the
-    // tap arrives with an idle store. Degrading to `new` is the only sane
-    // landing — resuming would show a room with nothing behind it.
     seedEligibleAssistant();
     const starter = mock((_a: string, _c: string | null) => undefined);
     useLiveVoiceStore.getState().setStarter(asStarter(starter));
     renderConsumer();
 
-    // Nothing survived the force-quit — the branch condition the tap hits.
     expect(useLiveVoiceStore.getState().state).toBe("idle");
 
     act(() => {
@@ -859,8 +834,6 @@ describe("deeplink.startVoice", () => {
     await flush();
 
     expectStartedOnFreshDraft(starter);
-    // No session yet, so no room — the room appears once the starter's session
-    // reaches an active phase, exactly as it does for a `mode=new` link.
     expect(isVoiceRoomVisible()).toBe(false);
   });
 
@@ -1363,7 +1336,7 @@ describe("deeplink.openCamera", () => {
 });
 
 describe("subscription lifecycle", () => {
-  test("unmount unsubscribes — published events after unmount have no effect", () => {
+  test("unmount unsubscribes - published events after unmount have no effect", () => {
     const { unmount } = renderConsumer();
 
     unmount();

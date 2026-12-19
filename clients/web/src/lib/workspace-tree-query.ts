@@ -22,22 +22,6 @@ export interface WorkspaceTreeQueryParams {
   recursive?: boolean;
 }
 
-/**
- * Shared React Query options for a workspace directory listing.
- *
- * The workspace browser (and the intelligence page's directory stats) read
- * directory listings. Routing them through one factory gives them one cache
- * entry per directory when their parameters agree, and — because the key
- * prefix is fixed here — puts every reader behind the browser's post-mutation
- * invalidation, so a file created, renamed, or deleted in the browser is
- * reflected everywhere.
- *
- * Parameters are normalized before they reach the key: callers that omit
- * `showHidden`/`includeDirSizes` and callers that pass their falsy defaults
- * describe the same request and must not land on separate cache entries.
- *
- * Depends only on the generated SDK, so it lives in `lib/` (no domain import).
- */
 export function workspaceTreeQueryOptions({
   assistantId,
   path = "",

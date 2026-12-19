@@ -16,18 +16,6 @@ import { routes } from "@/utils/routes";
 import { SIDEBAR_PILL_GAP_CLASSES } from "@/components/sidebar-nav-geometry";
 import { useTranslation } from "@/i18n";
 
-/**
- * The sidebar footer's two standing actions, as direct controls rather than a
- * menu: Settings (the wide entry) and Share feedback (the small icon beside
- * it). Both were once rows inside a Preferences popover; sending feedback was
- * demoted to an icon the day it stopped sharing the row with a menu that had
- * nothing else left in it, and the popover died with it — one tap each now,
- * and one less surface between a user and either destination.
- *
- * Feedback only exists when the web runs framed in the app shell: the dialog
- * itself lives there, and the frame asks for it with a message.
- */
-
 export interface SidebarFooterActionsProps {
   /**
    * `rail` is the desktop sidebar's footer row; `overlay` is the mobile
@@ -54,10 +42,6 @@ export function SidebarFooterActions({
      mounted footer, and the test suite fakes the frame by definition. */
   const framed = isFramedInAppShell();
 
-  /* Settings is one tap away now, with no menu-opening moment to warm it in,
-     so its route primes on mount instead: by the time a user reads the
-     footer it is usually already in hand. Once per mount — chunks are
-     module-cached after the first fetch. */
   const hasPrefetchedTargets = useRef(false);
   useEffect(() => {
     if (hasPrefetchedTargets.current) {

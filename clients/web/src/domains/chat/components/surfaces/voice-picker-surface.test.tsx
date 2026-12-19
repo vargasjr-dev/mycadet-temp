@@ -80,10 +80,6 @@ mock.module("@/generated/daemon/@tanstack/react-query.gen", () => ({
   configGetQueryKey: () => ["config-get-test"],
 }));
 
-// The picker reads the unscoped cloud catalog through use-cloud-voices now;
-// the voices mock module replaces the catalog read outright — seeding
-// globalThis.fetch would race the happy-dom window fetch (see test-setup.ts),
-// so the hook module is the seam.
 mock.module("@/lib/tts/use-cloud-voices", () => ({
   useUnscopedCloudVoices: () => ({
     voices: managedVoicesData.voices,

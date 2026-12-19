@@ -98,7 +98,7 @@ describe("optimisticRestore", () => {
     ).toBeNull();
   });
 
-  it("respects isSettled — a real terminal that landed is not revived", () => {
+  it("respects isSettled - a real terminal that landed is not revived", () => {
     const settled = entry({ status: "cancelled", completedAt: NOW });
     const next = optimisticRestore(
       settled,

@@ -1,18 +1,3 @@
-/**
- * Pure decision logic for the silent-stall watchdog.
- *
- * Both inputs are already-projected `DisplayMessage[]` — the local view (cached
- * history ⊕ live turn) and the freshly fetched server snapshot, mapped once by
- * the caller. Keeping the wire→display projection out of here makes these
- * functions pure and directly testable.
- *
- * The rescue gate is the AND of both: `serverSnapshotHasNewContent` (there is
- * anything new at all) and `serverHasAssistantProgress` (the new content is
- * assistant output). The structural half keeps a normal mid-stream poll — where
- * the live streaming row already matches a server row — from looking like a
- * missed terminal event.
- */
-
 import { messageIdentityKeys } from "@/domains/chat/utils/message-identity";
 import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 import { liveAssistantRowId } from "@/domains/chat/utils/stream-updaters/shared";
@@ -66,11 +51,6 @@ export function serverSnapshotHasNewContent(
   return false;
 }
 
-/**
- * Whether the server's view of the current turn shows assistant output beyond
- * what the local view has — genuine progress a silent stall caused us to miss,
- * not just bookkeeping diffs.
- */
 export function serverHasAssistantProgress(
   localMessages: DisplayMessage[],
   serverMessages: DisplayMessage[],

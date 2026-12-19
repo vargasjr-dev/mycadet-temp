@@ -72,8 +72,6 @@ export function useMessageLifecycle({
     [navigate],
   );
 
-  // 1. Reconciliation — owns the merge loop that replays optimistic
-  //    messages against the server transcript on reconnect.
   const {
     startReconciliationLoop,
     cancelReconciliation,
@@ -82,8 +80,6 @@ export function useMessageLifecycle({
     latestPageOldestTimestamp,
   });
 
-  // 2. Stream event handler — routes incoming SSE events to domain
-  //    handler functions (message, error, tool-call, metadata, etc.).
   const { handleStreamEvent } = useStreamEventHandler({
     push,
     isNative,
@@ -92,8 +88,6 @@ export function useMessageLifecycle({
     setAssetsRefreshKey,
   });
 
-  // 3. SSE subscription lifecycle — subscribes, filters, and tears down
-  //    the bus-owned SSE for the active conversation.
   useEventStream({
     assistantId,
     activeConversationId,
@@ -104,11 +98,6 @@ export function useMessageLifecycle({
     cancelReconciliation,
   });
 
-  // 4. Active-conversation `:messages` sync — when another client writes
-  //    to the active conversation, a `sync_changed` event carries a
-  //    `conversation:<id>:messages` tag. Reconcile the active conversation
-  //    so the user sees the new messages without a manual refresh.
-  //    Self-echo suppression mirrors the guard in useConversationSync.
   useBusSubscription("sse.event", (envelope) => {
     if (!assistantId) {
       return;

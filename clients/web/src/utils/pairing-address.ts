@@ -1,14 +1,3 @@
-/**
- * The copy shared by the surfaces that refuse a pairing address: the settings
- * "Pair a device" card and the dialogs built on it.
- *
- * `@mycadet/service-contracts/remote-web-pairing` owns the link format and
- * the rejection reasons. This module adds the piece those surfaces would
- * otherwise each rebuild: the catalog copy for a base that cannot be one.
- * (The links themselves are the gateway's — the web bundle renders no pair
- * route and builds none since the pairing page moved to the app shell.)
- */
-
 import {
   tunnelProviderWebsiteName,
   type PublicBaseUrlRejection,

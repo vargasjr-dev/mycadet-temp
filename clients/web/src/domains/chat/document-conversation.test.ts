@@ -221,7 +221,7 @@ describe("document conversation entry", () => {
     expect(linkConversation).not.toHaveBeenCalled();
   });
 
-  test("a store change cannot flip the scope — only dispose cancels it", () => {
+  test("a store change cannot flip the scope - only dispose cancels it", () => {
     const scope = documentRequestScope();
     useResolvedAssistantStore.setState({ assistantId: "assistant-2" });
     useResolvedAssistantStore.setState({ assistantId: "assistant-1" });

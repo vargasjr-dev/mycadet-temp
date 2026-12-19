@@ -1,21 +1,3 @@
-/**
- * Per-channel Assistant Access model for the Slack channel list's
- * expandable rows. The tier is the only per-room knob, and the list is
- * rooms only (channels and group DMs): admission — who can reach the
- * assistant — is a channel-type concern handled by the trust floors, and
- * how the assistant interacts with an individual person is contact-list
- * territory, so 1:1 DMs carry no room settings.
- *
- * The tier axis is not its own vocabulary: a channel tier IS a
- * {@link RiskThreshold}, the same value the global Assistant Access
- * presets ({@link THRESHOLD_PRESETS}) read and write, and it carries the
- * same preset name everywhere it appears. This module adds only the
- * channel-surface presentation (picker sublabels, badge tones).
- *
- * Tiers persist as channel-ID cells in the gateway's
- * `channel_permission_overrides` matrix (one cell per non-guardian
- * contact-type; see {@link CHANNEL_TIER_CONTACT_TYPES}).
- */
 import type { TagTone } from "@mycadet/design-library/components/tag";
 
 import {
@@ -28,20 +10,6 @@ import {
 export const CAPABILITY_TIER_VALUES: readonly RiskThreshold[] =
   THRESHOLD_PRESETS.map((preset) => preset.riskThreshold);
 
-/**
- * The levels a channel actually offers, in preset order.
- *
- * Cells stay four-valued in the schema, and `medium`/`high` cells keep
- * resolving; they simply behave as `low`, because everything a channel cell
- * can delegate today classifies low-risk. The delegable set is narrow by
- * design — a room's level never lets the assistant run code, plant code the
- * daemon executes, reach the guardian's machine or accounts, or use unvetted
- * skills — so `low` already covers all of it and the higher levels would be a
- * distinction the runtime does not make.
- *
- * Restore the full list here when the delegable set grows past low-risk work;
- * nothing else needs to change for the levels to come back.
- */
 export const CHANNEL_TIER_VALUES: readonly RiskThreshold[] = ["none", "low"];
 
 /**
@@ -106,21 +74,12 @@ export const CAPABILITY_TIER_META: Record<RiskThreshold, CapabilityTierMeta> = {
   },
 };
 
-/**
- * Contact types a channel-tier write fans out to: everyone except the
- * guardian — room-level posture never restricts the guardian (same rule as
- * the m0012 Slack-profile migration).
- */
 export const CHANNEL_TIER_CONTACT_TYPES = [
   "trusted_contact",
   "unverified_contact",
   "unknown",
 ] as const;
 
-/**
- * Structural view of a matrix cell as the generated gateway SDK returns it —
- * kept structural so this module stays free of generated-type imports.
- */
 export interface ChannelTierCell {
   selector: {
     scope: string;
@@ -190,12 +149,6 @@ export function isBucketCell(
         cell.selector.channelType === "dm";
 }
 
-/**
- * The persisted tier for a bucket's cell, if any — the `trusted_contact` cell is
- * the representative when non-guardian contact-type cells diverge (the write
- * path keeps them aligned). `undefined` when the bucket has no cell (it then
- * follows the next tier up the cascade).
- */
 export function bucketDefaultFromCells(
   cells: ChannelTierCell[],
   adapter: string,

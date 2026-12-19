@@ -41,10 +41,6 @@ describe("rehypeStreamWordFade", () => {
         ? 1
         : Number((s as HTMLElement).style.opacity),
     );
-    // Early words are untouched (full opacity), the tail ramps down toward
-    // the reveal edge, and the last word is the most transparent — but the
-    // grading is deliberately slight: it bottoms out above the fade floor
-    // (0.4), never near-invisible.
     expect(opacities[0]).toBe(1);
     const edge = opacities[opacities.length - 1];
     expect(edge).toBeLessThan(0.6);

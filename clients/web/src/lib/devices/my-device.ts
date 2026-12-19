@@ -1,6 +1,5 @@
 import { dial } from "@/lib/dial";
 
-/** Mirrors one `/v1/devices` row — the same shape `cadet devices` prints. */
 export interface MyDeviceRecord {
   hashedDeviceId: string;
   platform: string;

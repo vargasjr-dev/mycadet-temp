@@ -41,7 +41,6 @@ describe("AcpChatThinkingBlock", () => {
     fireEvent.click(toggle);
     expect(screen.queryByTestId("acp-chat-thinking-body")).toBeNull();
 
-    // Streaming completes — the user's collapsed choice must stick.
     rerender(<AcpChatThinkingBlock content="reasoning" isComplete />);
     expect(screen.queryByTestId("acp-chat-thinking-body")).toBeNull();
   });
@@ -63,7 +62,6 @@ describe("AcpChatThinkingBlock", () => {
     // The card still shows (the agent signalled thinking)...
     expect(screen.getByTestId("acp-chat-thinking-block")).toBeDefined();
     expect(screen.getByText("Thought process")).toBeDefined();
-    // ...but it is NOT an expandable accordion — no toggle, no body.
     expect(screen.queryByTestId("acp-chat-thinking-toggle")).toBeNull();
     expect(screen.queryByTestId("acp-chat-thinking-body")).toBeNull();
   });

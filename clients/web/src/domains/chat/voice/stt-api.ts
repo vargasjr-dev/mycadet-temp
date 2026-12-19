@@ -51,16 +51,6 @@ export type SttTranscribeOutcome = SttTranscribeOk | SttTranscribeFailure;
 
 const DEFAULT_STT_PROVIDER_ID = "deepgram";
 
-/**
- * True when the user explicitly chose macOS native dictation as the STT
- * provider in Settings → AI AND this renderer can honor it (the helper's
- * dictation bridge is present). Callers should then skip the daemon
- * streaming and batch STT paths entirely and rely on the helper recognizer.
- *
- * The capability gate matters: a persisted choice can outlive the bridge
- * (older Electron preload, web/iOS) — suppressing the daemon paths there
- * would leave dictation with no transcript source at all.
- */
 export function prefersMacosNativeStt(): boolean {
   return (
     isNativeDictationSupported() &&
@@ -169,17 +159,6 @@ async function migrateLegacyLocalSttSettings(
   return true;
 }
 
-/**
- * Map a daemon HTTP response to a structured failure reason. The daemon's
- * route handler maps `SttErrorCategory` → `RouteError` subclasses with
- * specific HTTP statuses (see `assistant/src/runtime/routes/stt-routes.ts`),
- * so the inverse mapping is well-defined.
- *
- * 503 has two distinguishable sub-cases that the user can act on differently:
- * `"No speech-to-text provider is configured"` (the assistant owner needs to
- * pick a provider in Settings) vs `"STT provider is not available"`
- * (transient — retry).
- */
 function reasonFromHttp(
   status: number,
   message: string | undefined,
@@ -237,22 +216,7 @@ function extractMessage(data: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * POST /v1/stt/transcribe
- *
- * Sends a recorded audio blob to the daemon's STT provider for transcription
- * and returns a discriminated outcome so callers can surface category-specific
- * UI (`config-missing` → "set up STT in Settings", `audio-rejected` → "try
- * again", `rate-limited` → "wait and retry", etc.) instead of a single
- * opaque failure code.
- *
- * Uses the same session auth (cookies + Cadet-Organization-Id header) as all
- * other /v1/ routes — no special JWT required.
- *
- * TODO(atlas): Once the Tunnel WebSocket service supports browser WS upgrades
- * through the cloud gateway, replace this batch call with a streaming
- * connection to WS /v1/stt/stream for live interim transcript feedback.
- */
+// TODO(atlas): Stream via /v1/stt/stream once the gateway supports browser WebSocket upgrades.
 export async function postSttTranscribe(
   audioBlob: Blob,
   assistantId: string,
@@ -263,13 +227,6 @@ export async function postSttTranscribe(
   );
 
   const send = async (): Promise<SttTranscribeOutcome> => {
-    // The HeyAPI client with `throwOnError: false` does NOT throw on transport
-    // failures (AbortError, DNS, offline, CORS) — it resolves with
-    // `{ error, request, response: undefined }`. We must inspect
-    // `result.error` and `result.response` directly to categorise these; the
-    // surrounding try/catch only fires on developer errors thrown
-    // synchronously inside the request setup. See
-    // `@/generated/daemon/client.gen`.
     let result: Awaited<ReturnType<typeof sttTranscribePost>>;
     try {
       result = await sttTranscribePost({
@@ -311,11 +268,6 @@ export async function postSttTranscribe(
       };
     }
 
-    // On non-ok responses the heyapi client parses the error body and puts it
-    // on `result.error` — `result.data` is undefined. The daemon distinguishes
-    // 503 sub-cases via the body text ("No speech-to-text provider is
-    // configured" → config-missing vs the generic "STT provider is not
-    // available" → unavailable), so we must read the message from `error`.
     const message = extractMessage(result.error);
     const reason = reasonFromHttp(response.status, message);
     console.warn(

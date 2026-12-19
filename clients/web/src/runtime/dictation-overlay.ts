@@ -17,10 +17,6 @@ import type { DictationOverlayHitRegion } from "@mycadet/ipc-contract";
 import type { DictationOverlayMessage } from "@mycadet/ipc-contract";
 import type { DictationOverlayState } from "@mycadet/ipc-contract";
 
-/**
- * Publish the current dictation lifecycle state to the overlay.
- * Fire-and-forget — interim transcription updates are high-frequency.
- */
 export function setDictationOverlayState(state: DictationOverlayMessage): void {
   if (!isElectron()) {
     return;
@@ -41,12 +37,6 @@ export function subscribeToDictationOverlayState(
   return window.cadet.dictationOverlay.onState(callback);
 }
 
-/**
- * Read the latest overlay state (null when no session is active, off
- * Electron, or on shells that predate the channel). The overlay route
- * loads lazily, so states pushed before its subscription registers are
- * dropped — pull this once subscribed to catch up.
- */
 export async function getDictationOverlayState(): Promise<DictationOverlayState | null> {
   if (!isElectron() || !window.cadet?.dictationOverlay?.getState) {
     return null;

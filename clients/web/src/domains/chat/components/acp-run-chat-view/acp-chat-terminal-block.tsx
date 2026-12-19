@@ -1,12 +1,3 @@
-/**
- * The final system block in the ACP chat transcript. Summarizes how the run
- * ended: a completed run differentiates its `stopReason`; a failed run renders
- * with error styling and surfaces the `error` message.
- *
- * Only terminal statuses produce a block — active statuses render nothing (the
- * trailing agent/thinking block already shows the live indicator).
- */
-
 import { AlertTriangle, CheckCircle2, MinusCircle } from "lucide-react";
 
 import { isActiveAcpStatus, type AcpRunStatus } from "@/utils/acp-run-status";

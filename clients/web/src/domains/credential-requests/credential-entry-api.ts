@@ -6,7 +6,6 @@ export interface CredentialRequestDetails {
   service: string;
   field: string;
   label: string | null;
-  /** Epoch timestamp (seconds or milliseconds — normalize before use). */
   expiresAt: number;
 }
 

@@ -26,22 +26,6 @@ export interface AssistantContentDisclosureProps {
   items: AssistantContentDisclosureItem[];
 }
 
-/**
- * Collapses the intermediate work in a completed assistant response while
- * keeping it available on demand.
- *
- * The trigger is styled as one more inline activity link — same 13px medium
- * label, same `--content-secondary` tone, same trailing `ChevronRight` as
- * `SingleActivity` — so the row that turns the section reads as a peer of the
- * rows it reveals rather than a second kind of control.
- *
- * The revealed run is a *branch* of the response, so it renders as a timeline:
- * each activity group takes a glyph in a fixed gutter, with a connector segment
- * running between consecutive glyphs. The gutter both nests those rows (their
- * labels sit ~22px in, under the trigger's text) and separates the trigger's
- * chevron from the rows' own trailing "opens the drawer" chevrons. Prose has no
- * glyph, so it spans the gutter too and starts flush with the glyph column.
- */
 export function AssistantContentDisclosure({
   items,
 }: AssistantContentDisclosureProps) {

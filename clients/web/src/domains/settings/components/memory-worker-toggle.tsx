@@ -21,17 +21,6 @@ export interface MemoryWorkerToggleProps {
   memoryEnabled: boolean;
 }
 
-/**
- * Sub-row of the Memory settings card that controls the out-of-process memory
- * worker. The worker is spun up by default; this row lets you stop it (SIGTERM)
- * or respawn it. The toggle reflects the worker process's live liveness — the
- * daemon respawns it on the next restart, so this is a transient process
- * control, not a persisted setting.
- *
- * The status query gates the row's visibility: assistants whose daemon predates
- * the worker control routes return no status, so the row stays hidden rather
- * than offering a toggle the daemon can't honor.
- */
 export function MemoryWorkerToggle({ memoryEnabled }: MemoryWorkerToggleProps) {
   const { t } = useTranslation("settings");
   const assistantId = useActiveAssistantId();

@@ -40,12 +40,6 @@ export interface AssistantChannelsListProps {
   pendingChannelKey?: ChannelKey | null;
   slackThreadMode?: SlackThreadMode;
   slackThreadModePending?: boolean;
-  /**
-   * Per-channel admission floor, keyed by channel. Omit (or pass no
-   * `onChannelPolicyChange`) to hide the trust-floor control entirely —
-   * `useChannelTrustFloors` does so when the connected assistant can't serve
-   * it.
-   */
   channelPolicies?: Partial<Record<ChannelKey, AdmissionPolicy>>;
   policySavingKey?: ChannelKey | null;
   policiesLoading?: boolean;

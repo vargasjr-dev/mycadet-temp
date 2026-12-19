@@ -30,14 +30,6 @@ export interface DiagnosticsEvent {
  */
 const MAX_EVENTS = 200;
 
-/**
- * Low-volume ring for discrete connection and app-lifecycle transitions
- * (stream open / close / reconnect / watchdog, tab visibility, network,
- * power). Kept in a separate buffer so a burst of high-volume per-delta
- * events can never flush the lifecycle timeline — the signal a
- * "stale content after the tab regains focus" report needs survives even
- * after tens of minutes of streaming.
- */
 const MAX_LIFECYCLE_EVENTS = 200;
 
 const STORAGE_KEY = "cadet:chat-diagnostics:v1";

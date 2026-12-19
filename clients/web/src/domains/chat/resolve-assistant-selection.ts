@@ -1,14 +1,3 @@
-/**
- * Shared resolution of the active text selection to an assistant message,
- * used by both the web floating "Reply" chip (`TextSelectionPopover`) and
- * the native iOS edit-menu "Reply" item bridge (`useNativeQuoteReply`).
- *
- * A selection qualifies for quote-and-reply only when it is non-empty and
- * lives inside an assistant message wrapper — identified by `data-message-id`
- * + `data-message-role="assistant"` — that is contained by the transcript
- * scroll container.
- */
-
 export interface ResolvedAssistantSelection {
   /** Trimmed selected text. */
   text: string;
@@ -53,14 +42,6 @@ export function resolveAssistantSelection(
   return { text, messageId, rect };
 }
 
-/**
- * Whether `node` sits inside an assistant message contained by `container`.
- *
- * Unlike `resolveAssistantSelection`, this consults only the DOM position of a
- * node, not the window selection — so it is usable from a `selectstart`
- * handler, where the new selection range is not yet associated and
- * `window.getSelection()` still reports an empty/collapsed selection.
- */
 export function isAssistantMessageNode(
   node: Node | null,
   container: HTMLElement | null,
@@ -100,10 +81,6 @@ function resolveAssistantMessageElement(
   return messageEl;
 }
 
-/**
- * Walk from a DOM node upward to find the closest element with
- * `data-message-id` — the transcript row wrapper.
- */
 function findMessageElement(node: Node): HTMLElement | null {
   let current: Node | null = node;
   while (current) {

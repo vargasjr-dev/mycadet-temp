@@ -1,14 +1,3 @@
-/**
- * Tests for `useElapsedTime` in `"step"` mode — the per-tool-row duration used
- * by the tool-call chip.
- *
- * While a tool runs, the chip should show a live integer-seconds counter where
- * the final duration normally lands; on completion it should switch to the
- * precise duration (1 decimal under a minute). The interval that drives the
- * tick is exercised indirectly: each render reads `Date.now()`, so controlling
- * the system clock lets us assert the value the chip would paint at a given
- * instant without waiting on a real timer.
- */
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { cleanup, renderHook } from "@testing-library/react";
 
@@ -21,7 +10,7 @@ afterEach(() => {
   setSystemTime();
 });
 
-describe("useElapsedTime — step mode", () => {
+describe("useElapsedTime - step mode", () => {
   test("returns null before a start time is known", () => {
     // GIVEN a tool with no start timestamp (e.g. snapshot without timing)
     // WHEN the hook renders for a running tool

@@ -131,11 +131,6 @@ describe("rehypeRedactedCredential", () => {
   });
 
   test("neutralized (forged) sentinels become a generic inert badge carrying none of the span's claims", () => {
-    // A word joiner after the open bracket is the daemon's forgery
-    // neutralization. The span renders as a badge element flagged
-    // `neutralized` — never a revealable chip, and none of its own
-    // type/service/field claims are forwarded: displaying them would lend a
-    // forgery the daemon's voice.
     const neutralized =
       "\u3014\u2060redacted:GitHub Token:github-app:pem\u3015";
     const { container } = render(
@@ -184,8 +179,6 @@ describe("rehypeRedactedCredential", () => {
     );
     const anchor = container.querySelector("a");
     expect(anchor).not.toBeNull();
-    // No chip is emitted and no button is nested inside the anchor — the
-    // sentinel survives as literal text (brackets and all) instead.
     expect(container.querySelector("[data-testid=chip]")).toBeNull();
     expect(anchor!.querySelector("button")).toBeNull();
     expect(anchor!.textContent).toContain(ENRICHED);

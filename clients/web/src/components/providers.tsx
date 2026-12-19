@@ -1,26 +1,3 @@
-/**
- * Root provider composition for the web SPA.
- *
- * Wraps the app in an auth-scoped → request-scoped QueryClient chain;
- * the request-scoped boundary re-keys on identity moves, so switching
- * users or orgs yields a fresh React Query cache instead of leaking
- * stale data.
- *
- * Third-party library providers (React Query, Radix Tooltip) belong here.
- * Ordinary app state still lives in Zustand stores — see `src/stores/`.
- *
- * Narrow exception: cross-domain "lifted controller" providers like
- * `ProfileQuickAddProvider` also mount here. It owns UI (the profile
- * quick-add modal) that must be reachable from multiple domains without any
- * one of them importing another (which `local/no-cross-domain-imports`
- * forbids), and it must sit inside the request-scoped `QueryClient` because
- * it runs a `useQuery`. Lifting it to this top-level composition is the only
- * place that satisfies both constraints — so it lives here rather than in a
- * store. Do not treat this as license to move general app state out of
- * Zustand.
- *
- * Reference: https://tanstack.com/query/latest/docs/framework/react/guides/important-defaults
- */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@mycadet/design-library";
 import { Toaster } from "@mycadet/design-library/components/toast";
@@ -38,9 +15,6 @@ function createQueryClient(): QueryClient {
     defaultOptions: {
       queries: {
         staleTime: 10_000,
-        // Never retry 429/4xx — retrying a rate-limited request turns a
-        // transient burst into a self-sustaining storm against the daemon's
-        // request limiter. Per-query `retry` options still override this.
         retry: shouldRetryQuery,
         retryDelay: queryRetryDelay,
       },

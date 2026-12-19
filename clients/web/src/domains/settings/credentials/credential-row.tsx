@@ -54,7 +54,6 @@ function formatCreatedAt(iso: string | null): string {
 
 interface CredentialRowProps {
   credential: StoredCredential;
-  /** Assistant whose vault owns this credential — scopes the reveal request. */
   assistantId: string;
   /** A link is currently being minted for this row. */
   generatingLink: boolean;
@@ -153,15 +152,6 @@ export function CredentialRow({
   );
 }
 
-// ---------------------------------------------------------------------------
-// CredentialValue — masked/revealed secret preview for a single stored
-// credential. Owns its own reveal + copy state so the row stays a thin
-// orchestrator. The masked preview (`first4****`) is rendered blurred until the
-// user reveals it, at which point the plaintext is fetched on demand via
-// `POST /v1/credentials/reveal` — the value is never held in the list query
-// cache, only in this component's transient state, and is dropped on re-hide.
-// ---------------------------------------------------------------------------
-
 function CredentialValue({
   assistantId,
   credential,
@@ -251,10 +241,6 @@ function CredentialValue({
 
   const isRevealed = revealed !== null;
 
-  // Metadata-only rows (e.g. transient credential prompts or OAuth entries)
-  // have no storable secret — `hasSecret` is false and the reveal handler can
-  // only return "Credential not found". Render the inert scrubbed preview
-  // (typically "(not set)") without any reveal/copy affordances.
   if (!credential.hasSecret) {
     return (
       <span className="min-w-0 truncate font-mono text-body-medium-lighter text-[var(--content-tertiary)]">

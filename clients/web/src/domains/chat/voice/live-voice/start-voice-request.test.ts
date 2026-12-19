@@ -1,20 +1,3 @@
-/**
- * Tests for the start-voice deep link → live-voice session seam.
- *
- * The property under test is that a request the user actually made is never
- * silently lost. A `<scheme>://voice` link is the one voice entry point with no
- * UI behind it — nothing on screen shows that a session was asked for — so a
- * drop is invisible to the user, who just sees an app that opened and did
- * nothing. Every precondition that can still become true therefore leaves the
- * request parked for the next drain, and only a resolved decision spends it.
- *
- * `whenAssistantVersionKnownFor` is stubbed (the rest of
- * `backwards-compat/utils` is the real thing, so the eligibility gate still
- * reads real store state). The interesting cases are all about *when* it
- * settles, including its 5s timeout, and about *which* assistant it is asked
- * about: the gate it feeds is owner-scoped.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { viewportAxesStub } from "@/hooks/viewport-axes.test-helper";
@@ -479,9 +462,6 @@ describe("a request that cannot be served yet stays parked", () => {
 
 describe("a request that will never be served is discarded", () => {
   test("an assistant too old for live voice", async () => {
-    // Same verdict the composer reaches when it renders no voice button. The
-    // version is resolved, so this is a decision rather than a race — leaving
-    // it parked would fire it at some unrelated later mount.
     identityHydrated("0.10.11");
     registerStarter();
 

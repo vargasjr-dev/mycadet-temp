@@ -1,20 +1,3 @@
-/**
- * Tests for `computeToolCallCardData` — the pure projection that
- * `useToolCallCardData` wraps.
- *
- * Covered behaviours:
- *   - One case per `ToolCallCardStep` kind (`thinking` /
- *     `web_search` / `web_search_error` / `tool`).
- *   - Leading-thinking text prepending.
- *   - Card-level `state` transitions (loading → complete, mixed
- *     running+completed, denied present, error present).
- *   - Header `currentStepTitle` / `currentStepInfo` for non-web tools.
- *   - Backward-compatibility: the historical web-search fixtures still feed
- *     through the unified path and produce the same step + state outputs as
- *     the previous web-only hook (regression-checked via the dedicated
- *     "regression vs. legacy web-search hook" suite below).
- */
-
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -62,7 +45,7 @@ function makeToolCall(
   };
 }
 
-describe("computeToolCallCardData — step kinds", () => {
+describe("computeToolCallCardData - step kinds", () => {
   test("emits a `tool` step for a non-web tool via deriveStepLabel", () => {
     const toolCalls = [
       makeToolCall({
@@ -217,7 +200,7 @@ describe("computeToolCallCardData — step kinds", () => {
   });
 });
 
-describe("computeToolCallCardData — state transitions", () => {
+describe("computeToolCallCardData - state transitions", () => {
   test("state is `loading` while any tool call is still running", () => {
     const toolCalls = [
       makeToolCall({ id: "tc-1", name: "bash", status: "running" }),
@@ -297,11 +280,8 @@ describe("computeToolCallCardData — state transitions", () => {
   });
 });
 
-describe("computeToolCallCardData — subagent_spawn filtering", () => {
+describe("computeToolCallCardData - subagent_spawn filtering", () => {
   test("a subagent_spawn-only group produces zero steps", () => {
-    // The subagent descriptor's `InlineProcessCard` renders the spawned
-    // subagent at the transcript level — surfacing a step inside the unified
-    // card would render the spawn twice.
     const toolCalls = [
       makeToolCall({
         id: "tc-1",
@@ -316,9 +296,6 @@ describe("computeToolCallCardData — subagent_spawn filtering", () => {
   });
 
   test("multiple subagent_spawn calls in one group still produce zero steps", () => {
-    // Multi-spawn used to slip past the dispatcher's `length === 1` guard
-    // and render "Spawning subagent" rows inside the unified card alongside
-    // the inline cards — a double render.
     const toolCalls = [
       makeToolCall({
         id: "tc-1",
@@ -355,13 +332,11 @@ describe("computeToolCallCardData — subagent_spawn filtering", () => {
     const data = computeToolCallCardData(toolCalls, {});
     expect(data.steps).toHaveLength(1);
     expect(data.steps[0]!.kind).toBe("tool");
-    // Header derivation also ignores the filtered spawn so the carousel
-    // reflects only the bash call — whose "Working" title now shows verbatim.
     expect(data.currentStepTitle).toBe("Working");
   });
 });
 
-describe("computeToolCallCardDataFromItems — interleaved ordering", () => {
+describe("computeToolCallCardDataFromItems - interleaved ordering", () => {
   test("interleaves thinking between tool steps in the given order", () => {
     const items: ToolCallCardItem[] = [
       { kind: "thinking", text: "first I reason" },
@@ -559,7 +534,6 @@ describe("computeToolCallCardDataFromItems: totalDurationMs", () => {
     ];
     // WHEN the card data is computed at rest (no `nowMs`)
     const data = computeToolCallCardDataFromItems(items, {});
-    // THEN the header total is 2s + 3s = 5s — thinking is no longer excluded
     expect(data.totalDurationMs).toBe(5_000);
   });
 
@@ -607,7 +581,6 @@ describe("computeToolCallCardDataFromItems: totalDurationMs", () => {
         }),
       },
     ];
-    // WHEN the clock reads t=13s — the running tool has been live for 3s
     const data = computeToolCallCardDataFromItems(items, {}, 13_000);
     // THEN the header total ticks: 4s (done) + 3s (in flight) = 7s
     expect(data.totalDurationMs).toBe(7_000);
@@ -657,7 +630,7 @@ describe("coarseDuration", () => {
   });
 });
 
-describe("computeToolCallCardDataFromItems — header reflects the latest step", () => {
+describe("computeToolCallCardDataFromItems - header reflects the latest step", () => {
   test("a run ending in a thinking step surfaces it in the header", () => {
     const items: ToolCallCardItem[] = [
       {
@@ -701,10 +674,7 @@ describe("computeToolCallCardDataFromItems — header reflects the latest step",
   });
 });
 
-describe("computeToolCallCardData — regression vs. legacy web-search hook", () => {
-  // Same fixture as the legacy hook's "emits two web_search step descriptors
-  // in toolCall order" case — checking that the unified path produces the
-  // same step set + state for purely-web inputs.
+describe("computeToolCallCardData - regression vs. legacy web-search hook", () => {
   test("matches the legacy hook's output for the 'two completed web_search' fixture", () => {
     const toolCalls = [
       makeToolCall({ id: "tc-1", name: "web_search" }),
@@ -791,7 +761,7 @@ describe("computeToolCallCardData — regression vs. legacy web-search hook", ()
   });
 });
 
-describe("computeToolCallCardData — mixed web + non-web groups", () => {
+describe("computeToolCallCardData - mixed web + non-web groups", () => {
   test("emits a `tool` step alongside a `web_search` step in declared order", () => {
     const toolCalls = [
       makeToolCall({
@@ -830,7 +800,7 @@ describe("computeToolCallCardData — mixed web + non-web groups", () => {
   });
 });
 
-describe("computeToolCallCardData — web_search backend-failure copy", () => {
+describe("computeToolCallCardData - web_search backend-failure copy", () => {
   // Mirror of WEB_SEARCH_BACKEND_FAILURE_MESSAGE in
   // assistant/src/tools/network/web-search-error.ts (and the module-local
   // constant in use-tool-call-card-data.ts). clients/web cannot import from
@@ -859,7 +829,6 @@ describe("computeToolCallCardData — web_search backend-failure copy", () => {
       kind: "web_search_error",
       title: "Web search failed",
       durationLabel: "<1s",
-      // Verbatim — not overridden, not truncated to "Search failed.".
       errorMessage: CANONICAL_BACKEND_FAILURE_MESSAGE,
     });
     expect(data.currentStepInfo).toBe(CANONICAL_BACKEND_FAILURE_MESSAGE);
@@ -922,10 +891,6 @@ describe("computeToolCallCardData — web_search backend-failure copy", () => {
   });
 
   test("a failed web_search with empty results and NO errorMessage renders the friendly default via the UI path", () => {
-    // Daemon omits webSearch.errorMessage but the tool call itself is terminal
-    // with status "error" (mapped from the tool_result isError flag). This is
-    // the production UI path Codex flagged — buildWebSearchErrorStep's friendly
-    // default must be reachable, not only via the direct unit test.
     const toolCalls = [
       makeToolCall({ id: "tc-1", name: "web_search", status: "error" }),
     ];

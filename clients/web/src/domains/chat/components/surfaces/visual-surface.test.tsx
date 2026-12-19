@@ -149,10 +149,6 @@ describe("VisualSurface", () => {
     // WHEN the host's tokens land
     applyTokens(":root{--content-default:#24292e;}");
 
-    // THEN the snapshot is re-read and the frame remounts with a themed
-    // document, rather than keeping the token-less one forever (nothing else
-    // invalidates it — the theme never changed and the font snapshot can
-    // resolve to the same empty string it started at).
     await waitFor(() => {
       expect(
         container.querySelector("iframe")?.getAttribute("srcdoc"),

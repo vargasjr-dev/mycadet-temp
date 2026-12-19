@@ -1,53 +1,3 @@
-/**
- * Streamed TTS playback queue for the live-voice channel.
- *
- * The server streams text-to-speech audio as `tts_audio` frames whose payload
- * format is advertised per frame via `mimeType`. Two playback paths exist,
- * selected on `mimeType`:
- *
- * - `audio/pcm` — raw little-endian 16-bit PCM (default 24 kHz mono, sample
- *   rate per `chunk.sampleRate`). Decoded synchronously (base64 → `Int16Array`
- *   → `Float32Array`) and scheduled immediately.
- * - Container formats (`audio/wav`, `audio/mpeg`, `audio/opus`) — providers
- *   without raw-PCM streaming (e.g. Fish Audio) fall back to a `wav` container.
- *   These are decoded via the Web Audio `AudioContext.decodeAudioData` path,
- *   which derives sample rate/channels from the container itself. Decoding is
- *   asynchronous, so the start time is reserved up front against the running
- *   playhead to preserve ordering and gaplessness.
- *
- * Unrecognized MIME types are skipped with a logged warning rather than being
- * misdecoded as raw PCM (which would play header/interleaved bytes as garbage).
- *
- * {@link LiveVoiceAudioPlayer} schedules gapless sequential playback through a
- * Web Audio `AudioContext` by chaining `AudioBufferSourceNode` start times. In
- * the Capacitor iOS shell, the context feeds a `MediaStreamAudioDestinationNode`
- * played by an `HTMLAudioElement` so WebKit renders TTS through the same
- * VoiceProcessingIO unit that captures the microphone. That gives WebKit's
- * acoustic echo canceller the assistant audio as its far-end reference.
- *
- * Playback is gapless because each source is started at the running
- * `playheadTime` cursor — the precise `AudioContext.currentTime` at which the
- * previous buffer finishes — rather than relying on `onended` callbacks, which
- * fire too late to avoid audible gaps between buffers.
- *
- * {@link LiveVoiceAudioPlayer.stop} flushes the queue immediately for
- * barge-in/interrupt: it stops every scheduled source, drops queued chunks, and
- * resets the playhead so the next `enqueue` starts fresh.
- *
- * {@link LiveVoiceAudioPlayer.holdPlayback} is the recoverable form of that
- * flush. Server VAD can mistake a door slam or a keyboard for speech, and the
- * daemon only discovers otherwise once the utterance closes with an empty
- * transcript, by which point a plain `stop()` has already destroyed the reply.
- * A hold flushes exactly as `stop()` does but keeps the audio that had been
- * scheduled and not yet sounded, so
- * {@link LiveVoiceAudioPlayer.resumeHeldPlayback} can put it back. Web Audio
- * source nodes are single-use, so a resume re-schedules fresh sources over the
- * retained `AudioBuffer`s rather than un-stopping the old ones.
- *
- * No audio playback infrastructure exists elsewhere in `clients/web`; this module
- * owns its own `AudioContext` lifecycle.
- */
-
 import { createAudioContext } from "@/domains/chat/voice/audio-context";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { scheduleTone, type ToneRecipe } from "@/lib/sounds/tone-synth";
@@ -60,25 +10,11 @@ export interface TtsAudioChunk {
    * 16-bit PCM samples; for container formats it is the encoded container bytes.
    */
   dataBase64: string;
-  /**
-   * Sample rate of the PCM data in Hz (e.g. 24000). Only meaningful for
-   * `audio/pcm` — container formats carry their own rate in the header.
-   */
   sampleRate: number;
   /** MIME type of the audio payload (e.g. "audio/pcm", "audio/wav"). */
   mimeType: string;
 }
 
-/**
- * Playback progress of the current response's TTS audio.
- *
- * `totalSeconds` is the cumulative duration of every buffer scheduled since the
- * last reset (new response / stop); `playedSeconds` is how much of it has
- * actually sounded, derived from the audio playhead. During a mid-turn silence
- * (queue drained, more speech coming) `playedSeconds === totalSeconds`, so a
- * consumer's cursor holds at the last spoken word rather than resetting — the
- * next audio burst grows `totalSeconds` and the cursor advances again.
- */
 export interface LiveVoicePlaybackProgress {
   /** Seconds of scheduled audio already played, in [0, totalSeconds]. */
   playedSeconds: number;
@@ -157,32 +93,6 @@ interface HeldPlayback {
  * weight toward each new read (~60 Hz from the band's rAF); `DECAY` eases the
  * band back to rest between turns. These are the visual-feel knobs.
  */
-/*
- * What must match the capture path (`pcm-capture.ts`) is the *mapped* 0–1
- * range, not the constants: the two meters measure different things. That one
- * is a microphone in a room, this one is the output bus, and their raw RMS
- * ranges are nowhere near each other — so identical gains would be the bug,
- * not the fix. Both feed the same visuals (the room's two bands, the composer
- * bar and the pill), so what a surface tuned against one signal needs is for
- * the other to arrive on the same scale.
- *
- * The original gain of 4 came from an assumed speech RMS of 0.05–0.2. Measured
- * against the rendered band, this path actually sits an order of magnitude
- * lower — around 0.02 — so the assistant's voice arrived at roughly a sixth of
- * the user's for equivalent speech, and its band read as a faint smudge next
- * to a mic band that looked right.
- *
- * The mapping is a saturating exponential rather than `min(1, rms * gain)`.
- * A linear gain large enough to lift a 0.02 RMS into view hard-clips the
- * moment speech gets louder, which trades a band that is too faint for one
- * that is bright but stops responding — the exact pair of complaints this
- * meter has already produced once. `1 - exp(-rms * GAIN)` approaches 1
- * smoothly, so loud passages still separate from each other and the tuning is
- * forgiving of the true RMS range being somewhat different again.
- *
- * Every consumer is decorative — no threshold, VAD, or barge-in decision reads
- * this — so this is a display curve, not signal processing.
- */
 const OUTPUT_AMPLITUDE_GAIN = 40;
 const OUTPUT_AMPLITUDE_SMOOTHING = 0.5;
 const OUTPUT_AMPLITUDE_DECAY = 0.85;
@@ -211,11 +121,6 @@ export interface AudioContextLike {
   readonly currentTime: number;
   readonly sampleRate: number;
   readonly destination: AudioNode;
-  /**
-   * Playback state. A context created outside a user gesture starts
-   * `"suspended"` under the browser autoplay policy and outputs nothing until
-   * resumed — see {@link LiveVoiceAudioPlayer.prewarm}.
-   */
   readonly state: AudioContextState;
   /** Resume a suspended context. Must first be called from a user gesture. */
   resume(): Promise<void>;
@@ -409,11 +314,6 @@ export class LiveVoiceAudioPlayer {
    */
   private totalScheduledSeconds = 0;
 
-  /**
-   * Analyser tapping the output bus for amplitude metering. Sources connect
-   * through it to the destination. Null when the context can't create one
-   * (test mock) — {@link getOutputAmplitude} then reports 0.
-   */
   private analyser: AnalyserNode | null = null;
 
   /**
@@ -463,12 +363,6 @@ export class LiveVoiceAudioPlayer {
   /** Resolvers for in-flight `waitUntilDrained()` promises. */
   private drainResolvers: Array<() => void> = [];
 
-  /**
-   * Tail of the serialized container-decode chain. Container frames decode
-   * asynchronously, so they queue behind this promise to schedule strictly in
-   * arrival order — only after the previous frame's buffer (and thus its
-   * duration) is known can the next reserve its gapless start time.
-   */
   private containerDecodeChain: Promise<void> = Promise.resolve();
 
   constructor(options?: {
@@ -500,18 +394,6 @@ export class LiveVoiceAudioPlayer {
     return this.scheduleLog.length;
   }
 
-  /**
-   * Decode a TTS frame and schedule it to play immediately after whatever is
-   * already queued. The decode path is selected on `chunk.mimeType`:
-   *
-   * - `audio/pcm` — raw 16-bit PCM, decoded synchronously and scheduled now.
-   * - container formats (wav/mp3/opus) — decoded asynchronously via
-   *   `decodeAudioData`; the start time is reserved up front to keep ordering
-   *   and gaplessness intact while decoding.
-   * - anything else — skipped with a warning rather than misdecoded as PCM.
-   *
-   * Empty/malformed PCM chunks (zero samples) are dropped.
-   */
   enqueue(chunk: TtsAudioChunk): void {
     // New audio supersedes a hold. Held audio resumes at the front of an empty
     // queue, so keeping it across an enqueue would eventually play the
@@ -589,8 +471,6 @@ export class LiveVoiceAudioPlayer {
           return;
         }
 
-        // A stop()/flush happened while decoding (generation bumped) or the
-        // context was torn down (close/reuse) — drop the stale buffer.
         if (
           this.generation !== generation ||
           this.context !== context ||
@@ -655,21 +535,6 @@ export class LiveVoiceAudioPlayer {
     this.playingState = true;
   }
 
-  /**
-   * Immediately halt playback and clear the queue (barge-in / interrupt).
-   *
-   * Stops every scheduled source, drops the playhead, and resolves any pending
-   * `waitUntilDrained()` callers — a flushed queue counts as drained.
-   *
-   * Bumping {@link generation} invalidates any in-flight container decode so a
-   * later-resolving `decodeAudioData` is discarded instead of scheduling the
-   * interrupted utterance after the flush. Those decodes are also treated as
-   * drained immediately (counter zeroed) so `waitUntilDrained()` resolves now
-   * rather than waiting on the abandoned decode to settle.
-   *
-   * This is the unrecoverable flush: any audio held for a resume goes with it.
-   * {@link holdPlayback} is the form that keeps it.
-   */
   stop(): void {
     this.heldPlayback = null;
     this.stopScheduledAudio();
@@ -813,7 +678,6 @@ export class LiveVoiceAudioPlayer {
       try {
         source.stop();
       } catch {
-        // Already stopped or never started — safe to ignore.
       }
       source.disconnect();
     }
@@ -821,11 +685,6 @@ export class LiveVoiceAudioPlayer {
     this.scheduleLog = [];
     this.pendingContainerDecodes = 0;
     this.totalScheduledSeconds = 0;
-    // Reset the decode chain so the next response's container frames don't queue
-    // behind the abandoned (now generation-invalidated) decode — a slow/stuck
-    // `decodeAudioData` from the interrupted utterance must not delay or silence
-    // subsequent TTS. The in-flight decode's own `.then` still runs but no-ops on
-    // the generation mismatch.
     this.containerDecodeChain = Promise.resolve();
     this.settleIfIdle();
   }
@@ -843,14 +702,6 @@ export class LiveVoiceAudioPlayer {
     });
   }
 
-  /**
-   * Release the underlying `AudioContext`. Implicitly stops playback first.
-   *
-   * Idempotent and safe to call when the context was never created or is
-   * already closed: only a context this player owns is closed, and the field is
-   * cleared before awaiting so re-entrant/repeat calls are no-ops. The player
-   * can be reused afterwards — the next `enqueue` lazily recreates the context.
-   */
   async dispose(): Promise<void> {
     this.stop();
     const context = this.context;
@@ -868,15 +719,6 @@ export class LiveVoiceAudioPlayer {
     }
   }
 
-  /**
-   * Eagerly create and resume the `AudioContext` from within the user gesture
-   * that starts a session (the mic-button click). Otherwise the context is
-   * created lazily on the first `tts_audio` frame — which arrives seconds later,
-   * outside any gesture — so the browser autoplay policy starts it `"suspended"`
-   * and it never plays; audio only comes through once the context happens to
-   * flip to `"running"`, which is why the first turn(s) drop and later ones
-   * work. Safe to call repeatedly; `resume()` is a no-op once running.
-   */
   prewarm(): void {
     const context = this.ensureContext();
     if (context.state !== "running") {
@@ -1143,17 +985,6 @@ export class LiveVoiceAudioPlayer {
     return this.outputMuted;
   }
 
-  /**
-   * Current smoothed output amplitude in [0, 1], read from the output-bus
-   * analyser — the RMS of the audio the assistant is speaking right now. Drives
-   * the voice room's `responding` band, and the output meters on the composer
-   * bar and the title-bar pill. It has to come off the output bus: the mic
-   * amplitude behind `listening` is near-silent while the assistant speaks.
-   *
-   * Polled ~60 Hz from the band's rAF loop: it EMA-smooths so the band
-   * breathes rather than jitters, and decays toward rest when nothing is
-   * playing. Returns 0 with no analyser (test mock).
-   */
   getOutputAmplitude(): number {
     const analyser = this.analyser;
     const samples = this.analyserSamples;
@@ -1251,16 +1082,6 @@ export class LiveVoiceAudioPlayer {
     this.settleIfIdle();
   }
 
-  /**
-   * Mark playback finished and resolve drain waiters once nothing is left to
-   * play — neither a scheduled source nor an in-flight container decode that
-   * could still schedule one. Called whenever either count reaches zero.
-   *
-   * Retained history goes with it. A drained timeline can never produce a hold
-   * (see {@link captureHeldPlayback}), so keeping the rewind window past that
-   * point buys nothing and pins decoded audio through the idle stretch between
-   * turns of a hands-free session.
-   */
   private settleIfIdle(): void {
     if (this.activeSources.size > 0 || this.pendingContainerDecodes > 0) {
       return;

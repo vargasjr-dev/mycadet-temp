@@ -1,10 +1,3 @@
-/**
- * Tests for `computeSubagentCardData` — the pure projection that
- * `useSubagentCardData` wraps. Driving the pure function avoids the
- * React + Zustand context plumbing and keeps coverage focused on the
- * `SubagentEntry → ToolCallCardData` mapping.
- */
-
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -65,7 +58,7 @@ function makeEvent(
 // State derivation
 // ---------------------------------------------------------------------------
 
-describe("computeSubagentCardData — state derivation", () => {
+describe("computeSubagentCardData - state derivation", () => {
   test("running entry → loading state", () => {
     const data = computeSubagentCardData(makeEntry({ status: "running" }));
     expect(data.state).toBe("loading");
@@ -183,7 +176,7 @@ describe("computeSubagentCardData: unfetched-timeline loading state", () => {
 // Step mapping
 // ---------------------------------------------------------------------------
 
-describe("computeSubagentCardData — step mapping", () => {
+describe("computeSubagentCardData - step mapping", () => {
   test("text event becomes a thinking step trimmed to 160 chars", () => {
     const longText = "x".repeat(300);
     const data = computeSubagentCardData(
@@ -473,12 +466,10 @@ describe("computeSubagentCardData — step mapping", () => {
     expect(data.steps).toHaveLength(2);
     const first = data.steps[0]!;
     const second = data.steps[1]!;
-    // First bash call must still be running — its tu-A id wasn't closed.
     if (first.kind === "tool") {
       expect(first.status).toBe("running");
       expect(first.toolCallId).toBe("tu-A");
     }
-    // Second call must be completed — its tu-B id matched the result.
     if (second.kind === "tool") {
       expect(second.status).toBe("completed");
       expect(second.toolCallId).toBe("tu-B");
@@ -490,7 +481,7 @@ describe("computeSubagentCardData — step mapping", () => {
 // Web-tool group-label alignment with main chat
 // ---------------------------------------------------------------------------
 
-describe("computeSubagentCardData — web tools match main-chat group labels", () => {
+describe("computeSubagentCardData - web tools match main-chat group labels", () => {
   test("web_search tool_call → web_search step grouped under 'Searching the web'", () => {
     const data = computeSubagentCardData(
       makeEntry({
@@ -644,8 +635,6 @@ describe("computeSubagentCardData — web tools match main-chat group labels", (
   });
 
   test("web_search result text is parsed into link chips (no clamp)", () => {
-    // The subagent timeline carries the raw result text (Title\nURL pairs), not
-    // structured metadata — parse it into chips like main chat does on reload.
     const resultText = [
       "First Result Title",
       "https://example.com/a",
@@ -685,7 +674,6 @@ describe("computeSubagentCardData — web tools match main-chat group labels", (
     expect(step.kind).toBe("web_search");
     if (step.kind === "web_search") {
       expect(step.title).toBe("Searched the web");
-      // All three results kept inline — no 5-cap, no overflow bucket.
       expect(step.linkCount).toBe(3);
       expect(step.results.map((r) => r.url)).toEqual([
         "https://example.com/a",
@@ -997,7 +985,7 @@ describe("computeSubagentCardData — web tools match main-chat group labels", (
 // Header carousel content
 // ---------------------------------------------------------------------------
 
-describe("computeSubagentCardData — current step title/info", () => {
+describe("computeSubagentCardData - current step title/info", () => {
   test("no steps + running → Working + label", () => {
     const data = computeSubagentCardData(
       makeEntry({ status: "running", label: "Find tigers" }),
@@ -1136,7 +1124,7 @@ describe("computeSubagentCardData — current step title/info", () => {
 // Step count
 // ---------------------------------------------------------------------------
 
-describe("computeSubagentCardData — step count", () => {
+describe("computeSubagentCardData - step count", () => {
   test("0 steps renders pluralised pill", () => {
     const data = computeSubagentCardData(makeEntry());
     expect(data.stepCount).toBe("0 steps");
@@ -1233,8 +1221,6 @@ describe("mapToolEventToStep", () => {
   });
 
   test("surfaces the rich `activity` sentence from raw input", () => {
-    // `reconstructInputBag` never carried `activity`, so the pill could never
-    // show the rich sentence — only the raw command. The raw input does.
     const step = mapToolEventToStep({
       id: "te-act",
       type: "tool_call",
@@ -1284,7 +1270,7 @@ describe("mapToolEventToStep", () => {
 // error event tool-step correlation (Fix 2)
 // ---------------------------------------------------------------------------
 
-describe("computeSubagentCardData — error event toolUseId correlation", () => {
+describe("computeSubagentCardData - error event toolUseId correlation", () => {
   test("error with toolUseId closes only the matching parallel tool step", () => {
     // Two bash calls in-flight (tu-A first, tu-B second). An error event
     // for tu-A arrives while tu-B is still running. Only the tu-A step
@@ -1342,10 +1328,6 @@ describe("computeSubagentCardData — error event toolUseId correlation", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// buildSubagentStepDetails — nested tool-detail payload map
-// ---------------------------------------------------------------------------
-
 describe("buildSubagentStepDetails", () => {
   test("tool_call + tool_result → one completed payload with raw input/result + duration", () => {
     const details = buildSubagentStepDetails(
@@ -1398,7 +1380,6 @@ describe("buildSubagentStepDetails", () => {
     const payload = details.get("te-0")!;
     expect(payload.kind).toBe("thinking");
     expect(payload.status).toBe("completed");
-    // Full content verbatim — NOT the collapsed/truncated timeline preview.
     expect(payload.thinkingText).toBe(content);
   });
 
@@ -1506,13 +1487,6 @@ describe("buildSubagentStepDetails", () => {
     expect(details.get("tu-1")!.result).toBe("fallback output");
   });
 
-  // Codex review (P2): a FAILED tool's error output must stay inspectable in
-  // the nested detail. `buildSubagentStepDetails` carries the error content into
-  // the payload's `result` (status "error"), and `ToolDetailBody` renders
-  // `result` in its Output section regardless of status — so clicking the pill
-  // surfaces WHY the tool failed, not just that it did. Both the fetched-history
-  // shape (`tool_result` + `isError`) and the live shape (a raw `error` event
-  // carrying the content) resolve through the same branch, so both are covered.
   test("failed tool_result (isError) → payload preserves the error output, status error", () => {
     const details = buildSubagentStepDetails(
       makeEntry({
@@ -1566,10 +1540,6 @@ describe("buildSubagentStepDetails", () => {
   });
 
   test("failed web_search → payload kept (status error) with the full untruncated error", () => {
-    // The timeline chip shows only a `trimTextPreview` snippet; the detail must
-    // keep the FULL provider error so the user can inspect why the search failed
-    // — parity with a failed tool. Keyed by the tool id the chip's `detailKey`
-    // points at, so it's reachable (NOT filtered out as a dead entry).
     const longError =
       "provider error: backend 503; " + "rate limited; ".repeat(20);
     const details = buildSubagentStepDetails(
@@ -1869,18 +1839,6 @@ describe("computeSubagentSteps / applyTimelineEvent reproduce computeSubagentCar
   }
 });
 
-// ---------------------------------------------------------------------------
-// Heavy projections recompute only when `entry.events` changes
-//
-// The panel keys its two heavy O(n) walks (`computeSubagentSteps` and
-// `buildSubagentStepDetails`) on `entry.events`, not `entry`. The store bumps
-// `entry` identity on every token/status/usage update while keeping
-// `entry.events` reference-stable, so projecting from `entry.events` skips the
-// walk when only the status/usage changed — and re-runs when the event list
-// itself changes. These tests pin that contract: projection is keyed on the
-// `entry.events` reference.
-// ---------------------------------------------------------------------------
-
 describe("heavy projections are memoizable on entry.events", () => {
   // Minimal stand-in for dependency-keyed memoization: recompute only when the
   // dependency reference changes. Mirrors how the projection hooks
@@ -1923,12 +1881,9 @@ describe("heavy projections are memoizable on entry.events", () => {
   ];
 
   test("computeSubagentSteps memoized on entry.events skips the walk across a token/status update", () => {
-    // A token/status/usage update bumps `entry` identity but leaves
-    // `entry.events` reference-stable — the same array instance.
     const entryA = makeEntry({ status: "running", events });
     const entryB = makeEntry({
       status: "completed",
-      // Same `events` reference — only the surrounding entry changed.
       events: entryA.events,
       outputTokens: 42,
     });

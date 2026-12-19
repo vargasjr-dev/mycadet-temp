@@ -93,7 +93,7 @@ function renderCard(
   return render(<MultiActivityGroup toolCalls={toolCalls} {...overrides} />);
 }
 
-describe("MultiActivityGroup — non-web tool group", () => {
+describe("MultiActivityGroup - non-web tool group", () => {
   test("terminal header titles the run by its outcome and terminal action", () => {
     const toolCalls = [
       makeToolCall({
@@ -113,8 +113,6 @@ describe("MultiActivityGroup — non-web tool group", () => {
     expect(getByText("Running a command")).toBeTruthy();
     expect(getByRole("button", { name: /view steps/i })).toBeTruthy();
     expect(queryByTestId("tool-step-pill")).toBeNull();
-    // Single-step groups suppress the count pill — it would just duplicate
-    // the carousel title. Pill returns at 2+ steps.
     expect(queryByText("1 step")).toBeNull();
   });
 
@@ -132,7 +130,6 @@ describe("MultiActivityGroup — non-web tool group", () => {
     // localized terminal action label.
     expect(getByText("Working")).toBeTruthy();
     expect(getByText("Running a command")).toBeTruthy();
-    // The timeline lives in the side panel — no step rows inline.
     expect(queryByTestId("tool-step-pill")).toBeNull();
   });
 
@@ -189,7 +186,7 @@ describe("MultiActivityGroup — non-web tool group", () => {
     expect(getByText("Worked for <1s")).toBeTruthy();
   });
 
-  test("renders no status indicator while running — the shimmering title is the signal", () => {
+  test("renders no status indicator while running - the shimmering title is the signal", () => {
     const toolCalls = [
       makeToolCall({ id: "tc-1", name: "bash", status: "running" }),
     ];
@@ -197,7 +194,7 @@ describe("MultiActivityGroup — non-web tool group", () => {
     expect(queryByTestId("tool-progress-card-status-indicator")).toBeNull();
   });
 
-  test("renders no status indicator once terminal either — settled (non-shimmering) means done", () => {
+  test("renders no status indicator once terminal either - settled (non-shimmering) means done", () => {
     const toolCalls = [
       makeToolCall({ id: "tc-1", name: "bash", status: "completed" }),
     ];
@@ -206,7 +203,7 @@ describe("MultiActivityGroup — non-web tool group", () => {
   });
 });
 
-describe("MultiActivityGroup — header opens the activity-steps panel", () => {
+describe("MultiActivityGroup - header opens the activity-steps panel", () => {
   test("clicking the header opens the steps side panel with the group payload", () => {
     const toolCalls = [
       makeToolCall({
@@ -293,7 +290,7 @@ describe("MultiActivityGroup — header opens the activity-steps panel", () => {
   });
 });
 
-describe("MultiActivityGroup — lone web tool group", () => {
+describe("MultiActivityGroup - lone web tool group", () => {
   test("a LONE web_search renders the inline web link, not a boxed/unified card", () => {
     const toolCalls = [
       makeToolCall({
@@ -343,7 +340,7 @@ describe("MultiActivityGroup — lone web tool group", () => {
   });
 });
 
-describe("MultiActivityGroup — grouped web tool group", () => {
+describe("MultiActivityGroup - grouped web tool group", () => {
   test("a GROUPED (2+) purely-web group renders the unified shell", () => {
     const toolCalls = [
       makeToolCall({
@@ -367,7 +364,7 @@ describe("MultiActivityGroup — grouped web tool group", () => {
   });
 });
 
-describe("MultiActivityGroup — mixed group", () => {
+describe("MultiActivityGroup - mixed group", () => {
   test("web_search + bash falls through to the unified shell with the step-count pill", () => {
     const toolCalls = [
       makeToolCall({
@@ -384,7 +381,6 @@ describe("MultiActivityGroup — mixed group", () => {
       }),
     ];
     const { getByText, getByTestId } = renderCard(toolCalls);
-    // Unified shell — the legacy web-search card bails on mixed groups.
     expect(getByTestId("tool-progress-card-shell")).toBeTruthy();
     expect(getByText("2 steps")).toBeTruthy();
   });
@@ -507,7 +503,7 @@ describe("MultiActivityGroup - pending confirmations", () => {
   });
 });
 
-describe("MultiActivityGroup — subagent_spawn filtering", () => {
+describe("MultiActivityGroup - subagent_spawn filtering", () => {
   test("renders null for a single subagent_spawn group (inline card handles it)", () => {
     const toolCalls = [
       makeToolCall({
@@ -525,9 +521,6 @@ describe("MultiActivityGroup — subagent_spawn filtering", () => {
   });
 
   test("renders null for a multi subagent_spawn group (no double render)", () => {
-    // 2+ spawn-only calls reduce to zero renderable steps — the data layer
-    // filters `subagent_spawn`, so nothing renders here on top of the
-    // transcript-level inline cards.
     const toolCalls = [
       makeToolCall({
         id: "tc-1",
@@ -594,7 +587,7 @@ describe("MultiActivityGroup — subagent_spawn filtering", () => {
   });
 });
 
-describe("MultiActivityGroup — unknown-command nudge", () => {
+describe("MultiActivityGroup - unknown-command nudge", () => {
   test("renders the 'Create a rule' nudge for tool calls flagged as unknown", () => {
     const toolCalls = [
       makeToolCall({
@@ -703,7 +696,7 @@ describe("MultiActivityGroup — unknown-command nudge", () => {
   });
 });
 
-describe("MultiActivityGroup — lone web group error chrome", () => {
+describe("MultiActivityGroup - lone web group error chrome", () => {
   test("a LONE errored web_search renders the inline link in its error state", () => {
     // An errored web_search renders the inline lone-web link with the
     // negative tone (the unified `error`/`denied` state collapses into the
@@ -742,7 +735,7 @@ describe("MultiActivityGroup — lone web group error chrome", () => {
   });
 });
 
-describe("MultiActivityGroup — ordered thinking items", () => {
+describe("MultiActivityGroup - ordered thinking items", () => {
   test("thinking items count toward the header's step tally", () => {
     const toolCalls = [
       makeToolCall({
@@ -786,7 +779,7 @@ describe("MultiActivityGroup — ordered thinking items", () => {
   });
 });
 
-describe("MultiActivityGroup — header reflects the latest step", () => {
+describe("MultiActivityGroup - header reflects the latest step", () => {
   test("a live run ending in a thinking step shows 'Thinking' + the thinking text in the header", () => {
     const toolCalls = [
       makeToolCall({

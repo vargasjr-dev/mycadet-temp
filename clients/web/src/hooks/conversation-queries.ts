@@ -1,31 +1,3 @@
-/**
- * TanStack Query hooks for conversations and conversation groups.
- *
- * Conversations and conversation groups are server-derived data and live
- * in TanStack Query per `clients/web/docs/STATE_MANAGEMENT.md`. The
- * companion `conversation-store.ts` keeps only the client-side slice —
- * active/editing key, processing/attention sets, and snapshots.
- *
- * Each hook spreads a `queryOptions` factory (`conversationListOptions` in
- * `utils/conversation-list-options.ts` for the list caches; the fetchers
- * module for the sidebar's other reads) and adds runtime concerns
- * (`enabled`, `select` transforms). This
- * co-locates `queryKey` + `queryFn` + `staleTime` in one place so they
- * can be reused across hooks, prefetches, and imperative cache reads.
- *
- * The list hooks are one hook, {@link useListQuery}, under the names the
- * consumers read: every list cache is `conversationListOptions` with a
- * different filter, and the named hooks exist for the consumers that still
- * read the four buckets rather than a section. They go with those consumers.
- *
- * Cache mutation helpers live in `utils/conversation-cache-mutations.ts`.
- *
- * References:
- * - https://tanstack.com/query/latest/docs/framework/react/guides/query-options
- * - https://tanstack.com/query/latest/docs/framework/react/guides/queries
- * - https://tanstack.com/query/latest/docs/framework/react/guides/updates-from-mutation-responses
- */
-
 import { useMemo } from "react";
 import {
   useQueries,

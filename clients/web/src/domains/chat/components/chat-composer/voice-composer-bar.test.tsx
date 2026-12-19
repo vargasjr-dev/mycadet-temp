@@ -145,7 +145,7 @@ describe("VoiceComposerBar: state announcement", () => {
   });
 });
 
-describe("VoiceComposerBar — no manual send", () => {
+describe("VoiceComposerBar - no manual send", () => {
   test("offers no send control in any state", () => {
     // Turns release themselves (server VAD hands-free, auto-release in the
     // manual fallback), so a send control would name an action nobody takes.
@@ -178,7 +178,7 @@ describe("VoiceComposerBar — no manual send", () => {
   });
 });
 
-describe("VoiceComposerBar — callbacks", () => {
+describe("VoiceComposerBar - callbacks", () => {
   test("clicking end fires onEnd", () => {
     const onEnd = mock(() => {});
     renderBar("speaking", { onEnd });
@@ -187,7 +187,7 @@ describe("VoiceComposerBar — callbacks", () => {
   });
 });
 
-describe("VoiceComposerBar — mute toggle", () => {
+describe("VoiceComposerBar - mute toggle", () => {
   test("shows 'Mute microphone' when live and fires onToggleMute", () => {
     const onToggleMute = mock(() => {});
     renderBar("listening", { onToggleMute });
@@ -243,7 +243,7 @@ describe("VoiceComposerBar: no transient stop", () => {
   });
 });
 
-describe("VoiceComposerBar — expand to room", () => {
+describe("VoiceComposerBar - expand to room", () => {
   test("the centre reopens the room", () => {
     // The way back is the band, not a fourth icon: it is the bar's largest
     // region, and seeing the session again is the likeliest thing to want
@@ -281,7 +281,7 @@ describe("VoiceComposerBar — expand to room", () => {
   });
 });
 
-describe("VoiceComposerBar — structure and accessibility", () => {
+describe("VoiceComposerBar - structure and accessibility", () => {
   test("bar container is a labelled group", () => {
     renderBar("listening");
     const group = screen.getByRole("group", { name: "Voice session" });
@@ -393,9 +393,6 @@ describe("VoiceComposerBar — structure and accessibility", () => {
   });
 
   test("the block holds the room's control set, and nothing else", () => {
-    // The room's own three, in the same reading order — the two mutes (one per
-    // direction of the conversation) and end — with the way back into the room
-    // sitting between them as the band it is drawn on.
     renderBar("listening", { onExpand: () => {} });
     const names = screen
       .getAllByRole("button")

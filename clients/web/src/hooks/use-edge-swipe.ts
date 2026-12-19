@@ -28,11 +28,6 @@ const ACTIVATION_ZONE_VW_RATIO = 0.5;
 /** Minimum horizontal travel (px) to commit the swipe. */
 const COMMIT_THRESHOLD_PX = 100;
 
-/**
- * Alternative commit threshold expressed as a fraction of viewport width —
- * whichever of `COMMIT_THRESHOLD_PX` and `viewportWidth * this` is smaller
- * wins, so narrow viewports commit sooner (see `commitThresholdPx`).
- */
 const COMMIT_THRESHOLD_VW_RATIO = 0.3;
 
 /**
@@ -214,14 +209,6 @@ export function computeVisualOffset(dx: number, threshold: number): number {
   return threshold + (dx - threshold) * OVERDRAG_DAMPING;
 }
 
-/**
- * Resting-closed translateX (px, ≤ 0) for a full-width drawer panel that
- * slides in from off-screen-left, given the touch's absolute viewport `x`.
- * Anchoring the panel's right edge to the finger's absolute position (rather
- * than the drag delta) keeps the drawer under the finger no matter where in
- * the activation band the swipe began — a delta-based reveal would trail a
- * mid-screen start by the start offset.
- */
 export function computeDrawerOffset(x: number, viewportWidth: number): number {
   return Math.min(0, x - viewportWidth);
 }
@@ -242,13 +229,6 @@ export interface UseEdgeSwipeCallbacks {
    * target element for dragging (e.g. disable transitions, set willChange).
    */
   onConfirm?: () => void;
-  /**
-   * Fired on every confirmed drag frame with the raw horizontal delta (`dx`,
-   * always > 0), the current commit `threshold`, and the touch's absolute
-   * viewport position (`x`, i.e. `clientX`). Consumers own the visual mapping —
-   * use `dx` with `computeVisualOffset` for a delta-tracked translateX, or `x`
-   * with `computeDrawerOffset` to anchor an element to the finger.
-   */
   onMove: (dx: number, threshold: number, x: number) => void;
   /** Fired when a confirmed gesture is released past the commit threshold. */
   onCommit: (finalDx: number, threshold: number) => void;
@@ -285,26 +265,6 @@ function findTouch(list: TouchList, id: number): Touch | null {
   return null;
 }
 
-/**
- * Framework-agnostic left-edge swipe detector: the shared engine behind
- * swipe-to-go-back (`useEdgeSwipeBack`) and swipe-to-open-menu
- * (`useEdgeSwipeDrawer`). It owns gesture *detection* only — edge-zone
- * arming, deadzone, horizontal/vertical direction decision, mid-gesture
- * vertical-escape, the commit threshold, and the threshold-crossing haptic —
- * and delegates all visuals to the consumer via callbacks.
- *
- * Touch listeners are attached to `document` (passive) so the full viewport
- * edge is reachable regardless of ancestor padding, and are installed once on
- * mount rather than being keyed on `enabled`: committing a swipe often flips
- * `enabled` to false, and tearing the listeners down mid-gesture would strand
- * an in-flight commit. The gesture is instead gated per-touch through
- * `enabledRef`, and the latest callbacks are read from a ref so their
- * closures never go stale.
- *
- * Passive listeners leave native scrolling available. Marked horizontal scroll
- * containers own the touch from its start; elsewhere, `isVerticalEscape`
- * abandons the gesture when vertical travel dominates.
- */
 export function useEdgeSwipe({
   enabled,
   onConfirm,

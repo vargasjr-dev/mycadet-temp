@@ -262,10 +262,6 @@ export const ThinkingStepDetail: Story = {
   },
 };
 
-/**
- * A still-running run — the trailing bash call has no terminal fields, so its
- * phase node renders the running indicator and the header ticks "Working…".
- */
 export const StreamingRun: Story = {
   args: {
     payload: {

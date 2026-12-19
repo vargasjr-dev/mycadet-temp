@@ -1,12 +1,3 @@
-/**
- * Tests for the shared section-header ("group") menu.
- *
- * The same {@link GroupMenuItemsProps} shape feeds three surfaces — the
- * desktop right-click ContextMenu, the "…" Popover, and the mobile
- * BottomSheet — so the assertions here are mostly about parity: whatever
- * actions are wired must show up on whichever surface the user reaches for.
- */
-
 import { describe, expect, mock, test } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { createElement } from "react";
@@ -55,8 +46,6 @@ async function openMenu(label = "Group actions") {
 
 describe("hasAnyGroupMenuAction", () => {
   test("false when no callback is wired", () => {
-    // `hasConversations` alone describes state, not an available action —
-    // it must not be enough to mount an empty menu surface.
     expect(hasAnyGroupMenuAction({ hasConversations: true })).toBe(false);
   });
 

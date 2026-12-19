@@ -20,15 +20,6 @@ export interface ExportProgressModalProps {
   onClose: () => void;
 }
 
-/**
- * Determinate progress UI for the inspector ZIP export. The export fans out
- * one request per LLM call (in capped batches), which can be thousands of
- * requests for a long conversation — so we surface a progress bar and a
- * cancel affordance instead of a bare "Exporting…" spinner.
- *
- * Purely presentational: the parent owns the export lifecycle and feeds it
- * `phase`/`completed`/`total`.
- */
 export function ExportProgressModal({
   open,
   phase,
@@ -57,8 +48,6 @@ export function ExportProgressModal({
         ? t("exportProgressModal.descriptionDone")
         : t("exportProgressModal.descriptionRunning");
 
-  // While running, the export shouldn't be dismissed out from under itself —
-  // the only exit is the explicit Cancel button.
   return (
     <Modal.Root
       open={open}

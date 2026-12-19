@@ -7,15 +7,6 @@ import {
 import { LIVE_VOICE_AUDIO_FORMAT } from "@/domains/chat/voice/live-voice/protocol";
 import { setPreferredInputDeviceId } from "@/utils/voice-input-device";
 
-// ---------------------------------------------------------------------------
-// Browser audio API fakes
-//
-// happy-dom does not implement Web Audio, so we install minimal fakes on
-// globalThis. They record lifecycle calls and let the test drive worklet
-// messages by hand. The worklet `addModule` is a no-op — the real downsample
-// math is exercised by feeding Int16 buffers through `port.onmessage`.
-// ---------------------------------------------------------------------------
-
 class FakeTrack extends EventTarget {
   stopped = false;
   readyState = "live";

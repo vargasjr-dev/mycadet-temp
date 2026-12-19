@@ -29,19 +29,12 @@ interface AnimatedAvatarProps {
    * 150ms.
    */
   attentive?: boolean;
-  /**
-   * Continuous idle "breathing" scale pulse. On by default; pass `false` to
-   * keep the avatar still while leaving blink/twitch (and streaming morph)
-   * intact — e.g. the scattered onboarding edge characters.
-   */
   breathe?: boolean;
 }
 
 function randomBetween(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
-
-// SVG path wobble — port of macOS EditablePath.wobbled()
 
 interface PathPoint {
   x: number;
@@ -314,17 +307,6 @@ function AnimatedAvatarResolved({
     };
   }, [reduce, isAssistantBusy]);
 
-  // Morph path cycling (only during streaming).
-  //
-  // Written straight to the DOM rather than held in React state. The morph is
-  // decoration — a 6.7Hz wobble on a body outline — but as state it put a
-  // React update on the queue every 150ms, per visible busy avatar, for the
-  // whole length of every streaming turn. React counts commits that finish
-  // with an update already pending and throws `Maximum update depth exceeded`
-  // once fifty-one land back to back, so purely visual work has no business in
-  // the commit stream at all; this was the most frequently blamed frame in
-  // that error family (LUM-2859). `d` stays out of the rendered props below,
-  // so an unrelated re-render never clobbers the imperative value.
   useEffect(() => {
     const el = bodyPathRef.current;
     if (!el) {
@@ -365,12 +347,7 @@ function AnimatedAvatarResolved({
         : "none";
 
   const effectiveTwitchAngle = isAssistantBusy ? 0 : twitchAngle;
-  // Never squish the eyes while streaming — guards the one frame between
-  // `isAssistantBusy` flipping true and the blink effect resetting `isBlinking`.
   const effectiveBlinking = isBlinking && !isAssistantBusy;
-  // Resting shape. The morph effect above drives `d` from here on, so this
-  // value must stay stable across re-renders — React only patches attributes
-  // whose props changed, which is what keeps the imperative writes intact.
   const baseBodyPath = morphPaths[0] ?? bodyShape.svgPath;
 
   return (

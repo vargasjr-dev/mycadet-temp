@@ -1,15 +1,3 @@
-/**
- * Contract tests for the research-fact parser's top-level `plugins` install
- * list.
- *
- * The research-onboarding flow lets the assistant pick the marketplace
- * capabilities that best fit the person (a persona-level `plugins` array, NOT
- * tied to any one suggestion); the runner installs them for the assistant. These
- * tests pin that the array round-trips, normalizes (trim/dedupe/drop non-string)
- * and — because the runner must never act on a half-written array — is only
- * honored once the whole payload parses complete.
- */
-
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -17,7 +5,7 @@ import {
   pluginDisplayName,
 } from "@/utils/research-facts";
 
-describe("parseResearchResultStreaming — plugins install list", () => {
+describe("parseResearchResultStreaming - plugins install list", () => {
   test("parses the top-level plugins array", () => {
     const text = JSON.stringify({
       claims: [],
@@ -55,9 +43,6 @@ describe("parseResearchResultStreaming — plugins install list", () => {
   });
 
   test("is honored as soon as its array closes, before the payload completes", () => {
-    // The prompt emits `plugins` first so installs can start ASAP. A closed
-    // plugins array is honored — and marked resolved — even while claims/
-    // suggestions are still streaming.
     const partial =
       '{ "plugins": ["github", "marketing-expert"], "claims": [ { "claim": "Founder';
 
@@ -70,8 +55,6 @@ describe("parseResearchResultStreaming — plugins install list", () => {
   });
 
   test("a closed-but-empty array is resolved (the model picked none)", () => {
-    // `[]` that has fully closed is a final decision, not a not-yet — so the
-    // click gate can release without waiting on the rest of the turn.
     const partial = '{ "plugins": [], "claims": [ { "claim": "Founder';
 
     const { plugins, pluginsResolved } = parseResearchResultStreaming(partial);
@@ -100,7 +83,7 @@ describe("parseResearchResultStreaming — plugins install list", () => {
   });
 });
 
-describe("parseResearchResultStreaming — completeness signal", () => {
+describe("parseResearchResultStreaming - completeness signal", () => {
   test("a fully-formed payload is complete and keeps every suggestion", () => {
     const text = JSON.stringify({
       claims: [{ claim: "Founder", confidence: "confident", sources: [] }],
@@ -146,9 +129,6 @@ describe("parseResearchResultStreaming — completeness signal", () => {
   });
 
   test("escaped quotes inside a value survive the whole-payload parse", () => {
-    // The card text legitimately contains an escaped double quote — JSON.parse
-    // handles it, so all suggestions must survive (the brace-counted fallback
-    // would otherwise desync and drop the rest).
     const text = JSON.stringify({
       suggestions: [
         { suggestion: 'I\'ll track your "sends"', prompt: "Track my sends." },
@@ -164,7 +144,7 @@ describe("parseResearchResultStreaming — completeness signal", () => {
   });
 });
 
-describe("parseResearchResultStreaming — claim evidence guards", () => {
+describe("parseResearchResultStreaming - claim evidence guards", () => {
   const payload = (claims: unknown[]): string =>
     JSON.stringify({ claims, suggestions: [] });
 
@@ -269,7 +249,7 @@ describe("parseResearchResultStreaming — claim evidence guards", () => {
   });
 });
 
-describe("parseResearchResultStreaming — dropped aggregator-only claims", () => {
+describe("parseResearchResultStreaming - dropped aggregator-only claims", () => {
   const payload = (claims: unknown[]): string =>
     JSON.stringify({ claims, suggestions: [] });
 
@@ -342,8 +322,6 @@ describe("parseResearchResultStreaming — dropped aggregator-only claims", () =
   });
 
   test("a sourceless claim is kept, never dropped", () => {
-    // Only claims that HAD sources — all of them aggregators — are dropped; a
-    // sourceless "guessing" claim is legitimate stated-info and stays.
     const { claims, droppedClaims } = parseResearchResultStreaming(
       payload([
         { claim: "Into climbing", confidence: "guessing", sources: [] },
@@ -383,10 +361,6 @@ describe("parseResearchResultStreaming — dropped aggregator-only claims", () =
   });
 
   test("a claim shown with a real source is not also reported as dropped", () => {
-    // The model can emit the same claim twice — once backed by a real source
-    // (shown/kept) and once aggregator-only. The shown copy wins: the text must
-    // not surface in droppedClaims, or a memory scrub would disregard a fact the
-    // user can still see and keep on the card.
     const { claims, droppedClaims } = parseResearchResultStreaming(
       payload([
         {

@@ -4,7 +4,6 @@ import { ResolvedHotkey } from "@mycadet/ipc-contract";
 
 import { eventToAccelerator, findConflict } from "./electron-accelerator";
 
-/** Minimal stand-in for a captured keydown — only the fields we read. */
 const keydown = (
   init: Partial<
     Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">

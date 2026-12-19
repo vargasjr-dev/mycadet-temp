@@ -1,12 +1,4 @@
 import { useTranslation } from "@/i18n";
-/**
- * ActiveChatView — chat orchestration, mounted only when the assistant is usable.
- *
- * ChatPage handles lifecycle guards (loading, error, setup, cleanup, retired)
- * and mounts this component only when `shouldRenderChat` is true. All
- * orchestration hooks (SSE, TanStack Query, Zustand subscriptions, keyboard
- * listeners) live here so they don't execute during non-active states.
- */
 
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -115,10 +107,6 @@ export function ActiveChatView() {
   const turnPhase = useTurnStore.use.phase();
 
   // -------------------------------------------------------------------------
-  // Chat session store — reactive selectors for per-conversation state
-  // -------------------------------------------------------------------------
-
-  // -------------------------------------------------------------------------
   // Local state (not store-backed)
   // -------------------------------------------------------------------------
   const [refreshEpoch, setRefreshEpoch] = useState(0);
@@ -161,9 +149,6 @@ export function ActiveChatView() {
     ),
   );
 
-  // -------------------------------------------------------------------------
-  // Shared refs — owned here, read/written by hooks
-  // -------------------------------------------------------------------------
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const sanitizedMessagesRef = useRef<DisplayMessage[]>([]);
   const transcriptItemsRef = useRef<TranscriptItem[]>([]);
@@ -175,10 +160,6 @@ export function ActiveChatView() {
   // reflects on-screen state rather than a separate recomputation.
   const uiContextRef = useRef<UIContext | null>(null);
 
-  // -------------------------------------------------------------------------
-  // Onboarding orchestrator — owns onboarding refs, flags, and effects.
-  // Refs are shared with useSendMessage + useConversationLoader below.
-  // -------------------------------------------------------------------------
   const {
     didOnboarding,
     onboardingChoiceEligible,
@@ -198,12 +179,6 @@ export function ActiveChatView() {
   });
   const resourcePressure = useResourcePressureMonitor();
 
-  // -------------------------------------------------------------------------
-  // Composer store — load drafts for the active assistant on mount / switch.
-  // -------------------------------------------------------------------------
-  // Note: Not a useEffect because loadAssistantDrafts is idempotent (no-ops
-  // if already loaded for this assistant). Running during render ensures
-  // drafts are available on first paint without a flash of empty state.
   useMemo(() => {
     if (assistantId) {
       // Pass the current conversation key so loadAssistantDrafts can save
@@ -216,20 +191,11 @@ export function ActiveChatView() {
   // Keyboard focus: Electron host focus relay + typing auto-focus.
   useComposerKeyboard(inputRef);
 
-  // -------------------------------------------------------------------------
-  // Derived state
-  // -------------------------------------------------------------------------
-  // Resolve the active row from either list cache, fetching the single row
-  // when an open background/scheduled thread is in neither — so the header,
-  // action menu, read-state, and SSE subscription have metadata without
-  // pulling the whole background backlog onto the initial-render path.
   const activeConversation = useActiveConversation(
     assistantId,
     activeConversationId,
   );
 
-  // Avatar — called here so the cache is warm; ChatMainPanel has
-  // its own call (TanStack Query deduplicates the fetch).
   useAssistantAvatar();
 
   // -------------------------------------------------------------------------
@@ -250,13 +216,6 @@ export function ActiveChatView() {
     onboardingDraftConversationIdRef,
   });
 
-  // Inbound deep links: pre-fill the composer with parked `deeplink.send` /
-  // `deeplink.sendToThread` / start-voice-prompt text. Registered AFTER
-  // useConversationLoader on purpose: its consume effect and the loader's
-  // switchToConversation effect can fire in the same commit (park + navigate
-  // happen in one bus callback), and effects run in registration order — were
-  // this hook first, handleConversationSwitch would read the just-set input
-  // and misfile the parked message as the *outgoing* conversation's draft.
   useDeepLinkConsumer();
 
   // Persist the composer draft across reloads (debounced autosave + unload
@@ -264,11 +223,6 @@ export function ActiveChatView() {
   // so the switchToConversation effect fires before restoreDraftIfEmpty.
   useDraftPersistence();
 
-  // -------------------------------------------------------------------------
-  // Message lifecycle — reconciliation, stream event handling, SSE
-  // subscription, active-conversation message sync, and latest-message
-  // refresh.
-  // -------------------------------------------------------------------------
   const {
     startReconciliationLoop,
     cancelReconciliation,
@@ -365,8 +319,6 @@ export function ActiveChatView() {
     void sendMessage(pendingFollowupMessage);
   }, [pendingFollowupMessage, sendMessage]);
 
-  // Post-hatch "Connecting…" overlay lifecycle — pre-chat detector,
-  // messages-arrived clear, safety timer, conversation-switch clear.
   const autoGreet = useAutoGreetGate(
     activeConversationId,
     peekPendingPreChatContext()?.initialMessage != null,
@@ -410,8 +362,6 @@ export function ActiveChatView() {
     conversationExistsOnServer,
   );
 
-  // Debug API — dev-facing surface for in-the-moment chat inspection.
-  // Unconditionally attached; negligible production overhead.
   useChatDebugRegistration({
     assistantId,
     sanitizedMessagesRef,
@@ -447,17 +397,11 @@ export function ActiveChatView() {
     refreshConversations,
   });
 
-  // Manual "Refresh" menu item — re-fetch the latest history page through the
-  // same TanStack Query invalidation the pull-to-refresh gesture uses, so the
-  // transcript reconciles through the seq frontier exactly like a page reload.
   const invalidateHistory = historyResult.pagination.invalidate;
   const handleRefreshLatest = useCallback(() => {
     void invalidateHistory();
   }, [invalidateHistory]);
 
-  // -------------------------------------------------------------------------
-  // Layout header slot registration — supplements, top bar right
-  // -------------------------------------------------------------------------
   useChatHeaderRegistration({
     assetsRefreshKey,
     handleForkConversationFromMenu,
@@ -467,11 +411,6 @@ export function ActiveChatView() {
     onRefresh: handleRefreshLatest,
   });
 
-  // -------------------------------------------------------------------------
-  // Auto-greet connecting overlay — shows while waiting for the first
-  // message after hatching. Hooks continue running (SSE, queries) so the
-  // gate clears when the first message arrives.
-  // -------------------------------------------------------------------------
   if (autoGreet.show) {
     const turnActive = turnPhase !== "idle";
     return (
@@ -496,9 +435,6 @@ export function ActiveChatView() {
     );
   }
 
-  // -------------------------------------------------------------------------
-  // Props assembly — only values ChatMainPanel can't own locally
-  // -------------------------------------------------------------------------
   const chatRouteProps: ChatMainPanelProps = {
     // Send message (orchestration owns SSE / queue lifecycle)
     sendMessage,
@@ -516,7 +452,6 @@ export function ActiveChatView() {
     // History pagination
     historyPagination: historyResult.pagination,
 
-    // Disk pressure (single instance — avoids duplicate polling/subscriptions)
     diskPressure,
 
     // Resource pressure (single instance, same reasoning as disk pressure)

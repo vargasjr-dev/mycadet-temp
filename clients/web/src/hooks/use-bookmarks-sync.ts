@@ -1,20 +1,3 @@
-/**
- * Bus consumer for cross-client bookmark invalidation.
- *
- * The daemon publishes `bookmark.created` / `bookmark.deleted` over SSE after
- * every mutation so any other connected client refreshes its bookmark list in
- * lock-step. This hook listens on the event bus and invalidates the shared
- * bookmark query when one of those events lands.
- *
- * The discriminant is read as a plain string: the bus envelope's `message` is
- * generically typed, so this consumer matches on the raw `type` field rather
- * than narrowing the `@mycadet/assistant-api` event union.
- *
- * References:
- * - EVENT_BUS.md — bus subscription contract
- * - hooks/use-document-editor-sync.ts — sibling SSE bus consumer
- */
-
 import { useQueryClient } from "@tanstack/react-query";
 
 import { bookmarksGetQueryKey } from "@/generated/daemon/@tanstack/react-query.gen";

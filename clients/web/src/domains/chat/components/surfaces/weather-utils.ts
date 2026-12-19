@@ -1,16 +1,3 @@
-/**
- * Pure utility functions for the weather forecast surface.
- *
- * Responsibilities:
- * - Icon mapping (SF Symbol / condition string → Lucide icon + color class)
- * - Defensive data parsing (raw daemon payload → typed `WeatherForecastData`)
- * - Temperature/unit conversion (F↔C, display formatting)
- *
- * The raw Tailwind colors in the icon maps (`text-orange-500`, `text-blue-400`,
- * etc.) are intentionally NOT semantic tokens — they represent real-world weather
- * phenomena and should remain fixed regardless of UI theme.
- */
-
 import {
   Cloud,
   CloudFog,
@@ -167,7 +154,6 @@ function parseWind(val: unknown): { speed?: number; direction?: string } {
 export function parseWeatherData(
   raw: Record<string, unknown>,
 ): WeatherForecastData | null {
-  // Location (required) — normalize to string during parsing
   let location: string | undefined;
   if (typeof raw.location === "string") {
     location = raw.location;
@@ -226,8 +212,6 @@ export function parseWeatherData(
     tempC: num(h.tempC),
   }));
 
-  // Daily / forecast — prefer forecast, fall back to daily/days. Use Array.isArray
-  // so a malformed non-array forecast doesn't shadow a valid daily/days array.
   const dailyRaw = [raw.forecast, raw.daily, raw.days].find(Array.isArray);
   const forecast: WeatherForecastItem[] = filterRecords(dailyRaw).map(
     (d, i) => ({

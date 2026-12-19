@@ -90,21 +90,6 @@ function upsertToolCallIntoRow(
   return updated;
 }
 
-/**
- * Insert or update a tool call on the current assistant bubble, creating a
- * new bubble only when the tail isn't an assistant row.
- *
- * **Identity-keyed when `messageId` is present** — looks up the assistant
- * row that owns the id (primary id or merged alias) and folds into it
- * regardless of position. Mirrors `appendTextDelta`: when no row owns the
- * id yet, the tool call belongs to a later LLM call in the current agent
- * turn, so it folds into the assistant tail (recording the id as an alias)
- * to keep the turn one bubble rather than splitting per call. Only a
- * non-assistant tail opens a fresh bubble.
- *
- * Falls back to tail-based decisioning when `messageId` is absent, for
- * pre-anchor-protocol daemons.
- */
 export function upsertToolCall(
   prev: DisplayMessage[],
   toolCall: ChatMessageToolCall,
@@ -280,12 +265,6 @@ export function applyToolResult(
 // tool_output_chunk
 // ---------------------------------------------------------------------------
 
-/**
- * Max chars of live streamed output retained per tool call. Foreground bash
- * stdout/stderr can flood; we keep only a bounded tail for the drawer preview
- * — the complete, untruncated output still arrives once via `tool_result`
- * (`result`). Bounding caps both memory and the per-flush re-render cost.
- */
 export const MAX_STREAMED_OUTPUT_CHARS = 16_384;
 
 function boundedTail(text: string): string {

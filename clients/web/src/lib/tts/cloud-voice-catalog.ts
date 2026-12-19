@@ -1,12 +1,3 @@
-/**
- * Display helpers for managed (Cadet) TTS voices.
- *
- * The voice list itself is fetched from the cloud (`useUnscopedCloudVoices`) —
- * the cloud's billing rate card is the single source of truth for which
- * voices are offered. This module only holds client-side presentation
- * helpers for whatever the cloud serves.
- */
-
 // Keyed loosely (by string) so labels also resolve for sources that arrive
 // from the cloud voices endpoint before this file learns about them;
 // callers fall back to the raw source string on a miss.
@@ -45,22 +36,11 @@ export function splitVoiceDescription(description: string): {
   };
 }
 
-/**
- * How a voice is named in a picker: its character traits in sentence case, with
- * no proper name (the assistant has its own) and no accent — pickers group by
- * accent, so repeating it per row is noise.
- */
 export function voiceTraitsLabel(description: string): string {
   const { traits } = splitVoiceDescription(description);
   return traits.charAt(0).toUpperCase() + traits.slice(1);
 }
 
-/**
- * Group voices by accent for display: groups A–Z, voices within a group by
- * traits. Grouping is what lets each row drop its accent — a catalog that is
- * mostly one accent would otherwise repeat it on every line. Voices with no
- * parseable accent collect under "Other".
- */
 export function groupVoicesByAccent<T extends { description: string }>(
   voices: readonly T[],
 ): Array<{ accent: string; voices: T[] }> {

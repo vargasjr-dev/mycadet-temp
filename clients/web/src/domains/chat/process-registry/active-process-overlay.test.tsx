@@ -1,19 +1,3 @@
-/**
- * Tests for `ActiveProcessOverlay` — the generic, registry-driven "active X"
- * chat overlay. Driven by a FAKE `BackgroundProcessDescriptor` (stub hooks +
- * handlers, no store) so we can assert behavior parity with the bespoke
- * overlays it replaces:
- *
- *  - Empty `ids` → renders nothing (self-gating).
- *  - Non-empty → the pill shows with the descriptor's aria label; the dropdown
- *    is collapsed until the pill is toggled.
- *  - Expanding renders one `InlineProcessCard` row per id.
- *  - Opening a row calls `onOpenDetail(id)` and closes the dropdown.
- *  - The stop button calls `onStop(id)`.
- *  - The stop button's aria label falls back to the descriptor's `stopAriaLabel`.
- *  - Both `pill.variant` branches ("stacked" + "count") render their pill chrome.
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import {
   act,
@@ -123,7 +107,7 @@ function fakeDescriptor(
   };
 }
 
-describe("ActiveProcessOverlay — gating", () => {
+describe("ActiveProcessOverlay - gating", () => {
   test("renders nothing when ids is empty", () => {
     const { container } = render(
       <ActiveProcessOverlay
@@ -136,7 +120,7 @@ describe("ActiveProcessOverlay — gating", () => {
   });
 });
 
-describe("ActiveProcessOverlay — pill variants", () => {
+describe("ActiveProcessOverlay - pill variants", () => {
   test("stacked variant renders the stacked-chips pill", () => {
     render(
       <ActiveProcessOverlay
@@ -167,7 +151,7 @@ describe("ActiveProcessOverlay — pill variants", () => {
   });
 });
 
-describe("ActiveProcessOverlay — expand & rows", () => {
+describe("ActiveProcessOverlay - expand & rows", () => {
   test("expanding shows one row per id with the descriptor title", () => {
     render(
       <ActiveProcessOverlay
@@ -221,7 +205,7 @@ describe("ActiveProcessOverlay — expand & rows", () => {
   });
 });
 
-describe("ActiveProcessOverlay — row interactions", () => {
+describe("ActiveProcessOverlay - row interactions", () => {
   test("opening a row calls onOpenDetail(id) and closes the dropdown", async () => {
     const onOpenDetail = mock((_id: string) => {});
     const descriptor = fakeDescriptor(STACKED_PILL, { onOpenDetail });
@@ -259,9 +243,6 @@ describe("ActiveProcessOverlay — row interactions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "1 active processes" }));
 
-    // OverlayRow renders without an explicit stopAriaLabel, so the stop button
-    // falls back to the descriptor's per-kind label rather than the generic
-    // "Stop" — keeping the active-process kinds distinguishable to a11y tech.
     expect(screen.getByRole("button", { name: "Stop subagent" })).toBeTruthy();
   });
 

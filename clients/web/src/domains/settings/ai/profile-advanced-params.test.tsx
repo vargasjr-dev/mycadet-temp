@@ -1,25 +1,3 @@
-/**
- * Tests for the token-budget controls (Max Output Tokens / Context Window) in
- * `ProfileAdvancedParams`:
- *
- *   1. With no override set, the field surfaces the resolved default
- *      numerically — a "Default · NNN" label, the slider thumb parked at the
- *      resolved value, and the same value as the input's placeholder — instead
- *      of hiding it behind the bare word "Default". Each field's default is the
- *      value a profile inherits from `llm.default` (Max Output from
- *      `maxTokens`, Context Window from `contextWindow.maxInputTokens`) — the
- *      explicitly-configured value when the config sets one, otherwise the
- *      schema default (64K / 200K) — clamped to the model's hard ceiling so it
- *      never advertises a budget the model can't honor.
- *   2. The limit can be set explicitly by typing into the numeric input, not
- *      only by dragging the slider; clearing the input restores the default,
- *      and out-of-range entries clamp to the model's bounds on blur.
- *   3. The slider steps in fine 1,000-token increments rather than large
- *      quartile jumps.
- *
- * Each field is isolated by toggling a single `visibility` flag so only one
- * slider/input pair renders per case.
- */
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
@@ -139,9 +117,6 @@ describe("ProfileAdvancedParams token-budget fields", () => {
 
     // WHEN the field renders in its default state
 
-    // THEN it surfaces the resolved runtime default (llm.default.maxTokens =
-    // 64K) — what the assistant actually uses when maxTokens is unset — rather
-    // than the model's higher output ceiling
     expect(screen.getByText("Default · 64K")).toBeTruthy();
     const input = screen.getByRole("spinbutton", {
       name: "Max Output Tokens (tokens)",
@@ -508,8 +483,6 @@ const effortAndSpeed: ProfileParamVisibility = {
 
 describe("ProfileAdvancedParams read-only segment controls", () => {
   test("disables every Effort and Speed segment when read-only", () => {
-    // GIVEN a locked (read-only) profile — e.g. an invariant managed
-    // profile — with Effort and Speed visible
     const onEffortChange = mock();
     const onSpeedChange = mock();
     renderParams({

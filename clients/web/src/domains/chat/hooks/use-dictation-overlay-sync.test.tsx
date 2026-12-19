@@ -20,8 +20,6 @@ const { formatVoiceError } = await import("@/domains/chat/utils/chat");
 
 const renderSync = () => {
   const hook = renderHook(() => useDictationOverlaySync());
-  // Mounting in the store's idle phase publishes an initial dismiss —
-  // uninteresting to every assertion below.
   messages.length = 0;
   return hook;
 };

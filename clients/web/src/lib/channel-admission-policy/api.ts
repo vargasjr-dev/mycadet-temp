@@ -1,15 +1,3 @@
-/**
- * Per-channel inbound admission floor API
- * (gateway `/v1/assistants/{id}/channel-admission-policy/...`).
- *
- * Naming follows the gateway's admission-policy contract
- * (`packages/gateway-client/src/admission-policy-contract.ts`) so the
- * surfaces stay in lockstep. Internal channels (platform) and
- * hidden channels (cadet/whatsapp) are filtered client-side — the gateway is
- * already supposed to omit them from the list response, but we double-filter
- * so a future gateway regression can't leak them into the UI.
- */
-
 import {
   assistantChannelAdmissionPolicyList,
   assistantChannelAdmissionPolicySet,
@@ -94,9 +82,6 @@ export async function setChannelPolicy(
   note?: string | null,
 ): Promise<ChannelPolicyView> {
   if (isInternalChannel(channelType)) {
-    // Client-side guard so the UI never even sends the request. The gateway
-    // also enforces this — we're just being a good citizen and giving the
-    // user a clear local error instead of a server 4xx round trip.
     throw new ApiError(
       403,
       `Channel "${channelType}" is internal and is not user-configurable.`,

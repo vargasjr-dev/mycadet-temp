@@ -1,12 +1,3 @@
-/**
- * The assistant's mail surface, dialed at the bundle's scoped assistant
- * paths — the same `/v1/assistants/{id}` surface every other panel reads.
- * The serving host's chain (gateway proxy, then its cloud forward) carries
- * these to the cloud, so the browser needs no direct cloud session. Every
- * response is parsed at this boundary — the shapes here are the panel's
- * own, not a generated sdk's.
- */
-
 import { z } from "zod";
 
 import { dial as dialCore } from "@/lib/dial";

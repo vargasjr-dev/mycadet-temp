@@ -33,21 +33,8 @@ export interface SkillInfo {
   sourceRepo?: string;
 }
 
-/**
- * The skill type as generated from the daemon OpenAPI spec — a discriminated
- * union by `origin`. Each variant carries origin-specific fields (e.g.
- * clawhub has `author`, skillssh has `sourceRepo`).
- */
 type GeneratedSkill = SkillsGetResponses[200]["skills"][number];
 
-/**
- * Compile-time guard: every variant of the generated discriminated union
- * must be assignable to `SkillInfo`. If the daemon OpenAPI spec renames a
- * field or adds a variant that breaks the shape, this line produces a type
- * error — surfacing the drift immediately instead of silently at runtime.
- *
- * @see https://www.typescriptlang.org/docs/handbook/2/generics.html#generic-constraints
- */
 type AssertAssignable<_Target, _Source extends _Target> = true;
 type _SkillInfoCompat = AssertAssignable<SkillInfo, GeneratedSkill>;
 

@@ -1,11 +1,3 @@
-/**
- * Copy constants for the chat empty state.
- *
- * Mirrors the macOS desktop reference at `ChatEmptyStateView.swift:64-70`
- * so that web and native surfaces share a single voice. Pure additive
- * scaffolding — wired up by later PRs.
- */
-
 export const DEFAULT_EMPTY_STATE_GREETING = "I'm here whenever you need me.";
 
 export const EMPTY_STATE_PLACEHOLDERS: readonly string[] = [

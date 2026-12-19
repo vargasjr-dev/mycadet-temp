@@ -1,30 +1,3 @@
-/**
- * Conversation history lifecycle — TanStack Query side-effects.
- *
- * Runs `useHistoryPagination` (the infinite query that owns persisted history)
- * and reacts to two transitions. History is never copied into client state —
- * the transcript reads the query cache directly (`useTranscriptMessages`).
- *
- * - **A newly committed snapshot** (`dataUpdatedAt` advances): records the seq
- *   baseline + cold-start replay anchor for the live stream, reconstructs
- *   subagent state, restores any pending interaction the snapshot carries, and
- *   refreshes embedded surface content into the query cache.
- *
- * - **The turn returning to idle**: the finished turn is now persisted
- *   server-side, so invalidate history. The committed-snapshot effect then
- *   reseeds the materialized snapshot from the authoritative server copy,
- *   replacing the client-folded turn with canonical ids/ordering.
- *
- * - **The snapshot reporting `processing: true` with nothing local agreeing**:
- *   the daemon's flag alone is holding the UI busy, so revalidate on a timer
- *   until a reseed reports the conversation idle. This is the only exit from
- *   that state, since no local signal is left to fall.
- *
- * Conversation-switch resets are owned by the store's `switchToConversation()`.
- *
- * @see {@link https://tanstack.com/query/latest/docs/framework/react/guides/infinite-queries}
- */
-
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { useCallback, useEffect, useRef } from "react";
 
@@ -219,9 +192,6 @@ export function useConversationHistory({
     useChatSessionStore.use.setTranscriptPagination();
   const setError = useChatSessionStore.use.setError();
 
-  // -------------------------------------------------------------------------
-  // Conversation-switch reset — delegated to the store action.
-  // -------------------------------------------------------------------------
   useEffect(() => {
     if (!assistantId || !activeConversationId) {
       return;
@@ -232,13 +202,6 @@ export function useConversationHistory({
     });
   }, [assistantId, activeConversationId]);
 
-  // -------------------------------------------------------------------------
-  // Register the history-cache writer for `patchTranscriptMessages`, so
-  // imperative actions (confirmation cleanup, surface completion) can reach a
-  // row that has already been handed off to the history cache — not just the
-  // live turn. The updater no-ops on pages that don't contain the row, so the
-  // cache ref stays stable when the target is live-only.
-  // -------------------------------------------------------------------------
   useEffect(() => {
     if (!assistantId || !activeConversationId) {
       registerHistoryCachePatcher(null);
@@ -259,10 +222,6 @@ export function useConversationHistory({
           changed = true;
           return { ...page, messages: next };
         });
-        // Return `undefined` (a setQueryData no-op) when no page changed —
-        // a live-turn-only patch must not bump this query's dataUpdatedAt,
-        // or it would needlessly re-trigger the dataUpdatedAt-keyed snapshot
-        // effect (subagent rebuild + surface re-verify) on every patch.
         return changed ? { ...old, pages } : undefined;
       });
     });
@@ -400,13 +359,6 @@ export function useConversationHistory({
               if (!old) {
                 return old;
               }
-              // Only write when the fetched content actually differs from what
-              // the cache already holds. `setQueryData` bumps the query's
-              // `dataUpdatedAt` unconditionally (even for deep-equal data), and
-              // the snapshot effect below is keyed on `dataUpdatedAt` — so
-              // writing back unchanged content would re-trigger the effect,
-              // re-fetch the surface, and loop. Returning `undefined` when
-              // nothing changed makes `setQueryData` a no-op and breaks it.
               let changed = false;
               const pages = old.pages.map((page) => ({
                 ...page,
@@ -439,9 +391,6 @@ export function useConversationHistory({
       }
     }
 
-    // Reconstruct subagent state from notifications across all loaded pages —
-    // not just the latest page, or a subagent whose notification is in an older
-    // page (e.g. one aborted early) gets an avatar badge but no inline row.
     const notifications = pagination.subagentNotifications;
     if (notifications && notifications.length > 0) {
       const deduped = new Map<string, (typeof notifications)[number]>();
@@ -639,13 +588,6 @@ export function useConversationHistory({
     void pagination.invalidate();
   }, [assistantId, activeConversationId, pagination]);
 
-  // A turn is in progress for the active conversation when either the local
-  // turn store is sending (a `useSendMessage` turn this client started) or the
-  // conversation is flagged processing. The processing flag also covers
-  // passively-observed turns the local flow never initiated — external channels
-  // (phone, Slack, Telegram) and other-client sends — where `turnPhase` stays
-  // idle. Refetch on the combined falling edge; for local sends both signals
-  // clear together in `endTurn`, so it fires exactly once per turn.
   const turnPhase = useTurnStore.use.phase();
   const processingConversationIds =
     useConversationStore.use.processingConversationIds();

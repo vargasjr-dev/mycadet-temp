@@ -186,8 +186,6 @@ describe("useSendMessage: a draft resolving to its server id", () => {
         return { data: {}, response: new Response(null, { status: 200 }) };
       },
     ) as unknown as typeof daemonClient.put;
-    // The push invalidates the row's query — answer the refetch so it
-    // doesn't dial a real socket.
     const originalGet = daemonClient.get;
     daemonClient.get = mock(async () => ({
       data: { conversation: { id: SERVER_ID } },
@@ -202,8 +200,6 @@ describe("useSendMessage: a draft resolving to its server id", () => {
       await act(async () => {
         pendingSend = result.current.sendMessage("first message");
       });
-      // The pick lands while the mint POST is in flight — the POST read the
-      // stash before it, so the minted row was created without the choice.
       act(() => {
         useConversationStore
           .getState()

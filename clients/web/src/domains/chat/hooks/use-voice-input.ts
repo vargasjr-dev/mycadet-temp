@@ -132,10 +132,6 @@ export function useVoiceInput({
   );
 
   const handleVoiceBeforeStart = useCallback((): boolean | Promise<boolean> => {
-    // On Capacitor iOS the OS mic alert (backed by NSMicrophoneUsageDescription)
-    // must fire directly — any pre-prompt UI with a dismiss affordance violates
-    // Apple HIG / App Store Guideline 5.1.1(iv).
-    // https://developer.apple.com/design/human-interface-guidelines/requesting-permission
     if (isNative) {
       return true;
     }
@@ -150,9 +146,6 @@ export function useVoiceInput({
 
   const handleVoiceTranscript = useCallback(
     async (rawText: string): Promise<void> => {
-      // Capture cursor position synchronously before any async work — a
-      // concurrent recording session could overwrite voiceCursorPosRef
-      // during the await.
       const capturedPos = voiceCursorPosRef.current;
       voiceCursorPosRef.current = null;
 
@@ -181,9 +174,6 @@ export function useVoiceInput({
           .flagDictationInsertionError("dictation-paste-blocked");
       }
 
-      // Imperative write — voice transcripts can land while the composer is
-      // unfocused (front-app dictation), so we go through the store rather than
-      // a subscribed setter (per docs/STATE_MANAGEMENT.md: getState in callbacks).
       useComposerStore.getState().setInput((current: string) => {
         const insertAt = capturedPos ?? current.length;
         const pos = Math.min(insertAt, current.length);
@@ -246,9 +236,6 @@ export function useVoiceInput({
       stream.getTracks().forEach((t) => t.stop());
       setVoiceError(null);
     } catch (err) {
-      // Map DOMException names to the error codes formatVoiceError
-      // already handles. Only NotAllowedError means a permanent
-      // permission block — everything else is a transient/device issue.
       if (err instanceof DOMException) {
         switch (err.name) {
           case "NotAllowedError":

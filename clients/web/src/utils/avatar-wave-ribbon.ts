@@ -98,7 +98,6 @@ export function resolveRibbon(
   }));
 }
 
-/** mulberry32 — small deterministic PRNG for layout jitter. */
 export function mulberry32(seed: number): () => number {
   let state = seed;
   return () => {

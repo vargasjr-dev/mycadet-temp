@@ -39,8 +39,6 @@ const queuedSnapshot = (): PaginatedHistoryResult => ({
   seq: 1,
 });
 
-// `emittedAt` is derived from `seq` so the deterministic creation stamp is
-// `1000 + seq` — the reducer parses it back to that epoch ms.
 function env(seq: number, message: AssistantEvent): AssistantEventEnvelope {
   return {
     id: `e${seq}`,
@@ -163,8 +161,6 @@ function rng(seed: number): () => number {
   };
 }
 
-// Inject replays of already-emitted events at random positions — every injected
-// event has seq <= an earlier one, modelling reconnect replay / resync overlap.
 function withReplays(
   events: AssistantEventEnvelope[],
   random: () => number,
@@ -205,7 +201,7 @@ describe("rolling-snapshot reducer", () => {
     expect(snapshot.messages).toHaveLength(2);
   });
 
-  test("rebuild is deterministic — no clock/uuid leak in the fold", () => {
+  test("rebuild is deterministic - no clock/uuid leak in the fold", () => {
     const events = cleanTurn();
     expect(applyEventsToHistory(SEED, events)).toEqual(
       applyEventsToHistory(SEED, events),
@@ -568,7 +564,7 @@ describe("rolling-snapshot reducer", () => {
       expect(applyEvent(busySeed, complete(1, "a1")).processing).toBe(false);
     });
 
-    test("undefined seed stays undefined — the pre-0.8.8 version sentinel", () => {
+    test("undefined seed stays undefined - the pre-0.8.8 version sentinel", () => {
       // SEED omits `processing`; the fold must never manufacture a value, so
       // phase-only behavior is preserved for daemons that don't report it.
       const after = applyEvent(SEED, turnStart(1, "a1"));

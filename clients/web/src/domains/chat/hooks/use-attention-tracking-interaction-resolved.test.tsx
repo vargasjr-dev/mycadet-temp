@@ -113,7 +113,7 @@ afterEach(() => {
   useConversationStore.getState().reset();
 });
 
-describe("useAttentionTracking — interaction_resolved subscriber", () => {
+describe("useAttentionTracking - interaction_resolved subscriber", () => {
   test("a background question resolution unlocks only its assistant and exits interactive mode", () => {
     useDesktopPreviewStore
       .getState()
@@ -220,8 +220,6 @@ describe("useAttentionTracking — interaction_resolved subscriber", () => {
       state: "approved",
     });
 
-    // Active conversation keeps its attention badge — the open chat view
-    // owns the bubble lifecycle directly.
     expect(
       useConversationStore
         .getState()
@@ -294,10 +292,6 @@ describe("useAttentionTracking — interaction_resolved subscriber", () => {
       { wrapper },
     );
 
-    // Host-proxy kinds resolve as intermediate tool steps mid-turn and
-    // must not clear the processing indicator. A hypothetical future
-    // intermediate kind without a `host_` prefix must also be ignored —
-    // the subscriber filters by an explicit allowlist, not by name shape.
     for (const kind of [
       "host_bash",
       "host_file",

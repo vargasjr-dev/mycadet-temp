@@ -1,12 +1,3 @@
-/**
- * Post-reconnect attention sweep: when the bus-owned SSE connection
- * reopens after a transport hiccup (watchdog / error / resume), refetch
- * the bulk pending-interactions snapshot and reconcile sidebar state.
- *
- * A fresh first-open is owned by the initial-sweep effect — the
- * reconnect handler must not double-fire on `cause === "fresh"`.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -69,7 +60,7 @@ const bulkFetch: { current: BulkFetchImpl } = {
 
 const stubFromOtherTest = (name: string) => () => {
   throw new Error(
-    `[reconnect-sweep test] ${name} called via a leaked mock.module — ` +
+    `[reconnect-sweep test] ${name} called via a leaked mock.module - ` +
       "another test file is sharing this stub. Re-mock it in the test " +
       "that needs it (see clients/web/src/domains/conversations/" +
       "use-attention-tracking-reconnect-sweep.test.tsx).",
@@ -79,7 +70,6 @@ const stubFromOtherTest = (name: string) => () => {
 mock.module("@/domains/chat/api/interactions", () => ({
   listConversationIdsWithPendingInteractions: (assistantId: string) =>
     bulkFetch.current(assistantId),
-  // Other exports of the module — stubbed loudly so a stale leak surfaces.
   getPendingInteractions: async () => ({ pendingQuestion: null }),
   submitSecretResponse: stubFromOtherTest("submitSecretResponse"),
   submitConfirmation: stubFromOtherTest("submitConfirmation"),
@@ -128,7 +118,7 @@ afterEach(() => {
   useConversationStore.getState().reset();
 });
 
-describe("useAttentionTracking — post-reconnect sweep", () => {
+describe("useAttentionTracking - post-reconnect sweep", () => {
   test("resuming after a missed resolution restores the desktop to read-only preview", async () => {
     mountHook();
     useDesktopPreviewStore
@@ -165,8 +155,6 @@ describe("useAttentionTracking — post-reconnect sweep", () => {
 
     publishOpened("fresh");
 
-    // Yield twice — once for the publish microtask, once for any
-    // awaited fetch that could have been scheduled.
     await Promise.resolve();
     await Promise.resolve();
 
@@ -181,11 +169,6 @@ describe("useAttentionTracking — post-reconnect sweep", () => {
 
   for (const cause of ["watchdog", "error", "resume"] as const) {
     test(`runs the sweep when cause is '${cause}' and reconciles attention/processing keys`, async () => {
-      // Pre-populate sidebar state:
-      //  - conv-stale: in attentionConversationIds but no longer pending → must be removed
-      //  - conv-promote: in processingConversationIds AND still pending → must be promoted to attentionConversationIds
-      //  - conv-new: not tracked at all but pending → must be added to attentionConversationIds
-      //  - conv-active: active key — must NEVER be mutated by the sweep
       useConversationStore.getState().setActiveConversationId("conv-active");
       useConversationStore.getState().addAttentionConversationId("conv-stale");
       useConversationStore.getState().addAttentionConversationId("conv-active");
@@ -218,8 +201,6 @@ describe("useAttentionTracking — post-reconnect sweep", () => {
       expect(state.processingConversationIds.has("conv-promote")).toBe(false);
       // Newly-pending conversation added to attention.
       expect(state.attentionConversationIds.has("conv-new")).toBe(true);
-      // Active conversation untouched in both sets, regardless of the
-      // fetch payload — the sweep must skip it.
       expect(state.attentionConversationIds.has("conv-active")).toBe(true);
       expect(state.processingConversationIds.has("conv-active")).toBe(true);
     });
@@ -246,7 +227,6 @@ describe("useAttentionTracking — post-reconnect sweep", () => {
     // have landed before we assert.
     await Promise.resolve();
 
-    // Sidebar state untouched — keys stay until the next successful sweep.
     const state = useConversationStore.getState();
     expect(state.attentionConversationIds.has("conv-stale")).toBe(true);
     expect(state.processingConversationIds.has("conv-promote")).toBe(true);

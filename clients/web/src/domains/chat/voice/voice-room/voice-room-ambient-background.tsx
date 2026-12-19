@@ -1,24 +1,6 @@
-/**
- * Ambient backdrop for the live-voice room: a deep-dark radial-gradient void
- * (near-black center fading to pure black at the edges) with a scatter of
- * slow-drifting indigo particles floating over it.
- *
- * Purely decorative — it sits behind the avatar and carries no interaction. The
- * void gradient and particle glows are fixed rgba (a deliberate constant accent,
- * like a data-viz series or annotation overlay — see STYLE_GUIDE color rules),
- * not theme tokens: the room is always its own dark space regardless of app
- * theme. The drift animation lives in `index.css` (`.voice-room-particle`) and
- * is frozen under `prefers-reduced-motion`.
- */
-
 import { useReducedMotion } from "motion/react";
 import { type CSSProperties } from "react";
 
-/**
- * Deterministic particle layout — position (%), diameter (px), animation
- * duration (s) and delay (s), and drift vector (px). Fixed rather than random
- * so the field is stable across renders and reads as intentional.
- */
 interface Particle {
   left: number;
   top: number;

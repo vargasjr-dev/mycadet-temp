@@ -149,12 +149,6 @@ export function revealConversationView(conversationId: string): void {
   }
 }
 
-/**
- * Navigate to an existing conversation, resetting the state the conversation
- * being left owns and updating the active conversation in the store.
- *
- * Pure imperative function — reads stores via `.getState()`, no React hooks.
- */
 export function navigateToConversation(
   navigate: NavigateFunction,
   conversationId: string,
@@ -229,27 +223,6 @@ export interface NavigateToNewConversationOptions {
   prompt?: string;
 }
 
-/**
- * Create a fresh draft conversation and navigate to it.
- *
- * The draft and the state it opens into come from
- * {@link prepareFreshConversation}, shared with every other fresh-conversation
- * entry; all this adds is the navigation. When `silent` is true
- * (e.g. fallback after archiving the active conversation), the haptic tap and
- * the sound are suppressed; `sound: false` drops the sound alone.
- *
- * When `prompt` is provided, the URL includes a `?prompt=` search param and
- * the navigation carries `autoSendPromptState`, so `useAutoSendEffects` fires
- * the message once the conversation is mounted. The state is what makes it
- * a send rather than a pre-fill: the same URL opened from outside the app
- * only stages the text (see `utils/auto-send-prompt.ts`).
- *
- * Returns the draft's id, for callers that have to address something at the
- * conversation being navigated to before its route mounts (the camera deep
- * link parks a request for that conversation's composer).
- *
- * Pure imperative function — reads stores via `.getState()`, no React hooks.
- */
 export function navigateToNewConversation(
   navigate: NavigateFunction,
   options?: NavigateToNewConversationOptions,

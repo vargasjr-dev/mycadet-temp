@@ -1,17 +1,3 @@
-/**
- * quote-reply-store — Zustand store for the quote-and-reply feature.
- *
- * Owns:
- * - Staged quotes (quoted text + user reply, pending inclusion in the next send)
- * - Reply bubble state (open/closed, position, quoted text being replied to)
- *
- * The store is consumed by:
- * - `TextSelectionPopover` (opens a reply bubble from the current selection)
- * - `QuoteReplyBubble` (reads replyBubble state, writes via addToChat / dismiss)
- * - `StagedQuotesStrip` (reads stagedQuotes, removes individual quotes)
- * - `useSendMessage` / composer integration (reads + clears stagedQuotes on send)
- */
-
 import { create } from "zustand";
 
 import { createSelectors } from "@/utils/create-selectors";

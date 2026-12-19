@@ -1,9 +1,3 @@
-// Shared renderer boot: web's own entry and the desktop shell's composed
-// entry both call `start` with their router.
-//
-// Run localStorage migrations before any other app import — the modules
-// below (onboarding store, client flag scope) read localStorage at module
-// level.
 import "@/utils/run-storage-migrations";
 
 import { StrictMode } from "react";
@@ -57,9 +51,6 @@ async function boot() {
   } catch (error) {
     captureError(error, { context: "init_i18n" });
   }
-  // The cloud host mirrors iframe navigations into the browser URL and
-  // drives back/forward back down — register before the first render so the
-  // boot route is announced.
   setupIframeNavBridge();
   // The resolved assistant stamped itself: the store derives its boot entry
   // from the served synthesis at module init (the host stamped the one

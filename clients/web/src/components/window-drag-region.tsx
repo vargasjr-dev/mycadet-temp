@@ -6,33 +6,6 @@ import { isPopoutWindow } from "@/runtime/popout-window";
 import { detectElectronHostOS } from "@/runtime/platform-detection";
 import { useTitleBarStore } from "@/stores/title-bar-store";
 
-/**
- * Electron-only window drag strip.
- *
- * Desktop main windows hide the native title bar. This restores window
- * dragging with a draggable region pinned across the top of the window.
- *
- * Notes:
- * - Native window controls render above the webview. On Windows the strip
- *   stops before the title-bar overlay controls.
- * - Any interactive element intentionally placed inside this top band must
- *   opt back out with `-webkit-app-region: no-drag` (Tailwind:
- *   `[-webkit-app-region:no-drag]`) or it will be unclickable — a drag region
- *   swallows pointer events.
- * - No-ops off Electron (web / Capacitor iOS), so those layouts are untouched.
- * - Yields on the main-app chat routes, where `ChatLayoutHeader` is the inline
- *   title bar and owns dragging itself. This strip renders *outside*
- *   `.app-shell` (an `isolation: isolate` stacking context), so leaving it up
- *   would out-stack the header's buttons and swallow their clicks. See
- *   {@link useTitleBarStore}.
- * - Yields entirely in Electron pop-out thread windows (`?popout=1`): those
- *   windows keep their NATIVE title bar (the desktop shell's
- *   `popout-window.ts` passes no `titleBarStyle`), so the OS already provides
- *   dragging — and since pop-outs never mount `ChatLayoutHeader` (the only
- *   `inlineTitleBarActive` setter), leaving the strip up would permanently
- *   swallow clicks on the standalone voice-session pill floated at the
- *   window's top-right (see `VoiceSessionPillHost`).
- */
 export function WindowDragRegion() {
   const inlineTitleBarActive = useTitleBarStore.use.inlineTitleBarActive();
   // Captured once at mount, mirroring `ChatLayout`: pop-out URLs carry the

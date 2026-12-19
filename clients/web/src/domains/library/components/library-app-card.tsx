@@ -49,10 +49,6 @@ export function LibraryAppCard({
   onAnimationEnd,
 }: LibraryAppCardProps) {
   const { t } = useTranslation("library");
-  // Plugin-bundled apps are read-only: the daemon rejects delete/share/deploy
-  // against them, so drop those actions here rather than render buttons that
-  // error. Pin/Open stay — pinning is a client-only preference and opening is
-  // always allowed.
   const readOnly = isReadOnlyApp(app.origin);
   const deleteAction = readOnly ? undefined : onDelete;
   const deployAction = readOnly ? undefined : onDeploy;

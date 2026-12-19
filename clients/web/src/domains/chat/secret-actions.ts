@@ -1,11 +1,3 @@
-/**
- * Secret-prompt interaction handlers.
- *
- * Stateless imperative functions — no React hooks, no component state.
- * Each reads store state via `.getState()` and coordinates the
- * submit/cancel lifecycle for the secret-prompt interaction.
- */
-
 import { t } from "@/i18n";
 import { captureError } from "@/lib/error-reporting/capture-error";
 
@@ -112,11 +104,6 @@ export async function handleSecretSubmit(
   }
 }
 
-/**
- * Cancel the secret prompt — resolves the pending interaction on the daemon
- * (posting only `{ requestId }` so it's treated as cancellation), then clears
- * local state so the turn can end gracefully.
- */
 export function handleSecretCancel(): void {
   const ctx = useStreamStore.getState().streamContext;
   const requestId = useInteractionStore.getState().pendingSecret?.requestId;

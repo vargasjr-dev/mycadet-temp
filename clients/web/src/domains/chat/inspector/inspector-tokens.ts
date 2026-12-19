@@ -1,15 +1,3 @@
-/**
- * Palette for the timeline inspector, mirrored 1:1 from the approved
- * mockups (`designer/scripts/generate-inspector-svg.py` — the generator is
- * the source of truth for these views). These accents (assistant violet,
- * thinking violet, mockup positive green) have no semantic tokens in the
- * design library, so the module pins the mockup values verbatim and gives
- * the timeline + detail panes a single place to swap to tokens later.
- *
- * The inspector is a dark-only surface by design; the values assume the
- * dark ground the mockups were approved on.
- */
-
 export const inspectorColors = {
   chrome: "#121214",
   panel: "#1C2024",

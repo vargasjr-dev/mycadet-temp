@@ -6,7 +6,7 @@ import { listConversationIdsWithPendingInteractions } from "@/domains/chat/api/i
  * interactions list. Used by both the post-reconnect sweep and the
  * initial mount sweep.
  *
- * Pure async function — no React primitives. Reads and writes Zustand
+ * Pure async function - no React primitives. Reads and writes Zustand
  * stores directly.
  *
  * @param opts.pruneStale  When true, removes attention/processing keys
@@ -21,7 +21,7 @@ export async function reconcileAttentionKeys(
   try {
     pendingKeys = await listConversationIdsWithPendingInteractions(assistantId);
   } catch {
-    return; // Best-effort — SSE events will catch subsequent transitions.
+    return;
   }
 
   // Read activeConversationId AFTER the await so we use the current

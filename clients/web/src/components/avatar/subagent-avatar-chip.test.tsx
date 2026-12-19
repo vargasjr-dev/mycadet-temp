@@ -40,7 +40,7 @@ describe("SubagentAvatarChip", () => {
     expect(html).toContain("inline-flex");
   });
 
-  test("renders the wrapper as a div (not a span) — see HTML validity fix", () => {
+  test("renders the wrapper as a div (not a span) - see HTML validity fix", () => {
     // The wrapper used to be a `<span>`, but `AvatarRenderer` renders a
     // `<div>` inside. `<div>` inside `<span>` is invalid HTML and browsers
     // auto-close the span, dropping the className and aria-label. Use a

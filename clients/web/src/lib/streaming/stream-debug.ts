@@ -25,19 +25,6 @@ import type { AssistantEventEnvelope } from "@mycadet/assistant-api";
 // Types
 // ---------------------------------------------------------------------------
 
-/**
- * Why a stream client connection ended.
- *
- * - `"watchdog"` — the idle watchdog aborted the connection because no SSE
- *   traffic arrived within the configured window (silent stall).
- * - `"cancelled"` — the consumer cancelled the stream (e.g. teardown).
- * - `"error"` — the SDK surfaced a transport error.
- * - `"ended"` — the server closed the stream / the iterator completed
- *   without an abort or error.
- * - `"aborted"` — safety-net reason recorded when the abort signal fired
- *   but the transport never reported a more specific reason. Normally
- *   upgraded to one of the above by the transport's teardown path.
- */
 export type SseClientEndReason =
   | "watchdog"
   | "cancelled"
@@ -188,15 +175,6 @@ export function markClientEstablished(clientId: string): void {
   }
 }
 
-/**
- * Record that an SSE frame arrived on a client. Called from the
- * `onSseEvent` callback inside {@link subscribeEvents} for every
- * parsed chunk, including heartbeat comment frames. `isData`
- * distinguishes data frames (yielded through the iterator) from
- * heartbeat comments (`data === undefined`), so a reader can tell
- * "bytes are flowing" apart from "the daemon is still keeping the
- * socket warm" — the fingerprint of a half-open connection.
- */
 export function recordSseTraffic(clientId: string, isData: boolean): void {
   const client = clients.get(clientId);
   if (!client) {
@@ -308,13 +286,6 @@ export function ingestReplayedEnvelopes(
   }
 }
 
-/**
- * Return a snapshot of all stream clients — live and recently-ended —
- * in registration order. Ended connections retain their final
- * `dataFrames`/`keepalives` counters and an `endReason`, so a reconnect
- * that stopped receiving events can be diagnosed alongside the live
- * connection that replaced it.
- */
 export function getSseClients(): SseDebugClient[] {
   return Array.from(clients.values());
 }
@@ -327,19 +298,6 @@ export function getSseEvents(limit = MAX_EVENTS): SseDebugEventEntry[] {
   return events.slice(start);
 }
 
-/**
- * The buffered tail for one conversation with `seq > sinceSeq`, in ascending
- * seq order — the events to replay onto a fresh snapshot during resync. The
- * entries are envelopes already, so no reconstruction is needed.
- *
- * Returns `null` to signal "no safe replay — take the snapshot wholesale" when
- * either: there is no version anchor (`sinceSeq` null), or the ring no longer
- * covers the cursor. The ring evicts oldest-first ({@link MAX_EVENTS}), so its
- * retained entries are a seq-ordered suffix of the global stream; if the oldest
- * retained `seq` is newer than `sinceSeq + 1`, events between the cursor and the
- * buffer were evicted and a replay would silently apply a partial tail. Entries
- * without a numeric `seq` can't be ordered or gated and are skipped.
- */
 export function getSseEnvelopesSince(
   conversationId: string,
   sinceSeq: number | null,
@@ -371,16 +329,6 @@ export function getSseEnvelopesSince(
     .sort((a, b) => a.seq - b.seq);
 }
 
-/**
- * Mark a client connection as ended, retaining it (with its final
- * counters) for post-hoc inspection instead of deleting it. Idempotent —
- * safe to call multiple times (for example from both the abort listener
- * and the transport's teardown path).
- *
- * The first call stamps `endedAt` and `endReason`. A later call only
- * upgrades the generic safety-net `"aborted"` reason to the precise one
- * the transport determined; it never overwrites an already-precise reason.
- */
 export function endSseClient(
   clientId: string,
   reason: SseClientEndReason,

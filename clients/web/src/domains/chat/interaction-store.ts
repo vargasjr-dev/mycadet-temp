@@ -1,15 +1,3 @@
-/**
- * Zustand store for interaction-prompt state (secret, confirmation,
- * contact-request, question).
- *
- * Manages four independent prompt lifecycles — each can be pending,
- * submitting, or idle simultaneously. Uses direct named actions per
- * Zustand's recommended pattern.
- *
- * @see https://zustand.docs.pmnd.rs/guides/flux-inspired-practice
- * @see https://zustand.docs.pmnd.rs/guides/updating-state
- */
-
 import { create } from "zustand";
 
 import {
@@ -81,18 +69,6 @@ export interface InteractionState {
 
   inlineConfirmationToolCallId: string | null;
 
-  /**
-   * A missing-token `acp_spawn` failure raised an inline "Connect Claude Code"
-   * prompt, anchored to the failed tool call. Unlike the other prompts this is
-   * NOT a turn-blocking interaction — the turn already ended in error; it is a
-   * remediation CTA. It is restored on a `/messages` reseed from the failed
-   * tool call's persisted `errorCode` marker, so a reload or reconnect does
-   * not lose it. To avoid nagging from history, a dismissal (the connect
-   * flow's auto-continue, the already-connected self-heal, or a user Dismiss)
-   * is recorded in `dismissedAcpConnectToolUseIds` and suppresses any later
-   * restore of that same failed spawn. A user Dismiss also persists the id so
-   * a reload cannot raise that spawn again.
-   */
   pendingAcpConnect: PendingAcpConnectState | null;
 
   /**
@@ -156,8 +132,6 @@ export interface InteractionState {
    */
   acpConnectRevision: number;
 
-  /** Tool call IDs whose risk level was "unknown" when the user approved
-   *  them — triggers the "command not recognized" nudge below their chip. */
   unknownNudgeToolCallIds: Set<string>;
 }
 
@@ -166,13 +140,6 @@ export interface InteractionState {
 // ---------------------------------------------------------------------------
 
 export interface InteractionActions {
-  /**
-   * Record the outcome of a secret submission, which drives the card's saved
-   * tick. Every submission that ends reports one, so a failed retry clears a
-   * tick an earlier success left behind — but only on its own card, since the
-   * tick belongs to the prompt on screen and a superseded request no longer
-   * owns that.
-   */
   setSecretSavedIfMatches: (requestId: string, saved: boolean) => void;
   /** Claim the submission slot for `kind`. */
   claimSubmission: (kind: PromptKind, requestId: string) => void;

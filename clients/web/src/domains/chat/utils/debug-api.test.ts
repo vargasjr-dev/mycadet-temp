@@ -122,10 +122,6 @@ function makeRefs(overrides: MakeRefsOverrides = {}): ChatDebugRefs {
   };
 }
 
-// ---------------------------------------------------------------------------
-//  createChatDebugApi — getClientMessages
-// ---------------------------------------------------------------------------
-
 describe("createChatDebugApi.getClientMessages", () => {
   test("empty sanitizedMessagesRef → empty result", () => {
     const api = createChatDebugApi(makeRefs());
@@ -141,7 +137,6 @@ describe("createChatDebugApi.getClientMessages", () => {
     const api = createChatDebugApi(makeRefs({ sanitizedMessagesRef }));
     const result = api.getClientMessages();
     expect(result).toHaveLength(1);
-    // Identity check — debug API must NOT project to a bespoke shape.
     expect(result[0]).toBe(message);
   });
 
@@ -199,9 +194,6 @@ describe("createChatDebugApi.getClientMessages", () => {
   });
 
   test("reads from sanitizedMessagesRef, NOT store messages", () => {
-    // getClientMessages() is logic-free — it surfaces whatever the render path
-    // already wrote to `sanitizedMessagesRef`. Store `messages` is
-    // intentionally ignored so DevTools always mirrors the UI.
     const sanitizedOnly = fakeDisplayMessage({ id: "sanitized-only" });
     const api = createChatDebugApi(
       makeRefs({
@@ -216,10 +208,6 @@ describe("createChatDebugApi.getClientMessages", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-//  createChatDebugApi — getTranscriptItems
-// ---------------------------------------------------------------------------
-
 describe("createChatDebugApi.getTranscriptItems", () => {
   test("empty transcriptItemsRef → empty array", () => {
     const api = createChatDebugApi(makeRefs());
@@ -227,9 +215,6 @@ describe("createChatDebugApi.getTranscriptItems", () => {
   });
 
   test("returns the same array reference the render path wrote", () => {
-    // getTranscriptItems() must be logic-free — same array <Transcript />
-    // iterates. Identity (===) lets DevTools cross-reference with React
-    // DevTools and confirm we're inspecting the live snapshot, not a copy.
     const items: TranscriptItem[] = [
       {
         kind: "message",
@@ -246,7 +231,7 @@ describe("createChatDebugApi.getTranscriptItems", () => {
     expect(api.getTranscriptItems()).toBe(items);
   });
 
-  test("surfaces the full discriminated union — not just message rows", () => {
+  test("surfaces the full discriminated union, not just message rows", () => {
     // The whole point of getTranscriptItems(): inspect non-message rows
     // (thinking, pending prompts, errors) which getClientMessages() doesn't
     // carry.
@@ -279,28 +264,18 @@ describe("createChatDebugApi.getTranscriptItems", () => {
   });
 
   test("reads from transcriptItemsRef, NOT derived from sanitizedMessagesRef", () => {
-    // Contract pin: the API must not synthesize TranscriptItems from
-    // DisplayMessages — that would re-run buildTranscriptItems logic
-    // and drift from what the UI is actually rendering. The render path
-    // owns the projection; this method just exposes its output.
     const msg = fakeDisplayMessage({ id: "from-sanitized" });
     const api = createChatDebugApi(
       makeRefs({
         sanitizedMessagesRef: {
           current: [msg],
         },
-        // transcriptItemsRef intentionally empty — if the impl projected
-        // from sanitizedMessagesRef, we'd get a non-empty result.
         transcriptItemsRef: { current: [] },
       }),
     );
     expect(api.getTranscriptItems()).toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------
-//  createChatDebugApi — getPhase
-// ---------------------------------------------------------------------------
 
 describe("createChatDebugApi.getPhase", () => {
   test("returns the turn-store phase", () => {
@@ -325,10 +300,6 @@ describe("createChatDebugApi.getPhase", () => {
     expect(api.getPhase()).toBe("thinking");
   });
 });
-
-// ---------------------------------------------------------------------------
-//  createChatDebugApi — thinkingIndicator
-// ---------------------------------------------------------------------------
 
 describe("createChatDebugApi.thinkingIndicator", () => {
   test("phase=thinking with quiet UI context → visible, no failing conditions, active", () => {
@@ -476,7 +447,6 @@ describe("createChatDebugApi.thinkingIndicator", () => {
     expect(snapshot.conditions.restoredProcessing).toBe(true);
     expect(snapshot.visible).toBe(true);
     expect(snapshot.failingConditions).toEqual([]);
-    // Phase is still idle locally — but `restoredProcessing` overrides.
     expect(snapshot.done.terminal).toBe(true);
   });
 
@@ -510,10 +480,6 @@ describe("createChatDebugApi.thinkingIndicator", () => {
     expect(snapshot.uiContext.hasPendingSecret).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-//  createChatDebugApi — streamingRing
-// ---------------------------------------------------------------------------
 
 describe("createChatDebugApi.streamingRing", () => {
   test("streamingRing shows isAssistantBusy true while the assistant is thinking", () => {
@@ -568,10 +534,6 @@ describe("createChatDebugApi.streamingRing", () => {
     expect(ring.activeConversationIsProcessing).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-//  createChatDebugApi — serverMessages
-// ---------------------------------------------------------------------------
 
 describe("createChatDebugApi.serverMessages", () => {
   test("throws when no context or assistant", async () => {
@@ -638,10 +600,6 @@ describe("createChatDebugApi.serverMessages", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-//  createChatDebugApi — forceReconcile
-// ---------------------------------------------------------------------------
-
 describe("createChatDebugApi.forceReconcile", () => {
   test("returns reconcile result", async () => {
     const reconcileResult: ReconcileActiveConversationResult = {
@@ -656,10 +614,6 @@ describe("createChatDebugApi.forceReconcile", () => {
     expect(result).toEqual(reconcileResult);
   });
 });
-
-// ---------------------------------------------------------------------------
-//  createChatDebugApi — help
-// ---------------------------------------------------------------------------
 
 describe("createChatDebugApi.help", () => {
   test("mentions every public method", () => {
@@ -692,10 +646,6 @@ describe("createChatDebugApi.help", () => {
     expect(result).toBeUndefined();
   });
 });
-
-// ---------------------------------------------------------------------------
-//  createChatDebugApi — listPendingInteractions
-// ---------------------------------------------------------------------------
 
 describe("createChatDebugApi.listPendingInteractions", () => {
   test("returns the empty snapshot when no prompts are pending", () => {
@@ -953,8 +903,6 @@ describe("installCadetDebugApi", () => {
     const second = createChatDebugApi(makeRefs());
     installCadetDebugApi(second, makeFlagsApi());
 
-    // First mount's teardown runs after second mount installed —
-    // simulates strict-mode double-mount or hot-reload races.
     uninstallFirst();
 
     const root = (globalThis as unknown as DebugWindow)._cadetDebug;
@@ -1156,10 +1104,6 @@ describe("createChatDebugApi.getScrollState", () => {
     expect(state.distanceFromBottom).toBe(400);
   });
 });
-
-// ---------------------------------------------------------------------------
-//  createChatDebugApi — diagnostics ring accessors
-// ---------------------------------------------------------------------------
 
 describe("createChatDebugApi diagnostics accessors", () => {
   test("getDiagnostics returns recorded main-ring events, newest last", () => {

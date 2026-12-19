@@ -1,10 +1,3 @@
-/**
- * Tests for `useAcpRunRehydration`'s reconnect path — re-seeding ACP runs when
- * the SSE stream reopens. ACP events missed during an outage aren't
- * ring-replayed (they carry no `conversationId`), so a reopen past the replay
- * ring must re-fetch `/acp/sessions`. Mirrors the conversation-history reconnect
- * refetch test. (Data-shaping is covered by use-acp-run-rehydration.test.ts.)
- */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 
@@ -76,7 +69,7 @@ afterEach(() => {
   useAcpRunStore.getState().reset();
 });
 
-describe("useAcpRunRehydration — refetch on SSE reopen", () => {
+describe("useAcpRunRehydration - refetch on SSE reopen", () => {
   test("re-fetches on a resume reopen", () => {
     mount("asst-1", "conv-A");
     publish("sse.opened", { assistantId: "asst-1", cause: "resume" });
@@ -123,7 +116,7 @@ describe("useAcpRunRehydration — refetch on SSE reopen", () => {
   });
 });
 
-describe("useAcpRunRehydration — reconcile stale runs against the snapshot", () => {
+describe("useAcpRunRehydration - reconcile stale runs against the snapshot", () => {
   const flush = () => new Promise((r) => setTimeout(r, 5));
 
   function seedActiveRun(acpSessionId: string, parentConversationId: string) {
@@ -150,8 +143,6 @@ describe("useAcpRunRehydration — reconcile stale runs against the snapshot", (
 
   test("does not retire from a full (possibly truncated) snapshot page", async () => {
     seedActiveRun("run-A", "conv-A");
-    // A full page (== the limit) may have paginated run-A off rather than
-    // genuinely dropped it, so absence isn't authoritative — don't retire.
     mockSessions = Array.from({ length: 50 }, (_, i) => ({
       id: `s-${i}`,
       acpSessionId: `s-${i}`,
@@ -167,7 +158,7 @@ describe("useAcpRunRehydration — reconcile stale runs against the snapshot", (
 
   test("does not retire on a failed fetch (null snapshot)", async () => {
     seedActiveRun("run-A", "conv-A");
-    mockOk = false; // fetch failed — not authoritative
+    mockOk = false;
     renderHook(() => useAcpRunRehydration("asst-1", "conv-A"));
 
     await flush();

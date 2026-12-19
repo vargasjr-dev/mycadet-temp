@@ -1,17 +1,4 @@
 import { useTranslation } from "@/i18n";
-/**
- * Overlay bubble that appears after the user starts a reply from a text
- * selection. Displays the quoted passage and a text input for the user's
- * reply, with two actions:
- *
- * - **Cancel** — dismisses the bubble without staging anything.
- * - **Add to Chat** — stages the quote+reply for inclusion in the next
- *   message the user sends from the composer.
- *
- * On touch-mobile the bubble docks full-width just above the composer instead
- * of floating at the selection, so it stays reachable next to the soft
- * keyboard; on desktop it stays a popover anchored to the selection.
- */
 
 import {
   type KeyboardEvent as ReactKeyboardEvent,

@@ -32,7 +32,7 @@ const meta: Meta = {
 export default meta;
 
 export const ActionBarReadOnly: StoryObj = {
-  name: "ContentActionBar — Read-only",
+  name: "ContentActionBar - Read-only",
   render: () => (
     <div className="relative h-32 w-[500px] rounded border border-[var(--border-element)] bg-[var(--surface-base)]">
       <ContentActionBar
@@ -51,7 +51,7 @@ export const ActionBarReadOnly: StoryObj = {
 };
 
 export const ActionBarEditable: StoryObj = {
-  name: "ContentActionBar — Editable",
+  name: "ContentActionBar - Editable",
   render: () => (
     <div className="relative h-32 w-[500px] rounded border border-[var(--border-element)] bg-[var(--surface-base)]">
       <ContentActionBar
@@ -72,7 +72,7 @@ export const ActionBarEditable: StoryObj = {
 };
 
 export const ActionBarWithExtraActions: StoryObj = {
-  name: "ContentActionBar — Extra actions",
+  name: "ContentActionBar - Extra actions",
   render: () => (
     <div className="relative h-32 w-[500px] rounded border border-[var(--border-element)] bg-[var(--surface-base)]">
       <ContentActionBar
@@ -102,7 +102,7 @@ export const ActionBarWithExtraActions: StoryObj = {
 };
 
 export const ActionBarHiddenWhileEditing: StoryObj = {
-  name: "ContentActionBar — Hidden during edit",
+  name: "ContentActionBar - Hidden during edit",
   render: () => (
     <div className="relative h-32 w-[500px] rounded border border-[var(--border-element)] bg-[var(--surface-base)]">
       <ContentActionBar
@@ -139,7 +139,7 @@ export const TextareaEditing: StoryObj = {
 };
 
 export const FooterClean: StoryObj = {
-  name: "EditFooter — Clean (save disabled)",
+  name: "EditFooter - Clean (save disabled)",
   render: () => (
     <div className="w-[400px] rounded border border-[var(--border-element)] bg-[var(--surface-base)]">
       <EditFooter
@@ -153,7 +153,7 @@ export const FooterClean: StoryObj = {
 };
 
 export const FooterDirty: StoryObj = {
-  name: "EditFooter — Dirty (save enabled)",
+  name: "EditFooter - Dirty (save enabled)",
   render: () => (
     <div className="w-[400px] rounded border border-[var(--border-element)] bg-[var(--surface-base)]">
       <EditFooter
@@ -167,7 +167,7 @@ export const FooterDirty: StoryObj = {
 };
 
 export const FooterSaving: StoryObj = {
-  name: "EditFooter — Saving",
+  name: "EditFooter - Saving",
   render: () => (
     <div className="w-[400px] rounded border border-[var(--border-element)] bg-[var(--surface-base)]">
       <EditFooter
@@ -181,7 +181,7 @@ export const FooterSaving: StoryObj = {
 };
 
 export const FooterError: StoryObj = {
-  name: "EditFooter — Error",
+  name: "EditFooter - Error",
   render: () => (
     <div className="w-[400px] rounded border border-[var(--border-element)] bg-[var(--surface-base)]">
       <EditFooter
@@ -196,7 +196,7 @@ export const FooterError: StoryObj = {
 };
 
 export const SourcePreReadOnly: StoryObj = {
-  name: "SourcePre — Read-only",
+  name: "SourcePre - Read-only",
   render: () => (
     <div className="h-64 w-[500px] overflow-hidden rounded border border-[var(--border-element)] bg-[var(--surface-base)]">
       <SourcePre content={SAMPLE_CONTENT} readOnly />
@@ -205,7 +205,7 @@ export const SourcePreReadOnly: StoryObj = {
 };
 
 export const SourcePreEditable: StoryObj = {
-  name: "SourcePre — Click to edit",
+  name: "SourcePre - Click to edit",
   render: () => (
     <div className="h-64 w-[500px] overflow-hidden rounded border border-[var(--border-element)] bg-[var(--surface-base)]">
       <SourcePre
@@ -218,7 +218,7 @@ export const SourcePreEditable: StoryObj = {
 };
 
 export const FullEditorComposed: StoryObj = {
-  name: "Full Editor — Composed",
+  name: "Full Editor - Composed",
   render: function Render() {
     const [isEditing, setIsEditing] = useState(false);
     const [editableContent, setEditableContent] = useState("");

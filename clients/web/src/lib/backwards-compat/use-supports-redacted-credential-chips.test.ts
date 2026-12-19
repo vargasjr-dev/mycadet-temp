@@ -28,13 +28,6 @@ afterEach(() => {
   useAssistantIdentityStore.getState().clearIdentity();
 });
 
-// Semver semantics and the transcript-owner scoping truth-table live in
-// `utils.test.ts` (`useAssistantSupports` / `useAssistantScopedSupports`).
-// Here we verify the boundary on each side of MIN_VERSION (0.10.10 — the
-// first release with daemon-side sentinel minting and neutralization;
-// 0.10.9 is the last without, so it is the boundary the gate has to hold)
-// plus one scoping smoke case, exercised through the public hook. `false`
-// means sentinel-shaped text renders as plain text.
 describe("useSupportsRedactedCredentialChips", () => {
   test("returns false when the version is unknown", () => {
     expect(check(null)).toBe(false);

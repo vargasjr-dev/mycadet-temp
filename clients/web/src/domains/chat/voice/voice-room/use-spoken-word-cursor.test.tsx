@@ -35,7 +35,7 @@ afterEach(() => {
   useLiveVoiceStore.getState().reset();
 });
 
-describe("useSpokenWordCursor — mapping", () => {
+describe("useSpokenWordCursor - mapping", () => {
   test("null progress yields a null cursor (caller keeps its default highlight)", () => {
     const { result } = renderHook(() => useSpokenWordCursor(10));
     raf.pumpFrame();
@@ -57,7 +57,7 @@ describe("useSpokenWordCursor — mapping", () => {
   });
 });
 
-describe("useSpokenWordCursor — drained-queue hold", () => {
+describe("useSpokenWordCursor - drained-queue hold", () => {
   test("a caught-up queue (played == total) does not advance the cursor past its floor", () => {
     progress = { playedSeconds: 5, totalSeconds: 10 };
     const { result } = renderHook(() => useSpokenWordCursor(20));
@@ -125,7 +125,7 @@ describe("useSpokenWordCursor — drained-queue hold", () => {
   });
 });
 
-describe("useSpokenWordCursor — monotonicity", () => {
+describe("useSpokenWordCursor - monotonicity", () => {
   test("a smaller fraction does not move the cursor backward", () => {
     progress = { playedSeconds: 5, totalSeconds: 10 };
     const { result } = renderHook(() => useSpokenWordCursor(10));
@@ -151,7 +151,7 @@ describe("useSpokenWordCursor — monotonicity", () => {
   });
 });
 
-describe("useSpokenWordCursor — rate cap", () => {
+describe("useSpokenWordCursor - rate cap", () => {
   test("a mapped candidate sweeping far ahead advances only by the played-audio budget", () => {
     progress = { playedSeconds: 10, totalSeconds: 100 };
     const { result } = renderHook(() => useSpokenWordCursor(100));
@@ -227,11 +227,6 @@ describe("useSpokenWordCursor — rate cap", () => {
     raf.pumpFrame();
     expect(result.current).toBe(20);
 
-    // A 2s gap between frames (throttled tab while audio plays on) earns
-    // 2 × 5 = 10 words, all spendable in the frame that observes it — even
-    // against a near-1 fraction (candidate bounded to the spoken ceiling 33)
-    // the cursor advances by the full earned allowance instead of crawling at
-    // the stored-bank ceiling.
     progress = { playedSeconds: 10, totalSeconds: 10.4 };
     raf.pumpFrame();
     expect(result.current).toBe(30);
@@ -251,7 +246,7 @@ describe("useSpokenWordCursor — rate cap", () => {
   });
 });
 
-describe("useSpokenWordCursor — audio-less responses", () => {
+describe("useSpokenWordCursor - audio-less responses", () => {
   test("the cursor takes over once the response's first progress arrives", () => {
     const { result } = renderHook(() => useSpokenWordCursor(10));
     raf.pumpFrame();
@@ -263,7 +258,7 @@ describe("useSpokenWordCursor — audio-less responses", () => {
   });
 });
 
-describe("useSpokenWordCursor — per-response reset", () => {
+describe("useSpokenWordCursor - per-response reset", () => {
   test("shrinking wordCount resets the cursor to null until the new response's audio starts", () => {
     progress = { playedSeconds: 8, totalSeconds: 10 };
     const { result, rerender } = renderHook(
@@ -300,7 +295,7 @@ describe("useSpokenWordCursor — per-response reset", () => {
   });
 });
 
-describe("useSpokenWordCursor — render economy and lifecycle", () => {
+describe("useSpokenWordCursor - render economy and lifecycle", () => {
   test("frames with an unchanged index do not re-render", () => {
     let renders = 0;
     progress = { playedSeconds: 5, totalSeconds: 10 };

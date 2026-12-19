@@ -60,8 +60,6 @@ export interface ChatLayoutHeaderProps {
    *  where the surrounding controls are back but a conversation title over
    *  the narration would compete with it). */
   centerHidden?: boolean;
-  /** Dims (not hides) the side control clusters — the tour's walk keeps
-   *  them visible for context but pulls them out of the attention field. */
   controlsDimmed?: boolean;
   topBarCenter?: ReactNode;
   /** Replaces the standard mobile navigation clusters for section-specific chrome. */
@@ -103,14 +101,6 @@ export function ChatLayoutHeader({
     toggleCommandPalette();
   }, [toggleCommandPalette]);
 
-  // In the Electron shell the header doubles as the macOS title bar: it sits
-  // inline with the traffic lights and drives window dragging
-  // (`-webkit-app-region: drag`), with its interactive children opting back
-  // out via `no-drag`. While mounted it claims the title bar so the global
-  // `WindowDragRegion` fallback strip yields (see `useTitleBarStore`) —
-  // otherwise that strip, living outside `.app-shell`'s `isolation: isolate`
-  // context, would out-stack and swallow clicks on the header's buttons.
-  // Gated to Electron so the web/iOS layouts are byte-for-byte unchanged.
   const { t } = useTranslation("chat");
   const electronHostOS = detectElectronHostOS();
   const electron = electronHostOS !== null;

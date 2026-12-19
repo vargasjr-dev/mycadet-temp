@@ -18,7 +18,6 @@ const retryCapability = mock(() => {});
 let loadFailure = false;
 let saveFailure = false;
 let savedConfig: ConfigGetResponse;
-/** Raw wire payload override — simulates a version-skewed sparse response. */
 let sparseConfig: unknown;
 let finishSave: (() => void) | undefined;
 let deferSave = false;

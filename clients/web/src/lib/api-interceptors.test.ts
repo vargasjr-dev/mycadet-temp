@@ -1,17 +1,3 @@
-/**
- * Unit tests for the HeyAPI client request interceptor.
- *
- * Pins the ATL-703 header contract: every outbound request — regardless of
- * method — must carry `X-Cadet-Client-Id` + `X-Cadet-Interface-Id` so the
- * daemon can echo the originator id back on `sync_changed` and the hub can
- * suppress the SSE echo to that subscriber.
- *
- * The test calls `daemonRequestInterceptor` directly instead of round-tripping
- * through the HeyAPI client. That way we don't depend on any private
- * interceptor-list internals; if the interceptor function gets the inputs
- * right, the registrations at the bottom of the module do the rest.
- */
-
 import { describe, expect, mock, test } from "bun:test";
 import type * as CaptureError from "@/lib/error-reporting/capture-error";
 
@@ -86,10 +72,6 @@ describe("api-interceptors / daemonRequestInterceptor", () => {
     expect(output.headers.get("X-Cadet-Client-Id")).toBe(getClientId());
   });
 });
-
-// ---------------------------------------------------------------------------
-// Daemon error interceptor — ApiError normalization
-// ---------------------------------------------------------------------------
 
 describe("api-interceptors / daemonErrorInterceptor", () => {
   const throwing = { throwOnError: true as const };

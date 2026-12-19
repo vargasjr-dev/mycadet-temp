@@ -295,16 +295,6 @@ describe("handleQuestionResponse: stale (404) interaction", () => {
   });
 });
 
-/**
- * Start request A, let prompt B supersede it, then start request B, leaving
- * both in flight. Returns A's promise plus a release for it.
- *
- * The submission slot and the session error are single slots on the store. The
- * daemon supersedes A with B, and the entry guard is about this prompt rather
- * than any prompt, so the user can answer B while A is still open — B's claim
- * takes the slot. Every completion path of A then lands after ownership has
- * moved.
- */
 async function startOverlappingRequests(): Promise<{
   answerA: Promise<void>;
   answerB: Promise<void>;

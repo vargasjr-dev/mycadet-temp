@@ -112,7 +112,7 @@ describe("local-seq", () => {
   );
 });
 
-describe("local-seq — generation tag", () => {
+describe("local-seq - generation tag", () => {
   test("has no generation before the stream has advanced a conversation", () => {
     // GIVEN no event has been applied
     // THEN there is no generation to read

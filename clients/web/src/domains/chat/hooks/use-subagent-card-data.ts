@@ -1,34 +1,3 @@
-/**
- * Builds the `ToolCallCardData` consumed by `InlineProcessCard` via the
- * subagent descriptor, from a single subagent's store entry. Translates the
- * subagent's timeline events
- * (`SubagentTimelineEvent[]`) into the unified `ToolCallCardStep[]`
- * shape consumed by the shared tool-progress card chrome.
- *
- * The hook returns `null` when no entry exists for the given subagent ID
- * yet — that's the spawn-race case where the assistant message containing
- * the inline card mounts before the `subagent_spawned` event lands. The
- * card renders `null` in that window so the transcript layout doesn't
- * jiggle.
- *
- * Types (`ToolCallCardData`, `ToolCallCardStep`) are imported from
- * `use-tool-call-card-data.ts` so the subagent and tool-call cards share
- * one renderer-contract source of truth. The subagent-only `tool_error`
- * variant lives in that same union — see the file header there for the
- * full per-kind table.
- *
- * Step-kind mapping:
- * - `text` timeline event → `kind: "thinking"` with the content trimmed
- *   to a single line of ≤160 chars.
- * - `tool_call` timeline event → `kind: "tool"` with a humanised title
- *   derived from `toolName`. A subsequent `tool_result` event for the
- *   same `toolUseId` flips the step's `status` to `"completed"` (or
- *   `"error"` when `isError` is set) and stamps a duration label.
- * - `error` timeline event → `kind: "tool_error"` with the event content
- *   as the surfaced error message. Closes any preceding in-flight tool
- *   step so the body doesn't show a stale loader.
- */
-
 import { useEffect, useRef } from "react";
 
 import {
@@ -75,14 +44,6 @@ const EMPTY_EVENTS: SubagentTimelineEvent[] = [];
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Per-step metadata tracked in parallel with `steps` (indexed by step
- * position): the start timestamp (for duration calc), the originating
- * `toolName` (so the resting "Used <Tool>" header can re-humanise it), and the
- * `toolUseId` — needed to match follow-up `tool_result`/`error` events back to
- * `web_search` steps, whose step shape carries no id field. `undefined` for
- * steps with no follow-up (thinking, tool_error).
- */
 export type ToolMeta = {
   startTs: number;
   toolName: string;
@@ -95,15 +56,6 @@ function trimTextPreview(input: string): string {
   return truncate(collapsed, TEXT_PREVIEW_MAX);
 }
 
-/**
- * "Reading <domain>" text for a `web_fetch` step (rendered as a `thinking`
- * step, exactly as main chat does — see `buildWebFetchStep`). Prefers the raw
- * `url` from the preserved input, else the event `content` summary (which is
- * the URL for `web_fetch` — `url` is a `TOOL_INPUT_PRIORITY_KEYS` member).
- * Delegates hostname extraction (+ `www.` stripping) to the shared
- * `extractDomain`. Falls back to "Reading…" when nothing usable is present,
- * mirroring the main-chat placeholder.
- */
 function webFetchReadingText(event: SubagentTimelineEvent): string {
   const fromInput = readToolInputString(event.input ?? {}, "url");
   const raw = (fromInput || event.content || "").trim();
@@ -111,15 +63,6 @@ function webFetchReadingText(event: SubagentTimelineEvent): string {
   return domain ? `Reading ${domain}` : "Reading…";
 }
 
-/**
- * Duration label for a tool / web step from its start + end timestamps.
- * Returns "" for an unknown or non-positive delta: `mapDetailEvents` stamps
- * every fetched-history event with the same `Date.now()`, so a matched
- * `tool_call`→`tool_result` delta is exactly 0 and `formatMs(0)` would render a
- * misleading "<1s" for every historical run. Real streaming events carry
- * distinct receive-time values (delta > 0), so genuine sub-second tools still
- * show "<1s" — only the synthetic equal-timestamp case is dropped.
- */
 function durationLabelBetween(
   startTs: number | undefined,
   endTs: number,
@@ -148,25 +91,10 @@ function webSearchErrorStep(
     durationLabel,
     errorMessage:
       trimTextPreview(event.result ?? event.content) || "Web search failed",
-    // Key the chip to its tool id so the timeline pill opens the nested detail
-    // (the full, untruncated error) — matching the failed web_search payload
-    // `buildSubagentStepDetails` keeps under the same id.
     detailKey: event.toolUseId,
   };
 }
 
-/**
- * Best-effort reconstruction of a tool input bag from a subagent timeline
- * event. Subagent events carry only a `content` summary string (produced by
- * `summarizeToolInput` in the store) — not the raw input object — so we
- * stuff that summary back into the most likely input key for the tool. The
- * resulting bag is good enough for `deriveStepLabelFromName` to recover
- * tool-specific labels (bash command, file path, computer action, etc.)
- * instead of falling back to the generic "Running <Name>" path.
- *
- * Tools not enumerated here fall through to `deriveStepLabelFromName`'s
- * default branch, which still produces a sensible title + the `bolt` icon.
- */
 function reconstructInputBag(
   toolName: string,
   content: string,
@@ -220,12 +148,6 @@ export function mapToolEventToStep(
 ): Extract<ToolCallCardStep, { kind: "tool" }> {
   const toolName = event.toolName ?? "";
   const content = event.content ?? "";
-  // Prefer the raw `input` (now preserved on the event) over the lossy
-  // `reconstructInputBag(content)` fallback — the summary `content` keeps only a
-  // single `TOOL_INPUT_PRIORITY_KEYS` field and never the `activity` sentence,
-  // so deriving from it drops skill names, computer actions, and the rich
-  // activity label. Mirrors `buildSubagentStepDetails` so the timeline pill and
-  // the nested detail view agree.
   const input = event.input ?? reconstructInputBag(toolName, content);
   const label = deriveStepLabelFromName(toolName, input);
   return {
@@ -241,19 +163,6 @@ export function mapToolEventToStep(
   };
 }
 
-/**
- * Core in-flight matching predicate, shared by `findMatchingInFlightToolIndex`
- * (which drives `computeSubagentCardData`) and `buildSubagentStepDetails` so
- * the two projections can't drift. Walks `candidates` newest-first and returns
- * the index of the first still-`running` tool that matches the follow-up
- * `event`. Match precedence:
- *   1. Exact `toolUseId` match — required when the event carries one (so
- *      parallel calls to the same tool don't bleed into each other).
- *   2. `toolName` match against the originating `tool_call`'s name.
- *   3. "Latest in-flight" — when neither identifier is present.
- *
- * Returns -1 when no in-flight candidate matches.
- */
 function matchInFlightTool(
   candidates: Array<{ toolCallId: string; toolName: string; running: boolean }>,
   event: { toolUseId?: string; toolName?: string },
@@ -267,8 +176,6 @@ function matchInFlightTool(
       if (candidate.toolCallId === event.toolUseId) {
         return i;
       }
-      // Exact-match-only when the event carries a toolUseId — do NOT fall
-      // through to toolName matching for a different ID.
       continue;
     }
     if (!event.toolName || candidate.toolName === event.toolName) {
@@ -359,13 +266,9 @@ export function applyTimelineEvent(
 ): void {
   if (event.type === "text") {
     const text = trimTextPreview(event.content);
-    // Skip empty text events — they'd render as a blank thinking step.
     if (text.length === 0) {
       return;
     }
-    // `detailKey` (the source event id) lets the timeline pill open the full,
-    // un-truncated reasoning via `buildSubagentStepDetails` — the pill itself
-    // only carries the collapsed `text` preview.
     steps.push({
       kind: "thinking",
       durationLabel: "",
@@ -384,27 +287,14 @@ export function applyTimelineEvent(
     // `tool-call-card-utils` (`buildWebSearchStep` / `buildWebFetchStep`).
     if (WEB_TOOL_NAMES.has(toolName)) {
       if (toolName === "web_fetch") {
-        // `web_fetch` renders as a "Reading <domain>" thinking step — no
-        // follow-up tracking needed (the domain is known at call time, and a
-        // thinking step is neutral for phase status).
         steps.push({
           kind: "thinking",
           durationLabel: "",
           text: webFetchReadingText(event),
-          // Key the step to its tool id so the timeline pill opens the nested
-          // web_fetch detail (source card + extracted content) — matching the
-          // `toolUseId`-keyed payload `buildSubagentStepDetails` emits, the
-          // same way the `web_search` branch below keys its pill.
           detailKey: event.toolUseId,
         });
         toolMeta.push(undefined);
       } else {
-        // `web_search` — placeholder until its result lands; the matched
-        // `tool_result` flips the title tense + fills in results (see below).
-        // `query` (raw input, else the `content` summary which is the query
-        // for web_search) labels the step so unclamped multi-search groups
-        // stay distinct in the timeline; it survives the `...target` spread on
-        // completion.
         const query =
           readToolInputString(event.input ?? {}, "query") ||
           event.content ||
@@ -416,10 +306,6 @@ export function applyTimelineEvent(
           durationLabel: "",
           linkCount: 0,
           results: [],
-          // The originating tool id keys this search's nested detail so the
-          // timeline can render it as a clickable pill (query + sources) —
-          // matches the key `buildSubagentStepDetails` emits. Survives the
-          // `...target` spread on completion alongside `query`.
           detailKey: event.toolUseId,
         });
         toolMeta.push({
@@ -451,11 +337,6 @@ export function applyTimelineEvent(
         steps[matchIndex] = webSearchErrorStep(durationLabel, event);
         return;
       }
-      // Parse the result text (Title\nURL pairs) into link chips — the same
-      // fallback main chat uses on reload, since the subagent timeline carries
-      // the raw result text but not the structured `activityMetadata`. No
-      // clamp: the detail panel has room to show every source inline, so all
-      // results go in `results` and `overflowResults` stays empty.
       const results = parseWebSearchResultText(event.result ?? event.content);
       steps[matchIndex] = {
         ...target,
@@ -484,10 +365,6 @@ export function applyTimelineEvent(
   }
 
   if (event.type === "error") {
-    // Close the matching in-flight tool step (if any) as `error` before
-    // appending the `tool_error` row. Same matching precedence as
-    // `tool_result` — see `findMatchingInFlightToolIndex` — so parallel
-    // calls to the same tool close the correct step.
     const matchIndex = findMatchingInFlightToolIndex(steps, toolMeta, event);
     if (matchIndex !== -1) {
       const target = steps[matchIndex]!;
@@ -530,16 +407,6 @@ export function computeSubagentSteps(events: SubagentTimelineEvent[]): {
   return { steps, toolMeta };
 }
 
-/**
- * Pure projection of (entry) → card props. Split from the hook so tests
- * can drive it without instantiating the Zustand store.
- *
- * The heavy O(n) timeline walk is isolated in `computeSubagentSteps` so callers
- * that re-render on every status/usage tick — like `subagent-detail-panel.tsx`,
- * which renders its own header from `entry` and consumes only `steps` — can
- * memoize the walk on `entry.events` (reference-stable across those ticks)
- * rather than re-running it here on every `entry` identity bump.
- */
 export function computeSubagentCardData(
   entry: SubagentEntry,
 ): ToolCallCardData {
@@ -611,29 +478,10 @@ export function deriveSubagentCardData(
     currentStepInfo,
     stepCount,
     steps,
-    // Subagent cards don't use the web-search carousel — the inline
-    // renderer slots its own `SubagentAvatarChip` into the shell via
-    // `ToolProgressCardShell.leadingIcon` directly.
     carouselItems: [],
   };
 }
 
-/**
- * Derive the carousel `(title, info)` tuple from the entry status + step
- * stream. The title reflects what the subagent is doing *right now*:
- *   - latest step is `thinking` → "Thinking" (or "Thought" terminal)
- *   - latest step is a running tool → "Working"
- *   - latest step is a completed tool → "Used <Tool>"
- *   - latest step is an error → "Errored"
- *   - no steps yet but status is running → "Working"
- *   - no steps and status `completed` → "Finished"
- *   - no steps and status `failed` / `aborted` → "Failed" / "Aborted"
- *
- * "Finalizing" — status is `running` but there are steps and no tool
- * currently in flight — reads as "the subagent has work in progress but
- * isn't actively waiting on a tool result". This matches the macOS
- * subagent header semantics so cross-platform copy stays aligned.
- */
 function deriveCurrentStep(
   entry: SubagentEntry,
   steps: ToolCallCardStep[],
@@ -662,9 +510,6 @@ function deriveCurrentStep(
     }
     return {
       currentStepTitle: title,
-      // Falls back to the label when `error` is missing OR an empty
-      // string — daemon errors are sometimes set to "" before a real
-      // message lands, and an empty subtitle would read as a layout bug.
       currentStepInfo: entry.error || entry.label,
     };
   }
@@ -689,9 +534,6 @@ function deriveCurrentStep(
         currentStepInfo: latest.info,
       };
     }
-    // Tool just closed — title swaps to "Used <Tool>". When the
-    // subagent reports `running` after a tool closed (no new tool in
-    // flight, no text yet) we read as "Finalizing".
     if (!isTerminal) {
       return {
         currentStepTitle: "Finalizing",
@@ -763,9 +605,6 @@ export function useSubagentCardData(
         .fetchDetailIfNeeded(assistantId, subagentId);
     }
   }, [needsDetail, assistantId, subagentId]);
-  // Project incrementally (must run unconditionally — `useSubagentSteps` holds
-  // a ref). In the spawn-race window there's no entry yet, so feed the stable
-  // empty array; the `null` return below preserves the existing contract.
   const projected = useSubagentSteps(entry?.events ?? EMPTY_EVENTS);
 
   const lastRef = useRef<ToolCallCardData | null>(null);
@@ -801,27 +640,6 @@ export function useSubagentCardData(
   /* eslint-enable react-hooks/refs */
 }
 
-/**
- * Pure projection of (entry) → a map of nested detail payloads, keyed by the
- * id a clickable timeline pill emits. Separate from `computeSubagentCardData`
- * (whose `ToolCallCardStep`s carry only label/duration + a truncated text
- * preview, not the raw `input`/`result` or full reasoning) so the pills can
- * open the full detail view:
- *  - tool steps → `ToolDetailBody` (technical details + output), keyed by
- *    `toolUseId`; `tool_call` events with an empty id are skipped.
- *  - text/thinking steps → a `kind: "thinking"` payload carrying the FULL,
- *    un-truncated reasoning markdown, keyed by the text event's id (matching
- *    the `detailKey` `computeSubagentCardData` stamps on the thinking step).
- *  - web_search steps → a `kind: "web_search"` payload carrying the query +
- *    the parsed result sources, keyed by `toolUseId` (matching the `detailKey`
- *    `computeSubagentCardData` stamps on the search step).
- *
- * Walks `events` in order, tracking in-flight tool payloads and resolving
- * `tool_result` / `error` follow-ups against them with `matchInFlightTool` —
- * the same precedence `computeSubagentCardData` uses, so the two stay aligned.
- * Risk fields (`riskLevel`/`riskReason`) are omitted — subagent timeline events
- * don't carry them.
- */
 /**
  * Pure per-event reducer for the detail-map projection: mutates the parallel
  * `(payloads, meta)` arrays in place exactly as a single iteration of
@@ -859,7 +677,6 @@ export function applyDetailEvent(
 
   if (event.type === "tool_call") {
     const toolCallId = event.toolUseId ?? "";
-    // Skip calls without an id — they can't be keyed or clicked.
     if (!toolCallId) {
       return;
     }
@@ -942,9 +759,6 @@ export function applyDetailEvent(
             ...target,
             status: event.isError ? "error" : "completed",
             durationLabel,
-            // Backfill the query from the result metadata for the nested
-            // detail view — the call-time `searchQuery` is empty live (see
-            // the timeline projection's matching backfill).
             searchQuery: target.searchQuery || event.searchQuery,
             searchResults: event.isError
               ? []
@@ -979,9 +793,5 @@ export function buildSubagentStepDetails(
     applyDetailEvent(payloads, meta, event);
   }
 
-  // Every payload (including a failed web_search) is kept and keyed by its tool
-  // id. The timeline's `web_search_error` step carries the same id as its
-  // `detailKey`, so clicking the failed-search chip opens this payload's full,
-  // untruncated error — parity with a failed tool.
   return new Map(payloads.map((payload) => [payload.toolCallId, payload]));
 }

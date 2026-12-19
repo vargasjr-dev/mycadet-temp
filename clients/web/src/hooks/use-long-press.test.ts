@@ -85,7 +85,6 @@ describe("useLongPress", () => {
     const { result } = renderHook(() => useLongPress(callback, 100));
 
     result.current.onTouchStart(makeTouchEvent(100, 200));
-    // Move 20px — exceeds the 10px tolerance.
     result.current.onTouchMove(makeTouchEvent(120, 200));
 
     await new Promise((r) => setTimeout(r, 150));
@@ -98,7 +97,6 @@ describe("useLongPress", () => {
     const { result } = renderHook(() => useLongPress(callback, 100));
 
     result.current.onTouchStart(makeTouchEvent(100, 200));
-    // Move 5px — within the 10px tolerance.
     result.current.onTouchMove(makeTouchEvent(105, 200));
 
     await new Promise((r) => setTimeout(r, 150));

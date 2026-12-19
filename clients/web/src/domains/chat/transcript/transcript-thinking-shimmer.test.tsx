@@ -1,18 +1,3 @@
-/**
- * End-to-end wiring regression for the streaming "Thinking" shimmer: while the
- * turn phase is in flight, an assistant message whose body is a live reasoning
- * run must render its inline thinking link THROUGH the shimmer treatment —
- * exercising the real chain `useTurnStore.phase` → `LatestTurnRow`
- * (`isStreaming`) → `TranscriptRow` → `TranscriptMessageBody`
- * (`isStreaming && isLastGroup`) → `SingleActivity` (`shimmerLabel`) →
- * `StreamingShimmerText`. The component-level suites each mock a neighbor in
- * this chain, so none of them can catch a broken handoff between layers.
- *
- * Client-side `render` (not static markup) is load-bearing: zustand resolves
- * `useSyncExternalStore`'s server snapshot to the store's INITIAL state, so a
- * static render can never observe a test-injected turn phase.
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { cleanup, render } from "@testing-library/react";
@@ -34,9 +19,6 @@ mock.module("@/domains/chat/components/chat-markdown-message", () => ({
 mock.module(
   "@/domains/chat/components/message-hover-actions/message-hover-actions",
   () => ({
-    // The stub keeps the real hover chrome out of the wiring assertions but
-    // must still render the `workSummary` slot — the settled quiet turn
-    // mounts its "Worked for" summary control through it.
     MessageHoverActions: ({ workSummary }: { workSummary?: ReactNode }) => (
       <div data-testid="hover-actions">{workSummary}</div>
     ),
@@ -73,10 +55,6 @@ mock.module(
     MessageAttachments: () => <div data-testid="message-attachments" />,
   }),
 );
-
-// ---------------------------------------------------------------------------
-// Subjects under test — imported AFTER mocks are registered.
-// ---------------------------------------------------------------------------
 
 const { LatestTurnRow } =
   await import("@/domains/chat/transcript/latest-turn-row");

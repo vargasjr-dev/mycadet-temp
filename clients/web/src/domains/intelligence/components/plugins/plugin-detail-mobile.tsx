@@ -33,25 +33,6 @@ interface PluginDetailMobileProps {
   enabled?: boolean;
 }
 
-/**
- * Single-column phone layout for viewing a plugin's details.
- *
- * Renders as a full-screen overlay that takes over the whole viewport — its own
- * back · title action bar replaces the app's mobile chrome and the Intelligence
- * tab row, mirroring `SkillDetailMobile`. The overlay is portaled into
- * `RootLayout`'s `#viewport-overlays` container so a transformed layout ancestor
- * can't scope its `position: fixed`; when the target isn't resolved yet (first
- * paint / tests) it falls back to rendering inline.
- *
- * Unlike skills, plugins expose no file endpoints, so the content card is just
- * the tracked metadata plus the README. The metadata table, loading / error
- * states, and the Install / Download / Upgrade / Remove action set all come from
- * `plugin-detail-shared` so they stay in lockstep with the desktop detail. The
- * shared action set renders Upgrade *and* Remove together when an update is
- * available, so an update never hides the uninstall path on mobile. Owns the
- * install / remove / upgrade flow via `usePluginDetail`, returning to the list
- * (`onBack`) once the plugin is removed.
- */
 export function PluginDetailMobile({
   assistantId,
   name,
@@ -115,8 +96,6 @@ export function PluginDetailMobile({
           "calc(12px + var(--safe-area-inset-right, env(safe-area-inset-right, 0px)))",
       }}
     >
-      {/* Action bar — back + centered title. The trailing spacer mirrors the
-          back button's footprint so the title stays optically centered. */}
       <div className="flex items-center justify-between">
         <Button
           variant="ghost"
@@ -138,7 +117,6 @@ export function PluginDetailMobile({
         />
       </div>
 
-      {/* Header block — 16px below the action bar */}
       <div className="mt-4 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -174,8 +152,6 @@ export function PluginDetailMobile({
         ) : null}
       </div>
 
-      {/* Action set — the full Install / Download / Upgrade / Remove set, so
-          Remove stays reachable even when an update is available. */}
       {plugin ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <PluginDetailActions
@@ -205,7 +181,6 @@ export function PluginDetailMobile({
         </div>
       )}
 
-      {/* Content card — 24px below the action set */}
       <Card.Root asChild noPadding>
         <div
           className="mt-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-[var(--surface-lift)]"

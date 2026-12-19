@@ -1,31 +1,6 @@
-/**
- * Research-fact types + streaming-tolerant parsing for the research-onboarding
- * flow.
- *
- * SPIKE — research-onboarding flow.
- *
- * The assistant replies with ONLY a JSON object `{ claims, suggestions }` where
- * each claim is `{ claim, confidence, sources }`. Because both the
- * focused-overlay
- * and the in-flow research steps render elements as they arrive, the parser is
- * incremental: it pulls every *complete* `{...}` object (and every complete
- * quoted suggestion string) out of the (possibly unterminated) arrays so an
- * element surfaces the moment it closes, mid-stream — no waiting for the full
- * payload.
- *
- * Lives at top-level `utils/` because both the chat-owned focused overlay and
- * the onboarding-owned in-flow steps consume it, and cross-domain imports are
- * import-banned.
- * The chat-domain `research-facts.ts` re-exports everything here (plus its
- * `DisplayMessage`-bound helpers) so existing importers are unaffected.
- */
-
 import { hostMatchesDomain } from "@/utils/domains";
 
 export type ResearchConfidence = "confident" | "maybe" | "guessing";
-// A `type` (not `interface`) so it carries an implicit index signature and
-// stays assignable to the telemetry `fields` JSON-value type — see the
-// `onboarding_research` reporter in research-runner.ts.
 export type ResearchFact = {
   claim: string;
   confidence: ResearchConfidence;
@@ -34,11 +9,6 @@ export type ResearchFact = {
 };
 
 export type ResearchSuggestion = {
-  /**
-   * The offer as the assistant would speak it — first-person, in the
-   * assistant's voice ("I'll build you a training plan…"). This is what the
-   * suggestion card renders.
-   */
   suggestion: string;
   /**
    * The message actually sent when the user clicks, written from the USER's
@@ -78,12 +48,6 @@ function normalizeSources(raw: unknown): string[] {
   );
 }
 
-/**
- * People-search / background-check aggregators. Scraped-data directories are
- * weak identity evidence and alarming to see cited on the card, so their URLs
- * are stripped from every claim's sources — and a claim backed ONLY by them is
- * dropped entirely.
- */
 const AGGREGATOR_SOURCE_DENYLIST = [
   "beenverified.com",
   "checkpeople.com",
@@ -197,9 +161,6 @@ function classifyClaim(entry: unknown): ClassifiedClaim {
   const trimmedClaim = claim.trim();
   const rawSources = normalizeSources((entry as { sources?: unknown }).sources);
   const sources = rawSources.filter((s) => !isAggregatorSource(s));
-  // A web-sourced claim whose every source is an aggregator has no evidence
-  // worth showing — drop it from the card, but keep its text so the flow can
-  // scrub it from assistant memory rather than silently leaving it there.
   if (rawSources.length > 0 && sources.length === 0) {
     return { kind: "dropped", claim: trimmedClaim };
   }
@@ -210,8 +171,6 @@ function classifyClaim(entry: unknown): ClassifiedClaim {
     kind: "fact",
     fact: {
       claim: trimmedClaim,
-      // Sourceless "confident" caps at "maybe" — the deterministic backstop for
-      // a model that inflates tiers past the prompt's evidence rubric.
       confidence:
         confidence === "confident" && sources.length === 0
           ? "maybe"
@@ -221,14 +180,6 @@ function classifyClaim(entry: unknown): ClassifiedClaim {
   };
 }
 
-/**
- * Partition raw claim entries into the facts rendered on the card and the claim
- * texts dropped from it because every source was an aggregator. A claim the
- * model emits twice — once with a real source (shown/kept) and once aggregator-
- * only — is kept only as a shown fact and never reported as dropped, so a later
- * memory scrub can't disregard a fact the user can still see on the card.
- * Non-array input (or entries with no usable claim) contributes nothing.
- */
 function collectClaims(raw: unknown): {
   claims: ResearchFact[];
   droppedClaims: string[];
@@ -264,8 +215,6 @@ function toSuggestion(entry: unknown): ResearchSuggestion | null {
     return null;
   }
   const rawPrompt = (entry as { prompt?: unknown }).prompt;
-  // Fall back to the assistant-voiced text if the model omits the user-voiced
-  // prompt — better to send something reasonable than to drop the suggestion.
   const prompt =
     typeof rawPrompt === "string" && rawPrompt.trim()
       ? rawPrompt.trim()
@@ -299,16 +248,6 @@ function normalizePlugins(raw: unknown): string[] {
   return names;
 }
 
-/**
- * Parse the top-level `plugins` array once it has fully CLOSED, even while the
- * rest of the payload is still streaming. The prompt emits `plugins` first
- * precisely so installs can start early — but we only act on a `]`-terminated
- * array, never a half-written one (a truncated name must never hit the install
- * route). Returns the normalized names once the array closes (possibly `[]` when
- * the model picked none), or `null` while it's still absent or unterminated — so
- * callers can tell "decided, none" from "not decided yet". String-aware so a `]`
- * inside a value doesn't end the scan early.
- */
 function parseClosedPluginsArray(body: string): string[] | null {
   const scope = arrayScopeFor(body, "plugins");
   if (scope === null) {
@@ -360,13 +299,6 @@ function arrayScopeFor(body: string, key: string): string | null {
 
 export interface ResearchResult {
   claims: ResearchFact[];
-  /**
-   * Claim texts the parser dropped from `claims` because every source was a
-   * people-search aggregator (see `AGGREGATOR_SOURCE_DENYLIST`). Surfaced rather
-   * than silently discarded so the onboarding flow can scrub these hidden
-   * wrong-person facts from the assistant's memory — the research turn taught
-   * them, and hiding them from the card doesn't unteach them.
-   */
   droppedClaims: string[];
   /**
    * Concrete actions the assistant proposes it could do for the user. Each is
@@ -374,29 +306,8 @@ export interface ResearchResult {
    * card and the user-voiced message sent when it's clicked.
    */
   suggestions: ResearchSuggestion[];
-  /**
-   * Marketplace capability install names the model judged a good overall fit for
-   * the user (top-level `plugins` array). Persona-level, NOT tied to any single
-   * suggestion: the runner installs these for the assistant globally and gates
-   * them against the fetched catalog first. The prompt emits this array first so
-   * it's honored as soon as it closes — even mid-stream, before `complete` — to
-   * start installs ASAP; `[]` until the array is fully terminated.
-   */
   plugins: string[];
-  /**
-   * True once the `plugins` decision is final — the array has fully closed (even
-   * if empty) or the whole payload parsed. Lets the runner gate a suggestion
-   * click on just the plugin decision + its installs, NOT the entire research
-   * turn: `false` only while `plugins` is still absent or mid-stream.
-   */
   pluginsResolved: boolean;
-  /**
-   * True once the reply parses as ONE complete, well-formed JSON object — i.e.
-   * the full payload has arrived and was parsed by `JSON.parse` (not the
-   * brace-counted streaming fallback). The runner gates settling on this so it
-   * never freezes on a partial `suggestions` array (which would render only the
-   * first card or two). False while the reply is still streaming or malformed.
-   */
   complete: boolean;
 }
 
@@ -411,17 +322,6 @@ function mapEntries<T>(
   return raw.map(mapper).filter((v): v is T => v !== null);
 }
 
-/**
- * Strict-parse the first complete top-level `{...}` object out of `body`,
- * tolerating leading/trailing prose. Returns the parsed payload (the object
- * carrying a `claims` and/or `suggestions` array), or null if no complete,
- * well-formed payload is present yet — still streaming, or malformed JSON.
- *
- * `JSON.parse` handles string escaping correctly, so a complete payload yields
- * every element even when a value contains an escaped quote. The brace-counted
- * streaming extractor below is the fallback for partial text only; callers
- * prefer this whole-payload parse whenever the reply has fully arrived.
- */
 function parseWholePayload(body: string): Record<string, unknown> | null {
   for (const obj of extractCompleteObjects(body)) {
     if (obj && typeof obj === "object" && !Array.isArray(obj)) {
@@ -434,12 +334,6 @@ function parseWholePayload(body: string): Record<string, unknown> | null {
   return null;
 }
 
-/**
- * Parse the assistant's `{ claims, suggestions }` object incrementally. Both
- * arrays surface complete elements as they stream (append-only, order-stable —
- * callers can key remove-state by index). Falls back to treating a bare
- * top-level array as `claims` for back-compat.
- */
 export function parseResearchResultStreaming(text: string): ResearchResult {
   if (!text) {
     return {
@@ -453,11 +347,6 @@ export function parseResearchResultStreaming(text: string): ResearchResult {
   }
   const body = stripFence(text);
 
-  // Fast path: the whole payload parsed in one shot. Correct (handles escaping)
-  // and authoritative once the reply has fully arrived — so it also tells the
-  // caller the result is `complete` and safe to settle on. The `plugins` install
-  // list is only honored here (not in the streaming fallback) so we never act on
-  // a half-written array.
   const whole = parseWholePayload(body);
   if (whole) {
     const { claims, droppedClaims } = collectClaims(whole.claims);
@@ -503,12 +392,6 @@ export function parseResearchResultStreaming(text: string): ResearchResult {
   };
 }
 
-/**
- * Prettify a marketplace plugin install name into a human display label for the
- * suggestion-card chip — `"marketing-expert"` → `"Marketing Expert"`. Splits on
- * hyphens/underscores/whitespace and title-cases each word. Returns an empty
- * string for a blank/whitespace input so callers can skip rendering the chip.
- */
 export function pluginDisplayName(plugin: string): string {
   return plugin
     .split(/[-_\s]+/)

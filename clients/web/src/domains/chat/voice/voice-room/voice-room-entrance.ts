@@ -69,18 +69,6 @@ const SHEET_MINIMIZE_DISTANCE_PX = 88;
  */
 const SHEET_MINIMIZE_VELOCITY = 520;
 
-/**
- * Whether a finished drag on the mobile sheet should minimize the room.
- *
- * Distance OR speed, both downward only: a drag that ends above where it
- * started is someone pushing the sheet against its ceiling, and an upward flick
- * must never resolve as a dismissal. Nothing here can end a call — the sheet
- * gesture is a minimize, and the session outlives it.
- *
- * Split out of the component as a pure function so the thresholds can be tested
- * without a synthetic pointer sequence: Motion resolves these from a gesture
- * jsdom has no way to produce.
- */
 export function sheetDragMinimizes(
   offsetY: number,
   velocityY: number,

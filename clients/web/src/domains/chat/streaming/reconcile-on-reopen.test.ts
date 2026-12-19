@@ -16,7 +16,6 @@ afterEach(() => {
 
 import type { ReconcileActiveConversationResult } from "@/domains/chat/hooks/use-message-reconciliation";
 
-// Mock stream store — tracks epoch so tests can simulate races.
 let mockStreamEpoch = 0;
 mock.module("@/domains/chat/stream-store", () => ({
   useStreamStore: {
@@ -83,7 +82,7 @@ beforeEach(() => {
   recordLifecycleDiagnosticMock.mockClear();
 });
 
-describe("reconcile-on-reopen — gating", () => {
+describe("reconcile-on-reopen - gating", () => {
   test("ignores opens for a different assistant", () => {
     const { deps, reconcileActive, startReconciliationLoop } = makeDeps();
     const handler = createReconcileOnReopen(deps);
@@ -113,7 +112,7 @@ describe("reconcile-on-reopen — gating", () => {
   });
 });
 
-describe("reconcile-on-reopen — resume cause", () => {
+describe("reconcile-on-reopen - resume cause", () => {
   test("standalone reconcile + start the loop on the bumped epoch", () => {
     const { deps, reconcileActive, startReconciliationLoop } = makeDeps();
     const handler = createReconcileOnReopen(deps);
@@ -126,11 +125,6 @@ describe("reconcile-on-reopen — resume cause", () => {
   });
 
   test("reconcile rejection: logs, does NOT block the loop start, does not propagate", async () => {
-    // Resume path is parallel-fire by design — the loop is the
-    // primary catch-up mechanism, so a one-shot reconcile failure
-    // shouldn't stop it from running. The catch just logs the
-    // rejection instead of letting it surface as an unhandled
-    // promise rejection.
     const reconcileActive = mock(async () => {
       throw new Error("daemon timeout");
     });
@@ -149,7 +143,7 @@ describe("reconcile-on-reopen — resume cause", () => {
   });
 });
 
-describe("reconcile-on-reopen — transport recovery (watchdog / error)", () => {
+describe("reconcile-on-reopen - transport recovery (watchdog / error)", () => {
   test("watchdog: reconciles and starts the loop", async () => {
     const reconcileActive = mock(async () =>
       makeReconcileResult({ messagesAdded: 3 }),

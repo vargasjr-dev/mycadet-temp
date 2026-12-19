@@ -67,13 +67,6 @@ function leafRouteComponentName(path: string): string | undefined {
 }
 
 describe("nuked account pages", () => {
-  // The account pages this bundle used to own are deleted (their maintained
-  // ports live in the app bundle) and NOTHING redirects their old paths —
-  // all surfaces are committing to the app shell bundle, so a stray visit
-  // falls through to the NotFound splat. The exits were rewired off
-  // `/account/login` to the remote-web pairing page in the same change, and
-  // the chooser's standalone mount left with the screen's deletion — the
-  // app bundle's chooser answers that path at the hub level.
   test.each([
     "/account",
     "/account/login",
@@ -157,10 +150,6 @@ describe("skills routes", () => {
     expect(matches.at(-1)?.params.skillId).toBe("my-skill");
   });
 
-  // Round-trip for namespaced skills.sh catalog ids (`org/repo/skill`):
-  // `routes.skills.detail` percent-encodes the id into a single path segment
-  // so `skills/:skillId` matches, and React Router decodes the param back to
-  // the raw id — the detail page must NOT decode again.
   test("round-trips slash-containing skill ids through detail URLs", async () => {
     const { routes } = await import("@/utils/routes");
     const url = routes.skills.detail("org/repo/shared-skill");

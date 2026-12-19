@@ -10,7 +10,7 @@ beforeEach(() => {
   });
 });
 
-describe("useOnboardingFocusStore — sidebar collapse one-shot signal", () => {
+describe("useOnboardingFocusStore - sidebar collapse one-shot signal", () => {
   test("requestSidebarCollapse arms the signal", () => {
     useOnboardingFocusStore.getState().requestSidebarCollapse();
     expect(useOnboardingFocusStore.getState().sidebarCollapseRequested).toBe(

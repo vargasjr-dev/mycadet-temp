@@ -1,22 +1,3 @@
-/**
- * Tests for `AppNavBar`.
- *
- * Covers:
- * - Optional `onToggleFullscreen` callback → fullscreen toggle button.
- * - Optional `onShare` / `onDeploy` callbacks → single-button surfaces.
- * - Both `onShare` AND `onDeploy` → collapsed into a single dropdown trigger
- *   with a menu listing "Share" and "Deploy to Vercel" (desktop + mobile).
- * - `isSharing` / `isDeploying` → disables the dropdown trigger and shows
- *   the spinner state.
- *
- * Static markup checks (renderToStaticMarkup + design-library mock) for the
- * Radix menu surface; real-DOM with happy-dom for the simple button-click
- * paths. The web workspace lacks `@testing-library/react`'s jsdom/happy-dom
- * for Radix portals, so we mock the design-library's compound components to
- * inspect what gets passed in — same pattern as
- * `conversation-actions-menu.test.tsx`.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -149,10 +130,6 @@ afterEach(() => {
   cleanup();
 });
 
-// ---------------------------------------------------------------------------
-// Fullscreen toggle (existing behavior — real DOM)
-// ---------------------------------------------------------------------------
-
 function getFullscreenButton(): HTMLButtonElement | null {
   const glyph = document.querySelector("svg.lucide-maximize2");
   return glyph?.closest("button") ?? null;
@@ -241,14 +218,6 @@ describe("AppNavBar desktop edit affordance", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Share + Deploy surfaces — static markup
-//
-// We render to static markup so the Radix Menu.Content (a portal that needs
-// layout/floating-ui measurement) doesn't need to actually mount; the
-// mocked Menu.Content captures its children for direct assertion.
-// ---------------------------------------------------------------------------
-
 describe("AppNavBar share + deploy", () => {
   test("renders a single Share button when only onShare is provided", () => {
     const html = renderToStaticMarkup(
@@ -277,11 +246,6 @@ describe("AppNavBar share + deploy", () => {
         onDeploy={() => {}}
       />,
     );
-    // The dropdown trigger renders as a single Button wrapped in
-    // `data-testid="trigger"`, with the share icon. The Globe icon
-    // should only appear inside the menu items (as a `menu-item` leftIcon),
-    // not as a standalone button — so we check for the trigger testid,
-    // not the global lucide-globe count.
     expect(html).toContain('data-testid="trigger"');
     expect(html).toContain("lucide-share");
     // Menu items carry the Globe icon, so we look for it scoped to a

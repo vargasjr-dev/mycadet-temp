@@ -147,12 +147,6 @@ export function useConnectClaude(assistantId: string): UseConnectClaudeResult {
     stateRef.current = start.state;
     setMode(start.mode);
 
-    // Open the sign-in page in a new tab; both paths keep this tab mounted (the
-    // loopback poll and the manual paste each need it, and same-tab navigation
-    // would unload it). On the web a slow `start` can outlast the click's
-    // activation and the browser blocks the pop-up — surface a retry rather than
-    // advancing to a wait for a tab that never opened. Electron/native open
-    // externally and never block, so `opened` is always true there.
     const opened = await openUrlInNewTab(start.authorize_url);
     if (isStale(flowId)) {
       return;

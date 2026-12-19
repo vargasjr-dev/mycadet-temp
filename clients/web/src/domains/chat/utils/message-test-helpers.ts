@@ -21,12 +21,6 @@ export function toolCallStatusWireFields(
   }
 }
 
-/**
- * Build a text row's `textSegments`, `contentOrder`, and `contentBlocks` all
- * in lockstep — the shape both the ingest boundary and the streaming updaters
- * produce for a row whose body is a single text block. An empty string yields
- * empty positional arrays and no blocks, matching a contentless row.
- */
 export function textBody(
   content: string,
 ): Pick<DisplayMessage, "textSegments" | "contentOrder" | "contentBlocks"> {
@@ -39,14 +33,6 @@ export function textBody(
     : { textSegments: [], contentOrder: [], contentBlocks: [] };
 }
 
-/**
- * Build a settled reasoning row's `thinkingSegments`, `contentOrder`, and
- * `contentBlocks` all in lockstep — the shape the ingest boundary
- * (`normalizeContentBlocks`) materializes for a row whose body is a run of
- * reasoning blocks. The i-th thinking block carries the same text as
- * `thinkingSegments[i]`, so the block-first thinking reader resolves each
- * `thinking:i` id from the block rather than the positional fallback.
- */
 export function thinkingBodyWithBlocks(
   ...segments: string[]
 ): Pick<DisplayMessage, "thinkingSegments" | "contentOrder" | "contentBlocks"> {

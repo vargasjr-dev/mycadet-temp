@@ -1,12 +1,3 @@
-/**
- * Tests for `useChatEmptyState`'s composition after the starter-chip and
- * suggestion-library removal.
- *
- * The hook now composes the greeting query and the app-editing override
- * only — the plain empty state carries no suggestion content, and the
- * app-editing side panel keeps its contextual chips.
- */
-
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, renderHook } from "@testing-library/react";
 

@@ -30,7 +30,6 @@ const meta: Meta<typeof ThreeDotIndicator> = {
 export default meta;
 type Story = StoryObj<typeof ThreeDotIndicator>;
 
-/** Default transcript sizing — 8px dots with a 3px gap. */
 export const Default: Story = {};
 
 /** Tighter sizing used in cramped contexts like the avatar progress badge. */

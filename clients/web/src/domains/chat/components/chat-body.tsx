@@ -20,38 +20,6 @@ import {
 import { Notice, type NoticeTone } from "@mycadet/design-library";
 import { useTranslation } from "@/i18n";
 
-/**
- * Single composition of a chat panel: a scrollable messages/empty-state
- * area on top, and a composer stack underneath.
- *
- * **Empty‑state centering (LUM-1566):** When the empty state is visible,
- * the outer container becomes a plain `overflow-y-auto` scroll container,
- * an inner `min-h-full` wrapper carries `justify-content: safe center`,
- * and the scroll area drops its `flex-1`. This lets
- * the greeting, composer, and conversation-starter chips center as a
- * single visual group — matching the original centered layout — while
- * the composer **stays at the same position in the React tree** so its
- * state (focus, draft text, attachments) is preserved across the
- * empty→active and undocked→docked (starters arriving) transitions. `safe
- * center` falls back to start-alignment when the group overflows; while
- * the soft keyboard is open the empty state bottom-anchors the group
- * instead so the composer docks to the keyboard edge.
- *
- * See [React — Preserving and Resetting State](https://react.dev/learn/preserving-and-resetting-state)
- * and [MDN — `justify-content: safe center`](https://developer.mozilla.org/en-US/docs/Web/CSS/justify-content).
- *
- * Both the main chat path and the app-editing side panel render this
- * exact component. Differences between the two — mobile-app nudge
- * banners, the queued-messages drawer, container variant — are passed in
- * as optional slot props or a `variant` enum, so the composer itself is
- * a single mounted instance across both paths (LUM-1516).
- *
- * The component is presentational: all state, handlers, and derived
- * flags are owned by the parent page (its one side effect reports
- * mounted-banner visibility to the shared banner-visibility store).
- * This keeps the chat-body surface framework-agnostic and free of
- * routing or page-level concerns.
- */
 export interface ChatBodyDragHandlers {
   onDragEnter: DragEventHandler<HTMLDivElement>;
   onDragOver: DragEventHandler<HTMLDivElement>;
@@ -60,13 +28,6 @@ export interface ChatBodyDragHandlers {
 }
 
 export interface ChatBodyProps {
-  /**
-   * `"main"` — main chat panel; outer container uses `flex-1` so the
-   * panel grows to fill the available height.
-   * `"side-panel"` — used inside a resizable side pane (e.g. the
-   * app-editing layout); outer container uses `h-full` so the panel
-   * fills the resizable pane's height.
-   */
   variant: "main" | "side-panel";
 
   /** Props forwarded to {@link ChatScrollArea}. */
@@ -104,8 +65,6 @@ export interface ChatBodyProps {
   showScrollToLatest: boolean;
   /** Click handler for the "Go to Newest" pill. */
   onScrollToLatest: () => void;
-  /** True when an assistant response is currently streaming — drives the
-   *  animated dots indicator inside the "Go to Newest" pill. */
   isAssistantBusy?: boolean;
 
   /** Active refresh-feedback pill, or `null` when no pill is shown. */
@@ -259,11 +218,6 @@ export function ChatBody({
     ? "flex flex-col"
     : "flex min-h-0 flex-1 flex-col";
 
-  // Mirror the mounted banner — not the candidate slot — into the shared
-  // store so activation surfaces stay mutually exclusive with nudge banners.
-  // Register/unregister (a count) tolerates concurrent instances (main +
-  // side panel) without a last-write-wins race. Layout effect so consumers
-  // see the update before paint and never render a frame over the banner.
   const registerVisibleBanner =
     useBannerVisibilityStore.use.registerVisibleBanner();
   const unregisterVisibleBanner =

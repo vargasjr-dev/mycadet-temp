@@ -76,19 +76,6 @@ export interface WorkflowSubagentRowProps {
   onSelect: () => void;
 }
 
-/**
- * One row in the workflow panel's "Subagents" list — lead indicator, a
- * deterministic avatar (seeded by `runId:seq` so each leaf gets a stable,
- * distinct creature), the leaf's task name, a faint divider, and the leaf's
- * latest activity.
- *
- * The trailing "N steps" count and a live, carouseling activity line are
- * intentionally absent here: the daemon emits no per-leaf step/progress data
- * today (leaves are not subagents and carry no event timeline). The static
- * activity text below is the leaf's prompt summary. When the daemon grows
- * per-leaf progress events, render the step count on the right and swap the
- * static text for the shared `HeaderStepCarousel` — this row is the seam.
- */
 export function WorkflowSubagentRow({
   runId,
   leaf,

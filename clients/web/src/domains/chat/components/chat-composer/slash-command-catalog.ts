@@ -1,5 +1,3 @@
-// Slash command catalog — web-platform subset of ChatSlashCommandCatalog.allCommands.
-
 /** Matches a bare `/` or `/filter` occupying the entire input. */
 export const SLASH_PREFIX_RE = /^\/(\w*)$/;
 
@@ -71,12 +69,6 @@ export function parseDoctorCommand(input: string): string | null {
   return (match[1] ?? "").trim();
 }
 
-/**
- * Slash commands handled locally without starting an assistant turn. They are
- * resolved via the daemon's meta-command endpoint and rendered as an ephemeral
- * card at the transcript tail. `/compact` is intentionally excluded — it runs
- * the LLM (summarization) and is a real turn.
- */
 const LOCAL_META_COMMAND_NAMES = new Set([
   "clean",
   "status",

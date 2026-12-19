@@ -28,7 +28,7 @@ describe("ACTION_WIDTH_PX", () => {
 });
 
 describe("SwipeActionReveal", () => {
-  test("is a passthrough on desktop (disabled) — no action buttons", () => {
+  test("is a passthrough on desktop (disabled) - no action buttons", () => {
     const html = renderToStaticMarkup(
       <SwipeActionReveal enabled={false} trailingActions={[noopAction]}>
         <div data-testid="child">Row content</div>

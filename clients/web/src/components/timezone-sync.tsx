@@ -1,33 +1,3 @@
-/**
- * Headless background sync of the client's *auto* browser timezone into the
- * assistant daemon config. It writes ONLY `ui.detectedTimezone` — the live
- * auto browser zone, used for background grounding (memory retrospective,
- * scheduling) that has no per-turn `clientTimezone`.
- *
- * It deliberately NEVER writes `ui.userTimezone`. That tier is the
- * authoritative manual override and may be set from the CLI, the assistant,
- * or another client; a background auto-mode client clearing it would clobber
- * a global override. The settings picker owns writing `ui.userTimezone` for
- * explicit user actions.
- *
- * `useEffectiveTimezone()` is used purely as a reactivity trigger (focus /
- * app.resume / device watcher) so the sync re-runs when the browser zone
- * changes; the value persisted is always re-read from `getBrowserTimezone()`.
- *
- * A sync only advances `lastSyncedRef` once the PATCH *succeeds*, so a failed
- * sync (e.g. resumed-after-offline) leaves the zone "unsynced" and is retried
- * on the next `app.resume` or focus. A successful prior sync makes those
- * triggers a no-op.
- *
- * Writes are truly serialized (last-writer-wins): at most one PATCH is in
- * flight at a time. A trigger that fires while a PATCH is in flight only
- * records the latest desired zone; when the in-flight PATCH settles, the
- * queue drains to the latest target, so the final server write is always the
- * newest zone and writes can never overlap or land out of order.
- *
- * Mounted once in `RootLayout`. Renders `null`
- * and is silent on error — a failed background sync must never toast.
- */
 import { useCallback, useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 
@@ -113,9 +83,6 @@ export function TimezoneSync(): null {
         lastSyncedRef.current = key;
       })
       .catch(() => {
-        // Best-effort sync — transient failures (e.g. 503 during daemon
-        // startup) are retried by the mutation, and any remaining failures
-        // are retried on the next app.resume or window focus.
       })
       .finally(() => {
         inFlightRef.current = false;

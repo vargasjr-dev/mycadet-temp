@@ -61,10 +61,6 @@ let activeConversationStub: { title: string | null } | undefined = {
   title: "deploy-fail retries",
 };
 
-// ---------------------------------------------------------------------------
-// Module mocks — only the modules this test owns.
-// ---------------------------------------------------------------------------
-
 mock.module("react-router", () => ({
   useParams: () => paramsStub,
   useSearchParams: () => [
@@ -105,12 +101,6 @@ mock.module("@/domains/chat/inspector/inspector-api", () => ({
 mock.module("@/domains/chat/hooks/use-active-conversation", () => ({
   useActiveConversation: () => activeConversationStub,
 }));
-
-// The summary-view module stays REAL: its flag reads the client feature
-// flag store mocked above. Mocking it here would force `view=summary`
-// into sibling suites' real inspector-api expectations (mock.module is
-// process-wide). The detail/payload query modules also stay real — the
-// call detail pane never renders in these tests (no `?callId=`).
 
 mock.module("@/runtime/is-electron", () => ({
   isElectron: () => false,

@@ -68,23 +68,6 @@ import { VOICE_TRANSCRIPT_RECOMMENDATION } from "@/utils/voice-transcript-prefs"
 
 const labelClasses = "text-body-small-default text-[var(--content-tertiary)]";
 
-/**
- * Settings → Voice, split into the two halves of a spoken conversation so
- * output settings and input settings don't sit in one undifferentiated stack:
- *
- *  - **Output** — how the assistant sounds (its voice).
- *  - **Input**: how you talk to it (mic, spoken language, push to talk, turn
- *    taking).
- *  - **Captions** — reading along, which belongs to neither half, so it trails
- *    on its own.
- *
- * Deliberately NOT here: the BYO text-to-speech / speech-to-text provider forms
- * (they live with every other provider on Models & Services) and the event
- * sound effects (their own Sounds page — they're notification feedback, not
- * voice). The listening language is the one speech-to-text setting that does
- * belong: it describes the speaker rather than the service, and someone whose
- * assistant is mishearing them looks for it here, not among the API keys.
- */
 export function VoicePage() {
   // Honor legacy deep links from when this page carried Sounds and Services
   // tabs: those moved to their own pages, but bookmarks and native links to
@@ -130,16 +113,6 @@ export function VoiceSections() {
   );
 }
 
-/**
- * Pointer to Models & Services, which carries the BYO speech providers (they
- * live with every other provider there, not on this page) and the cloud
- * custom-voice-ID entry: most people want the cloud voice above, but those
- * bringing their own key or a specific voice ID need a way across.
- *
- * Shown only alongside the cloud picker. An assistant already on its own
- * provider gets that same pointer from the card itself, which has nothing else
- * to offer — a second copy of the sentence directly beneath it just repeats.
- */
 function SpeechServicesBanner() {
   const { t } = useTranslation("settings");
   const { available } = useCloudVoiceSelection();
@@ -198,8 +171,6 @@ function CaptionsCard() {
   return (
     <DetailCard
       title={t("voicePage.captionsTitle")}
-      // Named to match the voice room's own "Captions" toggle — same two prefs,
-      // so calling it "Transcription" here sent people hunting.
       subtitle={t("voicePage.captionsSubtitle")}
     >
       <div className="flex flex-col gap-2">
@@ -240,9 +211,6 @@ function MicrophoneCard() {
       return;
     }
     const list = await listVoiceInputDevices();
-    // Until mic permission is granted, browsers redact device ids and
-    // labels, so inputs exist but none are selectable — offer a
-    // permission prompt instead of a picker with only System Default.
     setNeedsPermission(list.needsPermission);
     setDevices(list.devices);
     setDeviceListIsKnown(list.known);
@@ -257,7 +225,6 @@ function MicrophoneCard() {
         track.stop();
       }
     } catch {
-      // Denied or no device — the picker keeps showing System Default.
     }
     void refreshDevices();
   }, [refreshDevices]);
@@ -703,16 +670,6 @@ function VoiceModeShortcutCard() {
   );
 }
 
-/**
- * The two turn-taking dials, in one card because they're one idea — where the
- * boundary between your turn and the assistant's sits.
- *
- * Both are sent only when the user has set them explicitly; unset hands
- * endpointing back to the daemon's `liveVoice.vad` config. That distinction was
- * invisible before (the sliders rendered a client default while sending
- * nothing, so a self-hosted workspace saw values it wasn't running) — hence the
- * per-row "Default" state and the Reset affordance.
- */
 function ConversationTuningCard() {
   const { t } = useTranslation("settings");
   const pauseMs = useVoicePrefsStore.use.pauseBeforeReplyMs();

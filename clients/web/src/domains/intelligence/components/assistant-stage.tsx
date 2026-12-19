@@ -1,17 +1,3 @@
-/**
- * Full-bleed "stage" for the About Assistant personality page: paints the
- * assistant's avatar color edge-to-edge and peeks the assistant up from
- * the bottom edge — its eyes for character avatars, or the uploaded image
- * in a circle for custom-image avatars. Pass `entrance` to play the
- * onboarding grow-in, where the avatar drops from the stage's center into
- * its resting peek.
- *
- * Children render above the backdrop and receive the stage's measured box
- * and foreground tone through `AssistantStageContext`, so text and controls
- * can contrast-match the tinted background and reserve the peeking avatar's
- * height at the bottom.
- */
-
 import {
   createContext,
   useContext,
@@ -36,11 +22,6 @@ import { AssistantPeekingEyes } from "./assistant-peeking-eyes";
  */
 const DEFAULT_STAGE_BG = "#17191C";
 
-/**
- * Custom-image avatars sit fully visible above the stage's bottom edge —
- * unlike the eye art, a photo cut off at the edge reads as a bug, not a
- * peek.
- */
 const IMAGE_BOTTOM_MARGIN = 24;
 /** Custom-image circle sizing against the stage's smaller dimension. */
 const IMAGE_TARGET_FRACTION = 0.2;
@@ -140,8 +121,6 @@ export function AssistantStage({
           entrance={entrance}
         />
       )}
-      {/* Custom images render fully static — the entrance drop-in is a
-          character move; a photo just sits in place. */}
       {showImage && customImageUrl && (
         <div
           aria-hidden="true"

@@ -37,17 +37,6 @@ import { useUnscopedCloudVoices } from "@/lib/tts/use-cloud-voices";
 import { TTS_PROVIDERS, type TTSProvider } from "@/lib/provider-catalogs";
 
 /**
- * The text-to-speech provider + API key + voice form: provider choice, key
- * entry, managed-voice or BYOK voice-id selection, sample playback, and the
- * writes that activate them — the CES credential write and the `services.tts`
- * config PATCH.
- *
- * Renders bare, with no card or section chrome, so each caller supplies its
- * own: Settings → AI wraps it in a `ByoServiceCard`, the live-voice first-run
- * card renders it as a section of its modal.
- */
-
-/**
  * The daemon config key that the "Voice ID" input maps to, per provider, under
  * `services.tts.providers.<id>`. Providers absent here have no voice selection
  * (`supportsVoiceSelection: false`), so nothing is written for them.
@@ -59,17 +48,7 @@ const TTS_VOICE_CONFIG_FIELD: Record<string, "voiceId" | "referenceId"> = {
 };
 
 export interface TtsProviderFormProps {
-  /**
-   * Assistant to configure. Defaults to the active assistant — pass it
-   * explicitly from surfaces bound to a specific chat (the voice first-run
-   * card), where the two can diverge.
-   */
   assistantId?: string;
-  /**
-   * Hide the built-in Save. The parent renders its own and drives it through
-   * the handle from `onSaveStateChange` — used where several provider forms
-   * share one Save.
-   */
   hideSaveButton?: boolean;
   /**
    * Hide the "where do I get a key" guide. Set where the surrounding surface
@@ -115,9 +94,6 @@ export function TtsProviderForm({
         p.apiKeyPlaceholder === "" ? undefined : p.apiKeyPlaceholder,
       credentialsGuide: p.credentialsGuide,
     }));
-    // Assistants running an older catalog omit cadet, but the cloud option
-    // must still be offered (and a legacy managed config still renders as
-    // Cadet) — graft the static entry on.
     if (live.some((p) => p.id === "cadet")) {
       return live;
     }
@@ -140,15 +116,9 @@ export function TtsProviderForm({
         providers?: { cadet?: { model?: string } };
       }
     | undefined;
-  // A config written by the legacy mode toggle marks managed via `mode` while
-  // `provider` holds the BYOK restore value — the daemon routes it to Cadet,
-  // so the form must render it as Cadet too.
   const daemonTtsProvider =
     daemonTts?.mode === "managed" ? "cadet" : daemonTts?.provider;
 
-  // Mirrors the daemon's `services.tts.provider` schema default. Deliberately
-  // not `providers[0]` — the catalog leads with Cadet, and an unconfigured
-  // client must not claim the cloud provider on its own.
   const defaultProviderId = "elevenlabs";
   const serverProvider = useMemo(
     () =>
@@ -164,9 +134,6 @@ export function TtsProviderForm({
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Managed (Cadet) voices, fetched live from the cloud via the daemon so
-  // the offered list and default track the cloud's rate card. Empty until
-  // loaded — the picker renders only from platform data.
   const {
     voices: managedVoices,
     defaultModel: defaultCloudVoice,
@@ -182,11 +149,6 @@ export function TtsProviderForm({
   const selectedCloudVoice =
     managedVoices.find((v) => v.model === draftCloudVoice) ?? managedVoices[0];
 
-  // Custom-voice entry: a free-text field for a cloud voice id outside the
-  // curated catalog. Null override means "not yet toggled by the user" — the
-  // mode then derives from the saved config, opening custom automatically when
-  // the saved voice isn't a catalog voice so an already-custom id shows in the
-  // field instead of the picker misrepresenting it as the first catalog voice.
   const [customModeOverride, setCustomModeOverride] = useState<boolean | null>(
     null,
   );
@@ -248,10 +210,6 @@ export function TtsProviderForm({
     const trimmedKey = apiKeyText.trim();
     const trimmedVoiceId = voiceIdText.trim();
 
-    // The provider everything is saved under. Matches draftProvider except
-    // when the daemon reports one the dropdown can't represent — then it is
-    // the rendered fallback, so the credential, local state, and config PATCH
-    // all target the same provider the save activates.
     const activeProvider = selectedProvider.id;
 
     // Local settings back the client-side voice path; keep them in sync.
@@ -359,9 +317,6 @@ export function TtsProviderForm({
     t,
   ]);
 
-  // Voices grouped by accent, each row named by its character traits alone —
-  // Publish save state so a parent rendering its own Save (see
-  // `hideSaveButton`) can enable it and commit this form.
   useEffect(() => {
     onSaveStateChange?.({ hasChanges, saving, save: handleSave });
   }, [onSaveStateChange, hasChanges, saving, handleSave]);
@@ -425,8 +380,6 @@ export function TtsProviderForm({
   // Cadet authenticates via the cloud connection, so it has no key to enter
   // and nothing for the client-side Test path (a direct provider call) to use.
   const isCloud = draftProvider === "cadet";
-  // Keyless providers (local engines) have no key field and no client-side
-  // test — their setup is local, guided by the setupWarning block.
   const requiresApiKey = !!selectedProvider.apiKeyPlaceholder;
   // Cloud voice selection needs a daemon that persists
   // `services.tts.providers.cadet.model`. Old daemons (and the static
@@ -436,11 +389,6 @@ export function TtsProviderForm({
   const managedVoiceSupported =
     isCloud && selectedProvider.supportsVoiceSelection;
 
-  // Catalog is the only entry path for now — the "Enter a custom voice ID"
-  // affordance is temporarily removed (to be brought back later). We still
-  // offer a way *back* to the catalog for an assistant whose saved voice is a
-  // non-catalog id (surfaced as the free-text field via `customCloudVoice`),
-  // so those configs aren't stranded in custom mode with no escape.
   const chooseFromCatalogLink = (
     <Button
       variant="link"
@@ -557,10 +505,6 @@ export function TtsProviderForm({
         </div>
       )}
 
-      {/* The credentials guide is the "where's my API key" helper for BYO
-          providers. The cloud (Cadet) provider needs no key — the assistant
-          is already connected — so its "Connect this assistant" card is just
-          noise between the voice picker and the preview button. */}
       {!hideCredentialsGuide && !isCloud && (
         <CredentialsGuide guide={selectedProvider.credentialsGuide} />
       )}

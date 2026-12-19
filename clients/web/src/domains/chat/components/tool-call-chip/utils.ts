@@ -1,8 +1,3 @@
-/**
- * Utility functions for tool call display — friendly labels and icons.
- * Ported from the macOS desktop app's ChatBubbleToolHelpers.swift.
- */
-
 import { truncate as truncateShared } from "@/domains/chat/utils/truncate";
 import {
   COMMAND_KEYS,
@@ -386,7 +381,6 @@ export function friendlyRunningLabel(
     return browserOpRunningLabel(browserOp);
   }
 
-  // buildingStatus override for app tools — mirrors macOS ChatBubbleToolHelpers.swift
   if (buildingStatus) {
     const name = toolName.toLowerCase();
     if (

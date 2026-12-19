@@ -51,9 +51,6 @@ export interface StreamHandlerContext {
   // `use-event-stream`. Handlers no longer mutate transcript content; they own
   // only the control-plane (turn/interaction stores, reconciliation, cache
   // patches) plus the unconfirmed optimistic sends below.
-  /** Mutate the optimistic-send list — queue handlers retarget here (queue
-   *  position / status / removal of a not-yet-confirmed user send), and the
-   *  echo handler retires or upgrades the confirmed send. */
   setOptimisticSends: (
     updater: DisplayMessage[] | ((prev: DisplayMessage[]) => DisplayMessage[]),
   ) => void;
@@ -63,14 +60,6 @@ export interface StreamHandlerContext {
   getTurnState: () => TurnState;
 
   // --- Terminal-turn cleanup ---
-  /**
-   * Atomic two-store transition: terminal turn-store action +
-   * `processingConversationIds` cleanup. Every terminal-event handler
-   * (`handleAssistantActivityState(idle)`, `handleMessageComplete`,
-   * `handleGenerationCancelled`, error handlers) goes through this
-   * instead of calling the two stores independently — that prevented
-   * the canonical "forget to clear the processing key" bug.
-   */
   endTurn: (args: EndTurnArgs) => void;
 
   // --- Error & stream lifecycle ---

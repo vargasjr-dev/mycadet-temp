@@ -1,12 +1,3 @@
-/**
- * Tests for `MobileAppOverlay` — the minimized-strip geometry contract.
- *
- * `AppViewerContainer` and the viewport-style hook are mocked; these tests
- * pin the strip transform to the hook's effective bottom inset
- * (`--overlay-safe-area-bottom`) and keep the shell's transparent safe-area
- * padding band from intercepting taps meant for the lifted composer.
- */
-
 import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -55,8 +46,6 @@ describe("MobileAppOverlay", () => {
   test("minimized shell does not hit-test; the inner sheet re-enables it", () => {
     const rendered = renderOverlay(true);
 
-    // The shell's transparent padding band sits over the lifted composer —
-    // it must not swallow taps, while the visible strip stays interactive.
     expect(rendered).toContain("pointer-events-none");
     expect(rendered).toContain("pointer-events-auto");
   });

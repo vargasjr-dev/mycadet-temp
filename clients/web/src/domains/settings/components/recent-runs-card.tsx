@@ -100,9 +100,6 @@ export function RecentRunsCard({
                       <StatusDot status={run.status} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-body-medium-lighter text-[var(--content-default)]">
-                          {/* Runs with a title (memory retrospectives) lead
-                              with it — it names the reviewed conversation —
-                              and keep the timestamp on the detail line. */}
                           {hasRunText(run.title)
                             ? run.title
                             : formatTimestamp(run.startedAt)}

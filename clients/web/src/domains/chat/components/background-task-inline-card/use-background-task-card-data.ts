@@ -1,17 +1,3 @@
-/**
- * Builds the `ToolCallCardData` consumed by `InlineProcessCard` via the
- * background-task descriptor, from a single background task's store entry. Maps
- * the task status to the shared tool-progress card props — the same shape the
- * workflow, subagent, and ACP inline cards feed their shells.
- *
- * Returns `null` when no entry exists for the given id yet — the window where
- * the assistant message containing the inline card mounts a hair before the
- * `background_tool_started` event lands. The card renders `null` in that window
- * so the transcript layout doesn't jiggle, mirroring `useAcpRunCardData`.
- *
- * Visual-state and copy mapping live in `deriveCardState` / `deriveTitle`.
- */
-
 import { useMemo } from "react";
 
 import { useBackgroundTaskStore } from "@/domains/chat/background-task-store";
@@ -25,9 +11,7 @@ export interface BackgroundTaskCardData {
   state: ToolProgressCardState;
   /** Header headline, keyed off the task status. */
   title: string;
-  /** Secondary descriptor — the command being run. */
   info: string;
-  /** Tool that spawned the task (`bash` / `host_bash`) — drives the glyph. */
   toolName: string;
 }
 

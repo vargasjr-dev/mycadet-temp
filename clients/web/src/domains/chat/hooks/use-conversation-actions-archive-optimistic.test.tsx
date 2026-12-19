@@ -1,30 +1,3 @@
-/**
- * Tests for the optimistic archive / unarchive paths in
- * `useConversationActions`.
- *
- * **The bug these tests guard against.** Archive used to await the network
- * call (and a follow-up conversation-list refresh) before patching the
- * TanStack Query cache, which meant the archived row stayed visible in
- * the sidebar for the full duration of the round trip. Unarchive had the
- * inverse problem — patched only after the API resolved. Both paths now
- * use the TanStack-recommended `useMutation` lifecycle with optimistic
- * updates in `onMutate`, snapshot-based rollback in `onError`, and
- * full cache invalidation in `onSettled`.
- *
- * Each `useMutation` follows:
- *   `onMutate`  → `cancelQueries`, snapshot, optimistic `setQueryData`
- *   `onError`   → restore snapshot
- *   `onSettled` → `invalidateQueries` (refetch from server)
- *
- * The `mutate()` call is fire-and-forget; `onMutate` runs as a microtask
- * before `mutationFn` starts. Tests use the `act()` / deferred pattern:
- *   1. Wrap the handler call in `await act(async () => { handle(...) })`
- *      to flush `onMutate` microtasks.
- *   2. Assert the cache reflects the optimistic value.
- *   3. Resolve the deferred API mock inside a second `act()`.
- *   4. Assert the post-resolution state (or rollback, for error tests).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -38,13 +11,6 @@ import {
   conversationListQueryKey,
 } from "@/utils/conversation-list-keys";
 import { listPage } from "@/utils/conversation-list.test-helper";
-
-// ---------------------------------------------------------------------------
-// Module mocks. Archive/unarchive impls are pulled from module-level holders
-// so each test can inject a deferred or failing implementation. The mock
-// spreads the real module so unrelated consumers in the import graph keep
-// working — we only override the functions whose timing the hook controls.
-// ---------------------------------------------------------------------------
 
 type ArchiveImpl = (opts: {
   path: { assistant_id: string; id: string };
@@ -72,8 +38,6 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
   }) => unarchiveImpl(opts),
 }));
 
-// Stub haptics — Capacitor's web shim works fine in a node test environment,
-// but stubbing avoids the unrelated side-effect noise.
 mock.module("@/utils/haptics", () => ({
   haptic: { medium: () => {}, light: () => {} },
 }));
@@ -172,7 +136,7 @@ afterEach(() => {
 // Archive
 // ---------------------------------------------------------------------------
 
-describe("handleArchiveConversation — optimistic update", () => {
+describe("handleArchiveConversation - optimistic update", () => {
   test("patches archivedAt in the cache before the API resolves", async () => {
     const conv = makeConversation({ conversationId: "conv-1" });
     const { result, client } = setupHook({ conversations: [conv] });
@@ -184,8 +148,6 @@ describe("handleArchiveConversation — optimistic update", () => {
       result.current.handleArchiveConversation(conv);
     });
 
-    // The optimistic patch is the whole point — assert it lands without
-    // waiting for the network round trip to complete.
     expect(readArchived(client, "conv-1")).toEqual(expect.any(Number));
 
     await act(async () => {
@@ -228,8 +190,6 @@ describe("handleArchiveConversation — optimistic update", () => {
       result.current.handleArchiveConversation(conv);
     });
 
-    // onError restores the snapshot — `archivedAt` reverts to `undefined`
-    // so the row reappears in the active sidebar.
     await waitFor(() => {
       expect(readArchived(client, "conv-1")).toBeUndefined();
     });
@@ -239,7 +199,6 @@ describe("handleArchiveConversation — optimistic update", () => {
     const conv = makeConversation({ conversationId: "conv-1" });
     const { result, client } = setupHook({ conversations: [conv] });
 
-    // Seed the archived cache — onSettled should invalidate it.
     client.setQueryData(
       conversationListQueryKey(ASSISTANT_ID, ARCHIVED_FILTER),
       listPage([]),
@@ -278,8 +237,6 @@ describe("handleArchiveConversation — optimistic update", () => {
       result.current.handleArchiveConversation(conv);
     });
 
-    // onSettled runs on both success and error — cache is invalidated so
-    // TanStack Query refetches the server-authoritative state.
     await waitFor(() => {
       const afterState = client.getQueryState(
         conversationListQueryKey(ASSISTANT_ID, ARCHIVED_FILTER),
@@ -293,7 +250,7 @@ describe("handleArchiveConversation — optimistic update", () => {
 // Unarchive
 // ---------------------------------------------------------------------------
 
-describe("handleUnarchiveConversation — optimistic update", () => {
+describe("handleUnarchiveConversation - optimistic update", () => {
   test("clears archivedAt in the cache before the API resolves", async () => {
     const conv = makeConversation({
       conversationId: "conv-1",
@@ -308,8 +265,6 @@ describe("handleUnarchiveConversation — optimistic update", () => {
       result.current.handleUnarchiveConversation(conv);
     });
 
-    // The optimistic clear lands before the API resolves —
-    // mirroring the archive path.
     await waitFor(() => {
       expect(readArchived(client, "conv-1")).toBeUndefined();
     });
@@ -334,7 +289,6 @@ describe("handleUnarchiveConversation — optimistic update", () => {
       result.current.handleUnarchiveConversation(conv);
     });
 
-    // The original timestamp is restored — the row re-archives in the UI.
     await waitFor(() => {
       expect(readArchived(client, "conv-1")).toBe(1234);
     });

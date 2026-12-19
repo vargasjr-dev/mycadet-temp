@@ -1,10 +1,3 @@
-/**
- * Tests for `formatFileSize` — the human-readable byte formatter used by the
- * workspace browser, file viewer, and bundle confirmation page.
- *
- * Pure function (no React, no mocks), so these run fast and standalone.
- */
-
 import { describe, expect, test } from "bun:test";
 
 import { formatFileSize } from "./format-file-size";

@@ -160,7 +160,7 @@ describe("detectClientOs", () => {
     expect(detectClientOs()).toBe("linux");
   });
 
-  test("the renderer platform decides the Electron host — the bridge carries no marker", () => {
+  test("the renderer platform decides the Electron host - the bridge carries no marker", () => {
     setElectronHost();
     setPlatform("MacIntel");
     expect(detectClientOs()).toBe("macos");

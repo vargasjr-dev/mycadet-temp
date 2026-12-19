@@ -43,10 +43,6 @@ interface SupersededInteractionCleanupContext {
   hasUncompletedVisibleSurface: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// Pure updater functions — no React state, fully testable
-// ---------------------------------------------------------------------------
-
 export function shouldCleanupSupersededInteractions(
   uiContext: SupersededInteractionCleanupContext | null | undefined,
 ): boolean {
@@ -181,14 +177,6 @@ export function resolvePostError(
 ): string {
   return (code && ERROR_MESSAGES[code]) || detail || fallback;
 }
-
-// ---------------------------------------------------------------------------
-// Parsing helpers — type-safe conversion from untyped API responses.
-//
-// `getPendingInteractions` returns `Record<string, unknown>` for both the
-// secret and confirmation payloads. These helpers centralise the repetitive
-// field-by-field type narrowing into small, testable functions.
-// ---------------------------------------------------------------------------
 
 function optionalString(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;

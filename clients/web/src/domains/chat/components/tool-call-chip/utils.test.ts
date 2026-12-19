@@ -213,11 +213,7 @@ describe("parseBrowserOperation", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// friendlyToolLabel — CLI-based browser operations
-// ---------------------------------------------------------------------------
-
-describe("friendlyToolLabel — CLI browser operations", () => {
+describe("friendlyToolLabel - CLI browser operations", () => {
   test("host_bash with assistant browser navigate renders opened page label", () => {
     expect(
       friendlyToolLabel(
@@ -343,11 +339,7 @@ describe("friendlyToolLabel — CLI browser operations", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// friendlyRunningLabel — CLI-based browser operations
-// ---------------------------------------------------------------------------
-
-describe("friendlyRunningLabel — CLI browser operations", () => {
+describe("friendlyRunningLabel - CLI browser operations", () => {
   test("host_bash with assistant browser navigate renders opening label", () => {
     expect(
       friendlyRunningLabel(
@@ -425,11 +417,7 @@ describe("friendlyRunningLabel — CLI browser operations", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// friendlyRunningLabel — buildingStatus override for app tools
-// ---------------------------------------------------------------------------
-
-describe("friendlyRunningLabel — buildingStatus", () => {
+describe("friendlyRunningLabel - buildingStatus", () => {
   test("app_create with buildingStatus returns the status string", () => {
     expect(
       friendlyRunningLabel("app_create", "", "Adding dark mode styles"),
@@ -465,11 +453,7 @@ describe("friendlyRunningLabel — buildingStatus", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// friendlyToolIcon — CLI-based browser operations
-// ---------------------------------------------------------------------------
-
-describe("friendlyToolIcon — CLI browser operations", () => {
+describe("friendlyToolIcon - CLI browser operations", () => {
   test("host_bash with assistant browser navigate returns compass", () => {
     expect(
       friendlyToolIcon(
@@ -524,10 +508,6 @@ describe("friendlyToolIcon — CLI browser operations", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// extractInputSummary — ensure browser commands pass through correctly
-// ---------------------------------------------------------------------------
-
 describe("extractInputSummary", () => {
   test("extracts command from bash tool call", () => {
     expect(
@@ -581,10 +561,6 @@ describe("extractInputSummary", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// friendlyToolLabel / friendlyRunningLabel / friendlyToolIcon — non-browser tools unchanged
-// ---------------------------------------------------------------------------
 
 describe("non-browser tools remain unchanged", () => {
   test("friendlyToolLabel for file_read", () => {

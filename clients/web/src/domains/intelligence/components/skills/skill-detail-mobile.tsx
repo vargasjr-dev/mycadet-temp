@@ -46,32 +46,9 @@ interface SkillDetailMobileProps {
    * subtree, so the owning page can't wrap it in its own ref'd container.
    */
   swipeContainerRef?: RefObject<HTMLDivElement | null>;
-  /**
-   * Source conversation this skill was distilled from (assistant-memory
-   * skills only) — renders a quiet lineage link when present.
-   */
   sourceConversationId?: string;
 }
 
-/**
- * Single-column phone layout for viewing a skill's details.
- *
- * Renders as a full-screen overlay that takes over the whole viewport — its own
- * back · title · trash action bar replaces the app's mobile chrome (hamburger /
- * home / search) and the Intelligence tab row, matching the iOS mock. The
- * overlay is portaled into `RootLayout`'s `#viewport-overlays` container so a
- * transformed layout ancestor can't scope its `position: fixed` (the same
- * pattern the chat-side mobile detail overlays use). When the portal target
- * isn't resolved yet (first paint / tests) it falls back to rendering inline.
- *
- * Mirrors the desktop `SkillDetail` data/behavior (via the shared
- * `useSkillDetailFiles` hook) but lays out top-to-bottom: a circular action bar,
- * a header block with the full (non-clamped) description, and a content card
- * whose header hosts an inline file dropdown (left) and an icon-only
- * Preview/Source segment control (right). Preview is disabled for non-markdown
- * files, which always render as source, and the view resets to Preview when the
- * active file changes.
- */
 export function SkillDetailMobile({
   assistantId,
   skill,
@@ -152,7 +129,6 @@ export function SkillDetailMobile({
         />
       </div>
 
-      {/* Header block — 16px below the action bar */}
       <div className="mt-4 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -180,7 +156,6 @@ export function SkillDetailMobile({
         />
       </div>
 
-      {/* Content card — 24px below the description */}
       <Card.Root asChild noPadding>
         <div
           className="mt-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-[var(--surface-lift)]"

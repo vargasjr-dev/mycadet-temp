@@ -2,20 +2,6 @@ import { create } from "zustand";
 
 import { createSelectors } from "@/utils/create-selectors";
 
-/**
- * Zustand store tracking whether a composer nudge banner is currently
- * rendered. Activation surfaces read {@link useBannerVisible} so their pill
- * stays mutually exclusive with a composer nudge banner.
- *
- * Each `ChatBody` instance that actually mounts its banner overlay registers
- * here for the duration. A count (not a boolean) tolerates concurrent
- * instances — main chat plus the app-editing side panel — without a
- * last-write-wins race, mirroring `edge-swipe-arbiter-store`.
- *
- * Not persisted — visibility is live render state.
- *
- * Reference: {@link https://zustand.docs.pmnd.rs/}
- */
 interface BannerVisibilityState {
   /** Number of currently mounted nudge banner overlays. */
   visibleBannerCount: number;

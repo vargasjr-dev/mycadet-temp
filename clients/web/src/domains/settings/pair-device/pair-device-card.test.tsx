@@ -199,7 +199,7 @@ afterEach(() => {
 });
 
 describe("PairDeviceCard", () => {
-  test("renders the section for any resolved assistant — no gateway address required", () => {
+  test("renders the section for any resolved assistant - no gateway address required", () => {
     // Device pairing works for every assistant entry: the scoped data plane
     // is plain same-origin /v1, so platform/remote entries pair too.
     renderCard();
@@ -308,7 +308,6 @@ describe("PairDeviceCard", () => {
         "This is Tailscale's website, not your assistant's address. Start a tunnel on the host to get one; `cadet tunnel --help` lists the providers.",
       ),
     ).toBeTruthy();
-    // The bad URL is refused client-side — no challenge is ever minted.
     expect(mintCalls()).toHaveLength(0);
   });
 

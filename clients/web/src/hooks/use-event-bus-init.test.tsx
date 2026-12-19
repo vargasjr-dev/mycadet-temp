@@ -34,13 +34,7 @@ afterAll(() => {
   attachSpy.mockRestore();
 });
 
-// The hook is a thin React adapter — wire signal sources at mount,
-// call `sseService.attach` when an assistant is active. React's own
-// `useEffect` semantics cover unmount, dep-change, and cleanup
-// ordering; testing those is testing the framework. The only
-// application-level invariant left is the gate: don't attach without
-// a resolved id.
-describe("useEventBusInit — attach gating", () => {
+describe("useEventBusInit - attach gating", () => {
   test("does not attach when assistantId is null", () => {
     renderHook(() => useEventBusInit({ assistantId: null }));
     expect(attachSpy).not.toHaveBeenCalled();

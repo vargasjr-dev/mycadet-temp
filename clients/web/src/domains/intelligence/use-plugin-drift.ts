@@ -3,11 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { pluginsByNameInspectGetOptions } from "@/generated/daemon/@tanstack/react-query.gen";
 import type { PluginsByNameInspectGetResponse } from "@/generated/daemon/types.gen";
 
-/**
- * Drift between the installed plugin copy and the marketplace pin, plus the
- * local-edit state of the installed copy. `null` until the inspect query
- * resolves (or when it fails — e.g. an older daemon without the route).
- */
 export type PluginDrift = PluginsByNameInspectGetResponse;
 
 // `inspect` re-fetches the marketplace catalog and re-hashes the on-disk copy,
@@ -26,19 +21,6 @@ interface UsePluginDriftArgs {
   enabled?: boolean;
 }
 
-/**
- * Shared data hook for a single plugin's update-drift signal.
- *
- * Wraps the daemon `plugins/:name/inspect` route. The query is keyed by the
- * generated SDK key, so the plugin detail header and the list row resolve the
- * same cached inspection rather than each issuing their own marketplace fetch.
- *
- * Failures degrade silently to "no drift info" (`data` stays `undefined`): an
- * older daemon without the route answers 404, and the only consumers gate UI
- * (the Upgrade button / "Update available" badge) on a positive
- * `update-available` status — so a missing inspection simply hides the
- * affordance instead of surfacing an error.
- */
 export function usePluginDrift({
   assistantId,
   name,

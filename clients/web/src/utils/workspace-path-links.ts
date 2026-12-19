@@ -1,14 +1,3 @@
-/**
- * Recognize workspace file paths written as bare inline code — "the draft is
- * at `/workspace/drafts/notes.md`" — and normalize them to the
- * workspace-relative form the daemon's workspace routes speak.
- *
- * Recognition is conservative and produces only a *candidate*. Whether the
- * file exists is settled by a directory listing at render time
- * (`WorkspacePathLink`), so a wrong guess here costs one cache-shared request
- * and renders as plain code, never as a dead link.
- */
-
 /** Custom tag emitted by `rehypeWorkspacePath` for a candidate path span. */
 export const WORKSPACE_PATH_TAG = "workspace-path";
 

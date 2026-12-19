@@ -1,7 +1,3 @@
-/**
- * A user turn in the ACP chat transcript — right-aligned bubble.
- */
-
 export interface AcpChatUserTurnProps {
   /** Plain-text body of the user's message. */
   content: string;

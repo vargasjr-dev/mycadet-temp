@@ -61,17 +61,6 @@ export function liveAssistantRowId(
   return tail.id;
 }
 
-/**
- * Find the assistant row that owns `messageId` — by its primary `id` or by
- * a folded `mergedMessageIds` alias.
- *
- * The daemon reserves a fresh `messageId` per LLM call within a single
- * agent turn, and the backend's `mergeConsecutiveAssistantMessages`
- * collapses that run onto the first row's id, listing the later ids as
- * aliases. Matching on aliases — not just the primary id — lets a later
- * LLM call's deltas and tool calls fold into the same anchor instead of
- * opening a duplicate streaming bubble for an id the run already owns.
- */
 export function findAssistantRowIndexByMessageId(
   prev: DisplayMessage[],
   messageId: string,

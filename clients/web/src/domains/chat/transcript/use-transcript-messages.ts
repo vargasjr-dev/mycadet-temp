@@ -32,12 +32,5 @@ export function useTranscriptMessages(): DisplayMessage[] {
       dismissedSurfaceIds,
     );
     return selectTranscriptMessages(visibleHistory, optimisticSends);
-    // Key on `snapshot.messages`, not the whole snapshot: the rolling-snapshot
-    // reducer mints a new snapshot object on every stream event but reuses the
-    // same `messages` array for events that don't change transcript content
-    // (turn lifecycle, subagent/workflow progress, sync). Depending on the
-    // messages array avoids re-deriving the transcript — and thrashing every
-    // downstream memo and the scroll classifier — on that no-op churn, which
-    // is heaviest exactly when an app surface arrives mid-stream.
   }, [messages, optimisticSends, dismissedSurfaceIds]);
 }

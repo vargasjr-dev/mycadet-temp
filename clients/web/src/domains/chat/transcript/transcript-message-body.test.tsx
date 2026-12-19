@@ -292,12 +292,6 @@ mock.module(
   }),
 );
 
-// The four transcript inline-card render paths (workflow / ACP run /
-// background task — and subagent, via `SubagentSpawnGroup`) all route through
-// the generic `InlineProcessCardRow`. Stub it so these tests can assert which
-// descriptor + id each render helper maps to, and that the transcript's
-// `onOpen`/`onStop` wiring reaches the row — without hydrating each kind's
-// store (the row's own markup is covered by `inline-process-card.test`).
 mock.module("@/domains/chat/process-registry/inline-process-card-row", () => ({
   InlineProcessCardRow: ({
     descriptor,
@@ -391,13 +385,6 @@ function clickCadetLink(href: string, linkText: string) {
 function clickModalAction(name: string) {
   fireEvent.click(screen.getByRole("button", { name }));
 }
-
-// `TranscriptMessageBody` renders a row's body by walking its unified
-// `contentBlocks` projection — the sole source of truth. Each block embeds its
-// own referent (text, reasoning, tool call, surface ref), so these fixtures
-// carry only `contentBlocks` plus the referent arrays the blocks point into
-// (`toolCalls`/`surfaces`/`attachments`); the legacy positional arrays
-// (`contentOrder`/`textSegments`/`thinkingSegments`) play no part in rendering.
 
 /** A single text block. */
 function textBlock(text: string): ConversationContentBlock {
@@ -744,10 +731,6 @@ describe("TranscriptMessageBody", () => {
   });
 
   test("gives no timeline row to a collapsed group that renders nothing", () => {
-    // A settled thinking run with no reasoning text renders nothing at all
-    // (`SingleActivity` collapses it), so a row for it would put a lone glyph
-    // against blank space — the group still belongs to the run, keeping the
-    // disclosure whole, but claims no slot.
     const { getAllByTestId, getByRole } = render(
       <TranscriptMessageBody
         message={{
@@ -3316,8 +3299,6 @@ describe("TranscriptMessageBody", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
-    // The tool chip is never wrapped inside a user text bubble — the
-    // text runs render inline and the chip sits between them.
     const bubbles = container.querySelectorAll("[class*='user-bubble-bg']");
     for (const bubble of bubbles) {
       expect(bubble.contains(toolChip)).toBe(false);
@@ -3373,7 +3354,7 @@ function taskProgressSurface(surfaceId: string): Surface {
 // and preserves the transcript's existing `onOpen`/`onStop` handler wiring.
 // ---------------------------------------------------------------------------
 
-describe("TranscriptMessageBody — generic inline process cards", () => {
+describe("TranscriptMessageBody - generic inline process cards", () => {
   function renderBody(
     message: DisplayMessage,
     props: {

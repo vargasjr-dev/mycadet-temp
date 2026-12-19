@@ -38,43 +38,6 @@ function hashString(value: string): number {
   return hash;
 }
 
-/**
- * Renders a `visual` surface — a self-contained illustration (SVG diagram,
- * styled table, small interactive explainer) the assistant emits inline.
- *
- * The HTML is untrusted, so it runs inside a `srcdoc` iframe sandboxed without
- * `allow-same-origin`. Two things make it read as native rather than as an
- * embedded document: the host's resolved design tokens and brand fonts are
- * injected as a `:root` block, and the widget reports its own content height
- * so the frame has no scrollbar and no dead space.
- *
- * The widget can hand a follow-up back to the assistant via `sendPrompt(text)`.
- * The parent honors it only under an active user activation and routes it
- * through the same `?prompt=` auto-send pathway the app viewer uses, so the
- * relay lands as a real user message.
- *
- * The frame gets no popup tokens, so every outbound link arrives here as a
- * `cadet_open_link` relay the host opens after checking its scheme. A popup
- * is a top-level navigation that the embedder's `frame-src` cannot constrain,
- * so routing links through the host is what keeps the frame's only egress
- * under host control.
- *
- * That relay is a known, accepted one-click egress path, and the activation
- * gate below does not close it. `navigator.userActivation` reports that the
- * user clicked *somewhere* in the frame, not that they clicked a link: widget
- * script can wait for any click, then post its own `cadet_open_link` with the
- * frameId it already knows and a URL carrying conversation-derived data. The
- * host cannot tell that message apart from one the injected anchor
- * interceptor sent, because both originate in the same frame.
- *
- * Nothing here can distinguish them. Closing it means either refusing to open
- * frame-chosen URLs at all (a visual is a self-contained illustration, so
- * links are arguably outside its contract) or confirming the destination with
- * the user first. Both are product decisions rather than fixes, and the path
- * is no worse than the popup channel it replaces. Treat the surface as able to
- * exfiltrate on any click the user makes inside it, and do not add capability
- * here on the assumption that the activation gate is a security boundary.
- */
 export function VisualSurface({ surface }: { surface: Surface }) {
   const { t } = useTranslation("chat");
   const navigate = useNavigate();
@@ -84,8 +47,6 @@ export function VisualSurface({ surface }: { surface: Surface }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const theme = useDocumentTheme();
   const fontCss = useWidgetFontCss();
-  // Resolved off the live document, and re-probed until the host's stylesheet
-  // has applied — a token-less snapshot would render an unthemed widget.
   const tokenStyle = useWidgetTokenStyle(theme);
 
   const data = surface.data as VisualSurfaceData | undefined;
@@ -97,11 +58,6 @@ export function VisualSurface({ surface }: { surface: Surface }) {
     [html, frameId, fontCss, tokenStyle],
   );
 
-  // Keyed on the exact document the frame renders, so every input baked into
-  // `srcdoc` (markup, theme tokens, inlined fonts) remounts it. React reuses an
-  // iframe element across `srcDoc` changes, and a reused frame keeps the old
-  // document's scroll and script state — hashing the document itself is what
-  // makes "srcdoc changed" and "frame remounted" the same event.
   const iframeKey = `visual-${frameId}-${hashString(srcDoc)}`;
 
   const initialHeight = clampHeight(

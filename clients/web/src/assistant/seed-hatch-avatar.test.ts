@@ -1,14 +1,3 @@
-/**
- * Tests for `seedHatchAvatar` — the shared hatch-avatar seed used by both the
- * standalone hatching screen and the cast flow's background hatch.
- *
- * Pins:
- *   - Saves traits + invalidates the avatar query when no avatar exists yet.
- *   - Skips the save (but still invalidates) when an avatar already exists, so
- *     a returning user's uploaded/AI image is never clobbered.
- *   - Swallows transport failures (fire-and-forget).
- */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { CharacterTraits } from "@/types/avatar";

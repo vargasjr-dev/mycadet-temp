@@ -34,7 +34,6 @@ export function CompactionCircuitOpenBanner({
     <div
       className="flex items-center gap-3 px-4 py-3"
       style={{
-        // typography: off-scale — banner with custom brand background requires white text
         backgroundColor: "var(--system-mid-strong)",
         color: "#fff",
         borderRadius: "10px 10px 0 0",

@@ -82,14 +82,14 @@ function webSearch(
   };
 }
 
-describe("SubagentPhaseTimeline — empty input", () => {
+describe("SubagentPhaseTimeline - empty input", () => {
   test("renders nothing when there are no steps (panel owns the empty state)", () => {
     const { container } = render(<SubagentPhaseTimeline steps={[]} />);
     expect(container.firstChild).toBeNull();
   });
 });
 
-describe("SubagentPhaseTimeline — completed row", () => {
+describe("SubagentPhaseTimeline - completed row", () => {
   test("shows label + 'Worked for <dur>', hides pills by default, toggles on click", async () => {
     const steps: ToolCallCardStep[] = [
       bash("ls", "completed", "1s", "tc-a"),
@@ -108,15 +108,12 @@ describe("SubagentPhaseTimeline — completed row", () => {
     // 1s + 2s summed and re-formatted.
     expect(header.textContent).toContain("Worked for 3s");
 
-    // Collapsed by default — no step pills.
     expect(queryAllByTestId("phase-step-pill").length).toBe(0);
 
     // Click reveals the pills.
     fireEvent.click(header);
     expect(queryAllByTestId("phase-step-pill").length).toBe(2);
 
-    // Toggling back hides them — the collapse animates closed (height/opacity),
-    // so the pills stay mounted through the exit transition; await their removal.
     fireEvent.click(header);
     await waitFor(() =>
       expect(queryAllByTestId("phase-step-pill").length).toBe(0),
@@ -124,7 +121,7 @@ describe("SubagentPhaseTimeline — completed row", () => {
   });
 });
 
-describe("SubagentPhaseTimeline — running row", () => {
+describe("SubagentPhaseTimeline - running row", () => {
   test("renders the ThreeDotIndicator node and a Brain + live activity sub-label", () => {
     const steps: ToolCallCardStep[] = [
       bash("sleep 5", "running", "", "tc-a", "Compiling the project"),
@@ -171,11 +168,8 @@ describe("SubagentPhaseTimeline — running row", () => {
   });
 });
 
-describe("SubagentPhaseTimeline — running tail", () => {
+describe("SubagentPhaseTimeline - running tail", () => {
   test("the last phase's node keeps pulsing when the subagent is running but its steps have settled", () => {
-    // Settled bash phase + the subagent is still running → the node is the
-    // pulsing ThreeDotIndicator (no `data-status`, 3 dot children), NOT a green
-    // check — so the timeline shows ongoing work without a separate row.
     const steps: ToolCallCardStep[] = [bash("ls", "completed", "1s", "tc-a")];
     const { getByTestId } = render(
       <SubagentPhaseTimeline steps={steps} isRunning />,
@@ -193,9 +187,6 @@ describe("SubagentPhaseTimeline — running tail", () => {
   });
 
   test("a non-last phase whose web_search never resolved does NOT pulse (coerced to settled)", () => {
-    // The web_search keeps the present-tense title because its `tool_result`
-    // never arrived, so phaseHeaderStatus reads it as "running". With a later
-    // phase after it, it must read as settled — only the tail may pulse.
     const steps: ToolCallCardStep[] = [
       webSearch([], "Searching the web", "orphaned query"),
       bash("ls", "completed", "1s", "tc-a"),
@@ -213,8 +204,6 @@ describe("SubagentPhaseTimeline — running tail", () => {
   });
 
   test("an orphaned web_search does not pulse once the subagent is terminal", () => {
-    // Same stuck search, but as the LAST phase with the subagent no longer
-    // running — it must not pulse (the subagent is done).
     const steps: ToolCallCardStep[] = [
       webSearch([], "Searching the web", "orphaned query"),
     ];
@@ -224,7 +213,7 @@ describe("SubagentPhaseTimeline — running tail", () => {
     ).toBe("completed");
   });
 
-  test("only the last phase pulses — earlier settled phases keep their status", () => {
+  test("only the last phase pulses - earlier settled phases keep their status", () => {
     // Working → Thinking → Working. While running, only the final Working phase
     // pulses; the first Working stays a completed check.
     const steps: ToolCallCardStep[] = [
@@ -243,7 +232,7 @@ describe("SubagentPhaseTimeline — running tail", () => {
   });
 });
 
-describe("SubagentPhaseTimeline — running Thinking tail", () => {
+describe("SubagentPhaseTimeline - running Thinking tail", () => {
   test("a running Thinking tail pulses (ThreeDotIndicator) instead of the static brain", () => {
     const steps: ToolCallCardStep[] = [
       thinking("Planning the research"),
@@ -252,8 +241,6 @@ describe("SubagentPhaseTimeline — running Thinking tail", () => {
     const { getByTestId } = render(
       <SubagentPhaseTimeline steps={steps} isRunning />,
     );
-    // The node is the three-dot indicator — no `data-status`, 3 dot children —
-    // NOT the static brain (which stamps `data-status="thinking"`).
     const node = getByTestId("phase-header-status-icon");
     expect(node.getAttribute("data-status")).toBeNull();
     expect(node.children.length).toBe(3);
@@ -299,7 +286,7 @@ describe("SubagentPhaseTimeline — running Thinking tail", () => {
   });
 });
 
-describe("SubagentPhaseTimeline — step-count pill", () => {
+describe("SubagentPhaseTimeline - step-count pill", () => {
   test("renders the 'N steps' pill for a 3-step phase", () => {
     const steps: ToolCallCardStep[] = [
       bash("a", "completed", "1s", "tc-a"),
@@ -319,7 +306,7 @@ describe("SubagentPhaseTimeline — step-count pill", () => {
   });
 });
 
-describe("SubagentPhaseTimeline — single-step expandability", () => {
+describe("SubagentPhaseTimeline - single-step expandability", () => {
   // A single `tool_error` phase carries its message only in the step pill, so
   // the row is expandable even without an "N steps" pill and the error text
   // stays reachable.
@@ -334,7 +321,6 @@ describe("SubagentPhaseTimeline — single-step expandability", () => {
     expect(queryByTestId("subagent-phase-step-count")).toBeNull();
     expect(header.hasAttribute("disabled")).toBe(false);
 
-    // Collapsed by default — the error message is hidden.
     expect(queryAllByTestId("phase-step-pill").length).toBe(0);
 
     // Clicking reveals the lone error pill carrying the message.
@@ -344,9 +330,6 @@ describe("SubagentPhaseTimeline — single-step expandability", () => {
     expect(pills[0]!.textContent).toContain("context window exceeded");
   });
 
-  // A lone successful tool step with no `info` renders a null `DefaultStepPill`
-  // (nothing to reveal), so the row stays non-expandable — no toggle, disabled
-  // header.
   test("a single info-less successful tool step is NOT expandable", () => {
     const steps: ToolCallCardStep[] = [bash("", "completed", "1s", "tc-a")];
     const { getByTestId, queryByTestId } = render(
@@ -357,14 +340,10 @@ describe("SubagentPhaseTimeline — single-step expandability", () => {
     expect(header.hasAttribute("disabled")).toBe(true);
     expect(queryByTestId("subagent-phase-step-count")).toBeNull();
 
-    // Clicking a disabled header does nothing — no pill ever appears.
     fireEvent.click(header);
     expect(queryByTestId("phase-step-pill")).toBeNull();
   });
 
-  // A lone failing tool step with no `info` also renders a null
-  // `DefaultStepPill` — `DefaultStepPill` ignores status when `info` is empty —
-  // so the row stays non-expandable rather than expanding to an empty body.
   test("a single info-less error tool step is NOT expandable", () => {
     const steps: ToolCallCardStep[] = [bash("", "error", "1s", "tc-a")];
     const { getByTestId, queryByTestId } = render(
@@ -375,13 +354,12 @@ describe("SubagentPhaseTimeline — single-step expandability", () => {
     expect(header.hasAttribute("disabled")).toBe(true);
     expect(queryByTestId("subagent-phase-step-count")).toBeNull();
 
-    // Clicking the disabled header reveals nothing — no empty body.
     fireEvent.click(header);
     expect(queryByTestId("phase-step-pill")).toBeNull();
   });
 });
 
-describe("SubagentPhaseTimeline — clickable tool steps", () => {
+describe("SubagentPhaseTimeline - clickable tool steps", () => {
   test("tool steps render as clickable buttons and call back with toolCallId", () => {
     const onStepDetailClick = mock((_id: string) => {});
     const steps: ToolCallCardStep[] = [
@@ -409,12 +387,6 @@ describe("SubagentPhaseTimeline — clickable tool steps", () => {
     expect(onStepDetailClick).toHaveBeenLastCalledWith("tc-b");
   });
 
-  // A clickable tool step whose labeler produced no `info` still renders a
-  // `ToolStepPill` (its label falls back to `step.title`), so the row must be
-  // expandable and the nested detail reachable. Regression for `isExpandable`
-  // consulting only `stepRendersPill` — which is false for an info-less tool
-  // step — and thus disabling the row even though the clickable arm would have
-  // rendered a real pill.
   test("a single info-less tool step is expandable + clickable when a handler is wired", () => {
     const onStepDetailClick = mock((_id: string) => {});
     const steps: ToolCallCardStep[] = [bash("", "completed", "1s", "tc-a")];
@@ -583,8 +555,6 @@ describe("SubagentPhaseTimeline — clickable tool steps", () => {
     );
 
     fireEvent.click(getByTestId("subagent-phase-header"));
-    // The query renders as a single clickable tool pill (a button) that opens
-    // the nested detail — NOT the inline web-source anchors.
     const pill = getByTestId("tool-step-pill");
     expect(pill.tagName).toBe("BUTTON");
     expect(pill.textContent).toContain("best vector databases");
@@ -619,7 +589,7 @@ describe("SubagentPhaseTimeline — clickable tool steps", () => {
   });
 });
 
-describe("SubagentPhaseTimeline — web_search trailing query", () => {
+describe("SubagentPhaseTimeline - web_search trailing query", () => {
   test("an in-flight search shows the most recent query to the right of the divider", () => {
     const steps: ToolCallCardStep[] = [
       webSearch(
@@ -660,7 +630,7 @@ describe("SubagentPhaseTimeline — web_search trailing query", () => {
   });
 });
 
-describe("SubagentPhaseTimeline — web_search chips", () => {
+describe("SubagentPhaseTimeline - web_search chips", () => {
   test("a web_search step renders its results as favicon link chips when expanded", () => {
     const steps: ToolCallCardStep[] = [
       webSearch([
@@ -684,7 +654,6 @@ describe("SubagentPhaseTimeline — web_search chips", () => {
     const section = getByTestId("subagent-phase-section");
     expect(section.getAttribute("data-phase-label")).toBe("Searching the web");
 
-    // Collapsed by default — no chips.
     expect(queryAllByTestId("tool-step-pill").length).toBe(0);
 
     // Expanding reveals every result chip inline (no clamp): 2 + 1 = 3.
@@ -725,7 +694,7 @@ describe("SubagentPhaseTimeline — web_search chips", () => {
   });
 });
 
-describe("SubagentPhaseTimeline — phase grouping", () => {
+describe("SubagentPhaseTimeline - phase grouping", () => {
   test("contiguous same-phase steps collapse into one row", () => {
     const steps: ToolCallCardStep[] = [
       bash("ls", "completed", "1s", "tc-a"),
@@ -745,12 +714,10 @@ describe("SubagentPhaseTimeline — phase grouping", () => {
   // not expand the other.
   test("same-label phases with empty toolCallId expand/collapse independently", async () => {
     const steps: ToolCallCardStep[] = [
-      // First "Working" group — empty toolCallId on every step.
       bash("ls", "completed", "1s", ""),
       bash("pwd", "completed", "1s", ""),
       // Thinking step splits the timeline into two "Working" sections.
       thinking("Considering options"),
-      // Second "Working" group — also empty toolCallId.
       bash("cat x", "completed", "1s", ""),
       bash("cat y", "completed", "1s", ""),
     ];
@@ -775,13 +742,9 @@ describe("SubagentPhaseTimeline — phase grouping", () => {
     fireEvent.click(headerOf(working[0]!));
     expect(queryAllByTestId("phase-step-pill").length).toBe(2);
 
-    // Expanding the second "Working" row reveals its own 2 pills (4 total) —
-    // the two same-label phases are keyed independently.
     fireEvent.click(headerOf(working[1]!));
     expect(queryAllByTestId("phase-step-pill").length).toBe(4);
 
-    // Collapsing the first leaves the second's pills visible — the first row's
-    // pills animate closed, so await the exit transition removing just those two.
     fireEvent.click(headerOf(working[0]!));
     await waitFor(() =>
       expect(queryAllByTestId("phase-step-pill").length).toBe(2),
@@ -789,7 +752,7 @@ describe("SubagentPhaseTimeline — phase grouping", () => {
   });
 });
 
-describe("SubagentPhaseTimeline — controlled expand state", () => {
+describe("SubagentPhaseTimeline - controlled expand state", () => {
   // When `expandedKeys`/`onExpandedKeysChange` are supplied the parent owns the
   // expansion (so it can outlive an unmount): the component renders from the
   // prop and reports toggles instead of self-managing, and does not expand
@@ -837,21 +800,11 @@ describe("SubagentPhaseTimeline — controlled expand state", () => {
   });
 });
 
-describe("SubagentPhaseTimeline — row render isolation", () => {
-  // `SubagentPhaseRow` is `React.memo`-wrapped, and both the `toggle` callback
-  // and the parent's stable `onExpandedKeysChange` setter keep every prop a row
-  // receives reference-stable across an expand/collapse and across a no-op
-  // parent re-render. We count actual row renders by spying on
-  // `phaseHeaderStatus`, which each row calls exactly once at the top of its
-  // render — so the spy's call count is precisely the number of rows whose
-  // render function ran. `spyOn` + `mockRestore` is local to this test (it does
-  // NOT use `mock.module`), so it leaves no cross-file pollution.
+describe("SubagentPhaseTimeline - row render isolation", () => {
   function toolStep(id: string): ToolCallCardStep {
     return bash(id, "completed", "1s", `tc-${id}`);
   }
 
-  // Five phases: tool / thinking / tool / thinking / tool — each step kind
-  // change opens a new phase, so this yields five independent rows.
   const FIVE_PHASE_STEPS: ToolCallCardStep[] = [
     toolStep("a"),
     thinking("t1"),
@@ -863,11 +816,6 @@ describe("SubagentPhaseTimeline — row render isolation", () => {
   test("toggling one phase re-renders only that row; a no-op parent re-render re-renders zero rows", () => {
     const renderSpy = spyOn(phaseGroupedStepList, "phaseHeaderStatus");
     try {
-      // Harness owns the expanded state via a stable `setState` setter (the
-      // contract the real panel uses) and exposes a `forceRerender` that bumps
-      // unrelated state without touching the stable `steps` array — modelling a
-      // parent re-render driven by an `entry` identity bump that didn't change
-      // the projected steps.
       let forceRerender: () => void = () => {};
       function Harness() {
         const [expanded, setExpanded] = useState<Set<string>>(new Set());

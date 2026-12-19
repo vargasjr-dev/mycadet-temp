@@ -1,12 +1,3 @@
-/**
- * Tests for the CollapsibleNavSection component.
- *
- * Renders to static markup via `react-dom/server` and asserts on the
- * emitted HTML. Sections do not fold: there is no chevron, no trigger,
- * and no collapsed state to test — the tests below pin the fold's absence
- * as much as the header's own behavior.
- */
-
 import { describe, expect, test } from "bun:test";
 import { Clock } from "lucide-react";
 import { createElement } from "react";
@@ -177,16 +168,6 @@ describe("CollapsibleNavSection icon", () => {
   });
 });
 
-/**
- * The distance from a section's title to its first row is a sum of two
- * parts kept in different places — the header row's surplus height above
- * and below the title's line box, and the content's own top inset — so
- * each surface is asserted against the shared
- * {@link SIDEBAR_SECTION_TITLE_GAP} rather than against the inset it
- * happens to render. Without this either half can drift on its own and the
- * sections stop agreeing on where their first row sits, which is invisible
- * at each call site because every one of them passes the same props.
- */
 describe("CollapsibleNavSection title gap", () => {
   const contentStyle = (html: string) => {
     const content = html.slice(html.indexOf("sidebar-section-list"));

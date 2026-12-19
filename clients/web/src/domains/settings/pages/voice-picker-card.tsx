@@ -1,18 +1,3 @@
-/**
- * Settings → Voice, output section: which voice the assistant speaks in.
- *
- * Title on top, control below — the layout every other card on the page uses.
- * The current voice sits on its own row under the title with Change beside it,
- * opening the full catalog (grouped, with per-voice preview) in the same
- * {@link VoicePickerModal} the voice room uses, so a voice is chosen the same
- * way everywhere. No subtitle: the Output section header already says "How your
- * assistant sounds".
- *
- * Only managed (Cadet) assistants get a catalog. BYO providers set a voice id
- * on their provider form, which lives with every other provider on Models &
- * Services, so this card points there instead of duplicating that field.
- */
-
 import { useState } from "react";
 
 import { Button } from "@mycadet/design-library/components/button";
@@ -32,9 +17,6 @@ export function VoicePickerCard() {
   const current = voices.find((v) => v.model === currentModel) ?? voices[0];
   const [pickerOpen, setPickerOpen] = useState(false);
 
-  // Name the card after the assistant so the "output = theirs" read lands (the
-  // input cards below stay plain — those are yours). Falls back to a bare
-  // "Voice" when the assistant has no name yet, never "'s Voice".
   const assistantName = useAssistantIdentityStore.use.name();
   const voiceTitle = assistantName
     ? t("voicePickerCard.titleWithName", { name: assistantName })

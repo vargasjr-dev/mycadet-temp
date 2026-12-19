@@ -67,10 +67,6 @@ mock.module("@/domains/chat/transcript/document-reopen-link", () => ({
   ),
 }));
 
-// ---------------------------------------------------------------------------
-// Subjects under test — imported AFTER mocks are registered.
-// ---------------------------------------------------------------------------
-
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
@@ -270,15 +266,6 @@ describe("Transcript avatar slot", () => {
     expect(html).toContain("AVATAR_SLOT_MARKER");
   });
 
-  // Codex P2 #1 regression. When `renderAvatar` is provided but there is
-  // NO anchor message (assistant-only history — e.g. a recovered conversation
-  // whose user message was lost, or the onboarding-only state), the latest-
-  // edge wrapper must not apply `minHeight: viewportMinHeight`. If it did,
-  // the wrapper would occupy a full viewport-height region after the last
-  // history item, and the bottom-pin scroll on conversation switch (see
-  // `595071cbb1 — scroll to bottom on transcript container DOM attach`)
-  // would land on blank space + the avatar instead of on the actual latest
-  // assistant message.
   test("renderAvatar with no anchor: latest-edge wrapper does NOT apply viewport-height min-height", () => {
     const items: TranscriptItem[] = [
       assistantMessage("a1", "LATEST_ASSISTANT_MSG"),
@@ -316,11 +303,6 @@ describe("Transcript avatar slot", () => {
     expect(html).toContain("min-height");
   });
 
-  // Layout invariant: the avatar must sit directly below the response
-  // items, NOT below the `flex-1` spacer. With anchor + avatar, the spacer
-  // pushes the latest-edge sentinel to the bottom of the viewport — but
-  // the avatar must stay attached to the assistant's content, not get
-  // pushed away with the sentinel.
   test("renderAvatar with anchor: avatar appears BEFORE the flex-1 spacer", () => {
     const items: TranscriptItem[] = [
       userMessage("u1", "ANCHOR_MARKER"),
@@ -363,7 +345,6 @@ describe("Transcript avatar slot", () => {
     );
 
     expect(html).toContain('data-latest-assistant-avatar="true"');
-    // No spacer in the no-anchor case — avatar sits inline.
     expect(html).not.toContain('data-latest-edge-spacer="true"');
   });
 
@@ -385,20 +366,6 @@ describe("Transcript avatar slot", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Codex P2 #2 regression — DOM identity across no-anchor → anchor transition.
-//
-// The latest-edge wrapper has unkeyed conditional children. Codex's review
-// claimed that inserting `<LatestTurnRow>` at slot 0 (was `false`) would
-// cause React to "reconcile the following <div>s by index", reusing the
-// current avatar wrapper as the spacer and remounting `ChatAvatar`, replaying
-// the entrance-spring animation. Empirically that does NOT happen — React's
-// reconciler tracks `fiber.index` (the OLD render's position), so the
-// existing avatar fiber at fiber.index=2 still matches newIdx=2 even after
-// the conditional slot 0 lights up. This test locks in the correct behavior
-// so a future refactor (e.g. reordering siblings, changing the conditional
-// shape) doesn't silently regress.
-// ---------------------------------------------------------------------------
 describe("Transcript no-anchor → anchor transition preserves avatar DOM identity", () => {
   afterEach(() => {
     cleanup();
@@ -452,9 +419,6 @@ describe("Transcript no-anchor → anchor transition preserves avatar DOM identi
       );
     });
 
-    // CRITICAL: ChatAvatar must NOT have been unmounted + remounted.
-    // If it had, entrance-spring state would replay on every first-turn
-    // landing — exactly the flicker this PR is preventing.
     expect(avatarMountCount).toBe(1);
     expect(avatarUnmountCount).toBe(0);
 

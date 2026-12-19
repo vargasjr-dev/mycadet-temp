@@ -168,16 +168,6 @@ export interface BuildInspectorExportBatchedOptions {
   signal?: AbortSignal;
 }
 
-/**
- * Concurrency-limited variant of {@link buildInspectorExportZipBlob}.
- *
- * The original export issued one `Promise.all` over every log for provider
- * payloads and a second over every log for normalized sections — so a
- * conversation with N calls fired up to 2·N simultaneous requests (≈2k for a
- * 1k-call conversation), hammering the daemon. This version pulls both phases
- * through a fixed-size worker pool (default 10) and reports progress so the UI
- * can show a determinate progress bar instead of an open-ended spinner.
- */
 export async function buildInspectorExportZipBlobBatched(
   context: LlmContextResponse,
   {
@@ -202,7 +192,6 @@ export async function buildInspectorExportZipBlobBatched(
   };
   onProgress?.({ completed, total });
 
-  // Phase 1 — raw provider payloads, one per log.
   const payloads = await mapWithConcurrency(
     context.logs,
     concurrency,
@@ -214,7 +203,6 @@ export async function buildInspectorExportZipBlobBatched(
     signal,
   );
 
-  // Phase 2 — normalized sections, only for logs that lack them inline.
   const sectionsByLogId = new Map<
     string,
     Pick<LLMRequestLogEntry, "requestSections" | "responseSections">
@@ -379,5 +367,5 @@ function prettyJson(value: unknown): string {
 }
 
 function buildReadme(): string {
-  return `# LLM Inspector Export\n\nThis archive separates the inspector data into human/debug context and provider raw payloads.\n\n## Folders\n\n- \`conversation/actual-user-messages.json\` — user-authored message sections extracted from the normalized request context. This is the human conversation layer.\n- \`normalized-context/calls/<call>/\` — provider-normalized request/response sections plus summary metadata, matching the Prompt / Response / Overview tabs.\n- \`provider-payloads/calls/<call>/\` — raw request and response JSON sent to and received from the LLM provider.\n- \`memory/\` — memory recall and memory-v2 activation snapshots shown in the Memory tab.\n- \`manifest.json\` — export metadata and call directory index.\n\nUse \`conversation/actual-user-messages.json\` when you need to inspect what the user actually said. Use \`provider-payloads/\` when you need to debug the exact provider API envelope.\n`;
+  return `# LLM Inspector Export\n\nThis archive separates the inspector data into human/debug context and provider raw payloads.\n\n## Folders\n\n- \`conversation/actual-user-messages.json\` - user-authored message sections extracted from the normalized request context. This is the human conversation layer.\n- \`normalized-context/calls/<call>/\` - provider-normalized request/response sections plus summary metadata, matching the Prompt / Response / Overview tabs.\n- \`provider-payloads/calls/<call>/\` - raw request and response JSON sent to and received from the LLM provider.\n- \`memory/\` - memory recall and memory-v2 activation snapshots shown in the Memory tab.\n- \`manifest.json\` - export metadata and call directory index.\n\nUse \`conversation/actual-user-messages.json\` when you need to inspect what the user actually said. Use \`provider-payloads/\` when you need to debug the exact provider API envelope.\n`;
 }

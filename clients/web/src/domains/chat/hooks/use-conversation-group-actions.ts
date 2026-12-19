@@ -191,9 +191,6 @@ export function useConversationGroupActions({
           path: { assistant_id: assistantId, groupId },
         });
       } catch {
-        // Full rollback not possible — the group's prior state is destroyed
-        // by `deleteGroupAndResetConversations`. Invalidate both caches so
-        // TanStack refetches the server-authoritative state.
       } finally {
         void invalidateConversationQueries(queryClient, assistantId);
         void queryClient.invalidateQueries({ queryKey: groupsKey });

@@ -119,25 +119,8 @@ import { workspaceFileContentGet } from "@/generated/daemon/sdk.gen";
 import { saveFile } from "@/runtime/native-file";
 import { useInspectAvailable } from "@/domains/chat/inspector/use-inspect-available";
 
-/**
- * Word-fade cutoff for the streaming trailing text group. The fade wraps
- * every word in a span, and each ~30fps reveal commit re-reconciles the whole
- * group, so cost grows with group length: benchmarked (happy-dom, M-series)
- * at ~1.6ms/commit for a 2k-char group and ~4.8ms at 8k — comfortably inside
- * the 33ms commit budget — but ~14ms avg / 27ms p95 at 24k. Past this cutoff
- * the group streams without the per-word fade (reveal smoothing still
- * applies), trading polish for headroom on outlier-length messages.
- */
 const STREAM_WORD_FADE_MAX_CHARS = 12000;
 
-/**
- * Prose inside the "Earlier activity" disclosure. It is superseded by the final
- * response, so it drops to the size of the activity rows around it (they are
- * off-scale 13px too) and to the secondary tone — the revealed run reads as
- * context rather than a second answer.
- *
- * typography: off-scale — matches `SingleActivity`'s 13px inline rows.
- */
 const COLLAPSED_MARKDOWN_CLASS =
   "text-[13px] leading-[20px] text-[var(--content-secondary)]";
 
@@ -150,17 +133,6 @@ function safeDecodeURIComponent(value: string): string {
   }
 }
 
-/**
- * Renders a `DisplayMessage`'s body by walking its unified `contentBlocks`
- * projection — grouped by `groupContentBlocks`. Each block embeds its own
- * referent, so there are no positional resolvers: text comes straight off the
- * block, thinking text and timing off the block, tool calls off
- * `block.toolCall`, and surfaces off `block.surface` (narrowed to the display
- * `Surface` via `wireSurfaceToDisplay`). Leaf components and visual chrome
- * (single/multi activity cards, surface router, user bubbles, attachments,
- * subagent cards, Slack attribution, hover actions) live in
- * `transcript-message-body-shared`.
- */
 export function TranscriptMessageBody({
   message,
   cameraFrames,
@@ -318,7 +290,6 @@ export function TranscriptMessageBody({
       ? () => onForkConversation(actionMessageId)
       : undefined;
   const inspectMessageId = message.id;
-  // Hidden while llm request logging is off — nothing is recorded to inspect.
   const inspectHandler =
     inspectAvailable && inspectMessageId && onInspectMessage
       ? () => onInspectMessage(inspectMessageId)
@@ -328,23 +299,9 @@ export function TranscriptMessageBody({
   const [longPressOpen, setLongPressOpen] = useState(false);
   const longPressFiredRef = useRef(false);
 
-  // Assistant messages own the long-press for quote-reply text selection
-  // (see resolve-assistant-selection.ts / useNativeQuoteReply). Suppressing the
-  // action sheet there — rather than racing it at the long-press threshold —
-  // keeps the two from competing: a long-press on assistant text selects it for
-  // Reply, and the sheet never opens. The sheet still arms on user/tool
-  // messages, which have no selection affordance.
   const isAssistant = message.role === "assistant";
   const longPressHandlers = useLongPress(
     () => {
-      // Set the suppression flag so the compatibility click the browser emits
-      // on the following touchend (see handleBubbleClick) is swallowed rather
-      // than toggling the inline trailer / opening a Slack URL behind the sheet.
-      // The flag is cleared by that click, or — if the click is swallowed by
-      // native long-press handling or routed to the portaled sheet — when the
-      // sheet closes (handleLongPressOpenChange). It is deliberately NOT expired
-      // on a timer: a timer set from activation could fire before the compat
-      // click on a long hold, letting that click through as a real tap.
       longPressFiredRef.current = true;
       setLongPressOpen(true);
     },
@@ -390,21 +347,8 @@ export function TranscriptMessageBody({
   );
   const byToolUseId = useSubagentStore.use.byToolUseId();
   const byToolUseIdWf = useWorkflowStore.use.byToolUseId();
-  // The failed `acp_spawn` (if any) that raised the ephemeral "Connect Claude
-  // Code" prompt. Read from the interaction store — not the tool-call
-  // `errorCode` field — so the affordance survives a `/messages` reseed that
-  // strips the marker; matched to a tool call by id below so it renders under
-  // the right activity group.
   const acpConnectToolUseId =
     useInteractionStore.use.pendingAcpConnect()?.toolUseId ?? null;
-  // The runIds in THIS message whose `run_workflow` chip is suppressed in favor
-  // of an inline card ("card-backed"). Subscribed via a narrowed selector that
-  // returns a stable key, so the message re-renders only when a card's
-  // backed-state flips — an entry appears, or hydration definitively fails —
-  // never on every leaf event, honoring the store's reference-stability
-  // discipline. A failed call (no runId), a retention-pruned run (404), or a
-  // transient hydration failure is NOT card-backed: its tool result keeps
-  // rendering instead of vanishing behind a card with no entry to show.
   const cardBackedKey = useWorkflowStore(
     useCallback(
       (s) =>
@@ -419,12 +363,6 @@ export function TranscriptMessageBody({
     [cardBackedKey],
   );
   const byToolUseIdAcp = useAcpRunStore.use.byToolUseId();
-  // The acpSessionIds in THIS message whose `acp_spawn` chip is suppressed in
-  // favor of an inline card ("card-backed"). Subscribed via a narrowed selector
-  // returning a stable key so the message re-renders only when a card's backing
-  // flips (an entry appears) — never on every leaf event. A failed call (no id)
-  // or a run with no store entry is NOT card-backed: its tool result keeps
-  // rendering instead of vanishing behind a card with nothing to show.
   const cardBackedAcpKey = useAcpRunStore(
     useCallback(
       (s) => {
@@ -576,14 +514,6 @@ export function TranscriptMessageBody({
     if (pending.attachment) {
       void downloadAttachment(pending.attachment, assistantId);
     } else if (pending.workspacePath) {
-      // Fallback for files not registered as message attachments — e.g.
-      // files linked only inside component/surface HTML. The daemon's
-      // cleanAssistantContent only extracts cadet:// links from assistant
-      // TEXT blocks, not from dynamic_page surface HTML, so a file cited
-      // only in a component never becomes an attachment. Fetch it by path
-      // from the workspace file content endpoint instead — the same route
-      // the workspace browser uses. Inlined here to avoid a cross-domain
-      // import (chat -> workspace).
       const { workspacePath, filename } = pending;
       void (async () => {
         try {
@@ -917,10 +847,6 @@ export function TranscriptMessageBody({
     );
   };
 
-  // Render one `activity` group (a contiguous thinking + tool run) into its
-  // combined `MultiActivityGroup`, a lone inline link, or a bare thinking
-  // `SingleActivity` — mirroring the legacy interleaved branch but reading
-  // referents straight off the grouped blocks.
   const renderActivityGroup = (
     items: ContentBlockActivityItem[],
     key: string,
@@ -1007,9 +933,6 @@ export function TranscriptMessageBody({
         </Fragment>
       );
     }
-    // No renderable tool call — render the combined thinking as a minimal
-    // inline thinking `SingleActivity`, plus any spawn cards. A trailing run
-    // reads as still-streaming only while the row is live.
     const combinedThinking = thinkingContents.join("\n");
     const showThinking = combinedThinking || (isStreaming && isLastGroup);
     return (
@@ -1149,12 +1072,6 @@ export function TranscriptMessageBody({
     return activityHasDedicatedCard(group.items, isCardBacked);
   };
 
-  /**
-   * Timeline glyph for one group inside an "Earlier activity" disclosure: the
-   * first renderable step's icon, a globe for a web run (`deriveStepLabel`
-   * covers non-web tools only), a brain for a thinking-only run, and none for
-   * prose — which keeps its gutter slot but shows no glyph.
-   */
   const disclosureIconForGroup = (
     group: (typeof groups)[number],
   ): IconName | undefined => {
@@ -1195,9 +1112,6 @@ export function TranscriptMessageBody({
       ) {
         return null;
       }
-      // `useSmoothStreamText` returns the target string itself (identity,
-      // not a copy) once the reveal has drained the backlog — that identity
-      // check is what flips the sweep from "revealing" to "caughtUp".
       const fadeMode =
         isSmoothedTrailing && group.text.length <= STREAM_WORD_FADE_MAX_CHARS
           ? smoothedTrailingText === group.text
@@ -1325,9 +1239,6 @@ export function TranscriptMessageBody({
       activityHasDedicatedCard(group.items, isCardBacked) ||
       activityItemsToCardData(group.items).toolCalls.some(
         (toolCall) =>
-          // An ask_question keeps its row even when its record is empty (the
-          // card draws nothing there and the raw chip falls back) — the
-          // question and the reader's answer are conversation content.
           toolCall.name === "ask_question" ||
           toolCall.pendingConfirmation !== undefined ||
           acpConnectToolUseId === toolCall.id ||

@@ -117,7 +117,7 @@ describe("spawnRun", () => {
     expect(entry.events).toEqual([]);
   });
 
-  it("is idempotent — a replayed spawn with the same id is ignored", () => {
+  it("is idempotent - a replayed spawn with the same id is ignored", () => {
     spawn();
     spawn({ agent: "replayed", startedAt: NOW + 5000 });
 
@@ -179,7 +179,7 @@ describe("spawnRun", () => {
     expect(getState().orderedIds).toEqual(["acp-a", "acp-b", "acp-c"]);
   });
 
-  it("resumes a terminal run — clears terminal fields, marks running, keeps events", () => {
+  it("resumes a terminal run - clears terminal fields, marks running, keeps events", () => {
     spawn();
     getState().receiveEvent({
       acpSessionId: "acp-1",
@@ -545,7 +545,6 @@ describe("appendLocalMarker", () => {
   it("appends a marker without advancing the high-water mark", () => {
     spawn();
     const store = getState();
-    // Catch the client up to seq N — the normal steer-time case.
     store.receiveEvent({
       acpSessionId: "acp-1",
       event: event({ seq: 5, content: "a" }),
@@ -575,7 +574,7 @@ describe("appendLocalMarker", () => {
     );
   });
 
-  it("does not coalesce into an adjacent real message — uses a unique messageId", () => {
+  it("does not coalesce into an adjacent real message - uses a unique messageId", () => {
     spawn();
     const store = getState();
     store.receiveEvent({
@@ -593,7 +592,7 @@ describe("appendLocalMarker", () => {
     expect(events[1]!.messageId).not.toBe("m-1");
   });
 
-  it("keeps the next real daemon event after a marker — it is not dropped by the dedup gate", () => {
+  it("keeps the next real daemon event after a marker - it is not dropped by the dedup gate", () => {
     spawn();
     const store = getState();
     // Client is caught up at seq N when the steer fires.
@@ -689,7 +688,6 @@ describe("removeLocalMarker", () => {
       markerId: "x",
     });
 
-    // Same array reference — no state churn when nothing matched.
     expect(getState().byId["acp-1"]!.events).toBe(before);
   });
 });
@@ -1318,7 +1316,7 @@ describe("seedFromHistory", () => {
     expect(entry.modelRevision).toBe(2);
   });
 
-  it("is idempotent — re-seeding the same entry does not duplicate ordered ids", () => {
+  it("is idempotent - re-seeding the same entry does not duplicate ordered ids", () => {
     const entry = historyEntry({ acpSessionId: "acp-h1" });
     getState().seedFromHistory([entry]);
     getState().seedFromHistory([entry]);

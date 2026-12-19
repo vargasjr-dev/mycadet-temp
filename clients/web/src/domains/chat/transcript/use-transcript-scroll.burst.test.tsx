@@ -1,24 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/**
- * Regression tests for the load-older burst bug.
- *
- * Bug: when the user scrolls to the top, the browser fires many scroll
- * events (~60/sec). Each one was independently calling `onLoadOlder()`
- * because the `isLoadingOlder` prop took a React commit + useEffect to
- * propagate into the hook's `latestRef` mirror — by the time the lock
- * landed, 5–20 events had already fired, overwriting `savedAnchorRef`
- * with progressively different scrollTop values and producing jittery
- * scroll restoration after the prepend.
- *
- * Fix: synchronous `loadOlderInFlightRef` that flips true the moment
- * we fire, gating subsequent triggers within the same gesture, and a
- * mirror useEffect that syncs from the prop on settle.
- *
- * These tests mount the real hook against a fake scroll element and
- * dispatch real DOM scroll events — the pure-function test suite in
- * `use-transcript-scroll.test.ts` cannot catch this class of bug
- * because it never exercises the latestRef commit timing.
- */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
@@ -89,7 +69,7 @@ function makeMessageItem(key: string): TranscriptItem {
 
 // ---------------------------------------------------------------------------
 
-describe("useTranscriptScroll — load-older burst regression", () => {
+describe("useTranscriptScroll - load-older burst regression", () => {
   beforeEach(() => {
     // Make sure each test owns a clean DOM.
     document.body.innerHTML = "";
@@ -218,9 +198,6 @@ describe("useTranscriptScroll — load-older burst regression", () => {
     });
     expect(onLoadOlderCalls).toBe(1);
 
-    // Page lands: items prepended, isLoadingOlder flips back to false.
-    // Scroll restoration would normally bump scrollTop away from the
-    // top — simulate that here so the next burst is at the new top.
     const itemsAfterPrepend: TranscriptItem[] = [
       makeMessageItem("m0"),
       ...items,
@@ -318,27 +295,6 @@ describe("useTranscriptScroll — load-older burst regression", () => {
   });
 
   test("isLoadingOlder transition without items change does not auto-fire onLoadOlder", () => {
-    // Bug repro: parent's `transcriptPagination.isLoadingOlder` mirror
-    // useEffect runs at urgent priority while `setMessages` runs inside
-    // `startTransition` (in `use-conversation-history.ts`). That can
-    // produce an intermediate commit where `isLoadingOlder` transitions
-    // true→false BEFORE the older-page items have prepended. The
-    // previous items-effect implementation listed `isLoadingOlder` in
-    // its dep array, so this intermediate commit re-fired the effect
-    // even though items hadn't changed — and the body would:
-    //   - release the in-flight lock,
-    //   - have `decideItemsChangeAction` return "anchor-correct" on a
-    //     key still present in the unchanged list (consuming
-    //     `savedAnchorRef` on a heightDelta=0 no-op), and
-    //   - re-classify + chain-load fire `onLoadOlder()` again because
-    //     the user is still near the top and the lock just released.
-    // Result: scrolling to the top loads older pages two-at-a-time.
-    //
-    // Fix: trim items-effect deps to `[items, conversationId, ...]`
-    // only, move the lock-release into its own `useLayoutEffect`
-    // keyed on `isLoadingOlder`, and read other mutable values via
-    // `latestRef`. An `isLoadingOlder` transition no longer reaches
-    // the items-effect at all.
     let onLoadOlderCalls = 0;
     const scrollEl = createScrollElement({
       scrollTop: 30,
@@ -393,10 +349,6 @@ describe("useTranscriptScroll — load-older burst regression", () => {
       onLoadOlder,
     });
 
-    // Parent flips loading off BEFORE the items have prepended (the
-    // urgent vs. transition priority split). scrollTop is still 30 —
-    // no anchor restoration could possibly have happened because no
-    // items changed. The hook must NOT auto-fire onLoadOlder here.
     rerender({
       transcriptRef: transcriptRef as any,
       items,
@@ -682,8 +634,6 @@ describe("useTranscriptScroll — load-older burst regression", () => {
       onLoadOlder,
     });
 
-    // No reveal step anymore (the session groups are gone): the prepend
-    // correction lands immediately — the saved top plus the height delta.
     expect(scrollEl.scrollTop).toBe(400);
   });
 });

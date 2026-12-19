@@ -54,15 +54,6 @@ export function selectableConnectionProvidersForAssistant(): ConnectionProvider[
   return [...CONNECTION_PROVIDERS];
 }
 
-/**
- * Profile providers a set of connections can dispatch through, in
- * canonical picker order. A connection backs its own `provider`; the
- * Cadet Cloud connection surfaces as a single "Cadet" entry (listed
- * first) rather than expanding into the upstreams it routes to — which
- * provider actually serves a Cadet model is an implementation detail users
- * never see. A BYOK provider (e.g. Anthropic) still surfaces for a user who
- * entered that key.
- */
 export function providersServedByConnections(
   connections: ProviderConnection[],
 ): ConnectionProvider[] {

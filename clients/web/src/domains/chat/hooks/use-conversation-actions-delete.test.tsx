@@ -121,7 +121,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe("handleDeleteConversation — optimistic update", () => {
+describe("handleDeleteConversation - optimistic update", () => {
   test("removes the row from the list cache before the API resolves", async () => {
     const conv = makeConversation({ conversationId: "conv-1" });
     const other = makeConversation({ conversationId: "conv-2" });

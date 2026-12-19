@@ -1,14 +1,3 @@
-/**
- * Web sound playback manager.
- *
- * Mirrors the macOS `SoundManager` so the web client honours the same
- * globalEnabled, per-event enabled, and volume semantics. The pool of
- * sounds for an event plays in random order — when the pool is empty or
- * the referenced file cannot be loaded, a short synthesised "blip" is
- * played via the Web Audio API as a parity fallback for the macOS
- * default Tink.
- */
-
 import { fetchSoundFile } from "@/lib/sounds/api";
 import {
   type SoundEventId,

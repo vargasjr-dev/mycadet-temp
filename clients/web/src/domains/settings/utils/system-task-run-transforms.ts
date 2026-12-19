@@ -32,17 +32,12 @@ const SKIP_REASON_LABELS: Record<string, string> = {
   quiesced: "assistant was shutting down",
 };
 
-/**
- * Detail text for runs that never executed: skipped runs surface why the
- * guard skipped them, missed runs explain the gap. Executed runs return null
- * — their detail line is duration and cost.
- */
 function unexecutedRunText(run: AnySystemTaskRun): string | null {
   if (run.status === "missed") {
     return "Missed while the assistant was offline";
   }
   if ("skipReason" in run && run.skipReason) {
-    return `Skipped — ${SKIP_REASON_LABELS[run.skipReason] ?? run.skipReason}`;
+    return `Skipped - ${SKIP_REASON_LABELS[run.skipReason] ?? run.skipReason}`;
   }
   return null;
 }

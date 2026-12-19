@@ -55,7 +55,6 @@ const CONVERSATION_LIST_LOAD_FAILED_CODE = "CONVERSATION_LIST_LOAD_FAILED";
 
 interface UseConversationLoaderParams {
   // Identity / routing
-  /** The active assistant — always defined within the web bundle. */
   assistantId: string;
   activeConversationId: string | null;
   /** Conversation id from the URL path param (e.g. `/assistant/conversations/:conversationId`). */
@@ -177,23 +176,6 @@ export function useConversationLoader({
     }
   }, [conversationListError]);
 
-  // -------------------------------------------------------------------------
-  // Banner consumer
-  //
-  // Raise the conversation-list load-failed banner only when (a) the query
-  // is in error state AND (b) we have no cached data to fall back on. A
-  // refetch failure that leaves the previous `data` intact is a *refresh*
-  // failure, not a load failure — the user is still looking at a
-  // populated UI, so there is nothing useful to say.
-  //
-  // When the query recovers (data arrives), clear any prior load-failed
-  // banner. Other error codes are left untouched.
-  //
-  // A failure inside the resume grace window is held back: the refetch that
-  // fires when the client returns from the background often fails transiently
-  // against a still-waking pod. The banner surfaces once the window expires
-  // and the query is still in error with nothing cached.
-  // -------------------------------------------------------------------------
   const isResumeGraceActive = useResumeGrace();
   useEffect(() => {
     const isAuthFail =

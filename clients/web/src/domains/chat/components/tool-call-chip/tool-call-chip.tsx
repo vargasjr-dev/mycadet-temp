@@ -128,20 +128,6 @@ function StatusIcon({
   );
 }
 
-/**
- * Inline confirmation card rendered inside the expanded tool call panel
- * when `toolCall.pendingConfirmation` is set.
- *
- * Layout mirrors the Figma spec (New App / node 6648:95696):
- *   - meta line: "Confirmation required · <activity>" (small, secondary)
- *   - the human-readable ask (`description`, falling back to `riskReason`)
- *     as the prominent body
- *   - left-aligned Allow (split when allowlist options exist) + Deny
- *   - a divider, then a small tertiary "Show Details" disclosure
- *
- * The risk badge is intentionally absent — the risk assessment lives in the
- * rule editor / detail surfaces, and the ask itself carries the severity.
- */
 export function InlineConfirmationCard({
   toolCall,
   isSubmitting,
@@ -179,7 +165,6 @@ export function InlineConfirmationCard({
     >
       {/* Meta line + ask */}
       <div className="flex w-full flex-col gap-2">
-        {/* typography: off-scale — 12px meta line per the Figma spec */}
         <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-[var(--content-secondary)]">
           <span className="shrink-0 whitespace-nowrap">
             {t("toolCallChip.confirmationRequired")}
@@ -198,8 +183,6 @@ export function InlineConfirmationCard({
         )}
       </div>
 
-      {/* Actions — left-aligned. Allow splits into Allow | ⌄ when allowlist
-          options exist; the chevron opens the "Allow & Create Rule" menu. */}
       <div className="flex items-start gap-2">
         {offersRule && onAllowAndCreateRule ? (
           <div className="flex">
@@ -259,7 +242,6 @@ export function InlineConfirmationCard({
             type="button"
             onClick={() => setShowDetails(!showDetails)}
             aria-expanded={showDetails}
-            // typography: off-scale — 11px tertiary disclosure per the Figma spec
             className="flex items-center gap-1 self-start text-[11px] font-medium text-[var(--content-tertiary)] transition-colors hover:text-[var(--content-secondary)]"
           >
             {showDetails
@@ -270,7 +252,6 @@ export function InlineConfirmationCard({
             />
           </button>
 
-          {/* Details content — single formatted input block matching macOS codePreviewBlock */}
           {showDetails && confirmation.input && (
             <div className="max-h-[220px] overflow-y-auto rounded bg-[var(--surface-base)] p-2">
               <pre className="whitespace-pre-wrap break-words font-mono text-body-small-default text-[var(--content-secondary)]">
@@ -301,10 +282,6 @@ export function ToolCallChip({
     },
     [toolCall.id],
   );
-  // Per-chip submission state. Each tool call that is awaiting a confirmation
-  // renders its own inline card and tracks its own in-flight Allow/Deny, so a
-  // second confirmation outstanding in the same turn stays independently
-  // actionable (tools run via Promise.all — two prompts can overlap).
   const [isSubmittingConfirmation, setIsSubmittingConfirmation] =
     useState(false);
   // `status` is not stored; the chip only needs the two booleans it branches
@@ -347,11 +324,6 @@ export function ToolCallChip({
       (toolCall.result !== undefined ||
         Object.keys(toolCall.input).length > 0));
 
-  // Auto-expand on the false→true transition of pendingConfirmation so the
-  // inline approve/deny card is immediately visible. Initialized to `false`
-  // so a chip that mounts with a pending confirmation expands immediately.
-  // Tracks the previous value to fire only on the transition — this lets the
-  // user manually collapse without the effect re-expanding it every render.
   const prevPendingRef = useRef(false);
   useEffect(() => {
     const wasPending = prevPendingRef.current;
@@ -423,8 +395,6 @@ export function ToolCallChip({
           const badge = getRiskBadgeStyle(displayLevel);
           const isWorkspace = displayLevel === "workspace";
 
-          // For workspace chips, skip provenance — the chip itself is the provenance indicator.
-          // For normal badges, check wasExpected against the original riskLevel.
           const unexpected =
             !isWorkspace &&
             !wasExpected(
@@ -463,7 +433,6 @@ export function ToolCallChip({
                   matchedTrustRuleId: toolCall.matchedTrustRuleId,
                 });
               }}
-              // typography: off-scale — compact risk badge pill
 
               className={`${embedded ? "" : "ml-auto "}max-w-[45%] shrink-0 truncate rounded-full px-2 py-0.5 text-[11px] font-medium leading-tight ${badge.bg} ${badge.text} ${badge.border ?? ""} ${onOpenRuleEditor ? "cursor-pointer hover:opacity-80" : "cursor-default"}`}
               title={displayLabel}
@@ -495,8 +464,6 @@ export function ToolCallChip({
 
   const detailsPanel = (
     <>
-      {/* Inline confirmation card — rendered per-chip directly from
-          tc.pendingConfirmation so overlapping confirmations are each visible. */}
       {hasPendingConfirmation && (
         <InlineConfirmationCard
           toolCall={toolCall}

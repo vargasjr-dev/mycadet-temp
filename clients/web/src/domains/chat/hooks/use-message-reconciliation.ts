@@ -68,9 +68,6 @@ export interface ReconcileActiveConversationResult {
   changed: boolean;
   /** Number of messages the server view has beyond the local view. */
   messagesAdded: number;
-  /** Whether the server's view of the current turn shows assistant progress
-   *  beyond what the local view has — i.e., genuine new content the
-   *  silent-stall caused us to miss, not just bookkeeping diffs. */
   assistantProgress: boolean;
 }
 
@@ -120,9 +117,6 @@ export function useMessageReconciliation({
     }
   }, []);
 
-  // The transcript the user currently sees: the materialized snapshot overlaid
-  // with the client's optimistic sends — the same union `useTranscriptMessages`
-  // renders. Compared against the server snapshot to detect missed content.
   const currentLocalView = useCallback((): DisplayMessage[] => {
     const { snapshot, optimisticSends } = useChatSessionStore.getState();
     return selectTranscriptMessages(snapshot?.messages ?? [], optimisticSends);
@@ -151,7 +145,6 @@ export function useMessageReconciliation({
         return { changed: false, assistantProgress: false, messagesAdded: 0 };
       }
 
-      // Advance the local seq frontier — we've observed this server snapshot.
       recordLocalSeq(conversationId, serverSeq, issuedGeneration);
 
       const localView = currentLocalView();
@@ -207,11 +200,6 @@ export function useMessageReconciliation({
       const serverClearedProcessing =
         serverProcessing === false && localSnapshotProcessing !== false;
 
-      // Refresh the single source — history flows into the query cache and the
-      // transcript (its union with the live turn) re-renders. No client-side
-      // merge: the server snapshot is authoritative for persisted history. A
-      // reseed also carries the fresh `processing: false` onto the snapshot, so
-      // a server-cleared turn reconciles through the same path as new content.
       if (changed || authoritative || serverClearedProcessing) {
         const assistantId =
           useStreamStore.getState().streamContext?.assistantId ?? null;
@@ -297,28 +285,6 @@ export function useMessageReconciliation({
           issuedGeneration,
         );
 
-      // Reconcile turn state: only fire the silent-stall rescue when ALL
-      // of these hold:
-      //   - `changed`: the server snapshot carries content the local view
-      //     doesn't have. Without this gate the rescue would fire on every
-      //     sync-tag reconcile that lands mid-stream, because
-      //     `assistantProgress` returns true the moment we have a
-      //     local-streaming row matched to a server row — that's the exact
-      //     normal mid-stream state, not a stuckness signal.
-      //   - `assistantProgress`: server-confirmed evidence that the
-      //     assistant turn produced output (matched row with newer
-      //     content, or an additional assistant message). Gates out
-      //     refetches that only e.g. assigned an id to an optimistic
-      //     user row.
-      //   - Same turn id we snapshotted at fetch time, and the store
-      //     still says we're sending.
-      //
-      // The case where SSE missed the terminal event but the server's
-      // persisted view already matches what local rendered (`changed`
-      // false) is handled separately, upstream: `reconcileFromServerDetailed`
-      // adopts the server's `processing: false` onto the snapshot, and the
-      // `snapshotProcessing` CLOSE-gate in `shouldShowThinkingIndicator`
-      // settles the indicator without a content diff.
       const wasStuck =
         changed &&
         assistantProgress &&
@@ -326,14 +292,6 @@ export function useMessageReconciliation({
         isSending(useTurnStore.getState().phase) &&
         useTurnStore.getState().activeTurnId === snapshotTurnId;
       if (wasStuck) {
-        // The rescue must clear BOTH the turn-store (so the local
-        // lifecycle becomes idle) AND the conversation-level processing
-        // key (so `isAssistantBusy` and the sidebar processing dot
-        // can settle). `endTurn` does both atomically — without that
-        // pairing the rescue would leave `activeConversationIsProcessing`
-        // stuck because the graduation effect in `useAttentionTracking`
-        // explicitly skips the active conversation, making this the
-        // only path that clears it when SSE drops the terminal event.
         endTurn({
           conversationId: snapshotConversationId,
           reason: "rescued",
@@ -411,17 +369,9 @@ export function useMessageReconciliation({
         ) {
           return empty;
         }
-        // If the epoch changed during the fetch (e.g. page went hidden
-        // and back), this reconciliation is stale — bail out.
         if (useStreamStore.getState().streamEpoch !== snapshotEpoch) {
           return empty;
         }
-        // Pair the snapshot with the daemon's buffered event tail above its
-        // anchor BEFORE reconciling: the reconcile invalidates history, and
-        // the reseed replay reads the client event ring — priming it first
-        // lets the reseed fold events the live connection never delivered
-        // (snapshot at anchor + log from anchor), instead of trusting the
-        // snapshot alone. No-op below the events-tail floor.
         await ingestServerEventsTail(
           ctx.assistantId,
           ctx.conversationId,

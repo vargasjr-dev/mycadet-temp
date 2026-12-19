@@ -34,11 +34,7 @@ function makeRaw(
   } as RawConversationSummary;
 }
 
-// ---------------------------------------------------------------------------
-// toConversation — field mapping
-// ---------------------------------------------------------------------------
-
-describe("toConversation — field mapping", () => {
+describe("toConversation - field mapping", () => {
   test("maps id to conversationId", () => {
     const result = toConversation(makeRaw({ id: "conv-123" }));
     expect(result.conversationId).toBe("conv-123");
@@ -102,11 +98,7 @@ describe("toConversation — field mapping", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// toConversation — originChannel coalescing
-// ---------------------------------------------------------------------------
-
-describe("toConversation — originChannel plumbing", () => {
+describe("toConversation - originChannel plumbing", () => {
   test("leaves originChannel undefined when neither field is present", () => {
     const result = toConversation(makeRaw({ id: "c" }));
     expect(result.originChannel).toBeUndefined();
@@ -153,11 +145,7 @@ describe("toConversation — originChannel plumbing", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// toConversation — displayOrder
-// ---------------------------------------------------------------------------
-
-describe("toConversation — displayOrder", () => {
+describe("toConversation - displayOrder", () => {
   test("captures numeric displayOrder for drag-reordered conversations", () => {
     const result = toConversation(
       makeRaw({ id: "c", isPinned: true, displayOrder: 3 }),
@@ -178,11 +166,7 @@ describe("toConversation — displayOrder", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// toConversation — channel binding mapping
-// ---------------------------------------------------------------------------
-
-describe("toConversation — Slack channel binding", () => {
+describe("toConversation - Slack channel binding", () => {
   test("preserves Slack channel binding with name and link", () => {
     const result = toConversation(
       makeRaw({
@@ -366,8 +350,6 @@ describe("drainConversationList (foreground) pagination", () => {
     expect(result).toHaveLength(80);
     expect(result.at(0)?.conversationId).toBe("foreground-0");
     expect(result.at(-1)?.conversationId).toBe("foreground-79");
-    // Foreground only — background is a separate lazily-enabled query and is
-    // never fetched here.
     expect(calls).toHaveLength(2);
     const foregroundCalls = calls.filter(
       (c) => c.query?.conversationType === undefined,
@@ -392,7 +374,6 @@ describe("drainConversationList (foreground) pagination", () => {
     );
 
     expect(result).toHaveLength(1);
-    // Foreground only — a single page, no background fetch.
     expect(calls).toHaveLength(1);
   });
 
@@ -493,10 +474,6 @@ describe("drainConversationList (background) pagination", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// hasAnyActiveConversation — single-page existence probe
-// ---------------------------------------------------------------------------
-
 describe("hasAnyActiveConversation", () => {
   const originalGet = daemonClient.get;
 
@@ -523,7 +500,6 @@ describe("hasAnyActiveConversation", () => {
               source: "cadet",
               groupId: "",
             })),
-            // Existence needs one page — hasMore must never trigger a walk.
             hasMore: true,
           },
           error: null,

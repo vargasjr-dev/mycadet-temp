@@ -45,27 +45,6 @@ import {
 import { Button } from "@mycadet/design-library/components/button";
 import { cn } from "@mycadet/design-library/utils/cn";
 
-/**
- * Hover-revealed "more" menu for a conversation row. Renders an ellipsis
- * button; clicking it opens a dropdown menu with Pin / Rename / Archive /
- * Delete / Mark as unread actions, plus an optional "Move to group" submenu.
- *
- * The same item set is also rendered by the row's right-click context menu
- * (`AssistantSideMenu`) via the shared `renderConversationMenuItems` helper
- * exported from this module — both surfaces stay byte-identical because
- * they consume one source of truth.
- *
- * On a touch-first surface (`useTouchMobile()`: narrow viewport and coarse
- * pointer), the dropdown is replaced with a `BottomSheet` that slides up from
- * the viewport bottom. See `renderConversationMenuItemsAsPanelItems` for the
- * parallel item builder.
- *
- * The ellipsis button sits in the parent `PanelItem`'s row, which tucks it
- * away only where the device can hover and keeps it present everywhere else.
- * While the menu is open the button stays visible, so the menu does not snap
- * closed as the pointer leaves the row on its way to an item.
- */
-
 type MenuSide = "top" | "right" | "bottom" | "left";
 type MenuAlign = "start" | "center" | "end";
 
@@ -111,12 +90,6 @@ export interface ConversationMenuItemsProps {
    * or no conversationId).
    */
   isMarkUnreadDisabled?: boolean;
-  /**
-   * Mark the conversation as read (clear the unread indicator). When
-   * provided the menu renders "Mark as read" instead of "Mark as unread"
-   * so the two actions never appear simultaneously — callers pass
-   * whichever is appropriate for the current read state.
-   */
   onMarkRead?: () => void;
   /**
    * Custom groups this conversation can be filed into, excluding the one it
@@ -125,13 +98,6 @@ export interface ConversationMenuItemsProps {
   moveToGroups?: MoveToGroupTarget[];
   /** Move the conversation to an existing custom group. */
   onMoveToGroup?: (groupId: string) => void;
-  /**
-   * Create a new custom group and move the conversation into it. When
-   * provided together with `onMoveToGroup`, a "Move to group" submenu is
-   * shown with a "New group…" item — the only entry point for creating a
-   * group (there is no standalone create button). Available even when
-   * `moveToGroups` is empty.
-   */
   onCreateGroupInto?: () => void;
   /**
    * Remove the conversation from its current custom group, falling back to
@@ -140,20 +106,6 @@ export interface ConversationMenuItemsProps {
    * custom group.
    */
   onRemoveFromGroup?: () => void;
-  /**
-   * Hide write-affording menu items (Mark-as-read/unread) when
-   * the conversation is read-only. Items are hidden entirely, not
-   * disabled. Today this fires for channel-bound conversations (Slack,
-   * Telegram, voice) where outbound writes aren't mirrored back to the
-   * source channel; future read-only sources (e.g. daemon-side locks)
-   * can feed the same gate.
-   *
-   * Archive/Unarchive intentionally stay available even when read-only
-   * — moving a thread out of the active sidebar is an organizational
-   * action that doesn't write to the source channel, and channel
-   * conversations accumulate faster than native ones so users need
-   * to be able to tidy them up.
-   */
   isReadonly?: boolean;
   /** Open this conversation in a new browser tab. */
   onOpenInNewWindow?: () => void;
@@ -161,12 +113,6 @@ export interface ConversationMenuItemsProps {
   onForkConversation?: () => void;
   /** Open the Share Feedback modal for this conversation. */
   onShareFeedback?: () => void;
-  /**
-   * Open the per-conversation LLM context inspector. When provided, an
-   * "Inspect" item appears at the bottom of the action set — power-user
-   * affordance for debugging the assistant's prompt/response/memory
-   * decisions per message.
-   */
   onInspect?: () => void;
   /** Copy the full conversation as markdown to the clipboard. */
   onCopyConversation?: () => void;
@@ -177,13 +123,6 @@ export interface ConversationMenuItemsProps {
   onCopyConversationId?: () => void;
   /** Re-fetch the chat context and reload the current conversation. */
   onRefresh?: () => void;
-  /**
-   * Deep link back to the conversation's source thread/message in the
-   * originating external channel (e.g. the Slack thread). When provided,
-   * an "Open in <channel>" item appears alongside the other open actions —
-   * the same destination as the top-bar source pill, kept in the menu so
-   * the link stays discoverable from the conversation heading.
-   */
   channelSourceLink?: { href: string; label: string } | null;
   /** Controls item order and labels. "header" uses macOS-parity order; "sidebar" preserves the original order. */
   variant?: "header" | "sidebar";
@@ -242,9 +181,6 @@ export function renderConversationMenuItems({
   /** Required here for the same reason `t` is: no hook, so the caller binds. */
   doneLabels: ConversationDoneLabels;
 }): ReactNode {
-  // The submenu shows whenever move + create are wired, even with zero
-  // existing groups — "New group…" is always a valid action and is the only
-  // way to create a group.
   const showMoveToGroup = Boolean(onMoveToGroup && onCreateGroupInto);
 
   const pinItem = onPinToggle ? (
@@ -796,17 +732,6 @@ export function renderConversationMenuItemsAsPanelItems({
   );
 }
 
-/**
- * Controlled bottom-sheet surface for a conversation's actions. Extracted so
- * both the trailing ellipsis menu and the row long-press gesture open the same
- * sheet with an identical item set (via the shared
- * `renderConversationMenuItemsAsPanelItems` builder) — no drift between the two
- * entry points. `open` / `onOpenChange` are controlled by the caller.
- *
- * When `trigger` is provided it is wired through `BottomSheet.Trigger` (used by
- * the ellipsis menu, whose custom triggers must open the sheet on tap). The row
- * long-press omits `trigger` and drives `open` directly from the gesture.
- */
 export function ConversationActionsSheet({
   open,
   onOpenChange,
@@ -890,7 +815,6 @@ export interface ConversationActionsMenuProps extends ConversationMenuItemsProps
    * native button/anchor or a component that forwards ref.
    */
   trigger?: ReactNode;
-  /** Menu positioning — defaults reproduce the row-aligned ellipsis menu. */
   side?: MenuSide;
   align?: MenuAlign;
   sideOffset?: number;

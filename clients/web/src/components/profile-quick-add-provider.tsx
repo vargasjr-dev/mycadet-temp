@@ -1,32 +1,3 @@
-/**
- * App-level controller for the profile quick-add ("New Model") flow.
- *
- * Chat's `ComposerSettingsMenu` must not import from `@/domains/settings/...`
- * (enforced by `local/no-cross-domain-imports`). This provider lifts the
- * settings-owned `ProfileEditorModal` create flow up to the top level, where
- * importing settings is allowed, and exposes an imperative opener via the
- * `useProfileQuickAdd()` hook. The composer calls `openProfileQuickAdd({...})`
- * and receives the newly-created profile name back through an `onCreated`
- * callback so it can run its existing autoselect logic in chat context.
- *
- * The controller owns everything settings-specific the composer previously
- * inlined: the `ProfileEditorModal` render (create mode), the provider-
- * connections query that feeds its Provider picker, the existing-name list,
- * the create-persistence config PATCH, and the
- * success toast.
- *
- * Persistence goes through the settings-owned `useLlmConfigPatch` mutation
- * (allowed here — `local/no-cross-domain-imports` only restricts imports
- * between peer domains, not from top-level dirs like this one), so the cache
- * write and catalog invalidations match the settings save path. What differs
- * from that path is create-flow hardening the modal's caller can't provide:
- * `profileOrder` is sourced from a fresh authoritative server fetch (not a
- * captured prop), and a server-side duplicate-existence guard rejects a name
- * that already exists. See `handleSave`.
- *
- * `assistantId` and feature flags are read from top-level stores rather than
- * threaded through props, so the provider stays decoupled from any one domain.
- */
 import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -121,31 +92,12 @@ export function ProfileQuickAddProvider({ children }: { children: ReactNode }) {
   });
   const connections = connectionsData?.connections;
 
-  // Persist a freshly-created profile, then hand the name back to the caller.
-  // Writes `llm.profiles[name]` plus an appended `profileOrder` in a single
-  // config PATCH so the daemon records both the entry and its picker position.
-  // The PATCH goes through `useLlmConfigPatch`, whose onSuccess writes the
-  // merged config to the shared cache and invalidates the profile/call-site
-  // catalogs — same convergence as every settings-surface write.
-  //
-  // The order is computed from a FRESH server fetch rather than the
-  // `profileOrder` captured when the modal opened. The caller may have opened
-  // the quick-add before its own config fetch settled (passing an empty
-  // order); trusting that would reset the persisted `profileOrder` to just the
-  // new name, dropping every existing profile's position. Reading the latest
-  // config here keeps the append authoritative regardless of stale inputs.
   const handleSave = useCallback(
     async (name: string, entry: ProfilePatchEntryWritable) => {
       if (!assistantId) {
         return;
       }
 
-      // throwOnError: true so a failed reload ABORTS the save. With a swallowed
-      // error the empty fallbacks below would treat the server config as empty
-      // and the PATCH would reset `profileOrder` (and could overwrite an
-      // existing key) on a merely transient read failure. Letting it throw
-      // propagates to the modal's save handler, which surfaces the error inline
-      // and keeps the modal open — no PATCH, no success toast.
       const configResult = await configGet({
         path: { assistant_id: assistantId },
         throwOnError: true,
@@ -153,13 +105,6 @@ export function ProfileQuickAddProvider({ children }: { children: ReactNode }) {
       const llm = configResult.data?.llm;
       const serverOrder = llm?.profileOrder ?? [];
       const serverProfiles = llm?.profiles ?? {};
-      // Abort if the name already exists on the server (union of order + map —
-      // an entry can exist in the map without being in the order). This is a
-      // create flow, and config PATCHes deep-merge profile entries, so writing
-      // `profiles[name]` for an existing key would silently overwrite that
-      // profile's provider/model rather than reporting the duplicate. Throwing
-      // surfaces the error in the modal and leaves the existing profile intact.
-      // (The modal also dedupes client-side; this guards races and stale state.)
       const existsOnServer =
         serverOrder.includes(name) || name in serverProfiles;
       if (existsOnServer) {

@@ -1,8 +1,8 @@
 /**
  * Shared helpers for rendering JSON file content in the workspace file viewer.
  *
- * Mirrors the surface of `file-markdown.tsx` — a sniff helper (`isJson`) plus a
- * content transform (`prettifyJson`) — so the file viewer can branch on JSON
+ * Mirrors the surface of `file-markdown.tsx` - a sniff helper (`isJson`) plus a
+ * content transform (`prettifyJson`), so the file viewer can branch on JSON
  * the same way it branches on markdown.
  */
 
@@ -22,7 +22,7 @@ function baseMediaType(mimeType: string | undefined): string {
  * True if the file looks like JSON by name or mime type.
  *
  * Recognised extensions: `.json`.
- * Recognised mime: `application/json` — with or without parameters such as
+ * Recognised mime: `application/json` - with or without parameters such as
  * `;charset=utf-8`.
  */
 export function isJson(
@@ -39,7 +39,7 @@ export function isJson(
 /**
  * Pretty-print JSON content with 2-space indentation.
  *
- * Falls back to the raw content unchanged if it doesn't parse — partial saves,
+ * Falls back to the raw content unchanged if it doesn't parse - partial saves,
  * trailing-comma files, and hand-edited config files should still be viewable
  * rather than disappearing behind an error state.
  */

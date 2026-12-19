@@ -6,10 +6,6 @@ import { __resetLifecycleEdgeForTests } from "@/runtime/event-sources/lifecycle-
 
 const publishSpy = spyOn(eventBus, "publish");
 
-// Track active subscriptions so `afterEach` can remove the
-// document listeners between cases — otherwise listeners from
-// earlier tests fire on `dispatchEvent` in later ones and the
-// shared `publishSpy` records the extra calls.
 const subscriptions: Array<() => void> = [];
 const trackedSubscribe = (): void => {
   subscriptions.push(publishVisibilitySource());

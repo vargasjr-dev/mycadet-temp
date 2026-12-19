@@ -914,7 +914,7 @@ describe("POLL_RECONCILED", () => {
 // ---------------------------------------------------------------------------
 
 describe("polling / SSE race conditions", () => {
-  test("SSE completes before poll — poll for same turnId is no-op", () => {
+  test("SSE completes before poll - poll for same turnId is no-op", () => {
     let state = turnReducer(INITIAL_TURN_STATE, {
       type: "USER_SEND_REQUESTED",
       turnId: "t-race-1",
@@ -931,7 +931,7 @@ describe("polling / SSE race conditions", () => {
     expect(afterPoll).toEqual(state);
   });
 
-  test("poll completes before SSE — SSE message_complete is idempotent", () => {
+  test("poll completes before SSE - SSE message_complete is idempotent", () => {
     let state = turnReducer(INITIAL_TURN_STATE, {
       type: "USER_SEND_REQUESTED",
       turnId: "t-race-2",
@@ -1043,12 +1043,6 @@ describe("STALE_TURN_CLEARED", () => {
   });
 
   test("first-send reachability race: probe ready mid-send must not kill the turn", () => {
-    // Regression: a new conversation's first send triggers the initial
-    // reachability probe; its "ready" resolution used to hard-reset the
-    // turn, nulling activeTurnId — after which ASSISTANT_TEXT_DELTA's
-    // stale-delta guard refused to re-activate, so the whole first turn
-    // rendered as phase "idle" (no thinking indicator, no streaming
-    // affordances like the text reveal sweep).
     const state = applyEvents(INITIAL_TURN_STATE, [
       { type: "USER_SEND_REQUESTED", turnId: "t-1" },
       { type: "USER_SEND_ACCEPTED", turnId: "t-1" },
@@ -1151,7 +1145,6 @@ describe("multi-event sequences", () => {
   });
 
   test("surface-only interaction: complete exits awaiting and enables input after MESSAGE_COMPLETE", () => {
-    // Surface shows, user interacts, surface completes — no streaming text
     let state = applyEvents(INITIAL_TURN_STATE, [
       { type: "USER_SEND_REQUESTED", turnId: "t-1" },
       { type: "UI_SURFACE_SHOW", interactive: true },
@@ -1159,12 +1152,10 @@ describe("multi-event sequences", () => {
     expect(state.phase).toBe("awaiting_user_input");
     expect(isSending(state.phase)).toBe(true);
 
-    // Surface completes — should exit awaiting_user_input
     state = turnReducer(state, { type: "UI_SURFACE_COMPLETE" });
     expect(state.phase).toBe("thinking");
     expect(isSending(state.phase)).toBe(true);
 
-    // MESSAGE_COMPLETE arrives — turn is done
     state = turnReducer(state, { type: "MESSAGE_COMPLETE" });
     expect(state.phase).toBe("idle");
     expect(isSending(state.phase)).toBe(false);
@@ -1235,7 +1226,6 @@ describe("multi-event sequences", () => {
     expect(afterSSE.phase).toBe("idle");
     expect(afterSSE.activeTurnId).toBeNull();
 
-    // Poll arrives later for the same turn — should be a no-op
     const afterPoll = turnReducer(afterSSE, {
       type: "POLL_RECONCILED",
       turnId: "t-1",
@@ -1253,7 +1243,6 @@ describe("multi-event sequences", () => {
     expect(afterPoll.phase).toBe("idle");
     expect(afterPoll.lastTerminalReason).toBe("complete");
 
-    // SSE MESSAGE_COMPLETE arrives later — already idle, should remain so
     const afterSSE = turnReducer(afterPoll, { type: "MESSAGE_COMPLETE" });
     expect(afterSSE.phase).toBe("idle");
     expect(afterSSE.lastTerminalReason).toBe("complete");
@@ -1270,7 +1259,6 @@ describe("multi-event sequences", () => {
     expect(state.phase).toBe("thinking");
     expect(state.activeTurnId).toBe("t-2");
 
-    // Late poll for turn 1 arrives — should NOT affect turn 2
     const afterStalePoll = turnReducer(state, {
       type: "POLL_RECONCILED",
       turnId: "t-1",
@@ -1509,9 +1497,6 @@ describe("shouldShowThinkingIndicator", () => {
   });
 
   test("hidden once the live message has reasoning content (inline link owns it)", () => {
-    // Same thinking phase as above, but the live assistant message has emitted
-    // reasoning — an inline SingleActivity is now showing the loading state,
-    // so the standalone dots row defers to avoid two competing indicators.
     const afterTool = applyEvents(INITIAL_TURN_STATE, [
       { type: "USER_SEND_REQUESTED", turnId: "t-1" },
       { type: "ASSISTANT_TEXT_DELTA" },

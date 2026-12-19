@@ -70,9 +70,6 @@ const renderAvatar = () => (
   />
 );
 
-/** Renders the transcript scrolled to the latest message on mount — the resting
- *  state production lands in when a conversation opens. Isolated from the parent
- *  scroll coordinator, the bare component would otherwise open at the top. */
 function TranscriptAtLatest(props: TranscriptProps) {
   const ref = useRef<TranscriptHandle>(null);
   useLayoutEffect(() => {
@@ -158,11 +155,6 @@ export const StandaloneCameraFrames: Story = {
   },
 };
 
-// Messages exercising the block-level markdown the transcript renders beyond
-// plain prose — blockquote with inline code chips, a table with wrapping code
-// cells, and a fenced block — so message-level rendering regressions in those
-// shapes are visible in a transcript context, not just in the design library's
-// isolated MarkdownMessage stories.
 const RICH_CONTENT: TranscriptItem[] = [
   user("ru1", "What did the failing config look like?"),
   assistant(
@@ -179,7 +171,7 @@ const RICH_CONTENT: TranscriptItem[] = [
       "| Key | Value |",
       "| --- | --- |",
       "| `backup.enabled` | `false` |",
-      "| `backup.localDirectory` | `null` — falls back to the workspace-adjacent default |",
+      "| `backup.localDirectory` | `null` - falls back to the workspace-adjacent default |",
       "",
       "And the fix:",
       "",
@@ -196,26 +188,15 @@ export const RichContent: Story = {
   render: (args) => <TranscriptAtLatest {...args} />,
 };
 
-/** No messages yet — a fresh conversation renders an empty transcript. */
 export const Empty: Story = {
   args: { items: [] },
 };
 
-/** A long history that overflows the viewport — opens at the latest turn;
- *  scroll up to page back through earlier ones. */
 export const LongHistory: Story = {
   args: { items: LONG_HISTORY },
   render: (args) => <TranscriptAtLatest {...args} />,
 };
 
-/**
- * A live turn: the user's question pins to the top of the viewport and the
- * answer streams into the reserved space below it, one growing assistant bubble
- * — read long answers top-down, like Claude.ai. The story is self-contained: it
- * drives the turn store into its `streaming` phase (so the live row shows its
- * streaming state) and feeds the answer in word by word, returning to `idle`
- * when it finishes.
- */
 export const Streaming: Story = {
   parameters: { controls: { disable: true } },
   render: function StreamingStory(args) {
@@ -236,7 +217,7 @@ export const Streaming: Story = {
     useEffect(() => {
       useTurnStore.setState({ phase: "streaming" });
       const full =
-        "Sure — here's the end-to-end flow. On every PR, CI runs lint, " +
+        "Sure - here's the end-to-end flow. On every PR, CI runs lint, " +
         "type-check, and the isolated test runner. Merging to `main` triggers " +
         "the release workflow via GitHub Actions, which builds the web client " +
         "and the desktop artifacts, uploads them, and tags the version. " +

@@ -1,27 +1,8 @@
-/**
- * Parses the stringified ACP tool-call `content` into typed display blocks and
- * derives the set of file changes a tool call touched.
- *
- * The daemon JSON-stringifies the ACP `ToolCallContent[]` into the SSE event's
- * `content` field (see assistant/src/acp/client-handler.ts). ACP content blocks
- * come in three variants we render: `content` (text), `diff`
- * (`{ path, newText, oldText? }`), and `terminal`. Parsing is deliberately
- * defensive — malformed, empty, or non-JSON input must never throw, since the
- * content originates off the wire from an external agent.
- */
-
 export type AcpToolContentBlock =
   | { type: "content"; text: string }
   | { type: "diff"; path: string; oldText?: string; newText: string }
   | { type: "terminal"; text?: string };
 
-/**
- * Parse the stringified ACP tool content into typed blocks.
- *
- * Tolerates a single object or an array, mapping only the known variants. A
- * plain non-JSON string falls back to a single `content` block carrying the raw
- * text. Returns `[]` for empty/undefined/malformed input — never throws.
- */
 export function parseAcpToolContent(content?: string): AcpToolContentBlock[] {
   if (!content) {
     return [];
@@ -105,12 +86,6 @@ function extractContentText(content: unknown): string {
   return "";
 }
 
-/**
- * Best-effort terminal text. The wire shape references a terminal by id and has
- * no text of its own, so this reads a direct `text` field (or a nested
- * `output`/`content` text) when one is present and returns `undefined`
- * otherwise — never fabricating an empty string.
- */
 function extractTerminalText(obj: Record<string, unknown>): string | undefined {
   if (typeof obj.text === "string") {
     return obj.text;

@@ -30,28 +30,6 @@ interface UseAttentionTrackingParams {
 // Hook
 // ---------------------------------------------------------------------------
 
-/**
- * Tracks which conversations need user attention (pending interactions)
- * and manages processing-key lifecycle for background conversations.
- *
- * Reads `conversations` from the TanStack Query chat-context cache via
- * `useConversationListQuery`; reads `processingConversationIds` and
- * `processingSnapshots` directly from `useConversationStore`. Mounted
- * in `ChatLayout` so the sidebar's processing/attention indicators stay
- * live on every chat-layout route (home, library, contacts, identity,
- * chat) — not only `/assistant`.
- *
- * Handles:
- * - Graduating processing keys when the assistant finishes responding
- * - Clearing attention/processing keys when an `interaction_resolved`
- *   SSE event arrives on the event bus
- * - Post-reconnect reconciliation of attention state
- * - One-time initial sweep of all conversations for pending interactions
- *
- * Mark-seen-on-open is handled by `useMarkSeenOnOpen` (conversation
- * lifecycle, not attention tracking).
- */
-
 export function useAttentionTracking({
   assistantId,
   isTranscriptOnScreen,
@@ -96,12 +74,6 @@ export function useAttentionTracking({
     activeConversation,
   });
 
-  // -------------------------------------------------------------------------
-  // Processing keys cleanup — graduate keys when assistant finishes responding
-  //
-  // One bulk fetch covers every graduating key. The previous shape fanned out
-  // N per-conversation requests in a serial `for await` loop.
-  // -------------------------------------------------------------------------
   useEffect(() => {
     if (processingConversationIds.size === 0) {
       return;
@@ -138,7 +110,6 @@ export function useAttentionTracking({
         pendingKeys =
           await listConversationIdsWithPendingInteractions(assistantId);
       } catch {
-        // See `decideGraduationDispatches` — null signals "do nothing".
         return;
       }
       if (cancelled) {
@@ -168,29 +139,6 @@ export function useAttentionTracking({
     assistantId,
   ]);
 
-  // -------------------------------------------------------------------------
-  // Push-based attention reconciliation.
-  //
-  // The daemon publishes `interaction_resolved` on the bus-owned SSE
-  // connection the instant a pending interaction transitions to resolved
-  // (approved, rejected, answered, cancelled, or superseded). When that
-  // event fires for a non-active conversation, drop it from both
-  // `attentionConversationIds` and `processingConversationIds` — the user has either responded
-  // elsewhere or the daemon discarded the prompt.
-  //
-  // Only the user-facing interaction kinds (confirmation, secret,
-  // question, acp_confirmation — see `USER_FACING_INTERACTION_KINDS`)
-  // signal that the daemon has handed control back to a person and the
-  // attention indicator should clear. Every other kind (today, the
-  // host-proxy family: `host_bash`, `host_file`, `host_cu`,
-  // `host_browser`, `host_transfer`) resolves as
-  // an intermediate tool step during a turn that is still running, so
-  // those must not clear the processing indicator. Filtering by an
-  // explicit allowlist — rather than denylisting `host_*` — means
-  // future intermediate-step kinds without that prefix stay
-  // silently-ignored by default instead of accidentally clearing
-  // processing state.
-  // -------------------------------------------------------------------------
   useBusSubscription("sse.event", (envelope) => {
     if (!assistantId) {
       return;
@@ -221,20 +169,6 @@ export function useAttentionTracking({
     }
   });
 
-  // -------------------------------------------------------------------------
-  // Post-reconnect reconciliation.
-  //
-  // The bus-owned SSE connection is live-only — it tears down on
-  // `app.hidden` and reopens on `app.resume` or a reachability bounce.
-  // Any `interaction_resolved` event published while the stream is down
-  // is permanently missed, which would leave a stale attention dot on
-  // the sidebar until the user opens the conversation or refreshes.
-  // Re-running the bulk pending-interactions fetch closes that gap:
-  // anything no longer pending is removed from `attentionConversationIds` /
-  // `processingConversationIds`, and anything newly pending is promoted to
-  // `attentionConversationIds`. Skips the very first `sse.opened` (cause ===
-  // "fresh") because the initial-sweep effect below handles that.
-  // -------------------------------------------------------------------------
   useBusSubscription("sse.opened", ({ cause }) => {
     if (!assistantId) {
       return;

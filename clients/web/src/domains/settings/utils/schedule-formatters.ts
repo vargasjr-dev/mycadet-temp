@@ -21,7 +21,7 @@ import { canScheduleStillRun } from "@/utils/schedules";
 
 export function formatTimestamp(ts: number | null | undefined): string {
   if (!ts) {
-    return "—";
+    return "-";
   }
   return new Date(ts).toLocaleString(undefined, {
     month: "short",
@@ -34,7 +34,7 @@ export function formatTimestamp(ts: number | null | undefined): string {
 
 export function formatDuration(ms: number | null | undefined): string {
   if (ms == null) {
-    return "—";
+    return "-";
   }
   if (ms < 1000) {
     return `${ms}ms`;
@@ -51,7 +51,7 @@ const costFormatter = new Intl.NumberFormat(undefined, {
 
 export function formatScheduleCost(cost: number | null | undefined): string {
   if (cost == null || !Number.isFinite(cost)) {
-    return "—";
+    return "-";
   }
   return costFormatter.format(cost);
 }
@@ -139,13 +139,6 @@ export function hasRunText(value: string | null | undefined): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
-/**
- * Scheduler bookkeeping rows: the not-yet-fired `pending` row for the next
- * scheduled run, and `superseded` rows a timer reset leaves behind when it
- * replaces that pending row. They describe scheduling state, not runs — a
- * heartbeat daemon excludes them from run history, but daemons predating
- * that exclusion still send them, so run lists filter them here as well.
- */
 export function isBookkeepingRun(run: Pick<ScheduleRun, "status">): boolean {
   return run.status === "pending" || run.status === "superseded";
 }
@@ -217,11 +210,6 @@ export function consolidationSubtitle(
   return formatInterval(config.intervalMs, t);
 }
 
-/**
- * Retrospectives are event-driven (per-conversation triggers after activity),
- * not interval-scheduled — so the cadence line describes the trigger instead
- * of formatting `intervalMs`.
- */
 export function retrospectiveSubtitle(t = defaultT): string {
   return t("scheduleFormatters.retrospectiveSubtitle");
 }
@@ -239,9 +227,6 @@ export interface GroupedSchedules {
   pastOneTime: Schedule[];
 }
 
-// Keyed on the lifecycle status, not lastRunAt/nextRunAt alone: a failed
-// attempt awaiting retry keeps lastRunAt set, and an in-flight run is
-// `firing` with nextRunAt already due — both are still live, not past.
 function isPastOneTime(schedule: Schedule, now: number): boolean {
   if (!canScheduleStillRun(schedule)) {
     return true;
@@ -372,8 +357,6 @@ export function summarizeRunsForUsage(
   runs: ScheduleRun[] | undefined,
   range: { from: number; to: number },
 ): ScheduleUsageSummary {
-  // Only executed runs count — skipped/missed/bookkeeping rows would inflate
-  // the run count without representing anything that ran or cost money.
   const runsInRange = (runs ?? []).filter((run) => {
     const startedAt = run.startedAt ?? run.createdAt;
     return (

@@ -26,7 +26,7 @@ const GREETING_CONVERSATION_KEY = "greeting";
 const GREETING_PROMPT =
   "Generate a short, casual greeting in your voice from you to your user. " +
   "This will be displayed when the user opens a new conversation (under 8 words). " +
-  "Match your personality. Output ONLY the greeting text — no quotes, no formatting.";
+  "Match your personality. Output ONLY the greeting text with no quotes, no formatting.";
 
 export interface StreamGreetingOptions {
   assistantId: string;
@@ -36,11 +36,6 @@ export interface StreamGreetingOptions {
   onDelta?: (text: string) => void;
 }
 
-/**
- * Request a greeting and resolve with its full text. Rejects on a `btw_error`
- * event, a non-OK response, or a transport/abort failure — callers should fall
- * back to a default greeting.
- */
 export async function streamEmptyStateGreeting({
   assistantId,
   signal,

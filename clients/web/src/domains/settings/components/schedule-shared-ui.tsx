@@ -7,10 +7,6 @@ import {
 } from "@/domains/settings/utils/schedule-formatters";
 import { useTranslation } from "@/i18n";
 
-// ---------------------------------------------------------------------------
-// StatusDot — shared status indicator for schedules and runs
-// ---------------------------------------------------------------------------
-
 export function StatusDot({ status }: { status: string | null }) {
   const { t } = useTranslation("settings");
   const color =
@@ -27,10 +23,6 @@ export function StatusDot({ status }: { status: string | null }) {
     />
   );
 }
-
-// ---------------------------------------------------------------------------
-// ScheduleUsageStats — cost + run count display for schedule rows
-// ---------------------------------------------------------------------------
 
 // Rows render bare values (no inline column labels). Zero values are dimmed
 // so the eye lands on rows that actually cost or ran something.

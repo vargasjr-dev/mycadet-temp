@@ -88,12 +88,6 @@ export interface UseAssistantChannelsOptions {
   onStartSetupConversation?: (prompt: string) => void;
 }
 
-/**
- * Everything `AssistantChannelsList` needs except the page-specific bits —
- * spread the controller straight into the component. Derived from the list's
- * own props so the two can't drift. The Slack sub-tab's channel list owns
- * its own data (`SlackChannelSection`), so nothing list-related lives here.
- */
 export type AssistantChannelsController = Omit<
   AssistantChannelsListProps,
   "assistantId" | "assistantName" | "initialChannel"

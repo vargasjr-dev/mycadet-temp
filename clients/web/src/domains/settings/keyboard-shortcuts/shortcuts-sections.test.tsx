@@ -1,16 +1,3 @@
-/**
- * Tests for the shortcut rebinding sections (hosted by the Preferences modal
- * on Settings → General).
- *
- * Mounted via `@testing-library/react` (happy-dom — see `test-setup.ts`). The
- * typed `hotkeys` bridge is mocked so the sections render their catalog
- * without a real desktop host; the accelerator/conflict math is unit-tested
- * separately in `electron-accelerator.test.ts`. Here we assert the
- * user-facing contract: rows render grouped by scope, the recorder turns a
- * keypress into a `setHotkey` write, a conflicting capture is blocked, and
- * reset/remove map to the documented `null` / `""` writes.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -63,7 +50,6 @@ beforeEach(() => {
       "CmdOrCtrl+Alt+H",
       "CmdOrCtrl+Alt+H",
     ),
-    // Reserved (non-rebindable) — must not render a row but must block binds.
     hotkey("find", "Find", "menu", "CmdOrCtrl+F", null, false),
   ];
   getHotkeys.mockClear();

@@ -48,21 +48,6 @@ import { routes } from "@/utils/routes";
 import { toast } from "@mycadet/design-library/components/toast";
 import { VOICE_START_REQUEST_TTL_MS } from "@mycadet/ipc-contract";
 
-/**
- * How long a parked start-voice request stays live.
- *
- * The park exists for one race — a deep link that lands before `ChatLayout`
- * mounts — which resolves in seconds or not at all. Without a bound it never
- * expires: a link whose `navigate(routes.assistant)` is bounced by a route
- * guard (unauthenticated, mid-onboarding) leaves the request sitting there
- * until some unrelated `ChatLayout` mount drains it and a full-screen voice
- * session opens out of nowhere. A minute is far longer than any legitimate
- * cold launch and far shorter than "later".
- *
- * The contract's number, because the companion's dial is drawn against it:
- * the shell holds the dial for longer than this, so a request that could
- * still become a session is never one the pill has stopped showing.
- */
 export const PENDING_VOICE_START_TTL_MS = VOICE_START_REQUEST_TTL_MS;
 
 /**
@@ -258,30 +243,12 @@ export function askVoiceFromSurface(
   return true;
 }
 
-/**
- * Start a parked start-voice request, if there is one and a starter exists.
- * Called by {@link useLiveVoiceSessionController} right after it registers its
- * starter and again whenever the active assistant changes, and by
- * {@link requestVoiceStart} for the warm path.
- * A no-op when nothing is parked, so the repeat calls are free.
- *
- * **The park is consumed last.** Everything before the consume is a *precondition
- * that can still become true* — no starter yet, an identity fetch that has not
- * landed, a controller that unmounted across the await — and on each of those
- * the request stays parked for the next drain rather than being thrown away
- * with nothing to show for it. Consuming up front would drop the command
- * outright on exactly the slowest path there is: a cold Siri / Action-Button
- * launch against a hibernating assistant, where the version resolution can hit
- * its timeout with `version` still `null`.
- */
 export async function drainPendingVoiceStart(
   navigate: VoiceStartNavigate,
 ): Promise<void> {
   if (usePendingDeepLinkStore.getState().pendingVoiceStartAt === null) {
     return;
   }
-  // No controller mounted yet — leave the request parked for the one that
-  // eventually mounts.
   if (useLiveVoiceStore.getState().starter === null) {
     return;
   }

@@ -28,19 +28,6 @@ export function pickDefaultFilePath(
   );
 }
 
-/**
- * Shared data hook for browsing a skill's files: lists the entries, tracks the
- * selected file (defaulting to `SKILL.md`), and fetches the active file's
- * content. Shared by the Intelligence skill-detail layouts (desktop + mobile)
- * and the chat skill-detail panel so the files-list → SKILL.md → content
- * query chain exists exactly once.
- *
- * `assistantId` may be `null` while the active assistant is still resolving
- * (the chat panel reads it from a store); both queries stay disabled until it
- * arrives. The `isPending` flags stay `true` through that disabled window —
- * use them where the window should render as loading (the panel) — while the
- * `isLoading` flags only cover active fetches.
- */
 export function useSkillDetailFiles(
   assistantId: string | null,
   skillId: string,

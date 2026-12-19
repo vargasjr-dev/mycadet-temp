@@ -1,28 +1,3 @@
-/**
- * One-time localStorage key migrations.
- *
- * All app-owned localStorage keys must start with either:
- * - `cadet:` — user-scoped, cleared on logout
- * - `device:` — device-scoped, preserved across sessions
- *
- * This module renames legacy keys (unprefixed, `onboarding.`, `voice:`,
- * `ff:client:`, `local:`, `integrations.`, `cadet_`) to the canonical
- * `cadet:` namespace so that session-cleanup.ts can use a
- * single prefix check instead of a brittle allowlist. The legacy
- * gateway-session cache (`gw:*` / `cadet:gw:*`) is not renamed — it is
- * removed outright, since the renderer holds no gateway credential.
- *
- * Migrations are idempotent — safe to re-run on every app startup.
- * Executed synchronously at import time via `run-storage-migrations.ts`,
- * which must be imported before any Zustand store that reads localStorage
- * at module level (see the import order comment in `main.tsx`).
- */
-
-/**
- * Migrate a key's stored value from one format to another without
- * renaming the key. Idempotent — only writes when the current value
- * matches `oldValue` exactly.
- */
 export function migrateValue(
   key: string,
   oldValue: string,
@@ -33,7 +8,6 @@ export function migrateValue(
       localStorage.setItem(key, newValue);
     }
   } catch {
-    // Storage unavailable — retry on next load.
   }
 }
 
@@ -44,7 +18,6 @@ export function removeKey(key: string): void {
   try {
     localStorage.removeItem(key);
   } catch {
-    // Storage unavailable — retry on next load.
   }
 }
 
@@ -67,7 +40,6 @@ export function migrateKey(oldKey: string, newKey: string): void {
       localStorage.removeItem(oldKey);
     }
   } catch {
-    // Storage unavailable — migration retries on next load.
   }
 }
 
@@ -111,20 +83,6 @@ function removeAllWithPrefix(prefix: string): void {
   }
 }
 
-/**
- * Collapse the two legacy selection schemes — the tab-local
- * `cadet:local:selectedAssistantId` and the per-org
- * `cadet:currentAssistantId:<org>` map — into the single
- * `cadet:selectedAssistantId` key.
- *
- * Among per-org entries, prefer the persisted active org's selection (the org
- * store records it in sessionStorage as `cadet_active_organization_id`) so a
- * multi-org user keeps their current org's pick. Only when that's absent does
- * the lexicographically-smallest org suffix win — deterministic and idempotent.
- * A non-ideal pick self-heals on read: `resolveSelectedAssistantId` validates
- * the id against the active org and drops it if it doesn't belong. Idempotent
- * via the target-exists short-circuit plus unconditional legacy removal.
- */
 export function collapseSelectedAssistantKeys(): void {
   const target = "cadet:selectedAssistantId";
   const tabLocalKey = "cadet:local:selectedAssistantId";
@@ -156,7 +114,6 @@ export function collapseSelectedAssistantKeys(): void {
     localStorage.removeItem(tabLocalKey);
     removeAllWithPrefix(perOrgPrefix);
   } catch {
-    // Storage unavailable — migration retries on next load.
   }
 }
 
@@ -249,9 +206,6 @@ export function runStorageMigrations(): void {
     "cadet:debug:impersonateAssistantVersion",
   );
 
-  // The gateway-session cache is gone — the trusted host owns bearer
-  // custody and the renderer holds no credential — so both spellings of
-  // every key older clients persisted are removed outright.
   for (const key of [
     "gw:token",
     "gw:expiresAt",

@@ -189,11 +189,6 @@ describe("TimezoneSync", () => {
   });
 
   test("serializes PATCHes (last-writer-wins): newer zone is the final write, no overlap", async () => {
-    // The first PATCH (older zone) is held pending while the zone flips. The
-    // serializer must NOT start a second PATCH while the first is in flight;
-    // the newer zone is queued and fired only after the first settles, so the
-    // FINAL server write reflects the newer zone — even if the first promise
-    // resolves after the newer target arrives.
     const resolvers: Array<() => void> = [];
     patchMock.mockImplementation(
       () =>
@@ -209,8 +204,6 @@ describe("TimezoneSync", () => {
       ui: { detectedTimezone: "America/New_York" },
     });
 
-    // Zone flips before the first request settles. NO second PATCH yet — the
-    // first is still in flight, so only ONE PATCH is ever in flight at once.
     browserTz = "Europe/London";
     rerender(<TimezoneSync />);
     await new Promise((r) => setTimeout(r, 10));

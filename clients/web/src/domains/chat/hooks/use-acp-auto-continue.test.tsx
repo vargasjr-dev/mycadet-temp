@@ -48,9 +48,6 @@ describe("useAcpAutoContinue", () => {
   });
 
   test("retires the connected Connect card when it fires", () => {
-    // A normal send no longer dismisses the Connect card (it stays until
-    // resolved), so the connect → auto-continue path must clear the lingering
-    // "connected — continuing..." card itself as the task resumes.
     act(() => {
       useInteractionStore.getState().showAcpConnect({ toolUseId: "tc-1" });
     });

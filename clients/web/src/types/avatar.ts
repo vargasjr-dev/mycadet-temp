@@ -3,20 +3,6 @@ import type {
   AvatarStateGetResponses,
 } from "@/generated/daemon/types.gen";
 
-/**
- * Avatar domain types, derived from the daemon's generated OpenAPI response
- * shapes so the renderer never re-asserts a hand-maintained mirror of the
- * wire contract. The named aliases below are pure indexed-access views of
- * the generated `200` responses for `GET /avatar/state` and
- * `GET /avatar/character-components`; regenerating the client
- * (`bun run openapi-ts`) propagates any contract change here automatically.
- *
- * The runtime guards (`isCharacterTraits`, `isAvatarState`) live here because
- * generated types are compile-time only — code that validates an untrusted
- * payload (e.g. a legacy sidecar file or a cross-version daemon response)
- * still needs a runtime narrowing function.
- */
-
 type AvatarStateResponse = AvatarStateGetResponses[200];
 type CharacterComponentsResponse = AvatarCharactercomponentsGetResponses[200];
 

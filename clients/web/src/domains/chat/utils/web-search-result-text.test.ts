@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { parseWebSearchResultText } from "@/domains/chat/utils/web-search-result-text";
 
-describe("parseWebSearchResultText — Anthropic-native format", () => {
+describe("parseWebSearchResultText - Anthropic-native format", () => {
   test("extracts title + url pairs separated by a blank line", () => {
     const text = [
       "Tigers - Wikipedia",
@@ -34,7 +34,7 @@ describe("parseWebSearchResultText — Anthropic-native format", () => {
   });
 });
 
-describe("parseWebSearchResultText — Brave / Tavily format", () => {
+describe("parseWebSearchResultText - Brave / Tavily format", () => {
   test("handles the header + numbered chunks with `URL:` prefixes and snippet lines between pairs", () => {
     const text = [
       'Web search results for "tigers":',
@@ -64,7 +64,7 @@ describe("parseWebSearchResultText — Brave / Tavily format", () => {
   });
 });
 
-describe("parseWebSearchResultText — Perplexity citations", () => {
+describe("parseWebSearchResultText - Perplexity citations", () => {
   test("extracts citation URLs even without titles", () => {
     const text = [
       'Web search results for "tigers":',
@@ -83,7 +83,7 @@ describe("parseWebSearchResultText — Perplexity citations", () => {
   });
 });
 
-describe("parseWebSearchResultText — edge cases", () => {
+describe("parseWebSearchResultText - edge cases", () => {
   test("returns [] for undefined input", () => {
     expect(parseWebSearchResultText(undefined)).toEqual([]);
   });
@@ -116,9 +116,6 @@ describe("parseWebSearchResultText — edge cases", () => {
   });
 
   test("ignores invalid URL-shaped lines that don't actually parse", () => {
-    // Invalid URL surface is upstream of our parser — `new URL("http://")`
-    // would throw and the resulting domain would be empty. We still emit
-    // the entry but with an empty domain.
     const text = "Some title\nhttp://broken";
     const results = parseWebSearchResultText(text);
     expect(results).toHaveLength(1);

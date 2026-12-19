@@ -1,27 +1,3 @@
-// Pull-to-refresh gesture hook for the chronological-order chat
-// transcript (flex-col, latest at the visual bottom).
-//
-// Eligibility window: the user must be at the visual bottom of the
-// transcript (latest message). In flex-col, that means
-// `scrollHeight − clientHeight − scrollTop` is small. We use a tighter
-// eligibility threshold than the scroll coordinator's
-// `PINNED_THRESHOLD_PX` because the gesture is disruptive and should
-// only fire when the user is unambiguously looking at the latest
-// message.
-//
-// Drag direction: at the visual bottom of a flex-col chat the
-// iOS-native pull-to-refresh gesture is a DOWNWARD finger motion —
-// the same direction Mail/Messages use to refresh the latest. The
-// latest message sits anchored just above the composer; pulling the
-// finger down opens rubber-band space below the latest bubble where
-// the spinner reveals itself. An upward finger motion at the visual
-// bottom is the user starting to scroll back through history, NOT a
-// refresh request, and is treated as ineligible.
-//
-// Concretely: clientY INCREASES when the finger moves down the screen,
-// so we compute pull extent as (currentY − startY). Positive extent
-// means the finger has traveled downward — i.e., the user is pulling.
-
 import {
   useEffect,
   useLayoutEffect,
@@ -109,14 +85,6 @@ export function usePullToRefresh({
       return;
     }
 
-    // The Transcript scroll container ships with `overscroll-none` as a
-    // baseline class. We *also* set the inline style during an active pull
-    // so the suppression survives any future inline-style writes (e.g. from
-    // a virtualizer or sibling effect) — inline trumps class. Using "none"
-    // (not "contain") is critical: "contain" only blocks scroll chaining
-    // while still letting the element itself rubber-band, which is exactly
-    // the iOS behavior that pushes scrollTop past the 16-px eligibility
-    // window mid-drag and breaks the gesture on scrollable transcripts.
     let originalOverscrollBehavior: string | null = null;
 
     const suppressOverscroll = () => {
@@ -207,11 +175,6 @@ export function usePullToRefresh({
         dragDistance: pullExtent,
       });
       if (cls.phase === "ineligible") {
-        // The user scrolled off the bottom (e.g. momentum carried them
-        // past the eligibility window) or is moving the finger upward
-        // (the wrong direction for PTR-at-bottom). Only treat as a real
-        // cancel if the visual already showed a pull — otherwise let
-        // touchend decide.
         const dfb = distanceFromBottom({
           scrollTop: el.scrollTop,
           scrollHeight: el.scrollHeight,
@@ -234,14 +197,6 @@ export function usePullToRefresh({
       }
       setPullDistance(visualPullHeight(pullExtent));
       setIsAtThreshold(cls.atThreshold);
-      // Spinner is the last DOM child of the scroll content (flex-col),
-      // so its growing height extends scrollHeight *below* the current
-      // viewport. Without an explicit follow-scroll the user never sees
-      // the spinner during the pull — in flex-col-reverse this was free
-      // because the visual bottom was anchored to scrollTop=0. Mirror
-      // that anchoring here by pinning to the new bottom on every
-      // touchmove that advances the pull. Cheap (no layout thrash —
-      // scrollTo doesn't force layout when only scrollTop changes).
       el.scrollTop = el.scrollHeight - el.clientHeight;
     };
 

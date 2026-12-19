@@ -1,106 +1,4 @@
 import { useTranslation } from "@/i18n";
-/**
- * "Voice room" — the owning-composer surface for a live-voice session,
- * mounted by `chat-layout.tsx` as a purely additive overlay: the composer's
- * voice bar and display transcript still render underneath, hidden by this
- * layer, so removing the room leaves the old UI intact.
- *
- * One look, whatever the assistant wears. Every resolved avatar fills the room
- * with a color and draws the same voice bands, the same transcript zones and
- * the same toned chrome ({@link toneForBg}, via the `--room-*` CSS vars); the
- * only thing avatar type decides is what stands in the middle of it:
- *
- * - Character avatars ({@link resolveVoiceRoomLook}) bring their palette color
- *   and their eyes, so entering plays the onboarding Introduction-step grow:
- *   the body springs from its on-screen size to BE the screen, the color fades
- *   in behind it, the giant eyes grow into the center. See
- *   {@link VoiceRoomColorLook}.
- * - Custom-image avatars have no eyes and no palette color, so the room paints
- *   the accent the daemon read out of the uploaded image (sampled here instead
- *   on an assistant that predates accents, {@link useSampledAvatarAccentHex})
- *   and the image itself takes the center. Everything else is the character
- *   room, which is the point: a session reads the same whichever avatar the
- *   assistant wears.
- * - Until the avatar query settles there is no color to paint with, so the room
- *   holds the deep-dark ambient void and its bands ride the avatar tint (the
- *   dark voice ink would be invisible on it). That is a loading state, not a
- *   look.
- *
- * Two placement variants (see `chat-layout.tsx` for the mounts):
- *
- * - `"content"` (desktop): `absolute inset-0` inside the layout's `<main>`,
- *   an inset panel that leaves the title bar and left sidenav visible AND
- *   interactive, so the user can keep navigating; navigating away hands the
- *   session off to the title-bar pill. Deliberately not `aria-modal`: the
- *   surrounding chrome stays usable.
- * - `"sheet"` (mobile): a `BottomSheet` that slides up and rests below the
- *   thread header, the mobile counterpart of the inset panel. Radix portals it
- *   out of the layout and positions it `fixed`, so it is told where the header
- *   ends ({@link useChatHeaderBottom}) rather than inheriting that edge from
- *   the DOM. Opening the camera takes it to the top of the screen instead, with
- *   square corners: the viewfinder is full-bleed, so the chrome framing it is
- *   too. Non-modal, so the header it rests below stays lit and usable,
- *   which takes suppressing several of Radix's modal reflexes: see
- *   {@link VoiceRoomSheet}. It portals into `RootLayout`'s `#viewport-overlays`
- *   rather than the body, which is what keeps the surfaces the header opens
- *   ON TOP of it: see {@link VoiceRoom}. Because the slide IS its entrance, the
- *   look inside is painted rather than grown. See `voice-room-entrance.ts`.
- * - `"fullscreen"`: `fixed inset-0` over the whole viewport, modal, with
- *   safe-area padding for notched iOS shells. No longer mounted by the chat
- *   layout; kept as the variant a surface with no chrome to sit under would
- *   want, and the default.
- *
- * The look is laid out against the ROOM's box, not the window's. See
- * {@link useRoomBox}. As a panel those are different rectangles, so the look's
- * color field, its giant eyes, and its voice bands are all sized to the
- * panel, and the entry origin (published in viewport space by the composer) is
- * converted to room-local space before the entrance grows from it. The sheet
- * reads no origin: it presents the look rather than growing it.
- *
- * The room is not exit-only. Minimizing (the corner chevron, Escape, or — on
- * the sheet — pulling it down) dismisses the room while the session keeps
- * running, handing the session to the composer's voice bar or the title-bar
- * pill; ending the session (the control row's ✕) tears the whole call down.
- *
- * Visibility is a pure function of {@link useIsVoiceRoomVisible} — active
- * session, owned by the on-screen composer, main window, not minimized. Any
- * session end (user exit, `failed`, conversation timeout, stop from
- * elsewhere) flips that predicate false and unmounts the room; a `failed`
- * session surfaces through the existing composer Notice / pill failure chip,
- * never a dead room.
- *
- * Sessions are hands-free (server-VAD): the user just speaks, so there is no
- * push-to-talk control. One centred row near the bottom carries what a caller
- * does mid-call, left to right: mute the mic so it stops hearing you, mute the
- * assistant so you stop hearing it, show it the camera, and end the session.
- * The end control is a red ✕ — the same glyph the composer bar and the pill
- * end a session with — toned destructively so it never reads as a third
- * neutral toggle beside the two mutes.
- *
- * **The camera is a mode of this room, not a place the user goes.** Opening it
- * swaps the look for a live viewfinder and adds a shutter above the control
- * row; the transcript, the controls and the call are all untouched, and
- * closing it reveals the look again. That is what lets it stay open across a
- * run of photos ("what's this?" … "and this one?"), where the system camera,
- * being modal and one-shot, would charge a full open/aim/expose cycle per
- * question. Each photo lands in the conversation as its own user message the
- * moment it is taken and runs no turn, so shutter-then-speak and
- * speak-then-shutter behave the same and nothing races the sentence in
- * progress. See `voice-camera.ts` for the capture rules (video-only
- * native Capacitor preview with a browser-stream fallback, both video-only so
- * the call's audio is never renegotiated) and
- * `use-voice-room-camera.ts` for the send path, which is the composer's own
- * attachment upload.
- *
- * **Leaving the room and ending the call are different acts, and the room says
- * so in three places.** Minimizing is the light one — the session keeps running
- * on the composer's voice bar or the title-bar pill — and it is what the corner
- * chevron does, what Escape does (every variant; the key handler attaches only
- * while the room is mounted), and what pulling the mobile sheet down does. All
- * three are the same call to `minimizeVoiceRoom`. Ending is the heavy one, and
- * it lives in one place only: the row's ✕. Nothing in the corner ends a
- * call any more, which is what makes the corner safe to reach for.
- */
 
 import {
   useCallback,
@@ -461,79 +359,6 @@ export function VoiceRoom({
   );
 }
 
-/**
- * Sheet chrome for the mobile room.
- *
- * `open` is held true for as long as this renders: mounting is already gated by
- * `AnimatePresence` above, so letting Radix drive the open state as well would
- * unmount the content the instant the session ended and cut the room's exit
- * animation short. Radix therefore owns the entrance (its `data-[state=open]`
- * slide-up) and Motion owns the exit.
- *
- * Non-modal, which is the whole point of resting below the header rather than
- * covering it: the thread header stays lit and usable, matching the desktop
- * panel. That means suppressing three of Radix's modal reflexes, all of which
- * would otherwise contradict the design:
- *
- * - the dimming overlay, which greys out the header the sheet deliberately
- *   leaves showing. Radix drops this on its own once `modal` is false,
- * - the focus trap and pointer blocking, which would leave that header looking
- *   available while being inert,
- * - dismiss-on-outside-interaction, which would collapse the room the moment
- *   the user reached for the header they can now see.
- *
- * Escape is therefore left to the room's own handler, shared with the other
- * variants, rather than Radix's, so one keypress is one minimize.
- *
- * Flush to the top for the camera, it covers that chrome instead of resting
- * below it, and {@link useInertBehindSheet} takes the covered shell, the other
- * overlays sharing its portal host included, out of the tab order and the
- * accessibility tree for as long as it does. Not by turning
- * `modal` on: Radix renders a different content component per `modal`, so
- * flipping it mid-session would remount the sheet, replay the slide-up and
- * tear down the live viewfinder.
- *
- * The exit rides this element rather than the room's box inside it. Radix
- * portals the content out of the layout and positions it `fixed`, so it is the
- * outermost thing the sheet owns; sliding the room's box instead would travel
- * the look downward inside a stationary sheet and expose the page behind it.
- *
- * **The drag also rides this element, for the same reason.** A sheet that
- * slides up on its own should come back down under a finger, so the whole
- * chrome follows a downward pull and then either minimizes or springs back per
- * {@link sheetDragMinimizes}. It is pinned upward —
- * `dragConstraints` of zero in both directions with elasticity only on the
- * bottom — because there is nothing above the sheet to reveal: it already rests
- * against the header, and letting it travel up would open a gap under it. The
- * gesture is a *minimize*, never an end: pulling a live call off the screen
- * must not hang it up.
- *
- * **The press that starts that drag is React's rather than Motion's.** Left to
- * itself, Motion arms the drag with a native `pointerdown` listener on this
- * element (`VisualElementDragControls.addListeners`), and a native listener
- * here cannot be talked out of a gesture by anything inside the room: React
- * delegates its own events at the app root, which is an ANCESTOR of this
- * element, so a panel inside the room that wanted to keep a press would have to
- * stop the native event before it reached this element, and stopping it there
- * kills every React handler under it as well, Radix's sliders included. There
- * is no point in the DOM that is below this element and above the root.
- *
- * So `dragListener={false}` takes Motion's listener off, and the drag is
- * started from a React `onPointerDown` on this same element instead. That puts
- * the starter inside React's own propagation, where the tree order is the one
- * the room wants: a surface inside the room is handed the press first and may
- * decline to pass it on, while everything it does not cover reaches this
- * handler exactly as before. `dragControls.start` only decides who opens the
- * session; the constraints, the direction lock, the elasticity and the release
- * are all still this element's.
- *
- * Two things come off with Motion's listener, since `useHTMLProps` gates them
- * on `drag && dragListener !== false`, and both are restored on this element:
- * the paint that keeps a drag surface from behaving like a document
- * ({@link SHEET_DRAG_SURFACE_STYLE}, and `draggable={false}` against the native
- * ghost image), and the carve-out that leaves a press on a text control alone
- * ({@link isTextControl}).
- */
 function VoiceRoomSheet({
   headerBottom,
   flushToTop,
@@ -1098,15 +923,6 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
     "--room-bubble-fg": tone?.bubbleFg ?? "#FFFFFF",
   } as CSSProperties;
 
-  // Global Escape, live only while the room is mounted: minimizes the room,
-  // same as the − control — the cloud "leave the overlay" key dismisses
-  // the surface without hanging up the call (✕ is the end-session control).
-  // It fires even when the composer textarea (or any other focused element)
-  // still holds focus as the room opens, so it is intentionally not guarded
-  // by the event target.
-  // Every variant, the sheet included: the sheet is non-modal, so it suppresses
-  // Radix's own Escape handling and leaves the key to this one handler. One
-  // keypress, one minimize, same behavior on every surface.
   const sheet = variant === "sheet";
   // How this surface comes and goes. The sheet already has an entrance, the
   // slide up, so its look is presented rather than grown and the slide-down
@@ -1202,11 +1018,6 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
       // sheet gets real modality from Radix instead of asserting it here.
       aria-modal={fullscreen || undefined}
       aria-label={sheet ? undefined : t("voiceRoom.ariaLabel")}
-      // Fullscreen covers `ChatLayoutHeader`, so it loses the header's
-      // safe-area protection — pad the centered avatar inside the
-      // notch/home-indicator per docs/CAPACITOR.md. The background layers are
-      // `absolute inset-0` and stay full-bleed behind the padding. The content
-      // variant sits inside the layout, which already handles its own insets.
       style={{
         ...(fullscreen
           ? {
@@ -1397,22 +1208,8 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
         </>
       ) : null}
 
-      {/* Optional live transcript, rendered into the room's two text zones —
-          the user's speech above the eyes, the assistant's below. Pref-gated
-          (the captions control above) and absolutely positioned in the margins
-          the centerpiece leaves free, so it never shifts the centered avatar
-          and stays absent by default. */}
       <VoiceAmbientTranscript />
 
-      {/* The sheet's grabber: the whole affordance for the pull-down, and the
-          only thing on the surface that says the room can be pulled at all.
-          A caption telling the user to swipe would be read by nobody; the bar
-          every sheet on the cloud wears is the shape they already know.
-
-          Decorative, and deliberately not a hit target of its own: the drag
-          lives on the sheet chrome and so the ENTIRE room answers the gesture,
-          which is what makes it findable without aiming. Sheet only — the
-          desktop panel and the fullscreen room have no chrome to pull. */}
       {sheet ? (
         <div
           aria-hidden
@@ -1528,11 +1325,6 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
         </motion.div>
       ) : null}
 
-      {/* Connect feedback: until the session reaches `listening` the avatar
-          shows the idle visual, which otherwise reads as dead air — surface
-          the "Connecting…" / "Reconnecting…" label so the user knows when to
-          start talking. aria-hidden: the sr-only live region below already
-          announces every state change. */}
       <AnimatePresence>
         {state === "connecting" ? (
           <motion.p
@@ -1550,31 +1342,6 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
         ) : null}
       </AnimatePresence>
 
-      {/* The session controls: one centred row near the bottom, reading
-          left to right as the three things a caller does mid-call.
-
-          - mute the mic, so the assistant stops hearing you,
-          - mute the assistant, so you stop hearing it. Its reply keeps running
-            underneath and the transcript keeps filling, so unmuting drops you
-            back in wherever it has reached,
-          - end the session.
-
-          The two mutes are a symmetric pair: one per direction of the
-          conversation, reading left to right as you and then it. The end
-          control closes the row, and it is the room's ONLY one, so there is
-          exactly one place a session can be ended from.
-
-          A red ✕, not a hang-up receiver. This is not truly a phone call —
-          it is a session you are in, the same one the composer's ✕ ends and
-          the same one the pill's ✕ ends — and a receiver glyph would be the
-          only place in the app that called it something else.
-
-          It wears the destructive tone unconditionally, rather than the
-          neutral one the mutes wear until engaged, precisely because the row
-          it joined is otherwise all reversible toggles: a third identical
-          circle beside them would collect the mis-tap that cannot be undone.
-          Every control here is persistent, so the row never changes shape
-          mid-call and none moves out from under a reaching finger. */}
       {/* The shutter, and the camera's own failures.
 
           A row of its own, above the session controls. The shutter is the big

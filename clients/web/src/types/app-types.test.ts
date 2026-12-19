@@ -1,9 +1,3 @@
-/**
- * Tests for `isReadOnlyApp` — the predicate the Library uses to hide mutation
- * actions (delete / share / deploy) on plugin-bundled apps, which the daemon
- * rejects server-side.
- */
-
 import { expect, test } from "bun:test";
 
 import { isReadOnlyApp } from "@/types/app-types";

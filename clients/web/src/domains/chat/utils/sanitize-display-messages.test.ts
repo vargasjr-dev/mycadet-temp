@@ -171,10 +171,6 @@ describe("sanitizeDisplayMessages · invalid row filter", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Hack #3 — drop a duplicate trailing assistant message
-// ---------------------------------------------------------------------------
-
 describe("sanitizeDisplayMessages · drop trailing assistant duplicate", () => {
   test("drops a trailing assistant row that mirrors the previous one (the bug we're patching)", () => {
     // Mirrors production failure: a server-id row is followed by a
@@ -369,8 +365,6 @@ describe("sanitizeDisplayMessages · drop trailing assistant duplicate", () => {
   });
 
   test("does not look beyond the trailing pair", () => {
-    // Three identical assistant rows in a row — only the very last one is
-    // dropped, not the middle one. The hack is intentionally narrow.
     const a = makeMessage({
       id: "a",
       role: "assistant",
@@ -443,13 +437,9 @@ describe("sanitizeDisplayMessages · drop trailing assistant duplicate", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Hack #4 — repair dangling tool calls on older assistant messages
-// ---------------------------------------------------------------------------
-
 describe("sanitizeDisplayMessages · repair dangling tool calls", () => {
   const SYNTHETIC =
-    "Tool call completed on the server, but the result never reached the client. Subsequent assistant activity confirms the tool returned — this is a client-side data loss, not a tool failure.";
+    "Tool call completed on the server, but the result never reached the client. Subsequent assistant activity confirms the tool returned. This is a client-side data loss, not a tool failure.";
 
   test("patches a running tool call on an older assistant when a later assistant exists", () => {
     const older = makeMessage({
@@ -478,7 +468,7 @@ describe("sanitizeDisplayMessages · repair dangling tool calls", () => {
     expect(untouchedNew).toBe(later);
   });
 
-  test("does NOT patch the last assistant — it could still be streaming", () => {
+  test("does NOT patch the last assistant - it could still be streaming", () => {
     const userMsg = makeMessage({
       id: "u",
       role: "user",
@@ -715,10 +705,6 @@ describe("sanitizeDisplayMessages · repair dangling tool calls", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Hack #5 — fail stale tool calls on assistant restart / silent daemon death
-// ---------------------------------------------------------------------------
-
 describe("sanitizeDisplayMessages · fail stale tool calls", () => {
   const STALE_PREFIX = "Tool call exceeded the execution timeout";
   // Mirrors `DEFAULT_TOOL_EXECUTION_TIMEOUT_SEC` from @mycadet/assistant-api.
@@ -817,9 +803,6 @@ describe("sanitizeDisplayMessages · fail stale tool calls", () => {
   });
 
   test("does NOT mark stale when pendingConfirmation is set", () => {
-    // A tool waiting on user approval is correctly stalled — the
-    // daemon's execution clock hasn't even started. Could sit here for
-    // arbitrarily long without being dead.
     const started = 1_000;
     const now = started + 24 * 60 * 60 * 1_000;
     const m = makeMessage({
@@ -856,7 +839,6 @@ describe("sanitizeDisplayMessages · fail stale tool calls", () => {
           id: "tc",
           name: "bash",
           status: "running",
-          // No startedAt — typically a pre-stamping history hydration.
         }),
       ],
     });
@@ -867,8 +849,6 @@ describe("sanitizeDisplayMessages · fail stale tool calls", () => {
   });
 
   test("marks stale tools on the LAST assistant too (no subsequent-assistant requirement)", () => {
-    // Differs from hack #4 — for stale we don't require any later
-    // assistant message, because the timeout itself is the proof.
     const started = 1_000;
     const now = started + PAST_DEFAULT_TIMEOUT_MS;
     const u = makeMessage({
@@ -988,10 +968,6 @@ describe("sanitizeDisplayMessages · fail stale tool calls", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Integration — all five hacks compose
-// ---------------------------------------------------------------------------
-
 describe("sanitizeDisplayMessages · integration", () => {
   test("invalid filter → trailing-dup drop → dangling-tool repair runs in order", () => {
     // Construct an input that exercises the composing render-layer hacks.
@@ -1008,8 +984,6 @@ describe("sanitizeDisplayMessages · integration", () => {
       ...textBody("What's the answer?"),
       timestamp: 100,
     });
-    // An older assistant message with a running tool call — its `tool_result`
-    // event was lost in transit. We expect hack #4 to patch this.
     const olderWithDangling = makeMessage({
       id: "older",
       role: "assistant",
@@ -1034,9 +1008,6 @@ describe("sanitizeDisplayMessages · integration", () => {
       timestamp: 200,
     });
 
-    // Input is in render order — the seam no longer sorts. `server` precedes
-    // `orphan` because the production duplicate emission is "server row first,
-    // orphan row second", which the trailing-duplicate filter relies on.
     const result = sanitizeDisplayMessages([
       phantom,
       userTurn,

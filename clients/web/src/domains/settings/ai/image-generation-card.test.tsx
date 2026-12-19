@@ -1,18 +1,3 @@
-/**
- * Tests for `ImageGenerationCard`'s provider-only configuration (the
- * Managed / Your Own mode toggle is gone — Cadet is a provider):
- *
- *   1. No mode segmented-control renders; the picker offers Cadet,
- *      Gemini, OpenAI, and OpenRouter.
- *   2. Cadet needs no API key, lists every model, and saves as a
- *      provider+mode pair for old-daemon compatibility.
- *   3. Gemini gates on a key and lists only gemini models.
- *   4. Legacy managed-mode daemon configs render as Cadet; an openai
- *      daemon config renders honestly without being clobbered.
- *
- * The design-library Select is real, driven via its combobox trigger like
- * `web-search-card.test.tsx`.
- */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -100,8 +85,6 @@ mock.module("@/domains/settings/ai/use-daemon-config", () => ({
   },
 }));
 
-// Version gate for `provider: "cadet"` — supported by default; the
-// old-daemon test flips it off.
 let daemonSupportsCadetProvider = true;
 mock.module(
   "@/lib/backwards-compat/use-supports-image-gen-cadet-provider",
@@ -166,13 +149,13 @@ function selectOption(label: string): void {
   ).find((o) => o.textContent?.trim() === label);
   if (!option) {
     throw new Error(
-      `expected option "${label}" — saw: ${visibleOptions().join(", ")}`,
+      `expected option "${label}" - saw: ${visibleOptions().join(", ")}`,
     );
   }
   fireEvent.click(option);
 }
 
-describe("ImageGenerationCard — provider-only configuration", () => {
+describe("ImageGenerationCard - provider-only configuration", () => {
   beforeEach(() => {
     localStorage.clear();
     configPatchCalls.length = 0;
@@ -257,7 +240,6 @@ describe("ImageGenerationCard — provider-only configuration", () => {
 
     fireEvent.click(trigger("Image generation model"));
     expect(visibleOptions()).toEqual(["Nano Banana 2", "Nano Banana Pro"]);
-    // The stored gpt model is not servable by a Gemini key — snapped.
     expect(trigger("Image generation model").textContent).toContain(
       "Nano Banana 2",
     );
@@ -382,10 +364,6 @@ describe("ImageGenerationCard — provider-only configuration", () => {
   });
 
   test("a stale stored model reconciles with no daemon config at all", async () => {
-    // The narrowest variant: no daemon data, provider falls back to the
-    // localStorage default (gemini) while the stored model is a gpt one.
-    // The derived reconciliation must still gate the save and the key
-    // provisioning — never a gemini provider with an openai model/key.
     localStorage.setItem("cadet:ai:imageGenModel", "gpt-image-2");
     daemonConfigData = { services: {} };
     renderCard();
@@ -517,7 +495,7 @@ describe("ImageGenerationCard — provider-only configuration", () => {
   });
 });
 
-describe("ImageGenerationCard — local server", () => {
+describe("ImageGenerationCard - local server", () => {
   beforeEach(() => {
     configPatchCalls.length = 0;
     modelPutCalls.length = 0;

@@ -47,10 +47,6 @@ export interface ChatUIState {
   /** Whether the assistant is actively working (not waiting for user input).
    *  Single source of truth for the avatar spinner and stop button. */
   isAssistantBusy: boolean;
-  /** Whether the turn-level state blocks sending (pending secret or
-   *  confirmation). Does NOT include typing-disabled conditions (loading
-   *  history, disk pressure, channel readonly) — the caller
-   *  must OR those in separately. */
   isSendDisabledFromTurn: boolean;
   thinkingLabel: string | null;
   liveAssistantMessageId: string | null;
@@ -59,7 +55,6 @@ export interface ChatUIState {
   assistantId: string | null;
   /** Active conversation ID (from conversation-store). */
   activeConversationId: string | null;
-  /** Active conversation data (TanStack Query — deduped). */
   activeConversation: Conversation | undefined;
 }
 
@@ -81,15 +76,11 @@ export function useChatUIState(): ChatUIState {
   const assistantId = useActiveAssistantId();
   const activeConversationId = useConversationStore.use.activeConversationId();
 
-  // All message-derived checks read the rendered transcript (the materialized
-  // snapshot ⊕ optimistic sends) — the streaming assistant row is its tail
-  // while a turn is in flight.
   const transcript = useTranscriptMessages();
 
   // Authoritative processing flag off the rolling snapshot; narrow selector so it re-renders only when the flag flips.
   const snapshotProcessing = useChatSessionStore((s) => s.snapshot?.processing);
 
-  // TanStack Query — deduped with any other call for the same conversation.
   const activeConversation = useActiveConversation(
     assistantId,
     activeConversationId,
@@ -107,19 +98,12 @@ export function useChatUIState(): ChatUIState {
     [transcript],
   );
 
-  // `liveAssistantRowId` operates on raw (unsanitized) messages. This is
-  // correct: sanitisation only removes blank user rows and sorts — it never
-  // touches the tail assistant message that determines liveness.
   const liveAssistantMessageId = useMemo(
     () => liveAssistantRowId(transcript, activeConversationIsProcessing),
     [transcript, activeConversationIsProcessing],
   );
   const hasStreamingAssistantMessage = liveAssistantMessageId != null;
 
-  // True once the live assistant message has emitted reasoning content — at
-  // which point an inline `SingleActivity` is rendering it (and owning the
-  // streaming "Thinking" loading state). Used to hand off from the standalone
-  // thinking-dots row so the two indicators never compete.
   const hasStreamingAssistantThinking = useMemo(() => {
     if (liveAssistantMessageId == null) {
       return false;

@@ -1,12 +1,3 @@
-/**
- * Tests for `MobileAcpRunDetailOverlay` — the mobile full-screen host for the
- * ACP run detail panel.
- *
- * Runs under happy-dom. The lazily-loaded `AcpRunDetailPanel` transitively pulls
- * in the generated daemon SDK (via `ToolDetailBody`), so stub every endpoint
- * before importing, then import dynamically so the mock registers first.
- */
-
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 

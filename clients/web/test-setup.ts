@@ -1,13 +1,3 @@
-/**
- * Test preload — registers happy-dom globals (window, document,
- * localStorage, sessionStorage, etc.) so component and hook tests
- * can run in Bun's test runner without a real browser.
- *
- * Loaded via `preload` in bunfig.toml.
- *
- * Reference: https://github.com/nicedoc/happy-dom/wiki/GlobalRegistrator
- */
-
 import { plugin, type BunPlugin } from "bun";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";

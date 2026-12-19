@@ -1,13 +1,3 @@
-/**
- * Pull-to-refresh hook — uses TanStack Query invalidation to refetch
- * conversation history. Replaces the old refreshSettleRef promise pattern
- * with a direct `invalidateQueries` call that resolves when the refetch
- * completes.
- *
- * References:
- * - https://tanstack.com/query/latest/docs/reference/QueryClient#queryclientinvalidatequeries
- */
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { RefreshOutcome } from "@/domains/chat/transcript/transcript";
@@ -65,9 +55,6 @@ export function usePullRefresh({
     transcriptCountRef.current = transcript.length;
   }, [transcript.length]);
 
-  // Resolve post-mount to keep SSR/hydration HTML in sync — the gesture
-  // mounts a spinner element when enabled, so the initial render must
-  // match the server's "false" assumption.
   const [touchSupported, setTouchSupported] = useState(false);
   useEffect(() => {
     setTouchSupported(isPointerCoarse());

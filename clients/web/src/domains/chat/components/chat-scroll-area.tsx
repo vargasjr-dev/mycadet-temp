@@ -9,25 +9,6 @@ import { ChatEmptyState } from "@/domains/chat/components/chat-empty-state";
 import type { ChatEmptyStateProps } from "@/domains/chat/components/chat-empty-state";
 import { ChatSkeleton } from "@/domains/chat/components/chat-skeleton";
 
-/**
- * Renders the scrollable content of a chat panel — the single source of
- * truth for "what fills the area between the chat header and the
- * composer." Picks one of three mutually-exclusive states based on its
- * props:
- *
- * 1. `<ChatSkeleton>` — initial history load, no messages yet.
- * 2. `<ChatEmptyState>` — fresh conversation, no messages, not loading.
- *    Renders avatar + greeting at natural height; the parent `ChatBody`
- *    handles vertical centering of the entire greeting → composer →
- *    starters group (see LUM-1566).
- * 3. `<Transcript>` — there's at least one message.
- *
- * The composer itself is rendered separately by the parent in a
- * bottom-anchored block; the same composer instance is reused across all
- * states so iOS Safari does not blur the input on the empty→active
- * transition (LUM-1516). Both the main chat path and the app-editing
- * side panel use this component identically.
- */
 export interface ChatScrollAreaProps {
   /** True while the first page of history is loading. */
   isLoadingHistory: boolean;

@@ -35,11 +35,6 @@ interface ChannelPanelProps {
   /** Trimmed assistant name with a "your assistant" fallback, for copy. */
   assistantDisplayName: string;
   pending: boolean;
-  /**
-   * Open the manual credential form immediately instead of the empty state —
-   * set for `?setup=<channel>` deep links (e.g. the mobile chat-drawer
-   * handoff continues credential entry here).
-   */
   initialManualEntry?: boolean;
   onSetup?: () => void;
   onDisconnect?: () => void;
@@ -68,14 +63,6 @@ interface ChannelPanelProps {
   onPolicyChange?: (policy: AdmissionPolicy) => void;
 }
 
-/**
- * The selected adapter's detail panel in the Channels tab's master-detail
- * surface. Slack renders its own connected/disconnected cards (connection card
- * vs. setup wizard); Telegram and Phone share a single-credential shape —
- * connected shows the connection header plus the trust-floor control,
- * disconnected pitches guided setup with a manual credential-entry escape
- * hatch.
- */
 export function ChannelPanel({
   channel,
   assistantId,
@@ -106,12 +93,6 @@ export function ChannelPanel({
   onPolicyChange,
 }: ChannelPanelProps) {
   const { t } = useTranslation("channels");
-  // Setup, not health: a configured channel that is down keeps its card and
-  // reports the outage on the badge, rather than being sent back through the
-  // wizard to re-enter credentials that are already correct.
-  // Manual credential entry is a connect-time affordance, so it only applies
-  // while disconnected — seeded from a `?setup=<channel>` deep link. Declared
-  // before the Slack branch to keep hook order stable across renders.
   const incomplete = channel.status === "incomplete";
   const [manualEntry, setManualEntry] = useState(initialManualEntry);
 
@@ -123,18 +104,6 @@ export function ChannelPanel({
     channel.key === "discord" && manualEntry && discordSaveStatus === "success";
   const connected = channel.configured && !discordFlowActive;
 
-  // Slack is its own adapter shape — a token-pair channel with dedicated
-  // connected/disconnected cards (connection card vs. setup wizard) that own
-  // their card chrome, so it returns bare (the parent skips the DetailCard). The
-  // cards stack at natural height and the parent section owns the vertical
-  // scroll, so no min-h-0/flex-1 fill here.
-  // Email's setup is address and domain management on the cloud plus a
-  // bring-your-own provider key, not a credential wizard, so its section owns
-  // the whole surface across connected and unconfigured states. Like Slack it
-  // returns bare (the parent skips the DetailCard) because its cards carry
-  // their own chrome; the trust floor, the one generic control it shares with
-  // the other channels, gets its own card and shows only once an address can
-  // actually receive mail, matching the connected-only gate below.
   if (channel.key === "email") {
     return (
       <div className="flex flex-col gap-4">
@@ -194,12 +163,6 @@ export function ChannelPanel({
     );
   }
 
-  // Telegram and Phone are single-credential adapters that share one shape.
-  // Connected: the connection header plus the trust-floor control. Disconnected:
-  // a pitch with guided setup and a manual credential-entry escape hatch. The
-  // credential form is a connect-time affordance and never shows while
-  // connected — mirroring Slack's setup wizard, so "Connected" never sits next
-  // to an empty token field.
   const meta = CHANNEL_META[channel.key];
 
   // The one place a declared form picks its writer. Exhaustive, so a channel

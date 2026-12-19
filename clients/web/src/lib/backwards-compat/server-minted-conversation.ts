@@ -1,21 +1,3 @@
-/**
- * Backwards-compat gate: server-minted conversations on first send.
- *
- * On assistants that support this flow, the web client doesn't mint a
- * draft conversation id locally. The `+` button navigates to bare
- * `/assistant`, the first POST omits both `conversationId` and
- * `conversationKey`, and the assistant's response carries the freshly
- * minted conversation id — the UI then navigates to
- * `/assistant/conversations/{id}` and continues normally.
- *
- * On older assistants that don't know about this flow, an empty-handed
- * `sourceChannel: "cadet"` send falls through to the shared
- * `default:cadet:<interface>` thread, which would dump every "new"
- * chat into the same conversation. To stay safe there, the legacy
- * path (mint a UUID locally, send it as `conversationKey`) is kept
- * behind this gate until every supported assistant understands the new
- * flow.
- */
 import { assistantSupports } from "./utils";
 
 export const MIN_VERSION = "0.8.6";

@@ -1,15 +1,3 @@
-/**
- * Tests for the top-level ProfileQuickAddProvider / useProfileQuickAdd().
- *
- * The provider owns the settings ProfileEditorModal create flow so chat (and
- * other domains) can trigger a profile quick-add without importing settings.
- * We mock the settings modal as a lightweight stub that calls `onSave` with a
- * deterministic entry, then assert the controller persists the new profile via
- * the daemon config PATCH, fires `onCreated` with the new name, and toasts.
- *
- * Mounted with `@testing-library/react` (happy-dom — see `clients/web/test-setup.ts`).
- */
-
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -217,7 +205,7 @@ describe("ProfileQuickAddProvider", () => {
     expect(toastWarning).not.toHaveBeenCalled();
   });
 
-  test("the save path reads the LATEST server config — appends to the server order, not the (stale/empty) opener input", async () => {
+  test("the save path reads the LATEST server config - appends to the server order, not the (stale/empty) opener input", async () => {
     // Server already has two profiles in a specific order. The opener was given
     // an EMPTY existingNames (simulating a click before config loaded); the
     // PATCH must still append to the server's order, preserving both existing
@@ -255,10 +243,7 @@ describe("ProfileQuickAddProvider", () => {
     ]);
   });
 
-  test("the save path ABORTS when the name already exists on fresh server state — never overwrites an existing profile", async () => {
-    // The new name already exists on the server (in the map), e.g. created by
-    // another client while the modal was open. A create must NOT deep-merge over
-    // it (config PATCHes merge profile entries) — it must abort with no PATCH.
+  test("the save path ABORTS when the name already exists on fresh server state - never overwrites an existing profile", async () => {
     configGetMock.mockImplementationOnce(async () => ({
       data: {
         llm: {
@@ -306,7 +291,7 @@ describe("ProfileQuickAddProvider", () => {
     });
   });
 
-  test("a failed config reload ABORTS the save — no PATCH, no success toast, modal stays open", async () => {
+  test("a failed config reload ABORTS the save - no PATCH, no success toast, modal stays open", async () => {
     // The fresh config read fails (throwOnError: true rejects). The save must
     // abort rather than fall back to empty server state and reset profileOrder.
     configGetMock.mockImplementationOnce(async () => {

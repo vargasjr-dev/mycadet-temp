@@ -1,20 +1,3 @@
-/**
- * Tests for `HeaderStepCarousel` — the animated (title, info) tuple rendered
- * inside a `ToolProgressCardShell`'s collapsed header.
- *
- * Focus: which of the two labels renders where, and how each is bounded.
- *
- * Some tools (e.g. bash) intentionally carry no collapsed-header title; the
- * carousel must then drop both the title element and the leading pipe
- * separator and promote the info subtext into the primary (emphasised) slot.
- * Both labels stay bounded in every combination so neither can overflow the
- * header and paint over the trailing step count, with the info giving up its
- * space first.
- *
- * The component seeds its throttle state with the initial value, so the first
- * render shows the supplied tuple synchronously.
- */
-
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { cleanup, render } from "@testing-library/react";
@@ -25,7 +8,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe("HeaderStepCarousel — empty title", () => {
+describe("HeaderStepCarousel - empty title", () => {
   test("drops the title element and the leading divider, promoting info to the primary slot", () => {
     const { getByText, container } = render(
       <HeaderStepCarousel currentStepTitle="" currentStepInfo="git status" />,
@@ -49,7 +32,7 @@ describe("HeaderStepCarousel — empty title", () => {
   });
 });
 
-describe("HeaderStepCarousel — with title", () => {
+describe("HeaderStepCarousel - with title", () => {
   test("renders the title, a divider rule, and the info as tertiary subtext", () => {
     const { getByText, container } = render(
       <HeaderStepCarousel

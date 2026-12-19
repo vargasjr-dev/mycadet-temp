@@ -74,7 +74,6 @@ describe("useSeedLiveVoiceSnapshot", () => {
     });
     render(<Harness />);
 
-    // Same object identity — the hook did not re-seed over existing history.
     expect(useChatSessionStore.getState().snapshot).toBe(before);
   });
 

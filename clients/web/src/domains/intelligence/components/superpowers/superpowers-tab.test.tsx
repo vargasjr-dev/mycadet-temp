@@ -1,19 +1,3 @@
-/**
- * Tests for the merged My Superpowers tab: skills and plugins in a single
- * installed-first list behind one search box, one status/type/source filter,
- * and the shared category rail, with tab-level install/remove/upgrade.
- *
- * The generated SDK layer is mocked so the skills read (`skillsGet`), the
- * installed plugins read (`pluginsGet`), the catalog read (`pluginsSearchGet`),
- * the per-row drift inspect, and the mutations all resolve locally. Per-test
- * fixtures live in module-level holders the mocks read, letting each case
- * drive the payloads (or force a read to fail for the error state). The
- * backwards-compat plugin surface gate is driven through the real identity
- * store (`setIdentity` with a version above/below the plugin minimum).
- * Mounted via `@testing-library/react` (happy-dom — see
- * `clients/web/test-setup.ts`).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -67,8 +51,6 @@ let installedCategoryCounts: Record<string, number> | undefined;
 let catalogMatches: CatalogMatch[];
 let categoryDefs: CategoryInfo[];
 let inspectByName: Record<string, PluginsByNameInspectGetResponse>;
-// When set, the installed read awaits this gate before resolving — lets a test
-// hold a category-filtered installed read pending after the initial load.
 let installedGate: Promise<unknown> | null = null;
 
 const installSpy = mock(async (_options: unknown) => ({
@@ -668,8 +650,6 @@ describe("SuperpowersTab", () => {
     // Click the row (the name bubbles up to the row's `onSelect`).
     fireEvent.click(await findByText("simple-memory"));
 
-    // The detail renders in-tab (the open plugin is held in `?plugin=`) — its
-    // back affordance appears and the list chrome (the search box) is gone.
     const back = await findByLabelText("Back to plugins");
     expect(queryByLabelText("Search superpowers")).toBeNull();
 
@@ -715,8 +695,6 @@ describe("SuperpowersTab", () => {
   });
 
   test("hides the rail counts while a search term is active, restoring them when cleared", async () => {
-    // Plugin search is client-side (the term never reaches the data hook), so
-    // the count gating must key off the term — not react-query's fetch state.
     installedPlugins = [
       installed({ id: "mailer", name: "mailer", category: "email" }),
     ];
@@ -736,8 +714,6 @@ describe("SuperpowersTab", () => {
       within(nav).getByRole("button", { name: /System/ }).textContent,
     ).toContain("1");
 
-    // Typing a term hides every badge — the unfiltered counts would mislead
-    // while the visible rows are filtered client-side.
     fireEvent.change(getByLabelText("Search superpowers"), {
       target: { value: "mailer" },
     });
@@ -826,8 +802,6 @@ describe("SuperpowersTab", () => {
     await findByText("apollo-bot-brain");
     expect(queryAllByText("mailer")).toHaveLength(1);
 
-    // Email: 1 installed + 1 deduped catalog (apollo) = 2 — NOT 3 (no double
-    // count of the installed `mailer`). "All" mirrors the deduped union total.
     const allRow = within(nav).getByRole("button", { name: /All/ });
     const emailRow = within(nav).getByRole("button", { name: /Email/ });
     expect(allRow.textContent).toContain("2");
@@ -835,9 +809,6 @@ describe("SuperpowersTab", () => {
   });
 
   test("an installed plugin is not Available even when its catalog category differs", async () => {
-    // Installed under "system" (e.g. the marketplace lookup degraded the
-    // category), but its catalog entry is "email". Selecting Email must NOT
-    // surface it as Available — dedup is against the UNFILTERED installed names.
     installedPlugins = [
       installed({ id: "mailer", name: "mailer", category: "system" }),
     ];

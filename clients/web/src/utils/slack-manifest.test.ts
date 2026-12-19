@@ -92,10 +92,6 @@ describe("field limits", () => {
 });
 
 describe("JSON round-trip", () => {
-  // LUM-704: symbols in the assistant name used to break the generated
-  // manifest. The manifest travels through the clipboard, so what matters is
-  // that stringify/parse preserves them intact for the paste. The slash and
-  // quotes are the payload here — the name itself is a generic placeholder.
   it("round-trips a name and description containing symbols", () => {
     const built = buildSlackManifest(
       "Example Assistant 24/7",

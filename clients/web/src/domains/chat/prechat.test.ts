@@ -59,7 +59,7 @@ describe("preChatOnboardingProfileFields", () => {
   });
 });
 
-describe("pending pre-chat context round-trip — occupation", () => {
+describe("pending pre-chat context round-trip - occupation", () => {
   // Minimal Map-backed sessionStorage shim, installed/removed per-test so it
   // can't leak into other test files sharing the bun process.
   let store: Map<string, string>;

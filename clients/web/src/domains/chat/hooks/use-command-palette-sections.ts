@@ -22,10 +22,6 @@ import { routes } from "@/utils/routes";
 import { formatRelativeTime } from "@/domains/chat/utils/chat";
 import type { Conversation } from "@/types/conversation-types";
 
-// ---------------------------------------------------------------------------
-// Helpers — pure functions, no React state
-// ---------------------------------------------------------------------------
-
 /** Build the "Recent" section from the first 5 conversations. */
 function buildRecentsSection(
   conversations: Conversation[],
@@ -45,10 +41,6 @@ function buildRecentsSection(
     })),
   };
 }
-
-// ---------------------------------------------------------------------------
-// Action dispatch — maps item IDs to side effects
-// ---------------------------------------------------------------------------
 
 interface CommandPaletteActionContext {
   startNewConversation: () => void;

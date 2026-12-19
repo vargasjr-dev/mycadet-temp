@@ -1,37 +1,3 @@
-/**
- * Streaming PCM microphone capture for the real-time live-voice channel.
- *
- * Distinct from the one-shot dictation capture in
- * `domains/chat/components/voice-input-button.tsx`, which uses `MediaRecorder`
- * to produce compressed blobs. Live voice needs raw, low-latency PCM, so this
- * pipes `getUserMedia` audio through an `AudioWorklet` that downsamples to
- * 16 kHz mono and emits signed 16-bit little-endian PCM chunks.
- *
- * Each chunk is delivered via `onChunk(buf)` as a transferred `ArrayBuffer`.
- * An RMS `amplitude` in [0, 1] is also surfaced for UI / barge-in detection,
- * reusing the smoothing constants from `domains/voice/use-audio-amplitude.ts`.
- *
- * The capture is permission-agnostic: it requests `getUserMedia` directly and
- * surfaces a denial as a typed `LiveVoiceCaptureResult` rather than throwing.
- * Per `clients/web/AGENTS.md` / `docs/CAPACITOR.md` § OS permission requests,
- * callers own any pre-permission UX: no *dismissible* pre-prompt may precede
- * this `getUserMedia` alert on Capacitor iOS. The live-voice composer's
- * first-run card complies by rendering locked (no ✕ / backdrop / Escape, a
- * single "Start talking" that leads straight here) on iOS — see
- * `chat-composer.tsx`'s `handleLiveVoiceStart` and `VoiceFirstRunCard`.
- */
-
-// Import the worklet as a Vite-bundled, *transpiled* classic script asset and
-// get its URL. The `?worker&url` suffix is the robust form: it makes Vite
-// compile the worklet entry (TS -> JS, IIFE, dependencies inlined) and emit it
-// as a standalone asset, then hand us the hashed URL to pass to `addModule()`.
-//
-// A bare `new URL("./pcm-downsample-worklet.ts", import.meta.url)` does NOT
-// work for this: Vite treats it as a static asset and copies the file verbatim,
-// so production ships a raw `.ts` file that an `AudioWorklet` cannot parse (TS
-// syntax, wrong MIME type) — i.e. the feature would be dead in prod. The dev
-// server tolerates on-the-fly TS, which is why this only bites a real build.
-// https://vite.dev/guide/worker#import-with-query-suffixes
 import WORKLET_MODULE_URL from "./pcm-downsample-worklet.ts?worker&url";
 
 import {
@@ -55,14 +21,6 @@ const AMPLITUDE_SCALE = 14.0;
 
 const WORKLET_PROCESSOR_NAME = "pcm-downsample";
 
-// Coalesce worklet output (one ~43-sample post per 128-frame render quantum,
-// ~375/s) into 50 ms / 800-sample frames before handing chunks to the
-// consumer. Each chunk becomes its own WebSocket frame on every relay leg
-// downstream (client → gateway → daemon → speech relay), so per-quantum
-// granularity floods per-message buffers with ~2.7 ms of audio a frame.
-// Batching lives on the main thread (not in the worklet) so flush() is
-// synchronous with the consumer's forwarding gate — a push-to-talk release
-// can drain the tail before the release frame is sent.
 const BATCH_SAMPLES = 800;
 
 /** Reason a capture failed to start, mapped from `getUserMedia` DOMExceptions. */
@@ -86,13 +44,6 @@ export interface LiveVoiceAudioCaptureOptions {
   onDiagnostic?: (event: string, details: Record<string, unknown>) => void;
 }
 
-/**
- * Whether streaming PCM capture can run in this environment.
- *
- * Pure feature detection per `docs/CAPACITOR.md` § Platform short-circuits —
- * Capacitor iOS is a WKWebView that ships these W3C media APIs, so there is no
- * platform branch here. Returns false only when an API is genuinely absent.
- */
 export function isSupported(): boolean {
   // Safari exposes only the prefixed `webkitAudioContext`; resolve via the same
   // fallback as `createAudioContext` so we don't gate out a supported browser.
@@ -162,11 +113,6 @@ export class LiveVoiceAudioCapture {
     this.onDiagnostic = options.onDiagnostic;
   }
 
-  /**
-   * Requests mic access, builds the audio graph, and begins emitting chunks.
-   * Permission/device failures are returned as a typed result — they never
-   * throw. Calling `start()` while already running is a no-op success.
-   */
   async start(): Promise<LiveVoiceCaptureResult> {
     if (this.disposed) {
       return { ok: false, error: "unsupported" };

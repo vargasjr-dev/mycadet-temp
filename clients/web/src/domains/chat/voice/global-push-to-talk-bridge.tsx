@@ -323,14 +323,6 @@ export function GlobalPushToTalkBridge({
     setVoiceAudioLevel(amplitude);
   }, [amplitude, voiceStream, setVoiceAudioLevel]);
 
-  // Single per-window publisher for the Electron dictation overlay. Lives
-  // here — not in `useVoiceInput` — because this bridge is always mounted
-  // (RootLayout) while the chat composer only exists on chat routes; the
-  // overlay must mirror dictation hosted by either VoiceInputButton
-  // instance. Reads everything from the shared recording store.
-  // While the voice key is bound, the companion surface carries the status
-  // instead: one surface saying a microphone is open rather than a panel and
-  // a pill saying it separately.
   useDictationOverlaySync({ suppressed: voiceKey.kind !== "off" });
 
   /**

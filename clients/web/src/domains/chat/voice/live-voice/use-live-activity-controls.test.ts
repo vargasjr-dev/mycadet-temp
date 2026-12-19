@@ -1,24 +1,3 @@
-/**
- * Tests for `applyLiveActivityControl` — what an iOS Live Activity button does
- * to the running session.
- *
- * The subject is the resolution step, not the bridge. Two rules meet here and
- * they pull in opposite directions:
- *
- * - **A mute is applied exactly as the button promised.** The island can be
- *   seconds stale — and on the APNs path is composed without `outputMuted` at
- *   all — so a toggle resolved against live state would be self-consistent and
- *   still invert what the user asked for. Applying the button's own state makes
- *   a stale press a no-op instead.
- * - **A decision is applied only to the request it named.** The same staleness
- *   that makes a mute harmless makes an approval dangerous: the request behind
- *   the buttons can be answered, time out, or be superseded, and the next one
- *   would inherit the press.
- *
- * The bridge subscription itself (off-iOS and older-shell no-ops) is pinned by
- * `runtime/native-live-activity.test.ts`.
- */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 const handleConfirmationSubmit = mock(async () => undefined);
@@ -84,10 +63,6 @@ describe("applyLiveActivityControl", () => {
   });
 
   test("a mute press against an already-muted session is a no-op, not an inversion", () => {
-    // The island renders "muted" from content that may be seconds old, so a
-    // button reading "Mute" can be drawn over a session that already is. It
-    // applies what it promised — leaving the session muted — where a toggle
-    // would have unmuted, which is the opposite of what the user pressed.
     session("listening", { muted: true });
     applyLiveActivityControl("muteMicrophone");
     expect(controls.setMuted).toHaveBeenCalledWith(true);

@@ -18,14 +18,6 @@ import { useComposerStore } from "@/domains/chat/composer-store";
 import { useTurnStore } from "@/domains/chat/turn-store";
 import { useConversationStore } from "@/stores/conversation-store";
 
-// ---------------------------------------------------------------------------
-// Module mock — `@/domains/chat/transcript/use-history-pagination`.
-//
-// Stub the TanStack Query layer so the test exercises only the reconnect →
-// refetch wiring. `invalidate` is the spy under test; `isSuccess: false`
-// keeps the data-apply effect (and its downstream interaction/surface
-// fetches) dormant.
-// ---------------------------------------------------------------------------
 const realPaginationModule =
   await import("@/domains/chat/transcript/use-history-pagination");
 
@@ -118,7 +110,7 @@ afterEach(() => {
   useTurnStore.setState({ phase: "idle" });
 });
 
-describe("useConversationHistory — refetch on SSE reopen", () => {
+describe("useConversationHistory - refetch on SSE reopen", () => {
   test("keeps composer state when the same history consumer becomes active again", () => {
     useChatSessionStore.setState({
       previousAssistantId: "asst-1",
@@ -205,10 +197,6 @@ describe("useConversationHistory — refetch on SSE reopen", () => {
   });
 
   test("does not refetch on a cold-start 'anchor' reopen", () => {
-    /**
-     * The anchor bounce fires immediately after the fresh load with the ring
-     * still warm, so the ring replay — not a refetch — is the catch-up.
-     */
     // GIVEN an active conversation with a mounted history hook
     renderHistory("conv-A");
 
@@ -250,14 +238,6 @@ describe("useConversationHistory — refetch on SSE reopen", () => {
   });
 
   test("reseeds history from the server on a passively-observed processing→idle edge", () => {
-    /**
-     * Channel turns (phone, Slack, Telegram) and other-client sends stream in
-     * without a local `useSendMessage`, so `turnPhase` never enters a sending
-     * state. They still toggle the conversation's processing flag, so on the
-     * processing→idle edge the materialized snapshot must be reseeded from the
-     * authoritative server copy — pulled by invalidating the history query. The
-     * monotonic seq baseline makes the reseed a no-op when nothing new landed.
-     */
     // GIVEN an active conversation marked processing (a server-driven turn
     // streaming in)
     renderHistory("conv-A");

@@ -1,28 +1,3 @@
-/**
- * Animated right-hand drawer split — a drop-in for the tool-detail / thought-
- * process side panel that opens AND closes by ANIMATING THE DRAWER WIDTH
- * (0 ⇄ target) instead of reserving the full pane instantly.
- *
- * Why not `ResizablePanel`: that component reserves the drawer's full width the
- * moment it mounts, so the chat column snaps to its narrow width and the
- * full-size drawer pops in. The result reads as "the layout shifted early and
- * the drawer started too large".
- *
- * Here the chat is `flex-1` and the drawer is the sized element: as the drawer's
- * width eases 0 → target, the chat reflows in lockstep and the panel content —
- * pinned to the right edge at its final width — is revealed by a left-moving
- * wipe. Drag-to-resize, clamping, and width persistence come from
- * `useResizablePane`, shared with `ResizablePanel` and the sidebar rail, so
- * this file contributes only the animation.
- *
- * Open/close is driven by the `open` prop, NOT by mounting/unmounting the
- * component. The drawer stays mounted around the chat so that (a) closing can
- * animate the width back to 0 — an unmount would skip the exit — and (b) the
- * chat (`left`) keeps the same tree position across open/close and never
- * remounts, preserving its scroll position. The drawer content is kept mounted
- * through the close animation and torn down only once the width reaches 0.
- */
-
 import { useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { PaneResizeHandle, useResizablePane } from "@mycadet/design-library";
@@ -45,13 +20,7 @@ const RIGHT_DRAWER_MIN_LEFT_WIDTH_PX = 300;
 export interface AnimatedRightDrawerProps {
   /** Whether the drawer is open. Drives the width animation in both directions. */
   open: boolean;
-  /** Left (chat) content — fills the remaining space via `flex-1`. */
   left: ReactNode;
-  /**
-   * Right (drawer) content — rendered at the resolved width. May be `null`
-   * once `open` flips to `false`; the last non-null value is retained so it
-   * stays visible through the close animation.
-   */
   right: ReactNode;
   /** Initial drawer width in px (default 400). */
   defaultWidth?: number;
@@ -134,11 +103,6 @@ export function AnimatedRightDrawer({
       data-slot="animated-right-drawer"
       className="flex h-full w-full overflow-hidden"
     >
-      {/* Chat — fills whatever the drawer doesn't, reflowing as the drawer
-          animates open/closed so there's no early snap to the narrow width.
-          `flex flex-col` gives the chat body (`flex-1`) a bounded height so its
-          transcript can scroll — a plain block parent would let the body grow
-          to content height and kill the scroll. */}
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
         {left}
       </div>
@@ -165,12 +129,6 @@ export function AnimatedRightDrawer({
         </PaneResizeHandle>
       )}
 
-      {/* Drawer — its width is the animated dimension, eased 0 ⇄ target by the
-          `open` prop. The content sits in an absolutely-positioned layer pinned
-          to the right edge at the final width, so changing the (overflow-hidden)
-          wrapper width reveals/hides it with a left-moving wipe rather than
-          reflowing the content mid-animation. Reduced motion: snap instead of
-          ease. Content unmounts only once a close animation reaches width 0. */}
       <motion.div
         id={paneId}
         className="relative h-full shrink-0 overflow-hidden"

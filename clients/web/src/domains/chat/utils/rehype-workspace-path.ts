@@ -1,22 +1,3 @@
-/**
- * Rehype plugin that marks inline code spans holding a workspace file path so
- * they can resolve into clickable file links.
- *
- * The plugin only *proposes*: it rewrites a qualifying `<code>` element to a
- * `<workspace-path>` element carrying the normalized path, and
- * `ChatMarkdownMessage` maps that tag to `WorkspacePathLink` via the design
- * library's `extraComponents` seam. The component checks the file's existence
- * before rendering any affordance, so an over-eager match here degrades to
- * plain inline code rather than a dead link.
- *
- * Only *inline* code is considered. Fenced blocks arrive as `<pre><code>`, and
- * a path inside a shell transcript or code sample is content being quoted, not
- * a file the user is meant to click — so the walk never descends into `<pre>`.
- * `<a>` is skipped for the same reason as `rehype-redacted-credential`: the
- * resolved link renders a button, which is invalid nested inside an anchor and
- * would double-fire the surrounding navigation.
- */
-
 import {
   toWorkspaceRelativePath,
   WORKSPACE_PATH_TAG,
@@ -67,11 +48,6 @@ function walk(node: HastNode): void {
       const text = singleTextChild(child);
       const path = text === undefined ? null : toWorkspaceRelativePath(text);
       if (path !== null && text !== undefined) {
-        // Rewritten in place so the element keeps its position among its
-        // siblings. `raw` preserves the author's spelling (usually an
-        // absolute `/workspace/...` path) — the link shows the text the
-        // assistant actually wrote, while `path` carries the workspace-relative
-        // form the daemon routes expect.
         child.tagName = WORKSPACE_PATH_TAG;
         child.properties = { ...child.properties, path, raw: text };
         child.children = [];

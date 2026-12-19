@@ -21,7 +21,6 @@ const NAV_SOURCE = "mycadet-web-nav";
 const PARENT_NAV_SOURCE = "mycadet-web-parent-nav";
 
 let applyingParentNav = false;
-/** The bridge wraps history exactly once — `setup` is idempotent. */
 let bridgeInstalled = false;
 
 function currentPath(): string {

@@ -1,30 +1,3 @@
-/**
- * Focused-onboarding presentation flag.
- *
- * SPIKE — research-onboarding flow.
- *
- * Lives at top-level `stores/` because it is read
- * by the `chat` domain (`ChatLayout`) and written by the `onboarding` domain;
- * cross-domain shared state belongs at the top level per CONVENTIONS.md.
- *
- * The research-onboarding front door (`/assistant/onboarding/research`) stages
- * a pre-chat context whose `initialMessage` is the "research me" prompt, then
- * hands off to the existing `/assistant?onboarding=1` pipeline. We want the
- * resulting chat to render in a distraction-free "focused" presentation (no
- * sidebar / header) until the user explicitly continues into their workspace.
- *
- * A URL query flag (`?focused=1`) can't carry that intent: the onboarding
- * orchestrator immediately `navigate(routes.conversation(draftId), {replace})`
- * to swap the draft id into the path, stripping any query param before
- * `ChatLayout` can read it (see `use-onboarding-orchestrator.ts`). A reactive
- * store flag, set before the handoff navigation, survives those internal
- * client-side redirects and is read by the persistent `ChatLayout`.
- *
- * Lifetime: `enterFocus()` on submit of the research form, `exitFocus()` when
- * the user clicks "Continue" out of the focused chat (or remounts the form).
- * Avatar traits are handoff state and clear through their own setter.
- */
-
 import { create } from "zustand";
 
 import { createSelectors } from "@/utils/create-selectors";
@@ -61,27 +34,10 @@ interface OnboardingFocusState {
   pendingFollowupMessage: string | null;
   requestFollowup: (message: string) => void;
   clearFollowup: () => void;
-  /**
-   * When true, the focused overlay shows the "Let's chat tomorrow" Google
-   * Calendar step INSTEAD of the research results — while the research pass
-   * streams in behind it (the pipeline auto-sends on handoff). Cleared once the
-   * user connects or skips, revealing the (by then usually ready) results.
-   * `checkinUserName` carries the collected name through to the Day-2 Check-in
-   * prompt, since the pre-chat context is consumed by the research send before
-   * the user reaches this step.
-   */
   checkinPending: boolean;
   checkinUserName: string | null;
   beginCheckin: (userName?: string) => void;
   endCheckin: () => void;
-  /**
-   * Set by the onboarding handoff so the chat side panel opens collapsed for a
-   * focused first impression; consumed (cleared) once by `ChatLayout`. The
-   * signal is one-shot — set once at handoff and consumed on the next
-   * `ChatLayout` mount; honoring it flips the chat's ordinary persisted
-   * `collapsed` state, so the user lands collapsed and it remains their default
-   * until they expand it.
-   */
   sidebarCollapseRequested: boolean;
   requestSidebarCollapse: () => void;
   consumeSidebarCollapse: () => void;

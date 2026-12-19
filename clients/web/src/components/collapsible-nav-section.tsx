@@ -19,50 +19,6 @@ import { useLongPressSheet } from "@/hooks/use-long-press-sheet";
 import { useTranslation } from "@/i18n";
 import { isPointerCoarse } from "@/utils/pointer";
 
-/**
- * A sidebar section: a header row (glyph, label, trailing "…") over its
- * content, optionally drawn on a card. Sections do not fold — there is no
- * chevron and no toggle; the list is always fully visible.
- *
- *   - Leading icon, at every state. `sectionIcon` is the single answer to
- *     "what does this section look like", so a header and its collapsed-rail
- *     tile show the same glyph; omit `icon` only for a section that has
- *     none.
- *   - The title row is the one toggle target: a click
- *     expands or collapses the section, while click-and-hold-and-move
- *     still drags it (see `drag`): HTML5 drag only starts on movement,
- *     so the two coexist on one surface. The chevron on the trailing
- *     edge, left of the "…", is a decorative indicator that forwards its
- *     clicks to that trigger, revealed only on hover, not on
- *     click-then-release focus, which would otherwise linger after the
- *     click that opened/closed it, and not just because the section is
- *     open.
- *   - Optional `trailing` slot for an ellipsis menu or other per-row
- *     affordance. Pointer events are isolated so clicking trailing
- *     content doesn't toggle the section.
- *   - Optional header menu, in two surfaces: `contextMenuContent`
- *     (desktop right-click) and `touchMenuContent` (touch long-press →
- *     bottom sheet). Supply both so the actions are reachable on every
- *     pointer type — Radix `ContextMenu` alone renders a pointer-positioned
- *     popover on touch, which is the wrong surface on mobile. Mirrors the
- *     conversation-row long-press pattern.
- *   - No hover background on the title; the chevron's own hover box is
- *     the affordance.
- *
- * Usage:
- *
- *   <CollapsibleNavSection.Root type="multiple" defaultValue={["scheduled"]}>
- *     <CollapsibleNavSection.Section
- *       value="scheduled"
- *       icon={Clock}
- *       label="Scheduled"
- *       trailing={<MenuButton />}
- *     >
- *       {childRows}
- *     </CollapsibleNavSection.Section>
- *   </CollapsibleNavSection.Root>
- */
-
 // ---------------------------------------------------------------------------
 // Root
 // ---------------------------------------------------------------------------
@@ -94,11 +50,6 @@ function CollapsibleNavSectionRoot({
 const skipTrailingControl = (target: Element | null) =>
   Boolean(target?.closest('[data-slot="collapsible-nav-section-trailing"]'));
 
-/**
- * Wraps a section header so a long-press opens its actions in a bottom sheet.
- * The sheet is a sibling of the gesture wrapper, not a child — see
- * {@link useLongPressSheet}.
- */
 function LongPressHeaderMenu({
   title,
   content,
@@ -199,11 +150,6 @@ interface CollapsibleNavSectionSectionProps {
   headerClassName?: string;
   trailing?: ReactNode;
   contextMenuContent?: ReactNode;
-  /**
-   * Touch equivalent of `contextMenuContent` — rendered as the body of a
-   * long-press bottom sheet. Receives a `close` callback so rows can dismiss
-   * the sheet after running their action.
-   */
   touchMenuContent?: (close: () => void) => ReactNode;
   /**
    * Holds the header's trailing controls painted regardless of hover, for the
@@ -362,11 +308,6 @@ function CollapsibleNavSectionSection({
       )}
       {...drag?.headerProps}
     >
-      {/* The horizontal geometry (padding, chip width, gap) is inline from
-          sidebar-nav-geometry at every breakpoint — the assistant cluster
-          shares it, so section icons and labels sit on the same axes as
-          the assistant eyes. Only the vertical
-          metrics grow on mobile. */}
       {/* No chevron, no toggle affordance: sections do not fold. Just the
           icon slot (if given) and the label, always at rest. Half the usual
           mobile bottom padding: the gap to the first row below reads as too

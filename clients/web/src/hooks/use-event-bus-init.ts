@@ -1,38 +1,3 @@
-/**
- * React adapter for the bus's two non-React owners.
- *
- * Two effects, neither doing real work:
- *
- * 1. **Signal sources.** Wires each `runtime/event-sources/*` helper
- *    once at mount so DOM visibility, network online/offline,
- *    Capacitor app state, Capacitor deep links, Electron
- *    `powerMonitor`, Electron window attention, and Electron
- *    deep-link events flow into the bus. Both the DOM visibility source
- *    and the Electron attention source register unconditionally, and
- *    only one of them can fire on a given host: Electron disables the
- *    Page Visibility API and the attention bridge exists nowhere else.
- *    Both publish the lifecycle edge for the window leaving or
- *    returning to the screen, and the attention source adds
- *    `app.attention` for the narrower question of whether the user is
- *    watching.
- *    The lifecycle diagnostics
- *    recorder is attached in the same effect so those signals are
- *    captured for support bundles, and boot/resume performance
- *    telemetry alongside it (it reads the same `app.resume` /
- *    `sse.opened` edges, and registering here puts its subscription
- *    in place before the effect below attaches the SSE service).
- *
- * 2. **SSE service.** Calls `sseService.attach(assistantId)` when an
- *    assistant becomes active and the returned detach when it
- *    changes or unmounts. All connection lifecycle, dedup windows,
- *    and bounce policy live inside the service — paralleling
- *    the SSE service.
- *
- * The daemon dedups SSE subscribers by `clientId`, so this hook MUST
- * be the only place that calls `sseService.attach`. Consumers
- * subscribe to `bus.sse.event` instead of opening their own SSE
- * handles.
- */
 import { useEffect } from "react";
 
 import { sseService } from "@/assistant/sse-service";

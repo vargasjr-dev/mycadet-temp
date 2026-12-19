@@ -5,10 +5,6 @@ import { publishWindowOnlineSource } from "@/runtime/event-sources/window-online
 
 const publishSpy = spyOn(eventBus, "publish");
 
-// Track active subscriptions so `afterEach` can remove the window
-// listeners between cases — otherwise listeners from earlier tests
-// fire on `dispatchEvent` in later ones and the shared `publishSpy`
-// records the extra calls.
 const subscriptions: Array<() => void> = [];
 const trackedSubscribe = (): void => {
   subscriptions.push(publishWindowOnlineSource());

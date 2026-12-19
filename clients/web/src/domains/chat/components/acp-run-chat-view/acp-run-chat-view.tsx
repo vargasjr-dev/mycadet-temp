@@ -133,9 +133,6 @@ export function AcpRunChatView({
   // body from live blocks, so it tracks streaming `tool_call_update` content.
   const [activeDetail, setActiveDetail] = useState<ActiveDetail | null>(null);
 
-  // Reset the nested detail on run switch — render-phase guard tracking the prev
-  // id. Run-specific subcomponent state (header `stopping`, composer
-  // `input`/`pending`) is reset by keying them on `entry.acpSessionId` below.
   const [prevSessionId, setPrevSessionId] = useState(entry.acpSessionId);
   if (prevSessionId !== entry.acpSessionId) {
     setPrevSessionId(entry.acpSessionId);
@@ -190,11 +187,6 @@ export function AcpRunChatView({
           "Output")
         : "Output";
 
-  // The hook re-pins in a layout effect keyed on this content key. `blocks`
-  // identity changes on every streamed append; status/completedAt are folded in
-  // so the run going terminal also re-pins — the terminal system block renders
-  // below the transcript without appending an ACP event, so `blocks` alone
-  // wouldn't change and a bottom-pinned user would be stranded above it.
   const scrollContentKey = useMemo(
     () => ({ blocks, status: entry.status, completedAt: entry.completedAt }),
     [blocks, entry.status, entry.completedAt],
@@ -202,10 +194,6 @@ export function AcpRunChatView({
   const { scrollRef, showScrollToLatest, scrollToLatest } =
     useStickToBottom(scrollContentKey);
 
-  // Whether the run is terminal — used to force any trailing live agent/thinking
-  // block to render as complete (the projection leaves the last block
-  // `isComplete: false` until a later block arrives, which never happens once
-  // the run ends). Terminal = NOT active.
   const isTerminal = !isRunning;
 
   return (
@@ -315,14 +303,6 @@ export function AcpRunChatView({
               task={entry.task}
             />
 
-            {/* Blocks render on a vertical timeline rail with a dot on action
-                blocks (tool calls + plan), plus the first and last block so the
-                rail is always bracketed top and bottom rather than dangling into
-                opening/closing narration. The narration in between — agent
-                messages, thinking, user turns — renders inline without a dot, so
-                the rail reads as a sparse list of what the agent did. The rail
-                owns inter-block spacing via per-row padding, so this container
-                drops the parent `gap-4`. */}
             <div className="flex flex-col" data-testid="acp-chat-timeline">
               {blocks.map((block, index) => (
                 <AcpChatTimelineBlock

@@ -1,18 +1,3 @@
-/**
- * What the Memory tab says when the concept graph can't be drawn, and the seed
- * for the chat that fixes it.
- *
- * The graph builds off the memory-v3 concept-page substrate, so `GET
- * /memory-graph` answers `supported: false` for every assistant that isn't on
- * the v3 tier. That is not one situation but two, with two different fixes: the
- * owner switched Memory off (Settings), or the assistant is still on a legacy
- * engine (migrate to v3). `GET /memory/stats` reports which via `tier`.
- *
- * Pure aside from catalog reads, so the copy-per-tier decision is testable
- * without a router or a query client — the component in
- * `memory-upgrade-prompt.tsx` only renders it.
- */
-
 import type { MemoryTier } from "@/domains/intelligence/memory-graph/get-memory-stats";
 import { t } from "@/i18n";
 
@@ -91,25 +76,6 @@ export function memoryStatusErrorCopy(): MemoryUnavailableCopy {
   };
 }
 
-/**
- * Tier → what to say about the missing graph.
- *
- * Each branch promises only what its own fix delivers. `"off"` masks the
- * underlying tier — an assistant with `memory.enabled === false` reports
- * `"off"` whether or not `memory.v3.live` is set — so turning Memory back on
- * restores remembering, not necessarily the graph. The copy says exactly that
- * and no more; once memory is on, this page re-renders as either the graph or
- * the v3 upgrade prompt, which is where the next step gets named.
- *
- * `undefined` covers daemons predating the `tier` field, and `"v3"` covers the
- * contradiction where stats claims the v3 tier but the graph route reports no
- * support (a daemon mid-upgrade). Both get neutral copy and no CTA: naming a
- * fix we aren't sure applies is worse than naming none. Note what the fallback
- * does NOT promise — updating the assistant ships the code but does not flip
- * `memory.v3.live`, which existing workspaces only get through the corpus
- * migration. What an update does buy is the `tier` field, and with it a
- * specific answer here.
- */
 export function describeMemoryUnavailable(
   tier: MemoryTier | undefined,
 ): MemoryUnavailableCopy {

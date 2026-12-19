@@ -1,26 +1,3 @@
-/**
- * Zustand store holding the observable state of a single live-voice session.
- *
- * The {@link useLiveVoice} controller owns the session lifecycle and writes here
- * through the actions; UI subscribes via per-field selectors so it only
- * re-renders on the fields it reads.
- *
- * Wrapped with `createSelectors` for auto-generated per-field hooks.
- *
- * **Primary API** — per-field selectors:
- * ```ts
- * const state = useLiveVoiceStore.use.state();
- * ```
- *
- * **Non-React code** — use `.getState()` in callbacks, effects, handlers:
- * ```ts
- * const { state } = useLiveVoiceStore.getState();
- * ```
- *
- * @see {@link https://zustand.docs.pmnd.rs/}
- * @see {@link https://zustand.docs.pmnd.rs/guides/auto-generating-selectors}
- */
-
 import { create } from "zustand";
 
 import type { LiveVoiceSightFrameTiming } from "@/domains/chat/voice/live-voice/live-voice-client";
@@ -42,24 +19,6 @@ import type {
 // Types
 // ---------------------------------------------------------------------------
 
-/**
- * Phase of the live-voice session. Mirrors the macOS
- * `LiveVoiceChannelManager.State` enum 1:1.
- *
- * - `idle` — no session (or a finished one cleaned up).
- * - `connecting` — minting a token / opening the socket, before `ready`.
- * - `listening` — mic is capturing and streaming PCM to the server.
- * - `transcribing`: the user's utterance closed; waiting on the final
- *   transcript. Set by server VAD's `utterance_end` in hands-free and by the
- *   turn-boundary `ptt_release` frame in manual mode. Distinct from `thinking`
- *   because it stamps end-of-speech latency and gates the
- *   `utterance_discarded` return to `listening`, though the two share a label
- *   (see {@link LIVE_VOICE_STATE_KEYS}).
- * - `thinking` — server is generating the assistant response.
- * - `speaking` — TTS audio is queued/playing.
- * - `ending` — graceful teardown in progress.
- * - `failed` — the session failed; `error` carries the message.
- */
 export type LiveVoiceSessionState =
   | "idle"
   | "connecting"
@@ -193,21 +152,7 @@ export const isOnToolStep = (
 export interface LiveVoiceSessionControls {
   /** End the voice session (release mic, socket, and audio). */
   stop: () => void;
-  /**
-   * Force-end the current user turn — a manual "send now", identical to the
-   * automatic release. In hands-free mode it forces the server VAD's
-   * utterance boundary (`ptt_release` is honored as a manual override); in
-   * manual mode it is the classic push-to-talk release. No-op unless the
-   * session is `listening`.
-   */
   release: () => void;
-  /**
-   * Stop in-flight assistant playback without the user having to speak.
-   * Hands-free (server-VAD) sessions: turn-scoped — the daemon cancels the
-   * turn and re-arms, and the session returns to `listening`. Manual
-   * sessions keep the V1 barge-in semantics, which end the session. No-op
-   * unless the session is `speaking`.
-   */
   interrupt: () => void;
   startSightSession?: (
     cameraEpoch: number,
@@ -264,20 +209,6 @@ export interface LiveVoiceSessionControls {
   ) => boolean;
 }
 
-/**
- * Latency pair for the most recent live-voice turn.
- *
- * - `server` — the daemon's `metrics` frame for the turn, `null` until it
- *   arrives (its `roundTripMs` is normalized to `null` by the controller when
- *   an older daemon omits the field).
- * - `clientHeardLatencyMs` — the client-perceived end-of-speech → first
- *   TTS-audio-enqueued delta measured by the controller (includes network +
- *   queueing the server can't see); `null` when the turn produced no audio or
- *   had no pending end-of-speech stamp.
- *
- * Written wholesale as one object so the atomic `use.lastTurnLatency()`
- * selector never observes a torn pair (see docs/STATE_MANAGEMENT.md).
- */
 export interface LiveVoiceTurnLatency {
   readonly server: LiveVoiceMetricsServerFrame | null;
   readonly clientHeardLatencyMs: number | null;
@@ -382,13 +313,6 @@ export interface LiveVoiceState {
    * this field is updated on the `ready` frame.
    */
   conversationId: string | null;
-  /**
-   * Conversation id the session was *started* with — `null` for a session
-   * started without an attached conversation (a draft composer). Unlike
-   * `conversationId`, this is never overwritten by the server's `ready`
-   * frame, so the composer that started a draft session keeps matching it
-   * (see {@link isLiveVoiceSessionOwnedBy}).
-   */
   startedConversationId: string | null;
   /**
    * Bumped each time the assistant refuses a photo that the transport had
@@ -511,19 +435,6 @@ export interface LiveVoiceState {
   activityLabel: string;
   /** Neutral handoff state while the conversation profile prepares a reply. */
   responsePhase: LiveVoiceResponsePhase | null;
-  /**
-   * The confirmation the current turn is blocked on, or `null` when it is not
-   * blocked on one.
-   *
-   * Delivered alongside {@link activityLabel} by the `activity` frame, because
-   * a wait is a thing the turn is "doing" and the two are one fact. It exists
-   * for surfaces outside the app — the iOS Live Activity's Approve/Deny
-   * buttons — which need an id to answer rather than a card to render; in the
-   * app the approval card is already on screen and owns its own request.
-   *
-   * Turn-scoped, and cleared the moment the decision stops being the user's to
-   * make, however it was made.
-   */
   pendingApprovalRequestId: string | null;
   /**
    * Whether the server VAD is holding an utterance open: set on
@@ -601,11 +512,6 @@ export interface LiveVoiceState {
   assistantTranscript: string;
   /** Smoothed RMS mic amplitude in [0, 1] for UI / barge-in. */
   inputAmplitude: number;
-  /**
-   * True while the user muted the mic (see {@link LiveVoiceSessionControls.setMuted}).
-   * Written by the controller so surfaces render the muted state; cleared on
-   * `reset` and `setSessionContext` — a new session always starts live.
-   */
   muted: boolean;
   /**
    * True while the user muted the assistant's audio (see
@@ -613,13 +519,6 @@ export interface LiveVoiceState {
    * so surfaces render the state; cleared on session reset like `muted`.
    */
   outputMuted: boolean;
-  /**
-   * Whether the active session runs hands-free (server-VAD). Published by the
-   * controller at start and downgraded on the version-skew fallback (an older
-   * daemon that ignores `turnDetection`). Surfaces use it to gate hands-free-
-   * only affordances — e.g. the pill's turn-scoped ■ stop, which in a manual
-   * session would end the whole session.
-   */
   handsFree: boolean;
   /**
    * Whether the user (or the assistant, via the `minimize_room` frame) has
@@ -630,23 +529,7 @@ export interface LiveVoiceState {
    * opens in the room.
    */
   roomMinimized: boolean;
-  /**
-   * Viewport-space center of the control the user tapped to start the session
-   * (the composer's voice button). The color room grows its entrance from here
-   * — "the avatar on the screen" the user acted on — instead of a fixed
-   * screen-center point. `null` when a session started without a captured
-   * origin (falls back to center). The composer publishes it just before
-   * invoking the `starter`; the controller's `connectSession` carries it across
-   * its start-time `reset()` (like `muted`), so it survives to the room mount.
-   */
   entryOrigin: LiveVoiceEntryOrigin | null;
-  /**
-   * Latency measurements for the last turn, `null` until a turn is measured.
-   * Debug surface only — per the minimal-treatment note on
-   * {@link LIVE_VOICE_STATE_KEYS}, no surface renders this: the controller
-   * logs one `console.debug("[live-voice] turn latency", …)` line per
-   * completed turn and this field waits for a future debug panel.
-   */
   lastTurnLatency: LiveVoiceTurnLatency | null;
   /**
    * Provider for the assistant's TTS *output* amplitude in [0, 1], registered
@@ -659,15 +542,6 @@ export interface LiveVoiceState {
    * clears on session reset.
    */
   outputAmplitudeProvider: (() => number) | null;
-  /**
-   * Provider for the current response's TTS playback progress (played/total
-   * seconds of scheduled audio), registered by the controller from the active
-   * session's {@link LiveVoiceAudioPlayer}. `null` when there is no session.
-   * Read via {@link getLiveVoicePlaybackProgress} — the voice-room transcript's
-   * spoken-word cursor polls it per animation frame. A registered provider
-   * (like `outputAmplitudeProvider`) so a non-speaking read costs nothing and
-   * it clears on session reset.
-   */
   playbackProgressProvider: (() => LiveVoicePlaybackProgress | null) | null;
   /** Human-readable error message when `state === "failed"`, `null` otherwise. */
   error: string | null;
@@ -834,17 +708,6 @@ export interface LiveVoiceActions {
   ) => void;
   /** Transition to `failed` with a message. */
   fail: (message: string, recovery?: LiveVoiceErrorRecovery | null) => void;
-  /**
-   * Reset every session field back to the idle defaults. Deliberately leaves
-   * `starter` registered — it belongs to the controller's mount lifecycle,
-   * not the session lifecycle, and must survive session teardown so the next
-   * session can start.
-   *
-   * Bumps `sessionGeneration`, unless `sessionContinues` says this reset
-   * clears state inside one logical session (the reconnect path re-entering
-   * its connect flow), which keeps work pinned to the session, a photo upload
-   * above all, deliverable once the transport is back.
-   */
   reset: (opts?: { sessionContinues?: boolean }) => void;
 }
 
@@ -902,22 +765,11 @@ export type LiveVoiceStore = LiveVoiceState & LiveVoiceActions;
 // Predicates
 // ---------------------------------------------------------------------------
 
-/**
- * The phases of a session that is actually running — everything
- * {@link isLiveVoiceSessionActive} admits. Surfaces that only exist for a
- * running session (the iOS Live Activity's phase) derive their own union from
- * this rather than restating it, so the two cannot drift.
- */
 export type ActiveLiveVoiceSessionState = Exclude<
   LiveVoiceSessionState,
   "idle" | "failed"
 >;
 
-/**
- * Whether `state` is a live session phase (anything but idle/failed). Narrows,
- * so callers that only handle a running session — e.g. mapping the phase onto
- * a surface's own narrower union — get that for free.
- */
 export function isLiveVoiceSessionActive(
   state: LiveVoiceSessionState,
 ): state is ActiveLiveVoiceSessionState {
@@ -946,18 +798,6 @@ export function isLiveVoiceUserSpeaking(
     : session.state === "listening";
 }
 
-/**
- * Whether the mic is live in `state` — capturing audio with amplitude flowing
- * into the store. True for the whole listening→speaking span: the capture
- * graph runs for the entire session so amplitude keeps flowing for barge-in
- * even while the assistant is transcribing/thinking/speaking (see
- * `use-live-voice.ts` "Mic forwarding"). False for `connecting` (capture not
- * started) and `ending`/terminal states (teardown).
- *
- * Drives the `active` flag of every session waveform (composer voice bar and
- * title-bar pill): the bars scroll in new samples exactly while the mic is
- * hot, and freeze otherwise.
- */
 export function isLiveVoiceMicLive(state: LiveVoiceSessionState): boolean {
   return (
     state === "listening" ||
@@ -967,23 +807,6 @@ export function isLiveVoiceMicLive(state: LiveVoiceSessionState): boolean {
   );
 }
 
-/**
- * Whether the composer bound to `composerConversationId` owns the active
- * session — i.e. it is the surface whose action row swaps to the voice bar
- * (and whose title-bar pill therefore hides).
- *
- * A composer owns the session when its conversation matches either the
- * session's authoritative `conversationId` or the `startedConversationId` it
- * was started with. The second arm covers the draft case: a session started
- * from a composer with no conversation (`null`) gets a server-assigned
- * `conversationId` on `ready`, but the draft composer — still bound to no
- * conversation — must keep owning it until the user navigates away.
- *
- * Exactly one of {composer voice bar, title-bar pill} renders for an active
- * session: the composer shows its voice UI iff this returns `true` for it,
- * and the pill host shows the pill iff the currently visible composer (if
- * any) does not own the session.
- */
 export function isLiveVoiceSessionOwnedBy(
   session: Pick<
     LiveVoiceState,
@@ -1444,31 +1267,6 @@ const useLiveVoiceStoreBase = create<LiveVoiceStore>()((set) => ({
 
 export const useLiveVoiceStore = createSelectors(useLiveVoiceStoreBase);
 
-/**
- * Subscribe to the *settled* session state: the store as it stands once the
- * current synchronous burst of `set()` calls has finished.
- *
- * `useLiveVoiceStore.subscribe` fires synchronously on every single `set()`,
- * and a session transition is rarely one `set()`. Starting a session runs
- * `reset()` (→ `idle`) immediately followed by `setState("connecting")`, then
- * re-applies `reconnecting`, the session context, the carried-over `muted`, and
- * the controls — so a raw subscriber sees an `idle` that never existed as a
- * state of the world, plus four intermediate frames of a half-built session.
- *
- * React consumers never notice: they read through selectors and React batches
- * the burst into one render. Consumers that drive *the world* do, and for them
- * that phantom `idle` is destructive rather than cosmetic — on every hands-free
- * reconnect (a dropped tunnel socket, JARVIS-1255/1256) it tears down and
- * immediately re-creates the `AVAudioSession`, possibly while backgrounded or
- * locked, and ends and restarts the Live Activity so the island visibly
- * disappears and comes back.
- *
- * So: coalesce the burst into one microtask and hand the listener a fresh
- * `getState()`. A superseded state never reaches it, and a transition costs one
- * callback instead of five — which also keeps the mirror inside ActivityKit's
- * update budget. A microtask rather than a timer, so nothing observable is
- * deferred past the transition itself.
- */
 export function subscribeSettledLiveVoiceState(
   listener: (session: LiveVoiceState) => void,
 ): () => void {
@@ -1481,8 +1279,6 @@ export function subscribeSettledLiveVoiceState(
     scheduled = true;
     queueMicrotask(() => {
       scheduled = false;
-      // Unsubscribed inside the burst — a controller unmounting mid-transition.
-      // Its own teardown is authoritative; this must not fire after it.
       if (disposed) {
         return;
       }
@@ -1505,52 +1301,18 @@ export function getLiveVoiceInputAmplitude(): number {
   return useLiveVoiceStore.getState().inputAmplitude;
 }
 
-/**
- * Assistant TTS *output* amplitude in [0, 1] — the smoothed RMS of the audio the
- * assistant is speaking right now, read from the active player's output-bus
- * analyser via the controller-registered provider. Returns 0 when nothing is
- * playing (or the audio context can't meter). The counterpart to
- * {@link getLiveVoiceInputAmplitude}: mic pulse for `listening`, output pulse
- * for `responding`.
- */
 export function getLiveVoiceOutputAmplitude(): number {
   return useLiveVoiceStore.getState().outputAmplitudeProvider?.() ?? 0;
 }
 
-/**
- * Playback progress (played/total seconds) of the current response's TTS
- * audio, read from the active player via the controller-registered provider.
- * Returns `null` when no session is active or nothing has been scheduled for
- * the current response. Polled per animation frame by the voice-room
- * transcript's spoken-word cursor, so it is module-level (stable identity)
- * and reads through `getState()` — subscribing would re-render the poller on
- * every register/clear (see STATE_MANAGEMENT.md, as with
- * {@link getLiveVoiceOutputAmplitude}).
- */
 export function getLiveVoicePlaybackProgress(): LiveVoicePlaybackProgress | null {
   return useLiveVoiceStore.getState().playbackProgressProvider?.() ?? null;
 }
 
-/**
- * End the active live-voice session through the store-registered
- * {@link LiveVoiceSessionControls}. No-op when no session (or no controls)
- * exists. Module-level so every surface with an "end session" affordance (the
- * composer's voice bar, the title-bar pill) shares one stable identity and
- * reads `controls` via `getState()` in the callback — subscribing to
- * `controls` just to call it would re-render on register/clear (see
- * STATE_MANAGEMENT.md).
- */
 export function endLiveVoiceSession(): void {
   useLiveVoiceStore.getState().controls?.stop();
 }
 
-/**
- * Dismiss the full-screen voice room while keeping the session live — the
- * owning composer's voice bar and the title-bar pill become the session
- * surfaces. No-op when no session is active, so it is safe to call at any
- * time (e.g. from a server-driven `minimize_room` frame). See
- * {@link endLiveVoiceSession} for why this is module-level.
- */
 export function minimizeVoiceRoom(): void {
   const { state, setRoomMinimized } = useLiveVoiceStore.getState();
   if (isLiveVoiceSessionActive(state)) {
@@ -1801,15 +1563,6 @@ export function setLiveVoiceEntryOrigin(
   useLiveVoiceStore.getState().setEntryOrigin(origin);
 }
 
-/**
- * Dismiss a surfaced live-voice failure by resetting the store back to idle.
- * `failed` is terminal for the session, so this only clears the surfaced
- * error (the mount-scoped `starter` survives, as with any reset). Module-level
- * for the same stable-identity reasons as {@link endLiveVoiceSession}: both
- * failure surfaces — the composer's error `Notice` and the title-bar
- * `VoiceSessionErrorChip` — share this one reference, keeping their dismiss
- * behavior identical by construction.
- */
 export function dismissLiveVoiceFailure(): void {
   useLiveVoiceStore.getState().reset();
 }

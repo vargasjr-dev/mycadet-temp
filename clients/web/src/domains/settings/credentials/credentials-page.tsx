@@ -44,7 +44,6 @@ interface GeneratedLink {
   expiresAt: number | null;
 }
 
-/** Below this count, scanning the list beats typing — so we hide the search. */
 const SEARCH_VISIBILITY_THRESHOLD = 6;
 
 /** Which credential group the segment control is showing. */

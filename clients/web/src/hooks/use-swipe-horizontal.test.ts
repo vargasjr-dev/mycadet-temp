@@ -4,10 +4,6 @@ import { renderHook, act } from "@testing-library/react";
 
 import { useSwipeHorizontal } from "@/hooks/use-swipe-horizontal";
 
-// ---------------------------------------------------------------------------
-// Helpers — synthesize React-style TouchEvent objects for the hook handlers.
-// ---------------------------------------------------------------------------
-
 interface FakeTouch {
   identifier: number;
   clientX: number;
@@ -44,10 +40,6 @@ function makeTouchEvent(
     target: null,
   } as unknown as React.TouchEvent;
 }
-
-// ---------------------------------------------------------------------------
-// Test setup — force isPointerCoarse to return true so the hook arms.
-// ---------------------------------------------------------------------------
 
 beforeEach(() => {
   window.matchMedia = (query: string) => ({
@@ -201,7 +193,6 @@ describe("useSwipeHorizontal", () => {
         ]),
       ),
     );
-    // Only moved 50px — below the 80px threshold.
     act(() =>
       result.current.onTouchEnd(
         makeTouchEvent(
@@ -229,7 +220,6 @@ describe("useSwipeHorizontal", () => {
         ]),
       ),
     );
-    // Mostly vertical movement — should bail.
     act(() =>
       result.current.onTouchMove(
         makeTouchEvent("touchmove", [
@@ -264,7 +254,6 @@ describe("useSwipeHorizontal", () => {
         ]),
       ),
     );
-    // Second finger lands — two touches.
     act(() =>
       result.current.onTouchMove(
         makeTouchEvent("touchmove", [
@@ -307,7 +296,6 @@ describe("useSwipeHorizontal", () => {
       ),
     );
 
-    // 50px left, below 100px threshold — should be 1:1.
     expect(result.current.dragOffset).toBe(-50);
     expect(result.current.isDragging).toBe(true);
   });
@@ -332,7 +320,6 @@ describe("useSwipeHorizontal", () => {
       ),
     );
 
-    // 150px right, threshold 100 — damped: 100 + (150 - 100) * 0.35 = 117.5
     expect(result.current.dragOffset).toBe(117.5);
   });
 

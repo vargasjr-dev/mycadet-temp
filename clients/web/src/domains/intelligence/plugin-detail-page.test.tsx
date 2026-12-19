@@ -1,17 +1,3 @@
-/**
- * Tests for the standalone plugin-detail route, a thin redirect shim: detail
- * renders in-tab via the `?plugin=<name>` deep-link on the My Superpowers
- * page, so the `/assistant/plugins/:name` URL forwards there to preserve the
- * bookmark/deep-link contract.
- *
- * Mounted via `@testing-library/react` (happy-dom — see `test-setup.ts`)
- * with sentinel routes at the redirect targets so the test can prove where
- * the shim lands. The active assistant id is stubbed and the identity store
- * is seeded per-test so the backwards-compat gate's branch is deterministic
- * (a plugin-capable version forwards in-tab; a too-old version lands on the
- * skills-only list without the deep-link).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useSearchParams } from "react-router";

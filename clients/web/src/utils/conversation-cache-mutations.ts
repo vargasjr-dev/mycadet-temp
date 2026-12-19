@@ -61,12 +61,6 @@ import {
 // Conversation cache helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Mark the conversation as seen in the local cache. The matching server
- * call (`markConversationSeen` in `chat/api/conversations.ts`) is fired
- * separately by callers — keep them independent so the cache update can
- * run regardless of network success.
- */
 export function markConversationSeenLocal(
   queryClient: QueryClient,
   assistantId: string | null,
@@ -378,30 +372,6 @@ export function surfaceConversationInCaches(
   );
 }
 
-/**
- * Refresh a single conversation row in the cached sidebar list by
- * fetching `GET /v1/conversations/:id` and patching the cache in place.
- *
- * Drives the per-conversation `sync_changed` metadata-tag handler in
- * `use-conversation-sync.ts`: when the assistant emits a
- * `conversation:<id>:metadata` invalidation for a content-only change
- * (seen state, title, attention cursor), the consumer GETs that single
- * row instead of refetching the full paginated list — a single request
- * per signal instead of the legacy ~14-request drain at a few hundred
- * conversations.
- *
- * Behavior:
- * - Row present and server returns a payload: replace the cached row
- *   with the server copy (shape is identical — both ends serialize via
- *   `serializeConversationSummary`).
- * - Row absent from cache but server returns a payload: append; the
- *   row will sort into place on the next list refetch.
- * - Server returns 404 ({@link ConversationNotFoundError}): remove the
- *   row from the cache. Mirrors how `deleteConversation` cleans up
- *   after a local deletion.
- * - Network / other errors: rethrown to the caller so the SSE consumer
- *   can log/report without silently dropping the signal.
- */
 export async function refreshConversationRow(
   queryClient: QueryClient,
   assistantId: string | null,

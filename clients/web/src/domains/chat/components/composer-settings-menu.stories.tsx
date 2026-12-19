@@ -11,12 +11,6 @@ import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
 import { client as daemonClient } from "@/generated/daemon/client.gen";
 import { stubClientFetch } from "@/lib/stub-client-fetch";
 
-/**
- * The menu reads its mode selection from the real `useModelProfileSelection` hook
- * (the chrome — open state + send gate — rides the configuration prop). The
- * stories stub the daemon endpoints the hook fetches so the picker renders
- * from fixtures; the per-demo state knobs shape the stub's answers.
- */
 const ASSISTANT_ID = "assistant-1";
 const CONVERSATION_ID = "conv-1";
 

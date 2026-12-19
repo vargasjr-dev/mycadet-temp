@@ -1,11 +1,3 @@
-/**
- * Tests for `useActiveWorkflowRunIds` — the atomic selector that exposes the
- * currently-running workflow run ids in stable `orderedIds` (spawn) order.
- *
- * Drives the real `useWorkflowStore` (seeded via `startRun` / `completeRun`)
- * so the selector + `useShallow` reference stability are exercised exactly as
- * a consumer would observe them.
- */
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 
@@ -88,7 +80,6 @@ describe("useActiveWorkflowRunIds", () => {
       });
     });
 
-    // THEN `useShallow` suppresses the churn — same reference, no re-render
     expect(result.current).toBe(first);
   });
 });

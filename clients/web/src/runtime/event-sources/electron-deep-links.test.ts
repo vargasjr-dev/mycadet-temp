@@ -61,7 +61,7 @@ describe("publishElectronDeepLinksSource", () => {
     ]);
   });
 
-  test("subscribes BEFORE draining — covers the in-flight race", async () => {
+  test("subscribes BEFORE draining - covers the in-flight race", async () => {
     publishElectronDeepLinksSource();
 
     expect(subscribeToDeepLinksMock).toHaveBeenCalled();

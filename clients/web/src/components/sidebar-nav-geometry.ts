@@ -1,14 +1,3 @@
-/**
- * Shared leading-chip geometry for expanded sidebar nav rows.
- *
- * The assistant cluster ({@link AssistantNavItem}: the assistant eyes and
- * the discs beside them) and the collapsible section headers
- * ({@link CollapsibleNavSection}: Pinned, Chats, channels, groups) all
- * draw from these constants so their leading icons center on one axis
- * and their labels start at the same x — at every breakpoint. Adjust
- * them here, never per-component.
- */
-
 import { SIDE_MENU_TILE_SIZE } from "@mycadet/design-library";
 
 /** Horizontal row padding before the leading chip. */

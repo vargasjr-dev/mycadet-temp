@@ -230,9 +230,6 @@ const {
   __resetPushRegistrationStateForTests,
 } = await import("@/runtime/push-registration");
 
-// The `registration` handler fires `upsertToken` fire-and-forget, and its
-// dynamic `import("@capacitor/app")` resolves on the macrotask queue — yield to
-// timers (not just microtasks) so the upsert settles before assertions.
 const flushMicrotasks = async (rounds = 10) => {
   for (let i = 0; i < rounds; i++) {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -313,7 +310,7 @@ describe("isRemotePushSupported", () => {
 });
 
 describe("registerForRemotePush", () => {
-  test("no-ops off native iOS — never touches the plugin or SDK", async () => {
+  test("no-ops off native iOS - never touches the plugin or SDK", async () => {
     isNative = false;
     await registerForRemotePush("11111111-1111-4111-8111-111111111111");
     await flushMicrotasks();
@@ -743,9 +740,6 @@ describe("unregisterFromRemotePush", () => {
   });
 
   test("falls back to the persisted token after a process reload (empty module memory)", async () => {
-    // Simulate a prior session that persisted a registration followed by a
-    // reload that wiped module memory — `lastRegistered` is null but the
-    // platform still has the token, so logout must still delete it.
     localStorage.setItem(
       "cadet:push_registration",
       JSON.stringify({
@@ -803,8 +797,6 @@ describe("unregisterFromRemotePush", () => {
     releaseUpsert();
     await unregisterPromise;
 
-    // Both upserts settled before the delete ran — no straggler can
-    // re-register the token after logout.
     expect(upsertMock).toHaveBeenCalledTimes(2);
     expect(deleteMock).toHaveBeenCalledTimes(1);
   });

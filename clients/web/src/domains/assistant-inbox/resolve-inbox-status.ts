@@ -1,15 +1,3 @@
-/**
- * What the Assistant Inbox shows for this assistant.
- *
- * - `unavailable`: no managed mailbox for this assistant (not
- *   cloud-hosted). Nothing to draw and no rail entry. Composed by the
- *   hook, not by {@link resolveInboxStatus} — email inboxes for
- *   non-cloud assistants are planned, so the pure decision does not
- *   read hosting.
- * - `loading`: the reads that decide have not settled.
- * - `setup`: the assistant has no address yet.
- * - `ready`: an address exists; the mailbox can be shown.
- */
 export type InboxStatus = "unavailable" | "loading" | "setup" | "ready";
 
 export interface InboxStatusInputs {

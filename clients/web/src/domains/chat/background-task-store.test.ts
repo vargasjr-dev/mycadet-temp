@@ -96,7 +96,7 @@ describe("startTask", () => {
     expect(entry.completedAt).toBeUndefined();
   });
 
-  it("is idempotent — a replayed start with the same id is ignored", () => {
+  it("is idempotent - a replayed start with the same id is ignored", () => {
     getState().startTask(startedEvent());
     getState().startTask(
       startedEvent({ command: "replayed", startedAt: NOW + 5000 }),
@@ -155,8 +155,6 @@ describe("completeTask", () => {
     getState().cancelTask("bg-1");
     expect(getState().byId["bg-1"]!.status).toBe("cancelled");
 
-    // The daemon's cancellation emits a failed terminal — status stays cancelled
-    // but the captured output/exit code still land.
     getState().completeTask(
       completedEvent({
         status: "failed",
@@ -244,7 +242,6 @@ describe("restoreTaskStatus", () => {
     );
     expect(getState().byId["bg-1"]!.completedAt).toBe(NOW + 2000);
 
-    // The cancel request later fails — restore must NOT revive the settled task.
     getState().restoreTaskStatus("bg-1", "running");
 
     const entry = getState().byId["bg-1"]!;
@@ -267,8 +264,6 @@ describe("retireMissing", () => {
     getState().startTask(startedEvent({ id: "bg-1" }));
     getState().startTask(startedEvent({ id: "bg-2" }));
 
-    // Both were known when the snapshot was taken; only bg-1 is still active in
-    // it — bg-2 is retired.
     getState().retireMissing(["bg-1"], ["bg-1", "bg-2"]);
 
     expect(getState().byId["bg-1"]!.status).toBe("running");
@@ -324,7 +319,7 @@ describe("seedFromHistory", () => {
     expect(entry.output).toBe("ok");
   });
 
-  it("is idempotent — re-seeding the same entry does not duplicate ordered ids", () => {
+  it("is idempotent - re-seeding the same entry does not duplicate ordered ids", () => {
     const entry = historyEntry({ id: "bg-h1" });
     getState().seedFromHistory([entry]);
     getState().seedFromHistory([entry]);

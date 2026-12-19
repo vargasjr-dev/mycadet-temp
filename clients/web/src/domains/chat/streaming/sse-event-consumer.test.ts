@@ -27,13 +27,11 @@ mock.module("@/lib/streaming/reconnect-cursor", () => ({
   getReconnectCursor: () => globalCursor,
   getAbandonedGenerationCeiling: () => abandonedGenerationCeiling,
   getSeqGeneration: () => seqGeneration,
-  // Monotonic — matches the real implementation (won't lower the cursor).
   advanceReconnectCursor: (seq: number) => {
     if (globalCursor === null || seq > globalCursor) {
       globalCursor = seq;
     }
   },
-  // Monotonic — retains the highest abandoned ceiling seen.
   recordAbandonedGeneration: (seq: number) => {
     if (
       abandonedGenerationCeiling === null ||
@@ -45,7 +43,6 @@ mock.module("@/lib/streaming/reconnect-cursor", () => ({
   advanceSeqGeneration: () => {
     seqGeneration += 1;
   },
-  // Unconditional — used for generation resets and gap resolves.
   replaceReconnectCursor: (seq: number) => {
     globalCursor = seq;
   },
@@ -64,11 +61,6 @@ mock.module("@/lib/diagnostics", () => ({
 const { createSseEventConsumer } =
   await import("@/domains/chat/streaming/sse-event-consumer");
 
-// Test fixture builds a `ConsumableEnvelope` — the narrow input type
-// the consumer actually reads. The runtime envelope from the bus
-// carries more fields (id, emittedAt, etc.) but the consumer only
-// touches the three below, so the fixture matches that surface
-// exactly without lying about the wider shape.
 const makeEnvelope = (override: {
   message: AssistantEvent;
   conversationId?: string;
@@ -115,7 +107,7 @@ beforeEach(() => {
   recordDiagnosticMock.mockClear();
 });
 
-describe("sse-event-consumer — cross-conversation filter", () => {
+describe("sse-event-consumer - cross-conversation filter", () => {
   test("global events (e.g. sync_changed) always pass through", () => {
     const { deps, handleStreamEvent } = makeDeps();
     const consumer = createSseEventConsumer(deps);
@@ -238,7 +230,7 @@ describe("sse-event-consumer — cross-conversation filter", () => {
   });
 });
 
-describe("sse-event-consumer — seq-gap detection", () => {
+describe("sse-event-consumer - seq-gap detection", () => {
   test("first event on a cold connection seeds the cursor without reconciling", () => {
     // GIVEN a fresh consumer with no global cursor yet
     const { deps, reconcileActive } = makeDeps();
@@ -353,12 +345,10 @@ describe("sse-event-consumer — seq-gap detection", () => {
       }),
     );
 
-    // THEN gap detection fires even though the event was for another
-    // conversation — the connection missed events.
     expect(reconcileActive).toHaveBeenCalledTimes(1);
   });
 
-  test("a small gap within the ring bound is benign — no reconcile, cursor advances, event dispatches", () => {
+  test("a small gap within the ring bound is benign - no reconcile, cursor advances, event dispatches", () => {
     // GIVEN a consumer scoped to conv-1 with a seeded cursor
     const { deps, reconcileActive, handleStreamEvent } = makeDeps({
       activeConversationId: "conv-1",
@@ -372,9 +362,6 @@ describe("sse-event-consumer — seq-gap detection", () => {
       }),
     );
 
-    // WHEN the seq skips by a small amount — e.g. the client's own
-    // self-echo-suppressed `sync_changed` burned a seq it never receives,
-    // so its next event lands at stored + 2.
     consumer.handleSseEvent(
       makeEnvelope({
         conversationId: "conv-1",
@@ -451,20 +438,11 @@ describe("sse-event-consumer — seq-gap detection", () => {
       }),
     );
 
-    // THEN it is benign — the cursor advances with no reconcile
     expect(reconcileActive).not.toHaveBeenCalled();
     expect(globalCursor).toBe(7);
   });
 
   test("a ring-exceeding seq gap fires an authoritative reconcile and advances the cursor once it resolves", async () => {
-    /**
-     * A gap at or beyond the replay-ring count bound means events were
-     * evicted, so the live suffix is non-contiguous. The consumer
-     * reconciles (the wiring makes it authoritative) and, once the snapshot
-     * heal resolves, advances the cursor to the live frontier — the hole is
-     * healed by the snapshot, not by replaying it, so the cursor follows the
-     * frontier rather than wedging on the gap.
-     */
     // GIVEN a consumer with a seeded cursor and a resolving reconcile
     const reconcileActive = mock(() => Promise.resolve());
     const { deps } = makeDeps({ reconcileActive });
@@ -559,13 +537,6 @@ describe("sse-event-consumer — seq-gap detection", () => {
   });
 
   test("a failed gap reconcile keeps the cursor pinned and retries on the next event", async () => {
-    /**
-     * If the authoritative snapshot fetch rejects (a transient `/messages`
-     * failure), the cursor must NOT advance past the gap — advancing would
-     * mark the missing seqs as seen and the hole would survive until the
-     * next reconnect. Pinning the cursor makes the next live event re-detect
-     * the gap and retry the heal.
-     */
     // GIVEN a consumer whose reconcile rejects
     const reconcileActive = mock(() => Promise.reject(new Error("network")));
     const { deps } = makeDeps({ reconcileActive });
@@ -641,7 +612,6 @@ describe("sse-event-consumer — seq-gap detection", () => {
     const { deps, handleStreamEvent, activeConversationIdRef } = makeDeps();
     const consumer = createSseEventConsumer(deps);
 
-    // Initial commit-phase active key is "conv-1" — this event passes.
     consumer.handleSseEvent(
       makeEnvelope({
         conversationId: "conv-1",
@@ -653,8 +623,6 @@ describe("sse-event-consumer — seq-gap detection", () => {
     );
     expect(handleStreamEvent).toHaveBeenCalledTimes(1);
 
-    // Simulate a conversation switch — caller updates the ref in
-    // useLayoutEffect commit phase.
     activeConversationIdRef.current = "conv-2";
 
     // An in-flight event for the old conversation must now be rejected.
@@ -695,7 +663,7 @@ describe("sse-event-consumer — seq-gap detection", () => {
   });
 });
 
-describe("sse-event-consumer — per-conversation idempotent apply", () => {
+describe("sse-event-consumer - per-conversation idempotent apply", () => {
   test("an applied event advances the conversation's frontier", () => {
     /**
      * The frontier records how far the stream has carried the active
@@ -760,17 +728,8 @@ describe("sse-event-consumer — per-conversation idempotent apply", () => {
   });
 });
 
-describe("sse-event-consumer — stale seq-generation recovery", () => {
+describe("sse-event-consumer - stale seq-generation recovery", () => {
   test("a generation reset drops per-conversation frontiers so the new seq space applies", () => {
-    /**
-     * Incident shape (2026-07-18): the daemon resumed its counter below
-     * anchors it had already served, so the stored cursor and the
-     * conversation frontier both sat far above every live seq. The reset
-     * must clear the frontiers along with the cursor — otherwise every
-     * live event is classified as an already-applied replay.
-     */
-    // GIVEN a cursor and a conversation frontier from the old seq space
-    // (generation 0 — no reset observed yet)
     globalCursor = 907779;
     recordLocalSeq("conv-1", 907779, 0);
     const { deps, handleStreamEvent, reconcileActive } = makeDeps({
@@ -818,9 +777,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
     });
     const consumer = createSseEventConsumer(deps);
 
-    // WHEN the first event of the new (lower) seq space arrives, the client
-    // observes the generation reset — cursor replaced, frontiers cleared, the
-    // abandoned ceiling (907779) recorded, and the seq generation advanced
     consumer.handleSseEvent(
       makeEnvelope({
         conversationId: "conv-1",
@@ -845,9 +801,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
       }),
     );
 
-    // THEN the stale frontier is dropped and the event applies as the
-    // conversation's new frontier (both the reset event and this one
-    // dispatched — the poisoned frontier did not swallow the stream)
     expect(handleStreamEvent).toHaveBeenCalledTimes(2);
     expect(getLocalSeq("conv-1")).toBe(905854);
     expect(recordDiagnosticMock).toHaveBeenCalledWith(
@@ -877,8 +830,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
     });
     const consumer = createSseEventConsumer(deps);
 
-    // WHEN the counter resets to 10 — reset observed, ceiling 1000 recorded,
-    // generation advanced to 1, frontiers cleared, reset event applied
     consumer.handleSseEvent(
       makeEnvelope({
         conversationId: "conv-1",
@@ -889,8 +840,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
     expect(abandonedGenerationCeiling).toBe(1000);
     expect(seqGeneration).toBe(1);
 
-    // AND a `/messages` request that raced the reset (issued in generation 0)
-    // re-applies conv-1's old persisted anchor 900 — BELOW the ceiling
     recordLocalSeq("conv-1", 900, 0);
     expect(getLocalSeq("conv-1")).toBe(900);
 
@@ -905,8 +854,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
       }),
     );
 
-    // THEN the stale frontier is cleared by the generation tag and the live
-    // event applies — the stream is not wedged behind the below-ceiling anchor
     expect(handleStreamEvent).toHaveBeenCalledTimes(2);
     expect(getLocalSeq("conv-1")).toBe(11);
     expect(recordDiagnosticMock).toHaveBeenCalledWith(
@@ -916,15 +863,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
   });
 
   test("a post-reset anchor at the ceiling (current-generation tag) is still recovered by the ceiling check", () => {
-    /**
-     * A snapshot fetched AFTER the reset carries the current generation, so
-     * the generation tag can't date it as stale — yet `conversations.seq` is
-     * monotonic, so it can still return the pre-reset watermark until the new
-     * generation re-climbs past it. When that watermark IS the abandoned
-     * ceiling (single-conversation daemon), the ceiling check clears it: this
-     * is the dead-anchor shape the generation tag cannot see, which is why the
-     * guard needs both signals.
-     */
     // GIVEN the client reaches global seq 1000, then observes the reset to 10
     globalCursor = 1000;
     const { deps, handleStreamEvent } = makeDeps({
@@ -953,8 +891,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
       }),
     );
 
-    // THEN the generation tag can't help (same generation), but the ceiling
-    // check clears it — the live event applies
     expect(handleStreamEvent).toHaveBeenCalledTimes(2);
     expect(getLocalSeq("conv-1")).toBe(11);
     expect(recordDiagnosticMock).toHaveBeenCalledWith(
@@ -964,16 +900,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
   });
 
   test("a large snapshot overlap with no generation reset is an idempotent replay, not a stale generation", () => {
-    /**
-     * The benign false-positive case: a `/messages` reseed or reconcile
-     * advances the frontier far past the live cursor during a bursty turn
-     * or a main-thread stall, so the queued live backlog trails it by more
-     * than the ring — WITHOUT any daemon reset. Those events are contained
-     * in the snapshot, so they must drop as ordinary replays with the
-     * frontier held. Clearing the frontier here would re-run old handlers
-     * and let the whole backlog re-apply (duplicated deltas / rolled-back
-     * control state).
-     */
     // GIVEN a warm cursor and frontier seeded by the live stream
     const base = 1200;
     const { deps, handleStreamEvent } = makeDeps({
@@ -988,9 +914,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
       }),
     );
 
-    // AND a bursty-turn snapshot that jumps the frontier far ahead of the
-    // live cursor (no generation reset — the abandoned ceiling stays null and
-    // the anchor carries the current generation 0). Only the seed dispatched.
     const frontier = base + SSE_REPLAY_RING_COUNT_LIMIT + 50;
     recordLocalSeq("conv-1", frontier, 0);
     expect(abandonedGenerationCeiling).toBeNull();
@@ -1007,8 +930,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
       }),
     );
 
-    // THEN it drops as an ordinary replay (no new dispatch beyond the seed)
-    // and the frontier holds — the stale-generation clear must NOT fire
     expect(handleStreamEvent).toHaveBeenCalledTimes(1);
     expect(getLocalSeq("conv-1")).toBe(frontier);
     expect(recordDiagnosticMock).toHaveBeenCalledWith(
@@ -1020,8 +941,6 @@ describe("sse-event-consumer — stale seq-generation recovery", () => {
       expect.anything(),
     );
 
-    // AND a second queued frame also drops — the backlog stays suppressed
-    // below the held frontier rather than re-applying
     consumer.handleSseEvent(
       makeEnvelope({
         conversationId: "conv-1",

@@ -53,20 +53,6 @@ export function handleOpenUrl(
   }
 }
 
-/**
- * Server-directed "open this conversation" command. The event's
- * `conversationId` is the TARGET conversation (typically just created by the
- * conversation launcher), not the stream this event travelled on — the
- * conversation-id gate is bypassed by listing `open_conversation` as a global
- * stream event.
- *
- * `focus === false` means the daemon wants the conversation registered in the
- * sidebar without stealing focus from the origin. On web the sidebar list is
- * driven by the conversation-list query (refreshed via `sync_changed` when a
- * new conversation is created), so a non-focusing open needs no navigation —
- * we simply do not switch. Any other value (including the omitted default)
- * switches to and focuses the target, mirroring `navigateToConversation`.
- */
 export function handleOpenConversation(
   event: OpenConversationEvent,
   ctx: StreamHandlerContext,
@@ -79,10 +65,6 @@ export function handleOpenConversation(
     return;
   }
   revealConversationView(event.conversationId);
-  // Only wipe per-conversation process state on a genuine switch — a
-  // daemon-directed open of the conversation already in view must not kill
-  // the inline cards of still-running subagents (LUM-2875; the store only
-  // repopulates from live SSE events).
   if (
     event.conversationId !==
     useConversationStore.getState().activeConversationId
@@ -160,11 +142,6 @@ export function handleOpenPanel(
   // channel's connected copy over an empty body.
   const channel =
     rawChannel && isChannelSetupType(rawChannel) ? rawChannel : "slack";
-  // The event's conversationId belongs to the assistant whose stream
-  // delivered it — pair the payload with that assistant, not whatever is
-  // active at arrival time, so a close-notify posted later can't mix
-  // assistant A's conversation with assistant B's message endpoint (a
-  // mid-switch race would otherwise 404 or mint a phantom conversation).
   const streamAssistantId = ctx.assistantId;
   if (!streamAssistantId) {
     recordDiagnostic("open_panel_failed", {

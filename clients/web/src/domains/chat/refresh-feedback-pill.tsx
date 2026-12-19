@@ -16,7 +16,6 @@ interface RefreshFeedbackPillProps {
   feedback: RefreshFeedback | null;
   /** Called when the auto-dismiss timer elapses. */
   onDismiss: () => void;
-  /** Optional retry handler — the error pill is tappable when set. */
   onRetry?: () => void;
 }
 
@@ -44,7 +43,7 @@ function labelFor(feedback: RefreshFeedback): string {
         ? "1 new message"
         : `${feedback.count} new messages`;
     case "error":
-      return "Couldn't refresh — tap to retry";
+      return "Couldn't refresh. Tap to retry";
   }
 }
 

@@ -1,25 +1,3 @@
-/**
- * Renders a code span that `rehypeWorkspacePath` flagged as a workspace file
- * path as a link — unconditionally, with no existence check.
- *
- * A path-shaped code span is not evidence of a file: the assistant writes
- * paths it is *about* to create, paths it has since deleted, and hypothetical
- * examples. The link used to confirm each path against a `workspace/tree`
- * listing of its parent directory (polled for a window after mount, to catch
- * announce-then-write spans) and underlined only confirmed hits. That cost
- * real traffic on every transcript render — one listing per distinct parent
- * directory, refetched while unresolved, and 404 storms for paths that could
- * never resolve (a span naming a directory that does not exist in the
- * workspace, or a repo-relative path in a multi-repo workspace). Rendering is
- * static; the check now happens at click time, where a stale path simply
- * opens the drawer on its not-found state — the same destination an explicit
- * link to a since-deleted file already hits.
- *
- * The existence question still has a home: the workspace browser's listings
- * (one recursive query) remain the place a user verifies what is actually
- * there.
- */
-
 import { MARKDOWN_INLINE_CODE_CLASS } from "@mycadet/design-library";
 import { useTranslation } from "@/i18n";
 import {
@@ -30,7 +8,6 @@ import {
 export interface WorkspacePathLinkProps {
   /** Workspace-relative path, set by `rehypeWorkspacePath`. */
   path?: string;
-  /** The path exactly as the assistant wrote it — what the span displays. */
   raw?: string;
   /**
    * Where a click on the path goes, given its `cadet://` href and its

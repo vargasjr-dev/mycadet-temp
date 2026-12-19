@@ -3,23 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { recordUpdate } from "@/lib/commit-pressure";
 import { getVoiceInputMediaStream } from "@/utils/voice-input-device";
 
-/**
- * Real-time microphone amplitude via Web Audio API.
- *
- * When `active` is true, pipes audio through an `AnalyserNode` and reads RMS
- * amplitude on every `requestAnimationFrame`, so at the display refresh rate
- * (60Hz, or 120Hz on a high-refresh display). The raw RMS is
- * exponentially smoothed (0.5/0.5 EMA) and scaled to 0-1 via
- * `min(smoothed * 14.0, 1.0)`, matching the macOS
- * `AudioEngineController` algorithm.
- *
- * When `stream` is provided the hook reuses it for analysis and does NOT stop
- * its tracks on cleanup — the caller owns the stream lifecycle. When `stream`
- * is omitted the hook opens its own `getUserMedia` stream and stops it on
- * cleanup (original behaviour).
- *
- * Returns `amplitude` in the range [0, 1]. Returns 0 when inactive.
- */
 export function useAudioAmplitude({
   active,
   stream: externalStream,
@@ -91,7 +74,6 @@ export function useAudioAmplitude({
     }
 
     if (externalStream) {
-      // Reuse the caller-owned stream — don't stop its tracks on cleanup.
       attachStream(externalStream);
     } else {
       // Open our own stream; we own its lifecycle.

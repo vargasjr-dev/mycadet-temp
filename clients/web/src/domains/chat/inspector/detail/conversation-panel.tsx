@@ -1,8 +1,3 @@
-/**
- * The conversation summary pane — the detail column's no-selection state
- * (board 06): the conversation's identifier and its headline numbers.
- */
-
 import type { ReactNode } from "react";
 
 import { t } from "@/i18n";
@@ -45,7 +40,7 @@ export function ConversationPanel({
           ? t("chat:inspectPage.costTotalSuffix", {
               cost: formatTimelineCost(costUsd),
             })
-          : "—",
+          : "-",
       color: c.positive,
     },
     {

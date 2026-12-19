@@ -41,18 +41,6 @@ function artifactFilename(url: string): string {
   }
 }
 
-/**
- * Presentational building blocks shared by the plugin detail surfaces so the
- * metadata table, loading / error states, and the Install / Download / Upgrade
- * / Remove action set don't drift between them. These take props (plugin +
- * drift + callbacks) and render UI only — data fetching stays in the consuming
- * panel via `usePluginDetail`.
- *
- * The desktop in-tab detail (`plugin-detail.tsx`) and the mobile detail overlay
- * (`plugin-detail-mobile.tsx`) each place these pieces in their own layout
- * chrome, so the building blocks stay layout-agnostic.
- */
-
 interface PluginDetailMetadataProps {
   plugin: PluginsByNameGetResponse;
   /**
@@ -64,11 +52,6 @@ interface PluginDetailMetadataProps {
   className?: string;
 }
 
-/**
- * Metadata table for a plugin: Source (repo link), Homepage, License, and —
- * when an installed copy's contributed surfaces are known — Skills / Hooks /
- * Tools counts. Only non-empty rows render.
- */
 export function PluginDetailMetadata({
   plugin,
   surfaces = null,
@@ -253,9 +236,6 @@ export function PluginDetailActions({
         // Wrap on narrow (mobile overlay) widths so a Download + Upgrade +
         // Remove set can't push actions off-screen; single row on desktop.
         <div className="flex flex-wrap items-center gap-2 md:flex-nowrap md:shrink-0">
-          {/* Auto-include toggle leads the cluster (mirrors the MCP card).
-              Hidden when enablement is unknown — an older daemon or a deep-link
-              with no list row to source it from. Optimistic, no confirm. */}
           {enabled !== undefined && onToggle ? (
             <Toggle
               label={t("pluginDetailShared.autoIncludeInChat")}

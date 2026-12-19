@@ -1,11 +1,3 @@
-/**
- * Advances a conversation's materialized history — the `/messages` page shape
- * (`PaginatedHistoryResult`), with `messages` already projected to
- * `DisplayMessage[]` — by folding stream events into it. The fold is pure,
- * total, and idempotent by `seq`, so the same events produce the same history
- * whether applied live or rebuilt from a snapshot.
- */
-
 import type { AssistantEventEnvelope } from "@mycadet/assistant-api";
 import type { AssistantEvent } from "@/types/event-types";
 import {
@@ -270,22 +262,6 @@ export function appendEventToMessages(
   }
 }
 
-/**
- * Advance the snapshot's authoritative `processing` flag from a folded event.
- *
- * `undefined` is the version sentinel — a daemon that omits `processing` on
- * `/messages` (pre-0.8.8) never gets a synthesized value, so `undefined` stays
- * "no authoritative signal, fall back to the turn phase." Only seq-carrying
- * events move a defined flag, so a replayed or out-of-order tail converges the
- * same way `seq`-idempotency converges the message fold — a bare scalar can't
- * rely on the structural upsert that keeps message rows convergent.
- *
- * Mirrors the turn lifecycle the daemon's `processing_started_at` tracks:
- * turn-start / assistant content marks a turn in flight; the terminal
- * `assistant_activity_state(idle)` and `message_complete` mark it done. Cancel
- * / error terminals aren't folded here — the turn phase already idles on those,
- * and the next `/messages` reseed carries the authoritative `false`.
- */
 function nextProcessingState(
   current: boolean | undefined,
   event: AssistantEvent,
@@ -311,12 +287,6 @@ function nextProcessingState(
   }
 }
 
-/**
- * Fold one event envelope into the history. Drops an event whose `seq` is at or
- * below the history's `seq` — it is already folded — which is what makes replay
- * after reconnect and overlap with a resync safe. `seq` advances to the highest
- * folded value.
- */
 export function applyEvent(
   history: PaginatedHistoryResult,
   envelope: AssistantEventEnvelope,
@@ -349,8 +319,6 @@ export function applyEvent(
   return { ...history, messages, seq: nextSeq, processing };
 }
 
-/** Rebuild the history from a snapshot and a run of events — the full
- *  recomputation the invariant certifies against the incremental path. */
 export function applyEventsToHistory(
   history: PaginatedHistoryResult,
   events: readonly AssistantEventEnvelope[],

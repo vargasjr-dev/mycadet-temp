@@ -51,11 +51,6 @@ export async function getConversationOverride(
     path: { assistant_id: assistantId, conversation_id: conversationId },
     throwOnError: false,
   });
-  // Older gateways returned 404 to signal "no override exists" for the
-  // given conversation. Newer gateways return 200 with `{ threshold: null }`
-  // for the same condition (cleaner — keeps the browser console quiet for
-  // the common case). Treat both as a successful "no override" result so
-  // the client stays compatible across the rollout.
   if (response?.status === 404) {
     return null;
   }

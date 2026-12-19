@@ -41,10 +41,6 @@ function wireMessage(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Spy setup — replace client.post per-test, restore after
-// ---------------------------------------------------------------------------
-
 let capturedBody: Record<string, unknown> | null = null;
 let capturedPostOptions: Record<string, unknown> | null = null;
 let capturedDeleteOptions: Record<string, unknown> | null = null;
@@ -89,7 +85,7 @@ afterEach(() => {
 // Tests
 // ---------------------------------------------------------------------------
 
-describe("postChatMessage — onboarding wire format", () => {
+describe("postChatMessage - onboarding wire format", () => {
   test("includes googleConnected and googleScopes when provided", async () => {
     await postChatMessage("assistant-1", "conv-key", "Hello", {
       onboarding: {
@@ -130,7 +126,7 @@ describe("postChatMessage — onboarding wire format", () => {
   });
 });
 
-describe("postChatMessage — clientMessageId wire format", () => {
+describe("postChatMessage - clientMessageId wire format", () => {
   test("sends the client nonce as the idempotency key when provided", async () => {
     await postChatMessage("assistant-1", "conv-key", "Hello", {
       clientMessageId: "nonce-123",
@@ -152,7 +148,7 @@ describe("postChatMessage — clientMessageId wire format", () => {
   });
 });
 
-describe("postChatMessage — bypassSecretCheck wire format", () => {
+describe("postChatMessage - bypassSecretCheck wire format", () => {
   test("includes bypassSecretCheck: true for an explicit Send-anyway override", async () => {
     await postChatMessage("assistant-1", "conv-key", "user-approved content", {
       bypassSecretCheck: true,
@@ -503,7 +499,7 @@ describe("getChatHistory", () => {
   });
 });
 
-describe("fetchConversationMessages — request shape", () => {
+describe("fetchConversationMessages - request shape", () => {
   function captureQuery(): { current: Record<string, unknown> | null } {
     const captured: { current: Record<string, unknown> | null } = {
       current: null,
@@ -550,19 +546,7 @@ describe("fetchConversationMessages — request shape", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// postChatMessage — daemon error envelope handling
-// ---------------------------------------------------------------------------
-//
-// The daemon returns secret-ingress rejections as 422 with a non-standard
-// envelope: `{ accepted: false, error: "secret_blocked", message: "...",
-// detectedTypes: [...] }`. The `error` field is a bare code string, not a
-// user-facing detail. Regression-guard the extraction order so that:
-//   - `code` picks up "secret_blocked"
-//   - `detail` picks up the friendly `message`, never the bare code
-// Without this, the UI used to render "secret_blocked" as the user message.
-
-describe("postChatMessage — daemon error envelope handling", () => {
+describe("postChatMessage - daemon error envelope handling", () => {
   test("422 with bare-string error+message: code=string, detail=message", async () => {
     nextPostResult = {
       data: null,
@@ -611,8 +595,6 @@ describe("postChatMessage — daemon error envelope handling", () => {
     nextPostResult = {
       data: null,
       error: {
-        // Both a nested error object AND a bare error string. Nested code
-        // takes priority — bare string is only a last-resort code fallback.
         error: { code: "RATE_LIMITED", message: "Slow down." },
       },
       response: new Response(null, { status: 429 }),
@@ -645,7 +627,7 @@ describe("postChatMessage — daemon error envelope handling", () => {
   });
 });
 
-describe("mapRuntimeToolCalls — confirmationDecision", () => {
+describe("mapRuntimeToolCalls - confirmationDecision", () => {
   test("omits confirmationDecision entirely when the wire row lacks it", () => {
     // GIVEN a history tool call with no confirmationDecision on the wire
     const wire: ConversationMessageToolCall = {
@@ -657,8 +639,6 @@ describe("mapRuntimeToolCalls — confirmationDecision", () => {
     // WHEN it is projected onto the rendered tool call
     const [mapped] = mapRuntimeToolCalls([wire], "msg-1");
 
-    // THEN the key is absent — not materialized as `undefined` — so a later
-    // reconcile spread can't clobber a locally-set decision.
     expect(mapped).not.toHaveProperty("confirmationDecision");
   });
 
@@ -722,7 +702,7 @@ describe("mapRuntimeToolCalls: answeredQuestion", () => {
   });
 });
 
-describe("mapRuntimeToolCalls — id", () => {
+describe("mapRuntimeToolCalls - id", () => {
   test("uses the wire-provided provider tool-use id when present", () => {
     // GIVEN a history tool call carrying the provider tool-use id on the wire
     const wire: ConversationMessageToolCall = {
@@ -735,8 +715,6 @@ describe("mapRuntimeToolCalls — id", () => {
     // WHEN it is projected onto the rendered tool call
     const [mapped] = mapRuntimeToolCalls([wire], "msg-1");
 
-    // THEN it keys by the same id the live `tool_use_start` stream uses, so
-    // reconcile can match snapshot and stream tool calls — no positional id.
     expect(mapped!.id).toBe("toolu_abc123");
   });
 

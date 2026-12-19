@@ -1,30 +1,3 @@
-/**
- * Tests for `useLiveActivityMirror`, the out-of-app mirror of a live-voice
- * session, feeding the iOS Live Activity and the macOS floating panel from one
- * snapshot.
- *
- * The `runtime/native-live-activity` bridge is stubbed at the module boundary
- * (rather than by faking `isNativeIOS`) so the mirror's own lifecycle and
- * throttling are asserted directly; the bridge's off-iOS and older-shell
- * behavior — every export resolving its fallback *without touching the
- * plugin*, and never rejecting — is pinned by
- * `runtime/native-live-activity.test.ts`, and the mirror reaches native only
- * through those exports.
- *
- * The avatar accent is *not* stubbed: the harness mounts the real
- * `useAvatarAccentVar` publisher (as `RootLayout` does), so these tests pin
- * that the island's accent is the same derivation the voice room renders.
- *
- * Every store write here is `await`ed because the mirror observes *settled*
- * state — it coalesces each synchronous burst of `set()` calls into one
- * microtask — so a push lands a microtask after the write.
- *
- * `start` is additionally asynchronous in its own right: it resolves the
- * avatar before requesting the activity. No avatar source is published here
- * (`RootLayout` owns that publisher), so these tests exercise the
- * no-avatar path and only need the settle they already do.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 
@@ -46,9 +19,6 @@ const updateVoiceLiveActivity = mock(
 );
 const endVoiceLiveActivity = mock(async (): Promise<void> => undefined);
 
-// The ActivityKit push token and its platform registration — the path that
-// keeps the island updating once iOS suspends this web layer. Held here so a
-// test can hand the mirror a token and assert what it registers.
 let emitPushToken: ((event: { token: string }) => void) | null = null;
 const subscribeVoiceLiveActivityPushToken = mock(
   (handler: (event: { token: string }) => void): (() => void) => {
@@ -364,7 +334,6 @@ describe("starting the activity", () => {
 
     await setPhase("connecting");
 
-    // Never empty — the native side rejects an empty `assistantName`.
     expect(lastStartPayload()?.assistantName).toBe("your assistant");
   });
 
@@ -386,10 +355,6 @@ describe("starting the activity", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Updates — exactly one per actual content change
-// ---------------------------------------------------------------------------
 
 describe("updating the activity", () => {
   test("pushes the activity line the daemon worded", async () => {
@@ -452,8 +417,6 @@ describe("updating the activity", () => {
     expect(updateVoiceLiveActivity).toHaveBeenCalledTimes(1);
     expect(lastUpdatePayload()?.label).toBe("Reconnecting…");
 
-    // `reconnecting` is orthogonal to every other phase, so it must not
-    // relabel one — and therefore must not spend an update either.
     await setPhase("listening");
     expect(updateVoiceLiveActivity).toHaveBeenCalledTimes(2);
     expect(lastUpdatePayload()?.label).toBe("Listening…");
@@ -714,10 +677,6 @@ describe("updating the activity", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Reconnects — the store passes through idle, the island must not
-// ---------------------------------------------------------------------------
-
 describe("a hands-free reconnect", () => {
   /**
    * What `connectSession` does when the backoff timer re-enters it: a full
@@ -753,8 +712,6 @@ describe("a hands-free reconnect", () => {
 
     await settled(reconnectBurst);
 
-    // One push, not one per `set()` — and it carries the muted flag the
-    // reconnect re-applied, so the mute glyph never flickers off and back on.
     expect(updateVoiceLiveActivity).toHaveBeenCalledTimes(1);
     expect(lastUpdatePayload()).toEqual({
       phase: "connecting",
@@ -857,16 +814,8 @@ describe("ending the activity", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Skew — an older App Store shell, where there is no plugin behind the bridge
-// ---------------------------------------------------------------------------
-
 describe("a bridge with nothing behind it", () => {
   test("never reaches the session", async () => {
-    // What the real module resolves on an older shell (and off iOS): its
-    // fallback, never a rejection — `callNativeVoice` swallows the "no web
-    // implementation" error, which `runtime/native-live-activity.test.ts` pins
-    // directly.
     startVoiceLiveActivity.mockImplementation(async () => false);
 
     const view = renderMirror();
@@ -892,10 +841,6 @@ describe("a bridge with nothing behind it", () => {
 // Push-token registration
 // ---------------------------------------------------------------------------
 
-// The local push path above runs on a JS main thread iOS suspends once the app
-// is backgrounded — which is the only state the island is ever seen in.
-// Registering the activity's ActivityKit token is what gives the same activity
-// a driver that does not need this web layer to be running.
 describe("registering the activity for server-driven updates", () => {
   /** Hand the mirror a token the way ActivityKit does, after `start`. */
   async function emitToken(token: string): Promise<void> {

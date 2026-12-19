@@ -79,18 +79,6 @@ export function toBackgroundTaskEntryFromCompletion(
   };
 }
 
-/**
- * Project a canonical wire tool call onto the `ChatMessageToolCall` rendered in
- * the transcript. The wire base already carries every shared field (`name`,
- * `input`, `result`, the risk/approval fields, the `risk*Options` ladders), so
- * we only layer the client-only live state: the stable `id`. The `id` is the
- * provider tool-use id the wire now carries — the same id the live
- * `tool_use_start` stream uses, so reconcile matches snapshot and stream tool
- * calls by it. We fall back to a positional synthesized id only for daemons
- * predating the wire `id` field. Execution `status` is not stored; it is
- * derived on demand from `isError`/`result`/`completedAt` via the predicates
- * in `tool-call-status.ts`.
- */
 export function mapRuntimeToolCalls(
   toolCalls: ConversationMessageToolCall[],
   messageId: string,
@@ -153,30 +141,6 @@ export function normalizeContentOrder(
   return result.length > 0 ? result : undefined;
 }
 
-/**
- * Resolve a message's unified `contentBlocks` projection.
- *
- * The daemon emits `contentBlocks` directly from the model-native content
- * (`renderHistoryContent`) as the authoritative, single-ordered list of
- * text / thinking / tool_use / surface / attachment blocks. Any defined value
- * — including an empty array — is returned verbatim: the server having sent
- * the field at all means it is authoritative (an empty list is a genuinely
- * contentless message, not a missing projection), so the renderer consumes
- * the canonical wire shape with no client-side reshaping.
- *
- * The reconstruction path below exists solely for assistants versioned
- * `< 0.8.8`, which predate the projection and omit `contentBlocks` entirely.
- * Those ship only the positional
- * `contentOrder`/`textSegments`/`thinkingSegments`/`toolCalls`/`surfaces`/
- * `attachments` arrays, so we rebuild the same discriminated-union list from
- * them and the renderer always has a wire-shaped list regardless of daemon
- * version. The reconstruction mirrors the daemon's own builder: text segments
- * are stripped of their inlined `[File attachment]` summary lines (attachments
- * surface as `attachment` blocks, not text) and fully-consumed (empty) text
- * segments are dropped, so a reconstructed row is indistinguishable from a
- * daemon-provided one. It can be deleted once `< 0.8.8` assistants are no
- * longer supported.
- */
 export function normalizeContentBlocks(
   m: ConversationMessage,
 ): ConversationContentBlock[] | undefined {
@@ -293,34 +257,8 @@ export async function getChatHistory(
   }
 }
 
-/**
- * Default page size for reconciliation/seq snapshot fetches. The silent-stall
- * watchdog and post-send seq probes only ever inspect the conversation tail
- * (the current turn and any newly-appended rows) plus the snapshot `seq`, so
- * pulling the latest page is sufficient — and avoids re-downloading the entire
- * conversation, which on a long chat is a large payload fetched alongside the
- * paginated history query that already loads the same tail.
- */
 export const RECONCILE_LATEST_PAGE_LIMIT = 50;
 
-/**
- * Fetch the server's authoritative `/messages` snapshot for a conversation.
- * Used for post-stream reconciliation to ensure local state matches the
- * backend even if events were dropped or the stream was interrupted.
- *
- * Returns the raw daemon response, which carries the persisted
- * `ConversationMessage` rows alongside the snapshot watermark `seq`. Callers
- * read `messages` directly and use `seq` for the seq-aware reconcile, which
- * compares it against the live applied frontier. `seq` is absent on daemons
- * that predate the seq-on-snapshot contract.
- *
- * Pass `latestPageLimit` to fetch only the newest page (`page=latest`) instead
- * of the full conversation. Reconciliation and seq probes use this: they only
- * read the tail and `seq`, both of which the `page=latest` response carries
- * (the daemon emits `seq`/`processing` on the paginated path identically to the
- * full-snapshot path). Omit it — as the inspector does — to download every
- * message, which the inspector genuinely needs to enumerate the conversation.
- */
 export async function fetchConversationMessages(
   assistantId: string,
   conversationId: string,
@@ -349,10 +287,6 @@ export type PostMessageResult =
       ok: true;
       queued?: false;
       assistantId: string;
-      /** The authoritative conversation id from the assistant. Always
-       *  populated regardless of whether the caller supplied an id on
-       *  input — on the server-minted flow this is the freshly minted
-       *  id, on the legacy flow it's the resolved/echoed id. */
       conversationId: string;
       messageId: string;
       /** Present when the assistant returned one. Correlates a delivery failure
@@ -363,10 +297,6 @@ export type PostMessageResult =
       ok: true;
       queued: true;
       assistantId: string;
-      /** The authoritative conversation id from the assistant. Always
-       *  populated regardless of whether the caller supplied an id on
-       *  input — on the server-minted flow this is the freshly minted
-       *  id, on the legacy flow it's the resolved/echoed id. */
       conversationId: string;
       requestId?: string;
     }
@@ -376,8 +306,6 @@ export type UploadAttachmentResult =
   | {
       ok: true;
       id: string;
-      /** Stored metadata — may differ from the uploaded file when the
-       *  assistant normalizes the format (e.g. HEIC stored as JPEG). */
       filename?: string;
       mimeType?: string;
       sizeBytes?: number;
@@ -487,31 +415,9 @@ export type PostChatMessageOptions = Pick<
   | "bypassSecretCheck"
   | "scripted"
 > & {
-  /** PreChat onboarding context — see the `postChatMessage` docs. */
   onboarding?: PreChatOnboardingContext;
 };
 
-/**
- * Send a user message without polling for the response.
- * Returns the assistant/conversation IDs needed to subscribe to events.
- *
- * The optional `onboarding` field carries PreChat onboarding context that
- * should be attached only to the FIRST message after PreChat completion. Callers
- * are responsible for the consume-once semantics: include `onboarding` on the
- * initial post and omit it on every subsequent message in the conversation.
- *
- * The wire shape mirrors the macOS `MessageClient.swift` contract:
- *   - `tools`, `tasks`, `tone` are always emitted when `onboarding` is provided
- *     (empty `tools`/`tasks` arrays are valid and represent "user skipped that
- *     screen").
- *   - `userName` and `assistantName` are included when defined (i.e. not
- *     `undefined`). Empty strings ARE preserved on the wire — Swift's
- *     `if let` semantics in `MessageClient.swift` accept any non-nil value
- *     including `""`, so producers that intend to omit the field should
- *     pass `undefined` explicitly. Current callers trim-or-undefined
- *     before calling, so the empty-string path is latent today; if it
- *     ever fires, the daemon sees the empty string.
- */
 export async function postChatMessage(
   assistantId: string,
   conversationId: string | null,
@@ -528,26 +434,9 @@ export async function postChatMessage(
     bypassSecretCheck,
     scripted,
   } = options;
-  // Wire-field selection picks exactly one of `conversationId` (0.8.6+
-  // strict internal-id lookup) or `conversationKey` (legacy
-  // create-or-lookup). See `lib/backwards-compat/conversation-id-wire-field.ts`.
-  //
-  // The single skip case is the server-minted flow: `conversationId ===
-  // null` on a 0.8.6+ assistant. Caller is asking the assistant to mint
-  // a conversation row and echo its id back in the response — both
-  // fields must be omitted so the assistant takes the mint branch (see
-  // `assistant/src/runtime/routes/conversation-routes.ts`
-  // `handleSendMessage`). Callers gate `null` on
-  // `supportsServerMintedConversation()`.
-  //
-  // Pre-0.8.6 assistants always receive `conversationKey` — including
-  // `conversationKey: null` for safety, since they have no mint branch
-  // and need the legacy create-or-lookup path either way.
   const body: MessagesPostData["body"] = {
     content,
     sourceChannel: "cadet",
-    // The embedding shell's interface — turns record the desktop client the
-    // user is actually using. "web" in a plain browser.
     interface: getClientInterfaceId(),
     clientOs: detectClientOs(),
   };
@@ -583,34 +472,15 @@ export async function postChatMessage(
   if (clientMessageId) {
     body.clientMessageId = clientMessageId;
   }
-  // Per-conversation model profile for the conversation this message mints — a
-  // brand-new draft chat where the user picked a model in the composer before
-  // sending. The daemon persists it as the conversation's `inferenceProfile`
-  // override (see `conversation-routes.ts` `requestedInferenceProfile`). Omitted
-  // otherwise so the conversation inherits the global default profile.
   if (riskThreshold !== undefined) {
     body.riskThreshold = riskThreshold;
   }
   if (inferenceProfile) {
     body.inferenceProfile = inferenceProfile;
   }
-  // Per-chat plugin selection for the conversation this message mints — the
-  // user picked an explicit plugin set in the composer before sending. The
-  // daemon persists it as the conversation's enabled-plugin set. Omitted when
-  // `null`/`undefined` so the conversation inherits the default set. The caller
-  // gates attachment on daemon support + an explicit selection (see
-  // `use-send-message.ts`); an empty array is a valid "no plugins" selection.
-  // Persist the message but suppress it from the transcript (it still drives
-  // the turn LLM-side). Used for client-initiated machine signals the user
-  // never typed: the research-onboarding "Let's chat" greeting kickoff and
-  // the channel-setup wizard close/hand-off notifications.
   if (hidden) {
     body.hidden = true;
   }
-  // Single-use override for the daemon's `secret_blocked` ingress guard,
-  // set only when the user explicitly confirmed a client-side blocked send
-  // (the composer's "Send anyway" action). Applies to this message alone —
-  // never persisted, and omitted from every ordinary send.
   if (bypassSecretCheck) {
     body.bypassSecretCheck = true;
   }
@@ -700,11 +570,6 @@ export async function postChatMessage(
         ? (errorBody.error as Record<string, unknown>)
         : {};
 
-    // The daemon's non-standard error envelopes use `errorBody.error` as a
-    // bare code string (e.g. "secret_blocked") and `errorBody.message` for
-    // the user-facing copy. Treat `errorBody.error` (string) only as a code
-    // candidate, never as the user-facing `detail` — otherwise the UI shows
-    // the raw code instead of the friendly explanation.
     return {
       ok: false,
       status: sendResponse.status,
@@ -741,17 +606,6 @@ export async function postChatMessage(
     };
   }
 
-  // The assistant is the source of truth for the conversation id —
-  // `handleSendMessage` returns it on every success path (echoed when
-  // the caller supplied one, minted when both wire fields were
-  // omitted). Treat a missing id as a contract violation so the caller
-  // never threads `undefined` through downstream code (chat history,
-  // URL navigation, draft resolution).
-  //
-  // Followup: once `PostMessageResult` lives in the assistant API
-  // schema, swap this for a zod parse — at that point `conversationId`
-  // will be guaranteed-present by the schema and this branch becomes
-  // unreachable.
   const resolvedConversationId =
     typeof sendData.conversationId === "string"
       ? sendData.conversationId

@@ -80,10 +80,6 @@ export function useNotificationAvatarSync(
   options?: NotificationAvatarSyncOptions,
 ): void {
   const legacyEnabled = isElectron() && !isPopoutWindowLifetime();
-  // The active assistant is guaranteed truthy — the web bundle exists only
-  // for a resolved assistant — and the scope keys on it plus the current
-  // origin, so the hook resolves both itself and callers never drift from
-  // the identity the rest of the notification path computes.
   const assistantId = useActiveAssistantId();
   const scopeId = resolveNotificationIdentityScope();
   const identity = useMemo(

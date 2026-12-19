@@ -690,10 +690,6 @@ describe("closeSkillDetail", () => {
   });
 
   it("unwinds stacked panels one layer at a time (skill-detail over tool-detail)", () => {
-    // Mirrors the Escape flow: each panel keeps its own viewBefore*, so
-    // closing skill-detail restores its saved non-overlay view, and closing
-    // tool-detail afterwards restores the view it saved — the stack never
-    // dead-ends inside an overlay.
     getState().openToolDetail(SAMPLE_TOOL);
     getState().openSkillDetail("skill-1");
     getState().closeSkillDetail();
@@ -1641,14 +1637,6 @@ describe("reset", () => {
 });
 
 describe("isAppNotFoundError", () => {
-  // These tests lock in the contract: we match the daemon's `{ error: { code,
-  // message } }` envelope shape that `httpError(...)` produces and that
-  // HeyAPI's `throwOnError: true` throws verbatim. If a future HeyAPI upgrade
-  // wraps errors differently (e.g., on a `.data` property of an Error
-  // subclass), the matchers below stay correct for the documented contract
-  // — production behavior would silently revert to capturing NOT_FOUND noise
-  // in error reports. That contract is the signal to come back here.
-
   it("matches the daemon's nested envelope shape with the appId-suffixed message", () => {
     expect(
       isAppNotFoundError({
@@ -1666,8 +1654,6 @@ describe("isAppNotFoundError", () => {
   });
 
   it("does NOT match a generic route-mismatch 404 (would silently swallow routing regressions)", () => {
-    // The daemon's catch-all returns this for unmatched / version-skewed
-    // routes. Those are real telemetry — keep them visible in error reports.
     expect(
       isAppNotFoundError({
         error: { code: "NOT_FOUND", message: "Not found" },

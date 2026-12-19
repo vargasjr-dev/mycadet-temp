@@ -6,20 +6,6 @@ import { Button, Typography } from "@mycadet/design-library";
 
 import { HeaderStepCarousel } from "@/domains/chat/components/tool-progress-card/header-step-carousel";
 
-/**
- * Visual state that drives the shell's leading status indicator.
- *
- * - `loading`  → NO leading icon; the header title itself carries the
- *   in-flight signal via the avatar-tinted `StreamingShimmerText` sweep
- * - `complete` → green `CheckCircle2`
- * - `warning`  → amber `AlertTriangle` (a PARTIAL failure — some steps failed
- *   but not all, so the run still produced useful work)
- * - `denied`   → red `AlertCircle` (a request was blocked / denied)
- * - `error`    → red `AlertCircle` (the tool itself errored / EVERY step failed)
- *
- * `denied` and `error` render the same icon today and are kept distinct so
- * the two semantics can diverge visually later without a prop break.
- */
 export type ToolProgressCardState =
   | "loading"
   | "complete"
@@ -33,12 +19,6 @@ export interface ToolProgressCardShellProps {
    * the per-value chrome.
    */
   state: ToolProgressCardState;
-  /**
-   * Optional icon rendered between the three-dot status indicator and the
-   * title — used by non-web-search consumers to show e.g. a tool-specific
-   * glyph. Omitted by default so the existing web-search card keeps its
-   * indicator-then-title layout.
-   */
   leadingIcon?: ReactNode;
   /**
    * Per-step headline label rendered in the collapsed header. Animates via
@@ -61,46 +41,17 @@ export interface ToolProgressCardShellProps {
    * change. See {@link HeaderStepCarousel}'s `animationKey`.
    */
   headerAnimationKey?: string;
-  /**
-   * When `true`, the leading status indicator is omitted from the header even
-   * for terminal states. The `loading` state never renders an indicator —
-   * the shimmering title is the in-flight signal — so this only affects the
-   * terminal check / alert icons.
-   */
   hideStatusIndicator?: boolean;
-  /**
-   * Paints the header with the persistent active surface (the same treatment
-   * as hover) — used when the panel this header opens (e.g. the activity
-   * steps drawer) is currently showing this group, so the header reads as
-   * the selected/open affordance. Bare layout only.
-   */
   headerActive?: boolean;
   /** Pre-formatted step count for the toggle pill, e.g. "2 steps". */
   stepCount: string;
   /** Whether the card starts expanded. Uncontrolled by default. */
   defaultExpanded?: boolean;
-  /**
-   * Opt-in "bare" variant. When `true`, the shell drops its boxed card chrome
-   * (rounded surface, border, base background) and the inner divider so the
-   * header + expanded body render INLINE on the chat background — matching the
-   * lone `SingleActivity` link language
-   * with a subtle ghost hover on the header row instead of a container.
-   *
-   * Only the default (no-`headerActionSlot`) header layout participates in
-   * bare mode — the action-slot branch (subagent inline card) never passes
-   * `bare` and keeps its container. Defaults to `false` so the web-search and
-   * subagent cards are unaffected.
-   */
   bare?: boolean;
   /** Controlled expanded value. Pairs with `onExpandChange`. */
   expanded?: boolean;
   /** Notified when the user toggles the expand/collapse button. */
   onExpandChange?: (next: boolean) => void;
-  /**
-   * When `true`, the header button is non-interactive — used when the card
-   * has nothing to expand into (e.g. a 0-step card). The chrome stays the
-   * same so the visual rhythm matches; only the toggle is disabled.
-   */
   disableExpand?: boolean;
   /**
    * The expanded body. Rendered inside the height-animated region beneath
@@ -121,34 +72,8 @@ export interface ToolProgressCardShellProps {
    * consumers override to preserve existing integration-test hooks.
    */
   statusIndicatorTestId?: string;
-  /**
-   * Optional action cluster rendered inside the header flex row, immediately
-   * BEFORE the step-count pill. Used by inline-card variants (e.g. the
-   * subagent inline card) to slot stop / open buttons into the header
-   * without absolute-positioning over the shell's chrome. The slot is
-   * rendered outside the surrounding `<Button>` so its interactive children
-   * don't toggle the card's expand/collapse state — callers are responsible
-   * for `stopPropagation()` on their own click handlers when needed.
-   */
   headerActionSlot?: ReactNode;
-  /**
-   * When provided, replaces the default expand/collapse click behaviour on
-   * the header button — the whole header row fires `onHeaderClick` instead
-   * of toggling the expanded state. Used by the subagent inline card so
-   * clicking anywhere on the row opens the subagent panel rather than
-   * expanding an inline timeline. The button stays enabled regardless of
-   * `disableExpand` when this is set.
-   *
-   * If both `onHeaderClick` and the toggle are needed (e.g. open AND
-   * expand), the caller can compose by calling `onExpandChange` from inside
-   * the override.
-   */
   onHeaderClick?: (event: MouseEvent<HTMLButtonElement>) => void;
-  /**
-   * Accessible label for the header button. Defaults to a description of
-   * the expand/collapse action — consumers that override `onHeaderClick`
-   * should pass a label that matches the new action (e.g. "Open subagent").
-   */
   headerAriaLabel?: string;
 }
 
@@ -161,8 +86,6 @@ function StatusIndicator({
 }) {
   switch (state) {
     case "loading":
-      // Loading carries no leading icon — the shimmering header title is the
-      // in-flight signal (the caller also skips rendering this slot).
       return null;
     case "complete":
       return (
@@ -196,21 +119,6 @@ function StatusIndicator({
   }
 }
 
-/**
- * Reusable rounded-card shell for tool-call progress cards.
- *
- * Owns the visual chrome shared across every tool's progress card — the
- * rounded surface, the leading status indicator (three-dot for loading,
- * check / alert icon for terminal states), an optional leading icon slot,
- * the animated `HeaderStepCarousel`, the "N step(s)" pill, and the
- * height-animated expanded body region. Consumers supply the per-step
- * content via `children`.
- *
- * Shared shell so non-web tool cards and subagent progress cards can
- * adopt the same visual language without
- * duplicating the rounded container, expand/collapse animation, and
- * `prefers-reduced-motion` handling.
- */
 export function ToolProgressCardShell({
   state,
   leadingIcon,
@@ -261,15 +169,6 @@ export function ToolProgressCardShell({
       };
 
   return (
-    // Hover ownership lives on the inner Button. Padding ownership lives on
-    // the inner Button (header) and the body section (when expanded) — the
-    // outer wrapper provides only the card chrome (border, radius, base bg)
-    // and no padding of its own. The Button's `rounded-*` is conditional so
-    // its hover bg paints into the correct corners without clipping its
-    // focus ring (overflow:hidden on the wrapper would clip the ring):
-    //   - Collapsed: the Button IS the whole card content → fully rounded.
-    //   - Expanded: the Button is just the header → rounded only on top so
-    //     the divider + body section flow flush below.
     <div
       data-testid={dataTestId}
       className={
@@ -278,10 +177,6 @@ export function ToolProgressCardShell({
           : "flex w-full flex-col rounded-[var(--radius-lg)] border-b border-[var(--border-base)] bg-[var(--surface-overlay)]"
       }
     >
-      {/* The label cluster (dots, leading icon, carousel) is the toggle —
-          clicking it expands / collapses (or fires `onHeaderClick`). The
-          shared title cluster and step-count pill below are rendered in one of
-          two header layouts depending on whether an action slot is present. */}
       {(() => {
         // Bare mode hugs its content (the pill sits right after the label,
         // per the left-aligned inline header); boxed mode keeps the
@@ -294,9 +189,6 @@ export function ToolProgressCardShell({
                 : "flex min-w-0 flex-1 items-center gap-1"
             }
           >
-            {/* Loading renders no leading indicator at all — the shimmering
-                title carries the in-flight signal — so the empty slot doesn't
-                add a phantom gap before the label. */}
             {hideStatusIndicator || state === "loading" ? null : (
               <AnimatePresence mode="wait" initial={false}>
                 <motion.span
@@ -319,10 +211,6 @@ export function ToolProgressCardShell({
               </AnimatePresence>
             )}
             {leadingIcon ? (
-              // `mx-1` adds 4px on each side on top of the parent's `gap-1`
-              // (also 4px) so the icon sits with ~8px of breathing room on
-              // both sides — symmetric with the spacing between it and the
-              // header text on its right.
               <span className="mx-1 flex shrink-0 items-center">
                 {leadingIcon}
               </span>
@@ -337,8 +225,6 @@ export function ToolProgressCardShell({
               // leave stale loading-state header text on-screen for up to
               // 400ms after the green check appears.
               bypassDwell={state !== "loading"}
-              // While loading, the primary header label renders through the
-              // avatar-tinted shimmer — it IS the loading indicator.
               shimmer={state === "loading"}
               // Bare headers style the primary label to pixel-match the
               // inline `SingleActivity` links (13px medium secondary, flush
@@ -348,10 +234,6 @@ export function ToolProgressCardShell({
           </span>
         );
 
-        // Hide the pill when there is nothing useful to summarise — a literal
-        // "0 steps" reads as broken state, and a "1 step" pill is just noise
-        // next to the carousel title that already describes the single step.
-        // Show the pill only at 2+ steps.
         const stepCountPill =
           stepCount &&
           !stepCount.startsWith("0 ") &&
@@ -369,9 +251,6 @@ export function ToolProgressCardShell({
             </span>
           ) : null;
 
-        // When `onHeaderClick` overrides the default toggle, the button is
-        // always enabled — `disableExpand` only suppresses the expand path,
-        // not external click handlers.
         const toggleProps = {
           variant: "ghost" as const,
           size: "compact" as const,
@@ -412,16 +291,6 @@ export function ToolProgressCardShell({
           );
         }
 
-        // Default layout: the whole row is the toggle, with the pill rendered
-        // inside it after the label cluster.
-        //
-        // - Default (boxed): full-width card padding `p-3`, pill pushed to the
-        //   right edge, and conditional card rounding so the ghost hover
-        //   paints into the right corners.
-        // - Bare: a lighter inline style that HUGS its content — the label
-        //   cluster and the step-count pill sit together on the left rather
-        //   than spanning the row — so the header reads like the inline
-        //   `SingleActivity` links around it.
         return (
           <Button
             {...toggleProps}
@@ -458,8 +327,6 @@ export function ToolProgressCardShell({
         );
       })()}
 
-      {/* Expanded body — divider + children. Animated height-collapse honors
-          prefers-reduced-motion (snap when reduced via 0-duration transition). */}
       <AnimatePresence initial={false}>
         {expanded && children != null ? (
           <motion.div

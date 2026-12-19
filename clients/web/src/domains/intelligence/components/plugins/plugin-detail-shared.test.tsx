@@ -1,12 +1,3 @@
-/**
- * Focused tests for the presentational plugin-detail building blocks. The
- * panel/page tests cover the install/remove/upgrade flow end-to-end; this pins
- * `PluginDetailMetadata`'s net-new branch — the contributed-surface counts
- * (Skills / Hooks / Tools) that only render when an installed copy's drift
- * inspection supplies them — plus the `PluginDetailActions` Active/Off toggle.
- * Both are presentational, so no QueryClient is needed.
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 

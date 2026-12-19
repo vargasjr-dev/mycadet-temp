@@ -1,15 +1,3 @@
-/**
- * Repair flow for an already-claimed managed domain whose provider status is
- * `not_started`. The address stays read-only; Complete domain setup calls the
- * bodyless provision dial and resumes verification polling only after the
- * provider leaves `not_started`.
- *
- * The mail dials are host-served now (the operator api's email rows), so the
- * tests intercept the wire itself — a mocked fetch answering the four reads
- * and recording the provision POST — instead of mocking the generated cloud
- * sdk the component no longer touches.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   cleanup,

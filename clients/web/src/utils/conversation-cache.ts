@@ -62,20 +62,6 @@ import type { ConversationListPage } from "@/utils/conversation-list-fetchers";
  */
 const EMPTY_PAGE: ConversationListPage = { conversations: [], hasMore: false };
 
-// ---------------------------------------------------------------------------
-// Query lifecycle helpers — cancel, snapshot, restore, invalidate
-//
-// Optimistic updates require a three-step lifecycle:
-//   1. Cancel outgoing refetches so they don't overwrite the optimistic value
-//   2. Snapshot the current cache for rollback
-//   3. After the mutation settles, invalidate so TanStack Query refetches
-//
-// All these use the shared prefix to discover caches dynamically.
-//
-// References:
-// - https://tanstack.com/query/latest/docs/framework/react/guides/optimistic-updates
-// ---------------------------------------------------------------------------
-
 /**
  * Cancel any in-flight refetches for ALL conversation caches. Call this
  * before applying an optimistic update so a concurrent refetch doesn't

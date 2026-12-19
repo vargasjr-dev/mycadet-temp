@@ -201,19 +201,6 @@ function SurfaceRouterInner({
   }
 }
 
-/**
- * Renders one transcript surface, isolated behind an error boundary so a render
- * failure inside a single surface — most consequentially the `dynamic_page`
- * app viewer, whose sandboxed iframe drives async layout changes that can
- * cascade into a render loop when the surface arrives mid-stream — degrades to
- * an inline fallback instead of unwinding the whole transcript and
- * white-screening the assistant.
- *
- * The boundary is keyed on `surfaceId`: a surface that crashes stays in the
- * fallback until it is replaced by a different surface at the same position,
- * so a surface caught in a render loop is not immediately re-mounted (and
- * re-looped) by the next stream update to its own data.
- */
 export function SurfaceRouter(props: SurfaceRouterProps) {
   const { surface } = props;
   const { t } = useTranslation("chat");

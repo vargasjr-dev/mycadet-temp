@@ -57,9 +57,6 @@ export function ProfileDetailPanel({
   });
   const connections = connectionsData?.connections;
 
-  // The effective catalog: the complete name set (including catalog-only
-  // defaults with no on-disk stub) and the full resolved body for the open
-  // profile — managed profiles persist as thin stubs in the config.
   const { data: profilesData } = useQuery({
     ...inferenceProfilesGetOptions({ path: { assistant_id: assistantId } }),
     staleTime: 30_000,
@@ -99,9 +96,6 @@ export function ProfileDetailPanel({
     return entry != null ? { name: profileName, ...entry } : undefined;
   }, [profileName, profiles, detailData]);
 
-  // Managed profiles open in view mode — read off the entry's own `source`.
-  // A user-owned profile sharing a cloud name carries a user source and
-  // opens fully editable - the daemon accepts every write to it.
   const mode =
     profileName == null
       ? "create"

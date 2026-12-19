@@ -52,12 +52,6 @@ function inferImageMimeType(base64: string): string {
 
 const DATA_URI_RE = /^data:(image\/[a-z0-9.+-]+);base64,/i;
 
-/**
- * Normalize a tool-result image payload — either raw base64 or a full
- * `data:image/...;base64,` URI — into its MIME type, bare base64 payload, and
- * a `data:` URL `src`. Data URIs carry their MIME type in the prefix; raw
- * payloads fall back to magic-byte sniffing.
- */
 function normalizeToolResultImage(imageData: string): {
   mimeType: string;
   base64: string;
@@ -231,26 +225,6 @@ export function createToolResultImageProjector() {
   };
 }
 
-/**
- * Project a message's tool-result images into {@link DisplayAttachment}
- * objects.
- *
- * Two shapes flow in. A tool-result image persisted as a workspace reference
- * arrives as an entry in `imageAttachmentIds` — a real attachment id with no
- * inline bytes, so the attachment carries `previewUrl: null` and the strip
- * fetches the content by id on render (mirroring the preview modal's lazy
- * fetch). Legacy inline base64 (`imageDataList` / the deprecated `imageData`)
- * is embedded directly as a data-URL `previewUrl`, rendered without a daemon
- * fetch. A daemon emits ids for referenced media and base64 for legacy rows,
- * never both for the same image.
- *
- * Filenames use the server's `<tool-prefix>.<ext>` naming; a tool that emits
- * more than one image additionally gets an index suffix so the names stay
- * distinct (the server keeps same-named attachments apart by id instead).
- * Referenced entries have no wire-carried filename, MIME, or size, so their
- * projected values are display fallbacks. Downloads resolve the canonical
- * stored metadata before saving the fetched bytes.
- */
 export function projectToolResultImages(
   toolCalls: ChatMessageToolCall[],
   includeImage?: IncludeToolResultImage,
@@ -419,13 +393,6 @@ export function hasToolResultImages(toolCalls: ChatMessageToolCall[]): boolean {
 const IMAGE_CLASS =
   "max-h-72 max-w-full rounded-md border border-[var(--border-base)] bg-[var(--surface-base)] object-contain sm:max-w-[28rem]";
 
-/**
- * Renders the inline `<img>` for one tool-result image. An attachment with an
- * inline `previewUrl` (legacy base64) renders straight from that data URL with
- * no daemon round-trip — and, crucially, without depending on a React Query
- * context. A workspace-referenced attachment (`previewUrl: null` + a real id)
- * defers to {@link ReferencedToolResultImage}, which owns the lazy fetch.
- */
 const ToolResultImageThumb: FC<{
   attachment: DisplayAttachment;
   assistantId?: string | null;
@@ -513,15 +480,6 @@ interface ToolResultImagesProps {
   computerUseScreenshotTransition?: ComputerUseScreenshotTransition;
 }
 
-/**
- * Inline strip of images returned by tool results during an assistant turn
- * (e.g. `file_read` on an image, generated images). Each image opens the shared
- * full-screen {@link AttachmentPreviewModal} on click and exposes a hover
- * download affordance — the same interactivity end-of-turn attachments get via
- * {@link MessageAttachmentSquare}. Referenced images (from `imageAttachmentIds`)
- * are daemon-id-backed and fetch their bytes by id on render; legacy inline
- * base64 images render straight from their data URL.
- */
 export const ToolResultImages: FC<ToolResultImagesProps> = ({
   toolCalls,
   resolvedImages,

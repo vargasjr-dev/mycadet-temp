@@ -8,19 +8,6 @@ type AssistantCapability = keyof NonNullable<
   HealthzGetResponse["capabilities"]
 >;
 
-/**
- * Whether the active assistant advertises a healthz `capabilities` flag.
- *
- * Capability flags gate features that ship behind a new daemon endpoint
- * where a version gate can't work: released daemons without the endpoint
- * share a base version with source-built daemons that have it, so semver
- * can't separate the two. Daemons that omit the capability (including all
- * older releases) simply never light the feature up.
- *
- * Reads the raw selection store (not `useActiveAssistantId()`) so callers
- * on surfaces that render across pre-active lifecycle states — the chat
- * route — don't trip the gated accessor's throw.
- */
 export function useAssistantCapabilityQuery(capability: AssistantCapability) {
   const assistantId = useActiveAssistantId();
   return useQuery({

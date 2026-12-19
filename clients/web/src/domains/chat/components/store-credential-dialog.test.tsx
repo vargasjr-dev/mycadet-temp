@@ -1,25 +1,3 @@
-/**
- * Tests for the "Store securely" flow:
- *
- *   - `suggestCredentialSlot` maps internal detection labels to vault-slot
- *     suggestions (unknown labels → empty strings);
- *   - `rewriteDraftWithStoredCredential` swaps every occurrence of the
- *     secret for its vault-slot placeholder and leaves the rest untouched;
- *   - the dialog pre-fills the shared AddCredentialModal from the detected
- *     secret — the value only ever inside the password input, never as
- *     visible text;
- *   - saving sends the exact detected value to the credentials-set mutation,
- *     rewrites the composer draft (plaintext gone, placeholder present), and
- *     reports the saved slot via `onStored`;
- *   - cancelling leaves the draft untouched and saves nothing;
- *   - switching conversations while the modal is open cancels the store
- *     action — the save can never rewrite the wrong thread's draft or leave
- *     the source plaintext behind under a success toast.
- *
- * Uses the real composer store (reset between tests). All tokens are
- * synthetic values invented for these tests.
- */
-
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import {
@@ -96,12 +74,9 @@ const {
   suggestCredentialSlot,
 } = await import("@/domains/chat/components/store-credential-dialog");
 
-// Synthetic lookalike token — a random string matching the detector's
-// OpenAI-project shape.
 const SYNTHETIC_PROJECT_KEY =
   "sk-proj-Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Yz3A";
 
-// Clearly fake PEM material — never a real key.
 const FAKE_PEM_HEADER = "-----BEGIN RSA PRIVATE KEY-----";
 const FAKE_PEM_BODY = "MIIFAKEfakefakefakefakefakefakefakefakefake==";
 const FAKE_PEM_BLOCK = `${FAKE_PEM_HEADER}\n${FAKE_PEM_BODY}\n-----END RSA PRIVATE KEY-----`;
@@ -200,7 +175,6 @@ describe("suggestCredentialSlot", () => {
   });
 
   test.each([
-    // Owning service unknowable — the user names the slot.
     [TOKEN_SHAPE_LABEL],
     [PRIVATE_KEY_LABEL],
     // Future/unmapped detector labels degrade to empty suggestions.
@@ -248,9 +222,6 @@ describe("isStorableFromInput", () => {
   });
 
   test("NOT storable when the value is absent from the input", () => {
-    // The match reached the pre-send scan via a staged quote or a path
-    // reference — the raw input never held it, so rewriting the input would
-    // remove nothing while a success toast falsely claimed the key was stored.
     expect(isStorableFromInput(detectedSecret, "no secret in this draft")).toBe(
       false,
     );
@@ -297,7 +268,7 @@ describe("rewriteDraftWithStoredCredential", () => {
 });
 
 describe("StoreCredentialDialog", () => {
-  test("prefills the form from the detection — the value only inside the password input", () => {
+  test("prefills the form from the detection - the value only inside the password input", () => {
     renderDialog();
 
     expect(input("Service").value).toBe("openai");
@@ -380,13 +351,7 @@ describe("StoreCredentialDialog", () => {
     expect(onClose.mock.calls.length).toBe(1);
   });
 
-  // Regression: the staged secret is bound to the conversation it was
-  // detected in. If the user navigates to another conversation while the
-  // modal is still mounted (browser Back, deep link, sidebar switch), the
-  // save must not read/rewrite whatever draft is now current — that would
-  // leave conversation A's plaintext behind under a success toast, or drop
-  // the placeholder into the wrong thread. The dialog cancels on switch.
-  test("switching conversations while the dialog is open cancels the store action — nothing is saved and no draft is rewritten", () => {
+  test("switching conversations while the dialog is open cancels the store action - nothing is saved and no draft is rewritten", () => {
     // Conversation A's draft holds the secret.
     useComposerStore.getState().setInput(DRAFT);
     const onStored = mock<StoreCredentialDialogProps["onStored"]>(() => {});
@@ -435,14 +400,10 @@ describe("StoreCredentialDialog", () => {
       screen.getByRole("button", { name: "switch", hidden: true }),
     );
 
-    // The dialog unstaged itself — Save is gone, nothing was saved, no
-    // success toast fired, and no rewrite landed on the now-current thread.
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(setCalls.length).toBe(0);
     expect(toasts.length).toBe(0);
     expect(onStored.mock.calls.length).toBe(0);
-    // Conversation A's draft still holds its plaintext (the guard re-fires on
-    // return) — the placeholder was never applied to the wrong conversation.
     expect(useComposerStore.getState().input).toBe(DRAFT);
     expect(useComposerStore.getState().input).toContain(SYNTHETIC_PROJECT_KEY);
   });
@@ -460,7 +421,6 @@ describe("StoreCredentialDialog", () => {
         .closest("form") as HTMLFormElement,
     );
 
-    // The mutation receives the ENTIRE block — header, body, and footer.
     await waitFor(() => expect(setCalls.length).toBe(1));
     expect(setCalls[0]!.body.value).toBe(FAKE_PEM_BLOCK);
 
@@ -469,14 +429,13 @@ describe("StoreCredentialDialog", () => {
     expect(rewritten).toBe(
       "here is my\n[stored securely as github-app/pem]\nplease deploy",
     );
-    // No fragment of the key survives anywhere — draft or DOM.
     expect(rewritten).not.toContain("BEGIN");
     expect(rewritten).not.toContain(FAKE_PEM_BODY);
     expect(rewritten).not.toContain("END");
     expect(document.body.innerHTML).not.toContain(FAKE_PEM_BODY);
   });
 
-  test("a secret absent from the input (quote/path-reference-originated) — the dialog never opens and no false success is possible", () => {
+  test("a secret absent from the input (quote/path-reference-originated) - the dialog never opens and no false success is possible", () => {
     // The pre-send gate can flag a secret that lives only in a staged quote or
     // a path reference, never in the raw composer input. "Store securely"
     // rewrites only `input`, so it must not open here: doing so would fire a
@@ -487,7 +446,6 @@ describe("StoreCredentialDialog", () => {
       .setInput("please rotate the key in the quote above");
     renderDialog({ secret: detectedSecret });
 
-    // Modal never mounts its form — nothing to save, no toast can fire.
     expect(screen.queryByLabelText("Value")).toBeNull();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     // The input the flow would rewrite is left exactly as it was.
@@ -496,7 +454,7 @@ describe("StoreCredentialDialog", () => {
     );
   });
 
-  test("a header-only private-key match is not storable — the dialog never opens", () => {
+  test("a header-only private-key match is not storable - the dialog never opens", () => {
     // A partial store would vault just the header and strip only the header
     // from the draft, leaving the key body behind with nothing left for the
     // detector to flag.

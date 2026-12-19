@@ -1,21 +1,3 @@
-/**
- * Where a click on a local file reference in the transcript takes the user.
- *
- * With an assistant to read the file through, every reference opens read-only
- * in the drawer beside the chat, rendered by its own reader where one exists
- * and by an identity-plus-actions state where none does. Reading a file the
- * assistant just mentioned should never cost the reader their place in the
- * conversation.
- *
- * One thing is needed to reach the drawer, and a reference without it navigates
- * to the workspace browser instead, which resolves it itself: an assistant id
- * to read the file through.
- *
- * The drawer is a toggle for the surfaces that show whether the file is open
- * (the file card), so the open/closed question is answered here too — once, as
- * a pure predicate — rather than re-derived from the store at each call site.
- */
-
 import type {
   MainView,
   OpenedDocumentState,

@@ -1,12 +1,3 @@
-/**
- * Native push registration dials, aimed at the assistant's gateway paths —
- * the gateway is the plane that eventually hits the assistant, which will
- * own its own push provider configuration the way it owns inference. The
- * generated cloud sdk used to own these; the shapes here are the panel's
- * own, parsed nothing — the answers are registration rows the callers
- * never read, so the module reports success/failure and nothing else.
- */
-
 import { dial as dialCore } from "@/lib/dial";
 
 /** APNs entitlement environment a token was minted under. */
@@ -87,10 +78,6 @@ export function upsertDevicePushToken(
   });
 }
 
-/**
- * Remove a device token — the logout path, which must run while the
- * session cookie is still present.
- */
 export function deleteDevicePushToken(
   assistantId: string,
   deviceToken: string,
@@ -105,10 +92,6 @@ export function deleteDevicePushToken(
   );
 }
 
-/**
- * Remove a Live Activity's update token — the session-end path, so a
- * finished activity stops being pushed.
- */
 export function deleteLiveActivityToken(
   assistantId: string,
   deviceToken: string,

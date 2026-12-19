@@ -55,12 +55,6 @@ export interface InboxMail {
   loadDetail: EmailDetailLoader;
 }
 
-/**
- * The mail the mailbox draws. The two folders come from the cloud, the
- * usage counts from the address's own status endpoint, and the body and
- * attachments of a message from the daemon — all keyed on the one
- * assistant id, read from the store.
- */
 export function useInboxMail(addressId: string): InboxMail {
   const assistantId = useActiveAssistantId();
   const receivedQuery = useEmails(assistantId, {

@@ -22,11 +22,6 @@ export const ACTION_WIDTH_PX = 72;
  */
 const COMMIT_THRESHOLD_PX = 36;
 
-/**
- * If vertical travel exceeds this ratio of horizontal travel, the gesture is a
- * scroll, not a swipe — we bail so the browser's scrolling is never hijacked.
- * Matches {@link use-gallery-swipe}'s vertical escape ratio.
- */
 const VERTICAL_ESCAPE_RATIO = 0.8;
 
 /** Travel (px) on either axis before we decide the gesture's direction. */
@@ -109,15 +104,6 @@ export function useSwipeToReveal({
   const [isDragging, setIsDragging] = useState(false);
   const [revealedSide, setRevealedSide] = useState<RevealSide>("none");
 
-  // While this row is revealed it owns the next horizontal swipe: swiping it
-  // back toward centre must close it, not open the edge drawer. The drawer
-  // arms across a wide activation band (see `use-edge-swipe`'s
-  // ACTIVATION_ZONE_VW_RATIO), so a rightward close-swipe starts inside that
-  // band and would otherwise open the drawer. Registering with the shared
-  // arbiter suppresses the drawer until the row closes — the same
-  // single-owner mechanism back-swipe pages and the attachment preview use.
-  // Keyed on `revealedSide` so the count stays balanced even if the row
-  // unmounts while still open (the cleanup unregisters on the way out).
   const registerOpenRow = useEdgeSwipeArbiterStore.use.registerOpenRow();
   const unregisterOpenRow = useEdgeSwipeArbiterStore.use.unregisterOpenRow();
   useEffect(() => {
@@ -254,12 +240,6 @@ export function useSwipeToReveal({
         reset();
         return;
       }
-      // If the gesture never left "undecided" the touch was a tap, not a
-      // swipe. Preserve any revealed offset so a tap on an exposed action
-      // button can fire its onClick — reset() would zero the offset and
-      // hide the action layer before the synthetic click arrives on mobile.
-      // The action's onAfterSelect callback already calls close() to hide
-      // the row after the action completes.
       if (g.axis === "undecided") {
         gesture.current = null;
         setIsDragging(false);
@@ -296,8 +276,6 @@ export function useSwipeToReveal({
         setRevealedSide("none");
       }
 
-      // Clear gesture tracking without resetting offset —
-      // the commit logic above already set the final position.
       gesture.current = null;
       setIsDragging(false);
     },

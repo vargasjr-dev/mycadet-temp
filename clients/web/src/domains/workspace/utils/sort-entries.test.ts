@@ -1,12 +1,3 @@
-/**
- * Tests for `sortEntries` — the client-side re-ordering helper that backs
- * the workspace tree's "sort by size" mode.
- *
- * `sortEntries` is a pure function (no React, no mocks), so these tests run
- * fast and don't depend on the design-library import graph the rest of
- * `workspace-tree.test.tsx` has to mock around.
- */
-
 import { describe, expect, test } from "bun:test";
 
 import { sortEntries } from "./sort-entries";
@@ -18,7 +9,7 @@ interface Entry {
 }
 
 describe("sortEntries", () => {
-  test("name mode is a passthrough — server order preserved", () => {
+  test("name mode is a passthrough - server order preserved", () => {
     const entries: Entry[] = [
       { name: "alpha", type: "directory", size: null },
       { name: "beta", type: "file", size: 100 },

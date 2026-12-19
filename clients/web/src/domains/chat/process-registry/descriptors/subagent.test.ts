@@ -1,13 +1,3 @@
-/**
- * Tests for `SUBAGENT_DESCRIPTOR` — the subagent {@link BackgroundProcessDescriptor}.
- *
- * The `useCardSummary` projection is driven against the real `useSubagentStore`
- * (seeded via `spawnSubagent` / `loadDetail` / `changeStatus`) so it exercises
- * the same `ToolCallCardData → CardSummary` mapping a consumer would observe.
- * The static copy/config fields (`kind`, `overlayTitle`, `pill`, aria labels)
- * are asserted directly.
- */
-
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 
@@ -42,7 +32,7 @@ function seed(
   store.changeStatus({ subagentId, status });
 }
 
-describe("SUBAGENT_DESCRIPTOR — static config", () => {
+describe("SUBAGENT_DESCRIPTOR - static config", () => {
   test("kind is subagent", () => {
     expect(SUBAGENT_DESCRIPTOR.kind).toBe("subagent");
   });
@@ -62,10 +52,8 @@ describe("SUBAGENT_DESCRIPTOR — static config", () => {
   });
 });
 
-describe("SUBAGENT_DESCRIPTOR — onOpenDetail", () => {
+describe("SUBAGENT_DESCRIPTOR - onOpenDetail", () => {
   test("opens the subagent detail panel through the openProcessDetail facade", () => {
-    // The descriptor routes through `openProcessDetail({ kind, id })`, which
-    // delegates to `openSubagentDetail` — assert the resulting viewer state.
     SUBAGENT_DESCRIPTOR.onOpenDetail("sa-1");
 
     const state = useViewerStore.getState();
@@ -74,7 +62,7 @@ describe("SUBAGENT_DESCRIPTOR — onOpenDetail", () => {
   });
 });
 
-describe("SUBAGENT_DESCRIPTOR — useCardSummary projection", () => {
+describe("SUBAGENT_DESCRIPTOR - useCardSummary projection", () => {
   test("returns null in the spawn-race window (no entry yet)", () => {
     const { result } = renderHook(() =>
       SUBAGENT_DESCRIPTOR.useCardSummary("missing"),
@@ -91,10 +79,6 @@ describe("SUBAGENT_DESCRIPTOR — useCardSummary projection", () => {
       SUBAGENT_DESCRIPTOR.useCardSummary("sa-1"),
     );
 
-    // Title = the subagent's label (its task name), so labeled subagents read
-    // distinctly. `currentStepInfo` for a no-step running entry is the label
-    // itself, so the info line falls back to the activity verb ("Working")
-    // rather than echoing the title — mirroring the bespoke card.
     expect(result.current).toEqual({
       state: "loading",
       title: "Find tigers",

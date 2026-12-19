@@ -1,19 +1,3 @@
-/**
- * Composer submit logic — assembles attachments, clears draft state,
- * triggers haptic feedback, and sends the message.
- *
- * Exposes `submitMessage` (plain function) and `handleFormSubmit`
- * (FormEvent wrapper) so callers like `handleSelectStarter` don't need
- * to fabricate a fake `FormEvent`.
- *
- * Owns `shouldFocusInputRef` and the effect that focuses the input
- * after a successful send.
- *
- * Callers may pass an optional `beforeSend` gate that sees the assembled
- * outgoing content before anything is cleared; returning `false` cancels
- * the send losslessly (used by the composer secret guard).
- */
-
 import {
   type FormEvent,
   type RefObject,
@@ -80,22 +64,10 @@ export interface ComposerSendPreparation {
 }
 
 export interface ComposerSubmitResult {
-  /**
-   * Send a message without requiring a FormEvent.
-   *
-   * `opts.bypassSecretCheck` forwards the daemon's single-use
-   * secret-ingress override on this send's POST. It is reserved for the
-   * composer secret guard's "Send anyway" handler — the only path where
-   * the user has explicitly confirmed a blocked send — and must never be
-   * set by any other caller. The `beforeSend` gate still runs first, so a
-   * draft edited since the block is re-scanned and re-blocked before the
-   * override could reach the wire.
-   */
   submitMessage: (
     inputOverride?: string,
     opts?: { bypassSecretCheck?: boolean },
   ) => Promise<void>;
-  /** FormEvent wrapper — calls `e.preventDefault()` then `submitMessage()`. */
   handleFormSubmit: (e: FormEvent) => void;
 }
 

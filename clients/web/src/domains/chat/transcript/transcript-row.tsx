@@ -23,14 +23,6 @@ import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import type { DisplayMessage } from "@/domains/chat/types/types";
 import { useTranslation } from "@/i18n";
 
-/**
- * Thin dispatcher: render one `TranscriptItem` using the matching existing
- * component for its `kind`.
- *
- * Interaction prompt items (`pendingSecret`, `pendingConfirmation`,
- * `pendingContactRequest`) render focused row components that read
- * interaction-store directly — no render-prop relay from the parent.
- */
 export interface TranscriptRowProps {
   item: TranscriptItem;
   /** Conversation id, forwarded to message bodies for the bookmark toggle. */
@@ -270,17 +262,6 @@ export const TranscriptRow = memo(function TranscriptRow({
       );
 
     case "thinking":
-      // The turn-status slot. Mounted for the WHOLE in-flight turn; `item.active`
-      // brings the shimmering label in only during the gaps where no other
-      // affordance owns the progress signal — it hides while assistant text
-      // streams, while an inline `SingleActivity` thinking link shimmers, and
-      // while a prompt is pending (see `shouldShowThinkingIndicator`). While
-      // inactive the slot animates closed (h-0) instead of holding a blank
-      // fixed-height band above the avatar; the height transition keeps the
-      // show/hide handoff a smooth slide rather than a reflow jump. Same bare
-      // avatar-tinted shimmer treatment as the inline link so the handoff
-      // reads as one continuous "Thinking" state; the three-dot typing pill it
-      // replaces read as a competing third loading affordance.
       return (
         <div
           data-testid="transcript-thinking-row"
@@ -341,7 +322,6 @@ export const TranscriptRow = memo(function TranscriptRow({
       return null;
 
     default: {
-      // Exhaustiveness guard — TypeScript narrows `item` to `never` here.
       const _exhaustive: never = item;
       void _exhaustive;
       return null;

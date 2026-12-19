@@ -1,19 +1,3 @@
-/**
- * Tests for `PluginDetailMobile` — the single-column phone plugin-detail
- * overlay.
- *
- * The data hook (`usePluginDetail`) is mocked so the component renders a fixed
- * plugin plus drift state without touching React Query or the daemon client. A
- * mutable `hookState` lets individual tests swap the plugin (installed vs not)
- * and drift (update available or not). We verify the back wiring, the header
- * content (title + full description), and that the shared Install / Remove /
- * Upgrade action set surfaces per state — including that Remove stays reachable
- * alongside Upgrade when an update is available (the action set now comes from
- * `plugin-detail-shared`, which renders both together).
- *
- * Mounted via `@testing-library/react` (happy-dom — see `clients/web/test-setup.ts`).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -46,8 +30,8 @@ function makePlugin(
 
 const UPDATE_DRIFT = { status: "update-available" } as unknown as PluginDrift;
 
-const PACKAGE = "\u{1F4E6}"; // 📦 — external (catalog) glyph
-const PUZZLE = "\u{1F9E9}"; // 🧩 — local glyph
+const PACKAGE = "\u{1F4E6}";
+const PUZZLE = "\u{1F9E9}";
 
 // Mutable so individual tests can swap the plugin / drift before rendering.
 const hookState: {
@@ -103,9 +87,6 @@ mock.module("@/domains/intelligence/plugins/use-plugin-toggle", () => ({
 const { PluginDetailMobile } =
   await import("@/domains/intelligence/components/plugins/plugin-detail-mobile.js");
 
-// The mobile detail renders the real `usePluginIconSrc`, whose `useQuery` needs
-// a client. These fixtures all ship `hasIcon: false`, so the icon query stays
-// disabled (no fetch) — the provider just satisfies the hook.
 let queryClient: QueryClient;
 
 function Wrapper({ children }: { children: ReactNode }) {

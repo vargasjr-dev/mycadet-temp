@@ -798,7 +798,7 @@ describe("AssistantSideMenu · new conversation affordance", () => {
     expect(html).not.toContain('aria-label="New Chat"');
   });
 
-  test("the overlay drawer omits the New Chat row — its floating pill owns the action", () => {
+  test("the overlay drawer omits the New Chat row - its floating pill owns the action", () => {
     const html = renderToStaticMarkup(
       createElement(SideMenuUnderTest, {
         ...baseProps,
@@ -807,8 +807,6 @@ describe("AssistantSideMenu · new conversation affordance", () => {
       }),
     );
 
-    // Exactly one "New Chat" — the floating pill (the overlay's only
-    // new-chat affordance); a nav-row duplicate would add label + title.
     expect(html.match(/New Chat/g) ?? []).toHaveLength(1);
   });
 });
@@ -1116,8 +1114,6 @@ describe("AssistantSideMenu · section header menus", () => {
         );
         expect(markAllRead).toBeDefined();
         expect(markAllRead?.getAttribute("aria-disabled")).toBe("true");
-        // Pinned has a conversation, so the other bulk action stays enabled —
-        // the disabled state tracks each action's own precondition.
         expect(archiveAll?.getAttribute("aria-disabled")).not.toBe("true");
       });
     } finally {
@@ -1587,7 +1583,6 @@ describe("AssistantSideMenu · equal section treatment", () => {
       for (const section of sections) {
         expect(section.querySelector(".overflow-y-auto")).toBeNull();
       }
-      // Every section's rows render with it — nothing waits on a fold.
       expect(container.textContent).toContain("Slack one");
     } finally {
       cleanup();

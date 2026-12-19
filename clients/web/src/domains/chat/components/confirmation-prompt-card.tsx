@@ -60,7 +60,6 @@ export function ConfirmationPromptCard({
             </span>
             {riskBadge && (
               <span
-                // typography: off-scale — compact risk badge pill
 
                 className={`ml-1 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-tight ${riskBadge.bg} ${riskBadge.text}`}
               >
@@ -76,7 +75,6 @@ export function ConfirmationPromptCard({
         </div>
 
         <div className="flex shrink-0 gap-2">
-          {/* Allow button — split when allowlistOptions present */}
           {offersRule && onAllowAndCreateRule ? (
             <div className="flex">
               {/* Primary: plain Allow */}

@@ -99,8 +99,6 @@ describe("appendTextDelta", () => {
   });
 
   it("creates a new streaming bubble when last message is a user message", () => {
-    // Initial assistant turn (no prior assistant bubble at all) — first
-    // text delta must spawn the bubble rather than no-op.
     const result = appendTextDelta([userMsg], "text");
 
     expect(result).toHaveLength(2);
@@ -124,11 +122,6 @@ describe("appendTextDelta", () => {
   });
 
   it("extends the matching row when messageId matches, regardless of tail position", () => {
-    // Every event in an LLM call carries the same `messageId`. The handler
-    // must land deltas in the row keyed by id, not the tail — otherwise a
-    // reconcile race (a poll fetches the daemon's reserved empty row into
-    // local state ahead of the first delta) opens a duplicate row sharing
-    // the same id.
     const reservedFromReconcile = makeAssistantMsg({
       id: "row-X",
       textSegments: [],
@@ -234,9 +227,6 @@ describe("appendTextDelta", () => {
   });
 
   it("backfills a skipped block instead of clobbering a neighbour when coalescing onto a short projection", () => {
-    // GIVEN a reconcile race lands a row whose contentBlocks projection is
-    // shorter than its contentOrder — normalizeContentBlocks drops the empty
-    // trailing text segment, so the only block is the leading thinking one
     const reserved = makeAssistantMsg({
       id: "row-A",
       thinkingSegments: ["reasoning"],
@@ -280,15 +270,12 @@ describe("appendTextDelta", () => {
       () => historyTwin,
     );
 
-    // THEN the delta extends the persisted prefix on the SAME row instead of
-    // opening a fresh, prefix-less bubble — the opening text is not dropped.
     expect(result).toHaveLength(2);
     expect(result[1]!.id).toBe("row-B");
     expect(text(result[1]!)).toBe("The persisted answer");
   });
 
   it("opens a fresh bubble when the twin resolver finds no history prefix", () => {
-    // GIVEN a genuinely new turn — no persisted prefix, resolver returns undefined.
     const result = appendTextDelta(
       [userMsg],
       "answer",
@@ -303,8 +290,6 @@ describe("appendTextDelta", () => {
   });
 
   it("never resolves the twin when a live row already owns the id (hot-path guard)", () => {
-    // The per-token steady state must not pay for a history lookup — the
-    // resolver is consulted only in the cold "no live row owns this id" branch.
     const anchor = makeAssistantMsg({ id: "row-A", ...seg("Hello") });
     let resolverCalls = 0;
 
@@ -323,10 +308,6 @@ describe("appendTextDelta", () => {
 // ---------------------------------------------------------------------------
 
 describe("finalizeMessageComplete", () => {
-  // `message_complete` carries no body content on the wire — text streams via
-  // `assistant_text_delta` chunks; `message_complete` only finalizes/binds.
-  // The "new bubble" branch fires only when attachments accompany the event.
-
   it("opens a new finalized assistant bubble with attachments when tail is a user message", () => {
     const result = finalizeMessageComplete([userMsg], {
       type: "message_complete",
@@ -389,8 +370,6 @@ describe("finalizeMessageComplete", () => {
 
     expect(result).toHaveLength(2);
     expect(result[1]!.id).toBe("bubble-anchor");
-    // Bubble content stays whatever the text-delta accumulator left it as —
-    // message_complete no longer carries body content on the wire.
     expect(text(result[1]!)).toBe("hello world");
   });
 
@@ -410,8 +389,6 @@ describe("finalizeMessageComplete", () => {
   });
 
   it("appends to a finalized assistant tail without overwriting its id (multi-LLM-call turn)", () => {
-    // Second message_complete in the same agent turn — tail is the bubble
-    // from the previous call. Should keep id.
     const tail = makeAssistantMsg({
       id: "bubble-anchor",
       ...seg("first call done"),
@@ -424,17 +401,10 @@ describe("finalizeMessageComplete", () => {
 
     expect(result).toHaveLength(2);
     expect(result[1]!.id).toBe("bubble-anchor");
-    // Tail content preserved across multi-call merge — message_complete no
-    // longer brings its own content.
     expect(text(result[1]!)).toBe("first call done");
   });
 
   it("adopts the server messageId for an optimistic streaming tail (first message_complete)", () => {
-    // The live streaming bubble is created optimistic (text deltas carry no
-    // messageId). The first message_complete must swap its client UUID for the
-    // server id so the post-turn reconcile matches by id — otherwise a
-    // multi-LLM-call turn (e.g. subagent spawn) whose collapsed server content
-    // diverges from the bubble text reconciles to a duplicate row.
     const optimistic = makeAssistantMsg({
       id: "client-uuid",
       ...seg("Spawning a researcher on this now."),
@@ -646,9 +616,6 @@ describe("upsertToolCall", () => {
   });
 
   it("adopts messageId as the row id when opening a new bubble (no isOptimistic flag)", () => {
-    // Anchor protocol: every `tool_use_start` carries `messageId` from
-    // event zero — the daemon has committed to the assistant message
-    // existing. The new bubble adopts that id and is NOT optimistic.
     const result = upsertToolCall([userMsg], toolCall, "server-msg-1");
 
     expect(result).toHaveLength(2);
@@ -658,9 +625,6 @@ describe("upsertToolCall", () => {
   });
 
   it("stamps isOptimistic only when messageId is absent (pre-anchor daemon)", () => {
-    // Fallback path — only reachable from pre-B2 daemons that haven't
-    // adopted the anchor protocol. The row id is a client UUID and the
-    // flag tells reconcile to fall back to content matching.
     const result = upsertToolCall([userMsg], toolCall);
 
     expect(result).toHaveLength(2);
@@ -760,15 +724,6 @@ describe("attachSurface", () => {
   });
 
   it("opens a row in the current turn instead of folding into the previous turn's bubble", () => {
-    /**
-     * A surface event that carries no `messageId` resolves positionally. The
-     * scan must stop at the newest user row: a turn that has not opened an
-     * assistant row yet (a wake/scheduled surface, a background dispatch)
-     * would otherwise attach the surface to the PREVIOUS turn's bubble — which
-     * renders above the user's newest message, nowhere near where the server
-     * places it once the turn is persisted and replayed.
-     */
-
     // GIVEN a settled previous turn followed by a fresh user message
     const previousTurn = makeAssistantMsg({ id: "prev-assistant" });
     const newUser = { id: "u-2", role: "user" as const };
@@ -818,11 +773,7 @@ describe("attachSurface", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// applyToolResult — activityMetadata persistence
-// ---------------------------------------------------------------------------
-
-describe("applyToolResult — activityMetadata", () => {
+describe("applyToolResult - activityMetadata", () => {
   const baseToolCall: ChatMessageToolCall = {
     id: "tc-1",
     name: "web_search",
@@ -877,11 +828,7 @@ describe("applyToolResult — activityMetadata", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// applyToolResult — completedAt clock source
-// ---------------------------------------------------------------------------
-
-describe("applyToolResult — completedAt", () => {
+describe("applyToolResult - completedAt", () => {
   function msgWithRunningCall(): DisplayMessage {
     return makeAssistantMsg({
       toolCalls: [
@@ -924,10 +871,6 @@ describe("applyToolResult — completedAt", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// finalizeOnIdle — multi-message coverage
-// ---------------------------------------------------------------------------
 
 describe("finalizeOnIdle", () => {
   it("finalizes running tool calls across all assistant messages", () => {
@@ -1001,11 +944,7 @@ describe("finalizeOnIdle", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// applyToolResult — cross-message matching
-// ---------------------------------------------------------------------------
-
-describe("applyToolResult — cross-message matching", () => {
+describe("applyToolResult - cross-message matching", () => {
   it("preserves image data from tool result events on the matching tool call", () => {
     const toolCall: ChatMessageToolCall = {
       id: "tc-img",
@@ -1141,13 +1080,6 @@ describe("applyUserMessageEcho", () => {
   });
 
   it("stamps the nonce on the appended row when the echo carries one", () => {
-    /**
-     * On the originating client the optimistic row lives in the overlay, not
-     * the snapshot, so the echo appends a fresh snapshot row. That row must
-     * carry the nonce so it shares the persisted server row's identity keys —
-     * the transcript overlay collapses the retained optimistic copy onto it
-     * and the reseed prune correlates on the same keys.
-     */
     // GIVEN a snapshot with no matching user row (the optimistic copy is in
     // the overlay)
     const prev: DisplayMessage[] = [makeAssistantMsg()];
@@ -1213,7 +1145,6 @@ describe("applyUserMessageEcho", () => {
       clientMessageId: "client-uuid",
     });
 
-    // THEN the row is upgraded in place — id swapped, optimistic cleared, no duplicate
     expect(result).toHaveLength(1);
     expect(result[0]!.id).toBe("msg-server-2");
     expect(result[0]!.isOptimistic).toBe(false);
@@ -1252,11 +1183,6 @@ describe("applyUserMessageEcho", () => {
   });
 
   it("folds the correct row when two sends are in flight", () => {
-    /**
-     * Two optimistic sends each carry a distinct nonce. The echo for the
-     * earlier send must upgrade the earlier row — a recency heuristic would
-     * wrongly pick the most recent optimistic row.
-     */
     // GIVEN two optimistic user rows with distinct nonces
     const prev: DisplayMessage[] = [
       {
@@ -1293,11 +1219,6 @@ describe("applyUserMessageEcho", () => {
   });
 
   it("falls back to the most recent optimistic row when the echo carries no nonce", () => {
-    /**
-     * A daemon that predates the idempotency contract echoes no nonce, so
-     * the originating client folds the most recent still-optimistic user
-     * row — the single in-flight send in the common case.
-     */
     // GIVEN one optimistic user row and no nonce on either side
     const prev: DisplayMessage[] = [
       {
@@ -1322,16 +1243,6 @@ describe("applyUserMessageEcho", () => {
   });
 
   it("clears optimistic queue status when upgrading the originating row", () => {
-    /**
-     * Regression: the client optimistically marks a send `queued` when it
-     * believes a turn is in flight, but the daemon had just gone idle and
-     * processes the message directly — emitting only `user_message_echo`,
-     * never the `message_queued` / `message_dequeued` pair that would clear
-     * the badge. Because the echo swaps the row id, the POST-resolve path's
-     * `clearQueueStatus(originalId)` can no longer find the row, so the echo
-     * must clear the stale queue status itself or the Queue drawer never
-     * closes.
-     */
     // GIVEN an optimistic row the client marked queued
     const prev: DisplayMessage[] = [
       {
@@ -1459,9 +1370,6 @@ describe("appendThinkingDelta", () => {
   });
 
   it("backfills a skipped block instead of clobbering a neighbour when coalescing onto a short projection", () => {
-    // GIVEN a reconcile race lands a row whose contentBlocks projection is
-    // shorter than its contentOrder — normalizeContentBlocks drops the empty
-    // trailing thinking segment, so the only block is the leading text one
     const reserved = makeAssistantMsg({
       id: "row-A",
       textSegments: ["answer"],

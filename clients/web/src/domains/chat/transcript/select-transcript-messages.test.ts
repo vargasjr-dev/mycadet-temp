@@ -26,7 +26,6 @@ describe("selectTranscriptMessages", () => {
 
     const result = selectTranscriptMessages(history, []);
 
-    // Same reference — no allocation, render stays stable.
     expect(result).toBe(history);
   });
 
@@ -50,7 +49,7 @@ describe("selectTranscriptMessages", () => {
     expect(result.map((m) => m.id)).toEqual(["u1", "nonce-1"]);
   });
 
-  test("keeps server-history order and appends the live turn — no timestamp sort", () => {
+  test("keeps server-history order and appends the live turn - no timestamp sort", () => {
     // The live row carries an OLDER client timestamp than history (the exact
     // cross-clock case the old sort got wrong). It must still land after
     // history, because the live turn is the current, newest turn.

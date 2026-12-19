@@ -1,21 +1,3 @@
-/**
- * Consolidates the three auto-send paths that fire on mount/navigation:
- *
- * 1. **URL prompt**: `?prompt=<text>` is consumed once an active
- *    conversation exists. Navigations the app issued itself carry the
- *    `autoSendPromptState` marker (see `utils/auto-send-prompt.ts`) and send
- *    immediately (quick input, document feedback, the app-viewer relay). A URL
- *    without it (a link the user clicked from an email, a marketing page, or
- *    anywhere outside the SPA) is untrusted text, so it only pre-fills the
- *    composer and the user decides whether to send. One-shot callers have the
- *    `prompt` stripped from the URL after dispatch so a refresh can't replay
- *    it; relay callers keep theirs to re-fire on a new token.
- *
- * 2. **Onboarding initial message** — once the assistant resolution is
- *    active, reads the staged pre-chat context from sessionStorage and
- *    auto-sends the initial message. Consumed exactly once per mount.
- */
-
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 import type { SetURLSearchParams } from "react-router";
@@ -40,11 +22,6 @@ export interface UseAutoSendEffectsOptions {
   prefillComposer: (content: string) => void;
   /** Reads the staged pre-chat initial message from sessionStorage. */
   getPendingInitialMessage: () => string | undefined;
-  /**
-   * Whether the staged pre-chat initial message should be sent hidden — driving
-   * the assistant's reply but rendering no user bubble (used by the
-   * research-onboarding "Let's chat" handoff for a proactive greeting).
-   */
   getPendingInitialMessageHidden?: () => boolean;
 }
 
@@ -96,12 +73,6 @@ export function useAutoSendEffects({
     } else {
       prefillComposer(prompt);
     }
-    // One-shot callers (no relay token) dedupe only on this component ref,
-    // which resets on refresh/remount — so a deep link like the Day-2 check-in
-    // (`?prompt=…&vref=…`) would replay on reload. Strip the prompt once
-    // dispatched so the dispatch is durably once-only. In-app relay callers
-    // intentionally re-fire (each new token is a fresh dispatch), so their URL
-    // stays intact; a relay token on an external link earns nothing.
     if (!relayToken || !autoSend) {
       setSearchParams(
         (prev) => {
@@ -124,7 +95,6 @@ export function useAutoSendEffects({
     navigationState,
   ]);
 
-  // 2. Onboarding initial message — fires once when the assistant is active.
   const initialMessageConsumedRef = useRef(false);
   useEffect(() => {
     if (

@@ -1,14 +1,3 @@
-/**
- * Regression test for the "stuck blink" bug: a blink is a
- * `setIsBlinking(true)` → 150ms → `false` pair, and if `isAssistantBusy` flips
- * true mid-blink the effect cleanup cancels the pending "un-blink" timeout.
- * Without the streaming guard the eyes freeze squished (scaleY 0.1) until the
- * component remounts (page refresh / conversation switch).
- *
- * bun:test has no fake-timer API, so we capture the callback the blink effect
- * registers via setTimeout and invoke it from `act()` — same approach as
- * website-carousel.test.tsx.
- */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act } from "react";
 import { cleanup, render } from "@testing-library/react";
@@ -120,10 +109,6 @@ describe("AnimatedAvatar streaming morph", () => {
     const restingPath = bodyPath(container).getAttribute("d");
     expect(restingPath).toBeTruthy();
 
-    // Deliberately NOT wrapped in `act()`. The morph is a direct attribute
-    // write, so the DOM must change with no commit to flush — a `setState`
-    // here would not be applied outside `act()`, which is the regression this
-    // guards (a 6.7Hz React update per busy avatar for the whole turn).
     intervalCallbacks[0]?.();
 
     expect(bodyPath(container).getAttribute("d")).not.toBe(restingPath);

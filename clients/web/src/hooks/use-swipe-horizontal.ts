@@ -32,18 +32,6 @@ interface UseSwipeHorizontalResult {
   onTouchCancel: () => void;
 }
 
-/**
- * Horizontal swipe gesture detector for touch devices. Tracks a single touch,
- * follows the finger with a live `dragOffset`, and on release commits to a
- * leftward or rightward swipe if travel passed the commit threshold, else
- * springs back. Vertical-dominant gestures are ignored so vertical scrolls and
- * the browser's own scrolling are never hijacked.
- *
- * Thin-wraps the shared {@link useSwipeEngine} state machine, mapping its signed
- * commit delta to left/right callbacks and supplying haptics. Complements
- * on-screen buttons — this is the touch-first path (primarily iOS). Only active
- * on coarse-pointer (touch) devices; on desktop the handlers are inert no-ops.
- */
 export function useSwipeHorizontal({
   enabled,
   onSwipeLeft,

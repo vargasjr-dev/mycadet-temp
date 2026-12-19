@@ -216,10 +216,6 @@ export function useStreamEventHandler(
       // Snapshot store state once per event for the context object.
       const store = useChatSessionStore.getState();
 
-      // Suppress per-chunk delta noise for the high-frequency streaming events
-      // (text and thinking) — only log the first delta of a new assistant
-      // message. Reasoning-heavy turns emit hundreds of thinking deltas, which
-      // would otherwise evict useful lifecycle/turn context from the ring.
       const isStreamingDelta =
         event.type === "assistant_text_delta" ||
         event.type === "assistant_thinking_delta";
@@ -371,9 +367,6 @@ export function useStreamEventHandler(
         case "ui_surface_complete":
           handleUISurfaceComplete(event, ctx);
           break;
-        // Surface undo result. The chat handler is a no-op — the undo is driven
-        // through the `surfaces/:id/undo` HTTP route and its response; the web
-        // does not render the broadcast result.
         case "ui_surface_undo_result":
           break;
         case "tool_use_start":
@@ -524,20 +517,12 @@ export function useStreamEventHandler(
         case "confirmation_state_changed":
         case "conversation_inference_profile_updated":
           break;
-        // Daemon status / model-catalog / compaction / schedule- and
-        // heartbeat-created signals. The web chat handler is a no-op — these are
-        // surfaced elsewhere or not rendered by the web today.
         case "assistant_status":
         case "model_info":
         case "context_compacted":
         case "schedule_conversation_created":
         case "heartbeat_conversation_created":
           break;
-        // Host-proxy instructions targeting the desktop client / chrome
-        // extension. The web UI can't serve them — the executors live in
-        // the desktop main process — so frames aimed at this client go up
-        // to the app shell, which owns the bridge (no-op when not
-        // embedded).
         case "host_bash_request":
         case "host_bash_cancel":
         case "host_cu_request":
@@ -575,22 +560,14 @@ export function useStreamEventHandler(
         // surfaces re-read the app through their own refresh path.
         case "app_files_changed":
           break;
-        // Settings/config broadcasts. The chat handler is a no-op — these target
-        // the desktop client or are handled by config-sync consumers.
         case "client_settings_update":
         case "config_changed":
         case "sounds_config_updated":
           break;
-        // Integration/platform lifecycle broadcasts. The web chat handler is a
-        // no-op — OAuth-connect completion and platform login/disconnect signals
-        // are consumed by the settings surfaces, not the conversation stream.
         case "oauth_connect_result":
         case "show_cloud_login":
         case "cloud_disconnected":
           break;
-        // Notification-created broadcasts and recording lifecycle
-        // instructions. The web chat handler is a no-op for these — they target
-        // the CLI/desktop clients or are handled elsewhere.
         case "notification_conversation_created":
         case "recording_start":
         case "recording_stop":

@@ -1,12 +1,3 @@
-/**
- * File tree sidebar for the workspace browser. Fetches the assistant's
- * workspace directory listing, renders a recursive expandable tree, and
- * provides search filtering plus file/folder creation. Each row carries a
- * context menu (right-click / long-press) with New File / New Folder (on
- * directories), Delete, and Rename — mirroring the original native macOS
- * app's workspace panel.
- */
-
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownAZ,
@@ -140,8 +131,6 @@ function NameItemDialog({
   const [name, setName] = useState(initialName ?? "");
 
   const trimmed = name.trim();
-  // Single path segment only — a name like "sub/existing.md" or "../x" would
-  // land outside the parent directory and bypass the sibling conflict check.
   const invalidName =
     trimmed.length > 0 &&
     (/[/\\]/.test(trimmed) || trimmed === "." || trimmed === "..");

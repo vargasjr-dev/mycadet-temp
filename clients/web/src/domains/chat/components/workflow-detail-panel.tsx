@@ -64,18 +64,12 @@ export function WorkflowDetailPanel({
   // Which leaf's nested detail is open (its `seq`), or `null` for the list view.
   const [selectedLeafSeq, setSelectedLeafSeq] = useState<number | null>(null);
 
-  // Reset to the list when the run changes — the panel instance is reused
-  // across runs (no `key`), so a detail opened for one run must not leak onto
-  // the next.
   const [prevRunId, setPrevRunId] = useState(entry.runId);
   if (prevRunId !== entry.runId) {
     setPrevRunId(entry.runId);
     setSelectedLeafSeq(null);
   }
 
-  // The selected leaf, or `undefined` when nothing is selected or the seq no
-  // longer exists (defensive — every view below gates on this, so a vanished
-  // leaf falls back to the list).
   const selectedLeaf =
     selectedLeafSeq != null ? entry.leaves.get(selectedLeafSeq) : undefined;
   const selectedTraits = selectedLeaf
@@ -93,10 +87,6 @@ export function WorkflowDetailPanel({
     : "";
   const headerTitle = selectedLeaf ? detailTitle : title;
 
-  // Reconcile leaves against the journal once on open (while live) and
-  // again when the run reaches a terminal state — a `final` fetch flips
-  // any leaf left stuck "running" by a dropped SSE event. The store
-  // dedups per `(runId, phase)`, so the repeat on re-render is cheap.
   const journalPhase = isRunning ? "live" : "final";
   useEffect(() => {
     onRequestJournal?.(entry.runId);

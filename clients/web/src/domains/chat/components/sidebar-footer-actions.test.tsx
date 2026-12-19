@@ -33,9 +33,6 @@ import {
 } from "@/utils/module-mock.test-helper";
 import { routes } from "@/utils/routes";
 
-// The stubs below register their undo with `restoreStubbedModules` —
-// `mock.module` is process-global in bun, so a replacement left standing
-// outlives this file.
 afterAll(restoreStubbedModules);
 
 // Capture navigate() targets so the destinations can be asserted without a
@@ -88,10 +85,6 @@ function railMarkup(collapsed: boolean): string {
   );
 }
 
-/**
- * Makes the page look framed (the app shell's iframe) for the duration of
- * `body`, the way the real embedding does — `window.parent !== window`.
- */
 async function framed<T>(body: () => Promise<T> | T): Promise<T> {
   const originalParent = Object.getOwnPropertyDescriptor(window, "parent");
   const messages: unknown[][] = [];
@@ -141,7 +134,6 @@ describe("SidebarFooterActions", () => {
     await framed(async () => {
       const html = railMarkup(true);
 
-      // Fixed squares with the glyphs centered — no capsule to clip mid-word.
       expect(html).toContain("size-[var(--side-menu-tile-size)]");
       expect(visibleText(html)).toBe("");
       expect(html).toContain('aria-label="Settings"');
@@ -149,7 +141,7 @@ describe("SidebarFooterActions", () => {
     });
   });
 
-  test("unframed, the feedback control drops out — the shell owns the dialog", () => {
+  test("unframed, the feedback control drops out - the shell owns the dialog", () => {
     // SSR and the standalone browser share the unframed shape: no `window`,
     // or `window.parent === window`, leave only Settings behind.
     const html = railMarkup(false);
@@ -174,9 +166,6 @@ describe("SidebarFooterActions", () => {
 
     expect(prefetchedPaths).toEqual([routes.settings.root]);
 
-    // Unmount/remount is a fresh mount (chunks are module-cached, the ref is
-    // per-instance) — a second warm is the component being honest about its
-    // own lifetime, not a leak.
     cleanup();
     render(<SidebarFooterActions />);
     expect(prefetchedPaths).toEqual([

@@ -1,22 +1,3 @@
-/**
- * Tests for `IntelligenceLayout`'s two chrome modes.
- *
- * Section pages (`/assistant/superpowers`, `/assistant/schedules`, …) render
- * the page-shell chrome: a back link to the overview labelled with the
- * assistant's name, and the section's own <h1>. The overview
- * (`/assistant/identity`) and the personality page render bare — they own
- * their full-bleed stage chrome — so no back link or heading appears.
- *
- * On mobile every section publishes the complete bar through
- * `setMobileTopBar` instead, and backs to that section's list while the page
- * reports a pushed detail screen through `intelligence-layout-slots-store`.
- * The personality stage takes that bar too; the overview is the root and
- * takes none.
- *
- * `useIsMobile` and the slots-store setter are mocked; the assistant name
- * is driven through the real identity store. `MemoryRouter` satisfies the
- * component's `useLocation`/`Link` usage.
- */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { isValidElement } from "react";
 import { cleanup, render } from "@testing-library/react";
@@ -283,7 +264,7 @@ describe("IntelligenceLayout section pages", () => {
   });
 });
 
-describe("IntelligenceLayout — bare pages (overview, personality)", () => {
+describe("IntelligenceLayout - bare pages (overview, personality)", () => {
   test("the overview renders without back link or heading", () => {
     const { container } = renderLayoutAt("/assistant/identity");
     expect(container.querySelector("h1")).toBeNull();

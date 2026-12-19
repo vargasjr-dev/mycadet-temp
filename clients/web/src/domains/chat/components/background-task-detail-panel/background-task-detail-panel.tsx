@@ -1,13 +1,3 @@
-/**
- * Side-drawer detail panel for a background bash/host_bash task — a terminal
- * glyph + a status-derived title ("Running command" / "Command finished"), a
- * status badge plus (while running) a Stop button in the header, and the
- * command / captured output as code blocks.
- *
- * Thin like `AcpRunDetailPanel`: reuses `DetailShell` + the shared `CodeBlock`
- * rather than inventing new output rendering.
- */
-
 import { useCallback, useState } from "react";
 
 import { Typography } from "@mycadet/design-library";

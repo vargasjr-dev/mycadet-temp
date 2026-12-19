@@ -1,20 +1,3 @@
-/**
- * Browser side of the `cadet pair` flow. In desktop/local mode the SPA drives
- * the two loopback-only routes the CLI uses through the scoped same-origin
- * data plane (`/v1/assistants/<assistantId>/remote-web/...`; the host routes
- * by the id in the path):
- *   1. `POST /v1/remote-web/pairing-challenge` — mint a device-code challenge.
- *   2. `POST /v1/remote-web/pairing-verification` — approve it with the user
- *      code. Running on the host IS the authorization, so the scan alone
- *      completes pairing.
- *
- * Approving requests minted elsewhere (e.g. the public `/assistant/pair`
- * page) is the host operator's job through the gateway CLI:
- * `gateway pairing list`, then `gateway pairing approve|deny <requestId>`.
- * Loopback HTTP is not an authorization check the gateway should trust, so
- * those routes are gone.
- */
-
 import type {
   RemoteWebPairingChallengeResponse,
   RemoteWebPairingVerificationRequest,
@@ -79,18 +62,8 @@ export interface PairDeviceTarget {
   assistantName: string | null;
 }
 
-/**
- * Resolve the selected assistant's scoped remote-web base, or `null` when
- * there is no assistant to pair. Device pairing works for every assistant
- * entry: the scoped data plane is plain same-origin `/v1`, so any entry the
- * bundle resolved can host a pairing — a `null` here is only the
- * not-yet-resolved pre-projection window, doubling as the section's
- * visibility gate.
- */
 export function resolvePairDeviceTarget(): PairDeviceTarget | null {
   const assistantId = getActiveAssistantId();
-  // The shell's empty id = the not-yet-resolved pre-projection window —
-  // exactly the null the docblock describes.
   if (assistantId === "") {
     return null;
   }

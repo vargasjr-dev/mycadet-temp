@@ -3,20 +3,6 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { client } from "@/generated/gateway/client.gen";
 import { getConversationOverride } from "@/lib/threshold-api";
 
-// ---------------------------------------------------------------------------
-// getConversationOverride — gateway-compat for the "no override" signal
-// ---------------------------------------------------------------------------
-//
-// The gateway used to express "no per-conversation override exists" with a
-// 404 response. That worked, but it surfaced a misleading network error in
-// the browser console for what is the common case (most conversations have
-// no override) and made the UI look broken even when everything was fine.
-//
-// The gateway now returns 200 with `{ threshold: null }` for the same
-// condition. These tests pin the client to handle both shapes so a rolling
-// deploy (older pods → newer pods) never breaks the override read path.
-// ---------------------------------------------------------------------------
-
 describe("getConversationOverride", () => {
   const originalGet = client.get;
 

@@ -77,15 +77,6 @@ export interface SubagentTimelineEvent {
    */
   input?: Record<string, unknown>;
   result?: string;
-  /**
-   * Resolved web-search query, captured from a `tool_result` event's
-   * `activityMetadata.webSearch.query`. Anthropic web_search resolves its
-   * `{query}` input only at content_block_stop, so the originating
-   * `tool_use_start` arrives with empty `input` and the query is otherwise
-   * absent live — it rides through on the matching result's metadata. The
-   * history/detail path rebuilds the query from the persisted resolved input
-   * instead, so this is only the live source.
-   */
   searchQuery?: string;
 }
 
@@ -122,25 +113,7 @@ export interface SubagentEntry {
   parentMessageStableId?: string;
   /** Daemon UUID of the parent assistant message. Stable across reloads. */
   parentMessageId?: string;
-  /**
-   * Tool-use block ID of the spawning tool call in the parent conversation.
-   * Lets the transcript anchor the inline card to its exact spawn tool call
-   * regardless of optimistic→reconciled message id swaps. Indexed in
-   * `byToolUseId`. Optional — older daemons omit it.
-   */
   parentToolUseId?: string;
-  /**
-   * True on a stub entry created from mid-run evidence (a `subagent_event`
-   * or `subagent_status_changed` for an id with no entry — the
-   * `subagent_spawned` event was missed or the store was reset) whose
-   * authoritative detail fetch is still outstanding. While set,
-   * `receiveEvent` drops incoming timeline events instead of appending:
-   * they're already part of the daemon-side history the fetch returns, and
-   * appending them would make `loadDetail` discard that full history in
-   * favor of the partial live suffix. Cleared by `loadDetail`, and by
-   * `fetchDetailIfNeeded`'s failure path so the live stream degrades to
-   * append-only instead of dropping forever.
-   */
   hydrationPending?: boolean;
   /**
    * True once a detail fetch for this entry has completed at least once:
@@ -161,20 +134,6 @@ export interface SubagentState {
    *  Further `updateUsage` calls for these IDs are no-ops to prevent
    *  double-counting. */
   terminalUsageIds: Set<string>;
-  /**
-   * Indexed view of `byId` keyed by parent assistant message id. Each entry
-   * is registered under up to two keys — `parentMessageStableId` (set during
-   * live streaming) and `parentMessageId` (set when subagent state is
-   * reconstructed from history) — so consumers can look up entries by
-   * either id without walking the full map. Entries inside each bucket are
-   * sorted by `spawnedAt` ascending, matching the historical
-   * `findSubagentEntriesForMessage` contract.
-   *
-   * Identity is stable across unrelated mutations: the map (and the array
-   * for any given parent) only changes when entries are added, removed, or
-   * have their parent ids change. Per-event mutations on a subagent leave
-   * the bucket untouched so message-body subscribers don't re-render.
-   */
   byParent: Map<string, SubagentEntry[]>;
   /**
    * Index of spawning tool-use block id → subagentId. Populated when a
@@ -495,13 +454,6 @@ function parentKeysForEntry(entry: SubagentEntry): string[] {
   return keys;
 }
 
-/**
- * Insert a freshly-spawned entry into the existing `byParent` index. Only
- * the buckets the entry touches are replaced — every other bucket reference
- * is preserved so unrelated message subscribers don't see their selector
- * output change. Returns the existing map by reference when the entry has
- * no parent ids (nothing to index).
- */
 function addEntryToByParent(
   byParent: Map<string, SubagentEntry[]>,
   entry: SubagentEntry,
@@ -521,14 +473,6 @@ function addEntryToByParent(
   return next;
 }
 
-/**
- * Re-index `byParent` after a set of entries gains a new `parentMessageId`.
- * Only the two affected buckets are rebuilt — the old `stableId` bucket (whose
- * entry objects are swapped for their updated copies) and the new `messageId`
- * bucket (which gains any updated entries not already present), each re-sorted
- * by `spawnedAt`. Every other bucket reference is preserved so unrelated
- * message subscribers don't see their selector output change.
- */
 function reindexByParentForReanchor(
   byParent: Map<string, SubagentEntry[]>,
   stableId: string,
@@ -633,15 +577,6 @@ function summarizeToolInput(input: Record<string, unknown>): string {
   return value.length > 120 ? value.slice(0, 117) + "..." : value;
 }
 
-/**
- * Pull the resolved web-search query off a subagent inner event's
- * `activityMetadata`. The query rides through on the matching `tool_result`'s
- * metadata (passthrough on the subagent wire — see `SubagentInnerEventSchema`),
- * which is the only place it appears live: the `tool_use_start` carries empty
- * `input` for Anthropic web_search. `activityMetadata` isn't on the inferred
- * `SubagentInnerEvent` type (it's a passthrough field), so read it via a narrow
- * cast. Returns `undefined` for non-search events or an empty query.
- */
 function extractSearchQuery(event: SubagentInnerEvent): string | undefined {
   const meta = (event as { activityMetadata?: ToolActivityMetadata })
     .activityMetadata;
@@ -1064,12 +999,6 @@ const useSubagentStoreBase = create<SubagentStore>()((set, get) => ({
           detailSettled,
           status: params.status,
           error: params.error ?? existing.error,
-          // Preserve the accumulated usage when a status event carries
-          // zero/absent totals. An ABORT (stop button) ships `usage: {0, 0}`,
-          // and `??` would let that 0 overwrite tokens we've already spent,
-          // flushing the panel to zero. A real terminal total (e.g. on
-          // completion) is non-zero, so `||` still lets it replace the running
-          // tally — only the zero-on-abort case falls back to `existing`.
           inputTokens: params.inputTokens || existing.inputTokens,
           outputTokens: params.outputTokens || existing.outputTokens,
         },
@@ -1131,15 +1060,11 @@ const useSubagentStoreBase = create<SubagentStore>()((set, get) => ({
         });
         return;
       }
-      // Don't create a new text event for an empty delta — wait for a
-      // non-empty one to start a fresh coalesced run.
       if (!innerContent) {
         return;
       }
     }
 
-    // Skip message_complete — it carries no content and is only used
-    // by macOS to attach a daemon message ID to the preceding text event.
     if (params.event.type === "message_complete") {
       return;
     }
@@ -1164,8 +1089,6 @@ const useSubagentStoreBase = create<SubagentStore>()((set, get) => ({
         params.event.type === "tool_result"
           ? (params.event.result ?? params.event.content ?? params.event.text)
           : undefined,
-      // The resolved web-search query — only present (and only needed) on a
-      // web_search `tool_result`; `undefined` everywhere else.
       searchQuery: extractSearchQuery(params.event),
     };
 
@@ -1364,8 +1287,6 @@ const useSubagentStoreBase = create<SubagentStore>()((set, get) => ({
             params.events.length > 0 && existing.events.length === 0
               ? params.events
               : existing.events,
-          // The authoritative snapshot has landed (or definitively has no
-          // events yet) — resume appending live stream events either way.
           hydrationPending: false,
         },
       },
@@ -1569,8 +1490,6 @@ const useSubagentStoreBase = create<SubagentStore>()((set, get) => ({
 
     if (!detail) {
       clearMarker();
-      // A stub whose backfill failed must not keep dropping live events —
-      // degrade to append-only so the card still accrues a timeline.
       const entry = get().byId[subagentId];
       if (entry?.hydrationPending) {
         set({
@@ -1665,7 +1584,6 @@ const useSubagentStoreBase = create<SubagentStore>()((set, get) => ({
         throwOnError: true,
       });
     } catch {
-      // Best-effort — the daemon may have already completed
     }
   },
 

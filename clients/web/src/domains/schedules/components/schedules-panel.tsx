@@ -15,7 +15,6 @@ import type { ScheduleRowUsage } from "@/domains/settings/utils/schedule-formatt
 export interface SchedulesPanelProps {
   recurring: Schedule[];
   oneTime: Schedule[];
-  /** One-shot schedules that have already fired — shown read-only in a collapsible. */
   pastOneTime: Schedule[];
   usageForSchedule: (id: string) => ScheduleRowUsage;
   isLoading: boolean;

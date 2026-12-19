@@ -1,15 +1,3 @@
-/**
- * Tests for `useLiveThinkingText` — the selector that re-derives a thinking
- * drawer's reasoning text from the rendered transcript (the materialized
- * snapshot ⊕ optimistic sends) so an open drawer streams while the assistant
- * thinks and stays whole after the turn commits, instead of freezing its
- * open-time snapshot.
- *
- * The chat-session store transitively pulls in the generated daemon SDK. Stub
- * every endpoint it exports so the module loads; nothing here invokes them.
- * Mirrors the comprehensive mock in `multi-activity-group.test.tsx`.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -43,7 +31,6 @@ function wrapper({ children }: { children: ReactNode }) {
 
 const render = <T,>(hook: () => T) => renderHook(hook, { wrapper });
 
-/** Seed the materialized snapshot — the single source the transcript renders. */
 function seed(messages: DisplayMessage[]) {
   act(() => {
     useChatSessionStore.setState({

@@ -1,19 +1,3 @@
-/**
- * Right-hand side-drawer showing a skill's detail next to the chat: skill
- * emoji + name header, description + SKILL.md body rendered as markdown, and
- * a pinned "Go to Skill" footer that navigates to the skill's dedicated page.
- * Removal (installed skills only) lives behind a header overflow menu with a
- * confirmation dialog; on success the panel closes.
- *
- * SKILL.md resolution (files list → SKILL.md entry → content) comes from the
- * shared `useSkillDetailFiles` hook — the same chain the intelligence
- * skill-detail views use, so the caches are shared.
- *
- * Driven by `activeSkillDetailId` in `viewer-store` (see `openSkillDetail`).
- * Rendered inside the shared chat `AnimatedRightDrawer` by
- * `chat-content-layout`, matching its sibling `ToolDetailPanel`.
- */
-
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Brain, MoreHorizontal, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -89,10 +73,6 @@ export function SkillDetailPanel({ skillId, onClose }: SkillDetailPanelProps) {
     setConfirmingRemoval(false);
   };
 
-  // `isPending` (no data yet) rather than `isLoading` (actively fetching) so
-  // the disabled-query window while `assistantId` resolves also shows the
-  // spinner instead of a flash of empty body. The content query only counts
-  // once a SKILL.md entry exists — a skill without one isn't "loading".
   const isLoading =
     skillQuery.isPending ||
     isFilesPending ||

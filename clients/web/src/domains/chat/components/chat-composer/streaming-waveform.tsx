@@ -1,34 +1,16 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-// ---------------------------------------------------------------------------
-// Visual constants — mirror macOS VStreamingWaveform (.scrolling style).
-// ---------------------------------------------------------------------------
 const BAR_W = 2; // px width of each bar
 const BAR_GAP = 2; // px gap between bars
 const STEP = BAR_W + BAR_GAP;
 const MIN_H_PX = 2; // minimum bar height (baseline dot), matches lineWidth on macOS
 const MAX_H_RATIO = 0.85; // max bar is 85% of container height (macOS: maxBarHeight = 0.85 * frame)
-const SAMPLE_MS = 33; // ~30 Hz — matches macOS amplitudeSubject cadence
+const SAMPLE_MS = 33;
 
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
-/**
- * Full-width scrolling amplitude waveform.
- *
- * Mirrors the macOS `VStreamingWaveform` component with `.scrolling` style:
- * - Dense 2×2px bars spanning the full container width.
- * - Amplitude history builds right→left; oldest sample on the left.
- * - Baseline bars render as 2px dots (amplitude = 0) and grow proportionally.
- * - Rendered via `<canvas>` for smooth 30 Hz updates without React overhead.
- *
- * When `paused` is true the rAF loop stops appending new samples and the
- * canvas dims to ~60% opacity. The trailing samples from the recording stay
- * visible as a frozen waveform — the visual signal that the recording was
- * captured and the system is now transcribing it. Pair with a "Transcribing…"
- * caption below the waveform.
- */
 export function StreamingWaveform({
   amplitude,
   paused = false,

@@ -19,12 +19,6 @@ export type SurfaceActionResult =
       applied?: boolean;
       reason?: string;
       replyText?: string;
-      /**
-       * The resolved outcome action for a guardian decision (apr:*) — not
-       * necessarily the raw button (an access-request `reject` resolves to the
-       * `leave_unverified` park). Used to render the correct completion tone
-       * when the card is completed optimistically.
-       */
       decidedAction?: string;
     };
 

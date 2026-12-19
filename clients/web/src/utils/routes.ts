@@ -37,21 +37,7 @@ export function hasOneShotEntryParam(search: string): boolean {
 
 export const routes = {
   assistant: r("/assistant"),
-  /**
-   * Bundle confirmation page. Standalone like About — sits under
-   * `/assistant/*` for Vite SPA fallback but outside the auth tree so
-   * bundles can be confirmed before sign-in. Mounted by the Electron
-   * host (`clients/macos/src/main/bundle-confirmation.ts`) into a
-   * dedicated BrowserWindow.
-   */
   bundleConfirm: r("/assistant/bundle/confirm"),
-  /**
-   * Public one-time credential entry page, opened from a single-use
-   * credential-request link (`?token=` carries the secret-request token).
-   * Same standalone pattern as `bundleConfirm`: lives under `/assistant/*` for
-   * the Vite SPA fallback but is declared OUTSIDE the auth-protected tree in
-   * `routes.tsx` — the person opening the link may have no Cadet session.
-   */
   credentialEntry: r("/assistant/credentials/enter"),
   quickInput: r("/assistant/quick-input"),
   conversations: r("/assistant/conversations"),
@@ -102,14 +88,8 @@ export const routes = {
     emails: r("/assistant/logs/emails"),
   },
   account: {
-    // The tier's PAGES live in the app bundle; these paths are cross-bundle
-    // hand-off targets — the menu's Log In / Log Out commands land there and
-    // the app bundle owns everything behind them (login, credential
-    // revocation). They fall through to the app bundle through the shell.
     login: r("/account/login"),
     logout: r("/logout"),
-    // Account-level assistant management (backups, upgrades, export) — an
-    // app-bundle page; `assistantDetail` deep-links the current assistant.
     assistants: r("/account/assistants"),
     assistantDetail: (assistantId: string) =>
       dyn(r("/account/assistants"), assistantId),
@@ -130,18 +110,9 @@ export const routes = {
     hosting: r("/account/onboarding/hosting"),
     apiKey: r("/account/onboarding/api-key"),
     hatching: r("/account/onboarding/hatching"),
-    // SPIKE — research-onboarding front door. Reachable on demand behind auth
-    // alone (no flag; see routes.tsx).
     research: r("/assistant/onboarding/research"),
   },
 
-  /**
-   * Schedules surface — a drill-down section under the assistant overview
-   * (`identity`), sharing the About Assistant chrome with Skills, Plugins,
-   * etc. `detail` deep-links a single schedule's drawer. Path-based (not
-   * `?tab=`) so the focused schedule is bookmarkable and shareable; both
-   * paths render `SchedulesPage`, which derives the selection from the URL.
-   */
   schedules: {
     root: r("/assistant/schedules"),
     detail: (scheduleId: string) => dyn(r("/assistant/schedules"), scheduleId),
@@ -154,26 +125,8 @@ export const routes = {
    */
   personality: r("/assistant/personality"),
   memory: r("/assistant/memory"),
-  /**
-   * The My Superpowers surface — skills and plugins combined into one
-   * list. The legacy `/assistant/skills` and `/assistant/plugins` list
-   * URLs redirect here (query params preserved) so old bookmarks and
-   * deep links keep working.
-   */
   superpowers: r("/assistant/superpowers"),
-  /** Legacy Plugins list URL — redirects to `superpowers`. Per-plugin
-   *  deep links (`/assistant/plugins/:name`) still resolve through it. */
   plugins: r("/assistant/plugins"),
-  /**
-   * Skill deep links. The list at `root` redirects to `superpowers`;
-   * `detail` deep-links a single skill (`/assistant/skills/:skillId`).
-   *
-   * Callers pass raw skill ids. skills.sh catalog ids are namespaced with
-   * slashes (`org/repo/skill`), so `detail` percent-encodes the id to keep it
-   * a single path segment — otherwise it would never match the
-   * `skills/:skillId` route. React Router decodes route params, so
-   * `useParams()` in the detail page yields the original id unchanged.
-   */
   skills: {
     root: r("/assistant/skills"),
     detail: (skillId: string) =>
@@ -278,21 +231,6 @@ export interface AboutAssistantSection {
   readonly to: string;
 }
 
-/**
- * Single source of truth for the About Assistant drill-down sections —
- * the pages that wear `IntelligenceLayout`'s shared back-button chrome.
- * Drives the layout chrome (label lookup via
- * {@link aboutAssistantSectionForPath}), the sidebar's active-section
- * highlight ({@link isAboutAssistantPath}), and the overview strip's
- * labels/links (`buildIdentitySections`), so a section added here gets
- * all three behaviors at once.
- *
- * Sub-paths count as inside a section: the legacy plugins/skills paths
- * still carry the per-item detail routes (so they wear the My
- * Superpowers chrome), and `/assistant/library/:appId` — the app viewer,
- * which renders full-bleed *outside* `IntelligenceLayout` — still counts
- * as Library territory for the sidebar highlight.
- */
 export const ABOUT_ASSISTANT_SECTIONS = [
   { key: "schedules", label: "Schedules", to: routes.schedules.root },
   { key: "superpowers", label: "My Superpowers", to: routes.superpowers },
@@ -308,10 +246,6 @@ export const ABOUT_ASSISTANT_SECTIONS = [
 export type AboutAssistantSectionKey =
   (typeof ABOUT_ASSISTANT_SECTIONS)[number]["key"];
 
-/**
- * About Assistant pages that render bare — the overview and personality
- * own their full-bleed stage chrome, so they are not chrome sections.
- */
 const BARE_ABOUT_ASSISTANT_PATHS: readonly string[] = [
   routes.identity,
   routes.personality,
@@ -345,7 +279,6 @@ export function aboutAssistantSectionForPath(
   );
 }
 
-/** The registry entry for `key` — label/path lookups for the overview strip. */
 export function aboutAssistantSection(
   key: AboutAssistantSectionKey,
 ): AboutAssistantSection {
@@ -366,15 +299,6 @@ function isAssistantIndexPath(pathname: string): boolean {
   return isPathExactly(pathname, routes.assistant);
 }
 
-/**
- * Whether `pathname` falls inside the conversation *area* — the `/assistant`
- * index (draft conversation) or anything under `/assistant/conversations/`,
- * including subroutes like the inspector
- * (`/assistant/conversations/:id/inspect`). Use for "is the user working in
- * the context of a conversation" semantics (e.g. the sidebar's active-row
- * highlight). For "is the chat composer on screen" semantics use
- * {@link isConversationChatPath} — the inspector has no composer.
- */
 export function isConversationPath(pathname: string): boolean {
   return (
     isAssistantIndexPath(pathname) ||
@@ -469,15 +393,6 @@ export function appIdForPath(pathname: string): string | null {
   return parseConversationPath(pathname)?.appId ?? null;
 }
 
-/**
- * Whether `pathname` mounts the conversation chat surface — the `/assistant`
- * index (draft conversation, via `ConversationRedirect`) or
- * `/assistant/conversations/:id`, with or without the app viewer sub-route
- * (`/app/:appId`), which `ChatPage` stays mounted under. Stricter than
- * {@link isConversationPath}: conversation subroutes such as the inspector
- * (`/assistant/conversations/:id/inspect`) are excluded because `InspectPage`
- * replaces `ChatPage` and has no composer.
- */
 export function isConversationChatPath(pathname: string): boolean {
   return (
     isAssistantIndexPath(pathname) || conversationIdForPath(pathname) !== null

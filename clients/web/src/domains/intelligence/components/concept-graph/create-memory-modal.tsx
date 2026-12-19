@@ -12,21 +12,9 @@ export interface CreateMemoryModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   assistantId: string;
-  /** Fired after a successful save, with the created entry's pending graph
-   * node id when the daemon provides one — the page uses it to fly the map
-   * to the new memory. */
   onCreated?: (pendingNodeId: string | undefined) => void;
 }
 
-/**
- * "New memory" modal on the Memory tab: a user types a fact and we POST it to
- * the daemon `memory/remember` route. The saved fact surfaces on the map right
- * away as a dash-ringed `pending` node (the graph renders buffer entries), and
- * the route nudges a consolidation run that files it into a concept page — on
- * success we invalidate the `memory-graph` query so the pending node appears
- * on the refetch. Mirrors the controlled `open`/`onOpenChange` + local
- * `isSaving` pattern of `vercel-token-dialog.tsx`.
- */
 export function CreateMemoryModal({
   open,
   onOpenChange,
@@ -46,10 +34,6 @@ export function CreateMemoryModal({
 
     setIsSaving(true);
     try {
-      // The route returns HTTP 200 with `{ success: false }` for business
-      // failures (e.g. memory disabled, empty fact), so `throwOnError` won't
-      // reject — honor the flag before claiming success. Keep the modal open on
-      // failure so the fact isn't lost and the user can retry.
       const result = await createMemory(assistantId, trimmed);
       if (!result.success) {
         toast.error(result.message || t("createMemoryModal.saveError"));

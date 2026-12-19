@@ -1,44 +1,3 @@
-/**
- * The two list-shaped pieces of the sidebar conversation list:
- *
- * - {@link ConversationRowList} - the one way conversation rows render as a
- *   list, used by every section and by the All view's flat list.
- * - {@link ConversationNavSection} — a `CollapsibleNavSection.Section`
- *   shell (icon + label + trailing + context menu) wrapping a
- *   `ConversationRowList`. Used by channel sections and custom groups.
- *
- * A windowed section paginates: `onEndReached` fires at the bottom of the
- * rows and pages more in (LUM-2444). What differs per section is where the
- * rows scroll. On the rail, only the bottom-most section (`isLast`) may
- * take whatever space the sidebar has left above the pinned footer: it hugs
- * its rows until they outgrow that space, then scrolls within itself. It
- * hugs rather than fills because a short list stretched into a card the
- * height of the rail is mostly empty surface. The one exception is a
- * windowed list, which fills: a virtualized list needs a definite height to
- * know what to render, and a list long enough to window has outgrown the
- * rail anyway.
- *
- * Sections do not cap and do not fold: every section renders all of its
- * rows and the sidebar's own scrollport does the scrolling, so the number of
- * visible conversations is the rail's to give, not a section's to ration.
- * A windowed list is the one exception — it fills the rail's leftover height
- * because a virtualized list needs a definite height to know what to render.
- *
- * The overlay drawer and the flat list scroll against the sidebar body
- * (`scrollParent` / `overlayCards`), which keeps those surfaces to a single
- * scrollbar so nested lists cannot trap rows behind the floating action
- * pills; neither has a height of its own to expand, so the control is the
- * rail's alone.
- *
- * Either way a list past {@link CONVERSATION_LIST_VIRTUALIZE_THRESHOLD} rows
- * windows rather than mounting every one, because an assistant accumulates
- * conversations indefinitely. Shorter lists mount directly and skip
- * virtuoso's measuring pass.
- *
- * Row callbacks and state come from {@link useConversationListContext}
- * (via `ConversationRow`), so neither takes them as props.
- */
-
 import { type ReactNode } from "react";
 
 import { type LucideIcon } from "lucide-react";
@@ -212,12 +171,6 @@ export interface ConversationNavSectionProps extends ConversationRowListProps {
   /** Forwarded to `CollapsibleNavSection.Section`: extra header-row classes. */
   headerClassName?: string;
   trailing?: ReactNode;
-  /**
-   * Bulk/group actions for this section's header. Rendered as a right-click
-   * context menu on desktop and a long-press bottom sheet on touch — both
-   * from this one prop, so the two surfaces can't drift. Omit (or pass a
-   * props object with no callbacks) for a section with no header actions.
-   */
   groupMenu?: GroupMenuItemsProps;
   /** Section-level drag-to-reorder wiring; omit to pin the section in place. */
   drag?: CollapsibleNavSectionDrag;

@@ -27,8 +27,6 @@ const activate = mock(async () => ({ activated: true }));
 const deactivate = mock(async () => undefined);
 const remove = mock(async () => undefined);
 
-// Registration is async on the real bridge, so the handle only lands a
-// microtask later — the window the unsubscribe race lives in.
 const defaultAddListener = (
   _event: string,
   handler: Handler,
@@ -130,8 +128,6 @@ describe("with the plugin present", () => {
 
   test("unsubscribing before registration settles still removes the listener", async () => {
     const unsubscribe = subscribeVoiceAudioInterruptions(() => undefined);
-    // Unsubscribe while `addListener` is still in flight — the pending
-    // registration must be torn down on arrival, not leaked.
     unsubscribe();
     await Promise.resolve();
     await Promise.resolve();

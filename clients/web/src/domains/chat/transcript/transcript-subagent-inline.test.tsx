@@ -95,10 +95,6 @@ mock.module("@/domains/chat/process-registry/inline-process-card-row", () => ({
   ),
 }));
 
-// ---------------------------------------------------------------------------
-// Subjects under test — imported AFTER mocks are registered.
-// ---------------------------------------------------------------------------
-
 import type { ConversationContentBlock } from "@mycadet/assistant-api";
 
 import { Transcript } from "@/domains/chat/transcript/transcript";
@@ -225,7 +221,6 @@ function assistantMessageWithRunningSpawns(
       name: "subagent_spawn",
       input: { label: `agent-${i}`, objective: "do a thing" },
       status: "running" as const,
-      // No `result` — the daemon hasn't acked the spawn yet.
     })),
   };
   return { kind: "message", key: id, message: withContentBlocks(msg) };
@@ -355,9 +350,6 @@ describe("Transcript: subagent spawn group", () => {
 
     // The subagent renders inline as its own marks control...
     expect(getByTestId("subagent-spawn-group-trigger")).toBeTruthy();
-    // ...and the unified progress card is suppressed: with the spawn filtered
-    // out of its body it would have no renderable steps, leaving just the
-    // leading-thinking preamble (already shown as message text) — pure noise.
     const toolCard = container.querySelector(
       '[data-testid="multi-activity-group"]',
     );
@@ -365,7 +357,7 @@ describe("Transcript: subagent spawn group", () => {
   });
 });
 
-describe("Transcript — running-spawn inline cards (PR 8 fix)", () => {
+describe("Transcript - running-spawn inline cards (PR 8 fix)", () => {
   test("renders inline card for a running spawn (no result) when store entry exists via parentMessageStableId", async () => {
     useSubagentStore.getState().spawnSubagent({
       subagentId: "sa-running-1",
@@ -475,19 +467,13 @@ describe("Transcript — running-spawn inline cards (PR 8 fix)", () => {
       <Transcript items={items} conversationId={null} onSurfaceAction={noop} />,
     );
 
-    // No resolved spawn id — neither the collapsed summary nor any row mounts.
     expect(queryAllByTestId("subagent-avatar-badge").length).toBe(0);
     expect(queryAllByTestId("subagent-inline-card").length).toBe(0);
   });
 });
 
-describe("Transcript — toolUseId anchor (PR 3)", () => {
+describe("Transcript - toolUseId anchor (PR 3)", () => {
   test("renders inline card via byToolUseId match with no result and a mismatched message id", async () => {
-    // Live + orphaned window: the spawn tool call has no result yet, and the
-    // store entry is keyed under a stable id that does NOT match the rendered
-    // message's id — so neither the result branch nor the positional byParent
-    // fallback can resolve it. Only the deterministic toolUseId anchor
-    // (tc.id === parentToolUseId) can.
     useSubagentStore.getState().spawnSubagent({
       subagentId: "sa-anchored",
       label: "agent-0",
@@ -510,7 +496,6 @@ describe("Transcript — toolUseId anchor (PR 3)", () => {
           id: "tool-use-abc",
           name: "subagent_spawn",
           input: { label: "agent-0", objective: "do a thing" },
-          // No `result` — the daemon hasn't acked the spawn yet.
         },
       ],
     };
@@ -536,7 +521,7 @@ describe("Transcript — toolUseId anchor (PR 3)", () => {
   });
 });
 
-describe("Transcript — cross-group claimed-set (fix-r1-c)", () => {
+describe("Transcript - cross-group claimed-set (fix-r1-c)", () => {
   test("two non-consecutive running spawns in one message map 1:1 to distinct subagentIds without duplicates", async () => {
     // Two store entries linked to the same parent message, neither with a
     // `result` on its tool call yet. Without the message-scope `claimed`
@@ -559,9 +544,6 @@ describe("Transcript — cross-group claimed-set (fix-r1-c)", () => {
       parentMessageStableId: "a1",
     });
 
-    // One message, two separate tool-call groups (split by a text entry in
-    // contentOrder) — each group holds a single running `subagent_spawn`
-    // call with no `result`.
     const msg: DisplayMessage = {
       id: "a1",
       role: "assistant",
@@ -621,14 +603,7 @@ describe("Transcript — cross-group claimed-set (fix-r1-c)", () => {
   });
 });
 
-describe("Transcript — live → reconcile card lifecycle (PR 6)", () => {
-  /**
-   * Build a spawn-only assistant message: a single `skill_execute`
-   * tool call with `input.tool === "subagent_spawn"` and NO result —
-   * exactly what streams during the running window before the daemon
-   * acks the spawn. The tool-call id is the spawning `toolUseId`, which
-   * `reconcile.ts` preserves across the optimistic→server id swap.
-   */
+describe("Transcript - live → reconcile card lifecycle (PR 6)", () => {
   function spawnOnlyMessage(id: string, toolUseId: string): TranscriptItem {
     const msg: DisplayMessage = {
       id,
@@ -644,7 +619,6 @@ describe("Transcript — live → reconcile card lifecycle (PR 6)", () => {
             label: "agent-0",
             objective: "do a thing",
           },
-          // No `result` — daemon hasn't acked the spawn yet.
         },
       ],
     };
@@ -754,12 +728,7 @@ describe("Transcript — live → reconcile card lifecycle (PR 6)", () => {
     expect(cards[0].getAttribute("data-subagent-id")).toBe("sa-byparent");
   });
 
-  test("pure spawn race renders no card — no toolUseId entry, no result, no byParent match", () => {
-    // The assistant message references a running spawn before ANY anchor can
-    // resolve it: the store has no entry at all (no byToolUseId, no byParent),
-    // and the tool call has no result. `resolveSpawnedSubagentIds` returns
-    // nothing, so no empty-shell card flickers — matching the
-    // `useSubagentCardData` null contract at the resolution layer.
+  test("pure spawn race renders no card - no toolUseId entry, no result, no byParent match", () => {
     const { queryAllByTestId, queryByTestId } = render(
       transcript([
         userMessage("u1", "spawn one"),
@@ -767,14 +736,13 @@ describe("Transcript — live → reconcile card lifecycle (PR 6)", () => {
       ]),
     );
 
-    // Nothing resolved — neither the collapsed avatar summary nor any row.
     expect(queryAllByTestId("subagent-avatar-badge").length).toBe(0);
     expect(queryAllByTestId("subagent-inline-card").length).toBe(0);
     expect(queryByTestId("multi-activity-group")).toBeNull();
   });
 });
 
-describe("Transcript — legacy SubagentProgressCard mount is gone (PR 8)", () => {
+describe("Transcript - legacy SubagentProgressCard mount is gone (PR 8)", () => {
   test("does not render any [data-testid='subagent-progress-card'] element", () => {
     const items: TranscriptItem[] = [
       userMessage("u1", "spawn"),

@@ -39,9 +39,6 @@ import type { EphemeralMetaResult } from "@/domains/chat/types/types";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
 
-// The `/doctor` hand-off crosses bundles now (the writer posts the host
-// navigation); mocked here so the suite asserts the command's own
-// contract — that it parks the prompt and hands off, or drops both.
 mock.module("@/lib/doctor-handoff-writer", () => ({
   DOCTOR_PAGE_PATH: "/account/doctor",
   requestDoctorPage: (prompt?: string) => {

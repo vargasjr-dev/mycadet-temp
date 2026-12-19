@@ -633,7 +633,6 @@ describe("LiveVoiceAudioPlayer", () => {
     expect(ctx.sources.length).toBe(2);
     // First starts now (currentTime 0).
     expect(ctx.sources[0]!.startedAt).toBe(0);
-    // Second is chained to start exactly when the first ends — gapless.
     expect(ctx.sources[1]!.startedAt).toBeCloseTo(1.0, 6);
     // Buffers were built at the frame's own 24 kHz rate, not the 48 kHz ctx.
     expect(ctx.sources[0]!.buffer!.sampleRate).toBe(24000);
@@ -909,8 +908,6 @@ describe("LiveVoiceAudioPlayer", () => {
       ctx.currentTime = 5;
       player.enqueue(chunk(new Array(24000).fill(1)));
 
-      // total grew to 2.0s; played is still just the first second — the gap
-      // between bursts did not inflate it.
       expect(player.getPlaybackProgress()).toEqual({
         playedSeconds: 1,
         totalSeconds: 2,
@@ -997,7 +994,7 @@ describe("LiveVoiceAudioPlayer", () => {
     expect(ctx.closed).toBe(false);
   });
 
-  test("player is reusable after dispose() — the next enqueue recreates context", async () => {
+  test("player is reusable after dispose() - the next enqueue recreates context", async () => {
     player.enqueue(chunk(new Array(24000).fill(1)));
     await player.dispose();
 

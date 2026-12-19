@@ -116,9 +116,6 @@ const markdownComponents: Components = {
       {children}
     </blockquote>
   ),
-  // GFM tables — without these, browser-default rendering produces unstyled
-  // borders that don't match the rest of the panel. Horizontal scroll keeps
-  // wide tables from blowing out the condensed panel width.
   table: ({ children }) => (
     <div className="mb-2 overflow-x-auto">
       <table

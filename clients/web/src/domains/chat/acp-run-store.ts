@@ -1,15 +1,3 @@
-/**
- * Zustand store for ACP run lifecycle state.
- *
- * Maintains a map of AcpRunEntry records keyed by acpSessionId, with an
- * ordered list of IDs for stable rendering. Event buffers are append-only —
- * message/thought chunks are stored as individual events and coalesced by the
- * projections for display, so the buffer stays a cheap append.
- *
- * @see https://zustand.docs.pmnd.rs/guides/flux-inspired-practice
- * @see https://zustand.docs.pmnd.rs/guides/updating-state
- */
-
 import { create } from "zustand";
 
 import type { AcpSessionModelUpdateEvent } from "@mycadet/assistant-api";
@@ -88,11 +76,6 @@ export interface AcpRunEntry {
   error?: string;
   startedAt: number;
   completedAt?: number;
-  /**
-   * Tool-use block ID of the spawning tool call in the parent conversation.
-   * Lets the transcript anchor the inline card to its exact spawn tool call.
-   * Indexed in `byToolUseId`. Optional — older daemons omit it.
-   */
   parentToolUseId?: string;
   /** Tokens currently in the agent's context window. */
   usedTokens: number;
@@ -226,24 +209,11 @@ export interface AcpRunActions {
    */
   cancelRun: (params: { acpSessionId: string; completedAt: number }) => void;
 
-  /**
-   * Roll back an optimistic {@link cancelRun} when the cancel request fails —
-   * restore the prior status and clear `completedAt`. No-op unless the run is
-   * still in the optimistic `cancelled` state, so a real terminal that already
-   * landed is never regressed back to active.
-   */
   restoreRunStatus: (params: {
     acpSessionId: string;
     status: AcpRunStatus;
   }) => void;
 
-  /**
-   * Retire active runs that an authoritative `/acp/sessions` snapshot no longer
-   * reports — the daemon restarted and lost the in-memory subprocess before it
-   * persisted a terminal history row, so no event will ever settle the run.
-   * Marks each still-active run `cancelled` with a `daemon_restarted` stop
-   * reason. No-op for runs already terminal.
-   */
   retireMissingRuns: (params: {
     acpSessionIds: string[];
     completedAt: number;
@@ -315,14 +285,6 @@ const INITIAL_STATE: AcpRunState = {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Append an event to a run's buffer. Message/thought chunks are kept as
- * individual events — coalescing happens in the step projection for display.
- * Leaving the raw buffer un-coalesced lets history reconciliation
- * ({@link mergeEvents}) dedup by `seq` without mixing a coalesced live chunk
- * with the individual persisted chunks it would otherwise span (which double-
- * counted the overlapping text).
- */
 function appendEvent(
   events: AcpRunRawEvent[],
   event: AcpRunRawEvent,
@@ -577,10 +539,6 @@ function mergeHistoryEntry(
   };
 }
 
-/**
- * Raise a session's high-water mark to the given seq if higher. A seqless event
- * (no numeric seq) never advances the mark — it must not gate live replay.
- */
 function bumpHighWaterMark(
   highWaterMark: Map<string, number>,
   acpSessionId: string,
@@ -881,10 +839,6 @@ const useAcpRunStoreBase = create<AcpRunStore>()((set, get) => ({
           ...existing,
           usedTokens: params.usedTokens,
           contextSize: params.contextSize,
-          // Cumulative totals/cost aren't on every usage_update — streaming
-          // events carry only used/size until the prompt finishes — so preserve
-          // the last known value when an event omits them; otherwise a resumed
-          // run's live usage_update would null out the persisted meter.
           inputTokens: params.inputTokens ?? existing.inputTokens,
           outputTokens: params.outputTokens ?? existing.outputTokens,
           costAmount: params.costAmount ?? existing.costAmount,

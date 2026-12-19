@@ -1,15 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
 
-/**
- * Manages optimistic selection state for selectable surfaces (list, table).
- *
- * Derives initial selection from server-provided `selected` flags on items.
- * Tracks local overrides via reference-equality on the source array — when the
- * server pushes a new items array (identity changes), local overrides are
- * discarded and selection resets to whatever the server says. This prevents
- * stale optimistic state from persisting after a server round-trip confirms
- * or rejects the user's selection.
- */
 export function useSelectionState<T extends { id: string; selected?: boolean }>(
   items: T[],
   selectionMode: "none" | "single" | "multiple",

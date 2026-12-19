@@ -1,16 +1,3 @@
-/**
- * Tests for `SkillDetailMobile` — the single-column phone skill-detail layout.
- *
- * The data hook (`useSkillDetailFiles`) is mocked so the component renders a
- * fixed set of file entries plus an active file without touching React Query or
- * the daemon client. A mutable `hookState` lets individual tests swap the active
- * file (markdown vs non-markdown). We verify the action bar wiring (back /
- * remove), the header content, the inline file dropdown, and the Preview/Source
- * segment control.
- *
- * Mounted via `@testing-library/react` (happy-dom — see `clients/web/test-setup.ts`).
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";

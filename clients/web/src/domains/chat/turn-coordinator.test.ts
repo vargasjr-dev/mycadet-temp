@@ -34,7 +34,7 @@ beforeEach(() => {
   });
 });
 
-describe("endTurn — turn-store transition", () => {
+describe("endTurn - turn-store transition", () => {
   test("'complete' calls completeTurn() and idles the turn", () => {
     seedActiveTurn();
     endTurn({ conversationId: "conv-1", reason: "complete" });
@@ -93,13 +93,6 @@ describe("endTurn — turn-store transition", () => {
   });
 
   test("'rescued' that no-ops also leaves the processing key untouched", () => {
-    // The bug being guarded: a stale `.finally()` from a previous send's
-    // poll/reconcile fires after the user has started a new turn in
-    // the same conversation. `onPollReconciled` correctly no-ops on
-    // turnId mismatch — but if the processing-key clear fires anyway,
-    // it would hide the Stop button + sidebar dot for the NEW in-flight
-    // turn. The coordinator must gate the processing-key clear on
-    // whether the turn-store actually transitioned.
     seedActiveTurn({ activeTurnId: "turn-new" });
     seedProcessing("conv-1");
     endTurn({
@@ -116,11 +109,6 @@ describe("endTurn — turn-store transition", () => {
   });
 
   test("'rescued' that fires when the turn is already idle is a full no-op", () => {
-    // `onPollReconciled`'s `if (!isSending(s)) return` short-circuits
-    // when the turn has already settled via the SSE terminal path.
-    // The processing key clear must also be skipped — otherwise a
-    // late-arriving rescue could clear a key that has since been
-    // re-added by a subsequent send.
     useTurnStore.setState({ ...INITIAL_TURN_STATE, phase: "idle" });
     seedProcessing("conv-1");
     endTurn({
@@ -134,7 +122,7 @@ describe("endTurn — turn-store transition", () => {
   });
 });
 
-describe("endTurn — processing-key cleanup", () => {
+describe("endTurn - processing-key cleanup", () => {
   test("removes conversationId from processingConversationIds", () => {
     seedActiveTurn();
     seedProcessing("conv-1");
@@ -144,7 +132,7 @@ describe("endTurn — processing-key cleanup", () => {
     ).toBe(false);
   });
 
-  test("only removes the supplied conversationId — other in-flight conversations stay", () => {
+  test("only removes the supplied conversationId - other in-flight conversations stay", () => {
     seedActiveTurn();
     useConversationStore.setState({
       processingConversationIds: new Set(["conv-1", "conv-bg"]),

@@ -1,44 +1,3 @@
-/**
- * Native remote-push token registration and tap routing for the Capacitor
- * mobile apps.
- *
- * The daemon's `platform` notification channel POSTs background notifications
- * (reminders, activity completions, etc.) to the Cadet Cloud's
- * `/v1/assistants/{id}/push/dispatch/` endpoint, which fans them out to every
- * native device token registered for the bound user. This module is the missing
- * client half: it asks the OS for an APNs or FCM token via
- * `@capacitor/push-notifications`, then upserts that token to the cloud.
- *
- * Why this matters for reminders specifically: the in-app local-notification
- * path (`runtime/notifications.ts`) only fires while the JS runtime is alive
- * (foreground / recently-backgrounded). Scheduled reminders fire while the app
- * is backgrounded or suspended, so native remote push is the only path that can
- * reach the device. (LUM-1159)
- *
- * Lifecycle:
- *   - {@link registerForRemotePush} — call once an assistant is active. Requests
- *     notification permission, registers for APNs or FCM, and upserts the resulting
- *     token to the cloud. Idempotent and safe to call on every mount.
- *   - {@link unregisterFromRemotePush} — call from the logout path BEFORE the
- *     session cookie is cleared (the app bundle's logout flow owns that
- *     path) so the cloud delete is authenticated. Removes the token for the
- *     bound assistant.
- *   - Tap routing — a `pushNotificationActionPerformed` listener publishes
- *     `deeplink.openThread` when the tapped notification carries a
- *     conversation id.
- *
- * Native-only and best-effort: no-ops on Electron and browsers;
- * registration/delete failures are reported via `captureError` but never thrown into
- * the app lifecycle.
- *
- * The upserted row's `apns_environment` tag is resolved by
- * `runtime/apns-environment.ts`; see its docblock for the rationale.
- *
- * Per `docs/CAPACITOR.md`, the `@capacitor/*` plugins are destructured inline
- * at each call site — never returned through an `async` boundary — because the
- * plugin Proxy's `.then` trap would hang the awaiting caller forever.
- */
-
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { PushNotificationSchema } from "@capacitor/push-notifications";
 
@@ -107,20 +66,6 @@ function parseRegisteredToken(raw: string): RegisteredToken | null {
   return null;
 }
 
-/**
- * The last successfully-upserted registration, persisted to user-scoped
- * storage. Module memory alone is insufficient: the WebView/app process can
- * reload (dropping `lastRegistered`) before `usePushRegistration` re-runs, and
- * `/logout` is a standalone route outside `RootLayout` — so logout could fire
- * with empty module state and skip the cloud DELETE, leaving a signed-out
- * device still receiving remote pushes. The `cadet:` (user) scope is cleared
- * by the logout storage sweep, and we also remove it explicitly after delete.
- *
- * The stored value is a device push-routing registration (native destination
- * token + bundle + assistant), not auth/session material — losing it to XSS
- * does not grant access to anything, so JS-readable storage is appropriate
- * here (unlike session tokens, which must stay in HttpOnly cookies).
- */
 const persistedRegistration = createStorageAccessor<RegisteredToken | null>({
   key: "cadet:push_registration",
   scope: "user",
@@ -140,17 +85,6 @@ let foregroundHandlerFailureReported = false;
 const pendingUpserts = new Set<Promise<void>>();
 let androidUpsertQueue = Promise.resolve();
 
-/**
- * Track every in-flight upsert so logout can await all of them before
- * concluding there is nothing to delete. Without this, a `registration` event
- * whose `upsertToken` is still mid-POST when logout fires would leave
- * `lastRegistered` unset — the DELETE would be skipped while the upsert still
- * succeeds, leaving a signed-out device registered. A set (not a single
- * promise) is required because concurrent upserts can overlap — e.g. an
- * assistant switch starts a manual re-upsert and `register()` re-emits the
- * cached token — and awaiting only the latest would let an earlier, slower
- * upsert re-register the token after the delete.
- */
 function trackUpsert(upsert: Promise<void>): void {
   pendingUpserts.add(upsert);
   void upsert.finally(() => {
@@ -211,7 +145,6 @@ async function readAndroidCapabilities(): Promise<string[]> {
  */
 async function upsertToken(token: string, assistantId: string): Promise<void> {
   try {
-    // `@capacitor/app` is a plugin Proxy — destructure inline (see CAPACITOR.md).
     const { App } = await import("@capacitor/app");
     const { id: bundleId } = await App.getInfo();
     const platform = Capacitor.getPlatform();
@@ -266,12 +199,6 @@ async function upsertToken(token: string, assistantId: string): Promise<void> {
   }
 }
 
-/**
- * Conversation id a tapped push routes to: `data.deep_link.conversationId`
- * (daemon `deep_link_metadata`, relayed by the cloud into the APNs
- * payload), falling back to a top-level `conversationId`. Undefined for
- * absent/malformed shapes — the tap then just foregrounds the app.
- */
 export function extractPushConversationId(data: unknown): string | undefined {
   if (typeof data !== "object" || data === null) {
     return undefined;
@@ -560,7 +487,6 @@ export async function registerForRemotePush(
   }
 
   try {
-    // `@capacitor/push-notifications` is a plugin Proxy — destructure inline.
     const { PushNotifications } = await import("@capacitor/push-notifications");
     await ensureListeners();
     if (

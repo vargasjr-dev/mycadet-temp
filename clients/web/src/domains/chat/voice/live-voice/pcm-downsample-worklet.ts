@@ -1,22 +1,5 @@
 /// <reference lib="webworker" />
 
-/**
- * AudioWorklet processor: downsamples the AudioContext's native sample rate to
- * 16 kHz mono and converts Float32 samples to little-endian Int16 PCM, posting
- * each chunk to the main thread.
- *
- * The output contract — `audio/pcm`, 16000 Hz, mono, signed 16-bit LE — matches
- * what the live-voice runtime `start` frame declares.
- *
- * This file runs on the audio render thread, so it only references the
- * `AudioWorkletProcessor` globals available there — no DOM, no app imports.
- * That isolation is why `TARGET_SAMPLE_RATE` is hardcoded here rather than
- * imported: it MUST stay in sync with the canonical `LIVE_VOICE_AUDIO_FORMAT`
- * in `protocol.ts` (`sampleRate: 16000`).
- *
- * Reference: https://developer.mozilla.org/en-US/docs/Web/API/AudioWorkletProcessor
- */
-
 // Mirror of LIVE_VOICE_AUDIO_FORMAT.sampleRate in protocol.ts (see docblock).
 const TARGET_SAMPLE_RATE = 16000;
 
@@ -52,11 +35,6 @@ declare const AudioWorkletProcessor: {
  */
 class PcmDownsampleProcessor extends AudioWorkletProcessor {
   private readonly ratio = sampleRate / TARGET_SAMPLE_RATE;
-  // The next fractional sample position to read, expressed relative to the
-  // start of the *current* render quantum. After each block we subtract the
-  // block length so the offset carries forward into the next block. It stays
-  // in [0, ratio) — never negative — so we never read before the buffer start
-  // (which would inject artificial zeros) and never skip boundary samples.
   private readOffset = 0;
 
   process(inputs: Float32Array[][]): boolean {

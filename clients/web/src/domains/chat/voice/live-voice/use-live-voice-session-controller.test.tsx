@@ -1,18 +1,3 @@
-/**
- * Tests for `useLiveVoiceSessionController` — the persistent (layout-mounted)
- * owner of the live-voice session controller.
- *
- * Uses the shared fakes from `live-voice-fakes.test-helper.ts` so no
- * WebSocket, microphone, or AudioContext is touched. The controller renders
- * nothing; everything is asserted through the store seams it maintains
- * (`starter`, per-session `controls`, session state).
- *
- * The load-bearing property is lifetime: consumers (composer, pill) come and
- * go with navigation while the controller stays mounted, so a session driven
- * entirely through the store must keep running until the controller itself
- * unmounts (leaving the chat layout) or `controls.stop()` fires.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -56,14 +41,6 @@ mock.module("@/runtime/native-audio-session", () => ({
   },
 }));
 
-// Spread over the real module rather than listing three exports, because
-// `mock.module` replaces a module *wholesale*: anything the controller's graph
-// imports from here and this factory omits fails to resolve at import time, as
-// a `SyntaxError` naming an export that plainly does exist. The graph grows on
-// its own — the island's control handler reaching `confirmation-actions` pulled
-// in `api/messages`, and with it `detectClientOs` — so enumerating exports here
-// makes an unrelated import a test failure. Only the three platform predicates
-// need to be steerable; the rest should behave normally.
 const actualPlatformDetection = await import("@/runtime/platform-detection");
 
 // Voice entry preflights readiness before a session opens; stub it ready so
@@ -488,10 +465,6 @@ describe("re-draining on an assistant switch", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Session lifetime — the reason the controller lives in the layout
-// ---------------------------------------------------------------------------
-
 describe("session lifetime", () => {
   test("session keeps running while store consumers (composer, pill) mount and unmount around it", async () => {
     const h = renderPersistentController();
@@ -525,7 +498,7 @@ describe("session lifetime", () => {
     expect(h.lastCapture().shutdownCount).toBe(1);
   });
 
-  test("starter survives session teardown — a second session can start after the first ends", async () => {
+  test("starter survives session teardown - a second session can start after the first ends", async () => {
     const h = renderPersistentController();
     await startListeningViaStarter(h, "conv-1");
     await act(async () => {
@@ -556,10 +529,6 @@ describe("session lifetime", () => {
     expect(useLiveVoiceStore.getState().starter).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Native audio session — held for exactly the span of a voice session
-// ---------------------------------------------------------------------------
 
 describe("native audio session", () => {
   // The regression guard. Activating our own AVAudioSession alongside the one

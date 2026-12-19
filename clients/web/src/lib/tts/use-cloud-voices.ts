@@ -1,16 +1,3 @@
-/**
- * Fetches the cloud TTS voice catalog. Fetch-only: the cloud is the single
- * source of truth for offered voices and the default, so until the catalog
- * loads (or when it fails) `voices` is empty and pickers render nothing rather
- * than a stale local list.
- *
- * Read straight from the cloud, for callers that have a platform session. The
- * daemon's managed-voices proxy is gone with the managed (Cadet) speech
- * provider, so there is no assistant-scoped transport anymore — callers that
- * can't reach the cloud (self-hosted, gateway-only) get an empty catalog and
- * pickers render nothing.
- */
-
 import { useQuery } from "@tanstack/react-query";
 
 import { dial } from "@/lib/dial";

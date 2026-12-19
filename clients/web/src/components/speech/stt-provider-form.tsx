@@ -38,24 +38,6 @@ import { SelectTriggerRow } from "@/components/speech/select-trigger-row";
 import { SttLanguagePickerModal } from "@/components/speech/stt-language-picker-modal";
 import { useSttLanguageSelection } from "@/components/speech/use-stt-language-selection";
 
-/**
- * The speech-to-text provider + API key form: provider choice, key entry, and
- * the writes that activate them — the CES credential write and the
- * `services.stt` config PATCH, with the provider-mapping rules those depend on.
- *
- * Renders bare, with no card or section chrome, so each caller supplies its
- * own: Settings → AI wraps it in a `ByoServiceCard`, the live-voice first-run
- * card renders it as a section of its modal.
- */
-
-/**
- * How the daemon addresses each card provider: `provider` is the
- * `services.stt.provider` value (the card id and daemon id differ for
- * Whisper), and `credentialService` is the CES namespace for its key.
- * Client-only providers (macOS native dictation) are absent — they never
- * touch the daemon. `cadet` authenticates via the cloud connection, so
- * it has no credential service of its own.
- */
 const STT_DAEMON_PROVIDER: Record<
   string,
   { provider: string; credentialService?: string }
@@ -79,26 +61,10 @@ const CARD_ID_BY_DAEMON_PROVIDER: Record<string, string> = {
   "local-whisper": "local-whisper",
 };
 
-/**
- * Fallback provider, as both a card id and a daemon id. Mirrors the daemon's
- * `services.stt.provider` schema default. Deliberately not `providers[0]` —
- * the dropdown leads with Cadet, and an unconfigured client must not claim
- * the cloud provider on its own.
- */
 const DEFAULT_PROVIDER_ID = "deepgram";
 
 export interface SttProviderFormProps {
-  /**
-   * Assistant to configure. Defaults to the active assistant — pass it
-   * explicitly from surfaces bound to a specific chat (the voice first-run
-   * card), where the two can diverge.
-   */
   assistantId?: string;
-  /**
-   * Hide the built-in Save. The parent renders its own and drives it through
-   * the handle from `onSaveStateChange` — used where several provider forms
-   * share one Save.
-   */
   hideSaveButton?: boolean;
   /**
    * Hide the "where do I get a key" guide. Set where the surrounding surface
@@ -133,9 +99,6 @@ export function SttProviderForm({
   );
   const defaultProviderId = DEFAULT_PROVIDER_ID;
 
-  // Seed the provider from the daemon's live config so a Save doesn't clobber a
-  // provider configured elsewhere (CLI/other client) when localStorage is stale
-  // — including daemon providers the static dropdown can't represent.
   const { data: daemonConfig } = useQuery({
     ...configGetOptions({ path: { assistant_id: assistantId } }),
     staleTime: 30_000,
@@ -145,9 +108,6 @@ export function SttProviderForm({
   const daemonStt = daemonConfig?.services?.stt as
     | { provider?: string; mode?: string }
     | undefined;
-  // A config written by the legacy mode toggle marks managed via `mode` while
-  // `provider` holds the BYOK restore value — the daemon routes it to Cadet,
-  // so the form must render it as Cadet too.
   const daemonSttProvider =
     daemonStt?.mode === "managed" ? "cadet" : daemonStt?.provider;
 
@@ -205,14 +165,6 @@ export function SttProviderForm({
   const [providerHasKey, setProviderHasKey] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Self-heal a stored native choice this build can't honor: the visual
-  // fallback alone would leave localStorage pointing at a provider the
-  // renderer can't use, and since draft and initial both coerce to the
-  // fallback, Save stays disabled and could never persist the correction.
-  // ONLY the capability-dependent native id is corrected — legacy aliases
-  // like "whisper" must survive untouched for normalizeSttProviderId() /
-  // migrateLegacyLocalSttSettings() in stt-api.ts to map at transcribe
-  // time. Both deps are set-once, so this runs only on mount.
   useEffect(() => {
     const stored = getLocalSetting(LS_STT_PROVIDER, defaultProviderId);
     if (
@@ -286,14 +238,6 @@ export function SttProviderForm({
         }
       }
 
-      // Write `provider` only when the user changed it, or when the daemon has
-      // none stored. Otherwise let the deep-merge preserve what is there — it
-      // may be a provider the dropdown can't represent (e.g. google-gemini via
-      // CLI) that the fallback would silently overwrite.
-      //
-      // Leaving Cadet for the client-only native choice still has to write:
-      // that choice has no daemon mapping, so without it the daemon would stay
-      // on Cadet and a refetch would snap the dropdown back.
       const leavingCadet =
         daemonSttProvider === "cadet" && draftProvider !== "cadet";
       const writeProvider =

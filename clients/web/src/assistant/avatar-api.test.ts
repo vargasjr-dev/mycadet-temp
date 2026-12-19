@@ -1,17 +1,3 @@
-/**
- * Tests for `fetchAvatarState` and the `isAvatarState` type guard.
- *
- * Spies on `client.get` rather than `mock.module`-ing the whole SDK,
- * matching the pattern in `compaction-trail-fetch.test.ts` — keeps the
- * module registry clean for sibling test files.
- *
- * What's pinned:
- *   - The guard accepts every valid `kind` and rejects malformed payloads.
- *   - A 200 `{ kind: "none" }` is a VALID state, not `null`.
- *   - `fetchAvatarState` returns `null` only on transport failure (network
- *     throw, non-2xx, or a payload that fails validation).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { client } from "@/generated/daemon/client.gen";
@@ -209,11 +195,6 @@ describe("fetchAvatarImageUrlResult", () => {
 
     const result = await fetchAvatarImageUrlResult("asst-1");
 
-    // Regression guard: the image must be fetched through the daemon client
-    // (the instance spied on here), not the cloud `api` client. The latter
-    // issues a relative `/v1/...` URL that the dev proxy forwards to a
-    // different — and locally absent — backend, so the request never reaches
-    // the daemon and the avatar silently falls back to the default character.
     expect(captured?.url).toBe(
       "/v1/assistants/{assistant_id}/workspace/file/content",
     );

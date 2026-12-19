@@ -154,9 +154,6 @@ describe("CardSurface", () => {
   });
 
   test("degrades to the plain card body when task_progress steps is not an array", () => {
-    // Shape observed from MiniMax M3: arrays wrapped as { item: [...] }.
-    // This fails isTaskProgressSurface, and there are no counters either —
-    // the card must not render a meaningless "0 / 0 tasks" bar.
     const rendered = renderToStaticMarkup(
       <CardSurface
         surface={surface({

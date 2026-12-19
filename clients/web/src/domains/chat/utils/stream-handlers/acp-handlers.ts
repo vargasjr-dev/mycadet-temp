@@ -25,11 +25,6 @@ export function handleAcpSessionSpawned(event: AcpSessionSpawnedEvent): void {
 
 export function handleAcpSessionUpdate(event: AcpSessionUpdateEvent): void {
   const store = useAcpRunStore.getState();
-  // Replay de-dupe gates only on real daemon seqs. Older assistants may omit
-  // `seq`; pass those through untouched so the store appends them without
-  // deduping and without advancing the high-water mark (its documented seqless
-  // contract) — otherwise two seqless chunks sharing a receive timestamp would
-  // collide and the second would be dropped.
   const seq = event.seq;
   if (typeof seq === "number") {
     const hwm = store.highWaterMark.get(event.acpSessionId);
