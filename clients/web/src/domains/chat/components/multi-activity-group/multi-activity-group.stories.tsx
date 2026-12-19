@@ -34,7 +34,7 @@ function makeToolCall(
 /**
  * Default, no-op pass-through props so each story only has to supply the
  * `toolCalls` (and optionally `items`). The group renders as an inline header
- * that opens the activity-steps side panel on click — see the
+ * that opens the activity-steps side panel on click - see the
  * `Chat/ActivityStepsPanel` stories for the timeline itself.
  */
 function baseProps(
@@ -59,7 +59,7 @@ function toolCallsFromItems(items: ToolCallCardItem[]): ChatMessageToolCall[] {
 /**
  * Story harness standing in for the chat layout's right drawer: renders the
  * group on the left and, when clicking its header opens the activity-steps
- * view in the viewer store, mounts the real `ActivityStepsPanel` beside it —
+ * view in the viewer store, mounts the real `ActivityStepsPanel` beside it -
  * so the full header → side panel → drill-in flow works inside Storybook.
  * Resets the store on mount so every story starts with the panel closed.
  */
@@ -103,11 +103,11 @@ export default meta;
 type Story = StoryObj<typeof MultiActivityGroup>;
 
 // ---------------------------------------------------------------------------
-// Interleaved thinking + tool variants — the merged activity-run cases.
+// Interleaved thinking + tool variants - the merged activity-run cases.
 //
 // `MultiActivityGroup` is strictly for runs with MORE THAN ONE activity. A lone
 // single tool (or lone thinking step) renders as the inline `SingleActivity`
-// link instead — see that component's stories for the single-step cases.
+// link instead - see that component's stories for the single-step cases.
 // ---------------------------------------------------------------------------
 
 /**
@@ -216,12 +216,12 @@ export const LongThinkingHeader: Story = {
 };
 
 // ---------------------------------------------------------------------------
-// Status / tool-kind variants — shown inside a multi-activity run, since a lone
+// Status / tool-kind variants - shown inside a multi-activity run, since a lone
 // single (non-web) tool renders as the inline `SingleActivity` link, not this
 // card.
 // ---------------------------------------------------------------------------
 
-/** A failing tool within a run — exercises the error header chrome. */
+/** A failing tool within a run - exercises the error header chrome. */
 export const ErrorTool: Story = {
   render: () => {
     const items: ToolCallCardItem[] = [
@@ -246,7 +246,7 @@ export const ErrorTool: Story = {
   },
 };
 
-/** A skill step within a run — exercises the skill glyph + label. */
+/** A skill step within a run - exercises the skill glyph + label. */
 export const SkillTool: Story = {
   render: () => {
     const items: ToolCallCardItem[] = [
@@ -271,8 +271,8 @@ export const SkillTool: Story = {
 /**
  * A LONE purely-web `web_search` group (exactly one web tool call). The
  * dispatcher routes this through the inline, expand-in-place `SingleActivity`
- * web link — "Web Search | <rotating WebsiteCarousel>" that expands to the
- * favicon result row in place — rather than a boxed card. Grouped (2+) web
+ * web link - "Web Search | <rotating WebsiteCarousel>" that expands to the
+ * favicon result row in place, rather than a boxed card. Grouped (2+) web
  * goes through the unified bare activity card instead (see
  * {@link GroupedWebSearch}). The favicon chips + carousel header derive from
  * the call's `activityMetadata.webSearch`.
@@ -299,7 +299,7 @@ export const WebSearch: Story = {
               },
               {
                 rank: 2,
-                title: "Toronto Time — Time Zone Converter",
+                title: "Toronto Time - Time Zone Converter",
                 url: "https://time.is/Toronto",
                 domain: "time.is",
               },
@@ -314,7 +314,7 @@ export const WebSearch: Story = {
 /**
  * A GROUPED purely-web group: TWO `web_search` calls. Unlike the lone case,
  * this renders through the unified bare `MultiActivityGroup` card with the
- * favicon-timeline expanded body — one `web_search` step per call grouped under
+ * favicon-timeline expanded body - one `web_search` step per call grouped under
  * a single phase header.
  */
 export const GroupedWebSearch: Story = {
@@ -354,7 +354,7 @@ export const GroupedWebSearch: Story = {
             results: [
               {
                 rank: 1,
-                title: "Toronto, ON — 7 Day Forecast",
+                title: "Toronto, ON - 7 Day Forecast",
                 url: "https://weather.gc.ca/city/pages/on-143_metric_e.html",
                 domain: "weather.gc.ca",
               },
@@ -371,7 +371,7 @@ export const GroupedWebSearch: Story = {
 // ---------------------------------------------------------------------------
 
 /**
- * A run with a still-running tool: the header renders no status icon — the
+ * A run with a still-running tool: the header renders no status icon - the
  * carousel title carries the loading signal via the avatar-tinted shimmer
  * sweep (`StreamingShimmerText`).
  */

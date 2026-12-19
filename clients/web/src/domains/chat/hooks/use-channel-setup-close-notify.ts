@@ -8,8 +8,8 @@ import { useViewerStore } from "@/stores/viewer-store";
 /**
  * Fires the channel-setup close auto-notify when the setup drawer goes away.
  *
- * Watches wizard *visibility* — `mainView === "channel-setup"` with a payload
- * set — via a direct store subscription rather than render-path selectors, so
+ * Watches wizard *visibility* - `mainView === "channel-setup"` with a payload
+ * set - via a direct store subscription rather than render-path selectors, so
  * every store transition is observed no matter which React tree (or route)
  * triggered it: the DetailShell X / Close button / Escape / save-success
  * auto-close (all funnel through `closeChannelSetup`), another right-hand
@@ -18,7 +18,7 @@ import { useViewerStore } from "@/stores/viewer-store";
  * always-mounted layer (RootLayout). The standalone Contacts/Settings setup
  * flow never touches the viewer store, so it can't trigger a notify.
  *
- * Narrow viewports are excluded here: there the drawer close is a hand-off —
+ * Narrow viewports are excluded here: there the drawer close is a hand-off -
  * ChatContentLayout's mobile fallback redirects to the Contacts setup page
  * and sends the distinct hand-off signal itself (see
  * `notifyChannelSetupHandedOff`), so a dismissal notify would be wrong.

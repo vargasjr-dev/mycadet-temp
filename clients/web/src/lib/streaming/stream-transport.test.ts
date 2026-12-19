@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 // ---------------------------------------------------------------------------
-// Module mocks — registered before the subject module is imported.
+// Module mocks - registered before the subject module is imported.
 // ---------------------------------------------------------------------------
 
 // Controllable reconnect cursor so the reconnect-URL tests can exercise
@@ -97,7 +97,7 @@ describe("subscribeEvents idle watchdog", () => {
           capturedSignals.push(signal);
         }
 
-        // A body that never produces any bytes — the watchdog is the
+        // A body that never produces any bytes - the watchdog is the
         // only thing that can break this stream out of its read.
         const body = new ReadableStream({
           start() {
@@ -151,7 +151,7 @@ describe("subscribeEvents idle watchdog", () => {
     // sits between the two. Arming the watchdog before onReconnect
     // resolves would charge that reconcile time against the timeout
     // and could abort the new attempt before any SSE traffic ever
-    // started — burning the reconnect budget on a recoverable
+    // started - burning the reconnect budget on a recoverable
     // connection.
     let fetchCallCount = 0;
     const signalAbortedAtFetchStart: boolean[] = [];
@@ -165,7 +165,7 @@ describe("subscribeEvents idle watchdog", () => {
         return new Response(
           new ReadableStream({
             start() {
-              // Stall — force the watchdog to fire and trigger reconnect.
+              // Stall - force the watchdog to fire and trigger reconnect.
             },
           }),
           { status: 200, headers: { "Content-Type": "text/event-stream" } },
@@ -195,7 +195,7 @@ describe("subscribeEvents idle watchdog", () => {
 
       expect(fetchCallCount).toBeGreaterThanOrEqual(2);
       // The signal each attempt receives must not already be aborted
-      // at the moment the SDK initiates its fetch — if it were, the
+      // at the moment the SDK initiates its fetch - if it were, the
       // watchdog would have charged the onReconnect window against
       // its budget and aborted the attempt before the stream could
       // produce any traffic.
@@ -218,7 +218,7 @@ describe("subscribeEvents idle watchdog", () => {
         new Response(
           new ReadableStream({
             start() {
-              // Stall — force the watchdog to fire.
+              // Stall - force the watchdog to fire.
             },
           }),
           { status: 200, headers: { "Content-Type": "text/event-stream" } },
@@ -260,7 +260,7 @@ describe("subscribeEvents idle watchdog", () => {
 
   test("records wasTurnSending + liveness counters in diagnostics and breadcrumb so user-harming vs benign stalls are distinguishable", async () => {
     // wasTurnSending splits stalls into two populations: in-flight
-    // turn (user-harming — visible blank screen) vs idle stream
+    // turn (user-harming - visible blank screen) vs idle stream
     // (benign). The liveness counters further split by whether
     // vembda was alive: "vembda alive, daemon silent" vs "server
     // never responded" vs "stream died mid-turn".
@@ -269,7 +269,7 @@ describe("subscribeEvents idle watchdog", () => {
         new Response(
           new ReadableStream({
             start() {
-              // Stall — force the watchdog to fire.
+              // Stall - force the watchdog to fire.
             },
           }),
           { status: 200, headers: { "Content-Type": "text/event-stream" } },
@@ -287,7 +287,7 @@ describe("subscribeEvents idle watchdog", () => {
         reconnectBaseDelayMs: 10,
         // Caller supplies a synchronous snapshot of turn state at
         // watchdog-fire time. Returning true here models a stall
-        // during an in-flight turn — the user-harming case.
+        // during an in-flight turn - the user-harming case.
         getActiveTurnSending: () => true,
       },
     );
@@ -387,7 +387,7 @@ describe("subscribeEvents idle watchdog", () => {
               controller.enqueue(
                 encoder.encode('event: token\ndata: "hello"\n\n'),
               );
-              // Now stall — let the watchdog fire.
+              // Now stall - let the watchdog fire.
             },
           }),
           { status: 200, headers: { "Content-Type": "text/event-stream" } },
@@ -443,7 +443,7 @@ describe("subscribeEvents idle watchdog", () => {
         new Response(
           new ReadableStream({
             start() {
-              // Stall — force the watchdog to fire.
+              // Stall - force the watchdog to fire.
             },
           }),
           { status: 200, headers: { "Content-Type": "text/event-stream" } },
@@ -491,8 +491,8 @@ describe("subscribeEvents idle watchdog", () => {
     // recoverable error path as a watchdog stall in telemetry.
     // Verifies that clearing the watchdog when the for-await loop
     // exits prevents that false attribution.
-    // Every attempt errors after ~50ms — earlier than the 100ms
-    // idle deadline — so the watchdog should never legitimately
+    // Every attempt errors after ~50ms - earlier than the 100ms
+    // idle deadline, so the watchdog should never legitimately
     // fire under test. With the fix in place, the timer is cleared
     // when the for-await loop exits, before the reconnect backoff
     // window opens; without it, the timer would fire mid-backoff
@@ -544,7 +544,7 @@ describe("subscribeEvents idle watchdog", () => {
       expect(causes[0]).toBe("error");
 
       // No sse_watchdog_fired diagnostic should have been recorded
-      // for this subscription — every fetch errored before its
+      // for this subscription - every fetch errored before its
       // watchdog deadline, so any fire is from a stale timer.
       const newEvents = getLifecycleDiagnosticsEvents().slice(eventCountBefore);
       const fires = newEvents.filter(
@@ -634,7 +634,7 @@ describe("subscribeEvents idle watchdog", () => {
       return new Response(
         new ReadableStream({
           start() {
-            // Never produce bytes — force the watchdog to fire.
+            // Never produce bytes - force the watchdog to fire.
           },
         }),
         {
@@ -714,7 +714,7 @@ describe("subscribeEvents onStreamOpen / onStreamClose", () => {
     );
 
     // The handle is returned synchronously while the fetch is still in
-    // flight — neither signal may have fired yet.
+    // flight - neither signal may have fired yet.
     expect(onStreamOpen).not.toHaveBeenCalled();
 
     try {
@@ -728,7 +728,7 @@ describe("subscribeEvents onStreamOpen / onStreamClose", () => {
 
   test("does not fire onStreamClose for a connect that opens but never receives a frame", async () => {
     // A 200 response whose body closes immediately with no frames: no
-    // proof of liveness, so it must never read as connected — and the
+    // proof of liveness, so it must never read as connected, and the
     // paired close must not fire either.
     globalThis.fetch = mock(async () => {
       return new Response(

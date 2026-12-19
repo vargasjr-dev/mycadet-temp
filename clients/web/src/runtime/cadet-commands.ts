@@ -20,7 +20,7 @@ import type { CadetCommand } from "@mycadet/ipc-contract";
  * memoize).
  *
  * Handlers receive the full command object. Payload-free commands can
- * still use `() => void` — TypeScript's function compatibility rules
+ * still use `() => void` - TypeScript's function compatibility rules
  * allow functions with fewer parameters to satisfy a wider signature.
  */
 export type CommandHandlers = Partial<

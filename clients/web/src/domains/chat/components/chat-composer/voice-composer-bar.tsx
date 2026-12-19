@@ -13,7 +13,7 @@ import { useTranslation } from "@/i18n";
  * capsule the header pill wears. The two radii carry a meaning: the pill is
  * round because it appears on pages the session did not start on and has to
  * read as "not from here", a visitor from another thread. On the session's own
- * conversation there is nothing foreign to announce — the bar belongs to the
+ * conversation there is nothing foreign to announce - the bar belongs to the
  * composer it is stacked on, so it takes that card's corners and the two read
  * as one control area. That is per width, not once: the card is a deep pill at
  * mobile widths, and the bar wears the pill's radius there.
@@ -46,7 +46,7 @@ import { useTranslation } from "@/i18n";
  * **Returning to the room is the band itself**, not a fourth icon: tapping the
  * centre reopens it. That region is the bar's largest by a wide margin, and
  * "show me the session again" is the most likely thing to want from a minimized
- * one, so it gets the target that needs no aim — the same trade the title-bar
+ * one, so it gets the target that needs no aim - the same trade the title-bar
  * pill already makes with its own centre.
  *
  * Purely presentational: the composer observes the live-voice store and wires
@@ -115,11 +115,11 @@ export interface VoiceComposerBarProps {
    * turn the mic is silent for, exactly as the room's two bands do.
    */
   getOutputAmplitude: () => number;
-  /** Whether the mic is muted — drives the left-side mute toggle. */
+  /** Whether the mic is muted - drives the left-side mute toggle. */
   muted: boolean;
   /** Toggle the mic mute without ending the session. */
   onToggleMute: () => void;
-  /** Red ✕ — end the voice session. */
+  /** Red ✕ - end the voice session. */
   onEnd: () => void;
   /** Whether the assistant's audio is muted. Drives the right-side toggle. */
   outputMuted: boolean;
@@ -139,7 +139,7 @@ export interface VoiceComposerBarProps {
   /**
    * The room's fill and its foreground tones. Null until the session
    * assistant's avatar resolves, which is when the bar holds the app's own
-   * lift surface instead — so it changes color once rather than flashing
+   * lift surface instead, so it changes color once rather than flashing
    * through the ambient dark.
    */
   paint?: VoiceSurfacePaint | null;
@@ -264,14 +264,14 @@ export function VoiceComposerBar({
 
           It is the bar's largest region by a wide margin, sitting between two
           clusters of 16px icons, so making it the target for the single most
-          likely thing to want from a minimized session — see it again — beats
+          likely thing to want from a minimized session (see it again) beats
           a fourth icon competing for the same rail. The same reasoning the
           title-bar pill already follows for its own centre.
 
           A real `button`, not a click handler on the band: this is the one
           affordance here with no glyph to announce it, so it needs a role and
           a name or it exists for pointers only. Inert in pop-out windows,
-          where there is no room to open — a `div` then, rather than a button
+          where there is no room to open - a `div` then, rather than a button
           that does nothing. */}
       {onExpand ? (
         <button

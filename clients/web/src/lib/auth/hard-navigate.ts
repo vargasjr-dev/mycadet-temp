@@ -2,7 +2,7 @@
  * Navigate by replacing the current page, destroying the JS context.
  *
  * Logout MUST use this instead of React Router's `navigate()`.
- * `navigate()` is an SPA transition — it swaps route components but
+ * `navigate()` is an SPA transition - it swaps route components but
  * preserves the entire JavaScript execution context: every Zustand
  * module-level singleton, every closure, every module variable.
  * `window.location.replace()` triggers a full page load, which is
@@ -14,7 +14,7 @@
  * This is the standard pattern used by GitHub, Slack, and other
  * production SPAs for logout. React Router intentionally does not
  * provide a "destroy everything" helper because SPA routers are
- * designed to preserve state across navigations — for logout,
+ * designed to preserve state across navigations - for logout,
  * preservation is the problem.
  *
  * References:

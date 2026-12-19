@@ -2,11 +2,11 @@
  * Zustand store for the app share/deploy lifecycle.
  *
  * Owns the in-flight UI state for two operations:
- * - **Share** — export an app to a `.cadet` bundle.
- * - **Deploy** — publish an app to Vercel (with an intermediate token
+ * - **Share** - export an app to a `.cadet` bundle.
+ * - **Deploy** - publish an app to Vercel (with an intermediate token
  *   dialog when the org doesn't yet have a Vercel token stored).
  *
- * Used by both the chat-page app viewer and the library page — lives
+ * Used by both the chat-page app viewer and the library page - lives
  * in `stores/` because it is cross-domain shared state.
  *
  * Reference: {@link https://zustand.docs.pmnd.rs/}
@@ -224,7 +224,7 @@ const useDeployStoreBase = create<DeployStore>()((set, get) => ({
 
   /**
    * Restore deploy/share state to its initial value. Does NOT reset viewer
-   * state — that lives in `useViewerStore` and has its own `reset()`.
+   * state - that lives in `useViewerStore` and has its own `reset()`.
    * Callers that want a full UI reset should call both.
    */
   reset: () => set({ ...INITIAL_STATE }),

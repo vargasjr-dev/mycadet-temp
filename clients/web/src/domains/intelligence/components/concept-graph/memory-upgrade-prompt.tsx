@@ -4,8 +4,8 @@
  * leaving the user at a dead end. The copy decision itself lives in
  * `memory-unavailable-copy.ts`; this renders it and wires the two exits.
  *
- * The v3 migration is a real reform of memory the assistant can't regenerate —
- * it inspects the corpus, stages the rewrite and verifies it before cutover —
+ * The v3 migration is a real reform of memory the assistant can't regenerate -
+ * it inspects the corpus, stages the rewrite and verifies it before cutover -
  * so the CTA hands the job to the assistant in chat rather than flipping
  * `memory.v3.live` from a button.
  */
@@ -28,7 +28,7 @@ import {
 export interface MemoryUpgradePromptProps {
   assistantId: string;
   /** Opens a fresh chat seeded with a message. Without it, the upgrade CTA is
-   * hidden — the surface still explains the situation, it just can't hand the
+   * hidden - the surface still explains the situation, it just can't hand the
    * job off. */
   onOpenThread?: (message: string) => void;
 }
@@ -105,7 +105,7 @@ export function MemoryUpgradePrompt({
     );
   } else if (copy.action === "settings" && onOpenThread && seed) {
     // The Memory toggle used to live on the flag-gated Developer page's
-    // Memory tab; with developer mode retired, hand it to the assistant —
+    // Memory tab; with developer mode retired, hand it to the assistant -
     // which can set `memory.enabled` regardless of which settings pages
     // this user can see.
     action = (

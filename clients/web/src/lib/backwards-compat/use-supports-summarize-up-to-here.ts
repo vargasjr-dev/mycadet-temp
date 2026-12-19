@@ -4,12 +4,12 @@
  * Cadet 0.10.8 added `POST /v1/conversations/summarize` (the
  * endpoint that summarizes a conversation's working memory up to a chosen
  * message). Older assistants 404 that route, so the web app hides the
- * per-message hover / long-press "Summarize up to here" affordance — the
+ * per-message hover / long-press "Summarize up to here" affordance - the
  * transcript renders exactly as it did before the feature, with no action
  * to invoke and no error surfaced.
  *
  * This is a write action: the endpoint mutates the assistant's live
- * context. It gates at the callback source in `active-chat-view.tsx` —
+ * context. It gates at the callback source in `active-chat-view.tsx` -
  * with the gate `false` no `onSummarizeUpToHere` is provided, so the
  * hover button and long-press sheet item never render and the confirm
  * dialog is unreachable. A render hook (not the `assistantSupports`

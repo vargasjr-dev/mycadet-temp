@@ -35,7 +35,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
 const GLOBAL_STREAM_EVENT_TYPE_NAMES = [
   "conversation_title_updated",
   "notification_intent",
-  // Client directive to open a settings tab — carries no `conversationId`
+  // Client directive to open a settings tab - carries no `conversationId`
   // (daemon emits `{ type, tab }`), so the conversation-id gate would
   // otherwise drop it before it reached `handleNavigateSettings`.
   "navigate_settings",
@@ -52,11 +52,11 @@ const GLOBAL_STREAM_EVENT_TYPE_NAMES = [
   "disk_pressure_status_changed",
   // Workspace-wide resource-pressure broadcast, no `conversationId`.
   "resource_pressure_status_changed",
-  // App source-file change broadcast — carries an `appId`, not a
+  // App source-file change broadcast - carries an `appId`, not a
   // `conversationId`; clients re-read the app on receipt.
   "app_files_changed",
   "home_feed_updated",
-  // Workspace-scoped prompt — the `contacts/prompt` IPC route fires it
+  // Workspace-scoped prompt - the `contacts/prompt` IPC route fires it
   // from settings or skill flows that have no conversation binding, so
   // the wire payload has no `conversationId` and the conversation gate
   // would drop it.
@@ -71,7 +71,7 @@ const GLOBAL_STREAM_EVENT_TYPE_NAMES = [
   // store, not by the parent stream's `conversationId`. They carry
   // `parentConversationId` (spawn) or nothing (`subagent_status_changed`) at the
   // top level, so the conversation-id gate would otherwise drop them as
-  // "missing conversationId" — which silently breaks the live inline subagent
+  // "missing conversationId", which silently breaks the live inline subagent
   // card (it only reappeared after a history reload). Treat them as global so
   // they always reach `handleSubagentSpawned` / `handleSubagentStatusChanged` /
   // `handleSubagentEvent`.
@@ -91,14 +91,14 @@ const GLOBAL_STREAM_EVENT_TYPE_NAMES = [
   // Background-tool lifecycle events route by their `id` into the global
   // background-task store. They carry a top-level `conversationId`, but gating
   // them on the active conversation would drop a `background_tool_completed`
-  // that fires while the user is viewing a different conversation — leaving the
+  // that fires while the user is viewing a different conversation - leaving the
   // task to be mis-settled as "cancelled" by rehydration's `retireMissing` on
   // return. Treat them as global (like subagent/acp) so completions always
   // reach `handleBackgroundToolCompleted`.
   "background_tool_started",
   "background_tool_completed",
   // Service-group upgrade lifecycle events are app-wide broadcasts with no
-  // top-level `conversationId` — they announce a daemon restart affecting every
+  // top-level `conversationId` - they announce a daemon restart affecting every
   // client, not a single conversation. Treat them as global so the
   // conversation-id gate doesn't drop them as "missing conversationId".
   "service_group_update_starting",
@@ -114,13 +114,13 @@ const GLOBAL_STREAM_EVENT_TYPE_NAMES = [
   // gate them as global.
   "bookmark.created",
   "bookmark.deleted",
-  // Contacts-table invalidation broadcast — carries no `conversationId`; clients
+  // Contacts-table invalidation broadcast - carries no `conversationId`; clients
   // refetch their contact list on receipt.
   "contacts_changed",
-  // Skill install/enable state-change broadcast — carries no `conversationId`;
+  // Skill install/enable state-change broadcast - carries no `conversationId`;
   // clients refetch their skill list on receipt.
   "skills_state_changed",
-  // Host UI-snapshot proxy instructions — carry no `conversationId`; they target
+  // Host UI-snapshot proxy instructions - carry no `conversationId`; they target
   // the desktop client, not a conversation.
   "host_ui_snapshot_request",
   "host_ui_snapshot_cancel",
@@ -138,19 +138,19 @@ const GLOBAL_STREAM_EVENT_TYPE_NAMES = [
   // app-wide, not conversation-scoped.
   "heartbeat_conversation_created",
   // Settings/config broadcasts (client-setting push, config.json change, sounds
-  // change) carry no `conversationId` — they're app-wide, not conversation-scoped.
+  // change) carry no `conversationId` - they're app-wide, not conversation-scoped.
   "client_settings_update",
   "config_changed",
   "sounds_config_updated",
-  // Integration/cloud lifecycle broadcasts — OAuth-connect completion,
-  // cloud login prompt, and cloud disconnect notice — are app-wide and
+  // Integration/cloud lifecycle broadcasts - OAuth-connect completion,
+  // cloud login prompt, and cloud disconnect notice - are app-wide and
   // carry no `conversationId`, so gate them as global.
   "oauth_connect_result",
   "show_cloud_login",
   "cloud_disconnected",
   // Notification-created broadcasts and recording lifecycle instructions are not
   // tied to the active conversation stream (they carry no top-level
-  // `conversationId`, or — for notification_conversation_created — announce a
+  // `conversationId`, or (for notification_conversation_created) announce a
   // *different* conversation), so gate them as global rather than through the
   // conversation-id filter.
   "notification_conversation_created",
@@ -326,7 +326,7 @@ export function shouldReturnToBackground(c: Conversation): boolean {
   );
 }
 
-// Shallow per-field equality check — used to skip re-renders when an identity
+// Shallow per-field equality check - used to skip re-renders when an identity
 // refetch returns an unchanged value (common on SSE bursts triggered by
 // tool-driven IDENTITY.md edits).
 
@@ -393,8 +393,8 @@ export function attachConfirmationToToolCall(
  * pending-interactions registry at render time, so on a cold reconnect (or a
  * reopen after the live event buffer aged out) the prompt rides the snapshot
  * rather than a replayed `confirmation_request` event. Returns the prompt
- * projected into the interaction-store shape — with `toolUseId` set to the
- * carrying tool call so the inline card restores on the right chip — or null
+ * projected into the interaction-store shape - with `toolUseId` set to the
+ * carrying tool call so the inline card restores on the right chip, or null
  * when no tool call is awaiting a decision. Scans latest-first since the
  * outstanding prompt is on the most recent tool call.
  */
@@ -422,8 +422,8 @@ export function extractWirePendingConfirmation(
  * pending-interactions registry at render time, so on a cold reconnect (or a
  * reopen after the live event buffer aged out) the prompt rides the snapshot
  * rather than a replayed `question_request` event. Returns the prompt
- * projected into the interaction-store shape — with `toolUseId` set to the
- * carrying tool call — or null when no tool call is awaiting an answer. Scans
+ * projected into the interaction-store shape - with `toolUseId` set to the
+ * carrying tool call, or null when no tool call is awaiting an answer. Scans
  * latest-first since the outstanding prompt is on the most recent tool call.
  * Mirrors {@link extractWirePendingConfirmation}.
  */

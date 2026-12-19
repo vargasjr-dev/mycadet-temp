@@ -54,7 +54,7 @@ export interface QuestionPromptCardProps {
 }
 
 /**
- * Paginated question prompt — one entry visible at a time, with chevrons to
+ * Paginated question prompt - one entry visible at a time, with chevrons to
  * page through and an inline Skip / Send footer. Local draft state survives
  * navigation so the user can revise prior answers freely.
  *
@@ -82,13 +82,13 @@ interface QuestionPromptBodyProps extends QuestionPromptCardProps {
 }
 
 /**
- * Presentational body of the question prompt — the option rows and the
+ * Presentational body of the question prompt - the option rows and the
  * always-visible inline free-text row, **without** a `<Card>` wrapper.
  *
  * Numeric badges on option rows (1..N) double as hotkey hints. The free-text
  * row is marked with a pencil icon instead of a number; the matching hotkey
  * (N+1) focuses the inline input. Numeric badges are hidden on coarse-pointer
- * (touch) devices — the pencil icon stays since it's iconography, not a
+ * (touch) devices - the pencil icon stays since it's iconography, not a
  * hotkey hint.
  *
  * ## Header
@@ -216,7 +216,7 @@ export function QuestionPromptBody({
     if (!currentEntry || isSubmitting) {
       return;
     }
-    // Skip only applies when there's no in-progress free text — otherwise
+    // Skip only applies when there's no in-progress free text - otherwise
     // the affordance is replaced by the Send button. We still gate it here
     // so the hotkey path can't sneak a skip past half-typed text.
     if (hasFreeText) {
@@ -332,7 +332,7 @@ export function QuestionPromptBody({
     setFreeTextDraft((prev) => ({ ...prev, [currentEntry.id]: value }));
   };
 
-  // Defensive empty-state render — never seen in production (upstream
+  // Defensive empty-state render - never seen in production (upstream
   // normalizes legacy single-question payloads to a one-element batch and
   // early-outs on truly empty payloads) but tests + malformed daemons should
   // not crash the page.

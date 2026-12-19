@@ -1,14 +1,14 @@
 /**
- * use-draft-persistence — keep the chat composer draft alive across reloads.
+ * use-draft-persistence - keep the chat composer draft alive across reloads.
  *
  * The composer's text lives in `composer-store` and is persisted to localStorage
  * only at discrete moments (conversation switch, assistant switch,
- * pull-to-refresh, send). A page reload — Vite HMR full reload, Cmd-R, or app
- * restart — hits none of those, so without this hook the in-progress draft is
+ * pull-to-refresh, send). A page reload - Vite HMR full reload, Cmd-R, or app
+ * restart - hits none of those, so without this hook the in-progress draft is
  * lost. This hook closes both ends of that gap:
  *
  * - **Debounced autosave** on every input change (survives a crash / force-quit).
- * - **Synchronous flush** on `pagehide` / `visibilitychange` → hidden — the path
+ * - **Synchronous flush** on `pagehide` / `visibilitychange` → hidden - the path
  *   a reload actually takes. `visibilitychange` also covers iOS/Capacitor, where
  *   `pagehide` is unreliable.
  * - **Cold-load restore**: when a conversation first becomes active, restore its
@@ -18,7 +18,7 @@
  * new chat's client-minted key is in the URL and is re-derived from it on load.
  * Nothing distinguishes that key by its shape.
  *
- * Self-contained — reads both stores directly, so it mounts once with no props.
+ * Self-contained - reads both stores directly, so it mounts once with no props.
  */
 
 import { useEffect, useRef } from "react";
@@ -49,7 +49,7 @@ export function useDraftPersistence(): void {
         clearTimeout(timer);
       }
       timer = setTimeout(() => {
-        // Only write when this conversation is still active — guards the switch
+        // Only write when this conversation is still active - guards the switch
         // race (never persist conversation B's text under conversation A).
         if (
           key &&
@@ -101,7 +101,7 @@ export function useDraftPersistence(): void {
 
   // --- Cold-load restore ---------------------------------------------------
   // On mount, restore the saved draft for the initial conversation. Runs once
-  // per component lifecycle — navigation switches are handled by
+  // per component lifecycle - navigation switches are handled by
   // handleConversationSwitch (called from switchToConversation). Limiting to
   // mount prevents restoreDraftIfEmpty from racing with handleConversationSwitch
   // when both fire for the same activeConversationId change.

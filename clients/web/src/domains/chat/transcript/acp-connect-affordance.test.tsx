@@ -31,7 +31,7 @@ let alreadyConnected = false;
 // Whether the plain-web sign-in tab is "pop-up blocked": `openUrlInNewTab`
 // resolves `false` in that case (see runtime/browser).
 let popupBlocked = false;
-// The `mode` the daemon's `start` reports — drives the loopback (one-step) vs
+// The `mode` the daemon's `start` reports - drives the loopback (one-step) vs
 // manual (two-step) card layout once the flow begins.
 let startMode: "loopback" | "manual" = "loopback";
 // When true, the manual paste exchange rejects (bad/expired code, 400).
@@ -205,7 +205,7 @@ describe("AcpConnectAffordance", () => {
     // The card vanishing is invisible in a feedback bundle without this
     // breadcrumb, so it must carry who/which-call/why, and it lands in the
     // durable ring that streaming volume cannot evict.
-    // Failed in pass 19 AND pass 20 CI at the default 1s waitFor budget —
+    // Failed in pass 19 AND pass 20 CI at the default 1s waitFor budget -
     // the follow-up-effect diagnostic races shard load. Same headroom
     // treatment as the conversation-retry cursor stamp (PR #83).
     await waitFor(
@@ -302,7 +302,7 @@ describe("AcpConnectAffordance", () => {
   test("shows the paste step when the daemon returns manual mode (e.g. desktop app on a cloud assistant)", async () => {
     // The desktop app reports isElectron() = true, but a containerized/cloud
     // assistant forces `mode: "manual"`. The card must follow the daemon's mode
-    // and render the two-step paste UI — not get stuck in a one-step "waiting"
+    // and render the two-step paste UI, not get stuck in a one-step "waiting"
     // state with no input.
     startMode = "manual";
 

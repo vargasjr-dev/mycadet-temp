@@ -5,8 +5,8 @@
  * provider leaves `not_started`.
  *
  * The mail dials are host-served now (the operator api's email rows), so the
- * tests intercept the wire itself — a mocked fetch answering the four reads
- * and recording the provision POST — instead of mocking the generated cloud
+ * tests intercept the wire itself - a mocked fetch answering the four reads
+ * and recording the provision POST - instead of mocking the generated cloud
  * sdk the component no longer touches.
  */
 

@@ -5,7 +5,7 @@
  * stores (as `voice-live-transcript.test.tsx` does) rather than mocking
  * selectors: transcript fields via the live-voice store, the two visibility
  * toggles via the voice-prefs store. The load-bearing contract is the
- * pref-gating — both prefs default OFF, so the room stays text-free — plus the
+ * pref-gating (both prefs default OFF, so the room stays text-free) plus the
  * user-before-assistant DOM ordering. The spoken-word cursor block additionally
  * drives frames through the shared rAF harness (`raf.test-helper.ts`) and
  * playback progress through the store's provider, asserting the leading tone
@@ -71,7 +71,7 @@ afterEach(() => {
   setPrefs({ user: false, assistant: false });
 });
 
-describe("VoiceAmbientTranscript — pref gating", () => {
+describe("VoiceAmbientTranscript - pref gating", () => {
   test("renders nothing when both prefs are OFF (the default)", () => {
     seedUser("hello there");
     seedAssistant("hi, how can I help");
@@ -106,7 +106,7 @@ describe("VoiceAmbientTranscript — pref gating", () => {
   });
 });
 
-describe("VoiceAmbientTranscript — listening gate", () => {
+describe("VoiceAmbientTranscript - listening gate", () => {
   test("hides the lingering assistant transcript while listening", () => {
     // A finished response lingers in the store until the next turn thinks; the
     // following `listening` turn must not paint it under the low-sunk eyes.
@@ -134,7 +134,7 @@ describe("VoiceAmbientTranscript — listening gate", () => {
   });
 });
 
-describe("VoiceAmbientTranscript — sourcing and ordering", () => {
+describe("VoiceAmbientTranscript - sourcing and ordering", () => {
   test("user half prefers the in-flight partial over the last final", () => {
     seedUser("still speaking", "previous final");
     setPrefs({ user: true, assistant: false });
@@ -194,7 +194,7 @@ describe("VoiceAmbientTranscript — sourcing and ordering", () => {
   });
 });
 
-describe("VoiceAmbientTranscript — spoken-word cursor", () => {
+describe("VoiceAmbientTranscript - spoken-word cursor", () => {
   let raf: RafTestHarness;
   let progress: LiveVoicePlaybackProgress | null;
 
@@ -226,7 +226,7 @@ describe("VoiceAmbientTranscript — spoken-word cursor", () => {
     setPrefs({ user: false, assistant: true });
     render(<VoiceAmbientTranscript />);
     raf.pumpFrame();
-    // floor(0.5 * 4 words) = index 2 — mid-transcript, not the last word.
+    // floor(0.5 * 4 words) = index 2 - mid-transcript, not the last word.
     expect(leadingWordIn(assistantText()!)).toBe("gamma");
   });
 
@@ -292,7 +292,7 @@ describe("VoiceAmbientTranscript — spoken-word cursor", () => {
 
     progress = { playedSeconds: 1, totalSeconds: 4 };
     raf.pumpFrame();
-    // floor(0.25 * 2 words) = index 0 — the cursor is live again.
+    // floor(0.25 * 2 words) = index 0 - the cursor is live again.
     expect(leadingWordIn(assistantText()!)).toBe("fresh");
   });
 

@@ -1,5 +1,5 @@
 /**
- * The overview page's greeting headline — "Hi, I'm {name}" — typed out
+ * The overview page's greeting headline ("Hi, I'm {name}") typed out
  * character-by-character on mount. The pencil opens the avatar modal
  * character-by-character on mount. Editing lives on the avatar itself
  * (clicking it opens the avatar/name modal); a spinner appears beside the
@@ -18,7 +18,7 @@ import { useTranslation } from "@/i18n";
 import { AssistantHandleLine } from "./assistant-handle-line";
 
 const TYPEWRITER_INTERVAL_MS = 65;
-/** Override lines are longer and transient — type them snappier. */
+/** Override lines are longer and transient - type them snappier. */
 const OVERRIDE_TYPEWRITER_INTERVAL_MS = 26;
 
 function useTypewriter(
@@ -52,7 +52,7 @@ function useTypewriter(
 interface AssistantNameEditorProps {
   /** Whose page this is; the `@handle` line under the greeting is theirs. */
   name: string;
-  /** A rename rewrite turn is in flight — show a spinner beside the name. */
+  /** A rename rewrite turn is in flight - show a spinner beside the name. */
   isRenaming: boolean;
   /**
    * Replaces the greeting with a transient in-character line (card hover

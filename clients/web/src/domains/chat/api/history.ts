@@ -147,7 +147,7 @@ async function fetchPaginatedHistory(
 
 /**
  * Fetch the newest page of history for a conversation. Corresponds to the
- * runtime's `page=latest` sentinel — the server returns the most recent
+ * runtime's `page=latest` sentinel - the server returns the most recent
  * `limit` display turns (a turn = a user message through the end of its
  * response run) in chronological (oldest-first) order along with a
  * `hasMore` flag that reflects whether older turns exist.

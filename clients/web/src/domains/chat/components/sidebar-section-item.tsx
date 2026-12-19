@@ -108,7 +108,7 @@ export function SidebarSectionItem({
       drag={drag}
       // Sections do not fold and do not cap: every section renders all of
       // its rows. Pinned stays the one section that never caps/scrolls
-      // internally — it grows to fit its own rows.
+      // internally - it grows to fit its own rows.
       unbounded={section.type === "pinned"}
       isLast={isLast}
       items={conversations}

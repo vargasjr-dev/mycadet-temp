@@ -52,7 +52,7 @@ afterEach(() => {
   __resetLocalSeqForTesting();
 });
 
-describe("useEventStream — sse.opened reconcile triggers", () => {
+describe("useEventStream - sse.opened reconcile triggers", () => {
   test("does not reconcile on the first 'fresh' open (history load owns that)", () => {
     const reconcile = mock(async () => ({
       changed: false,
@@ -238,7 +238,7 @@ describe("useEventStream — sse.opened reconcile triggers", () => {
     // Regression: two close-together cause="watchdog" reopens each
     // launch their own async IIFE. If the older one's reconcile
     // resolves last, it would call startReconciliationLoop(staleEpoch)
-    // — and startReconciliationLoop's first action is
+    //, and startReconciliationLoop's first action is
     // cancelReconciliation(), which would kill the newer loop and
     // then exit the older loop as stale, leaving NO active loop.
     let resolveFirst!: (value: {
@@ -273,12 +273,12 @@ describe("useEventStream — sse.opened reconcile triggers", () => {
       startReconciliationLoop,
     });
 
-    // First reopen — bumps epoch, launches async IIFE.
+    // First reopen - bumps epoch, launches async IIFE.
     publish("sse.opened", {
       assistantId: "asst-1",
       cause: "watchdog",
     });
-    // Second reopen — bumps epoch again, launches another async IIFE.
+    // Second reopen - bumps epoch again, launches another async IIFE.
     publish("sse.opened", {
       assistantId: "asst-1",
       cause: "watchdog",
@@ -291,7 +291,7 @@ describe("useEventStream — sse.opened reconcile triggers", () => {
     // The newer (second) reconcile resolves first.
     resolveSecond({ changed: true, messagesAdded: 1, assistantProgress: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    // The older (first) reconcile resolves second — its epoch is now
+    // The older (first) reconcile resolves second - its epoch is now
     // stale and the stale-epoch guard must skip startReconciliationLoop.
     resolveFirst({
       changed: false,
@@ -300,7 +300,7 @@ describe("useEventStream — sse.opened reconcile triggers", () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    // Loop is started exactly once — by the newer epoch only.
+    // Loop is started exactly once - by the newer epoch only.
     expect(startReconciliationLoop).toHaveBeenCalledTimes(1);
   });
 });

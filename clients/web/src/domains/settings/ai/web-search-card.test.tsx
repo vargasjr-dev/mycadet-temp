@@ -106,13 +106,13 @@ function selectOption(label: string): void {
   ).find((o) => o.textContent?.trim() === label);
   if (!option) {
     throw new Error(
-      `expected option "${label}" — saw: ${visibleOptions().join(", ")}`,
+      `expected option "${label}" - saw: ${visibleOptions().join(", ")}`,
     );
   }
   fireEvent.click(option);
 }
 
-describe("WebSearchCard — provider-only configuration", () => {
+describe("WebSearchCard - provider-only configuration", () => {
   beforeEach(() => {
     localStorage.clear();
     configPatchCalls.length = 0;

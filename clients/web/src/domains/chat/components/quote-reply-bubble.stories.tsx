@@ -7,7 +7,7 @@ import { useQuoteReplyStore } from "@/domains/chat/quote-reply-store";
 /**
  * The reply-entry modal that opens when the user starts a reply from a text
  * selection: the quoted passage, a reply field, and Cancel / Add to Chat
- * (Rok's "Quote & Reply" polish — node 6485-155641).
+ * (Rok's "Quote & Reply" polish - node 6485-155641).
  */
 
 /** Seeds the reply bubble into the shared store, then renders it. */

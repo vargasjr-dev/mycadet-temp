@@ -4,7 +4,7 @@
  * regenerate `.cross-domain-allowlist.json`.
  *
  * A "cross-domain import" is an import that resolves to a feature
- * folder other than the importer's own — written as
+ * folder other than the importer's own - written as
  * `@/domains/<y>/...`, the barrel form `@/domains/<y>`, or a
  * relative path like `../../<y>/foo`. These create hidden
  * couplings between features that are supposed to be independent.
@@ -114,7 +114,7 @@ async function main() {
 
   await fs.writeFile(ALLOWLIST_PATH, json);
   console.log(
-    `wrote ${path.relative(WEB_ROOT, ALLOWLIST_PATH)} — ` +
+    `wrote ${path.relative(WEB_ROOT, ALLOWLIST_PATH)} - ` +
       `${Object.keys(violations).length} files, ${totalCount(violations)} imports`,
   );
 }

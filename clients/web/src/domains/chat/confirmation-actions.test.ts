@@ -96,7 +96,7 @@ beforeEach(() => {
   });
 });
 
-describe("handleConfirmationSubmit — stale (404) interaction", () => {
+describe("handleConfirmationSubmit - stale (404) interaction", () => {
   it("retires the prompt without surfacing a blocking error", async () => {
     submitConfirmationResult = {
       ok: false,
@@ -113,7 +113,7 @@ describe("handleConfirmationSubmit — stale (404) interaction", () => {
     expect(
       useInteractionStore.getState().submittingByKind.confirmation,
     ).toBeNull();
-    // No error banner — the user is not stranded on an un-actionable card.
+    // No error banner - the user is not stranded on an un-actionable card.
     expect(useChatSessionStore.getState().error).toBeNull();
   });
 
@@ -179,7 +179,7 @@ describe("handleConfirmationSubmit: a resume that no longer owns the slot", () =
       expect(submitConfirmationCalls).toHaveLength(2);
       // The older resume must neither take the slot back nor free it. Both
       // requests succeed here, so the slot ends up released by its own holder
-      // — the assertion that matters is that `cr-new` is the one that did it,
+      // - the assertion that matters is that `cr-new` is the one that did it,
       // which a call count cannot show.
       expect(releasedBy).toEqual(["cr-new"]);
       expect(
@@ -306,7 +306,7 @@ describe("handleConfirmationSubmit: a resume that no longer owns the slot", () =
   });
 });
 
-describe("handleConfirmationSubmit — risk metadata stamping", () => {
+describe("handleConfirmationSubmit - risk metadata stamping", () => {
   function seedSnapshotWithFinishedCall(): void {
     useChatSessionStore.setState({
       snapshot: {
@@ -428,7 +428,7 @@ describe("handleAllowAndCreateRule: a resume that no longer owns the slot", () =
 
   it("does not clear a newer prompt's banner when it 404s", async () => {
     // A 404 retires this prompt quietly, which means clearing its own banner
-    // — not one raised for the prompt the user is looking at.
+    //, not one raised for the prompt the user is looking at.
     seedPendingConfirmation("cr-a");
     const a = allowParked();
     const b = supersedeWith("cr-b");

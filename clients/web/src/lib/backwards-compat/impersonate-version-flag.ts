@@ -9,7 +9,7 @@
 // Mechanism: `setImpersonatedAssistantVersion(...)` writes to
 // localStorage and reloads. On the next page load, the assistant
 // identity store's `setIdentity` action reads this flag and substitutes
-// the impersonated version on every write — initial fetch, SSE
+// the impersonated version on every write - initial fetch, SSE
 // `identity_changed`, and the optimistic onboarding seed all funnel
 // through `setIdentity`, so the override is uniformly applied without
 // any consumer needing to know about it.
@@ -24,9 +24,9 @@
 //
 // Surface (exposed under `window._cadetDebug.flags`):
 //
-//   impersonateVersion("0.8.6")  — set + reload
-//   impersonateVersion(null)     — clear + reload
-//   impersonateVersion()         — log + return current value, no reload
+//   impersonateVersion("0.8.6")  - set + reload
+//   impersonateVersion(null)     - clear + reload
+//   impersonateVersion()         - log + return current value, no reload
 
 import {
   getLocalSetting,
@@ -52,22 +52,22 @@ export function getImpersonatedAssistantVersion(): string | null {
 /**
  * Set or clear the impersonated assistant version.
  *
- * - `value: string` (non-empty) — persist and reload so all version
+ * - `value: string` (non-empty) - persist and reload so all version
  *   gates re-evaluate against the impersonated value.
- * - `value: null` — clear the override and reload back to the real
+ * - `value: null` - clear the override and reload back to the real
  *   assistant-reported version.
- * - `value: undefined` — inspect-only. Log + return the current
+ * - `value: undefined` - inspect-only. Log + return the current
  *   value. No mutation, no reload.
  *
  * Returns the value that will be in effect after the call (post-reload
  * for set/clear, current for inspect). Note the reload kills the JS
  * context, so callers rarely consume the return value on set/clear
- * paths — it's documented mainly for tests.
+ * paths - it's documented mainly for tests.
  */
 export function setImpersonatedAssistantVersion(
   value?: string | null,
 ): string | null {
-  // Inspect-only branch — explicitly no-op, no reload.
+  // Inspect-only branch - explicitly no-op, no reload.
   if (value === undefined) {
     const current = getImpersonatedAssistantVersion();
     console.info(
@@ -87,7 +87,7 @@ export function setImpersonatedAssistantVersion(
       return getImpersonatedAssistantVersion();
     }
     console.info(
-      "[cadetDebug] impersonateAssistantVersion = null (cleared) — reloading…",
+      "[cadetDebug] impersonateAssistantVersion = null (cleared) - reloading…",
     );
   } else {
     setLocalSetting(STORAGE_KEY, value);
@@ -100,7 +100,7 @@ export function setImpersonatedAssistantVersion(
     console.info(
       `[cadetDebug] impersonateAssistantVersion = ${JSON.stringify(
         value,
-      )} — reloading…`,
+      )} - reloading…`,
     );
   }
   window.location.reload();

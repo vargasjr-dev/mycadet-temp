@@ -1,6 +1,6 @@
 import { useTranslation } from "@/i18n";
 /**
- * `LiveVoiceButton` — composer entry point for a live-voice conversation.
+ * `LiveVoiceButton` - composer entry point for a live-voice conversation.
  *
  * Distinct from the dictation {@link import("./voice-input-button").VoiceInputButton}:
  * that one records a single utterance and drops a transcript into the composer,
@@ -11,7 +11,7 @@ import { useTranslation } from "@/i18n";
  * layout-mounted `useLiveVoiceSessionController`; the composer binds the
  * assistant/conversation into `onStart`, which drives the store-registered
  * session starter. While a session is active the owning composer swaps its
- * whole action row — this button included — for the `VoiceComposerBar`, whose
+ * whole action row (this button included) for the `VoiceComposerBar`, whose
  * ✕ owns ending the session; in non-owning composers the button stays visible
  * but disabled, so this control never needs a stop affordance.
  *

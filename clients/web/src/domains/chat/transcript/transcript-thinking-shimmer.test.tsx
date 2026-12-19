@@ -1,7 +1,7 @@
 /**
  * End-to-end wiring regression for the streaming "Thinking" shimmer: while the
  * turn phase is in flight, an assistant message whose body is a live reasoning
- * run must render its inline thinking link THROUGH the shimmer treatment —
+ * run must render its inline thinking link THROUGH the shimmer treatment -
  * exercising the real chain `useTurnStore.phase` → `LatestTurnRow`
  * (`isStreaming`) → `TranscriptRow` → `TranscriptMessageBody`
  * (`isStreaming && isLastGroup`) → `SingleActivity` (`shimmerLabel`) →
@@ -35,7 +35,7 @@ mock.module(
   "@/domains/chat/components/message-hover-actions/message-hover-actions",
   () => ({
     // The stub keeps the real hover chrome out of the wiring assertions but
-    // must still render the `workSummary` slot — the settled quiet turn
+    // must still render the `workSummary` slot - the settled quiet turn
     // mounts its "Worked for" summary control through it.
     MessageHoverActions: ({ workSummary }: { workSummary?: ReactNode }) => (
       <div data-testid="hover-actions">{workSummary}</div>
@@ -75,7 +75,7 @@ mock.module(
 );
 
 // ---------------------------------------------------------------------------
-// Subjects under test — imported AFTER mocks are registered.
+// Subjects under test - imported AFTER mocks are registered.
 // ---------------------------------------------------------------------------
 
 const { LatestTurnRow } =

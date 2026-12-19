@@ -37,7 +37,7 @@ interface DocumentConversationOptions {
  * A request scope: live until disposed. The assistant id is read once at
  * creation (the store's pre-projection shell reads as unresolved, so a scope
  * created there never goes current); a new assistant id never arrives by
- * switching — it loads a whole new web bundle — so there is no store watch
+ * switching (it loads a whole new web bundle) so there is no store watch
  * here, only the unmount/dispose gate the callers own.
  */
 export function documentRequestScope() {

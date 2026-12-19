@@ -1,5 +1,5 @@
 /**
- * Transcript data derivation — sanitises messages and projects them into
+ * Transcript data derivation - sanitises messages and projects them into
  * the flat `TranscriptItem[]` list the virtualised transcript renders.
  *
  * Reads messages from `useChatSessionStore` and interaction prompts from
@@ -26,7 +26,7 @@ import type { DisplayMessage } from "@/domains/chat/types/types";
 // ---------------------------------------------------------------------------
 
 export interface UseTranscriptDataParams {
-  /** The rendered transcript — cached history ⊕ the in-flight turn, from
+  /** The rendered transcript - cached history ⊕ the in-flight turn, from
    *  `useTranscriptMessages`. The caller owns the union so it is computed once. */
   messages: DisplayMessage[];
   /** Whether the thinking indicator is active (from `useChatUIState`). */

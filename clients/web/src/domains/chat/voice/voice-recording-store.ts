@@ -8,12 +8,12 @@
  *
  * Wrapped with `createSelectors` for auto-generated per-field hooks.
  *
- * **Primary API** — per-field selectors:
+ * **Primary API** - per-field selectors:
  * ```ts
  * const phase = useVoiceRecordingStore.use.phase();
  * ```
  *
- * **Non-React code** — use `.getState()` in callbacks, effects, handlers:
+ * **Non-React code** - use `.getState()` in callbacks, effects, handlers:
  * ```ts
  * const { phase } = useVoiceRecordingStore.getState();
  * ```
@@ -45,7 +45,7 @@ export interface VoiceRecordingState {
   /**
    * Live interim transcript while `phase === "recording"`, published by the
    * recording `VoiceInputButton` instance (streaming STT or Web Speech).
-   * Global so window-level consumers — the Electron dictation overlay sync —
+   * Global so window-level consumers - the Electron dictation overlay sync -
    * see partials regardless of which button instance (chat composer or the
    * global push-to-talk fallback) owns the session.
    */
@@ -59,8 +59,8 @@ export interface VoiceRecordingState {
   /**
    * Front-app insertion failure (`dictation-automation-denied` /
    * `dictation-paste-blocked`) flagged during the current session. The
-   * session still finalizes into `done` — the transcript soft-lands in the
-   * composer — but the dictation overlay must show the error rather than a
+   * session still finalizes into `done` - the transcript soft-lands in the
+   * composer, but the dictation overlay must show the error rather than a
    * success check. Cleared on the next `startRecording`.
    */
   dictationInsertionError: string | null;
@@ -98,7 +98,7 @@ const DONE_DISMISS_MS = 800;
 const ERROR_DISMISS_MS = 3000;
 
 // ---------------------------------------------------------------------------
-// Timer management (module-scoped — one recording session at a time)
+// Timer management (module-scoped - one recording session at a time)
 // ---------------------------------------------------------------------------
 
 let dismissTimer: ReturnType<typeof setTimeout> | null = null;

@@ -41,12 +41,12 @@ function baseProps(
   };
 }
 
-describe("ChatScrollArea — empty-state layout (LUM-1566)", () => {
+describe("ChatScrollArea - empty-state layout (LUM-1566)", () => {
   test("drops flex-1 when showEmptyState is true so the parent can center the group", () => {
     const html = renderToStaticMarkup(
       <ChatScrollArea {...baseProps({ showEmptyState: true })} />,
     );
-    // The wrapper must NOT have flex-1 — otherwise it expands to fill
+    // The wrapper must NOT have flex-1 - otherwise it expands to fill
     // the available height and defeats the parent's safe-center.
     expect(html).toContain("relative flex min-h-0 flex-col");
     expect(html).not.toContain("flex-1");

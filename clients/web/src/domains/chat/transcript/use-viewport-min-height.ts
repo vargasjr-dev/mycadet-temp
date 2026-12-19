@@ -53,7 +53,7 @@ export function useViewportMinHeight(
       // The observer fires on width changes too, and the scroll container is
       // resized by anything that reflows the chat pane. Only the height feeds
       // `minHeight`, so bail before scheduling an update React would discard
-      // anyway — every queued update is one more commit that can finish with
+      // anyway - every queued update is one more commit that can finish with
       // work still pending (see `lib/commit-pressure.ts`).
       if (next === lastHeight) {
         return;

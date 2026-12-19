@@ -9,10 +9,10 @@ import { createSelectors } from "@/utils/create-selectors";
  *
  * Each `ChatBody` instance that actually mounts its banner overlay registers
  * here for the duration. A count (not a boolean) tolerates concurrent
- * instances — main chat plus the app-editing side panel — without a
+ * instances (main chat plus the app-editing side panel) without a
  * last-write-wins race, mirroring `edge-swipe-arbiter-store`.
  *
- * Not persisted — visibility is live render state.
+ * Not persisted - visibility is live render state.
  *
  * Reference: {@link https://zustand.docs.pmnd.rs/}
  */

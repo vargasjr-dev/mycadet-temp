@@ -4,11 +4,11 @@
  * Replaces the manual `conversationCacheRef` LRU map and `loadEpochRef`
  * cancellation token with `useInfiniteQuery`. TanStack Query provides:
  *
- * - **Automatic per-conversation caching** via the query key — no manual
+ * - **Automatic per-conversation caching** via the query key - no manual
  *   LRU rotation needed.
  * - **Automatic cancellation** via AbortController when the query key
- *   changes (conversation switch) — no epoch-gating needed.
- * - **Stale-while-revalidate** — cached conversations render instantly
+ *   changes (conversation switch) - no epoch-gating needed.
+ * - **Stale-while-revalidate** - cached conversations render instantly
  *   while the background refetch picks up any messages added since.
  * - **Pagination** via `fetchNextPage` / `hasNextPage` / `isFetchingNextPage`.
  *
@@ -54,7 +54,7 @@ export function conversationHistoryQueryKey(
 // Subagent notifications across all loaded pages, oldest-first. Hydration reads
 // this rather than only the latest page, so a subagent whose notification is in
 // an older page still gets a store entry (otherwise it shows an avatar badge
-// with no inline row — e.g. a subagent aborted early in a long conversation).
+// with no inline row, e.g. a subagent aborted early in a long conversation).
 export function aggregateSubagentNotifications(
   pages: readonly PaginatedHistoryResult[] | undefined,
 ): NonNullable<PaginatedHistoryResult["subagentNotifications"]> | undefined {
@@ -74,7 +74,7 @@ export function aggregateSubagentNotifications(
 // Background-task completions across all loaded pages, oldest-first. Seeding
 // reads this rather than only the latest page so a card that completed in an
 // older page still gets re-seeded into the store after a daemon restart.
-// Dedupe is unnecessary — the store's `seedFromHistory` is idempotent — so we
+// Dedupe is unnecessary (the store's `seedFromHistory` is idempotent) so we
 // just preserve first-seen (oldest-first) order.
 export function aggregateBackgroundToolCompletions(
   pages: readonly PaginatedHistoryResult[] | undefined,
@@ -136,9 +136,9 @@ export interface HistoryPaginationResult {
   invalidate: () => Promise<void>;
   /** Remove cached data for this conversation (used before a destructive refresh). */
   removeCache: () => void;
-  /** Oldest timestamp from the initial (latest) page — reconciliation boundary. */
+  /** Oldest timestamp from the initial (latest) page - reconciliation boundary. */
   latestPageOldestTimestamp: number | null;
-  /** Oldest timestamp across all loaded pages — pagination cursor. */
+  /** Oldest timestamp across all loaded pages - pagination cursor. */
   oldestLoadedTimestamp: number | null;
   /** Monotonic counter that increments on each data update. */
   dataUpdatedAt: number;
@@ -181,7 +181,7 @@ export function useHistoryPagination({
       return undefined;
     },
     enabled: enabled && !!assistantId && !!conversationId,
-    // Always refetch in the background — mirrors the existing
+    // Always refetch in the background - mirrors the existing
     // "restore from cache then fetch latest and reconcile" pattern.
     staleTime: 0,
     // Keep data for unmounted queries for 5 minutes. With an average
@@ -203,7 +203,7 @@ export function useHistoryPagination({
   // landed on opposite sides of a page boundary back into a single
   // display message. The backend already merges consecutive assistants
   // within a single page (`mergeConsecutiveAssistantMessages` at query
-  // time in conversation-routes.ts) — but each page runs that merge in
+  // time in conversation-routes.ts), but each page runs that merge in
   // isolation, anchoring on its own oldest row. A long agent loop that
   // straddles N pages comes back as N split client objects, each with a
   // distinct anchor id, which dedupe-by-id can't reconcile. The fold

@@ -42,7 +42,7 @@ export interface AssistantChannelsListProps {
   slackThreadModePending?: boolean;
   /**
    * Per-channel admission floor, keyed by channel. Omit (or pass no
-   * `onChannelPolicyChange`) to hide the trust-floor control entirely —
+   * `onChannelPolicyChange`) to hide the trust-floor control entirely -
    * `useChannelTrustFloors` does so when the connected assistant can't serve
    * it.
    */

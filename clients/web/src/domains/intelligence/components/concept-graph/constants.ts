@@ -9,7 +9,7 @@ import type { ConceptNodeKind } from "./types";
  * - skill      → `--feed-nudge-strong` (brand pink accent)
  * - capability → `--credits-accent` / `--feed-digest-strong` (brand teal)
  * - pending    → `--system-mid-strong` (warm amber, shared with learned
- *                edges — both mark not-yet-solidified structure); the dashed
+ *                edges - both mark not-yet-solidified structure); the dashed
  *                ring is the primary discriminator from cluster golds
  * - other      → `--content-quiet` / stone-500 (brand neutral) */
 export const NODE_KIND_COLORS: Record<ConceptNodeKind, string> = {
@@ -24,8 +24,8 @@ export const NODE_KIND_COLORS: Record<ConceptNodeKind, string> = {
  * cluster id from `detectClusters`. Ten hues derived from Cadet's brand
  * ramps/accent tokens (see `packages/design-library/src/tokens.css`), ordered
  * so adjacent cluster ids (0,1,2,…) contrast, and tuned bright enough to read
- * on the dark graph surface. These are data-viz *series* colors — semantic by
- * cluster, not by theme surface — and the canvas needs resolved hex (no
+ * on the dark graph surface. These are data-viz *series* colors - semantic by
+ * cluster, not by theme surface, and the canvas needs resolved hex (no
  * `var()`), so each entry is the literal value of the brand token named in the
  * trailing comment. Cadet has no ready-made categorical/series palette (its
  * accent hues are curated one-offs), so this brand-derived ramp lives here.
@@ -35,19 +35,19 @@ export const NODE_KIND_COLORS: Record<ConceptNodeKind, string> = {
  * nodes from `NODE_KIND_COLORS`, so a themed concept must stay distinguishable
  * from a skill/capability node if those ever render alongside concepts.
  *
- * TODO(design): confirm exact Cadet brand ramp — see
+ * TODO(design): confirm exact Cadet brand ramp - see
  * .private/plans/memory-viz-v2-spec.md open question */
 export const CLUSTER_PALETTE: string[] = [
-  "#467CC8", // system-info-strong — blue
-  "#E86B40", // danger-600 / system-negative-hover — orange
-  "#7A5AF5", // violet — fills a brand hue gap; distinct from node-kind colors
-  "#22B8CF", // cyan — distinct from capability teal + skill pink
-  "#3DB85E", // forest-500 — green
-  "#E9C91A", // feed-thread-strong — yellow
-  "#E83F5B", // velvet primary-base — brand red
-  "#6ECF87", // forest-400 — mint
-  "#F39B74", // danger-500 — peach
-  "#F5C94E", // amber-500 — gold
+  "#467CC8", // system-info-strong - blue
+  "#E86B40", // danger-600 / system-negative-hover - orange
+  "#7A5AF5", // violet - fills a brand hue gap; distinct from node-kind colors
+  "#22B8CF", // cyan - distinct from capability teal + skill pink
+  "#3DB85E", // forest-500 - green
+  "#E9C91A", // feed-thread-strong - yellow
+  "#E83F5B", // velvet primary-base - brand red
+  "#6ECF87", // forest-400 - mint
+  "#F39B74", // danger-500 - peach
+  "#F5C94E", // amber-500 - gold
 ];
 
 const NODE_KIND_LABEL_KEY: Record<

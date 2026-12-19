@@ -7,7 +7,7 @@
  * identical layout classes minus the interactive styling, so static /
  * no-action contexts don't get a dead button.
  *
- * The tool call's risk level is NOT shown here — it lives in the tool-detail
+ * The tool call's risk level is NOT shown here - it lives in the tool-detail
  * drawer's "Reasoning" section (see `ToolDetailBody`), keeping the timeline
  * pills compact.
  *
@@ -44,7 +44,7 @@ export interface ToolStepPillToolProps extends ToolStepPillBaseProps {
   iconName: IconName;
   onClick?: () => void;
   /**
-   * Selected state — rendered when this pill's tool-detail drawer is open.
+   * Selected state - rendered when this pill's tool-detail drawer is open.
    * Mirrors the design-library outlined+active button (primary border, lifted
    * surface, primary-active text) so the open pill reads as the active source.
    */
@@ -58,11 +58,11 @@ export interface ToolStepPillToolProps extends ToolStepPillBaseProps {
  */
 export interface ToolStepPillWebProps extends ToolStepPillBaseProps {
   variant: "web";
-  /** Destination opened in a new tab — the pill renders as an `<a>`. */
+  /** Destination opened in a new tab - the pill renders as an `<a>`. */
   url: string;
   /** Site favicon URL; falls back to a monogram from `domain`/`label` on miss. */
   faviconUrl?: string;
-  /** Site domain — supplies the monogram fallback letter. */
+  /** Site domain - supplies the monogram fallback letter. */
   domain?: string;
 }
 
@@ -119,7 +119,7 @@ function PillFavicon({
           onError={() => setFailed(true)}
         />
       ) : (
-        // typography: off-scale — 10px monogram inside the 14px favicon slot
+        // typography: off-scale - 10px monogram inside the 14px favicon slot
         <span className="text-[10px] font-medium leading-none text-[var(--content-tertiary)]">
           {letter}
         </span>

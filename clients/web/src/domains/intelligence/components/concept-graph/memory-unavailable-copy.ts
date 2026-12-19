@@ -9,7 +9,7 @@
  * engine (migrate to v3). `GET /memory/stats` reports which via `tier`.
  *
  * Pure aside from catalog reads, so the copy-per-tier decision is testable
- * without a router or a query client — the component in
+ * without a router or a query client - the component in
  * `memory-upgrade-prompt.tsx` only renders it.
  */
 
@@ -95,8 +95,8 @@ export function memoryStatusErrorCopy(): MemoryUnavailableCopy {
  * Tier → what to say about the missing graph.
  *
  * Each branch promises only what its own fix delivers. `"off"` masks the
- * underlying tier — an assistant with `memory.enabled === false` reports
- * `"off"` whether or not `memory.v3.live` is set — so turning Memory back on
+ * underlying tier - an assistant with `memory.enabled === false` reports
+ * `"off"` whether or not `memory.v3.live` is set, so turning Memory back on
  * restores remembering, not necessarily the graph. The copy says exactly that
  * and no more; once memory is on, this page re-renders as either the graph or
  * the v3 upgrade prompt, which is where the next step gets named.
@@ -105,7 +105,7 @@ export function memoryStatusErrorCopy(): MemoryUnavailableCopy {
  * contradiction where stats claims the v3 tier but the graph route reports no
  * support (a daemon mid-upgrade). Both get neutral copy and no CTA: naming a
  * fix we aren't sure applies is worse than naming none. Note what the fallback
- * does NOT promise — updating the assistant ships the code but does not flip
+ * does NOT promise - updating the assistant ships the code but does not flip
  * `memory.v3.live`, which existing workspaces only get through the corpus
  * migration. What an update does buy is the `tier` field, and with it a
  * specific answer here.

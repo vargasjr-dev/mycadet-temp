@@ -2,7 +2,7 @@
  * Dev-facing chat debug API surfaced on `window._cadetDebug.chat`.
  *
  * Designed for in-the-moment inspection when a chat-streaming bug shows
- * up — open DevTools, call `window._cadetDebug.chat.getClientMessages()`
+ * up - open DevTools, call `window._cadetDebug.chat.getClientMessages()`
  * to see the message rows the chat page is rendering,
  * `.getTranscriptItems()` to see the full virtualized row list (messages
  * plus trailers like thinking / pending interactions), `.forceReconcile()`
@@ -13,7 +13,7 @@
  * Attached unconditionally (no query-param gating) so the API is
  * available in dev, staging, and production builds. The implementation
  * is a thin consumer of state already tracked elsewhere (refs in
- * ChatPage) — it adds no new background work and no
+ * ChatPage) - it adds no new background work and no
  * production-path overhead beyond a global property assignment.
  *
  * The namespace is intentionally nested under `_cadetDebug` so other
@@ -79,11 +79,11 @@ import { useConversationStore } from "@/stores/conversation-store";
  * to see exactly which clauses blocked the indicator.
  */
 export interface ChatDebugThinkingConditions {
-  /** {@link isSending} — phase is queued/thinking/streaming/awaiting_user_input. */
+  /** {@link isSending} - phase is queued/thinking/streaming/awaiting_user_input. */
   isSending: boolean;
-  /** {@link isThinking} — phase === "thinking". */
+  /** {@link isThinking} - phase === "thinking". */
   isThinking: boolean;
-  /** activeConversationIsProcessing && hasPendingAssistantResponse — restores
+  /** activeConversationIsProcessing && hasPendingAssistantResponse - restores
    *  the indicator after a conversation switch. */
   restoredProcessing: boolean;
   /** Number of in-flight tool calls. Predicate requires `=== 0`. */
@@ -105,7 +105,7 @@ export interface ChatDebugThinkingConditions {
 }
 
 /**
- * "Done" signal block — describes where the turn sits in its lifecycle so a
+ * "Done" signal block - describes where the turn sits in its lifecycle so a
  * developer can tell at a glance whether the assistant has finished, errored,
  * or is still active. Mirrors the terminal-state machinery in
  * `turn-store.ts` and the daemon-emitted `assistant_activity_state`
@@ -126,7 +126,7 @@ export interface ChatDebugThinkingDoneSignal {
  * Snapshot returned by {@link ChatDebugApi.listPendingInteractions}.
  *
  * Mirrors the user-facing slice of the `interactions` domain's Zustand
- * store — the prompts the UI is actually rendering (or just dismissed)
+ * store - the prompts the UI is actually rendering (or just dismissed)
  * plus their submission flags. This is the frontend-tracked view of
  * "what's waiting on the user right now", not the server's pending-list,
  * so it's the source of truth for triaging stuck-prompt bugs (the class
@@ -143,7 +143,7 @@ export interface PendingInteractionsSnapshot {
   pendingConfirmation: PendingConfirmationState | null;
   pendingContactRequest: PendingContactRequestState | null;
   pendingQuestion: PendingQuestionState | null;
-  /** True while the question card is hidden but `pendingQuestion` is set —
+  /** True while the question card is hidden but `pendingQuestion` is set -
    *  the composer free-text intercept still routes to `submitQuestionResponse`. */
   isQuestionCardDismissed: boolean;
   /** Tool-call id paired with the currently-rendered inline confirmation,
@@ -163,7 +163,7 @@ export interface PendingInteractionsSnapshot {
 
 /**
  * Raw values the UI uses to decide thinking-dots visibility and the
- * character-avatar busy morph. No derived wrappers — these are the exact
+ * character-avatar busy morph. No derived wrappers - these are the exact
  * booleans the render path reads.
  */
 export interface ChatDebugStreamingRing {
@@ -185,7 +185,7 @@ export interface ChatDebugThinkingIndicator {
   /** Names of the clauses currently blocking visibility. Empty when
    *  `visible` is true. */
   failingConditions: string[];
-  /** Lifecycle / terminal-state signal — answers "is the assistant done?". */
+  /** Lifecycle / terminal-state signal - answers "is the assistant done?". */
   done: ChatDebugThinkingDoneSignal;
 }
 
@@ -198,23 +198,23 @@ export interface ChatDebugThinkingIndicator {
  * mounted yet, the snapshot reports `scrollTop === null` and a
  * diagnosis that explains the absence.
  *
- * Designed to triage ATL-644 — "why can't I scroll up to older
- * messages?" — without opening a profiler.
+ * Designed to triage ATL-644 - "why can't I scroll up to older
+ * messages?" - without opening a profiler.
  */
 export interface ChatDebugScrollState {
   /** ISO timestamp of when the snapshot was captured. */
   capturedAt: string;
 
-  /** Raw DOM metrics — null when the scroll element is not mounted. */
+  /** Raw DOM metrics - null when the scroll element is not mounted. */
   scrollTop: number | null;
   scrollHeight: number | null;
   clientHeight: number | null;
 
-  /** Computed distances — null when raw metrics are unavailable. */
+  /** Computed distances - null when raw metrics are unavailable. */
   distanceFromBottom: number | null;
   distanceFromTop: number | null;
 
-  /** Classification — null when raw metrics are unavailable. */
+  /** Classification - null when raw metrics are unavailable. */
   isPinnedToLatest: boolean | null;
   showScrollToLatest: boolean | null;
 
@@ -260,7 +260,7 @@ export interface ChatDebugApi {
    * exact shape the UI consumes (`DisplayMessage`). The last row is the
    * current visual bottom of the chat's message list.
    *
-   * No bespoke projection — this is the same array
+   * No bespoke projection - this is the same array
    * {@link buildTranscriptItems} reads, so what you see in DevTools is
    * what the UI sees. Each message carries `content`, `textSegments`,
    * `toolCalls`, `surfaces`, and `contentOrder` as-is; cross-reference
@@ -268,30 +268,30 @@ export interface ChatDebugApi {
    * (the same lookup the transcript performs in
    * `transcript-message-body.tsx`).
    *
-   * For the full virtualized row list — including non-message rows like
-   * the thinking indicator and pending prompts — use
+   * For the full virtualized row list, including non-message rows like
+   * the thinking indicator and pending prompts - use
    * {@link getTranscriptItems}.
    */
   getClientMessages(limit?: number): DisplayMessage[];
   /**
    * Return the full transcript-item array the virtualized list iterates
-   * — messages, the thinking indicator, pending-interaction rows, error
+   * - messages, the thinking indicator, pending-interaction rows, error
    * notices, the onboarding-choice row.
    *
    * `getClientMessages()` returns only the `DisplayMessage[]` slice;
    * `getTranscriptItems()` returns the discriminated union of every
    * row kind that maps 1:1 to a virtualized DOM row. Use this when
    * triaging "why is the thinking indicator stuck below my message" or
-   * "the pending-secret card disappeared" — those questions live at the
+   * "the pending-secret card disappeared" - those questions live at the
    * `TranscriptItem` layer, not the message layer.
    *
-   * No bespoke projection — same reference the render path passes to
+   * No bespoke projection - same reference the render path passes to
    * `<Transcript />`. Populated by `chat-route-content.tsx` right after
    * the `useMemo(() => buildTranscriptItems(...))`.
    */
   getTranscriptItems(): TranscriptItem[];
   /**
-   * Current turn phase — the `phase` field of the turn-store state
+   * Current turn phase - the `phase` field of the turn-store state
    * machine (`useTurnStore`). One of `idle`, `queued`, `thinking`,
    * `streaming`, `awaiting_user_input`, or `errored`.
    *
@@ -312,7 +312,7 @@ export interface ChatDebugApi {
    * Use this to answer two questions when triaging "indicator stuck"
    * reports (ATL-654 et al.):
    *   1. Is the assistant done? See `.done` (terminal/phase/lastTerminalReason).
-   *   2. Why are the `...` showing — or not showing? See `.visible` and
+   *   2. Why are the `...` showing, or not showing? See `.visible` and
    *      `.failingConditions` for the AND-clauses that blocked visibility.
    *
    * Synchronous, side-effect-free; reads the same turn-store + UI-context
@@ -324,7 +324,7 @@ export interface ChatDebugApi {
    * Raw values the UI uses to decide thinking-dots visibility and the
    * character-avatar busy morph.
    * Returns `isAssistantBusy`, `shouldShowThinkingIndicator`, and
-   * `activeConversationIsProcessing` directly — no derived wrappers.
+   * `activeConversationIsProcessing` directly - no derived wrappers.
    *
    * Synchronous, side-effect-free; reads the same turn-store + UI-context
    * snapshot the React render path reads.
@@ -338,16 +338,16 @@ export interface ChatDebugApi {
   forceReconcile(): Promise<ReconcileActiveConversationResult>;
   /**
    * [experimental] Fetch `/v1/history` for the active assistant +
-   * conversation and return the raw server snapshot response — the
+   * conversation and return the raw server snapshot response - the
    * message list plus the top-level `seq` watermark. Does not touch UI
-   * state — diff against `getClientMessages()` manually in the console
+   * state - diff against `getClientMessages()` manually in the console
    * when you need to declare drift, and read `seq` to compare against the
    * applied frontier. Throws if there's no active assistant/conversation
    * context. Subject to change.
    */
   serverMessages(): Promise<MessagesGetResponse | undefined>;
   /**
-   * Return the frontend-tracked pending interactions — the user prompts
+   * Return the frontend-tracked pending interactions - the user prompts
    * currently rendered (or recently dismissed) by the chat UI, plus their
    * submission flags. Reads the `interactions` domain's Zustand store
    * via a getter ref supplied at the composition root, so the chat
@@ -369,14 +369,14 @@ export interface ChatDebugApi {
    * - If `scrollTop === null`, the transcript isn't mounted.
    * - If `isPinnedToLatest === true`, the UI thinks you're at the bottom.
    * - If `shouldLoadOlder === true` but `isLoadingOlder === false`,
-   *   we're near the top yet the fetch isn't firing — investigate the
+   *   we're near the top yet the fetch isn't firing - investigate the
    *   scroll handler.
    * - If `hasMore === false`, the server reports no more history.
    */
   getScrollState(): ChatDebugScrollState;
   /**
-   * Return the main (high-volume) diagnostics ring — per-delta SSE
-   * diagnostics, history applies, drop-gate skips — newest last, each
+   * Return the main (high-volume) diagnostics ring - per-delta SSE
+   * diagnostics, history applies, drop-gate skips - newest last, each
    * entry timestamped (`ts`, ISO). Optionally filter by kind prefix,
    * e.g. `getDiagnostics("sse_event_")` or
    * `getDiagnostics("reconciliation_applied")`.
@@ -387,8 +387,8 @@ export interface ChatDebugApi {
    */
   getDiagnostics(kindPrefix?: string): DiagnosticsEvent[];
   /**
-   * Return the durable lifecycle diagnostics ring — stream open / close /
-   * reconnect / watchdog, tab visibility, network, power transitions —
+   * Return the durable lifecycle diagnostics ring - stream open / close /
+   * reconnect / watchdog, tab visibility, network, power transitions -
    * newest last. Optionally filter by kind prefix. Kept in a separate
    * buffer (`cadet:chat-diagnostics-lifecycle:v1`) so high-volume
    * per-delta events never flush the connection timeline.
@@ -399,9 +399,9 @@ export interface ChatDebugApi {
   /**
    * Curated triage view for "streamed text never showed up" /
    * "reconcile clobbered my messages" reports: the main ring filtered to
-   * {@link RECONCILIATION_DIAGNOSTIC_KIND_PREFIXES} — reconcile loop
+   * {@link RECONCILIATION_DIAGNOSTIC_KIND_PREFIXES} - reconcile loop
    * activity, the SSE drop gates (`sse_event_seq_replayed` et al.), and
-   * seq-frontier resets/gaps — in chronological order.
+   * seq-frontier resets/gaps - in chronological order.
    *
    * Reading it: an `sse_event_seq_replayed` whose `details.localSeq` is
    * far above `details.eventSeq` right after an `sse_seq_generation_reset`
@@ -427,7 +427,7 @@ const FLAGS_NS = "flags";
 /**
  * Refs the API reads to surface client state and trigger actions. All are
  * `MutableRefObject` because the API holds them across the lifetime of
- * the chat page and reads them lazily on each call — capturing the
+ * the chat page and reads them lazily on each call - capturing the
  * current value at install time would freeze the API to the initial render.
  */
 export interface ChatDebugRefs {
@@ -437,7 +437,7 @@ export interface ChatDebugRefs {
    */
   sanitizedMessagesRef: MutableRefObject<DisplayMessage[]>;
   /**
-   * Output of `buildTranscriptItems` — the virtualized row list.
+   * Output of `buildTranscriptItems` - the virtualized row list.
    * Populated by `chat-route-content.tsx` and read by
    * `getTranscriptItems()`.
    */
@@ -483,7 +483,7 @@ export interface ChatDebugRefs {
    * Reads a snapshot of the `interactions` domain's pending-prompt state
    * (secret, confirmation, contact-request, question) plus their
    * submission flags. Held as a getter so the chat domain doesn't have
-   * to import the interactions store directly — the composition root
+   * to import the interactions store directly - the composition root
    * (chat-page.tsx) supplies the implementation, which is allowed to
    * cross domains per the existing cross-domain allowlist entry.
    *
@@ -516,7 +516,7 @@ const REDACTED_CONFIRMATION_INPUT_VALUE = "[redacted]";
  * `listPendingInteractions` feeds both DevTools inspection and the support
  * feedback archive, neither of which may carry credentials, so every value is
  * replaced with a marker while the argument key names are kept for triage.
- * Returns a new object — the live store and the confirmation card keep the
+ * Returns a new object - the live store and the confirmation card keep the
  * real arguments.
  */
 function redactPendingInteractions(
@@ -553,7 +553,7 @@ export function createChatDebugApi(refs: ChatDebugRefs): ChatDebugApi {
         ? Math.floor(limit)
         : DEFAULT_CLIENT_MESSAGES_LIMIT;
     // Read straight from the post-sanitization snapshot the render path
-    // already wrote. Logic-free — same array `buildTranscriptItems` sees.
+    // already wrote. Logic-free - same array `buildTranscriptItems` sees.
     const messages = refs.sanitizedMessagesRef.current ?? [];
     const startIndex = Math.max(0, messages.length - safeLimit);
     return messages.slice(startIndex);
@@ -561,7 +561,7 @@ export function createChatDebugApi(refs: ChatDebugRefs): ChatDebugApi {
 
   function getTranscriptItems(): TranscriptItem[] {
     // Read straight from the snapshot the render path already wrote.
-    // Same array `<Transcript />` iterates — no projection, no cloning.
+    // Same array `<Transcript />` iterates - no projection, no cloning.
     return refs.transcriptItemsRef.current ?? [];
   }
 
@@ -730,7 +730,7 @@ export function createChatDebugApi(refs: ChatDebugRefs): ChatDebugApi {
   function getScrollState(): ChatDebugScrollState {
     const capturedAt = new Date().toISOString();
     // The rendered transcript item count (snapshot ⊕ optimistic sends), kept in
-    // sync by chat-route-content — the count of what's actually on screen.
+    // sync by chat-route-content - the count of what's actually on screen.
     const itemCount = refs.transcriptItemsRef.current?.length ?? 0;
     const pagination = refs.getScrollPagination();
 
@@ -750,7 +750,7 @@ export function createChatDebugApi(refs: ChatDebugRefs): ChatDebugApi {
         itemCount,
         shouldLoadOlder: false,
         diagnosis:
-          "Transcript scroll container not mounted — check React component tree.",
+          "Transcript scroll container not mounted - check React component tree.",
       };
     }
 
@@ -774,10 +774,10 @@ export function createChatDebugApi(refs: ChatDebugRefs): ChatDebugApi {
         return `At top of content, server says no more history. itemCount=${itemCount}`;
       }
       if (pagination.isLoadingOlder) {
-        return `Already loading older messages — scroll handler fired correctly. itemCount=${itemCount}`;
+        return `Already loading older messages - scroll handler fired correctly. itemCount=${itemCount}`;
       }
       if (classification.shouldLoadOlder) {
-        return `NEAR TOP (distanceFromTop=${Math.round(distanceFromTop)}px) and shouldLoadOlder=true but NOT loading — scroll handler may be stuck. itemCount=${itemCount}`;
+        return `NEAR TOP (distanceFromTop=${Math.round(distanceFromTop)}px) and shouldLoadOlder=true but NOT loading - scroll handler may be stuck. itemCount=${itemCount}`;
       }
       if (classification.isPinned) {
         return `Pinned to bottom (distanceFromBottom=${Math.round(distanceFromBottom)}px). Scrolling up should unpin. itemCount=${itemCount}`;
@@ -830,26 +830,26 @@ export function createChatDebugApi(refs: ChatDebugRefs): ChatDebugApi {
 
   function help(): void {
     const lines = [
-      "window._cadetDebug.chat — surgical chat debug API",
+      "window._cadetDebug.chat - surgical chat debug API",
       "",
       "  .getClientMessages(n?)     last N DisplayMessage[] the UI is rendering (post-sanitize)",
-      "  .getTranscriptItems()      full virtualized row list — messages + thinking + pending prompts",
+      "  .getTranscriptItems()      full virtualized row list - messages + thinking + pending prompts",
       "  .getPhase()                current turn phase (idle/queued/thinking/streaming/awaiting_user_input/errored)",
       "  .thinkingIndicator()       live evaluation of the `...` predicate + done signal",
       "                              .visible / .failingConditions tell you why dots are or aren't showing",
       "                              .done.terminal / .done.lastTerminalReason tell you if the turn is finished",
-      "  .streamingRing()           raw values for thinking dots + avatar busy morph — .isAssistantBusy / .shouldShowThinkingIndicator / .activeConversationIsProcessing",
+      "  .streamingRing()           raw values for thinking dots + avatar busy morph - .isAssistantBusy / .shouldShowThinkingIndicator / .activeConversationIsProcessing",
       "  .forceReconcile()          [experimental] imperatively run /v1/history reconcile",
       "  .serverMessages()          [experimental] fetch /v1/history and return the server snapshot response (messages + seq)",
       "                              (diff against getClientMessages() manually in the console)",
       "  .listPendingInteractions() frontend-tracked pending prompts (secret/confirmation/",
       "                              contact-request/question/acp-connect) and submission flags",
-      "  .getScrollState()          scroll geometry + pagination — why can't I scroll up?",
+      "  .getScrollState()          scroll geometry + pagination - why can't I scroll up?",
       "                              .diagnosis gives a human-readable summary",
       "  .getDiagnostics(prefix?)   main diagnostics ring (per-delta SSE / drop gates / history applies),",
       "                              optionally filtered by kind prefix, e.g. .getDiagnostics('sse_event_')",
-      "  .getLifecycleDiagnostics(prefix?)  durable lifecycle ring — stream open/close/reconnect, visibility, network",
-      "  .getReconciliationDiagnostics()    curated timeline: reconcile loop + SSE drop gates + seq resets/gaps —",
+      "  .getLifecycleDiagnostics(prefix?)  durable lifecycle ring - stream open/close/reconnect, visibility, network",
+      "  .getReconciliationDiagnostics()    curated timeline: reconcile loop + SSE drop gates + seq resets/gaps -",
       "                              the 'streamed text never showed up' triage view",
       "  .help()                    print this message",
     ];
@@ -892,9 +892,9 @@ export interface CadetDebugFlagsApi {
    *  server-mint gate, `useAssistantSupports`, …). Persists to
    *  localStorage and reloads.
    *
-   *  - `impersonateVersion("0.8.6")` — set to that version + reload.
-   *  - `impersonateVersion(null)`    — clear override + reload.
-   *  - `impersonateVersion()`        — log + return current value
+   *  - `impersonateVersion("0.8.6")` - set to that version + reload.
+   *  - `impersonateVersion(null)`    - clear override + reload.
+   *  - `impersonateVersion()`        - log + return current value
    *    (no reload, no mutation).
    *
    *  Returns the value in effect after the call. */
@@ -931,11 +931,11 @@ declare global {
  * Single entry point that attaches every half of the debug API to
  * `window._cadetDebug` in one shot:
  *
- *   - `events` — the SSE client + ring-buffer accessors from
+ *   - `events` - the SSE client + ring-buffer accessors from
  *     {@link eventsDebugApi}. Stable singleton; same surface every call.
- *   - `chat` — the per-page chat introspection API built from React refs.
+ *   - `chat` - the per-page chat introspection API built from React refs.
  *     Component-scoped; rebuilt on each mount.
- *   - `api` — the full `@mycadet/assistant-api` namespace, so a developer
+ *   - `api` - the full `@mycadet/assistant-api` namespace, so a developer
  *     can pull canonical SSE schemas (`NotificationInboxUpdatedEventSchema`, …)
  *     out of the shipped bundle from the console.
  *   - `flags`: dev-toggleable feature flags (`impersonateVersion`,
@@ -948,7 +948,7 @@ declare global {
  *
  * Returns a cleanup function that removes all bindings (identity-
  * checking the chat API in case a newer mount replaced it) and the
- * root object if it's empty afterwards. Safe to call on the server —
+ * root object if it's empty afterwards. Safe to call on the server -
  */
 export function installCadetDebugApi(
   chatApi: ChatDebugApi,
@@ -970,7 +970,7 @@ export function installCadetDebugApi(
     }
     // Gate every deletion on the chat-API identity check. If a newer
     // mount has already replaced our chatApi (strict-mode double-mount,
-    // hot reload, etc.), our teardown is stale — leave the world alone.
+    // hot reload, etc.), our teardown is stale - leave the world alone.
     // `events`, `api`, and `flags` lifecycles are paired with `chat`
     // because they are stable singletons (pure module exports);
     // identity-checking them would always pass.
@@ -980,7 +980,7 @@ export function installCadetDebugApi(
       delete current[API_NS];
       delete current[FLAGS_NS];
     }
-    // Only remove the root if we left it empty — other debug domains
+    // Only remove the root if we left it empty - other debug domains
     // may have attached siblings under the same namespace.
     if (Object.keys(current).length === 0) {
       delete win[ROOT_NS];
@@ -1000,7 +1000,7 @@ export function installCadetDebugApi(
  * lifetime so we capture them directly. The two non-ref dependencies
  * (`getAssistantId`, `reconcileActiveConversation`) are routed through
  * a sibling ref updated on every render so the API's closures always
- * see the latest values — without this, the API would freeze them to
+ * see the latest values - without this, the API would freeze them to
  * the values present at first mount.
  */
 export function useChatDebugApi(refs: ChatDebugRefs): void {

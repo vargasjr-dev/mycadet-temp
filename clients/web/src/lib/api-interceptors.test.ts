@@ -1,8 +1,8 @@
 /**
  * Unit tests for the HeyAPI client request interceptor.
  *
- * Pins the ATL-703 header contract: every outbound request — regardless of
- * method — must carry `X-Cadet-Client-Id` + `X-Cadet-Interface-Id` so the
+ * Pins the ATL-703 header contract: every outbound request - regardless of
+ * method - must carry `X-Cadet-Client-Id` + `X-Cadet-Interface-Id` so the
  * daemon can echo the originator id back on `sync_changed` and the hub can
  * suppress the SSE echo to that subscriber.
  *
@@ -88,7 +88,7 @@ describe("api-interceptors / daemonRequestInterceptor", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Daemon error interceptor — ApiError normalization
+// Daemon error interceptor - ApiError normalization
 // ---------------------------------------------------------------------------
 
 describe("api-interceptors / daemonErrorInterceptor", () => {

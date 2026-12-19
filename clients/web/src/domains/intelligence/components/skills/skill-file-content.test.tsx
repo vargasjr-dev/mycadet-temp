@@ -5,7 +5,7 @@
  * view-mode control; the source it shows is the file's own text, frontmatter
  * included. Binary files always show the binary-file message.
  *
- * Mounted via `@testing-library/react` (happy-dom — see
+ * Mounted via `@testing-library/react` (happy-dom - see
  * `clients/web/test-setup.ts`).
  */
 

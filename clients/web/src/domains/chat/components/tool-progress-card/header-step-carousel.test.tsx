@@ -1,5 +1,5 @@
 /**
- * Tests for `HeaderStepCarousel` — the animated (title, info) tuple rendered
+ * Tests for `HeaderStepCarousel` - the animated (title, info) tuple rendered
  * inside a `ToolProgressCardShell`'s collapsed header.
  *
  * Focus: which of the two labels renders where, and how each is bounded.
@@ -25,7 +25,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe("HeaderStepCarousel — empty title", () => {
+describe("HeaderStepCarousel - empty title", () => {
   test("drops the title element and the leading divider, promoting info to the primary slot", () => {
     const { getByText, container } = render(
       <HeaderStepCarousel currentStepTitle="" currentStepInfo="git status" />,
@@ -49,7 +49,7 @@ describe("HeaderStepCarousel — empty title", () => {
   });
 });
 
-describe("HeaderStepCarousel — with title", () => {
+describe("HeaderStepCarousel - with title", () => {
   test("renders the title, a divider rule, and the info as tertiary subtext", () => {
     const { getByText, container } = render(
       <HeaderStepCarousel

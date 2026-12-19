@@ -23,7 +23,7 @@ import { useTranslation } from "@/i18n";
  * Public one-time credential entry page (`/assistant/credentials/enter`).
  *
  * Opened from a single-use credential-request link. The person opening it
- * may have no Cadet session at all, so — like the remote-web pairing page —
+ * may have no Cadet session at all, so - like the remote-web pairing page -
  * this page must not import anything that assumes auth state (no assistant
  * stores, no gateway session helpers beyond the path-prefix util). The
  * single-use token travels in the URL FRAGMENT (`#token=`) so the browser
@@ -162,7 +162,7 @@ export function CredentialEntryPage() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // The value is submitted verbatim — some secrets legitimately carry
+    // The value is submitted verbatim - some secrets legitimately carry
     // leading/trailing whitespace; trimming only rejects empty input.
     if (!token || phase.kind !== "form" || !value.trim() || submitting) {
       return;
@@ -186,7 +186,7 @@ export function CredentialEntryPage() {
       case "store-failed":
         // The gateway burns the link on a failed store (the daemon may have
         // partially written before the error, so the single-use claim never
-        // reopens). Retrying the same token would only return USED — this is
+        // reopens). Retrying the same token would only return USED - this is
         // a terminal state, not a retryable form error.
         setValue("");
         setPhase({ kind: "store-failed" });

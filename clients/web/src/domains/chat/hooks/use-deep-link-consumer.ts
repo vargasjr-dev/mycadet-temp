@@ -27,12 +27,12 @@ import { usePendingDeepLinkStore } from "@/stores/pending-deep-link-store";
  *
  * - If the composer is empty, or holds a draft that was just *restored* on
  *   cold load (not typed), consume the pending message and set it. A deeplink
- *   is an explicit user action, so it wins over a restored draft — otherwise an
+ *   is an explicit user action, so it wins over a restored draft - otherwise an
  *   incoming link would silently no-op behind leftover draft text.
- * - If the composer holds genuine in-progress typing, drop the link —
+ * - If the composer holds genuine in-progress typing, drop the link -
  *   refusing to overwrite is the conservative call until we have telemetry
  *   to justify a "queue or prompt" UX.
- * - Fires when `pendingComposerMessage` becomes non-null — the Zustand
+ * - Fires when `pendingComposerMessage` becomes non-null - the Zustand
  *   atomic selector re-renders this hook's host when that slice changes, so a
  *   deep link arriving WHILE `ChatPage` is already mounted is still picked up.
  *   It deliberately does NOT subscribe to the composer draft (that would
@@ -57,7 +57,7 @@ export function useDeepLinkConsumer(): void {
     if (consumed === null) {
       return;
     }
-    // Read imperatively — a one-shot decision when a link arrives, not something
+    // Read imperatively - a one-shot decision when a link arrives, not something
     // to re-run per keystroke, so this hook must not subscribe to the draft.
     const {
       input,

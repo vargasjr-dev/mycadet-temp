@@ -101,7 +101,7 @@ export function SkillDetailPage() {
     }),
     select: (data): SkillInfo[] => data.skills,
     // The app QueryClient's `staleTime` (10s) would skip the mount refetch
-    // when the list was viewed moments ago — but the not-found guard below
+    // when the list was viewed moments ago, but the not-found guard below
     // depends on that refetch, or a freshly-authored skill absent from the
     // cached list (e.g. its in-chat card clicked right after the Skills tab)
     // renders a terminal "Skill not found". Always revalidate on mount; the
@@ -130,7 +130,7 @@ export function SkillDetailPage() {
   // to the exit target (the origin conversation when `backTo` is present,
   // otherwise the skills list) instead of opening the nav drawer (`ChatLayout`
   // only yields the edge while an owner is registered). The container ref is
-  // threaded into `SkillDetailMobile`'s portaled overlay root — a page-level
+  // threaded into `SkillDetailMobile`'s portaled overlay root - a page-level
   // wrapper wouldn't contain the overlay's DOM, so the drag transform would
   // move nothing. On the loading/error/not-found branches the ref is
   // unattached and a committed swipe still resolves to `handleBack` (see
@@ -162,7 +162,7 @@ export function SkillDetailPage() {
   );
 
   // Conversation lineage lives only on the single-skill detail response, not
-  // the list the page resolves from — fetch it lazily, and only for
+  // the list the page resolves from - fetch it lazily, and only for
   // retrospective-authored skills (the only origin that can carry it).
   const lineageQuery = useQuery({
     ...skillsByIdGetOptions({
@@ -183,18 +183,18 @@ export function SkillDetailPage() {
     return <SkillsLoadingState />;
   }
 
-  // `refetchOnMount: "always"` means every mount revalidates — a failed
+  // `refetchOnMount: "always"` means every mount revalidates - a failed
   // background refetch sets `isError` while keeping the cached list. Gate the
   // full-page error on the RESOLVED skill, not on cached data existing: a
   // cached list that contains the skill degrades to the cached detail, but a
   // cached list that lacks it (e.g. a fresh skill) plus a failed revalidation
-  // must surface the error — not fall through to a false "Skill not found".
+  // must surface the error, not fall through to a false "Skill not found".
   if (skillsQuery.isError && !skill) {
     return <SkillsErrorState />;
   }
 
   // A skill can be missing from a stale cached list while a refetch is in
-  // flight — e.g. a freshly-authored skill opened from the in-chat card or a
+  // flight, e.g. a freshly-authored skill opened from the in-chat card or a
   // cross-device link. Wait for the refetch before declaring it not found.
   if (!skill && skillsQuery.isFetching) {
     return <SkillsLoadingState />;

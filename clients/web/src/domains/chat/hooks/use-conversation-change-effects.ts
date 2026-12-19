@@ -8,7 +8,7 @@
  *   lands
  *
  * Note: interaction store cleanup (`dismissQuestion`, `resetAll`) is NOT
- * handled here — `switchToConversation()` in `chat-session-store` already
+ * handled here - `switchToConversation()` in `chat-session-store` already
  * calls `useInteractionStore.getState().resetAll()` on every conversation
  * switch, covering both wrapper-initiated and URL-navigation paths.
  */
@@ -56,7 +56,7 @@ export function useConversationChangeEffects(
   // calls `hydrateRunIfNeeded`. As a passive effect it would run after the
   // child (effects fire children-first), letting a card capture the pre-reset
   // `generation`; the reset would then bump it and the in-flight hydration
-  // would discard its own result as stale — leaving the card blank with no
+  // would discard its own result as stale - leaving the card blank with no
   // retry. The wrapper-initiated path (`navigateToConversation` /
   // `startNewConversation`) also resets eagerly; the double-reset is idempotent.
   // This effect catches the URL-navigation path where wrappers don't run.

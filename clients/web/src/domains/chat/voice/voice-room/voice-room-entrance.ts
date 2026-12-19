@@ -74,7 +74,7 @@ const SHEET_MINIMIZE_VELOCITY = 520;
  *
  * Distance OR speed, both downward only: a drag that ends above where it
  * started is someone pushing the sheet against its ceiling, and an upward flick
- * must never resolve as a dismissal. Nothing here can end a call — the sheet
+ * must never resolve as a dismissal. Nothing here can end a call - the sheet
  * gesture is a minimize, and the session outlives it.
  *
  * Split out of the component as a pure function so the thresholds can be tested

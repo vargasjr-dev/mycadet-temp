@@ -7,7 +7,7 @@ import { AssistantChannelsList } from "./assistant-channels-list";
 
 /**
  * The standalone Channels tab composition (`ChannelsPage` minus its data
- * wiring): the adapter master-detail — a left rail of adapters beside the
+ * wiring): the adapter master-detail - a left rail of adapters beside the
  * selected adapter's detail panel, matching the sibling Contacts tab's
  * Entries + detail shape.
  */
@@ -107,7 +107,7 @@ export const ChannelsTab: Story = {
  * Connected Slack: the consolidated connection card (logo, @handle, Connected
  * chip, low-weight Disconnect) with Thread Behavior in the body, over the
  * channel presence list. Slack shows no trust-floor dropdown even with a
- * policy handler wired — its floors are managed per conversation type.
+ * policy handler wired - its floors are managed per conversation type.
  */
 export const ChannelsTabSlackConnected: Story = {
   parameters: selectedAdapter("slack"),
@@ -179,7 +179,7 @@ export const ChannelsTabPhoneDisconnected: Story = {
 
 /**
  * Connected Telegram: the connection header (Connected chip, @handle,
- * Disconnect) and the trust-floor control — and no credential form. Parity
+ * Disconnect) and the trust-floor control, and no credential form. Parity
  * with Slack's connected card: the token field belongs to the connect flow.
  */
 export const ChannelsTabTelegramConnected: Story = {

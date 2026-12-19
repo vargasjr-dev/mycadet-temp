@@ -20,7 +20,7 @@ import { useTranslation } from "@/i18n";
 
 /**
  * Live dictation pill rendered inside the Electron dictation overlay
- * BrowserWindow — a non-activating panel pinned top-center of the active
+ * BrowserWindow - a non-activating panel pinned top-center of the active
  * display while the user dictates via push-to-talk into another app. The
  * Electron port of the native Swift client's
  * `DictationOverlayWindow`: a status row (state icon + label), compact
@@ -28,7 +28,7 @@ import { useTranslation } from "@/i18n";
  *
  * Standalone (no auth, no RootLayout) like the Quick Input page; the
  * window canvas is transparent, so the page paints only the pill. The
- * main process owns visibility — this page just renders the latest state
+ * main process owns visibility - this page just renders the latest state
  * it receives. Off-Electron the subscription no-ops and the page stays
  * blank.
  */
@@ -41,7 +41,7 @@ export function DictationOverlayPage() {
     const unsubscribe = subscribeToDictationOverlayState(setState);
     // This route chunk loads lazily after the window is created, so the
     // session's first states can be pushed before the subscription above
-    // registers and be dropped. Pull the latest to catch up — pushed states
+    // registers and be dropped. Pull the latest to catch up - pushed states
     // are newer, so never overwrite one.
     void getDictationOverlayState().then((initial) => {
       if (initial) {
@@ -157,7 +157,7 @@ export function DictationOverlayPage() {
         </div>
         {transcription && (
           // Bottom-anchored two-line text: the transcript grows as words
-          // stream in and the newest words are the ones worth showing — a
+          // stream in and the newest words are the ones worth showing - a
           // line-clamp would freeze on the first two lines instead.
           <div className="flex max-h-7 flex-col justify-end overflow-hidden">
             <p className="break-words text-[10px] leading-snug text-[var(--content-tertiary)]">

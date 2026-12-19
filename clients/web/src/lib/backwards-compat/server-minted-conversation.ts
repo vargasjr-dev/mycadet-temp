@@ -5,7 +5,7 @@
  * draft conversation id locally. The `+` button navigates to bare
  * `/assistant`, the first POST omits both `conversationId` and
  * `conversationKey`, and the assistant's response carries the freshly
- * minted conversation id — the UI then navigates to
+ * minted conversation id - the UI then navigates to
  * `/assistant/conversations/{id}` and continues normally.
  *
  * On older assistants that don't know about this flow, an empty-handed

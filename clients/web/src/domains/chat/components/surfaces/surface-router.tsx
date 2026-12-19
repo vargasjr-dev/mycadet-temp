@@ -203,9 +203,9 @@ function SurfaceRouterInner({
 
 /**
  * Renders one transcript surface, isolated behind an error boundary so a render
- * failure inside a single surface — most consequentially the `dynamic_page`
+ * failure inside a single surface - most consequentially the `dynamic_page`
  * app viewer, whose sandboxed iframe drives async layout changes that can
- * cascade into a render loop when the surface arrives mid-stream — degrades to
+ * cascade into a render loop when the surface arrives mid-stream - degrades to
  * an inline fallback instead of unwinding the whole transcript and
  * white-screening the assistant.
  *

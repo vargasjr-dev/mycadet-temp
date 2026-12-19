@@ -1,5 +1,5 @@
 /**
- * Tests for `BACKGROUND_TASK_DESCRIPTOR` — the count-less background-process
+ * Tests for `BACKGROUND_TASK_DESCRIPTOR` - the count-less background-process
  * descriptor for bash / host_bash tasks.
  *
  * Drives the real background-task store and asserts:
@@ -46,7 +46,7 @@ afterEach(() => {
   useViewerStore.getState().reset();
 });
 
-describe("BACKGROUND_TASK_DESCRIPTOR — useCardSummary", () => {
+describe("BACKGROUND_TASK_DESCRIPTOR - useCardSummary", () => {
   test("projects a running task into a count-less CardSummary", () => {
     start("bg-1", "npm run build");
 
@@ -72,7 +72,7 @@ describe("BACKGROUND_TASK_DESCRIPTOR — useCardSummary", () => {
   });
 });
 
-describe("BACKGROUND_TASK_DESCRIPTOR — metadata", () => {
+describe("BACKGROUND_TASK_DESCRIPTOR - metadata", () => {
   test("is the background-task kind", () => {
     expect(BACKGROUND_TASK_DESCRIPTOR.kind).toBe("background-task");
   });
@@ -98,10 +98,10 @@ describe("BACKGROUND_TASK_DESCRIPTOR — metadata", () => {
   });
 });
 
-describe("BACKGROUND_TASK_DESCRIPTOR — onOpenDetail", () => {
+describe("BACKGROUND_TASK_DESCRIPTOR - onOpenDetail", () => {
   test("opens the background-task detail panel through the openProcessDetail facade", () => {
     // The descriptor routes through `openProcessDetail({ kind, id })`, which
-    // delegates to `openBackgroundTaskDetail` — assert the resulting state.
+    // delegates to `openBackgroundTaskDetail` - assert the resulting state.
     BACKGROUND_TASK_DESCRIPTOR.onOpenDetail("bg-1");
 
     const state = useViewerStore.getState();

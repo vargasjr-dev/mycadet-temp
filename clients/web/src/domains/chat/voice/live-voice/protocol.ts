@@ -13,7 +13,7 @@
  * - Client control frames ({@link LiveVoiceClientFrame}) are sent as JSON text
  *   frames.
  * - Audio chunks are sent as raw BINARY WebSocket frames (PCM bytes), NOT as
- *   JSON — there is no `audio` client frame on the web side.
+ *   JSON - there is no `audio` client frame on the web side.
  * - Every server frame ({@link LiveVoiceServerFrame}) is JSON text and carries a
  *   monotonically increasing `seq` number.
  */
@@ -32,13 +32,13 @@ export interface LiveVoiceAudioConfig {
 }
 
 /**
- * Canonical client capture/upload audio contract — the single source of truth
+ * Canonical client capture/upload audio contract - the single source of truth
  * shared by the capture pipeline (`pcm-capture.ts`) and the `start` frame's
  * `audio` config (`live-voice-client.ts`). Mirrors the runtime contract in
  * `assistant/src/live-voice/protocol.ts`.
  *
  * The AudioWorklet (`pcm-downsample-worklet.ts`) cannot import app modules
- * (audio-thread isolation), so it hardcodes the same `16000` — keep its
+ * (audio-thread isolation), so it hardcodes the same `16000` - keep its
  * `TARGET_SAMPLE_RATE` in sync with this.
  */
 export const LIVE_VOICE_AUDIO_FORMAT: LiveVoiceAudioConfig = {
@@ -96,13 +96,13 @@ export interface LiveVoiceClientStartFrame {
   readonly turnDetection?: LiveVoiceTurnDetectionMode;
   /**
    * Per-session override for the trailing-silence duration (ms) that ends the
-   * user's turn — the "pause before reply" voice setting. Absent lets the
+   * user's turn - the "pause before reply" voice setting. Absent lets the
    * daemon use its configured default. Only meaningful for `server_vad`.
    */
   readonly silenceThresholdMs?: number;
   /**
    * Per-session override for the sustained speech (ms) required to interrupt
-   * the assistant mid-reply — the "interrupt sensitivity" voice setting
+   * the assistant mid-reply - the "interrupt sensitivity" voice setting
    * (higher = harder to interrupt; 0 = instant barge-in). Absent lets the
    * daemon use its configured default.
    */
@@ -219,7 +219,7 @@ export interface LiveVoiceReadyServerFrame extends LiveVoiceServerFrameBase {
   /**
    * Echoes the turn-detection mode the session is actually running. Absent
    * (older daemons that ignore the start frame's `turnDetection`) means
-   * "manual" — hands-free callers must fall back accordingly.
+   * "manual" - hands-free callers must fall back accordingly.
    */
   readonly turnDetection?: LiveVoiceTurnDetectionMode;
   /**
@@ -266,7 +266,7 @@ export interface LiveVoiceBusyServerFrame extends LiveVoiceServerFrameBase {
 
 /**
  * Emitted when the server VAD detects user speech. The client MUST
- * immediately stop local TTS playback — this doubles as the flush-tail-audio
+ * immediately stop local TTS playback - this doubles as the flush-tail-audio
  * signal.
  */
 export interface LiveVoiceSpeechStartedServerFrame extends LiveVoiceServerFrameBase {
@@ -335,7 +335,7 @@ export interface LiveVoiceActivityServerFrame extends LiveVoiceServerFrameBase {
   /**
    * The confirmation this turn is blocked on, when the label describes a wait
    * rather than work in flight. Absent otherwise, including on the frame that
-   * retires a wait — so a handler must treat "absent" as "no longer pending",
+   * retires a wait, so a handler must treat "absent" as "no longer pending",
    * never as "unchanged".
    *
    * It is what makes the wait answerable from the Live Activity: an approval,
@@ -376,7 +376,7 @@ export interface LiveVoiceTurnCancelledServerFrame extends LiveVoiceServerFrameB
  * Assistant-requested room minimize: the just-completed turn asked (via the
  * inline [-1] control marker) for the client to dismiss the full-screen
  * voice room so the user can see the screen behind it. Sent only after the
- * turn's TTS has fully drained, at most once per turn. Advisory — clients
+ * turn's TTS has fully drained, at most once per turn. Advisory - clients
  * without a room (pop-outs, older clients) ignore it.
  */
 export interface LiveVoiceMinimizeRoomServerFrame extends LiveVoiceServerFrameBase {
@@ -417,7 +417,7 @@ export interface LiveVoiceMetricsServerFrame extends LiveVoiceServerFrameBase {
   /**
    * End-of-speech (utterance_end, or ptt_release in manual mode) to first
    * TTS audio, measured server-side. Optional: daemons predating the field
-   * omit it — readers treat absent as null (read fallback, no compat gate
+   * omit it - readers treat absent as null (read fallback, no compat gate
    * for a read-only debug surface; see docs/BACKWARDS_COMPAT.md).
    */
   readonly roundTripMs?: number | null;

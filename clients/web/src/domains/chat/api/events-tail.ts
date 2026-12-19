@@ -2,14 +2,14 @@
  * Server-side event-tail catch-up for recovery reconciles.
  *
  * A `/messages` snapshot is anchored at the `seq` of the last event whose
- * content the daemon has durably persisted — which, mid-turn, can honestly
+ * content the daemon has durably persisted - which, mid-turn, can honestly
  * lag the live stream by up to the daemon's partial-persist debounce. On a
  * healthy connection that window arrives as ordinary SSE deltas; after a
  * delivery gap (out-of-ring reconnect, backgrounded tab) those events were
  * never delivered and the snapshot alone leaves a hole until the next
  * flush-driven refetch.
  *
- * `GET /events/tail` closes the hole the canonical way — snapshot at
+ * `GET /events/tail` closes the hole the canonical way - snapshot at
  * anchor, then the event log from that anchor: it returns the daemon's
  * ring-buffered envelopes for the conversation with `seq > fromSeq`, which
  * are ingested into the client event ring so the reseed replay
@@ -31,7 +31,7 @@ import { ingestReplayedEnvelopes } from "@/lib/streaming/stream-debug";
  * events the live connection never delivered.
  *
  * No-ops when the snapshot carried no anchor or the assistant predates
- * the endpoint. Never throws — the tail is an upgrade to the reconcile,
+ * the endpoint. Never throws - the tail is an upgrade to the reconcile,
  * not a prerequisite.
  */
 export async function ingestServerEventsTail(
@@ -60,7 +60,7 @@ export async function ingestServerEventsTail(
       return;
     }
     if (!data.complete) {
-      // The daemon's ring no longer reaches back to the anchor — the
+      // The daemon's ring no longer reaches back to the anchor - the
       // snapshot alone is the recovery, as with an out-of-ring reconnect.
       recordDiagnostic("events_tail_incomplete", { conversationId, fromSeq });
       return;

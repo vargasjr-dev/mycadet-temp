@@ -41,7 +41,7 @@ let reconnectCursor: number | null = null;
  * poisoned frontier sits at or above this ceiling while the new generation
  * re-climbs toward it. That re-climb window is the only place a live event
  * trailing its conversation's frontier is a stale-generation anchor rather
- * than an ordinary snapshot-overlap replay — see the stale-frontier guard in
+ * than an ordinary snapshot-overlap replay - see the stale-frontier guard in
  * `sse-event-consumer`. Held monotonically (highest ceiling wins) so a second
  * reset never narrows the window, and cleared with the cursor on an assistant
  * switch, which is a fresh seq space.
@@ -57,8 +57,8 @@ let abandonedGenerationCeiling: number | null = null;
  * value belongs to (see `local-seq.ts`): a live event's value is the current
  * generation, and a `/messages` snapshot anchor's value is the generation the
  * request was ISSUED in. A frontier tagged with a generation older than the
- * current one is a dead-generation anchor by construction — regardless of
- * whether its value sits above or below the abandoned ceiling — so the
+ * current one is a dead-generation anchor by construction - regardless of
+ * whether its value sits above or below the abandoned ceiling, so the
  * stale-frontier guard in `sse-event-consumer` clears it. This is what recovers
  * a stale `/messages` anchor in a multi-conversation daemon, where the
  * conversation's persisted watermark is below the global abandoned ceiling.
@@ -78,7 +78,7 @@ export function getReconnectCursor(): number | null {
 
 /**
  * Record a seq-generation reset that abandoned every seq up to
- * `abandonedCeiling` — the cursor value observed immediately before the
+ * `abandonedCeiling` - the cursor value observed immediately before the
  * daemon's counter restarted lower. Monotonic: retains the highest ceiling
  * seen so a later, smaller reset never narrows the stale-frontier window.
  */

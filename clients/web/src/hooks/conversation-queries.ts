@@ -3,7 +3,7 @@
  *
  * Conversations and conversation groups are server-derived data and live
  * in TanStack Query per `clients/web/docs/STATE_MANAGEMENT.md`. The
- * companion `conversation-store.ts` keeps only the client-side slice —
+ * companion `conversation-store.ts` keeps only the client-side slice -
  * active/editing key, processing/attention sets, and snapshots.
  *
  * Each hook spreads a `queryOptions` factory (`conversationListOptions` in

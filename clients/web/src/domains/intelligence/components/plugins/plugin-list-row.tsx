@@ -10,7 +10,7 @@ import { useTranslation } from "@/i18n";
 import { Button, Card, Tag } from "@mycadet/design-library";
 
 interface PluginListRowProps {
-  /** Owning assistant — used to fetch the bundled icon through the daemon client. */
+  /** Owning assistant - used to fetch the bundled icon through the daemon client. */
   assistantId: string;
   item: PluginListItem;
   /** Inspect result for the installed copy; owned by the tab, passed in so
@@ -58,7 +58,7 @@ export function PluginListRow({
   );
 
   const handleRowKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    // Ignore key events bubbling up from a focused inline action button —
+    // Ignore key events bubbling up from a focused inline action button -
     // otherwise Enter/Space on Install/Remove/Upgrade would also select the row.
     if (e.target !== e.currentTarget) {
       return;
@@ -106,7 +106,7 @@ export function PluginListRow({
                 {t("pluginListRow.version", { version: item.version })}
               </span>
             ) : null}
-            {/* The rows share the My Superpowers list with skills — the badge
+            {/* The rows share the My Superpowers list with skills - the badge
                 marks this one as a plugin at a glance. (No origin badge: the
                 installed-list endpoint carries no source, so a list row can't
                 tell Local from External. The detail view derives origin from
@@ -173,7 +173,7 @@ export function PluginListRow({
         ) : (
           // Installed: a read-only Enabled/Disabled tag beside an always-present
           // Remove (Upgrade lives in the version-line chip), so the pair never
-          // shifts. The tag is informational — clicking the row opens the detail
+          // shifts. The tag is informational - clicking the row opens the detail
           // page, where the setting is changed.
           <div className="flex shrink-0 items-center gap-2">
             {showEnablement ? (

@@ -9,7 +9,7 @@ import type { LlmrequestlogsByIdContextGetResponse } from "@/generated/daemon/ty
  * (no per-log sections) to keep initial load fast; this hook fetches
  * the full normalized entry on demand for the selected call.
  *
- * Resolves to `null` on 404 — daemons that predate the per-log context
+ * Resolves to `null` on 404 - daemons that predate the per-log context
  * endpoint also ignore `view=summary`, so the list entry already
  * carries its sections and callers fall back to those.
  *

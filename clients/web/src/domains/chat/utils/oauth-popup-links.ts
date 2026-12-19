@@ -70,7 +70,7 @@ export function openOAuthUrlInPopup(href: string | undefined): boolean {
   // Capacitor iOS: WKWebView's `window.open` returns null because the default
   // `WKUIDelegate.createWebViewWith` returns nil. Route the OAuth start URL
   // through `openUrl`, which presents `SFSafariViewController` via
-  // `@capacitor/browser` — the same surface used by the static-UI integration
+  // `@capacitor/browser` - the same surface used by the static-UI integration
   // OAuth flow and Stripe checkout.
   if (Capacitor.isNativePlatform()) {
     const url = getHttpUrl(href);

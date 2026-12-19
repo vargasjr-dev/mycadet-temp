@@ -19,7 +19,7 @@ const renderConsumer = (composerInput: string) => {
 beforeEach(() => {
   __resetPendingDeepLinkForTesting();
   useComposerStore.getState().fullReset();
-  // fullReset only clears attachments — reset the draft fields this suite drives.
+  // fullReset only clears attachments - reset the draft fields this suite drives.
   useComposerStore.setState({ input: "", restoredDraftConversationId: null });
   useConversationStore.setState({ activeConversationId: null });
 });
@@ -32,7 +32,7 @@ afterEach(() => {
 
 describe("pending message consumption", () => {
   test("pre-fills the composer when a pending message exists and input is empty", () => {
-    // Stash a message before render — the consumer sees it on mount.
+    // Stash a message before render - the consumer sees it on mount.
     usePendingDeepLinkStore.getState().setPendingComposerMessage("hello");
 
     renderConsumer("");
@@ -44,13 +44,13 @@ describe("pending message consumption", () => {
     );
   });
 
-  test("preserves in-progress typing — drops the link", () => {
+  test("preserves in-progress typing - drops the link", () => {
     usePendingDeepLinkStore.getState().setPendingComposerMessage("from link");
 
     renderConsumer("user already typing");
 
     expect(useComposerStore.getState().input).toBe("user already typing");
-    // Message is consumed (cleared) either way — we don't want it to
+    // Message is consumed (cleared) either way - we don't want it to
     // sit and resurface on the next render.
     expect(usePendingDeepLinkStore.getState().pendingComposerMessage).toBe(
       null,

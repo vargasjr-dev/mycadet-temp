@@ -4,14 +4,14 @@
  * Imperative cleanups the user triggers (clearing a pending confirmation,
  * dismissing a superseded surface) must reach the target row wherever it lives.
  * The materialized snapshot is what the transcript renders, but it is reseeded
- * from the history cache on every committed fetch — so a clear written only to
+ * from the history cache on every committed fetch, so a clear written only to
  * the snapshot would reappear the moment a refetch reseeds it from a stale
  * cache page.
  *
  * `patchTranscriptMessages` applies the updater to BOTH the materialized
  * snapshot and the history cache. The updater must be a no-op (return its input
- * array) for rows it doesn't match — the confirmation/surface cleanups already
- * are — so the write touches only the rows that hold the target.
+ * array) for rows it doesn't match - the confirmation/surface cleanups already
+ * are, so the write touches only the rows that hold the target.
  *
  * The history half needs the request-scoped `QueryClient` and the active
  * conversation's query key, which only a mounted hook has. `useConversationHistory`

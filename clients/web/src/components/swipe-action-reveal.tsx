@@ -225,7 +225,7 @@ export const SwipeActionReveal = forwardRef<
   };
 
   if (!hasActions) {
-    // Return a real DOM element — not a Fragment — so parents using
+    // Return a real DOM element (not a Fragment) so parents using
     // `asChild` (e.g. Radix ContextMenu.Trigger) can clone and attach
     // handlers to it.  Spread `rest` (which includes `onContextMenu`,
     // `ref`, etc. injected by the trigger) and forward `ref` so the

@@ -5,7 +5,7 @@
  * (the persisted `llm.defaultProvider` plus an availability status).
  * Older assistants 404 both routes, so the web app hides the "Default"
  * marker and "Set as default" action in the Providers modal and skips
- * the status query entirely — the modal behaves exactly as it did
+ * the status query entirely - the modal behaves exactly as it did
  * before the feature.
  */
 import { useAssistantSupports } from "@/lib/backwards-compat/utils";

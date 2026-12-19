@@ -14,7 +14,7 @@ export const STARTUP_FAILURE_MESSAGE =
 /**
  * The boot-failure floor, shared by the `ErrorBoundary` fallback and
  * `boot`'s pre-render catch. Visual language matches the assistant
- * resolution error (`ActiveAssistantError`): icon, honest copy, retry —
+ * resolution error (`ActiveAssistantError`): icon, honest copy, retry -
  * the same failure, one step earlier in the boot.
  *
  * `error` is the thrown value that sank the boot, when one exists: its

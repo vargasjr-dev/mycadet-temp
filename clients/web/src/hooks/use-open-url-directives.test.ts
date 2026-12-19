@@ -2,7 +2,7 @@
  * Conversationless `open_url` directives open from any attended route, so the
  * envelope handler is exercised directly (the hook only wires it to the
  * bus). Conversation-bound events must be left to the chat stream
- * consumer — handling them here too would double-open for the active
+ * consumer - handling them here too would double-open for the active
  * conversation and let background turns open windows over unrelated ones.
  */
 

@@ -12,7 +12,7 @@ import type {
  * (`bun run openapi-ts`) propagates any contract change here automatically.
  *
  * The runtime guards (`isCharacterTraits`, `isAvatarState`) live here because
- * generated types are compile-time only — code that validates an untrusted
+ * generated types are compile-time only - code that validates an untrusted
  * payload (e.g. a legacy sidecar file or a cross-version daemon response)
  * still needs a runtime narrowing function.
  */

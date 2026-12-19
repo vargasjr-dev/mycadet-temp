@@ -1,7 +1,7 @@
 /**
  * Typed registry and accessors for device-scoped localStorage settings.
  *
- * Device-level settings survive logout — they describe the physical
+ * Device-level settings survive logout - they describe the physical
  * device's preferences, not a user account. The `device:` key prefix
  * makes this intent explicit and enables zero-maintenance cleanup in
  * session-cleanup.ts: any key starting with `device:` is automatically
@@ -13,7 +13,7 @@
  * No cleanup list to update, no separate file to maintain.
  *
  * References:
- * - docs/STATE_MANAGEMENT.md — Logout and device-scoped storage
+ * - docs/STATE_MANAGEMENT.md - Logout and device-scoped storage
  */
 
 import {

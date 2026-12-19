@@ -1,5 +1,5 @@
 /**
- * Composer submit logic — assembles attachments, clears draft state,
+ * Composer submit logic - assembles attachments, clears draft state,
  * triggers haptic feedback, and sends the message.
  *
  * Exposes `submitMessage` (plain function) and `handleFormSubmit`
@@ -85,8 +85,8 @@ export interface ComposerSubmitResult {
    *
    * `opts.bypassSecretCheck` forwards the daemon's single-use
    * secret-ingress override on this send's POST. It is reserved for the
-   * composer secret guard's "Send anyway" handler — the only path where
-   * the user has explicitly confirmed a blocked send — and must never be
+   * composer secret guard's "Send anyway" handler - the only path where
+   * the user has explicitly confirmed a blocked send, and must never be
    * set by any other caller. The `beforeSend` gate still runs first, so a
    * draft edited since the block is re-scanned and re-blocked before the
    * override could reach the wire.
@@ -95,7 +95,7 @@ export interface ComposerSubmitResult {
     inputOverride?: string,
     opts?: { bypassSecretCheck?: boolean },
   ) => Promise<void>;
-  /** FormEvent wrapper — calls `e.preventDefault()` then `submitMessage()`. */
+  /** FormEvent wrapper - calls `e.preventDefault()` then `submitMessage()`. */
   handleFormSubmit: (e: FormEvent) => void;
 }
 

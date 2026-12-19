@@ -2,7 +2,7 @@
  * Per-app "edit conversation" memory.
  *
  * When the user clicks Edit on an opened app we want subsequent edit clicks
- * (same app, same browser session) to drop them back into the same chat — so
+ * (same app, same browser session) to drop them back into the same chat - so
  * the assistant can iterate on the app without losing thread. After a TTL
  * elapses or the tab is closed, the next Edit click mints a fresh chat.
  *
@@ -61,7 +61,7 @@ function writeEntry(key: string, entry: Entry): void {
   try {
     store.setItem(key, JSON.stringify(entry));
   } catch {
-    // sessionStorage may throw on quota / locked state — swallow silently
+    // sessionStorage may throw on quota / locked state - swallow silently
   }
 }
 

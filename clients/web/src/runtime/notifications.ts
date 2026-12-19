@@ -8,13 +8,13 @@
  *
  * Three host paths:
  *
- *   1. **Electron** — routes through `window.cadet.notifications.show()`
+ *   1. **Electron** - routes through `window.cadet.notifications.show()`
  *      which IPC-invokes `electron.Notification` in the main process.
  *      Supports macOS action buttons (View, Approve/Reject, Open) that
  *      the Web Notification API cannot provide.
  *   2. **Capacitor mobile** - schedules through
  *      `@capacitor/local-notifications`.
- *   3. **Desktop browser** — falls back to the Web Notification API.
+ *   3. **Desktop browser** - falls back to the Web Notification API.
  *
  * Key tradeoff vs. APNs remote push: local notifications only fire while
  * the app's JS runtime is alive (foreground or recently backgrounded on
@@ -265,12 +265,12 @@ export async function refreshNotificationPermission(): Promise<PermissionState> 
 
 /**
  * Trigger the OS-level permission prompt the first time we receive a
- * notification-worthy event. Subsequent denials are cached — we never
+ * notification-worthy event. Subsequent denials are cached - we never
  * re-prompt (both iOS and browsers ignore repeat prompts anyway, but the
  * cache avoids wasted round-trips).
  *
  * The prompt is memoized as an in-flight promise rather than latched behind
- * a boolean, because the user can take arbitrarily long to answer it — they
+ * a boolean, because the user can take arbitrarily long to answer it - they
  * are, by construction, in another app when the first intent lands. Every
  * intent that arrives during that window awaits the same prompt and posts
  * once it resolves; a boolean latch would instead resolve them all to
@@ -416,7 +416,7 @@ async function registerTapListeners(): Promise<void> {
       },
     );
   } catch {
-    // Listener registration is best-effort — a failure here means taps
+    // Listener registration is best-effort - a failure here means taps
     // won't deep-link, but banners will still fire.
     tapListenersRegistered = false;
   }
@@ -424,7 +424,7 @@ async function registerTapListeners(): Promise<void> {
 
 /**
  * Set (or replace) the handler invoked when the user taps a notification
- * or presses an action button. Safe to call on every render — the
+ * or presses an action button. Safe to call on every render - the
  * underlying platform listener (Capacitor, Electron, or browser) is
  * registered only once and the handler reference is swapped in place so
  * closures always see the latest callback.
@@ -673,7 +673,7 @@ export async function sendNotificationIntentAck(
       throwOnError: false,
     });
   } catch {
-    // Ack is best-effort — never surface ack failures to the caller.
+    // Ack is best-effort - never surface ack failures to the caller.
   }
 }
 
@@ -741,7 +741,7 @@ function browserNotificationIcon(
  * Display a native notification. On Capacitor iOS this schedules via
  * `UNUserNotificationCenter`; on desktop browsers it calls the Web
  * Notification API. No-ops silently when notifications are unsupported or
- * permission has been denied — callers should not need to branch.
+ * permission has been denied - callers should not need to branch.
  */
 export async function postLocalNotification(
   args: PostLocalNotificationArgs,
@@ -777,7 +777,7 @@ export async function postLocalNotification(
 
   // Electron path: route through the main-process bridge which uses
   // `electron.Notification` (supports macOS action buttons). Permission
-  // is handled by the main process — we skip the renderer permission
+  // is handled by the main process - we skip the renderer permission
   // dance entirely.
   if (electronHost && window.cadet?.notifications) {
     let success = true;

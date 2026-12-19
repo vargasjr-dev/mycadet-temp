@@ -18,7 +18,7 @@ import { isNativeMobile } from "@/runtime/platform-detection";
  * Run a native voice bridge call, resolving to `fallback` whenever the bridge
  * is unavailable or fails. Never throws and never rejects.
  *
- * @param invoke Performs the bridge call. Destructure the plugin inline here —
+ * @param invoke Performs the bridge call. Destructure the plugin inline here -
  *   never let a plugin Proxy cross an `async` return.
  * @param fallback Returned outside a native mobile shell and on bridge failure.
  */

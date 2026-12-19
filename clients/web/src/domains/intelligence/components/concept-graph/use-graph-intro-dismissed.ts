@@ -31,7 +31,7 @@ export function useGraphIntroDismissed(
 ): [boolean, () => void] {
   const [dismissed, setDismissed] = useState(() => readDismissed(assistantId));
 
-  // Re-read when the active assistant changes — the identity pane reuses this
+  // Re-read when the active assistant changes - the identity pane reuses this
   // component instance across assistant switches.
   useEffect(() => {
     setDismissed(readDismissed(assistantId));

@@ -79,7 +79,7 @@ afterEach(() => {
   __resetForTesting();
 });
 
-describe("useEventStream — rapid conversation switch stress", () => {
+describe("useEventStream - rapid conversation switch stress", () => {
   test("A→B→C→A within a single tick: no event for an inactive conversation reaches the handler", () => {
     const observeKey = { current: "" };
     const { rerender, captured } = renderEventStreamWithCapture(
@@ -139,7 +139,7 @@ describe("useEventStream — rapid conversation switch stress", () => {
       rerender({ key: "conv-B" });
     });
     // rerender + act flushed: commit ran (`activeConversationIdLatestRef`
-    // is now "conv-B"). The bus subscription is unchanged — only the
+    // is now "conv-B"). The bus subscription is unchanged - only the
     // ref-based filter updated. Now a late "conv-A" delta arrives.
     publishDelta("conv-A");
     // The filter must reject it.

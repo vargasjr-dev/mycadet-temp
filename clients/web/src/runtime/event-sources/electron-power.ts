@@ -5,7 +5,7 @@ import { subscribeToPowerEvents } from "@/runtime/power-events";
  * Electron main-process `powerMonitor` → five typed bus events:
  * `power.suspend` / `power.resume` / `power.lock` / `power.unlock`
  * / `power.active`. Off Electron the runtime wrapper is a no-op and
- * the returned unsubscribe-noop drops through cleanly — web / iOS
+ * the returned unsubscribe-noop drops through cleanly - web / iOS
  * get their resume signals from `app.resume` instead.
  *
  * The renderer wrapper is the cloud gate; this helper is just the

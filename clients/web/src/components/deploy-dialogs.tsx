@@ -2,12 +2,12 @@
  * Shared deploy/share dialog UI driven by {@link useDeployStore}.
  *
  * Renders:
- * - **VercelTokenDialog** — shown when a deploy requires a Vercel API token
- * - **ComplexDeployConfirmDialog** — shown when an app uses backend services
+ * - **VercelTokenDialog** - shown when a deploy requires a Vercel API token
+ * - **ComplexDeployConfirmDialog** - shown when an app uses backend services
  *   and needs a full-stack deploy via the assistant
  *
  * Mount this component wherever deploy actions can be triggered (library page,
- * chat page, etc.). The dialogs are idempotent — only one instance will be
+ * chat page, etc.). The dialogs are idempotent - only one instance will be
  * visible at a time since they're gated by Zustand store booleans.
  */
 
@@ -67,7 +67,7 @@ export function DeployDialogs({
             useDeployStore.getState().complexDeployApp?.name ?? "this app";
           useDeployStore.getState().setComplexDeployApp(null);
           onStartConversation?.(
-            `Deploy my app "${appName}" to Vercel. It uses backend services that need serverless functions — please use the deploy-fullstack-vercel skill to handle it properly.`,
+            `Deploy my app "${appName}" to Vercel. It uses backend services that need serverless functions. Please use the deploy-fullstack-vercel skill to handle it properly.`,
           );
         }}
         onCancel={() => useDeployStore.getState().setComplexDeployApp(null)}

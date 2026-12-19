@@ -114,7 +114,7 @@ function normalizedTitle(value: unknown): string {
 /**
  * Status glyph shown left of the task title: a green check-in-circle for
  * completed, a red exclamation-in-circle for failed, and a spinner while in
- * progress. Pending/waiting render no glyph — a bare title reads cleaner
+ * progress. Pending/waiting render no glyph - a bare title reads cleaner
  * than a placeholder circle. A visually hidden label keeps the status
  * available to assistive tech.
  */
@@ -184,8 +184,8 @@ function StepIcon({ status }: { status: string | undefined }) {
 /**
  * The counter-style task_progress fallback only makes sense when the template
  * data actually carries usable `{ completed, total }` counters. Malformed
- * template data — e.g. a model emitting `steps` as an object instead of an
- * array, which fails `isTaskProgressSurface` — must not fall through to a
+ * template data, e.g. a model emitting `steps` as an object instead of an
+ * array, which fails `isTaskProgressSurface` - must not fall through to a
  * meaningless "0 / 0 tasks · 0%" bar; the card degrades to its plain body
  * instead. `completed` may be absent (treated as 0 by the bar), `total` must
  * coerce to a finite positive number.
@@ -241,7 +241,7 @@ function TaskStepList({
         const showDetailOnRight = !!step.detail;
         return (
           // The number badge and status icon center against the *title
-          // line*, not the label+detail block — the detail lives outside the
+          // line*, not the label+detail block - the detail lives outside the
           // `items-center` row, indented past the 24px badge + 10px gap.
           <div key={step.id || index} className="py-2 first:pt-0 last:pb-0">
             <div className="flex items-center gap-2.5">

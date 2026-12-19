@@ -1,5 +1,5 @@
 /**
- * Chat content layout — routes the active `mainView` to the appropriate
+ * Chat content layout - routes the active `mainView` to the appropriate
  * panel arrangement.
  *
  * Single responsibility: reads the viewer store, resolves the arrangement,
@@ -177,12 +177,12 @@ export function ChatContentLayout(props: ChatMainPanelProps) {
   );
   const workflowById = useWorkflowStore((s) => s.byId);
   const activeAcpRunId = useViewerStore.use.activeAcpRunId();
-  // Active run's entry only — same narrow selector as the subagent entry above.
+  // Active run's entry only - same narrow selector as the subagent entry above.
   const activeAcpRunEntry = useAcpRunStore((s) =>
     activeAcpRunId ? s.byId[activeAcpRunId] : undefined,
   );
   const activeBackgroundTaskId = useViewerStore.use.activeBackgroundTaskId();
-  // Active task's entry only — same narrow selector as the entries above.
+  // Active task's entry only - same narrow selector as the entries above.
   const activeBackgroundTaskEntry = useBackgroundTaskStore((s) =>
     activeBackgroundTaskId ? s.byId[activeBackgroundTaskId] : undefined,
   );
@@ -361,11 +361,11 @@ export function ChatContentLayout(props: ChatMainPanelProps) {
 
   // Same hand-off for the skill detail panel: narrowing the viewport with the
   // panel open (resize/rotation) would otherwise strand the viewer store in
-  // "skill-detail" with nothing rendered — the right panel is desktop-only,
+  // "skill-detail" with nothing rendered - the right panel is desktop-only,
   // MobileChatOverlays has no skill-detail entry, and mobile Escape is
   // disabled. Redirect to the dedicated skill detail page instead (the same
   // destination the in-chat card uses on mobile). Unlike channel setup, no
-  // hand-off notification is needed — the detail page is self-contained.
+  // hand-off notification is needed - the detail page is self-contained.
   useEffect(() => {
     if (!isMobile) {
       return;
@@ -383,9 +383,9 @@ export function ChatContentLayout(props: ChatMainPanelProps) {
   // Escape closes whichever right-hand side panel is open (tool detail /
   // thought process, subagent detail, workflow detail, acp run detail,
   // skill detail, document viewer). Surfaces stacked
-  // above the panel that own Escape — Radix layers (dialogs, popovers,
+  // above the panel that own Escape - Radix layers (dialogs, popovers,
   // dropdowns), the command palette, voice recording, the attachment
-  // preview — all run before this bubble-phase window listener (document
+  // preview - all run before this bubble-phase window listener (document
   // capture or React tree handlers) and call preventDefault when they
   // consume the key, so `defaultPrevented` means the keypress was already
   // claimed by something above the panel. The full-width app viewer and the
@@ -482,7 +482,7 @@ export function ChatContentLayout(props: ChatMainPanelProps) {
   }
 
   // Desktop full-width app viewer (non-editing). Mobile uses the
-  // portal-based MobileAppOverlay — this branch is desktop-only.
+  // portal-based MobileAppOverlay - this branch is desktop-only.
   if (
     showsFullWidthApp({
       mainView,

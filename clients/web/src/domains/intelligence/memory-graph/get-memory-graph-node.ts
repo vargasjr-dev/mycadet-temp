@@ -1,5 +1,5 @@
 /**
- * TanStack Query options for `GET /memory-graph-node` — the on-demand content
+ * TanStack Query options for `GET /memory-graph-node` - the on-demand content
  * of a single concept node, fetched when a user opens a node in the graph.
  */
 

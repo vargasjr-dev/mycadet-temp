@@ -5,7 +5,7 @@
  * greeting generated via `POST /v1/btw` (`conversationKey: "greeting"`), which
  * streams in token-by-token. The daemon owns the prompt, voice, authored
  * `## Greetings` override, and a configurable cache TTL
- * (`ui.emptyStateGreetingCacheTtlMs`) — so whether a request hits the LLM or
+ * (`ui.emptyStateGreetingCacheTtlMs`), so whether a request hits the LLM or
  * replays a cached greeting is decided server-side. Falls back to
  * {@link DEFAULT_EMPTY_STATE_GREETING} until text arrives and on any error.
  */
@@ -18,7 +18,7 @@ import { DEFAULT_EMPTY_STATE_GREETING } from "@/domains/chat/utils/empty-state-c
 export interface EmptyStateGreeting {
   /** The greeting to render (defaults until the first token streams in). */
   greeting: string;
-  /** True while generating and no text has arrived yet — render a spinner. */
+  /** True while generating and no text has arrived yet - render a spinner. */
   isGenerating: boolean;
 }
 
@@ -68,7 +68,7 @@ export function useEmptyStateGreeting({
         setGreeting(text.trim() || DEFAULT_EMPTY_STATE_GREETING);
       })
       .catch(() => {
-        // Transport error, abort, or generation failure — keep whatever
+        // Transport error, abort, or generation failure - keep whatever
         // streamed in, else fall back to a stable default.
         if (!active) {
           return;

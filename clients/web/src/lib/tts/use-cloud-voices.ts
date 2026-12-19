@@ -6,7 +6,7 @@
  *
  * Read straight from the cloud, for callers that have a platform session. The
  * daemon's managed-voices proxy is gone with the managed (Cadet) speech
- * provider, so there is no assistant-scoped transport anymore — callers that
+ * provider, so there is no assistant-scoped transport anymore - callers that
  * can't reach the cloud (self-hosted, gateway-only) get an empty catalog and
  * pickers render nothing.
  */

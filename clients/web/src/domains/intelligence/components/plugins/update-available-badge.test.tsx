@@ -7,7 +7,7 @@
  * library's `Chip`, the same pill as a real button, rather than a `Tag`
  * wrapped in a bare `<button>`.
  *
- * Mounted via `@testing-library/react` (happy-dom — see
+ * Mounted via `@testing-library/react` (happy-dom - see
  * `clients/web/test-setup.ts`).
  */
 

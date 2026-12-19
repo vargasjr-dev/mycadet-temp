@@ -24,7 +24,7 @@ beforeEach(() => {
   });
 });
 
-describe("useVoicePrefsStore — voice-mode preferences", () => {
+describe("useVoicePrefsStore - voice-mode preferences", () => {
   test("defaults are all off", () => {
     expect(useVoicePrefsStore.getState().showUserTranscript).toBe(false);
     expect(useVoicePrefsStore.getState().showAssistantTranscript).toBe(false);
@@ -406,7 +406,7 @@ describe("useVoicePrefsStore: the camera explainer", () => {
   });
 });
 
-describe("useVoicePrefsStore — turn-taking settings (JARVIS-1284)", () => {
+describe("useVoicePrefsStore - turn-taking settings (JARVIS-1284)", () => {
   test("defaults are unset (null) so the daemon config governs", () => {
     expect(useVoicePrefsStore.getState().pauseBeforeReplyMs).toBeNull();
     expect(useVoicePrefsStore.getState().interruptSensitivity).toBeNull();

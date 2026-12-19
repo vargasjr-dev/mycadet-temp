@@ -1,5 +1,5 @@
 /**
- * Tests for `useActiveAcpRunIds` — the atomic selector exposing the currently
+ * Tests for `useActiveAcpRunIds` - the atomic selector exposing the currently
  * active ACP run ids for a conversation, in stable `orderedIds` order. The
  * store is global (all conversations' runs), so the selector scopes results by
  * each run's `parentConversationId`.

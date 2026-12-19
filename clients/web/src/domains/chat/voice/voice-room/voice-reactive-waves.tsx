@@ -1,5 +1,5 @@
 /**
- * Signal-driven listening waves — the reactive replacement for the fixed sine
+ * Signal-driven listening waves - the reactive replacement for the fixed sine
  * geometry in `voice-listening-waves.tsx`.
  *
  * The original band authors three sine paths *once at mount* from constant
@@ -24,7 +24,7 @@
  *
  * Rendering discipline matches the rest of the voice surfaces: amplitude is
  * polled inside a rAF loop and written straight to the DOM (`setAttribute` on
- * the path, `--voice-amp` on the container) — never through React state, which
+ * the path, `--voice-amp` on the container) - never through React state, which
  * would re-render the tree 60 times a second.
  *
  * The container reuses `voice-listening-waves`' class names, so every existing
@@ -111,7 +111,7 @@ const WAVE_LAYERS: ReactiveWaveLayer[] = [
 /**
  * Inline strips (the composer bar, the title-bar pill) squeeze the 200-unit
  * viewBox into ~24 px, which flattens the room's crests into hairlines. Same
- * cadences and character — only the gains and sway are steepened so the
+ * cadences and character - only the gains and sway are steepened so the
  * ripple stays legible at strip height, mirroring what `WAVE_LAYERS_INLINE`
  * does for the sine band.
  */
@@ -187,7 +187,7 @@ export function VoiceReactiveWaves({
   palette = "aurora",
   placement = "bottom",
 }: {
-  /** Amplitude source (0–1), polled in a rAF loop — mic while listening, TTS output while responding. */
+  /** Amplitude source (0–1), polled in a rAF loop - mic while listening, TTS output while responding. */
   getAmplitude: () => number;
   waveStyle?: VoiceWaveStyle;
   palette?: VoiceWavePalette;
@@ -221,7 +221,7 @@ export function VoiceReactiveWaves({
       return;
     }
 
-    // Same VU ballistic as the sine band — fast attack so speech onset lands
+    // Same VU ballistic as the sine band - fast attack so speech onset lands
     // immediately, slower release so crests decay instead of snapping flat.
     const smoother = createAmplitudeSmoother({ attackMs: 80, releaseMs: 350 });
     const histories = layers.map((layer) =>

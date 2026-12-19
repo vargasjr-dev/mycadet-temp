@@ -61,7 +61,7 @@ describe("decideGraduationDispatches", () => {
 
   test("ignores pending keys that are not in the graduating list", () => {
     // Pending interactions can exist on conversations whose snapshots haven't
-    // advanced yet (they're still streaming). Those don't graduate here —
+    // advanced yet (they're still streaming). Those don't graduate here -
     // the graduation effect only acts on keys that have actually finished a
     // turn.
     const actions = decideGraduationDispatches(
@@ -75,7 +75,7 @@ describe("decideGraduationDispatches", () => {
   });
 
   test("empty pendingKeys Set is not the same as null", () => {
-    // An empty Set means "fetch succeeded, nothing pending" — graduate
+    // An empty Set means "fetch succeeded, nothing pending" - graduate
     // freely. Null means "fetch failed, don't graduate." The two cases
     // must stay distinct so a fetch failure does not silently drop
     // processing indicators.

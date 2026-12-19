@@ -21,7 +21,7 @@ export interface Cadence {
   /**
    * Day of month for the monthly cadence: 1–28 (days that exist in every
    * month) or "last" for the final day. We deliberately omit 29–31 from the
-   * simple builder so a monthly schedule never silently skips short months —
+   * simple builder so a monthly schedule never silently skips short months -
    * those cases remain reachable via the Advanced cron field.
    */
   readonly dayOfMonth: number | "last";

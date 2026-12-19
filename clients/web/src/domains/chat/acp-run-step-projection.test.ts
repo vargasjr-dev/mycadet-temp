@@ -53,7 +53,7 @@ function planStep(
 // Folding rules
 // ---------------------------------------------------------------------------
 
-describe("computeAcpRunSteps — folding rules", () => {
+describe("computeAcpRunSteps - folding rules", () => {
   test("tool_call appends a running tool step with title/kind/detailKey", () => {
     const steps = computeAcpRunSteps([
       event({
@@ -406,7 +406,7 @@ describe("computeAcpRunSteps — folding rules", () => {
 // Incremental projector
 // ---------------------------------------------------------------------------
 
-describe("createAcpRunStepProjection — incremental", () => {
+describe("createAcpRunStepProjection - incremental", () => {
   test("returns stable reference on identity (no-op) input", () => {
     const projector = createAcpRunStepProjection();
     const events = [event({ updateType: "tool_call", toolCallId: "t1" })];
@@ -494,7 +494,7 @@ describe("createAcpRunStepProjection — incremental", () => {
     ];
     const steps = computeAcpRunSteps(events);
     // A duplicate tool_call for the same id appends a second step (best-effort);
-    // both correlate to updates by id — no crash, ids preserved.
+    // both correlate to updates by id - no crash, ids preserved.
     const tools = steps.filter((s) => s.kind === "tool");
     expect(tools.length).toBeGreaterThanOrEqual(1);
     expect(tools.every((s) => toolStep(s).toolCallId === "t1")).toBe(true);

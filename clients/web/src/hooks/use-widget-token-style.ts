@@ -3,9 +3,9 @@
  *
  * The values are read off the live document with `getComputedStyle`, so a read
  * taken before the app's stylesheet has applied resolves every custom property
- * to the empty string. That snapshot has no natural invalidation — the theme
+ * to the empty string. That snapshot has no natural invalidation - the theme
  * does not change and the inlined-font snapshot can resolve to the same empty
- * string it started at — so an unresolved read is re-probed on the following
+ * string it started at, so an unresolved read is re-probed on the following
  * frames until the tokens land. Once they do, the returned style changes, which
  * changes the widget's `srcdoc` and remounts its frame with a themed document.
  *
@@ -18,7 +18,7 @@ import { buildWidgetStyle } from "@/utils/widget-tokens";
 
 /**
  * Frames to keep re-probing an unresolved token snapshot. Roughly half a second
- * at 60fps — long enough to outlast a stylesheet that is still in flight, short
+ * at 60fps - long enough to outlast a stylesheet that is still in flight, short
  * enough that a host which genuinely declares no tokens stops probing.
  */
 const MAX_TOKEN_PROBE_FRAMES = 30;

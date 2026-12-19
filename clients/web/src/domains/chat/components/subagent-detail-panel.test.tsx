@@ -169,7 +169,7 @@ afterAll(() => {
   mock.restore();
 });
 
-describe("SubagentDetailPanel — metric cards", () => {
+describe("SubagentDetailPanel - metric cards", () => {
   test("running with zero usage renders real zeros, not skeletons", () => {
     const { container } = render(
       <SubagentDetailPanel
@@ -225,7 +225,7 @@ describe("SubagentDetailPanel — metric cards", () => {
   });
 });
 
-describe("SubagentDetailPanel — timeline empty state", () => {
+describe("SubagentDetailPanel - timeline empty state", () => {
   test("empty events renders 'No events yet'", () => {
     render(
       <SubagentDetailPanel entry={makeEntry({ events: [] })} onClose={noop} />,
@@ -239,7 +239,7 @@ describe("SubagentDetailPanel — timeline empty state", () => {
     // intentionally dropped by `computeSubagentCardData`, so `steps` is
     // empty while `entry.events` is non-empty. The empty state must gate on
     // raw events, so "No events yet" must NOT appear (and the timeline
-    // renders — a no-op for zero steps).
+    // renders - a no-op for zero steps).
     render(
       <SubagentDetailPanel
         entry={makeEntry({
@@ -317,7 +317,7 @@ describe("SubagentDetailPanel: detail fetch on open", () => {
   });
 });
 
-describe("SubagentDetailPanel — header controls", () => {
+describe("SubagentDetailPanel - header controls", () => {
   test("Stop button renders only while running and calls onStop", () => {
     const stopped: string[] = [];
     render(
@@ -359,7 +359,7 @@ describe("SubagentDetailPanel — header controls", () => {
   });
 });
 
-describe("SubagentDetailPanel — objective", () => {
+describe("SubagentDetailPanel - objective", () => {
   const longObjective = "x ".repeat(400).trim();
 
   test("is a section heading, like the timeline below it", () => {
@@ -700,7 +700,7 @@ describe("SubagentDetailPanel: nested detail reads the live call", () => {
   });
 });
 
-describe("SubagentDetailPanel — nested tool detail", () => {
+describe("SubagentDetailPanel - nested tool detail", () => {
   test("the top-level timeline view shows no breadcrumb", () => {
     render(<SubagentDetailPanel entry={entryWithTool(true)} onClose={noop} />);
 
@@ -720,7 +720,7 @@ describe("SubagentDetailPanel — nested tool detail", () => {
   test("clicking a timeline tool pill swaps the body to the tool detail while keeping the header", () => {
     render(<SubagentDetailPanel entry={entryWithTool(true)} onClose={noop} />);
 
-    // Timeline view first — the subagent avatar leads the header.
+    // Timeline view first - the subagent avatar leads the header.
     expect(screen.getByTestId("timeline")).toBeDefined();
     expect(screen.queryByLabelText("Back to timeline")).toBeNull();
     expect(screen.getByTestId("avatar")).toBeDefined();
@@ -728,8 +728,8 @@ describe("SubagentDetailPanel — nested tool detail", () => {
     fireEvent.click(screen.getByTestId("timeline-pill"));
 
     // Detail body is shown (tool input + Output sections). The nested view
-    // omits the "Technical details" label — redundant under the subagent
-    // header + "Back" affordance — so it must NOT appear.
+    // omits the "Technical details" label - redundant under the subagent
+    // header + "Back" affordance, so it must NOT appear.
     expect(screen.queryByText("Technical details")).toBeNull();
     expect(screen.getByText("Output")).toBeDefined();
     expect(screen.getByText("file-listing-output")).toBeDefined();
@@ -807,7 +807,7 @@ describe("SubagentDetailPanel — nested tool detail", () => {
     expect(screen.getByText("Output")).toBeDefined();
     fireEvent.click(screen.getByLabelText("Back to timeline"));
 
-    // The group the user had open is still expanded — the lifted expand state
+    // The group the user had open is still expanded - the lifted expand state
     // survived the timeline unmounting.
     expect(screen.getByTestId("timeline-expand").textContent).toBe(
       "group-open",

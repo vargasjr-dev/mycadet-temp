@@ -3,7 +3,7 @@ import { type ConnectivityState } from "@mycadet/ipc-contract";
 
 /**
  * Subscribe to connectivity state changes from the Electron host.
- * No-op off Electron — returns an unsubscribe-noop.
+ * No-op off Electron - returns an unsubscribe-noop.
  */
 export function subscribeToConnectivity(
   callback: (state: ConnectivityState) => void,

@@ -21,7 +21,7 @@ export type LiveVoicePreflightVerdict = LivevoicePreflightPostResponse;
  * STT/TTS provider.
  *
  * Returns `null` when the call itself fails (network/daemon error) so the
- * caller can decide how to degrade — the composer fails OPEN on `null` so a
+ * caller can decide how to degrade - the composer fails OPEN on `null` so a
  * preflight outage never blocks voice entirely (the WS-level start handshake
  * still surfaces any real credential problem).
  *

@@ -12,8 +12,8 @@
  * to read the file through.
  *
  * The drawer is a toggle for the surfaces that show whether the file is open
- * (the file card), so the open/closed question is answered here too — once, as
- * a pure predicate — rather than re-derived from the store at each call site.
+ * (the file card), so the open/closed question is answered here too - once, as
+ * a pure predicate, rather than re-derived from the store at each call site.
  */
 
 import type {

@@ -19,7 +19,7 @@ export interface AppCardProps {
    */
   loadHtml?: () => Promise<string>;
   isPinned?: boolean;
-  /** Spinner overlay — used while opening the app from a click. */
+  /** Spinner overlay - used while opening the app from a click. */
   isLoading?: boolean;
   /** Disable only the open action while the app is still being built. */
   isOpenDisabled?: boolean;
@@ -30,13 +30,13 @@ export interface AppCardProps {
 }
 
 /**
- * AppCard — a presentational card for displaying an app in a grid.
+ * AppCard - a presentational card for displaying an app in a grid.
  *
  * Structure:
- * 1. Thumbnail (16:10) — lazy live mini-iframe of the app, with icon/Puzzle
+ * 1. Thumbnail (16:10) - lazy live mini-iframe of the app, with icon/Puzzle
  *    fallback before it loads or if no `loadHtml` is provided.
- * 2. Text area — name + optional description.
- * 3. Actions row — Open App, Pin/Unpin.
+ * 2. Text area - name + optional description.
+ * 3. Actions row - Open App, Pin/Unpin.
  */
 export function AppCard({
   name,
@@ -111,7 +111,7 @@ export function AppCard({
 }
 
 // ---------------------------------------------------------------------------
-// AppPreviewThumbnail — lazy live iframe preview, exported for reuse by
+// AppPreviewThumbnail - lazy live iframe preview, exported for reuse by
 // LibraryAppCard and any other surface that needs the same preview block.
 // ---------------------------------------------------------------------------
 
@@ -139,7 +139,7 @@ export function AppPreviewThumbnail({
 
   // Defer iframe mount until the card scrolls into view. Browsers without
   // IntersectionObserver simply never load the live preview and stay on the
-  // icon/Puzzle fallback — acceptable degradation.
+  // icon/Puzzle fallback - acceptable degradation.
   useEffect(() => {
     if (loadHtml == null) {
       return;
@@ -174,7 +174,7 @@ export function AppPreviewThumbnail({
         }
       })
       .catch(() => {
-        // Silent — falls back to icon/Puzzle placeholder.
+        // Silent - falls back to icon/Puzzle placeholder.
       });
     return () => {
       cancelled = true;
@@ -190,7 +190,7 @@ export function AppPreviewThumbnail({
         className,
       )}
     >
-      {/* Fallback layer — always rendered so it shows during iframe paint
+      {/* Fallback layer - always rendered so it shows during iframe paint
           and serves as the placeholder when no html is available. */}
       <div className="absolute inset-0 flex items-center justify-center">
         {isPreviewPending ? null : (

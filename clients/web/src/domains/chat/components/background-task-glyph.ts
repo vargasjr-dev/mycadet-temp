@@ -14,7 +14,7 @@ export function backgroundTaskGlyph(toolName: string): LucideIcon {
 
 /**
  * Rendered background-tool glyph for inline use (card / pill). A stable
- * module-level component so the icon isn't recreated each render — `createElement`
+ * module-level component so the icon isn't recreated each render - `createElement`
  * (not a render-local `<Glyph />`) keeps the tool-keyed icon out of the render body.
  */
 export function BackgroundTaskGlyph({

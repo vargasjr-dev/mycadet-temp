@@ -1,7 +1,7 @@
 /**
  * Shared motion-spring constants for the live-voice room surfaces.
  *
- * Kept here — inside the voice domain — so the room surface declares the spring
+ * Kept here (inside the voice domain) so the room surface declares the spring
  * once instead of hand-copying it.
  */
 
@@ -20,9 +20,9 @@ export const AVATAR_ENTER_SPRING = {
  * Frame-rate-independent asymmetric exponential smoother for amplitude-driven
  * visuals (a VU-meter-style ballistic: fast attack, slower release).
  *
- * The live mic amplitude in the store is close to instantaneous RMS — the
+ * The live mic amplitude in the store is close to instantaneous RMS - the
  * capture worklet posts a chunk per ~2.7 ms render quantum, so its per-chunk
- * EMA (tuned for the dictation path's much larger buffers) barely filters it —
+ * EMA (tuned for the dictation path's much larger buffers) barely filters it -
  * and speech RMS swings hard at millisecond scale. Writing it raw into a large
  * transform (the listening waves' rise) reads as chop. This smooths at the
  * visual consumer instead of the source, so the engine's barge-in / silence

@@ -4,7 +4,7 @@
  * Deliberately dependency-free (only `@/utils/local-settings`) so it can be
  * imported by BOTH `resolved-assistant-store.ts` (the reactive owner) and
  * `lib/local-mode.ts` (the lockfile-resolving getters) without an import
- * cycle — the store already imports `local-mode`, so `local-mode` can't import
+ * cycle - the store already imports `local-mode`, so `local-mode` can't import
  * the store. `setLocalSetting` fires the same-tab `cadet:pref-changed` event,
  * so writes are observable cross-tab (native `storage`) and same-tab.
  *

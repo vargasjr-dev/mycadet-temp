@@ -1,7 +1,7 @@
 /**
  * Deterministic avatar traits for subagents.
  *
- * Mirrors the macOS `SubagentAvatarProvider.traits(for:)` — hashes the
+ * Mirrors the macOS `SubagentAvatarProvider.traits(for:)` - hashes the
  * subagent ID to pick a stable body shape, eye style, and color so the
  * same subagent always renders the same avatar.
  */

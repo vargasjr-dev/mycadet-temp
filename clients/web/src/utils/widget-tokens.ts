@@ -9,13 +9,13 @@
  * (`var(--surface-lift)`, `var(--font-sans)`, …).
  *
  * Because the values are resolved at snapshot time, the widget automatically
- * matches whichever theme is active — the caller re-snapshots and remounts the
+ * matches whichever theme is active - the caller re-snapshots and remounts the
  * iframe when the host's `data-theme` changes.
  *
  * The semantic tokens flip with the theme on their own. The palette ramps do
  * not: every stop is one constant colour, so a light 100 fill authored for the
  * light reading arrives on a dark canvas as a washed-out pastel sticker. Inside
- * the frame the ramps are therefore made theme-adaptive — under a dark scheme
+ * the frame the ramps are therefore made theme-adaptive - under a dark scheme
  * each ramp variable is emitted carrying its mirrored stop's value (see
  * {@link WIDGET_RAMP_DARK_MIRROR}), so a matched triple authored once against
  * the light reading (light fill, mid border, dark text) renders natively as a
@@ -55,7 +55,7 @@ const PALETTE_PROPERTIES: readonly string[] = [
 /**
  * For each ramp variable, the variable whose value it carries under a dark
  * scheme: the stop reflected through the middle of its own ramp. Ramps are
- * paired within themselves, so the mapping is symmetric — reading it in either
+ * paired within themselves, so the mapping is symmetric - reading it in either
  * direction gives the same table.
  *
  * The accents run 100–950 (10 stops), pairing 100/950, 200/900, 300/800,
@@ -86,7 +86,7 @@ export const WIDGET_RAMP_DARK_MIRROR: ReadonlyMap<string, string> = new Map(
  *
  * Mirrored by `WIDGET_TOKEN_PROPERTIES` in
  * `assistant/src/tools/ui-surface/visual-validation.ts`, which rejects a
- * visual referencing a variable outside this list — the two must change
+ * visual referencing a variable outside this list - the two must change
  * together.
  */
 export const WIDGET_TOKEN_PROPERTIES: readonly string[] = [
@@ -157,7 +157,7 @@ const WIDGET_BASE_STYLES =
 /**
  * Strip characters that would let a token value terminate the declaration or
  * escape the `<style>` element. Token values come from the app's own
- * stylesheet, so this is belt-and-braces rather than a live threat — but the
+ * stylesheet, so this is belt-and-braces rather than a live threat, but the
  * snapshot is serialized into untrusted-adjacent HTML, so it is sanitized on
  * the way out.
  */
@@ -168,7 +168,7 @@ function sanitizeTokenValue(value: string): string {
 /**
  * Read the resolved values of {@link WIDGET_TOKEN_PROPERTIES} off `root`
  * (defaulting to the document element). Properties that resolve to an empty
- * string — a palette step a theme doesn't define, say — are omitted.
+ * string (a palette step a theme doesn't define, say) are omitted.
  *
  * Under the dark scheme each ramp variable is emitted carrying its mirrored
  * stop's value; semantic tokens are read as declared in both schemes.
@@ -225,7 +225,7 @@ export interface WidgetStyleSnapshot {
   style: string;
   /**
    * Whether the host resolved any token. `false` means the document carried no
-   * values at read time — the app's stylesheet had not applied yet — so the
+   * values at read time (the app's stylesheet had not applied yet) so the
    * style block declares only `color-scheme` and every `var(--…)` inside the
    * widget would resolve to its guaranteed-invalid fallback. Callers must
    * re-read rather than bake an unresolved snapshot into a widget.

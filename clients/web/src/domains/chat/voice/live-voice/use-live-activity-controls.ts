@@ -1,11 +1,11 @@
 /**
- * `useLiveActivityControls()` — applies iOS Live Activity button presses to the
+ * `useLiveActivityControls()` - applies iOS Live Activity button presses to the
  * running live-voice session.
  *
  * The inbound half of the island. {@link useLiveActivityMirror} pushes what the
  * session *is* out to the Dynamic Island and Lock Screen; this takes what the
- * user asks of it from there — mute the mic, mute the assistant, end it, and
- * answer the confirmation a turn is blocked on — and runs each through the same
+ * user asks of it from there - mute the mic, mute the assistant, end it, and
+ * answer the confirmation a turn is blocked on, and runs each through the same
  * path the app's own surfaces use: the store controls behind the voice room's
  * control row, and {@link handleConfirmationSubmit} behind the approval card's
  * Allow and Deny. One set of semantics for both surfaces, so a decision from a
@@ -15,8 +15,8 @@
  * **A separate module from the mirror, deliberately.** That one is documented
  * as never reaching the session: it is an optional platform flourish, and
  * everything in it is fire-and-forget precisely so a broken island cannot
- * damage a call. This module is the opposite — its entire job is to reach the
- * session — and folding it in would quietly retire that invariant. Mounted
+ * damage a call. This module is the opposite - its entire job is to reach the
+ * session, and folding it in would quietly retire that invariant. Mounted
  * beside it by {@link useLiveVoiceSessionController}, so its lifetime is
  * exactly the session's; a press that arrives with no session mounted has
  * nothing listening and does nothing (nothing native queues them).
@@ -57,7 +57,7 @@ import type { ConfirmationDecision } from "@/types/event-types";
  * mutes above apply what the button promised because a stale mute is a
  * harmless no-op; a stale approval is not. Between the push that drew the
  * buttons and the press that answers them the request can be decided in the
- * app, time out into the daemon's 45-second fallback, or be superseded — and
+ * app, time out into the daemon's 45-second fallback, or be superseded - and
  * the next one to arrive would be a different question wearing the same
  * buttons. Answering the named request or nothing is the only reading that
  * cannot approve something the user never saw.
@@ -65,7 +65,7 @@ import type { ConfirmationDecision } from "@/types/event-types";
  * Beyond the id check this is the app's own path, not a second one:
  * {@link handleConfirmationSubmit} is exactly what the approval card's Allow
  * and Deny call, so an island decision and a card decision are the same
- * operation — same POST, same transcript stamping, same stale-prompt handling.
+ * operation - same POST, same transcript stamping, same stale-prompt handling.
  * The island has no credential and no endpoint of its own, which is the whole
  * reason an intent performed in the app process is the right shape for this.
  */
@@ -88,8 +88,8 @@ function answerFromIsland(
  * Run one island action against the live session.
  *
  * **The action carries the state the button promised, and that state is applied
- * verbatim.** The island can be rendering content several seconds old — and on
- * the APNs path content composed without `outputMuted` at all — so resolving a
+ * verbatim.** The island can be rendering content several seconds old, and on
+ * the APNs path content composed without `outputMuted` at all, so resolving a
  * toggle against live store state here would be self-consistent and still wrong
  * for the user: a button reading "Mute assistant" over an already-muted session
  * would unmute it, the exact opposite of what it offered. Applying what the

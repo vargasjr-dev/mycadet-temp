@@ -7,8 +7,8 @@
  *
  * Also reconcile when the SSE stream reopens after a drop (sleep, flaky
  * network, backgrounding). ACP events emitted during the outage aren't
- * ring-replayed — they carry no `conversationId`, so the daemon's reconnect
- * replay skips them — leaving a stale transcript/status until the user
+ * ring-replayed - they carry no `conversationId`, so the daemon's reconnect
+ * replay skips them - leaving a stale transcript/status until the user
  * navigates away. Re-fetching routes the catch-up through the seed path, and an
  * authoritative snapshot that no longer reports a previously-active run retires
  * it (the daemon restarted and lost an unpersisted subprocess).
@@ -54,7 +54,7 @@ interface AcpSessionEventLogItem {
 }
 
 interface AcpSessionRow {
-  // Cadet ACP session id — the key SSE events and steer/cancel routes address.
+  // Cadet ACP session id - the key SSE events and steer/cancel routes address.
   // The store is keyed by this, NOT the agent-protocol `acpSessionId`.
   id: string;
   acpSessionId: string;
@@ -87,7 +87,7 @@ interface AcpSessionsResponse {
 }
 
 // Status-keyed response map (type alias, not interface) so the HeyAPI client's
-// `data` unwraps to the 200 body — an interface lacks the implicit index
+// `data` unwraps to the 200 body - an interface lacks the implicit index
 // signature the unwrap conditional needs.
 type AcpSessionsResponses = {
   200: AcpSessionsResponse;
@@ -116,7 +116,7 @@ function toRawEvents(eventLog: AcpSessionEventLogItem[]): AcpRunRawEvent[] {
     // Leave `seq` undefined when the persisted item lacks one (event logs from
     // older daemons). The store keeps seqless events out of the high-water mark,
     // matching the daemon, which seeds its resume counter from numeric seqs only
-    // — a synthetic index here would make the client drop the first live updates
+    // - a synthetic index here would make the client drop the first live updates
     // after resume as phantom replays.
     events.push({
       seq: item.seq,
@@ -366,13 +366,13 @@ function captureModelRevisions(): Map<string, AcpModelRevision> {
 /**
  * Apply an authoritative snapshot: seed the reported runs and retire any run
  * that was active in the store for this conversation but is absent from the
- * snapshot — the daemon restarted and lost it. `priorActiveIds` is captured
+ * snapshot - the daemon restarted and lost it. `priorActiveIds` is captured
  * before the fetch so a run spawned live during the round-trip (not yet in the
  * daemon's snapshot) is never retired. A `null` snapshot means the fetch
  * failed, so nothing is reconciled.
  *
  * A full page (>= `ACP_SNAPSHOT_LIMIT`) may have paginated an older
- * still-running run off the snapshot, so absence isn't authoritative there —
+ * still-running run off the snapshot, so absence isn't authoritative there -
  * we seed but skip retirement rather than risk cancelling a live run.
  */
 /**
@@ -512,9 +512,9 @@ export function useAcpRunRehydration(
   }, [assistantId, conversationId]);
 
   // Reconcile on SSE reopen so a connection that dropped past the daemon's
-  // replay ring doesn't leave a stale ACP transcript — and so a run whose
+  // replay ring doesn't leave a stale ACP transcript, and so a run whose
   // daemon restarted (lost subprocess, never persisted) is retired rather than
-  // stuck `running`. `fresh`/`anchor` opens are skipped — the conversation
+  // stuck `running`. `fresh`/`anchor` opens are skipped - the conversation
   // effect above already owns the initial load. Seeding merges by `seq` and is
   // idempotent against events already streamed.
   // A token write on any client publishes this tag. Another client holding a

@@ -4,7 +4,7 @@
  * When the publish endpoint returns `success: true` but omits `publicUrl`,
  * performs a best-effort follow-up call to the publish-status endpoint to
  * retrieve the deployed URL and deployment ID. This enrichment is
- * transparent to callers — the returned result always has the most
+ * transparent to callers - the returned result always has the most
  * complete data available.
  */
 
@@ -36,7 +36,7 @@ export async function publishApp(
         result.deploymentId = status.deploymentId;
       }
     } catch {
-      // Best-effort — still return the publish result even if status lookup fails
+      // Best-effort - still return the publish result even if status lookup fails
     }
   }
 

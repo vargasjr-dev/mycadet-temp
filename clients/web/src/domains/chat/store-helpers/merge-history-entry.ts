@@ -22,7 +22,7 @@
  *
  * `isActive(status)` reports whether a status is non-terminal (active). The
  * incoming (history) status wins unless the live entry is already terminal and
- * the incoming one is not — in which case the live terminal status is kept.
+ * the incoming one is not - in which case the live terminal status is kept.
  */
 export function mergeTerminalStatus<S>(
   existingStatus: S,

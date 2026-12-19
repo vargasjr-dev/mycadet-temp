@@ -1,7 +1,7 @@
 /**
  * Focused-onboarding presentation flag.
  *
- * SPIKE — research-onboarding flow.
+ * SPIKE - research-onboarding flow.
  *
  * Lives at top-level `stores/` because it is read
  * by the `chat` domain (`ChatLayout`) and written by the `onboarding` domain;
@@ -63,7 +63,7 @@ interface OnboardingFocusState {
   clearFollowup: () => void;
   /**
    * When true, the focused overlay shows the "Let's chat tomorrow" Google
-   * Calendar step INSTEAD of the research results — while the research pass
+   * Calendar step INSTEAD of the research results - while the research pass
    * streams in behind it (the pipeline auto-sends on handoff). Cleared once the
    * user connects or skips, revealing the (by then usually ready) results.
    * `checkinUserName` carries the collected name through to the Day-2 Check-in
@@ -77,7 +77,7 @@ interface OnboardingFocusState {
   /**
    * Set by the onboarding handoff so the chat side panel opens collapsed for a
    * focused first impression; consumed (cleared) once by `ChatLayout`. The
-   * signal is one-shot — set once at handoff and consumed on the next
+   * signal is one-shot - set once at handoff and consumed on the next
    * `ChatLayout` mount; honoring it flips the chat's ordinary persisted
    * `collapsed` state, so the user lands collapsed and it remains their default
    * until they expand it.

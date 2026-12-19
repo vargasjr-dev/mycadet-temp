@@ -22,7 +22,7 @@ import { preferDesignLibraryControls } from "./eslint-rules/prefer-design-librar
 // ---------------------------------------------------------------------------
 
 /**
- * `dark:`-paired color-scale utilities — protects the velvet theme.
+ * `dark:`-paired color-scale utilities - protects the velvet theme.
  *
  * The `dark:` custom variant only matches `[data-theme=dark]`, not
  * `[data-theme=velvet]`, so any paired utility silently breaks velvet
@@ -119,7 +119,7 @@ const darkPairedColorScaleRules = [
 ];
 
 /**
- * Universal auth-boundary rules — apply EVERYWHERE, including inside
+ * Universal auth-boundary rules - apply EVERYWHERE, including inside
  * `lib/auth/` and `lib/api-interceptors.ts`. These guardrails have no
  * legitimate exception:
  *
@@ -130,7 +130,7 @@ const darkPairedColorScaleRules = [
  */
 const universalAuthRules = [
   // No new `createClient(...)` outside generated/. There must be exactly
-  // one HeyAPI client instance per app — the generated singleton. Hand-
+  // one HeyAPI client instance per app - the generated singleton. Hand-
   // written wrappers import `client` from `@/generated/api/client.gen`.
   // Note: `src/generated/**` is globally ignored, so this effectively
   // means "no createClient anywhere we lint".
@@ -143,53 +143,53 @@ const universalAuthRules = [
   // No `localStorage.setItem(key, …)` / `sessionStorage.setItem(key, …)`
   // where the literal key looks like a token / credential / session /
   // secret / JWT / bearer / password / api-key. Browser-readable storage
-  // is XSS-exposed and the wrong place for any of those — even inside
+  // is XSS-exposed and the wrong place for any of those - even inside
   // auth code, which should use HttpOnly cookies or platform-secure
   // storage instead.
   {
     selector:
       "CallExpression[callee.object.name='localStorage'][callee.property.name='setItem'][arguments.0.value=/(?:token|credential|secret|jwt|bearer|password|api[_-]?key|session[_-]?token)/i]",
     message:
-      "Do not write tokens, credentials, or session-like values to localStorage — JS-readable storage is XSS-exposed. Use HttpOnly cookies (issued by the server, stored by the browser) or platform-secure storage (Keychain, Electron safeStorage) instead.",
+      "Do not write tokens, credentials, or session-like values to localStorage. JS-readable storage is XSS-exposed. Use HttpOnly cookies (issued by the server, stored by the browser) or platform-secure storage (Keychain, Electron safeStorage) instead.",
   },
   {
     selector:
       "CallExpression[callee.object.name='sessionStorage'][callee.property.name='setItem'][arguments.0.value=/(?:token|credential|secret|jwt|bearer|password|api[_-]?key|session[_-]?token)/i]",
     message:
-      "Do not write tokens, credentials, or session-like values to sessionStorage — JS-readable storage is XSS-exposed. Use HttpOnly cookies (issued by the server, stored by the browser) or platform-secure storage (Keychain, Electron safeStorage) instead.",
+      "Do not write tokens, credentials, or session-like values to sessionStorage. JS-readable storage is XSS-exposed. Use HttpOnly cookies (issued by the server, stored by the browser) or platform-secure storage (Keychain, Electron safeStorage) instead.",
   },
   // Same patterns via `window.localStorage` / `window.sessionStorage`.
   {
     selector:
       "CallExpression[callee.object.object.name='window'][callee.object.property.name='localStorage'][callee.property.name='setItem'][arguments.0.value=/(?:token|credential|secret|jwt|bearer|password|api[_-]?key|session[_-]?token)/i]",
     message:
-      "Do not write tokens, credentials, or session-like values to localStorage — JS-readable storage is XSS-exposed.",
+      "Do not write tokens, credentials, or session-like values to localStorage. JS-readable storage is XSS-exposed.",
   },
   {
     selector:
       "CallExpression[callee.object.object.name='window'][callee.object.property.name='sessionStorage'][callee.property.name='setItem'][arguments.0.value=/(?:token|credential|secret|jwt|bearer|password|api[_-]?key|session[_-]?token)/i]",
     message:
-      "Do not write tokens, credentials, or session-like values to sessionStorage — JS-readable storage is XSS-exposed.",
+      "Do not write tokens, credentials, or session-like values to sessionStorage. JS-readable storage is XSS-exposed.",
   },
 ];
 
 /**
- * Raw `/v1` fetch ban — the generated HeyAPI client is the only
+ * Raw `/v1` fetch ban - the generated HeyAPI client is the only
  * transport for API paths. A raw `fetch("/v1/...")` skips the auth
  * interceptors on the generated singleton, so the request silently
  * ships without the session token / CSRF headers.
  */
 const rawApiFetchMessage =
-  "Raw fetch to /v1 bypasses the generated client's auth interceptors (session token/CSRF) — use the generated SDK function; if the endpoint has no generated type, it's missing from cloud.yaml (tag it with CLOUD_API_CLIENT_EXTENSION in the cloud repo).";
+  "Raw fetch to /v1 bypasses the generated client's auth interceptors (session token/CSRF). Use the generated SDK function; if the endpoint has no generated type, it's missing from cloud.yaml (tag it with CLOUD_API_CLIENT_EXTENSION in the cloud repo).";
 
 const rawApiFetchRules = [
-  // fetch("/v1/...") — string-literal first argument.
+  // fetch("/v1/...") - string-literal first argument.
   {
     selector:
       "CallExpression[callee.name='fetch'][arguments.0.value=/^\\/v1\\//]",
     message: rawApiFetchMessage,
   },
-  // fetch(`/v1/...`) — template literal starting with /v1/.
+  // fetch(`/v1/...`) - template literal starting with /v1/.
   {
     selector:
       "CallExpression[callee.name='fetch'][arguments.0.quasis.0.value.raw=/^\\/v1\\//]",
@@ -210,7 +210,7 @@ const rawApiFetchRules = [
 ];
 
 /**
- * Header-literal rules — apply OUTSIDE the auth boundary only.
+ * Header-literal rules - apply OUTSIDE the auth boundary only.
  *
  * The `lib/auth/` directory and `lib/api-interceptors.ts` are the only
  * places that legitimately set these headers. Restricting them to that
@@ -250,7 +250,7 @@ const headerLiteralRules = [
 // Exempt from `headerLiteralRules` but still subject to
 // `universalAuthRules` and `darkPairedColorScaleRules`.
 //
-// `api-interceptors.test.ts` lives inside the auth boundary by design — it
+// `api-interceptors.test.ts` lives inside the auth boundary by design - it
 // exercises the central interceptor and must assert on the exact header
 // names. Centralizing the test next to the implementation it tests does
 // not weaken the guardrail.
@@ -264,7 +264,7 @@ const authBoundaryAllowedPaths = [
  * Paths that legitimately raw-fetch the local host's `/v1` routes.
  *
  * The local-mode seam talks to the local assistant HOST (the Vite dev
- * middleware, the Electron IPC bridge) at the conductor's route shapes —
+ * middleware, the Electron IPC bridge) at the conductor's route shapes -
  * lifecycle, pairing, devices, lockfile, readyz. Those endpoints are served
  * by the host on this machine, never by the cloud API, so they will never
  * appear in platform.yaml and carry no generated client. Their
@@ -351,7 +351,7 @@ const eslintConfig = defineConfig([
       // Require braces on every control-statement body (if/else/for/
       // while/do). A braceless body is a maintenance hazard: a second
       // line added under the condition reads as guarded but always runs.
-      "local/no-em-dash": "warn",
+      "local/no-em-dash": "error",
       "local/no-empty-jsx-expression": "error",
       curly: ["error", "all"],
       "local/no-cross-domain-imports": "error",
@@ -375,18 +375,18 @@ const eslintConfig = defineConfig([
       // See https://react.dev/reference/eslint-plugin-react-hooks
       // -----------------------------------------------------------------------
 
-      // 69 pre-existing violations — synchronous setState inside
+      // 69 pre-existing violations - synchronous setState inside
       // useEffect bodies. Many are legitimate "reset state when key
       // changes" patterns that require restructuring (React 19 key-based
       // reset, useSyncExternalStore, or effect → event handler lift).
       "react-hooks/set-state-in-effect": "off",
 
-      // 34 pre-existing violations — many intentional (mount-only
+      // 34 pre-existing violations - many intentional (mount-only
       // effects, stable-ref deps). Warn gives visibility in editor
       // without blocking CI while the codebase is incrementally fixed.
       "react-hooks/exhaustive-deps": "warn",
 
-      // 11 pre-existing violations — React Compiler can't preserve
+      // 11 pre-existing violations - React Compiler can't preserve
       // existing manual memoization because inferred deps differ from
       // specified deps. Requires case-by-case analysis.
       "react-hooks/preserve-manual-memoization": "off",
@@ -394,7 +394,7 @@ const eslintConfig = defineConfig([
   },
   // Override: files inside the auth boundary may use the auth-header
   // literals. The `createClient` ban and the storage-of-credentials
-  // bans still apply — they have no legitimate exception anywhere.
+  // bans still apply - they have no legitimate exception anywhere.
   // Restate `no-restricted-syntax` with everything EXCEPT the header
   // literal rules, since flat-config replaces the array on override.
   {
@@ -411,7 +411,7 @@ const eslintConfig = defineConfig([
   },
   // Override: the local-mode seam raw-fetches the local host's `/v1` routes
   // (see `localModeHostAllowedPaths`). Restate `no-restricted-syntax` with
-  // everything EXCEPT the raw-fetch rules — the host's endpoints are not
+  // everything EXCEPT the raw-fetch rules - the host's endpoints are not
   // platform-API surfaces and never gain a generated client.
   {
     files: localModeHostAllowedPaths,

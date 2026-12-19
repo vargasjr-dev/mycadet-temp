@@ -17,7 +17,7 @@
  * conversation it was showing, so a "the notification never arrived" report
  * needs the same trail of where that window actually was.
  *
- * A consumer, not a producer — wired once at mount alongside the signal
+ * A consumer, not a producer - wired once at mount alongside the signal
  * sources in `hooks/use-event-bus-init.ts`.
  */
 

@@ -40,7 +40,7 @@ function baseProps(
   };
 }
 
-describe("useAutoSendEffects — URL prompt dedupe", () => {
+describe("useAutoSendEffects - URL prompt dedupe", () => {
   it("preserves document return history state when consuming a prompt", () => {
     const props = baseProps(
       "prompt=feedback&document=surface-1",

@@ -18,7 +18,7 @@ interface MakeCtxOptions {
 export function makeCtx(
   overrides: Partial<StreamHandlerContext> & MakeCtxOptions = {},
 ): StreamHandlerContext {
-  // Backing state for queue management actions — allows tests to seed
+  // Backing state for queue management actions - allows tests to seed
   // initial state and verify outcomes without direct mutation.
   const queueState = {
     pendingQueuedMessageIds: overrides.pendingQueuedMessageIds ?? [],

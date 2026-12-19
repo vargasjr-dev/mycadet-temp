@@ -1,6 +1,6 @@
 /**
- * Hand-rolled fakes for the three live-voice primitives — client (transport),
- * capture (mic → PCM), player (TTS playback) — injected through
+ * Hand-rolled fakes for the three live-voice primitives - client (transport),
+ * capture (mic → PCM), player (TTS playback) - injected through
  * `useLiveVoice`'s factory options so tests touch no WebSocket, microphone,
  * or AudioContext. The fakes expose drivers (`emit`, `pushChunk`,
  * `pushAmplitude`, `finishPlayback`) so a test can drive a full turn and
@@ -138,7 +138,7 @@ export class FakeCapture {
   flushCount = 0;
   startResult: LiveVoiceCaptureResult = { ok: true };
   /**
-   * When true, `start()` stays pending until {@link resolveStart} — lets tests
+   * When true, `start()` stays pending until {@link resolveStart} - lets tests
    * hold the mic acquisition open across `ready`/teardown. Must be set before
    * `start()` is called (i.e. at creation, in the `createCapture` factory,
    * since the controller starts the capture at connect time).

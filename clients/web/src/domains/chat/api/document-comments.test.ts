@@ -16,7 +16,7 @@ import {
 //
 // The generated daemon SDK functions call `client.get` / `client.post` /
 // `client.patch` / `client.delete` on the daemon client, so mock those
-// methods directly rather than globalThis.fetch — same pattern as
+// methods directly rather than globalThis.fetch - same pattern as
 // conversation-starters.test.ts.
 // ---------------------------------------------------------------------------
 

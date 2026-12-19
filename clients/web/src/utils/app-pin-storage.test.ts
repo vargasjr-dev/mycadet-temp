@@ -98,7 +98,7 @@ describe("pinApp", () => {
     expect(result[2]!.pinnedOrder).toBe(3);
   });
 
-  test("is idempotent — pinning same app twice does not duplicate", () => {
+  test("is idempotent - pinning same app twice does not duplicate", () => {
     pinApp(makeApp({ id: "a1", name: "First" }));
     pinApp(makeApp({ id: "a1", name: "First" }));
     expect(loadPinnedApps()).toHaveLength(1);

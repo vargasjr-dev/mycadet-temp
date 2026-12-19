@@ -1,13 +1,13 @@
 /**
- * Tests for the inline `SingleActivity` link — the lone affordance for one step
+ * Tests for the inline `SingleActivity` link - the lone affordance for one step
  * of agent work, in its two variants:
  *
- *   - `variant="thinking"` — an assistant reasoning run. Covers the glyph-less
+ *   - `variant="thinking"` - an assistant reasoning run. Covers the glyph-less
  *     two-state "Thinking" label (static settled / shimmering streamed) with
  *     its trailing chevron, the drawer-open/toggle click contract, and the
  *     empty-content render rules.
- *   - `variant="tool"` — a lone renderable tool call. Covers the bare derived
- *     label (no leading glyph, no inline risk badge — risk lives in the detail
+ *   - `variant="tool"` - a lone renderable tool call. Covers the bare derived
+ *     label (no leading glyph, no inline risk badge - risk lives in the detail
  *     drawer), the toggle-drawer click contract (via the shared
  *     `toolDetailPayloadFromToolCall` payload), and the active state when the
  *     store's `activeToolDetail` matches this call.
@@ -69,12 +69,12 @@ function makeToolCall(
 
 afterEach(() => {
   cleanup();
-  // The click writes to the real viewer store — reset the drawer state between
+  // The click writes to the real viewer store - reset the drawer state between
   // tests so assertions don't bleed across cases.
   useViewerStore.setState({ activeToolDetail: null, mainView: "chat" });
 });
 
-describe("SingleActivity — thinking variant", () => {
+describe("SingleActivity - thinking variant", () => {
   test("renders the label and trailing chevron, with no leading glyph", () => {
     const { getByTestId, getByText, container } = render(
       <SingleActivity variant="thinking" content={CONTENT} />,
@@ -82,7 +82,7 @@ describe("SingleActivity — thinking variant", () => {
 
     expect(getByTestId("thought-process-link")).toBeTruthy();
     expect(getByText("Thinking")).toBeTruthy();
-    // ChevronRight (trailing) is the only lucide glyph — no leading icon.
+    // ChevronRight (trailing) is the only lucide glyph - no leading icon.
     expect(container.querySelectorAll("svg").length).toBe(1);
   });
 
@@ -119,7 +119,7 @@ describe("SingleActivity — thinking variant", () => {
       <SingleActivity variant="thinking" content={CONTENT} isStreaming />,
     );
 
-    // The label stays "Thinking" — never the reasoning text itself.
+    // The label stays "Thinking" - never the reasoning text itself.
     expect(getByText("Thinking")).toBeTruthy();
     expect(queryByText(CONTENT)).toBeNull();
     // The label renders through the streaming shimmer; the trailing chevron
@@ -128,7 +128,7 @@ describe("SingleActivity — thinking variant", () => {
     expect(container.querySelectorAll("svg").length).toBe(1);
   });
 
-  test("stays clickable while streaming — opens the live reasoning in the drawer", () => {
+  test("stays clickable while streaming - opens the live reasoning in the drawer", () => {
     const { getByLabelText } = render(
       <SingleActivity variant="thinking" content={CONTENT} isStreaming />,
     );
@@ -196,7 +196,7 @@ describe("SingleActivity — thinking variant", () => {
     expect(detail?.messageId).toBe("m1");
     expect(detail?.thinkingGroupIndex).toBe(2);
     // The bare panel shows the whole group's reasoning, so it carries no segment
-    // index — that drives `useLiveThinkingText` to return the combined text.
+    // index - that drives `useLiveThinkingText` to return the combined text.
     expect(detail?.thinkingItemIndex).toBeUndefined();
   });
 
@@ -234,7 +234,7 @@ describe("SingleActivity — thinking variant", () => {
   });
 });
 
-describe("SingleActivity — tool variant", () => {
+describe("SingleActivity - tool variant", () => {
   test("localizes computer action wording", () => {
     const { getByText, queryByText } = render(
       <SingleActivity
@@ -268,7 +268,7 @@ describe("SingleActivity — tool variant", () => {
     expect(queryByText("Clicking")).toBeNull();
   });
 
-  test("renders the derived label and chevron — no leading glyph, no risk badge", () => {
+  test("renders the derived label and chevron - no leading glyph, no risk badge", () => {
     const { getByTestId, getByText, queryByTestId, container } = render(
       <SingleActivity variant="tool" toolCall={makeToolCall()} />,
     );
@@ -331,7 +331,7 @@ describe("SingleActivity — tool variant", () => {
   });
 });
 
-describe("SingleActivity — web variant", () => {
+describe("SingleActivity - web variant", () => {
   function makeResult(
     overrides: Partial<WebSearchResultItem> = {},
   ): WebSearchResultItem {
@@ -411,7 +411,7 @@ describe("SingleActivity — web variant", () => {
     const { getByText, container } = render(
       <SingleActivity
         variant="web"
-        info="Visit Toronto — Official Tourism"
+        info="Visit Toronto - Official Tourism"
         carouselItems={RESULTS}
         state="complete"
         step={WEB_STEP}
@@ -420,8 +420,8 @@ describe("SingleActivity — web variant", () => {
       />,
     );
     // Settled state shows the latest page title as static text, never the
-    // (zero-width-inline) carousel — even when carouselItems are present.
-    expect(getByText("Visit Toronto — Official Tourism")).toBeTruthy();
+    // (zero-width-inline) carousel - even when carouselItems are present.
+    expect(getByText("Visit Toronto - Official Tourism")).toBeTruthy();
     expect(container.querySelector(".h-\\[28px\\]")).toBeNull();
   });
 
@@ -429,7 +429,7 @@ describe("SingleActivity — web variant", () => {
     const { getByTestId, getByText } = render(
       <SingleActivity
         variant="web"
-        info="Visit Toronto — Official Tourism"
+        info="Visit Toronto - Official Tourism"
         carouselItems={RESULTS}
         state="complete"
         step={WEB_STEP}
@@ -443,7 +443,7 @@ describe("SingleActivity — web variant", () => {
     const slot = getByTestId("site-favicon");
     expect(slot).toBeTruthy();
     expect(slot.textContent).toBe("D");
-    expect(getByText("Visit Toronto — Official Tourism")).toBeTruthy();
+    expect(getByText("Visit Toronto - Official Tourism")).toBeTruthy();
   });
 
   test("renders the favicon <img> when the latest result has a faviconUrl", () => {
@@ -576,7 +576,7 @@ describe("SingleActivity — web variant", () => {
         onExpandChange={() => {}}
       />,
     );
-    // Web results render as the shared ToolStepPill (web variant) — an anchor
+    // Web results render as the shared ToolStepPill (web variant) - an anchor
     // pill opening the source in a new tab.
     const pills = getAllByTestId("tool-step-pill");
     expect(pills.length).toBe(2);

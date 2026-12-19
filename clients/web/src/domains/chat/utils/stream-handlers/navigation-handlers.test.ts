@@ -503,7 +503,7 @@ describe("handleOpenConversation", () => {
       ctx,
     );
 
-    // A same-conversation open must not wipe running-subagent state — the
+    // A same-conversation open must not wipe running-subagent state - the
     // store only repopulates from live SSE events.
     expect(useSubagentStore.getState().byId["sub-1"]).toBeDefined();
   });

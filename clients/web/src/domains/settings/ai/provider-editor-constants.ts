@@ -21,7 +21,7 @@ export type AuthType = Auth["type"];
 /**
  * Providers that can be selected when creating a provider connection. Must
  * list exactly the canonical catalog provider ids (assistant's
- * PROVIDER_CATALOG, minus the cadet routing identity — the same set the
+ * PROVIDER_CATALOG, minus the cadet routing identity - the same set the
  * onboarding and model catalogs derive from; parity is enforced by
  * llm-model-catalog.test.ts). Array order is the picker's display order.
  */
@@ -112,7 +112,7 @@ export function connectionSaveErrorMessage(status: number | undefined): string {
 /**
  * Extract the daemon's error-envelope message for 400 validation responses,
  * which are field-specific and actionable ("Invalid base_url: …"). Reads the
- * generated SDK's already-parsed `error` field — the client consumes the
+ * generated SDK's already-parsed `error` field - the client consumes the
  * response body, so re-reading `response.json()` would throw. Other statuses
  * intentionally fall back to the generic status-mapped copy so internal
  * identifiers never leak into the provider-first UI.

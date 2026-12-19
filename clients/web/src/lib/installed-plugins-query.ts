@@ -14,7 +14,7 @@ const INSTALLED_STALE_TIME_MS = 5 * 60 * 1000; // 5 minutes
  * The new-chat composer (`useNewChatPlugins`) and the Plugins tab
  * (`usePluginsList`) both build the SAME `pluginsGetQueryKey`, so they resolve
  * to one cache entry. Centralizing the queryKey/queryFn/staleTime here keeps
- * that single entry consistent and stops the two read paths from drifting —
+ * that single entry consistent and stops the two read paths from drifting -
  * notably the older-daemon 404 → empty degradation and the
  * `!response.ok` throw.
  *
@@ -35,7 +35,7 @@ export function installedPluginsQueryOptions(assistantId: string) {
       });
       const status = result.response?.status;
       // Older daemons return 404 when the list endpoint isn't implemented
-      // yet — degrade to an empty installed list.
+      // yet - degrade to an empty installed list.
       if (status === 404) {
         return { plugins: [] } as PluginsGetResponse;
       }

@@ -1,5 +1,5 @@
 /**
- * Tests for `useElapsedTime` in `"step"` mode — the per-tool-row duration used
+ * Tests for `useElapsedTime` in `"step"` mode - the per-tool-row duration used
  * by the tool-call chip.
  *
  * While a tool runs, the chip should show a live integer-seconds counter where
@@ -21,7 +21,7 @@ afterEach(() => {
   setSystemTime();
 });
 
-describe("useElapsedTime — step mode", () => {
+describe("useElapsedTime - step mode", () => {
   test("returns null before a start time is known", () => {
     // GIVEN a tool with no start timestamp (e.g. snapshot without timing)
     // WHEN the hook renders for a running tool

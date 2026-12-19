@@ -5,10 +5,10 @@
  * format is advertised per frame via `mimeType`. Two playback paths exist,
  * selected on `mimeType`:
  *
- * - `audio/pcm` — raw little-endian 16-bit PCM (default 24 kHz mono, sample
+ * - `audio/pcm` - raw little-endian 16-bit PCM (default 24 kHz mono, sample
  *   rate per `chunk.sampleRate`). Decoded synchronously (base64 → `Int16Array`
  *   → `Float32Array`) and scheduled immediately.
- * - Container formats (`audio/wav`, `audio/mpeg`, `audio/opus`) — providers
+ * - Container formats (`audio/wav`, `audio/mpeg`, `audio/opus`) - providers
  *   without raw-PCM streaming (e.g. Fish Audio) fall back to a `wav` container.
  *   These are decoded via the Web Audio `AudioContext.decodeAudioData` path,
  *   which derives sample rate/channels from the container itself. Decoding is
@@ -26,8 +26,8 @@
  * acoustic echo canceller the assistant audio as its far-end reference.
  *
  * Playback is gapless because each source is started at the running
- * `playheadTime` cursor — the precise `AudioContext.currentTime` at which the
- * previous buffer finishes — rather than relying on `onended` callbacks, which
+ * `playheadTime` cursor - the precise `AudioContext.currentTime` at which the
+ * previous buffer finishes, rather than relying on `onended` callbacks, which
  * fire too late to avoid audible gaps between buffers.
  *
  * {@link LiveVoiceAudioPlayer.stop} flushes the queue immediately for
@@ -62,7 +62,7 @@ export interface TtsAudioChunk {
   dataBase64: string;
   /**
    * Sample rate of the PCM data in Hz (e.g. 24000). Only meaningful for
-   * `audio/pcm` — container formats carry their own rate in the header.
+   * `audio/pcm` - container formats carry their own rate in the header.
    */
   sampleRate: number;
   /** MIME type of the audio payload (e.g. "audio/pcm", "audio/wav"). */
@@ -76,7 +76,7 @@ export interface TtsAudioChunk {
  * last reset (new response / stop); `playedSeconds` is how much of it has
  * actually sounded, derived from the audio playhead. During a mid-turn silence
  * (queue drained, more speech coming) `playedSeconds === totalSeconds`, so a
- * consumer's cursor holds at the last spoken word rather than resetting — the
+ * consumer's cursor holds at the last spoken word rather than resetting - the
  * next audio burst grows `totalSeconds` and the cursor advances again.
  */
 export interface LiveVoicePlaybackProgress {
@@ -161,27 +161,27 @@ interface HeldPlayback {
  * What must match the capture path (`pcm-capture.ts`) is the *mapped* 0–1
  * range, not the constants: the two meters measure different things. That one
  * is a microphone in a room, this one is the output bus, and their raw RMS
- * ranges are nowhere near each other — so identical gains would be the bug,
+ * ranges are nowhere near each other, so identical gains would be the bug,
  * not the fix. Both feed the same visuals (the room's two bands, the composer
  * bar and the pill), so what a surface tuned against one signal needs is for
  * the other to arrive on the same scale.
  *
  * The original gain of 4 came from an assumed speech RMS of 0.05–0.2. Measured
  * against the rendered band, this path actually sits an order of magnitude
- * lower — around 0.02 — so the assistant's voice arrived at roughly a sixth of
+ * lower (around 0.02) so the assistant's voice arrived at roughly a sixth of
  * the user's for equivalent speech, and its band read as a faint smudge next
  * to a mic band that looked right.
  *
  * The mapping is a saturating exponential rather than `min(1, rms * gain)`.
  * A linear gain large enough to lift a 0.02 RMS into view hard-clips the
  * moment speech gets louder, which trades a band that is too faint for one
- * that is bright but stops responding — the exact pair of complaints this
+ * that is bright but stops responding - the exact pair of complaints this
  * meter has already produced once. `1 - exp(-rms * GAIN)` approaches 1
  * smoothly, so loud passages still separate from each other and the tuning is
  * forgiving of the true RMS range being somewhat different again.
  *
- * Every consumer is decorative — no threshold, VAD, or barge-in decision reads
- * this — so this is a display curve, not signal processing.
+ * Every consumer is decorative - no threshold, VAD, or barge-in decision reads
+ * this, so this is a display curve, not signal processing.
  */
 const OUTPUT_AMPLITUDE_GAIN = 40;
 const OUTPUT_AMPLITUDE_SMOOTHING = 0.5;
@@ -214,7 +214,7 @@ export interface AudioContextLike {
   /**
    * Playback state. A context created outside a user gesture starts
    * `"suspended"` under the browser autoplay policy and outputs nothing until
-   * resumed — see {@link LiveVoiceAudioPlayer.prewarm}.
+   * resumed - see {@link LiveVoiceAudioPlayer.prewarm}.
    */
   readonly state: AudioContextState;
   /** Resume a suspended context. Must first be called from a user gesture. */
@@ -412,7 +412,7 @@ export class LiveVoiceAudioPlayer {
   /**
    * Analyser tapping the output bus for amplitude metering. Sources connect
    * through it to the destination. Null when the context can't create one
-   * (test mock) — {@link getOutputAmplitude} then reports 0.
+   * (test mock) - {@link getOutputAmplitude} then reports 0.
    */
   private analyser: AnalyserNode | null = null;
 
@@ -466,7 +466,7 @@ export class LiveVoiceAudioPlayer {
   /**
    * Tail of the serialized container-decode chain. Container frames decode
    * asynchronously, so they queue behind this promise to schedule strictly in
-   * arrival order — only after the previous frame's buffer (and thus its
+   * arrival order - only after the previous frame's buffer (and thus its
    * duration) is known can the next reserve its gapless start time.
    */
   private containerDecodeChain: Promise<void> = Promise.resolve();
@@ -504,11 +504,11 @@ export class LiveVoiceAudioPlayer {
    * Decode a TTS frame and schedule it to play immediately after whatever is
    * already queued. The decode path is selected on `chunk.mimeType`:
    *
-   * - `audio/pcm` — raw 16-bit PCM, decoded synchronously and scheduled now.
-   * - container formats (wav/mp3/opus) — decoded asynchronously via
+   * - `audio/pcm` - raw 16-bit PCM, decoded synchronously and scheduled now.
+   * - container formats (wav/mp3/opus) - decoded asynchronously via
    *   `decodeAudioData`; the start time is reserved up front to keep ordering
    *   and gaplessness intact while decoding.
-   * - anything else — skipped with a warning rather than misdecoded as PCM.
+   * - anything else - skipped with a warning rather than misdecoded as PCM.
    *
    * Empty/malformed PCM chunks (zero samples) are dropped.
    */
@@ -590,7 +590,7 @@ export class LiveVoiceAudioPlayer {
         }
 
         // A stop()/flush happened while decoding (generation bumped) or the
-        // context was torn down (close/reuse) — drop the stale buffer.
+        // context was torn down (close/reuse) - drop the stale buffer.
         if (
           this.generation !== generation ||
           this.context !== context ||
@@ -659,7 +659,7 @@ export class LiveVoiceAudioPlayer {
    * Immediately halt playback and clear the queue (barge-in / interrupt).
    *
    * Stops every scheduled source, drops the playhead, and resolves any pending
-   * `waitUntilDrained()` callers — a flushed queue counts as drained.
+   * `waitUntilDrained()` callers - a flushed queue counts as drained.
    *
    * Bumping {@link generation} invalidates any in-flight container decode so a
    * later-resolving `decodeAudioData` is discarded instead of scheduling the
@@ -813,7 +813,7 @@ export class LiveVoiceAudioPlayer {
       try {
         source.stop();
       } catch {
-        // Already stopped or never started — safe to ignore.
+        // Already stopped or never started - safe to ignore.
       }
       source.disconnect();
     }
@@ -822,7 +822,7 @@ export class LiveVoiceAudioPlayer {
     this.pendingContainerDecodes = 0;
     this.totalScheduledSeconds = 0;
     // Reset the decode chain so the next response's container frames don't queue
-    // behind the abandoned (now generation-invalidated) decode — a slow/stuck
+    // behind the abandoned (now generation-invalidated) decode - a slow/stuck
     // `decodeAudioData` from the interrupted utterance must not delay or silence
     // subsequent TTS. The in-flight decode's own `.then` still runs but no-ops on
     // the generation mismatch.
@@ -849,7 +849,7 @@ export class LiveVoiceAudioPlayer {
    * Idempotent and safe to call when the context was never created or is
    * already closed: only a context this player owns is closed, and the field is
    * cleared before awaiting so re-entrant/repeat calls are no-ops. The player
-   * can be reused afterwards — the next `enqueue` lazily recreates the context.
+   * can be reused afterwards - the next `enqueue` lazily recreates the context.
    */
   async dispose(): Promise<void> {
     this.stop();
@@ -871,8 +871,8 @@ export class LiveVoiceAudioPlayer {
   /**
    * Eagerly create and resume the `AudioContext` from within the user gesture
    * that starts a session (the mic-button click). Otherwise the context is
-   * created lazily on the first `tts_audio` frame — which arrives seconds later,
-   * outside any gesture — so the browser autoplay policy starts it `"suspended"`
+   * created lazily on the first `tts_audio` frame, which arrives seconds later,
+   * outside any gesture, so the browser autoplay policy starts it `"suspended"`
    * and it never plays; audio only comes through once the context happens to
    * flip to `"running"`, which is why the first turn(s) drop and later ones
    * work. Safe to call repeatedly; `resume()` is a no-op once running.
@@ -1145,7 +1145,7 @@ export class LiveVoiceAudioPlayer {
 
   /**
    * Current smoothed output amplitude in [0, 1], read from the output-bus
-   * analyser — the RMS of the audio the assistant is speaking right now. Drives
+   * analyser - the RMS of the audio the assistant is speaking right now. Drives
    * the voice room's `responding` band, and the output meters on the composer
    * bar and the title-bar pill. It has to come off the output bus: the mic
    * amplitude behind `listening` is near-silent while the assistant speaks.
@@ -1253,7 +1253,7 @@ export class LiveVoiceAudioPlayer {
 
   /**
    * Mark playback finished and resolve drain waiters once nothing is left to
-   * play — neither a scheduled source nor an in-flight container decode that
+   * play - neither a scheduled source nor an in-flight container decode that
    * could still schedule one. Called whenever either count reaches zero.
    *
    * Retained history goes with it. A drained timeline can never produce a hold

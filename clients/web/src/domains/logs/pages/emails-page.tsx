@@ -127,7 +127,7 @@ function StatTile({ label, value, sub }: StatTileProps) {
         className="mt-1 text-title-large tabular-nums"
         style={{ color: "var(--content-default)" }}
       >
-        {value ?? "—"}
+        {value ?? "-"}
       </p>
       {sub && (
         <p

@@ -77,7 +77,7 @@ export const Active: Story = {
 };
 
 /**
- * Thinking pill — the new brain-branded, clickable reasoning step. Opens the
+ * Thinking pill - the new brain-branded, clickable reasoning step. Opens the
  * full reasoning in the shared tool-detail drawer when clicked.
  */
 export const Thinking: Story = {
@@ -101,7 +101,7 @@ export const ThinkingActive: Story = {
 };
 
 /**
- * Web variant — the same pill chrome with the site favicon as the glyph,
+ * Web variant - the same pill chrome with the site favicon as the glyph,
  * rendered as an anchor that opens the source in a new tab. Used for
  * web-search result sources. (Storybook shows the monogram fallback since the
  * sandbox can't reach external favicons.)
@@ -116,7 +116,7 @@ export const Web: Story = {
 };
 
 /**
- * Several web pills laid out the way `WebSearchStepRow` renders them — a
+ * Several web pills laid out the way `WebSearchStepRow` renders them - a
  * `flex flex-wrap` row. The 240px per-pill cap (with truncation) lets 2–3
  * pills sit on each row instead of one-per-row even with long page titles.
  */
@@ -140,13 +140,13 @@ export const WebResults: Story = {
       />
       <ToolStepPill
         variant="web"
-        label="Visit Toronto — official tourism site for the city of Toronto"
+        label="Visit Toronto - official tourism site for the city of Toronto"
         url="https://www.destinationtoronto.com"
         domain="destinationtoronto.com"
       />
       <ToolStepPill
         variant="web"
-        label="Weather in Toronto — 7 day forecast and conditions"
+        label="Weather in Toronto - 7 day forecast and conditions"
         url="https://weather.gc.ca/city/pages/on-143_metric_e.html"
         domain="weather.gc.ca"
       />

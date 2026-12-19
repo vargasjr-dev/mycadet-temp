@@ -3,12 +3,12 @@
  *
  * The card is exercised in isolation: `onStart` is a spy, and the assistant
  * avatar / voice-list dependencies are stubbed so the card renders without the
- * React Query graph — they are chrome around the card's own behavior, and each
+ * React Query graph - they are chrome around the card's own behavior, and each
  * has its own tests.
  *
  * Load-bearing behavior:
  *   - the card renders on first run and does NOT start on its own,
- *   - it carries no settings quiz — captions, voice, and the rest are
+ *   - it carries no settings quiz - captions, voice, and the rest are
  *     in-session and in Settings, not front-loaded here,
  *   - "Start" invokes the caller's `onStart`; wiring that `onStart` to
  *     `markFirstRunSeen` (as the composer does) consumes the first run so a
@@ -26,7 +26,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 
 // Stub the avatar hook so the card renders without the assistant-avatar React
-// Query graph — irrelevant to the card's preference behavior.
+// Query graph - irrelevant to the card's preference behavior.
 mock.module("@/hooks/use-assistant-avatar", () => ({
   useAssistantAvatar: () => ({
     components: null,
@@ -39,7 +39,7 @@ mock.module("@/hooks/use-assistant-avatar", () => ({
 
 // The voice list owns the daemon config graph and is covered by its own tests.
 // Here it stands in as a marker so the settings view renders without the React
-// Query graph — the card's own behavior (view swap, back, lock) is what's under
+// Query graph - the card's own behavior (view swap, back, lock) is what's under
 // test, not the picker.
 mock.module("@/components/speech/voice-list", () => ({
   VoiceList: () => <div data-testid="voice-list" />,
@@ -95,7 +95,7 @@ const SETTINGS_LINK = "Voice settings";
 
 /**
  * The dialog's current title. Read the heading specifically rather than matching
- * text anywhere — the intro's "Voice settings" link would otherwise satisfy a
+ * text anywhere - the intro's "Voice settings" link would otherwise satisfy a
  * loose text match for the settings-view assertions.
  */
 function dialogTitle(): string {
@@ -134,7 +134,7 @@ afterEach(() => {
   restoreLocale();
 });
 beforeEach(() => {
-  // Fresh first run, both transcripts off — the real first-entry state.
+  // Fresh first run, both transcripts off - the real first-entry state.
   useVoicePrefsStore.setState({
     showUserTranscript: false,
     showAssistantTranscript: false,
@@ -155,7 +155,7 @@ describe("VoiceFirstRunCard", () => {
     expect(onStart).not.toHaveBeenCalled();
   });
 
-  test("carries no settings quiz — no transcript toggles, no voice row, prefs untouched", () => {
+  test("carries no settings quiz - no transcript toggles, no voice row, prefs untouched", () => {
     const { queryByLabelText, queryByText } = render(
       <VoiceFirstRunCard assistantId="asst_test" onStart={() => {}} />,
     );
@@ -195,7 +195,7 @@ describe("VoiceFirstRunCard", () => {
     expect(useVoicePrefsStore.getState().firstRunSeen).toBe(true);
   });
 
-  test("renders the ✕ close affordance — on every platform, iOS included", () => {
+  test("renders the ✕ close affordance - on every platform, iOS included", () => {
     // The card takes no platform prop: there is no build in which it renders
     // without a way out. An iOS-only lock once removed the ✕ and the backdrop
     // dismiss, stranding first-time users in voice mode.
@@ -270,7 +270,7 @@ describe("VoiceFirstRunCard", () => {
   });
 
   describe("voice settings view", () => {
-    test("the link opens the settings view in place — one dialog, no stack", () => {
+    test("the link opens the settings view in place - one dialog, no stack", () => {
       const { getByText, getByTestId, queryByText, baseElement } = render(
         <VoiceFirstRunCard assistantId="asst_test" onStart={() => {}} />,
       );
@@ -284,7 +284,7 @@ describe("VoiceFirstRunCard", () => {
       expect(getByText("Models & Services")).toBeTruthy();
       // The voice hot-applies, so there's no Save. "Start talking" moves into
       // this view so a pick flows straight in, and it's a view swap, not an
-      // overlay — one dialog.
+      // overlay - one dialog.
       expect(queryByText("Save")).toBeNull();
       expect(getByText("Start talking")).toBeTruthy();
       expect(baseElement.querySelectorAll('[role="dialog"]').length).toBe(1);

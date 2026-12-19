@@ -10,7 +10,7 @@
 // message.
 //
 // Drag direction: at the visual bottom of a flex-col chat the
-// iOS-native pull-to-refresh gesture is a DOWNWARD finger motion —
+// iOS-native pull-to-refresh gesture is a DOWNWARD finger motion -
 // the same direction Mail/Messages use to refresh the latest. The
 // latest message sits anchored just above the composer; pulling the
 // finger down opens rubber-band space below the latest bubble where
@@ -20,7 +20,7 @@
 //
 // Concretely: clientY INCREASES when the finger moves down the screen,
 // so we compute pull extent as (currentY − startY). Positive extent
-// means the finger has traveled downward — i.e., the user is pulling.
+// means the finger has traveled downward - i.e., the user is pulling.
 
 import {
   useEffect,
@@ -112,7 +112,7 @@ export function usePullToRefresh({
     // The Transcript scroll container ships with `overscroll-none` as a
     // baseline class. We *also* set the inline style during an active pull
     // so the suppression survives any future inline-style writes (e.g. from
-    // a virtualizer or sibling effect) — inline trumps class. Using "none"
+    // a virtualizer or sibling effect) - inline trumps class. Using "none"
     // (not "contain") is critical: "contain" only blocks scroll chaining
     // while still letting the element itself rubber-band, which is exactly
     // the iOS behavior that pushes scrollTop past the 16-px eligibility
@@ -210,7 +210,7 @@ export function usePullToRefresh({
         // The user scrolled off the bottom (e.g. momentum carried them
         // past the eligibility window) or is moving the finger upward
         // (the wrong direction for PTR-at-bottom). Only treat as a real
-        // cancel if the visual already showed a pull — otherwise let
+        // cancel if the visual already showed a pull - otherwise let
         // touchend decide.
         const dfb = distanceFromBottom({
           scrollTop: el.scrollTop,
@@ -237,10 +237,10 @@ export function usePullToRefresh({
       // Spinner is the last DOM child of the scroll content (flex-col),
       // so its growing height extends scrollHeight *below* the current
       // viewport. Without an explicit follow-scroll the user never sees
-      // the spinner during the pull — in flex-col-reverse this was free
+      // the spinner during the pull - in flex-col-reverse this was free
       // because the visual bottom was anchored to scrollTop=0. Mirror
       // that anchoring here by pinning to the new bottom on every
-      // touchmove that advances the pull. Cheap (no layout thrash —
+      // touchmove that advances the pull. Cheap (no layout thrash -
       // scrollTo doesn't force layout when only scrollTop changes).
       el.scrollTop = el.scrollHeight - el.clientHeight;
     };

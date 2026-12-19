@@ -282,7 +282,7 @@ export function UsageTab({ assistantId }: UsageTabProps) {
         from: rangeWindow.from,
         to: rangeWindow.to,
         granularity,
-        // Safe default when disabled — query never fires without seriesGroupBy
+        // Safe default when disabled - query never fires without seriesGroupBy
         groupBy: seriesGroupBy ?? "actor",
         tz: timezone,
         scheduleId,
@@ -1052,7 +1052,7 @@ function BreakdownTable({
                       style={{ color: "var(--content-tertiary)" }}
                     >
                       {group.turnCount == null
-                        ? "—"
+                        ? "-"
                         : group.turnCount.toLocaleString()}
                     </span>
                   </td>

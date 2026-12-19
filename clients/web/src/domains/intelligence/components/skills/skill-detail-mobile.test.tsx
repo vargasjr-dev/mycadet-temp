@@ -1,5 +1,5 @@
 /**
- * Tests for `SkillDetailMobile` — the single-column phone skill-detail layout.
+ * Tests for `SkillDetailMobile` - the single-column phone skill-detail layout.
  *
  * The data hook (`useSkillDetailFiles`) is mocked so the component renders a
  * fixed set of file entries plus an active file without touching React Query or
@@ -8,7 +8,7 @@
  * remove), the header content, the inline file dropdown, and the Preview/Source
  * segment control.
  *
- * Mounted via `@testing-library/react` (happy-dom — see `clients/web/test-setup.ts`).
+ * Mounted via `@testing-library/react` (happy-dom - see `clients/web/test-setup.ts`).
  */
 
 import { afterEach, describe, expect, mock, test } from "bun:test";

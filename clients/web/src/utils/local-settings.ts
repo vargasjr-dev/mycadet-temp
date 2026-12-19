@@ -1,7 +1,7 @@
 // All three helpers swallow `localStorage` exceptions. Reads/writes can
 // throw in private browsing, on quota exhaustion, or when storage is
 // disabled by policy. Every caller in this repo treats settings
-// persistence as best-effort — none are gated on the write succeeding —
+// persistence as best-effort - none are gated on the write succeeding -
 // so failing soft keeps the onboarding / retire / settings flows
 // navigable when storage is unavailable.
 
@@ -49,7 +49,7 @@ export function removeLocalSetting(key: string): void {
 }
 
 // ---------------------------------------------------------------------------
-// Typed helpers — boolean and number
+// Typed helpers - boolean and number
 // ---------------------------------------------------------------------------
 
 export function getLocalBool(key: string, fallback: boolean): boolean {
@@ -89,7 +89,7 @@ export function setLocalNumber(key: string, value: number): void {
 }
 
 // ---------------------------------------------------------------------------
-// Change watcher — listens for both cross-tab (storage) and same-tab
+// Change watcher - listens for both cross-tab (storage) and same-tab
 // (cadet:pref-changed) events for a specific key.
 // ---------------------------------------------------------------------------
 

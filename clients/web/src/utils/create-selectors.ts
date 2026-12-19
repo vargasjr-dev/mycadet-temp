@@ -6,9 +6,9 @@
  *
  * **Which API to use:**
  *
- * - `store.use.field()` — React render bodies. Creates a subscription;
+ * - `store.use.field()` - React render bodies. Creates a subscription;
  *   the component re-renders when `field` changes.
- * - `store.getState().field` — Event handlers, callbacks, effects,
+ * - `store.getState().field` - Event handlers, callbacks, effects,
  *   middleware, and anywhere outside the React render cycle. Reads the
  *   latest value without creating a subscription.
  *

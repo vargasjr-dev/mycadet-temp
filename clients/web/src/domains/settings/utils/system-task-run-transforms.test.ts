@@ -42,7 +42,7 @@ describe("toScheduleRun", () => {
       "heartbeat",
     );
 
-    expect(mapped.output).toBe("Skipped — outside active hours");
+    expect(mapped.output).toBe("Skipped - outside active hours");
   });
 
   test("unknown skip reasons fall back to the raw code", () => {
@@ -51,7 +51,7 @@ describe("toScheduleRun", () => {
       "heartbeat",
     );
 
-    expect(mapped.output).toBe("Skipped — future_reason");
+    expect(mapped.output).toBe("Skipped - future_reason");
   });
 
   test("missed runs explain the gap", () => {

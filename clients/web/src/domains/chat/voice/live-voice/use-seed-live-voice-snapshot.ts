@@ -13,7 +13,7 @@ import { useIsLiveVoiceSessionOwnedBy } from "./live-voice-store";
  * On the empty-state landing the viewed conversation is a client-minted draft
  * id with no seeded history snapshot. When a voice session attaches to it, the
  * daemon persists and broadcasts the user turn (`user_message_echo`) under that
- * same draft id — but {@link useChatSessionStore}'s `applyEnvelopeToSnapshot`
+ * same draft id, but {@link useChatSessionStore}'s `applyEnvelopeToSnapshot`
  * is a no-op while the snapshot is null, so the turn is dropped and the empty
  * state never flips. The text-send path avoids this by adding an optimistic row
  * and seeding a snapshot on send; voice does neither.
@@ -22,8 +22,8 @@ import { useIsLiveVoiceSessionOwnedBy } from "./live-voice-store";
  * the live-voice session and its snapshot is still unseeded, seed an empty one
  * so the incoming echo/stream folds in and the transcript renders in place (the
  * daemon adopts the draft id, so no navigation is needed). Seeding only when
- * the snapshot is null leaves existing conversations — whose history seeds
- * itself — untouched.
+ * the snapshot is null leaves existing conversations - whose history seeds
+ * itself - untouched.
  *
  * Mounted once at layout scope (see `chat-layout.tsx`) alongside the session
  * controller so it spans every chat route.

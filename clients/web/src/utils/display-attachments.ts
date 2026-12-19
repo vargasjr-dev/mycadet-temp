@@ -1,7 +1,7 @@
 /**
  * Convert backend attachment wire types into display-ready objects.
  *
- * Pure function — no side effects. Used by the streaming message
+ * Pure function - no side effects. Used by the streaming message
  * updater to produce `DisplayAttachment` objects for chat bubbles.
  */
 
@@ -13,7 +13,7 @@ import { deriveDisplayUrls } from "@/utils/attachment-urls";
  * Convert `AssistantOutboundAttachment` objects into `DisplayAttachment`
  * objects suitable for rendering in chat message bubbles. URL derivation
  * (previewUrl vs thumbnailUrl) is shared with the history-reload path via
- * {@link deriveDisplayUrls} — see that function for the rationale on why
+ * {@link deriveDisplayUrls} - see that function for the rationale on why
  * videos always get a null previewUrl (Electron CSP).
  */
 export function toDisplayAttachments(

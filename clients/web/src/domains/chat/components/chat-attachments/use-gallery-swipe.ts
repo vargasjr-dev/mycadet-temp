@@ -13,7 +13,7 @@ const COMMIT_THRESHOLD_PX = 60;
 
 /**
  * If vertical travel exceeds this ratio of horizontal travel, the gesture is a
- * scroll (or a pinch/pan on the media), not a horizontal swipe — we bail so we
+ * scroll (or a pinch/pan on the media), not a horizontal swipe - we bail so we
  * never fight the browser's own scrolling.
  */
 const VERTICAL_ESCAPE_RATIO = 0.8;
@@ -78,7 +78,7 @@ export function useGallerySwipe({
     axis: GestureAxis;
     // Latest raw horizontal delta (px), tracked here rather than derived from
     // the rendered `dragOffset` state so the commit decision on touchend reads
-    // the true final position — React may batch the last touchmove's state
+    // the true final position - React may batch the last touchmove's state
     // update, and a fast flick's final delta can arrive only on touchend.
     lastDx: number;
   } | null>(null);
@@ -94,7 +94,7 @@ export function useGallerySwipe({
       if (!enabled) {
         return;
       }
-      // A second finger landing while a gesture is armed cancels the swipe —
+      // A second finger landing while a gesture is armed cancels the swipe -
       // otherwise a release with no intervening touchmove would let touchend
       // commit from the stale horizontal gesture. Mirrors the multi-touch
       // reset in onTouchMove. Full reset, not an early return.
@@ -121,7 +121,7 @@ export function useGallerySwipe({
         return;
       }
       // A second finger landing mid-gesture (e.g. a pinch) cancels the swipe
-      // outright — otherwise the stale dragOffset could still commit on the
+      // outright - otherwise the stale dragOffset could still commit on the
       // following touchend. Full reset, not an early return.
       if (e.touches.length !== 1) {
         reset();
@@ -192,7 +192,7 @@ export function useGallerySwipe({
       // Another finger is still down: this is a multi-touch/pinch, not a clean
       // release. A second touch landing outside this content wrapper (on modal
       // chrome or the backdrop) never reaches our onTouchStart/onTouchMove to
-      // reset the gesture, so guard here too — otherwise lifting the original
+      // reset the gesture, so guard here too - otherwise lifting the original
       // finger would commit a stale swipe.
       if (e.touches.length > 0) {
         reset();
@@ -224,7 +224,7 @@ export function useGallerySwipe({
     onTouchMove,
     onTouchEnd,
     // Browser-initiated cancellation (iOS system gesture, interruption) fires
-    // touchcancel, not touchend — route it to the same reset so the content
+    // touchcancel, not touchend - route it to the same reset so the content
     // never stays translated with transitions disabled.
     onTouchCancel: reset,
   };

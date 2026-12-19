@@ -1,4 +1,4 @@
-// Console/terminal output for the nested detail panel. Body-only — the Back +
+// Console/terminal output for the nested detail panel. Body-only - the Back +
 // breadcrumb live in the chat view's shared header (mirrors FileDiffView).
 
 import { getAcpToolOutputText } from "@/domains/chat/acp-tool-content";

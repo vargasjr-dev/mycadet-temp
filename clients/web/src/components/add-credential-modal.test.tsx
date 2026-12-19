@@ -2,8 +2,8 @@
  * Tests for `AddCredentialModal`:
  *
  *   1. The entered service / field / secret value / label reach the
- *      credentials-set mutation — service and field trimmed, the secret
- *      value verbatim — and a successful save fires `onSaved` + `onClose`.
+ *      credentials-set mutation - service and field trimmed, the secret
+ *      value verbatim, and a successful save fires `onSaved` + `onClose`.
  *   2. An empty label is omitted from the payload rather than sent as "".
  *   3. `initialValues` pre-populates every input (the prefill surface a
  *      chat-domain consumer uses).
@@ -115,7 +115,7 @@ describe("AddCredentialModal", () => {
     cleanup();
   });
 
-  test("saves the entered fields — service/field trimmed, value verbatim — then fires onSaved and onClose", async () => {
+  test("saves the entered fields (service/field trimmed, value verbatim) then fires onSaved and onClose", async () => {
     const { onClose, onSaved, invalidateQueries } = renderModal();
 
     fireEvent.change(input("Service"), { target: { value: "  github  " } });

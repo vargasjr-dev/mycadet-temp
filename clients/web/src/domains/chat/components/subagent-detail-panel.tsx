@@ -159,7 +159,7 @@ export function SubagentDetailPanel({
 
   // Which timeline groups are expanded. Lifted out of `SubagentPhaseTimeline`
   // so the expansion survives the timeline unmounting while a nested tool
-  // detail is shown — returning via "Back" restores the same open group. Reset
+  // detail is shown - returning via "Back" restores the same open group. Reset
   // on subagent switch via the render-phase block below.
   const [expandedSectionKeys, setExpandedSectionKeys] = useState<Set<string>>(
     new Set(),
@@ -415,7 +415,7 @@ export function SubagentDetailPanel({
                * DROP events (e.g. a `tool_result` with no preceding in-flight
                * `tool_call`), so `entry.events` can be non-empty while `steps`
                * is empty. Gating on steps would show a false "No events yet"
-               * AND — because `entry.events.length !== 0` — the detail-refetch
+               * AND (because `entry.events.length !== 0`) the detail-refetch
                * effect above wouldn't fire to recover. When the store has events
                * we render the timeline (which returns null for zero steps, an
                * acceptable no-op).

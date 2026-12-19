@@ -3,10 +3,10 @@
  *
  * The wizard-close signal is a hidden (`hidden: true`) send on
  * `POST /messages`. The daemon side that keeps a hidden send suppressed
- * end-to-end — echo skip, persisted-row filtering, and crucially the
+ * end-to-end - echo skip, persisted-row filtering, and crucially the
  * queued-message path (hidden carried through enqueue metadata, drain
  * echo suppression, queued-snapshot filtering) plus the pending-
- * interaction supersede bypass — first ships in the assistant version
+ * interaction supersede bypass - first ships in the assistant version
  * below. Older daemons ignore the flag partially or entirely, which
  * would render the synthetic `[User action on channel_setup surface: …]`
  * marker as a visible user bubble and let a passive drawer close

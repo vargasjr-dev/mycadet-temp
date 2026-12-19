@@ -58,7 +58,7 @@ const DEFAULT_STT_PROVIDER_ID = "deepgram";
  * streaming and batch STT paths entirely and rely on the helper recognizer.
  *
  * The capability gate matters: a persisted choice can outlive the bridge
- * (older Electron preload, web/iOS) — suppressing the daemon paths there
+ * (older Electron preload, web/iOS) - suppressing the daemon paths there
  * would leave dictation with no transcript source at all.
  */
 export function prefersMacosNativeStt(): boolean {
@@ -178,7 +178,7 @@ async function migrateLegacyLocalSttSettings(
  * 503 has two distinguishable sub-cases that the user can act on differently:
  * `"No speech-to-text provider is configured"` (the assistant owner needs to
  * pick a provider in Settings) vs `"STT provider is not available"`
- * (transient — retry).
+ * (transient - retry).
  */
 function reasonFromHttp(
   status: number,
@@ -247,7 +247,7 @@ function extractMessage(data: unknown): string | undefined {
  * opaque failure code.
  *
  * Uses the same session auth (cookies + Cadet-Organization-Id header) as all
- * other /v1/ routes — no special JWT required.
+ * other /v1/ routes - no special JWT required.
  *
  * TODO(atlas): Once the Tunnel WebSocket service supports browser WS upgrades
  * through the cloud gateway, replace this batch call with a streaming
@@ -264,7 +264,7 @@ export async function postSttTranscribe(
 
   const send = async (): Promise<SttTranscribeOutcome> => {
     // The HeyAPI client with `throwOnError: false` does NOT throw on transport
-    // failures (AbortError, DNS, offline, CORS) — it resolves with
+    // failures (AbortError, DNS, offline, CORS) - it resolves with
     // `{ error, request, response: undefined }`. We must inspect
     // `result.error` and `result.response` directly to categorise these; the
     // surrounding try/catch only fires on developer errors thrown
@@ -312,7 +312,7 @@ export async function postSttTranscribe(
     }
 
     // On non-ok responses the heyapi client parses the error body and puts it
-    // on `result.error` — `result.data` is undefined. The daemon distinguishes
+    // on `result.error` - `result.data` is undefined. The daemon distinguishes
     // 503 sub-cases via the body text ("No speech-to-text provider is
     // configured" → config-missing vs the generic "STT provider is not
     // available" → unavailable), so we must read the message from `error`.

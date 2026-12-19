@@ -277,7 +277,7 @@ export function AssistantSideMenu({
     conversationGroups,
   });
 
-  // Per-row Inspect menu items hide while llm request logging is off —
+  // Per-row Inspect menu items hide while llm request logging is off -
   // nothing is being recorded to inspect.
   const inspectAvailable = useInspectAvailable();
 
@@ -318,8 +318,8 @@ export function AssistantSideMenu({
     onReorder: sidebar.onReorderSections,
   });
 
-  // Header actions for a sidebar section. Every section gets the same shape —
-  // Pinned, Chats, each channel section, and each custom group — so the bulk
+  // Header actions for a sidebar section. Every section gets the same shape -
+  // Pinned, Chats, each channel section, and each custom group, so the bulk
   // actions are identical everywhere and the only per-section difference is
   // the rename/delete pair that custom groups additionally own.
   //

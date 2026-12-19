@@ -1,12 +1,12 @@
 /**
  * The fine print under a voice picker: everything the picker deliberately
- * doesn't offer — providers, transcription, API keys — lives on Models &
+ * doesn't offer (providers, transcription, API keys) lives on Models &
  * Services. Shared so the first-run card's Voices view and
  * {@link VoicePickerModal} carry the same sentence and the same link target
  * rather than two drifting copies.
  *
  * Safe to click mid-call: leaving the chat route hides the voice room (see
- * `useIsVoiceRoomVisible`) and hands the live session to the title-bar pill —
+ * `useIsVoiceRoomVisible`) and hands the live session to the title-bar pill -
  * the call keeps running while the user is in Settings.
  */
 

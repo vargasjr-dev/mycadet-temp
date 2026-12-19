@@ -16,7 +16,7 @@ const HEALTHZ_POLL_INTERVAL_MS = 4_000;
 const HEALTHZ_POLL_TIMEOUT_MS = 90_000;
 
 /**
- * True when the reported CPU/memory allocation differs from `baseline` — i.e.
+ * True when the reported CPU/memory allocation differs from `baseline` - i.e.
  * a resize has actually landed.
  */
 function allocationChanged(
@@ -85,7 +85,7 @@ export interface AssistantWithHealthz {
 
 export function useAssistantWithHealthz(): AssistantWithHealthz {
   // The store IS the resolution: the entry projects straight to the
-  // panel's shape — no fetch, no loading window. The selector returns the
+  // panel's shape - no fetch, no loading window. The selector returns the
   // entry itself (a stable reference); the projection runs outside it, so a
   // fresh mapped object can never re-trigger the subscription.
   const assistantId = useResolvedAssistantStore((s) => s.assistantId);
@@ -171,7 +171,7 @@ export function useAssistantWithHealthz(): AssistantWithHealthz {
   }, [assistantId]);
 
   /* Opens the watch; the query polls from there. The machine-size tag comes
-     from the assistant record — the store's entry, live without a fetch. */
+     from the assistant record - the store's entry, live without a fetch. */
   const refetchUntilResized = useCallback(
     (baseline: HealthzGetResponse | null) => {
       setResizeWatch({ baseline, until: Date.now() + HEALTHZ_POLL_TIMEOUT_MS });

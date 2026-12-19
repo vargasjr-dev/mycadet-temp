@@ -5,13 +5,13 @@
  * conversation's `/messages` fetch (`use-conversation-history`) are two
  * independent client requests that race on a fresh page load. The SSE
  * fetch fires synchronously while `/messages` needs a round-trip, so the
- * connect almost always wins and opens cursor-less — the daemon goes
+ * connect almost always wins and opens cursor-less - the daemon goes
  * live from its current seq, dropping every event emitted between when
  * the `/messages` snapshot was computed (watermark `S`) and when the
  * subscription attached. That `(S, attach]` window is the cold-start
  * gap.
  *
- * The fix is the canonical change-data-capture ordering — "snapshot,
+ * The fix is the canonical change-data-capture ordering - "snapshot,
  * then stream from the snapshot's position" (Postgres `consistent_point`,
  * Linear's `lastSyncId`): once `/messages` resolves with `S`, seed the
  * resumable cursor at `S` and re-anchor the connection so it reconnects
@@ -22,7 +22,7 @@
  * seq-gap detector reconciles via `/messages` instead.
  *
  * Anchoring runs at most once per page session, gated on the cursor
- * still being `null` (a genuinely cold connection — no live event has
+ * still being `null` (a genuinely cold connection - no live event has
  * seeded it yet). After a live event has advanced the cursor the
  * snapshot/stream merge and idempotent apply already keep the views
  * aligned, so a backwards re-anchor would only churn the connection.
@@ -52,7 +52,7 @@ export function anchorColdStartReplay(serverSeq: number | null): void {
   if (serverSeq === null) {
     return;
   }
-  // A non-null cursor means a live event already seeded it — the
+  // A non-null cursor means a live event already seeded it - the
   // connection is no longer cold, so the running merge/apply path owns
   // alignment from here. Only a still-`null` cursor is a genuine cold
   // start that needs anchoring.

@@ -13,7 +13,7 @@ export function toTimezoneDateString(d: Date, tz: string): string {
 
 /**
  * Epoch ms for the start of the calendar day `dateStr` ("YYYY-MM-DD") as it
- * occurs in the given IANA timezone — i.e. zone-local midnight. DST-safe:
+ * occurs in the given IANA timezone - i.e. zone-local midnight. DST-safe:
  * resolves the zone-local wall clock 00:00:00 to its UTC instant via a
  * two-pass technique, so it stays correct even on DST-transition days where
  * the zone's offset differs between local- and UTC-midnight.
@@ -36,8 +36,8 @@ export function timezoneDayStartEpoch(dateStr: string, tz: string): number {
   // last pre-gap instant, which still belongs to the *previous* local date.
   // Detect that by re-formatting the guess in `tz`: if its calendar date is
   // earlier than `dateStr`, midnight was skipped. The correct answer is the
-  // first valid instant on `dateStr` — i.e. the moment the clock jumps
-  // forward — so advance the guess by the gap size (the offset jump across
+  // first valid instant on `dateStr` - i.e. the moment the clock jumps
+  // forward, so advance the guess by the gap size (the offset jump across
   // the transition), which lands exactly on the post-transition wall clock.
   if (toTimezoneDateString(new Date(guess), tz) < dateStr) {
     const offsetBefore = zonedWallClockEpoch(new Date(guess), tz) - guess;

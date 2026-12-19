@@ -124,7 +124,7 @@ describe("useEffectiveTimezone", () => {
     const initialRenders = renderCount;
     expect(result.current).toBe("America/New_York");
 
-    // Zone unchanged — refresh should be a no-op, no extra render.
+    // Zone unchanged - refresh should be a no-op, no extra render.
     act(() => {
       window.dispatchEvent(new Event("focus"));
     });

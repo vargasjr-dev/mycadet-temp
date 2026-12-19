@@ -39,7 +39,7 @@ interface UseStoredCredentialPresenceOptions {
   credentialKind: string;
   /** Credential identifier sent to the daemon (e.g. "tavily", "anthropic:api_key"). */
   credentialName: string;
-  /** Extra guard — the query only fires when all conditions are true. */
+  /** Extra guard - the query only fires when all conditions are true. */
   enabled?: boolean;
 }
 

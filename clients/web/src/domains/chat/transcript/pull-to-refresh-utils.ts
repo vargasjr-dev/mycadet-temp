@@ -52,7 +52,7 @@ export function distanceFromBottom(args: {
 }
 
 /** Pure classification of the current touch state during a drag.
- *  `dragDistance` is the pull extent — positive means the finger
+ *  `dragDistance` is the pull extent - positive means the finger
  *  has moved downward from its start (a real pull); non-positive
  *  means the finger is still or has moved upward (no pull). */
 export function classifyPull(args: {

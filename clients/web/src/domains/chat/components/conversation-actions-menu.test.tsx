@@ -386,7 +386,7 @@ describe("renderConversationMenuItems", () => {
 // "Move to group" submenu
 // ---------------------------------------------------------------------------
 
-describe("renderConversationMenuItems — Move to group submenu", () => {
+describe("renderConversationMenuItems - Move to group submenu", () => {
   test("omitted entirely when move/create handlers are not wired", () => {
     const html = renderToStaticMarkup(
       <>
@@ -493,7 +493,7 @@ describe("renderConversationMenuItems — Move to group submenu", () => {
 // ConversationActionsMenu component
 // ---------------------------------------------------------------------------
 
-describe("ConversationActionsMenu — desktop branch", () => {
+describe("ConversationActionsMenu - desktop branch", () => {
   test("renders the default ellipsis trigger with aria-label", () => {
     mockIsTouchMobile = false;
     const html = renderToStaticMarkup(
@@ -513,7 +513,7 @@ describe("ConversationActionsMenu — desktop branch", () => {
   });
 });
 
-describe("ConversationActionsMenu — mobile branch", () => {
+describe("ConversationActionsMenu - mobile branch", () => {
   test("renders BottomSheet surface on mobile", () => {
     mockIsTouchMobile = true;
     const html = renderToStaticMarkup(
@@ -533,7 +533,7 @@ describe("ConversationActionsMenu — mobile branch", () => {
   });
 });
 
-describe("renderConversationMenuItems — mark read/unread exclusivity", () => {
+describe("renderConversationMenuItems - mark read/unread exclusivity", () => {
   test("onMarkRead takes precedence when both onMarkRead and onMarkUnread are provided", () => {
     const html = renderToStaticMarkup(
       <>
@@ -680,7 +680,7 @@ describe("renderConversationMenuItems: keyboard shortcut routing", () => {
   });
 });
 
-describe("ConversationActionsMenu — mobile panel details", () => {
+describe("ConversationActionsMenu - mobile panel details", () => {
   test("isMarkUnreadDisabled renders disabled panel item on mobile", () => {
     mockIsTouchMobile = true;
     const html = renderToStaticMarkup(
@@ -762,7 +762,7 @@ describe("ConversationActionsMenu — mobile panel details", () => {
 });
 
 // ---------------------------------------------------------------------------
-// ConversationActionsSheet — shared controlled sheet (row long-press + ellipsis)
+// ConversationActionsSheet - shared controlled sheet (row long-press + ellipsis)
 // ---------------------------------------------------------------------------
 
 describe("ConversationActionsSheet", () => {
@@ -895,7 +895,7 @@ describe("renderConversationMenuItemsAsPanelItems", () => {
   });
 });
 
-describe("ConversationActionsMenu — read-only conversations", () => {
+describe("ConversationActionsMenu - read-only conversations", () => {
   test("Archive renders when read-only (organizational action)", () => {
     mockIsTouchMobile = false;
     const html = renderToStaticMarkup(

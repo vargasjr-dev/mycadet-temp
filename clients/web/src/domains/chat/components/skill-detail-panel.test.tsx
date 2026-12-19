@@ -1,5 +1,5 @@
 /**
- * Tests for the chat `SkillDetailPanel`'s skill-query branching — the
+ * Tests for the chat `SkillDetailPanel`'s skill-query branching - the
  * stale-while-revalidate error gate, not the detail rendering:
  *
  * - a failed revalidation of a CACHED skill degrades to the cached render
@@ -9,10 +9,10 @@
  * - the happy path renders the fetched skill.
  *
  * The generated SDK's `skillsByIdGet` is mocked with a per-test failure knob
- * and the test client mirrors the production `staleTime` — both following
+ * and the test client mirrors the production `staleTime` - both following
  * `skill-detail-page.test.tsx`, which covers the same gate on the dedicated
  * page. The files-list query resolves empty so the SKILL.md chain stays out
- * of the way. Mounted via `@testing-library/react` (happy-dom — see
+ * of the way. Mounted via `@testing-library/react` (happy-dom - see
  * `clients/web/test-setup.ts`).
  */
 
@@ -42,7 +42,7 @@ const okResponse = { response: new Response(), error: undefined };
 
 /**
  * Mirrors the app QueryClient's `staleTime` (`components/providers.tsx`) so
- * the suite exercises production mount-refetch semantics — the revalidation
+ * the suite exercises production mount-refetch semantics - the revalidation
  * cases below must backdate their seeded cache entries past this window for
  * a mount to kick off the background refetch under test.
  */
@@ -142,7 +142,7 @@ describe("SkillDetailPanel skill query states", () => {
 
   test("keeps the cached skill rendered when a revalidation fails", async () => {
     // In TanStack v5 a failed refetch sets `isError` while KEEPING the cached
-    // data — a brief daemon blip must not replace an already-rendered skill
+    // data - a brief daemon blip must not replace an already-rendered skill
     // with the error state.
     skillError = new Error("daemon unavailable");
 

@@ -17,7 +17,7 @@
  * the icon test seeds the fetched blob into the cache; object URLs are stubbed
  * (happy-dom has none).
  *
- * Mounted via `@testing-library/react` (happy-dom — see
+ * Mounted via `@testing-library/react` (happy-dom - see
  * `clients/web/test-setup.ts`).
  */
 
@@ -273,7 +273,7 @@ describe("PluginListRow", () => {
     );
 
     expect(getByText("Enabled")).toBeTruthy();
-    // The row carries no interactive toggle — changing it happens on detail.
+    // The row carries no interactive toggle - changing it happens on detail.
     expect(document.querySelector('button[role="switch"]')).toBeNull();
     expect(
       document.querySelector('button[aria-label="Remove plugin"]'),
@@ -313,7 +313,7 @@ describe("PluginListRow", () => {
     expect(
       document.querySelector('button[aria-label="Remove plugin"]'),
     ).not.toBeNull();
-    // The chip shows regardless of the enablement state — here it's Disabled.
+    // The chip shows regardless of the enablement state - here it's Disabled.
     expect(getByText("Disabled")).toBeTruthy();
   });
 
@@ -372,7 +372,7 @@ describe("PluginListRow", () => {
   });
 
   test("gate off (older daemon) renders no <img> even with hasIcon", () => {
-    // Version stays null (default) — the daemon doesn't serve the icon endpoint.
+    // Version stays null (default) - the daemon doesn't serve the icon endpoint.
     const { container } = renderRow(
       <PluginListRow
         assistantId={ASSISTANT_ID}

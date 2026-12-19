@@ -59,7 +59,7 @@ export function ChatConversationHeader({
     // centre slot is a `flex-1 min-w-0 justify-center` box, so when the right
     // cluster (voice pill, assets pill) claims the row this item shrinks
     // toward zero. Without them the span refuses to shrink and overflows its
-    // box in *both* directions — `justify-center` splits the overflow evenly —
+    // box in *both* directions - `justify-center` splits the overflow evenly -
     // painting the title underneath the surrounding chrome. The titled branch
     // below truncates for the same reason.
     return (
@@ -75,7 +75,7 @@ export function ChatConversationHeader({
     activeConversation.groupId === "system:pinned";
   const isArchived = activeConversation.archivedAt != null;
 
-  // Channel tag — icon + label identifying the originating external
+  // Channel tag - icon + label identifying the originating external
   // channel (Slack, Telegram, …). Slack uses its brand glyph; other
   // channels use a neutral Lucide icon from the presentation registry.
   const channelHeaderLabel = headerSupplements?.channelHeaderLabel ?? null;

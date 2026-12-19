@@ -131,7 +131,7 @@ describe("AcpChatToolCard", () => {
         onOpenDiff={() => {}}
       />,
     );
-    // Collapsed by default — sub-blocks not yet rendered.
+    // Collapsed by default - sub-blocks not yet rendered.
     expect(screen.queryByTestId("acp-chat-tool-raw-input")).toBeNull();
     fireEvent.click(screen.getByTestId("acp-chat-tool-raw-toggle"));
     expect(screen.getByTestId("acp-chat-tool-raw-input").textContent).toContain(

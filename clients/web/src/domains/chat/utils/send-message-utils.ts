@@ -44,7 +44,7 @@ interface SupersededInteractionCleanupContext {
 }
 
 // ---------------------------------------------------------------------------
-// Pure updater functions — no React state, fully testable
+// Pure updater functions - no React state, fully testable
 // ---------------------------------------------------------------------------
 
 export function shouldCleanupSupersededInteractions(
@@ -183,7 +183,7 @@ export function resolvePostError(
 }
 
 // ---------------------------------------------------------------------------
-// Parsing helpers — type-safe conversion from untyped API responses.
+// Parsing helpers - type-safe conversion from untyped API responses.
 //
 // `getPendingInteractions` returns `Record<string, unknown>` for both the
 // secret and confirmation payloads. These helpers centralise the repetitive

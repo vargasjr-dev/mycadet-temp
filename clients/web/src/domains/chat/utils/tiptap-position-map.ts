@@ -42,7 +42,7 @@ export function charOffsetToPmPos(
   let result = -1;
 
   doc.descendants((node, pos) => {
-    // Already found — skip remaining nodes
+    // Already found - skip remaining nodes
     if (result >= 0) {
       return false;
     }

@@ -5,7 +5,7 @@
  * Cadet 0.8.8 makes the daemon's `Conversation.isProcessing()`
  * flag the single source of truth on the wire: it ships on every
  * conversation row as `isProcessing`, and the web app keeps that cached
- * value fresh from the SSE turn lifecycle — patched `true` on
+ * value fresh from the SSE turn lifecycle - patched `true` on
  * `assistant_turn_start` / the first `assistant_text_delta` and `false`
  * on the terminal complete / cancelled / error events (see
  * `domains/chat/utils/stream-handlers/message-handlers.ts`).
@@ -17,7 +17,7 @@
  * (`processingConversationIds` in `conversation-store`) marked from the
  * same SSE turn events. That mirror has to be hand-cleared on every
  * terminal path; a single missed clear latches the loading spinner on
- * forever — the exact bug class this gate retires for 0.8.8+.
+ * forever - the exact bug class this gate retires for 0.8.8+.
  *
  * Once 0.8.8 is the minimum supported assistant version, delete this
  * module along with `processingConversationIds` and its writers/clearers,

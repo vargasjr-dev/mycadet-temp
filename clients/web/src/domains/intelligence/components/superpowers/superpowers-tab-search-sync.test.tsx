@@ -1,5 +1,5 @@
 /**
- * Tests for the My Superpowers tab's search ↔ URL (`?q=`) synchronization —
+ * Tests for the My Superpowers tab's search ↔ URL (`?q=`) synchronization -
  * the two-way sync direction, not the list rendering:
  *
  * - typing debounces into `?q=` exactly once per settled value,
@@ -12,7 +12,7 @@
  * settle); the identity store's version stays null, so the plugin surface is
  * gated off and the plugin queries never fire. The tab is mounted with
  * sibling probe/controls components on the same route so URL changes never
- * remount it. Mounted via `@testing-library/react` (happy-dom — see
+ * remount it. Mounted via `@testing-library/react` (happy-dom - see
  * `clients/web/test-setup.ts`).
  */
 
@@ -72,7 +72,7 @@ function UrlProbe() {
 }
 
 /**
- * Simulates `?q=` changing from OUTSIDE the tab while it stays mounted —
+ * Simulates `?q=` changing from OUTSIDE the tab while it stays mounted -
  * the same route transition a nav-link re-click or an in-app filtered link
  * produces.
  */
@@ -142,13 +142,13 @@ async function settleDebounce() {
   });
   // A debounced URL write re-keys the skills query as the act above exits;
   // the new fetch's resolution notifies subscribers through react-query's
-  // `setTimeout(0)` — absorb that macrotask inside act as well.
+  // `setTimeout(0)` - absorb that macrotask inside act as well.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
   });
 }
 
-/** `fireEvent` here is raw DOM dispatch — act-wrap so updates flush in-act. */
+/** `fireEvent` here is raw DOM dispatch - act-wrap so updates flush in-act. */
 function typeSearch(input: HTMLInputElement, value: string) {
   act(() => {
     fireEvent.change(input, { target: { value } });
@@ -210,7 +210,7 @@ describe("SuperpowersTab search ↔ ?q= sync", () => {
     clickButton("external-set");
     expect(input.value).toBe("zeta");
 
-    // The adopted value must stick — no bounce back to "alpha".
+    // The adopted value must stick - no bounce back to "alpha".
     await settleDebounce();
     expect(screen.getByTestId("url").textContent).toBe("?q=zeta");
     expect(input.value).toBe("zeta");

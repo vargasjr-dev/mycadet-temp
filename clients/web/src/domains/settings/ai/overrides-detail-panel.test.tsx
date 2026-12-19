@@ -5,7 +5,7 @@
  * The editor auto-enumerates every call-site catalog entry except
  * `mainAgent` (the chat model is picked via the profile picker, not a
  * per-call-site override). We seed the catalog + config query caches
- * (zustand v5 SSR — never `setState`).
+ * (zustand v5 SSR - never `setState`).
  */
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -235,7 +235,7 @@ describe("OverridesDetailPanel - tuning-only entries (LUM-2949)", () => {
   // The catalog reports each call site's winning profile, and it is cached
   // with a 60s staleTime. A save changes those winners, so without an
   // explicit invalidation the panel keeps showing the pre-save winner for a
-  // full minute — and the bulk swap, which treats the winner as
+  // full minute, and the bulk swap, which treats the winner as
   // authoritative, would act on it.
   test("saving refetches the call-site winners", async () => {
     renderWith(CONFIG);

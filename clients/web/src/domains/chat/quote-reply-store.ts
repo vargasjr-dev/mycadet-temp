@@ -1,5 +1,5 @@
 /**
- * quote-reply-store — Zustand store for the quote-and-reply feature.
+ * quote-reply-store - Zustand store for the quote-and-reply feature.
  *
  * Owns:
  * - Staged quotes (quoted text + user reply, pending inclusion in the next send)

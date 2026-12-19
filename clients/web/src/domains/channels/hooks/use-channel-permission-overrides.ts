@@ -160,7 +160,7 @@ function cellsForBucket(
  * list: reads the gateway's channel-permission cells and writes/deletes
  * channel-ID-tier cells (one per non-guardian contact-type), plus the two
  * broader-scope default buckets (`channels` → adapter cell, `dm` →
- * channel_type:dm cell). Optimistic — the cell cache is patched immediately,
+ * channel_type:dm cell). Optimistic - the cell cache is patched immediately,
  * rolled back and toasted on failure, and revalidated on settle. Gated on the
  * version gate in `lib/backwards-compat/channel-access-controls.ts` (whether the
  * connected assistant can serve it); when off it reports `supported: false` with
@@ -190,7 +190,7 @@ export function useChannelPermissionOverrides({
   );
   // The resolve query (the cell-less fall-through) is keyed separately and
   // caches for 30s. A `channels`-bucket write changes an adapter-scope cell,
-  // which the resolve reads — so bucket writes must invalidate it too, or the
+  // which the resolve reads, so bucket writes must invalidate it too, or the
   // per-channel rows keep their stale `defaultTier`.
   const resolveQueryKey = useMemo(
     () => ["channel-permission-resolve", assistantId, adapter] as const,
@@ -222,7 +222,7 @@ export function useChannelPermissionOverrides({
 
   // The default a cell-less room falls through to, resolved by the gateway
   // (the same resolver the runtime evaluator uses over IPC) with the same
-  // coordinates the evaluator queries for this adapter's rooms — no
+  // coordinates the evaluator queries for this adapter's rooms - no
   // conversation type, so broader-scope cells apply exactly as they would
   // at tool time. A successful resolve with no cell returns null; the
   // section composes the owner's global interactive threshold as the

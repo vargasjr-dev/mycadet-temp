@@ -1,7 +1,7 @@
 /**
  * Idle watchdog for SSE stream connections.
  *
- * Detects silently stalled connections — notably on iOS WKWebView
+ * Detects silently stalled connections - notably on iOS WKWebView
  * (Capacitor), where the fetch promise can hold a streaming connection
  * open at the network layer with no bytes flowing and no error surfaced
  * to JavaScript. The daemon emits a heartbeat comment every ~7 s; this
@@ -40,7 +40,7 @@ export interface StreamWatchdog {
   /**
    * Reset (or arm) the idle timer for the given controller. Called
    * immediately before the for-await loop and on every parsed SSE
-   * chunk — including heartbeat comments. If no traffic arrives
+   * chunk, including heartbeat comments. If no traffic arrives
    * within `idleTimeoutMs`, the controller is aborted.
    */
   arm(controller: AbortController, attempt: number): void;

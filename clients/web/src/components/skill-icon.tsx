@@ -5,7 +5,7 @@
  * a domain may not import another domain's internals.
  *
  * The prop is typed structurally so this component doesn't depend on any
- * domain's skill model — `SkillInfo` and the generated daemon skill both
+ * domain's skill model - `SkillInfo` and the generated daemon skill both
  * satisfy it.
  */
 

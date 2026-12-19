@@ -3,7 +3,7 @@
  *
  * Wraps the shared `AvatarRenderer` with the deterministic
  * `subagentTraits(subagentId)` mapping so callers can drop a small
- * (16px default) avatar inline — e.g. as the leading icon slot of a
+ * (16px default) avatar inline, e.g. as the leading icon slot of a
  * subagent tool-call card, per Figma node `4922-103839`.
  *
  * The 48 kB bundled-components payload is loaded lazily via
@@ -33,7 +33,7 @@ export function SubagentAvatarChip({
   const traits = subagentTraits(subagentId);
   const components = useBundledAvatarComponents();
 
-  // `AvatarRenderer` renders a `<div>` — wrapping it in a `<span>` produces
+  // `AvatarRenderer` renders a `<div>` - wrapping it in a `<span>` produces
   // invalid HTML (block element inside an inline element) which browsers
   // may auto-correct by closing the span early, dropping our className and
   // aria-label. Use an inline-flex `<div>` instead so the wrapper still

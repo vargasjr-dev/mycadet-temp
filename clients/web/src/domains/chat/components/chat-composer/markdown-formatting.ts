@@ -1,6 +1,6 @@
 /**
  * Pure helpers for wrapping textarea selections with markdown syntax markers.
- * Exported for unit tests — the ChatComposer `onKeyDown` handler delegates to
+ * Exported for unit tests - the ChatComposer `onKeyDown` handler delegates to
  * {@link applyMarkdownFormatting} to keep behavior testable without a DOM harness.
  */
 
@@ -28,7 +28,7 @@ export function applyMarkdownFormatting(
   const selected = text.slice(selectionStart, selectionEnd);
 
   if (selectionStart === selectionEnd) {
-    // No selection — insert paired markers with cursor between them
+    // No selection - insert paired markers with cursor between them
     const before = text.slice(0, selectionStart);
     const after = text.slice(selectionEnd);
     return {
@@ -47,7 +47,7 @@ export function applyMarkdownFormatting(
     text.slice(beforeStart, selectionStart) === marker &&
     text.slice(selectionEnd, afterEnd) === marker
   ) {
-    // Toggle off — remove markers
+    // Toggle off - remove markers
     const before = text.slice(0, beforeStart);
     const after = text.slice(afterEnd);
     return {

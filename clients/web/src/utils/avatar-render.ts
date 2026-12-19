@@ -6,9 +6,9 @@ import type { CharacterComponents, CharacterTraits } from "@/types/avatar";
  * avatar uses everywhere it appears (chat avatar, browser favicon, the
  * Electron dock/menu-bar icon):
  *
- *   1. `character` — an animated SVG composited from the assistant's traits.
- *   2. `image` — a custom uploaded image (blob URL or remote URL).
- *   3. `none` — no avatar; the consumer falls back to the Cadet mark.
+ *   1. `character` - an animated SVG composited from the assistant's traits.
+ *   2. `image` - a custom uploaded image (blob URL or remote URL).
+ *   3. `none` - no avatar; the consumer falls back to the Cadet mark.
  *
  * An assistant that has components but has never picked traits still draws a
  * character, the default one every surface derives through

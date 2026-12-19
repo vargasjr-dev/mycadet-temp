@@ -13,7 +13,7 @@ import type { Conversation } from "@/types/conversation-types";
  * decision to fire: which conversation, and not twice for the same one.
  *
  * This is a conversation lifecycle action (changing seen-state), not
- * attention tracking — it lives here because its concern is state
+ * attention tracking - it lives here because its concern is state
  * mutation, not observation.
  *
  * Seen means the user saw it, so the caller says whether the transcript is on

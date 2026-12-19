@@ -6,7 +6,7 @@
  * deterministically: `fireFrame` runs every pending callback once with a
  * controlled timestamp, and callbacks that reschedule land in the next frame's
  * batch. The harness also exposes the pending callbacks, the total number of
- * frame requests, and the ids passed to cancel — enough to assert loop
+ * frame requests, and the ids passed to cancel - enough to assert loop
  * lifecycle (started, rescheduled, canceled on unmount).
  *
  * Install in `beforeEach` and call `restore` in `afterEach` to reinstate the

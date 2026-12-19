@@ -6,7 +6,7 @@
  * we split the coordinator into pure helpers (`classifyScrollPosition`,
  * `findAnchorIndex`, `decideItemsChangeAction`) that own every
  * load-bearing decision. The hook itself is a thin wiring layer on top of
- * those helpers — each test below maps directly to one of the
+ * those helpers - each test below maps directly to one of the
  * acceptance-criteria behaviors in the PR plan.
  *
  * The transcript uses plain `flex-col` (chronological order):
@@ -201,14 +201,14 @@ function makeHandle(): TranscriptHandle & {
 }
 
 // ---------------------------------------------------------------------------
-// classifyScrollPosition — flex-col thresholds
+// classifyScrollPosition - flex-col thresholds
 //
 // In flex-col: scrollTop = max is the bottom (latest).
 // distanceFromBottom = scrollHeight - clientHeight - scrollTop
 // distanceFromTop    = scrollTop
 // ---------------------------------------------------------------------------
 
-describe("classifyScrollPosition — pinned threshold (64 px)", () => {
+describe("classifyScrollPosition - pinned threshold (64 px)", () => {
   test("at the bottom (max scrollTop) is pinned", () => {
     const c = classifyScrollPosition(metricsAtDistanceFromBottom(0), {
       hasMore: false,
@@ -240,7 +240,7 @@ describe("classifyScrollPosition — pinned threshold (64 px)", () => {
   });
 
   test("iOS rubber-band over-bottom (scrollTop > max) clamps distanceFromBottom to 0", () => {
-    // scrollTop briefly larger than max during rubber-band — distance must
+    // scrollTop briefly larger than max during rubber-band - distance must
     // not flip negative or the pill would flicker on.
     const c = classifyScrollPosition(
       { scrollTop: 1050, scrollHeight: 1800, clientHeight: 800 },
@@ -251,7 +251,7 @@ describe("classifyScrollPosition — pinned threshold (64 px)", () => {
   });
 });
 
-describe("classifyScrollPosition — show-scroll-button threshold (240 px)", () => {
+describe("classifyScrollPosition - show-scroll-button threshold (240 px)", () => {
   test("distance 240 does NOT show the button (>)", () => {
     const c = classifyScrollPosition(metricsAtDistanceFromBottom(240), {
       hasMore: false,
@@ -283,7 +283,7 @@ describe("classifyScrollPosition — show-scroll-button threshold (240 px)", () 
   });
 });
 
-describe("classifyScrollPosition — load-older threshold (200 px)", () => {
+describe("classifyScrollPosition - load-older threshold (200 px)", () => {
   test("scrolled to the top triggers load-older", () => {
     // distanceFromTop = scrollTop. We want scrollTop <= 200 to trigger.
     const c = classifyScrollPosition(
@@ -355,7 +355,7 @@ describe("findAnchorIndex", () => {
 // findLatestUserAnchorKey
 //
 // Backs the items-effect's submit-detection branch. The hook compares
-// the latest call's key to the previous render's key — when they differ
+// the latest call's key to the previous render's key - when they differ
 // (typically because the user just sent a new message), the hook
 // re-engages the auto-pin window so the new anchor lands at the top of
 // the viewport even if the upstream `scrollToLatest()` call fired
@@ -410,7 +410,7 @@ describe("findLatestUserAnchorKey", () => {
   test("detects a new submit: key changes when a new user message lands", () => {
     // Models the items-effect's diff: previous render's anchor vs.
     // current render's anchor. A different return value means a new
-    // user message just joined the list — submit detected.
+    // user message just joined the list - submit detected.
     const before: TranscriptItem[] = [
       makeUserMessage("u1"),
       makeMessage("a1"),
@@ -443,7 +443,7 @@ describe("findLatestUserAnchorKey", () => {
 // decideItemsChangeAction
 // ---------------------------------------------------------------------------
 
-describe("decideItemsChangeAction — no-conversation returns none", () => {
+describe("decideItemsChangeAction - no-conversation returns none", () => {
   test("does not act when conversationId is null", () => {
     const action = decideItemsChangeAction({
       items: items(["m1"]),
@@ -455,7 +455,7 @@ describe("decideItemsChangeAction — no-conversation returns none", () => {
   });
 });
 
-describe("decideItemsChangeAction — streaming growth", () => {
+describe("decideItemsChangeAction - streaming growth", () => {
   // The coordinator deliberately does NOT auto-follow as a response
   // streams in. The user keeps control of the viewport; the "Go to
   // Newest" pill surfaces once they drift past the threshold.
@@ -496,7 +496,7 @@ describe("decideItemsChangeAction — streaming growth", () => {
   });
 });
 
-describe("decideItemsChangeAction — anchor-preserving prepend", () => {
+describe("decideItemsChangeAction - anchor-preserving prepend", () => {
   test("saved anchor present and found -> anchor-correct with saved metrics", () => {
     const before = items(["m1", "m2", "m3"]);
     const afterPrepend = items(["o1", "o2", "m1", "m2", "m3"]);
@@ -541,7 +541,7 @@ describe("decideItemsChangeAction — anchor-preserving prepend", () => {
   });
 });
 
-describe("decideItemsChangeAction — page-boundary fold prepend", () => {
+describe("decideItemsChangeAction - page-boundary fold prepend", () => {
   // The history flattener folds an assistant turn that straddles a page
   // boundary into a single row that keeps the OLDER page's identity, so
   // the row the coordinator saved as its anchor (the old first row)
@@ -616,7 +616,7 @@ describe("decideItemsChangeAction — page-boundary fold prepend", () => {
 // reasoning to a stream of scroll events produces the right side effects.
 // ---------------------------------------------------------------------------
 
-describe("integration — handleScroll-style dispatch via pure helpers", () => {
+describe("integration - handleScroll-style dispatch via pure helpers", () => {
   test("onLoadOlder is called exactly once when near the top", () => {
     const handle = makeHandle();
     const onLoadOlder = mock(() => {});
@@ -629,7 +629,7 @@ describe("integration — handleScroll-style dispatch via pure helpers", () => {
       onLoadOlder();
     }
     expect(onLoadOlder).toHaveBeenCalledTimes(1);
-    // Classifier returns data only — no scroll commands.
+    // Classifier returns data only - no scroll commands.
     expect(handle.calls.scrollToLatest.length).toBe(0);
   });
 
@@ -716,7 +716,7 @@ describe("integration — handleScroll-style dispatch via pure helpers", () => {
       savedAnchor: null,
     });
     // Decision helper no longer emits stick-to-latest under any pinned
-    // state — the viewport stays put while the user reads.
+    // state - the viewport stays put while the user reads.
     expect(action.kind).toBe("none");
     expect(handle.calls.scrollToLatest.length).toBe(0);
   });
@@ -733,7 +733,7 @@ describe("integration — handleScroll-style dispatch via pure helpers", () => {
 // can never fire, so without an items-effect kick the load-older path
 // stays gated forever even though `shouldLoadOlder=true`. These tests
 // lock in the precise classification and the dispatch contract.
-describe("integration — items-effect dispatch on underfilled viewport", () => {
+describe("integration - items-effect dispatch on underfilled viewport", () => {
   test("scrollHeight === clientHeight with hasMore=true classifies as shouldLoadOlder=true", () => {
     const c = classifyScrollPosition(
       { scrollTop: 0, scrollHeight: 1370, clientHeight: 1370 },
@@ -741,7 +741,7 @@ describe("integration — items-effect dispatch on underfilled viewport", () => 
     );
     expect(c.shouldLoadOlder).toBe(true);
     // Underfilled also reads as pinned-to-latest (distanceFromBottom=0
-    // is well under the 64 px threshold) — the items effect needs to be
+    // is well under the 64 px threshold) - the items effect needs to be
     // willing to load AND keep `isPinned=true`.
     expect(c.isPinned).toBe(true);
     expect(c.distanceFromBottom).toBe(0);
@@ -750,7 +750,7 @@ describe("integration — items-effect dispatch on underfilled viewport", () => 
   test("items-effect-style dispatch fires onLoadOlder when classify says so", () => {
     // Mirrors the hook's items-effect path: read DOM metrics, classify,
     // and if `shouldLoadOlder` is true, call `onLoadOlder()`. This is
-    // the call site the bug was missing — `handleScroll` had it,
+    // the call site the bug was missing - `handleScroll` had it,
     // the items effect did not.
     const onLoadOlder = mock(() => {});
     const c = classifyScrollPosition(
@@ -766,7 +766,7 @@ describe("integration — items-effect dispatch on underfilled viewport", () => 
   test("items-effect dispatch does NOT fire when a load is already in flight", () => {
     // After the first kick lands, `isLoadingOlder` flips to true. The
     // next items change (e.g. an unrelated re-render) must NOT fire a
-    // second kick — `classification.shouldLoadOlder` is the only gate
+    // second kick - `classification.shouldLoadOlder` is the only gate
     // and it must reflect that.
     const onLoadOlder = mock(() => {});
     const c = classifyScrollPosition(
@@ -858,7 +858,7 @@ describe("integration — items-effect dispatch on underfilled viewport", () => 
 });
 
 // ---------------------------------------------------------------------------
-// haveSameItemKeys — the no-progress guard for the underfilled auto-fetch
+// haveSameItemKeys - the no-progress guard for the underfilled auto-fetch
 // ---------------------------------------------------------------------------
 
 describe("haveSameItemKeys", () => {
@@ -920,7 +920,7 @@ describe("haveSameItemKeys", () => {
 });
 
 // ---------------------------------------------------------------------------
-// shouldGestureLoadOlder — the underfilled-transcript gesture load path
+// shouldGestureLoadOlder - the underfilled-transcript gesture load path
 // ---------------------------------------------------------------------------
 
 describe("shouldGestureLoadOlder", () => {

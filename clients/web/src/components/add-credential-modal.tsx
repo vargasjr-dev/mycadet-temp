@@ -41,7 +41,7 @@ export interface AddCredentialInitialValues {
 
 export interface AddCredentialModalProps {
   open: boolean;
-  /** Called when the modal closes — dismissal, Cancel, or a completed save. */
+  /** Called when the modal closes - dismissal, Cancel, or a completed save. */
   onClose: () => void;
   /** Called after the credential is persisted to the vault. */
   onSaved?: (meta: SavedCredentialMeta) => void;
@@ -76,7 +76,7 @@ export function AddCredentialModal({
 
   // Re-seed the form each time the modal opens so a prior open's draft never
   // leaks into a new one and fresh initialValues take effect. The ref keeps
-  // the effect keyed on `open` alone — callers may pass a new initialValues
+  // the effect keyed on `open` alone - callers may pass a new initialValues
   // object every render, and re-running on that would clobber user typing.
   const initialValuesRef = useRef(initialValues);
   useLayoutEffect(() => {
@@ -113,7 +113,7 @@ export function AddCredentialModal({
     e.preventDefault();
     const trimmedService = service.trim();
     const trimmedField = field.trim();
-    // The secret value is stored verbatim — some secrets legitimately carry
+    // The secret value is stored verbatim - some secrets legitimately carry
     // leading/trailing whitespace, and the CLI set path stores them unchanged.
     // Trimming is used only to reject effectively-empty input.
     if (!trimmedService || !trimmedField || !value.trim()) {

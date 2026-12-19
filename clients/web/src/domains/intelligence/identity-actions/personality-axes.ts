@@ -55,5 +55,5 @@ export const PERSONALITY_AXES: PersonalityAxisDefinition[] = [
   },
 ];
 
-/** Sliders start centered — no axis is nudged either way until the user acts. */
+/** Sliders start centered - no axis is nudged either way until the user acts. */
 export const PERSONALITY_AXIS_DEFAULT = PERSONALITY_SLIDER_DEFAULT;

@@ -1,7 +1,7 @@
 /**
  * Zustand store for the trust-rule editor modal state.
  *
- * Owns `showRuleEditor`, `ruleEditorContext`, and `isSavingRule` — the UI
+ * Owns `showRuleEditor`, `ruleEditorContext`, and `isSavingRule` - the UI
  * state that controls visibility and content of `ChatRuleEditorModal`.
  * A Zustand store ensures all consumers share the same state, so any
  * component can open the rule editor and `ChatMainPanel` (which
@@ -10,7 +10,7 @@
  * Also manages the suggestion abort controller to cancel in-flight LLM
  * suggestion fetches when the editor is dismissed or reopened.
  *
- * @see docs/STATE_MANAGEMENT.md — Zustand stores with direct named actions
+ * @see docs/STATE_MANAGEMENT.md - Zustand stores with direct named actions
  * @see https://zustand.docs.pmnd.rs/guides/updating-state
  */
 

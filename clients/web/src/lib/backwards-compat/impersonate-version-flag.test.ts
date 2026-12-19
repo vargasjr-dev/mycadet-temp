@@ -28,7 +28,7 @@ describe("impersonate-version-flag", () => {
     window.localStorage.removeItem(STORAGE_KEY);
     useAssistantIdentityStore.getState().clearIdentity();
     reloadCalls = 0;
-    // location.reload is non-configurable in jsdom — replace at the
+    // location.reload is non-configurable in jsdom - replace at the
     // descriptor level so we can count calls without actually
     // reloading the test process.
     originalReload = window.location.reload;
@@ -77,7 +77,7 @@ describe("impersonate-version-flag", () => {
     expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  test("undefined arg is inspect-only — no reload, no mutation", () => {
+  test("undefined arg is inspect-only - no reload, no mutation", () => {
     window.localStorage.setItem(STORAGE_KEY, "0.8.6");
     const result = setImpersonatedAssistantVersion();
     expect(result).toBe("0.8.6");
@@ -93,7 +93,7 @@ describe("impersonate-version-flag", () => {
 
   test("identity store substitutes impersonated version on setIdentity", () => {
     // Stash an impersonation directly (bypassing reload) and verify
-    // that every setIdentity call funnels through the override —
+    // that every setIdentity call funnels through the override -
     // the caller's `version` arg is ignored when the flag is set.
     window.localStorage.setItem(STORAGE_KEY, "0.8.6");
 

@@ -35,7 +35,7 @@ const fetchSchedulesMock = mock(
 );
 
 // ---------------------------------------------------------------------------
-// SDK mocks — each returns { data: T } matching throwOnError: true shape.
+// SDK mocks - each returns { data: T } matching throwOnError: true shape.
 // The generated options factories call these internally; the breakdown query
 // calls usageBreakdownGet directly.
 // ---------------------------------------------------------------------------
@@ -169,7 +169,7 @@ const usageDailyGetMock = mock(async (_opts: Record<string, unknown>) => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Mock generated options factories — replaces @tanstack/react-query.gen
+// Mock generated options factories - replaces @tanstack/react-query.gen
 // so it never imports from sdk.gen (avoids ESM named-export validation issue)
 // ---------------------------------------------------------------------------
 
@@ -366,8 +366,8 @@ describe("UsageTab", () => {
 
     expect(screen.getByRole("columnheader", { name: "Turns" })).toBeTruthy();
     // The mocked breakdown row has turnCount: null (a non-conversation
-    // grouping), so the cell renders an em dash rather than a number.
-    expect(screen.getByText("—")).toBeTruthy();
+    // grouping), so the cell renders a hyphen rather than a number.
+    expect(screen.getByText("-")).toBeTruthy();
   });
 
   test("links conversation breakdown rows to their conversations", async () => {

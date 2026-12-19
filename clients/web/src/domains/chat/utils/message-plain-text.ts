@@ -46,7 +46,7 @@ function joinWithSpacing(parts: string[]): string {
  * at ingest, in the streaming updaters, and in the fold layer), so reading the
  * plain text from it keeps copy/edit/queue/reconcile consumers aligned with
  * what the transcript renders. Thinking, tool, surface, and attachment blocks
- * carry no body text and are skipped — matching the daemon, which joins only
+ * carry no body text and are skipped - matching the daemon, which joins only
  * the text parts.
  */
 export function messagePlainText(

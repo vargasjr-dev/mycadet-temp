@@ -1,5 +1,5 @@
 /**
- * The archive label set — the shared copy every archive surface reads.
+ * The archive label set - the shared copy every archive surface reads.
  */
 
 import { describe, expect, test } from "bun:test";

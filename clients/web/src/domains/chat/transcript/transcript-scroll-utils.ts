@@ -10,7 +10,7 @@ import type { DisplayMessage } from "@/domains/chat/types/types";
 import { isCameraFrameRow } from "./camera-frame-rows";
 
 // ---------------------------------------------------------------------------
-// Thresholds (load-bearing — keep exact).
+// Thresholds (load-bearing - keep exact).
 // ---------------------------------------------------------------------------
 
 /** Distance from bottom (in px) at or below which the transcript is
@@ -207,7 +207,7 @@ export function isStandaloneCameraFramePrepend(
 }
 
 /** Walk the items list backward and return the key of the most recent
- *  user-role message item — the `LatestTurnRow` "anchor". Returns `null`
+ *  user-role message item - the `LatestTurnRow` "anchor". Returns `null`
  *  when the transcript has no user message (e.g. assistant-only history,
  *  pure trailers, or an empty list). Mirrors `partitionLatestTurn`'s
  *  anchor lookup so the items-effect can detect a new submit without
@@ -296,7 +296,7 @@ function hasPrependedItems(
  *  removes exactly that row: the older page's last assistant message
  *  folds into it and keeps the older page's identity, so the row the
  *  scroll coordinator saved as its anchor vanishes even though a page
- *  was prepended. The last old row is probed first — a fold chain
+ *  was prepended. The last old row is probed first - a fold chain
  *  cannot cross the latest user anchor, so the tail always survives
  *  and its shift isolates the prepend from consumed rows. */
 function hasShiftedSurvivor(

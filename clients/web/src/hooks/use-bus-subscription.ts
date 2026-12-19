@@ -11,7 +11,7 @@
  * ```
  *
  * The handler is wrapped in a ref so consumers don't need to memoize
- * it: passing an inline arrow function is fine — the subscription is
+ * it: passing an inline arrow function is fine - the subscription is
  * not torn down and re-registered on every render. The subscription's
  * effect-lifecycle deps are exactly `[event]`; pass nothing else here.
  *

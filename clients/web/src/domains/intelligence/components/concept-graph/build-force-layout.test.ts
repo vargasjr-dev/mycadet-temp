@@ -19,7 +19,7 @@ describe("buildForceLayout", () => {
     expect(buildForceLayout(graph({}))).toEqual({ nodes: [], edges: [] });
   });
 
-  test("is deterministic — identical input lays out identically", () => {
+  test("is deterministic - identical input lays out identically", () => {
     const g = graph({
       nodes: [
         { id: "a", label: "A" },
@@ -81,7 +81,7 @@ describe("buildForceLayout", () => {
     expect(byId.get("x")?.kind).toBe("skill");
   });
 
-  test("resolves overlaps — no two nodes end up interpenetrating", () => {
+  test("resolves overlaps - no two nodes end up interpenetrating", () => {
     const nodes = Array.from({ length: 14 }, (_, i) => ({
       id: `n${i}`,
       label: `N${i}`,
@@ -91,7 +91,7 @@ describe("buildForceLayout", () => {
       for (let j = i + 1; j < layout.nodes.length; j++) {
         const a = layout.nodes[i];
         const b = layout.nodes[j];
-        // 3D separation — nodes occupy a volume, so distance includes z.
+        // 3D separation - nodes occupy a volume, so distance includes z.
         const dist = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
         // Allow a small epsilon below the exact sum of radii.
         expect(dist).toBeGreaterThanOrEqual(a.radius + b.radius - 0.5);

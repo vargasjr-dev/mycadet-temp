@@ -1,6 +1,6 @@
 /**
- * The request-scoped QueryClient is keyed on the active assistant — cloud
- * data is assistant-scoped — so a response fetched for one assistant is
+ * The request-scoped QueryClient is keyed on the active assistant - cloud
+ * data is assistant-scoped, so a response fetched for one assistant is
  * never read as the answer for another, and is not thrown away while that
  * assistant still holds.
  */

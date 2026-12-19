@@ -1,6 +1,6 @@
 /**
- * The archive wording every surface shares — the row menu, the header
- * dropdown, the swipe action, the bulk confirmation — read from one place so
+ * The archive wording every surface shares - the row menu, the header
+ * dropdown, the swipe action, the bulk confirmation - read from one place so
  * the wording cannot drift.
  */
 

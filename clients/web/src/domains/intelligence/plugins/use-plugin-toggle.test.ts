@@ -192,7 +192,7 @@ describe("usePluginToggle", () => {
       release = resolve;
     });
     const { result, client } = renderToggle({ enabled: true });
-    // Seed a second, category-filtered cache holding the same row — the view a
+    // Seed a second, category-filtered cache holding the same row - the view a
     // selected category rail item mounts.
     client.setQueryData<PluginsGetResponse>(
       CATEGORY_KEY,
@@ -233,7 +233,7 @@ describe("usePluginToggle", () => {
     expect(enableSpy).not.toHaveBeenCalled();
   });
 
-  test("treats a 409 (already in state) as success — no rollback, no toast", async () => {
+  test("treats a 409 (already in state) as success - no rollback, no toast", async () => {
     // Enabling an already-enabled plugin: the daemon 409s but the desired end
     // state already holds.
     enableStatus = 409;

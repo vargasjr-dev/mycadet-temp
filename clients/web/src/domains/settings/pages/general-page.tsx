@@ -91,11 +91,11 @@ export function GeneralPage() {
             </span>
             {healthzLoading ? (
               <span className="text-body-medium-lighter text-[var(--content-tertiary)]">
-                —
+                -
               </span>
             ) : (
               <span className="break-all text-body-medium-lighter text-[var(--content-default)]">
-                {versionValue ?? "—"}
+                {versionValue ?? "-"}
               </span>
             )}
           </div>

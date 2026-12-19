@@ -324,7 +324,7 @@ export function GlobalPushToTalkBridge({
   }, [amplitude, voiceStream, setVoiceAudioLevel]);
 
   // Single per-window publisher for the Electron dictation overlay. Lives
-  // here — not in `useVoiceInput` — because this bridge is always mounted
+  // here (not in `useVoiceInput`) because this bridge is always mounted
   // (RootLayout) while the chat composer only exists on chat routes; the
   // overlay must mirror dictation hosted by either VoiceInputButton
   // instance. Reads everything from the shared recording store.

@@ -1,5 +1,5 @@
 /**
- * Disk-pressure banner slot — owns per-assistant localStorage-backed
+ * Disk-pressure banner slot - owns per-assistant localStorage-backed
  * dismiss / suppress flags and renders the appropriate {@link DiskPressureBanner}
  * variant based on the current monitor status.
  *

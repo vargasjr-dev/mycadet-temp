@@ -1,5 +1,5 @@
 /**
- * The `subagent` {@link BackgroundProcessDescriptor} — the registry entry that
+ * The `subagent` {@link BackgroundProcessDescriptor} - the registry entry that
  * projects the subagent store into the shared inline-card + overlay-pill +
  * detail-panel surface.
  */

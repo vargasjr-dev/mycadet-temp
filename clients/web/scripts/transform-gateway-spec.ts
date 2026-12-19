@@ -11,7 +11,7 @@
  *
  * Usage: bun run scripts/transform-gateway-spec.ts
  * Output: openapi-schemas/gateway.json (gitignored, consumed by openapi-ts)
- * Source: gateway/openapi.json — itself generated on the fly by the
+ * Source: gateway/openapi.json - itself generated on the fly by the
  * `openapi-ts` script (nothing spec-shaped is checked in).
  */
 
@@ -39,7 +39,7 @@ const ASSISTANT_ID_PARAM = {
 const raw = readFileSync(GATEWAY_SPEC_PATH, "utf-8");
 const spec = JSON.parse(raw) as Record<string, unknown>;
 
-// Override server URL — the web app calls the same-origin gateway.
+// Override server URL - the web app calls the same-origin gateway.
 spec.servers = [{ url: "", description: "Same-origin (platform gateway)" }];
 
 const sourcePaths = (spec.paths ?? {}) as Record<
@@ -50,7 +50,7 @@ const transformedPaths: Record<string, unknown> = {};
 let included = 0;
 
 for (const [path, methods] of Object.entries(sourcePaths)) {
-  // The /v1 version prefix is optional on the gateway (#524) — the spec
+  // The /v1 version prefix is optional on the gateway (#524) - the spec
   // emits the unversioned spelling, but tolerate either when consuming.
   if (!path.startsWith("/")) {
     continue;
@@ -90,7 +90,7 @@ const info = spec.info as Record<string, unknown>;
 info.title = "Cadet Gateway API (assistant-scoped paths)";
 info.description =
   "Gateway spec with assistant-prefixed paths for web app codegen. " +
-  "Auto-generated — do not edit. Regenerate: cd clients/web && bun run scripts/transform-gateway-spec.ts";
+  "Auto-generated. Do not edit. Regenerate: cd clients/web && bun run scripts/transform-gateway-spec.ts";
 
 mkdirSync(dirname(OUTPUT_PATH), { recursive: true });
 writeFileSync(OUTPUT_PATH, JSON.stringify(spec, null, 2) + "\n");

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { ProfilePickerEntry } from "@/assistant/profile-pickers";
 import { buildProfileOptions } from "@/domains/settings/hooks/use-profile-options";
 
-// In the daemon's presentation order — `GET /inference/profiles` returns
+// In the daemon's presentation order - `GET /inference/profiles` returns
 // the summaries already ordered, so the array order is the display order.
 const summaries: ProfilePickerEntry[] = [
   {

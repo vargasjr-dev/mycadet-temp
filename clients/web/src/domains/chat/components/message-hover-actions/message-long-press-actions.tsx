@@ -26,7 +26,7 @@ type MessageLongPressActionsProps = MessageHoverActionsProps & {
 };
 
 /**
- * Mobile-only action sheet for a message — the BottomSheet counterpart of
+ * Mobile-only action sheet for a message - the BottomSheet counterpart of
  * `MessageHoverActions`. Renders the same action set (Copy, Read aloud,
  * Open in Slack, Fork from here, Inspect) as `PanelItem` rows inside a
  * `BottomSheet`,

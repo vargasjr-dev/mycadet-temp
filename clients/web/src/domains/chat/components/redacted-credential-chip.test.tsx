@@ -4,7 +4,7 @@
  * The security-critical property (LUM-2768): the reveal request must be scoped
  * to the transcript's own assistant when one is passed, NOT the globally active
  * assistant. A transcript rendered for assistant B must never reveal against
- * assistant A just because A happens to be active — colliding `service:field`
+ * assistant A just because A happens to be active - colliding `service:field`
  * names would otherwise leak B's credential from A's vault.
  */
 
@@ -76,7 +76,7 @@ describe("RedactedCredentialChip reveal scoping", () => {
 
   test("is not revealable when the transcript assistantId is explicitly null", () => {
     // An explicit null owner (pre-active transcript) must not fall through to
-    // the active assistant — the chip stays a non-revealable badge.
+    // the active assistant - the chip stays a non-revealable badge.
     useResolvedAssistantStore.setState({ assistantId: "active-assistant" });
 
     const { queryAllByLabelText } = render(
@@ -112,7 +112,7 @@ describe("chip identity remount (via ChatMarkdownMessage)", () => {
   // The render site keys the chip by assistant + service + field. When a
   // re-render places a DIFFERENT sentinel at the same tree position (e.g. a
   // transcript snapshot replacing streamed content), the key change must
-  // remount the chip — otherwise React preserves state by position and the
+  // remount the chip - otherwise React preserves state by position and the
   // old credential's revealed plaintext (or an in-flight reveal) would show
   // under the new credential's label.
   test("revealed plaintext does not survive a sentinel identity change", async () => {

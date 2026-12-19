@@ -12,7 +12,7 @@
  * `--voice-amp` from a requestAnimationFrame loop rather than through React
  * state. The polled amplitude is near-instant RMS
  * (see `createAmplitudeSmoother`), so the loop runs it through a VU-meter-style
- * attack/release smoother before writing — raw, it jerks the waves' large
+ * attack/release smoother before writing - raw, it jerks the waves' large
  * vertical travel every frame. Purely decorative; the cyan→indigo accent is a
  * fixed constant (like the listening sonar), not a theme token.
  */
@@ -77,7 +77,7 @@ const WAVE_LAYERS = [
 // Inline strips squeeze the 200-unit viewBox into a couple dozen pixels, so
 // the room amplitudes flatten into hairlines; this set roughly doubles them
 // to keep the ripple legible at strip height. Same layer order, cycle counts,
-// and phases — the strip is the room's band, only steeper.
+// and phases - the strip is the room's band, only steeper.
 const WAVE_LAYERS_INLINE = [
   { modifier: "back" as const, amplitude: 56, cycles: 4, phase: 0 },
   { modifier: "mid" as const, amplitude: 74, cycles: 6, phase: 1.1 },
@@ -97,7 +97,7 @@ export type VoiceWavePalette = "aurora" | "accent" | "tone";
 
 /**
  * Where the wave band sits: `top` sweeps in from the ceiling edge (both room
- * looks — the voice arriving above the centered eyes / avatar, leaving the
+ * looks - the voice arriving above the centered eyes / avatar, leaving the
  * centerpiece clear), `bottom` rises from the floor edge, `center` swells
  * symmetrically around the middle of the screen. `inline` fills a small
  * positioned container (the composer's voice-session bar strip) instead of
@@ -183,8 +183,8 @@ export function VoiceListeningWaves({
 
   // Center/inline: the wave fill hugs the bottom edge of its box, so a merely
   // centered box would still read low. Mirror the band into two halves that
-  // meet at the midline — the fill hugs the center line from above and below,
-  // its wavy edges rippling outward — for a waveform that is visually centered.
+  // meet at the midline - the fill hugs the center line from above and below,
+  // its wavy edges rippling outward - for a waveform that is visually centered.
   if (placement === "center" || placement === "inline") {
     return (
       <div ref={ref} className={className} aria-hidden>

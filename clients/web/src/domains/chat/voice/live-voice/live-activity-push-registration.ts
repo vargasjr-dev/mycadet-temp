@@ -2,12 +2,12 @@
  * Registers the running Live Activity's ActivityKit push token with the
  * platform, so the *server* can update the island when this web layer cannot.
  *
- * Every other update in this domain is pushed from here — see
+ * Every other update in this domain is pushed from here - see
  * `use-live-activity-mirror.ts`. That path has one structural flaw it cannot
  * fix from the inside: it runs on the JS main thread of a `WKWebView` that iOS
  * throttles and eventually suspends once the app is backgrounded, which is the
  * only state in which the Lock Screen and the Dynamic Island are on screen at
- * all. Registering the token gives the same activity a second driver — the
+ * all. Registering the token gives the same activity a second driver - the
  * daemon reports each phase change to the cloud, which pushes it through
  * APNs, and iOS applies it with no app process involved.
  *
@@ -110,8 +110,8 @@ function parseRegistration(raw: string): ActivityRegistration | null {
  *
  * Persisted rather than kept in module memory alone, for the same reason
  * `runtime/push-registration.ts` persists its device-token registration: the
- * web view can reload mid-session — and on iOS, reloading is exactly what
- * happens when the app is resumed after a long suspension — which would drop
+ * web view can reload mid-session, and on iOS, reloading is exactly what
+ * happens when the app is resumed after a long suspension, which would drop
  * the module state and with it any way to name the token that needs deleting.
  * The registration would then survive until the cloud expired it.
  *
@@ -133,7 +133,7 @@ let registered: ActivityRegistration | null = null;
  * Upserts still in flight.
  *
  * A registration is only recorded once its POST resolves, so an unregister that
- * lands mid-POST would see nothing to delete, return — and then the POST would
+ * lands mid-POST would see nothing to delete, return, and then the POST would
  * complete, leaving a token registered for an activity that has already ended
  * or a user who has already logged out. Draining first closes that window.
  * `runtime/push-registration.ts` carries the same machinery for device tokens
@@ -212,7 +212,7 @@ async function upsertToken({
   muted,
 }: LiveActivityRegistration): Promise<void> {
   try {
-    // `@capacitor/app` is a plugin Proxy — destructure inline (see CAPACITOR.md).
+    // `@capacitor/app` is a plugin Proxy - destructure inline (see CAPACITOR.md).
     const { App } = await import("@capacitor/app");
     const { id: bundleId } = await App.getInfo();
     // See `runtime/apns-environment.ts` for the shared-resolver rationale.
@@ -249,11 +249,11 @@ async function upsertToken({
 }
 
 /**
- * Retire the registration when the session ends — or when the user logs out,
+ * Retire the registration when the session ends, or when the user logs out,
  * which the app bundle's logout flow runs before revoking the session, so
  * the platform delete is still authenticated.
  *
- * Best-effort by nature — the session may be ending precisely because the app
+ * Best-effort by nature - the session may be ending precisely because the app
  * is going away, and this request may never leave. The cloud therefore
  * expires registrations on its own; this is the fast path, not the guarantee.
  */

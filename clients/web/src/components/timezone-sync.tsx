@@ -1,6 +1,6 @@
 /**
  * Headless background sync of the client's *auto* browser timezone into the
- * assistant daemon config. It writes ONLY `ui.detectedTimezone` — the live
+ * assistant daemon config. It writes ONLY `ui.detectedTimezone` - the live
  * auto browser zone, used for background grounding (memory retrospective,
  * scheduling) that has no per-turn `clientTimezone`.
  *
@@ -26,7 +26,7 @@
  * newest zone and writes can never overlap or land out of order.
  *
  * Mounted once in `RootLayout`. Renders `null`
- * and is silent on error — a failed background sync must never toast.
+ * and is silent on error - a failed background sync must never toast.
  */
 import { useCallback, useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -113,7 +113,7 @@ export function TimezoneSync(): null {
         lastSyncedRef.current = key;
       })
       .catch(() => {
-        // Best-effort sync — transient failures (e.g. 503 during daemon
+        // Best-effort sync - transient failures (e.g. 503 during daemon
         // startup) are retried by the mutation, and any remaining failures
         // are retried on the next app.resume or window focus.
       })

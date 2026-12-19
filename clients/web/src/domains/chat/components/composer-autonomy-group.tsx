@@ -65,7 +65,7 @@ function AutonomySelection({
 
 /**
  * The composer configuration's autonomy group: the summary trigger and the
- * expanded dial. Owns the selection flow — the configuration context carries
+ * expanded dial. Owns the selection flow - the configuration context carries
  * no autonomy, so this is the only place `useAutonomySelection` mounts.
  */
 export function ComposerAutonomyGroup({

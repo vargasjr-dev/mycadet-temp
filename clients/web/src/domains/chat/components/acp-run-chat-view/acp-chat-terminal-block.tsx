@@ -3,7 +3,7 @@
  * ended: a completed run differentiates its `stopReason`; a failed run renders
  * with error styling and surfaces the `error` message.
  *
- * Only terminal statuses produce a block — active statuses render nothing (the
+ * Only terminal statuses produce a block - active statuses render nothing (the
  * trailing agent/thinking block already shows the live indicator).
  */
 

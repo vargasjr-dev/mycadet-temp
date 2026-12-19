@@ -41,7 +41,7 @@ export interface SlackRuntimeMessage {
 
 /**
  * Result of a local meta slash command (`/clean`, `/status`, `/commands`,
- * `/models`). Rendered as an ephemeral card at the transcript tail — never
+ * `/models`). Rendered as an ephemeral card at the transcript tail - never
  * persisted, cleared on the next real send, conversation switch, or reload.
  */
 export interface EphemeralMetaResult {
@@ -60,7 +60,7 @@ export interface DisplayMessage {
    * tool/surface SSE event that didn't carry `messageId`). Used as the
    * row key in the virtualized transcript and as the match key in
    * reconcile. For assistant turns the server merges across multiple DB
-   * rows, this is the display anchor — server-side actions (fork,
+   * rows, this is the display anchor - server-side actions (fork,
    * inspect) accept this id and resolve the merged cluster internally.
    */
   id: string;
@@ -150,11 +150,11 @@ export interface DisplayMessage {
   isAcpNotification?: boolean;
   /** True for any wake trigger row (`<background_event source="...">`, e.g.
    *  defer/schedule/webhook/background-tool); suppressed from the transcript
-   *  like {@link isSubagentNotification} — the wake card shows it instead. */
+   *  like {@link isSubagentNotification} - the wake card shows it instead. */
   isBackgroundEventNotification?: boolean;
   /** True for daemon-authored status cards (the /compact, /clean, and
-   *  summarize-up-to results). Rendered as a standalone system notice —
-   *  no avatar, no persona bubble — never as assistant speech. */
+   *  summarize-up-to results). Rendered as a standalone system notice -
+   *  no avatar, no persona bubble - never as assistant speech. */
   isSystemCard?: boolean;
   /** Deliberate-silence turn: the whole reply was the no-response sentinel.
    *  Mirrors `ConversationMessage["noResponse"]`; renders as a quiet marker
@@ -210,14 +210,14 @@ export interface Surface extends ConversationMessageSurface {
   messageId?: string;
   /** True when the surface's messageId doesn't match any existing message
    *  at the time of ui_surface_show. The streaming message's id may not
-   *  be known yet — this flag lets TranscriptMessageBody attach the
+   *  be known yet - this flag lets TranscriptMessageBody attach the
    *  surface to the current streaming message as a fallback. Cleared
    *  once the surface is bound to a resolved message id. */
   orphaned?: boolean;
 }
 
 /**
- * Surface types that are inherently interactive — they always require user
+ * Surface types that are inherently interactive - they always require user
  * input regardless of whether explicit actions are attached.
  *
  * Note: `dynamic_page` is intentionally excluded. Dynamic pages are
@@ -239,9 +239,9 @@ export const INHERENTLY_INTERACTIVE_SURFACE_TYPES = [
  *
  * A surface is interactive when it either carries explicit action buttons
  * or is an inherently interactive type (choice, oauth_connect, form,
- * confirmation, file_upload, task_preferences). Display-only surfaces — copy
+ * confirmation, file_upload, task_preferences). Display-only surfaces - copy
  * blocks, tables, cards, lists, work results, and dynamic pages without actions
- * — are non-interactive and should never block the composer.
+ * - are non-interactive and should never block the composer.
  */
 export function isSurfaceInteractive(surface: Surface): boolean {
   if (surface.completed) {
@@ -273,19 +273,19 @@ const SURFACE_PRODUCING_TOOL_NAMES = new Set([
  * Whether the tool call that produced a surface has finished.
  *
  * Display-only app previews (`dynamic_page`) gate on whether their
- * originating tool call has returned its result — once the result arrives the
+ * originating tool call has returned its result - once the result arrives the
  * app HTML is finalized and the preview can load. This is per-surface and
  * independent of whole-turn streaming state, so an app whose tool finishes
  * early unlocks without waiting for the rest of the reply.
  *
  * When the surface carries its originating tool call's id (`toolCallId`),
  * completeness is read directly from that tool call's status. Otherwise it
- * falls back to the latest surface-producing tool call in the same message —
+ * falls back to the latest surface-producing tool call in the same message -
  * covering surfaces that arrive without an explicit link (e.g. from a daemon
  * that predates the field).
  *
  * Surfaces with no resolvable tool call (loaded from history, or pushed
- * outside any surface-producing tool call) are treated as complete — matching
+ * outside any surface-producing tool call) are treated as complete - matching
  * how finalized messages have always rendered.
  */
 export function isSurfaceToolCallComplete(
@@ -316,7 +316,7 @@ export function isSurfaceToolCallComplete(
  *
  * Web has no floating panel windows (unlike macOS SurfaceManager), so
  * all surfaces render inline in the chat. The only exception is
- * `dynamic_page` without a preview — those render in the panel area
+ * `dynamic_page` without a preview - those render in the panel area
  * as an embedded iframe below the transcript.
  */
 export function classifySurfaceDisplay(surface: Surface): Surface["display"] {

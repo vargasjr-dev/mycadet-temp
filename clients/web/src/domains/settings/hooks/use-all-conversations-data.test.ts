@@ -59,7 +59,7 @@ describe("mergeConversations", () => {
     );
 
     const ids = new Set(rows.map((row) => row.conversation.conversationId));
-    // The page promises "every conversation" — active background and scheduled
+    // The page promises "every conversation" - active background and scheduled
     // rows must appear alongside foreground and archived ones.
     expect(ids).toEqual(new Set(["fg", "bg", "sched", "arch"]));
     const byId = new Map(

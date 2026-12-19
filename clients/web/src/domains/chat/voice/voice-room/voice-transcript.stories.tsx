@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 // The transcript reveal leans on the app's global CSS (content tokens, the
-// `--room-*` vars) — Storybook's preview.css only pulls Tailwind, so import the
+// `--room-*` vars) - Storybook's preview.css only pulls Tailwind, so import the
 // app stylesheet to get them.
 import "@/index.css";
 
@@ -20,7 +20,7 @@ import {
 } from "./voice-transcript-text";
 
 /**
- * Iteration harness for the voice room's live captions — the room's two text
+ * Iteration harness for the voice room's live captions - the room's two text
  * zones streaming the current turn word-by-word: the user's speech as a small
  * pill above the eyes, the assistant's as large untreated text below them.
  *
@@ -45,13 +45,13 @@ const SAMPLE_HEX =
 const USER_LINE =
   "hey can you help me draft a quick note to the team about tomorrow's launch";
 const ASSISTANT_LINE =
-  "Of course — here's a short note you can send: the launch is on track for tomorrow morning, and I'll share the final checklist tonight so everyone's ready.";
+  "Of course - here's a short note you can send: the launch is on track for tomorrow morning, and I'll share the final checklist tonight so everyone's ready.";
 
 type Role = "user" | "assistant" | "both";
 
 /**
  * Stream `text` into a setter one word at a time, restarting whenever `replay`
- * or the pace changes. Returns nothing — it drives the store the component under
+ * or the pace changes. Returns nothing - it drives the store the component under
  * test reads from.
  */
 function useWordStream(
@@ -75,7 +75,7 @@ function useWordStream(
       onWordRef.current(words.slice(0, i).join(" "));
     };
     // Land the first word synchronously so the scene never renders an empty
-    // frame — screenshots and visual sweeps otherwise capture a blank panel
+    // frame - screenshots and visual sweeps otherwise capture a blank panel
     // during the first interval tick.
     if (words.length > 0) {
       step();
@@ -186,11 +186,11 @@ const meta: Meta<typeof AmbientTranscriptScene> = {
       options: ["user", "assistant", "both"] satisfies Role[],
       control: { type: "inline-radio" },
       description:
-        "Which half streams — user (pill, upper zone), assistant (large text, lower zone), or both.",
+        "Which half streams - user (pill, upper zone), assistant (large text, lower zone), or both.",
     },
     wordMs: {
       control: { type: "range", min: 80, max: 600, step: 20 },
-      description: "Milliseconds between words — the pace of speech.",
+      description: "Milliseconds between words - the pace of speech.",
     },
     replay: {
       control: { type: "range", min: 0, max: 20, step: 1 },
@@ -205,14 +205,14 @@ type Story = StoryObj<typeof AmbientTranscriptScene>;
 /**
  * The ambient captions over a live-streamed turn: each word fades + rises +
  * de-blurs in and the newest word carries the brighter leading-edge tone. The
- * two zones frame the centerpiece — your speech in a small pill above it, the
- * assistant's at full size below — sharing one centered measure so neither
+ * two zones frame the centerpiece - your speech in a small pill above it, the
+ * assistant's at full size below - sharing one centered measure so neither
  * pulls the room off its spine. Scrub `role` and `wordMs`.
  */
 export const Playground: Story = {};
 
 /**
- * The reveal mechanics in isolation — `VoiceTranscriptText` fed a plain growing
+ * The reveal mechanics in isolation - `VoiceTranscriptText` fed a plain growing
  * string, no store, on a neutral surface. Useful for tuning the per-word
  * entrance and the leading-edge tone without the room plumbing.
  */
@@ -231,7 +231,7 @@ export const Reveal: Story = {
 /**
  * The spoken-word cursor look: the full sentence has already
  * streamed in, but a static mid-sentence `highlightIndex` keeps the bright
- * leading-edge tone on the word currently being spoken — the text ahead of the
+ * leading-edge tone on the word currently being spoken - the text ahead of the
  * cursor stays muted instead of the highlight parking on the final word.
  */
 export const SpokenWordHighlight: Story = {

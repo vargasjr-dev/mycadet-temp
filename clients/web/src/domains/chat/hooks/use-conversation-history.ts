@@ -1,8 +1,8 @@
 /**
- * Conversation history lifecycle — TanStack Query side-effects.
+ * Conversation history lifecycle - TanStack Query side-effects.
  *
  * Runs `useHistoryPagination` (the infinite query that owns persisted history)
- * and reacts to two transitions. History is never copied into client state —
+ * and reacts to two transitions. History is never copied into client state -
  * the transcript reads the query cache directly (`useTranscriptMessages`).
  *
  * - **A newly committed snapshot** (`dataUpdatedAt` advances): records the seq
@@ -220,7 +220,7 @@ export function useConversationHistory({
   const setError = useChatSessionStore.use.setError();
 
   // -------------------------------------------------------------------------
-  // Conversation-switch reset — delegated to the store action.
+  // Conversation-switch reset - delegated to the store action.
   // -------------------------------------------------------------------------
   useEffect(() => {
     if (!assistantId || !activeConversationId) {
@@ -235,7 +235,7 @@ export function useConversationHistory({
   // -------------------------------------------------------------------------
   // Register the history-cache writer for `patchTranscriptMessages`, so
   // imperative actions (confirmation cleanup, surface completion) can reach a
-  // row that has already been handed off to the history cache — not just the
+  // row that has already been handed off to the history cache, not just the
   // live turn. The updater no-ops on pages that don't contain the row, so the
   // cache ref stays stable when the target is live-only.
   // -------------------------------------------------------------------------
@@ -259,7 +259,7 @@ export function useConversationHistory({
           changed = true;
           return { ...page, messages: next };
         });
-        // Return `undefined` (a setQueryData no-op) when no page changed —
+        // Return `undefined` (a setQueryData no-op) when no page changed -
         // a live-turn-only patch must not bump this query's dataUpdatedAt,
         // or it would needlessly re-trigger the dataUpdatedAt-keyed snapshot
         // effect (subagent rebuild + surface re-verify) on every patch.
@@ -403,7 +403,7 @@ export function useConversationHistory({
               // Only write when the fetched content actually differs from what
               // the cache already holds. `setQueryData` bumps the query's
               // `dataUpdatedAt` unconditionally (even for deep-equal data), and
-              // the snapshot effect below is keyed on `dataUpdatedAt` — so
+              // the snapshot effect below is keyed on `dataUpdatedAt` - so
               // writing back unchanged content would re-trigger the effect,
               // re-fetch the surface, and loop. Returning `undefined` when
               // nothing changed makes `setQueryData` a no-op and breaks it.
@@ -439,7 +439,7 @@ export function useConversationHistory({
       }
     }
 
-    // Reconstruct subagent state from notifications across all loaded pages —
+    // Reconstruct subagent state from notifications across all loaded pages -
     // not just the latest page, or a subagent whose notification is in an older
     // page (e.g. one aborted early) gets an avatar badge but no inline row.
     const notifications = pagination.subagentNotifications;
@@ -642,8 +642,8 @@ export function useConversationHistory({
   // A turn is in progress for the active conversation when either the local
   // turn store is sending (a `useSendMessage` turn this client started) or the
   // conversation is flagged processing. The processing flag also covers
-  // passively-observed turns the local flow never initiated — external channels
-  // (phone, Slack, Telegram) and other-client sends — where `turnPhase` stays
+  // passively-observed turns the local flow never initiated - external channels
+  // (phone, Slack, Telegram) and other-client sends - where `turnPhase` stays
   // idle. Refetch on the combined falling edge; for local sends both signals
   // clear together in `endTurn`, so it fires exactly once per turn.
   const turnPhase = useTurnStore.use.phase();

@@ -1,7 +1,7 @@
 /**
  * Question-response interaction handlers.
  *
- * Stateless imperative functions — no React hooks, no component state.
+ * Stateless imperative functions - no React hooks, no component state.
  * Each reads store state via `.getState()` and coordinates the
  * submit/dismiss lifecycle for multi-field question prompts.
  */

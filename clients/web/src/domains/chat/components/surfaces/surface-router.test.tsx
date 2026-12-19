@@ -128,12 +128,12 @@ describe("SurfaceRouter: voice picker", () => {
 
     // The acceptance criterion for registering the type: not the fallback card.
     expect(container.textContent).not.toContain("Unsupported surface type");
-    // The picker reads the shell's assistant itself — the router threads no id.
+    // The picker reads the shell's assistant itself - the router threads no id.
     expect(getByTestId("voice-picker-surface").textContent).toBe("mounted");
   });
 });
 
-describe("SurfaceRouter — visual surfaces", () => {
+describe("SurfaceRouter - visual surfaces", () => {
   test('routes surfaceType "visual" to the sandboxed widget iframe', () => {
     const { container } = render(
       // VisualSurface relays widget prompts through useNavigate.
@@ -174,7 +174,7 @@ describe("SurfaceRouter — visual surfaces", () => {
     );
 
     expect(container.querySelector("iframe")).toBeNull();
-    // Not the error boundary — the surface degrades on its own.
+    // Not the error boundary - the surface degrades on its own.
     expect(container.querySelector("[role='alert']")).toBeNull();
   });
 });

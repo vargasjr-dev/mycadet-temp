@@ -9,7 +9,7 @@
 import { describe, expect, mock, test } from "bun:test";
 
 // `getClientMetadataHeaders` reaches `detectClientOs`, whose Electron /
-// Capacitor shell probes are irrelevant to header shape — pin both to the
+// Capacitor shell probes are irrelevant to header shape - pin both to the
 // plain-browser branch (the cloud-detection.test.ts pattern) so the OS
 // header is driven purely by the `navigator` overrides below.
 mock.module("@/runtime/is-electron", () => ({ isElectron: () => false }));
@@ -207,7 +207,7 @@ describe("client-identity", () => {
       ]);
       expect(headers["X-Cadet-Client-Id"]).toBe(mod.getClientId());
       // The registration interface is intentionally a constant "web" on every
-      // platform — it must NOT reflect the real OS, since the daemon derives
+      // platform - it must NOT reflect the real OS, since the daemon derives
       // host-proxy capabilities from this id and the web renderer is never a
       // host provider (see the comment in `client-identity.ts`). Platform
       // awareness flows through the message body and the analytics-only
@@ -238,7 +238,7 @@ describe("client-identity", () => {
     );
 
     // No browser match and no build version → those headers are omitted
-    // entirely (never sent empty). The OS surface always resolves — an
+    // entirely (never sent empty). The OS surface always resolves - an
     // unrecognizable browser environment reports the "web" fallback.
     expect(Object.keys(headers).sort()).toEqual([
       "X-Cadet-Client-Id",
@@ -278,7 +278,7 @@ describe("client-identity", () => {
     const mod = await freshImport();
     const headers = withNavigatorValues(
       {
-        // Chrome-style UA that would also match the UA fallback — the brands
+        // Chrome-style UA that would also match the UA fallback - the brands
         // entry must win and GREASE entries must not match.
         userAgent:
           "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
@@ -307,7 +307,7 @@ describe("client-identity", () => {
       const mod = await freshImport();
       const headers = mod.getClientRegistrationHeaders();
 
-      // The client always reports what it is — the shared assistant UI
+      // The client always reports what it is - the shared assistant UI
       // embedded in the windows shell registers as "windows" (the daemon
       // derives capabilities from it server-side, and host tool requests
       // that land here forward to the shell over IPC). The turn body

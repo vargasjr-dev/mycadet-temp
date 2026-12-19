@@ -2,7 +2,7 @@
  * Zustand store for interaction-prompt state (secret, confirmation,
  * contact-request, question).
  *
- * Manages four independent prompt lifecycles — each can be pending,
+ * Manages four independent prompt lifecycles - each can be pending,
  * submitting, or idle simultaneously. Uses direct named actions per
  * Zustand's recommended pattern.
  *
@@ -84,7 +84,7 @@ export interface InteractionState {
   /**
    * A missing-token `acp_spawn` failure raised an inline "Connect Claude Code"
    * prompt, anchored to the failed tool call. Unlike the other prompts this is
-   * NOT a turn-blocking interaction — the turn already ended in error; it is a
+   * NOT a turn-blocking interaction - the turn already ended in error; it is a
    * remediation CTA. It is restored on a `/messages` reseed from the failed
    * tool call's persisted `errorCode` marker, so a reload or reconnect does
    * not lose it. To avoid nagging from history, a dismissal (the connect
@@ -157,7 +157,7 @@ export interface InteractionState {
   acpConnectRevision: number;
 
   /** Tool call IDs whose risk level was "unknown" when the user approved
-   *  them — triggers the "command not recognized" nudge below their chip. */
+   *  them - triggers the "command not recognized" nudge below their chip. */
   unknownNudgeToolCallIds: Set<string>;
 }
 
@@ -169,7 +169,7 @@ export interface InteractionActions {
   /**
    * Record the outcome of a secret submission, which drives the card's saved
    * tick. Every submission that ends reports one, so a failed retry clears a
-   * tick an earlier success left behind — but only on its own card, since the
+   * tick an earlier success left behind, but only on its own card, since the
    * tick belongs to the prompt on screen and a superseded request no longer
    * owns that.
    */

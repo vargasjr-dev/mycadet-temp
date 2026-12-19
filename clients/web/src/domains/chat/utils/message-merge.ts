@@ -33,7 +33,7 @@ function concatOptionalArrays<T>(
  * message is being folded onto an older sibling.
  *
  * History payloads from the server reference array members by *position*
- * — `{ type: "text", id: "0" }`, `{ type: "attachment", id: "2" }`,
+ * - `{ type: "text", id: "0" }`, `{ type: "attachment", id: "2" }`,
  * `{ type: "tool", id: "1" }`, `{ type: "surface", id: "0" }`.
  * `normalizeContentBlocks` (api/messages.ts) walks `contentOrder` and
  * resolves each numeric id via `parseInt(id, 10) → array[idx]` to
@@ -78,7 +78,7 @@ function remapAdjacentContentOrder(
       return entry;
     }
     // Real ids (UUIDs, tool-use ids, surfaceIds, segment ids) resolve via
-    // the renderer's id-keyed lookup — leave them alone. Only positional
+    // the renderer's id-keyed lookup - leave them alone. Only positional
     // numeric ids ("0", "1", "12") hit the parseInt fallback that needs
     // shifting after the survivor's array members claim 0..N-1.
     if (!/^\d+$/.test(entry.id)) {
@@ -106,7 +106,7 @@ function pickContentOrderOffset(
     return offsets.attachment;
   }
   // Streaming pipeline writes "toolCall"; history pipeline writes "tool"
-  // — `transcript-message-body.tsx` treats them as the same entry kind.
+  // - `transcript-message-body.tsx` treats them as the same entry kind.
   if (entryType === "tool" || entryType === "toolCall") {
     return offsets.toolCall;
   }
@@ -133,7 +133,7 @@ function canFoldAdjacentAssistant(
     return false;
   }
   // Subagent / ACP notification rows are state-reconstruction metadata that
-  // `build-items.ts` filters out of the rendered transcript — folding
+  // `build-items.ts` filters out of the rendered transcript - folding
   // them into a real assistant turn would either lose the flag or
   // suppress the merged turn entirely.
   if (
@@ -186,7 +186,7 @@ function foldAdjacentAssistant(
     survivor.contentOrder,
     remappedDonorContentOrder,
   );
-  // toolCalls + surfaces concat — their contentOrder references are
+  // toolCalls + surfaces concat - their contentOrder references are
   // either id-keyed (streaming-shape, e.g. "toolu_abc") or positional
   // (history-shape, e.g. "0"). Positional ids are shifted above by
   // `remapAdjacentContentOrder` so they continue to index the right
@@ -203,7 +203,7 @@ function foldAdjacentAssistant(
   );
   // Concatenate the unified block projections in the same survivor→donor order
   // as the positional arrays. Blocks embed their full referents (no positional
-  // ids), so unlike `contentOrder` they need no offset remap — the donor's
+  // ids), so unlike `contentOrder` they need no offset remap - the donor's
   // blocks simply append after the survivor's. Every row reaching the fold has
   // been normalized (`normalizeContentBlocks`), so its blocks already span its
   // own `thinkingSegments`; concatenating two such rows keeps the merged row in
@@ -250,7 +250,7 @@ function foldAdjacentAssistant(
     merged.mergedMessageIds = mergedMessageIds;
   }
   // metadata / slackMessage / timestamp come from the survivor (older
-  // anchor) via the spread — matches the backend's
+  // anchor) via the spread - matches the backend's
   // `mergeConsecutiveAssistantMessages` which keeps the anchor's
   // metadata, createdAt, and id.
   return merged;
@@ -264,13 +264,13 @@ function foldAdjacentAssistant(
  *
  * The backend's read-side merge only sees rows within one paginated
  * page. When a long turn spans N pages, the backend produces N display
- * messages — each anchored on its page's oldest assistant row — and the
+ * messages (each anchored on its page's oldest assistant row) and the
  * client's id-keyed reconciler can't merge them because the anchors
  * have distinct ids. Walking adjacency once on the client closes that
  * gap: identical to what the backend would have produced if it had all
  * the rows in one query.
  *
- * Skipped (conservatively) for optimistic / subagent-notification rows —
+ * Skipped (conservatively) for optimistic / subagent-notification rows -
  * see `canFoldAdjacentAssistant` for why.
  *
  * Returns the input array unchanged when no run exists, so referential

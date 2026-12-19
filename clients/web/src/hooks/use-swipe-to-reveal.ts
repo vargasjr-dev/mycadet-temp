@@ -24,7 +24,7 @@ const COMMIT_THRESHOLD_PX = 36;
 
 /**
  * If vertical travel exceeds this ratio of horizontal travel, the gesture is a
- * scroll, not a swipe — we bail so the browser's scrolling is never hijacked.
+ * scroll, not a swipe - we bail so the browser's scrolling is never hijacked.
  * Matches {@link use-gallery-swipe}'s vertical escape ratio.
  */
 const VERTICAL_ESCAPE_RATIO = 0.8;
@@ -114,7 +114,7 @@ export function useSwipeToReveal({
   // arms across a wide activation band (see `use-edge-swipe`'s
   // ACTIVATION_ZONE_VW_RATIO), so a rightward close-swipe starts inside that
   // band and would otherwise open the drawer. Registering with the shared
-  // arbiter suppresses the drawer until the row closes — the same
+  // arbiter suppresses the drawer until the row closes - the same
   // single-owner mechanism back-swipe pages and the attachment preview use.
   // Keyed on `revealedSide` so the count stays balanced even if the row
   // unmounts while still open (the cleanup unregisters on the way out).
@@ -256,7 +256,7 @@ export function useSwipeToReveal({
       }
       // If the gesture never left "undecided" the touch was a tap, not a
       // swipe. Preserve any revealed offset so a tap on an exposed action
-      // button can fire its onClick — reset() would zero the offset and
+      // button can fire its onClick - reset() would zero the offset and
       // hide the action layer before the synthetic click arrives on mobile.
       // The action's onAfterSelect callback already calls close() to hide
       // the row after the action completes.
@@ -296,7 +296,7 @@ export function useSwipeToReveal({
         setRevealedSide("none");
       }
 
-      // Clear gesture tracking without resetting offset —
+      // Clear gesture tracking without resetting offset -
       // the commit logic above already set the final position.
       gesture.current = null;
       setIsDragging(false);

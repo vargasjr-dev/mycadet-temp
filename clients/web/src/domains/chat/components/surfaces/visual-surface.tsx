@@ -39,7 +39,7 @@ function hashString(value: string): number {
 }
 
 /**
- * Renders a `visual` surface — a self-contained illustration (SVG diagram,
+ * Renders a `visual` surface - a self-contained illustration (SVG diagram,
  * styled table, small interactive explainer) the assistant emits inline.
  *
  * The HTML is untrusted, so it runs inside a `srcdoc` iframe sandboxed without
@@ -85,7 +85,7 @@ export function VisualSurface({ surface }: { surface: Surface }) {
   const theme = useDocumentTheme();
   const fontCss = useWidgetFontCss();
   // Resolved off the live document, and re-probed until the host's stylesheet
-  // has applied — a token-less snapshot would render an unthemed widget.
+  // has applied - a token-less snapshot would render an unthemed widget.
   const tokenStyle = useWidgetTokenStyle(theme);
 
   const data = surface.data as VisualSurfaceData | undefined;
@@ -100,7 +100,7 @@ export function VisualSurface({ surface }: { surface: Surface }) {
   // Keyed on the exact document the frame renders, so every input baked into
   // `srcdoc` (markup, theme tokens, inlined fonts) remounts it. React reuses an
   // iframe element across `srcDoc` changes, and a reused frame keeps the old
-  // document's scroll and script state — hashing the document itself is what
+  // document's scroll and script state - hashing the document itself is what
   // makes "srcdoc changed" and "frame remounted" the same event.
   const iframeKey = `visual-${frameId}-${hashString(srcDoc)}`;
 

@@ -15,7 +15,7 @@ export function classifySendFailure(
   detail: string | undefined,
 ): SendFailureClassification {
   if (status === 502) {
-    // The unreachable-assistant framing Vargas asked for: just say it —
+    // The unreachable-assistant framing Vargas asked for: just say it -
     // no "check that it's awake" instructions on top.
     return {
       title: t("sendFailure.unreachableTitle"),

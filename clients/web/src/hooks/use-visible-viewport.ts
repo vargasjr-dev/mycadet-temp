@@ -11,7 +11,7 @@ import { isNativeAndroid, isNativeMobile } from "@/runtime/platform-detection";
 export const KEYBOARD_OPEN_THRESHOLD_PX = 100;
 
 export interface VisibleViewport {
-  /** Height of the visual viewport in pixels — the area actually visible to the user. */
+  /** Height of the visual viewport in pixels - the area actually visible to the user. */
   height: number;
   /**
    * Height in pixels of the on-screen keyboard (or other virtual widget)
@@ -45,7 +45,7 @@ export interface VisibleViewport {
 // fit above the keyboard. Both `innerHeight` and `vv.height` shrink together,
 // making `innerHeight - vv.height ≈ 0` even when the keyboard is visible. By
 // comparing against the maximum observed
-// `innerHeight` — which corresponds to the keyboard-dismissed state — keyboard
+// `innerHeight` (which corresponds to the keyboard-dismissed state) keyboard
 // detection works correctly across both runtimes.
 //
 // Orientation changes are tracked so the reference resets when the viewport
@@ -55,7 +55,7 @@ export interface VisibleViewport {
 let referenceInnerHeight =
   typeof window !== "undefined" ? window.innerHeight : 0;
 
-// Orientation detection via matchMedia — universally supported (iOS 9+),
+// Orientation detection via matchMedia - universally supported (iOS 9+),
 // unlike screen.orientation which was only added in Safari 16.4.
 function isPortrait(): boolean {
   return window.matchMedia("(orientation: portrait)").matches;
@@ -276,7 +276,7 @@ export function readVisibleViewport(): VisibleViewport | null {
   }
   const vv = window.visualViewport;
 
-  // Reset the reference when the device orientation changes — a rotation
+  // Reset the reference when the device orientation changes - a rotation
   // legitimately changes the viewport dimensions and would otherwise look
   // like a keyboard event.
   const currentIsPortrait = isPortrait();
@@ -390,7 +390,7 @@ export function readVisibleViewport(): VisibleViewport | null {
  * WKWebView (with `@capacitor/keyboard` installed and pinned to
  * `resize: native`), the web view frame itself resizes, shrinking both
  * values together. The `referenceInnerHeight`
- * approach in `readVisibleViewport` handles both cases — see the module-level
+ * approach in `readVisibleViewport` handles both cases - see the module-level
  * comment above it.
  *
  * On the native iOS shell the hook also subscribes to the keyboard height the
@@ -421,7 +421,7 @@ export function useVisibleViewport(): VisibleViewport | null {
     };
     update();
     // `resize` fires on width/height/scale changes; `scroll` fires on
-    // offsetTop/offsetLeft changes. Both must be observed — iOS commonly
+    // offsetTop/offsetLeft changes. Both must be observed - iOS commonly
     // fires one without the other during a single keyboard transition.
     vv.addEventListener("resize", update);
     vv.addEventListener("scroll", update);

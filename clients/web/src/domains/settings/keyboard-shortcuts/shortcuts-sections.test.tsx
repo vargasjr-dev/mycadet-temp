@@ -2,7 +2,7 @@
  * Tests for the shortcut rebinding sections (hosted by the Preferences modal
  * on Settings → General).
  *
- * Mounted via `@testing-library/react` (happy-dom — see `test-setup.ts`). The
+ * Mounted via `@testing-library/react` (happy-dom - see `test-setup.ts`). The
  * typed `hotkeys` bridge is mocked so the sections render their catalog
  * without a real desktop host; the accelerator/conflict math is unit-tested
  * separately in `electron-accelerator.test.ts`. Here we assert the
@@ -63,7 +63,7 @@ beforeEach(() => {
       "CmdOrCtrl+Alt+H",
       "CmdOrCtrl+Alt+H",
     ),
-    // Reserved (non-rebindable) — must not render a row but must block binds.
+    // Reserved (non-rebindable) - must not render a row but must block binds.
     hotkey("find", "Find", "menu", "CmdOrCtrl+F", null, false),
   ];
   getHotkeys.mockClear();

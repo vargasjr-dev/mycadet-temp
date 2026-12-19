@@ -1,5 +1,5 @@
 /**
- * The settings usage page is a plain page: the tab content renders directly —
+ * The settings usage page is a plain page: the tab content renders directly -
  * no billing sub-tab, no billing hand-off links. Billing management lives on
  * the cloud's account pages now.
  */
@@ -24,7 +24,7 @@ mock.module("@/domains/settings/usage/usage-tab", () => ({
 describe("usage-page", () => {
   afterEach(cleanup);
 
-  test("renders the usage content plain — no tabs, no billing links", () => {
+  test("renders the usage content plain - no tabs, no billing links", () => {
     render(
       <MemoryRouter>
         <UsagePage />

@@ -2,7 +2,7 @@
  * The admission floor for plugin-brought channels.
  *
  * Separate from {@link import("./use-channel-trust-floors.js").useChannelTrustFloors}
- * because that one is keyed by `SetupChannelId` — the built-in adapters, each
+ * because that one is keyed by `SetupChannelId` - the built-in adapters, each
  * with its own row and its own panel. Every plugin channel shares the single
  * `plugin` row instead, since the gateway has one channel id covering them all
  * (`packages/service-contracts/src/channels.ts`), so there is no per-plugin key
@@ -13,8 +13,8 @@
  *
  * This exists because the floor seeds at `guardian_only`, which is stricter
  * than any other inbound channel and strict enough that a fresh install rejects
- * its first message. Making that an explicit choice — the wording the panel
- * uses — requires somewhere to make it, and the plugin panel is the only
+ * its first message. Making that an explicit choice - the wording the panel
+ * uses - requires somewhere to make it, and the plugin panel is the only
  * surface a plugin channel has.
  */
 

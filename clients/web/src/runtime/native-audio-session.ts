@@ -53,7 +53,7 @@ const VoiceAudioSession =
  * shell or on any bridge failure.
  *
  * Call it when a session becomes active, and pair every call with
- * {@link deactivateVoiceAudioSession} — an audio session that outlives its
+ * {@link deactivateVoiceAudioSession} - an audio session that outlives its
  * voice session holds the mic route and keeps other apps' audio ducked.
  */
 export async function activateVoiceAudioSession(): Promise<boolean> {
@@ -63,7 +63,7 @@ export async function activateVoiceAudioSession(): Promise<boolean> {
     // inline", a plugin Proxy in a Promise-resolution context dispatches a
     // native `then()` that never resolves and hangs the caller forever.
     const { activated } = await VoiceAudioSession.activate();
-    // Normalized rather than returned raw — the bridge payload is untyped at
+    // Normalized rather than returned raw - the bridge payload is untyped at
     // runtime, and a shell that answers `{}` must read as "not activated".
     return activated === true;
   }, false);

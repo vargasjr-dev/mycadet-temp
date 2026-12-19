@@ -45,7 +45,7 @@ interface PluginDetailProps {
  * license, contributed surfaces) and Install / Download / Upgrade / Remove
  * actions. The metadata table, state views, and action set come from
  * `plugin-detail-shared` so they stay in lockstep with the mobile detail.
- * Plugins have no file-list endpoint, so there is no file tree —
+ * Plugins have no file-list endpoint, so there is no file tree -
  * README + metadata only.
  */
 export function PluginDetail({

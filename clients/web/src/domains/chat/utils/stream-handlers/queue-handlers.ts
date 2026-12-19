@@ -166,5 +166,5 @@ export function handleMessageRequestComplete(
   _event: MessageRequestCompleteEvent,
   _ctx: StreamHandlerContext,
 ): void {
-  // Intentional no-op — the request is fully acknowledged.
+  // Intentional no-op - the request is fully acknowledged.
 }

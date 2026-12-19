@@ -1,5 +1,5 @@
 /**
- * useCommandPaletteOrchestrator — owns the navigateToSettings callback
+ * useCommandPaletteOrchestrator - owns the navigateToSettings callback
  * and delegates to useCommandPaletteSections for section data and item
  * dispatch. The Ctrl/Cmd+K shortcut lives in ChatLayout alongside
  * other layout-level keyboard shortcuts.

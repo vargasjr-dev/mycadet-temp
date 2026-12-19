@@ -11,7 +11,7 @@ interface LazyBoundaryProps {
   /**
    * Rendered when the lazy chunk fails to load (e.g. network drop between
    * the user triggering the lazy component and the chunk arriving). The
-   * default message instructs the user to reload — React.lazy memoizes
+   * default message instructs the user to reload - React.lazy memoizes
    * rejected import promises at the module level, so an inline retry would
    * not actually re-fetch; full reload is the realistic remediation.
    *

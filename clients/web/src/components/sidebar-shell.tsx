@@ -29,10 +29,10 @@ interface SidebarShellProps {
 }
 
 /**
- * Sidebar shell — overlay panel treatment.
+ * Sidebar shell - overlay panel treatment.
  *
  * Desktop: one outer card containing sidebar + content side-by-side.
- * Mobile: two-page flow — root shows sidebar, sub-pages show content
+ * Mobile: two-page flow - root shows sidebar, sub-pages show content
  * with a back arrow returning to the root.
  */
 export function SidebarShell({
@@ -142,7 +142,7 @@ export function SidebarShell({
         <div className="h-10 w-10 shrink-0" aria-hidden="true" />
       </div>
 
-      {/* Card chrome — desktop only */}
+      {/* Card chrome - desktop only */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:rounded-[12px] md:border md:border-[var(--border-base)] md:bg-[var(--surface-overlay)]">
         {/* Desktop header */}
         <div className="hidden shrink-0 items-center justify-between gap-4 px-6 py-5 md:flex">
@@ -161,7 +161,7 @@ export function SidebarShell({
           <div className="flex shrink-0 items-center gap-2">{actions}</div>
         </div>
 
-        {/* Body — sidebar + content */}
+        {/* Body - sidebar + content */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {!isMobile ? (
             <aside

@@ -24,7 +24,7 @@ import type { ChatBodyProps } from "@/domains/chat/components/chat-body";
 import { useBannerVisibilityStore } from "@/stores/banner-visibility-store";
 
 // Stub child components that require browser APIs or complex hooks.
-// NOTE: Do NOT mock chat-scroll-area itself — that leaks across test
+// NOTE: Do NOT mock chat-scroll-area itself - that leaks across test
 // files via bun's shared module registry and breaks chat-scroll-area's
 // own tests. Instead, mock ChatScrollArea's deep dependencies.
 mock.module("@/domains/chat/transcript/transcript", () => ({
@@ -295,7 +295,7 @@ describe("shared document presentation", () => {
   });
 });
 
-describe("ChatBody — empty-state centering (LUM-1566)", () => {
+describe("ChatBody - empty-state centering (LUM-1566)", () => {
   test("applies safe_center and overflow-y-auto when empty state is visible", () => {
     const html = renderToStaticMarkup(<ChatBody {...withEmptyState()} />);
     expect(html).toContain("[justify-content:safe_center]");
@@ -325,7 +325,7 @@ describe("ChatBody — empty-state centering (LUM-1566)", () => {
   });
 });
 
-describe("ChatBody — banner overlay suppression (LUM-1566)", () => {
+describe("ChatBody - banner overlay suppression (LUM-1566)", () => {
   test("suppresses banner overlay on empty state to prevent greeting overlap", () => {
     const html = renderToStaticMarkup(
       <ChatBody
@@ -335,7 +335,7 @@ describe("ChatBody — banner overlay suppression (LUM-1566)", () => {
       />,
     );
     // The banner node is passed but the overlay container should not
-    // render it on the empty state — it would overlap the greeting.
+    // render it on the empty state - it would overlap the greeting.
     expect(html).not.toContain("BANNER_CONTENT");
   });
 
@@ -431,7 +431,7 @@ describe("ChatBody — banner overlay suppression (LUM-1566)", () => {
   });
 });
 
-describe("ChatBody — banner-visibility store mirroring", () => {
+describe("ChatBody - banner-visibility store mirroring", () => {
   // The shared store must reflect the banner actually being MOUNTED
   // (bannerSlot provided AND not on the empty state), not merely a
   // candidate slot existing. Activation surfaces hide while the store
@@ -508,7 +508,7 @@ describe("ChatBody — banner-visibility store mirroring", () => {
   });
 });
 
-describe("ChatBody — startersSlot rendering", () => {
+describe("ChatBody - startersSlot rendering", () => {
   test("renders startersSlot content when provided", () => {
     const html = renderToStaticMarkup(
       <ChatBody
@@ -569,7 +569,7 @@ describe("ChatBody - the empty-state scroll container never carries alignment", 
   });
 });
 
-describe("ChatBody — active-process overlays slot", () => {
+describe("ChatBody - active-process overlays slot", () => {
   // The orchestrator builds the registry-driven row (subagents → acp runs →
   // workflows → background tasks) and passes it as a single node; ChatBody
   // only positions it in the top-center overlay (and gates it on the empty
@@ -590,7 +590,7 @@ describe("ChatBody — active-process overlays slot", () => {
     expect(html).toContain("ACTIVE_PROCESSES");
   });
 
-  test("renders the slot even when pinned (showScrollToLatest false) — always-on while running", () => {
+  test("renders the slot even when pinned (showScrollToLatest false) - always-on while running", () => {
     const html = renderToStaticMarkup(
       <ChatBody
         {...baseProps({
@@ -635,7 +635,7 @@ describe("ChatBody — active-process overlays slot", () => {
   });
 });
 
-describe("ChatBody — composer always renders", () => {
+describe("ChatBody - composer always renders", () => {
   // Channel-origin (Slack/Email/etc.) conversations render the standard
   // composer, with no read-only banner replacing it.
   test("renders the composer and no read-only banner", () => {
@@ -646,7 +646,7 @@ describe("ChatBody — composer always renders", () => {
   });
 });
 
-describe("ChatBody — channel footer slot", () => {
+describe("ChatBody - channel footer slot", () => {
   test("renders channelFooterSlot immediately above the composer", () => {
     const html = renderToStaticMarkup(
       <ChatBody
@@ -665,7 +665,7 @@ describe("ChatBody — channel footer slot", () => {
   });
 });
 
-describe("ChatBody — generic chat error Notice (dismiss UX)", () => {
+describe("ChatBody - generic chat error Notice (dismiss UX)", () => {
   // The Notice is rendered as an inline error banner above the composer.
   // The banner carries its own action ("Go to Doctor") plus the notice's
   // dismiss control, so the user has a real way to close the banner.

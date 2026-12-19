@@ -80,7 +80,7 @@ describe("ensureWidgetFontCss", () => {
 
   test("degrades to an empty snapshot when nothing is discoverable", async () => {
     stubFetch();
-    // No @font-face rules at all — widgets fall back to the system-ui tail of
+    // No @font-face rules at all - widgets fall back to the system-ui tail of
     // --font-sans rather than failing to render.
     expect(await ensureWidgetFontCss()).toBe("");
   });

@@ -7,7 +7,7 @@ import {
   workspaceDirOf,
 } from "@/utils/workspace-path-links";
 
-describe("toWorkspaceRelativePath — accepted shapes", () => {
+describe("toWorkspaceRelativePath - accepted shapes", () => {
   test("absolute path under the hosted /workspace mount", () => {
     expect(
       toWorkspaceRelativePath("/workspace/drafts/v0.10.12-release-notes.md"),
@@ -51,7 +51,7 @@ describe("toWorkspaceRelativePath — accepted shapes", () => {
   });
 });
 
-describe("toWorkspaceRelativePath — rejected shapes", () => {
+describe("toWorkspaceRelativePath - rejected shapes", () => {
   test("bare relative filename is too ambiguous to linkify", () => {
     // Indistinguishable from an ordinary backticked word.
     expect(toWorkspaceRelativePath("notes.md")).toBeNull();
@@ -90,7 +90,7 @@ describe("toWorkspaceRelativePath — rejected shapes", () => {
     expect(toWorkspaceRelativePath("/workspace/drafts/")).toBeNull();
   });
 
-  test("hidden segments — the tree listing omits them by default", () => {
+  test("hidden segments - the tree listing omits them by default", () => {
     expect(
       toWorkspaceRelativePath("/workspace/.claude/settings.json"),
     ).toBeNull();

@@ -3,7 +3,7 @@
  *
  * Renders to static markup via `react-dom/server` and asserts on the
  * emitted HTML. Sections do not fold: there is no chevron, no trigger,
- * and no collapsed state to test — the tests below pin the fold's absence
+ * and no collapsed state to test - the tests below pin the fold's absence
  * as much as the header's own behavior.
  */
 
@@ -179,8 +179,8 @@ describe("CollapsibleNavSection icon", () => {
 
 /**
  * The distance from a section's title to its first row is a sum of two
- * parts kept in different places — the header row's surplus height above
- * and below the title's line box, and the content's own top inset — so
+ * parts kept in different places - the header row's surplus height above
+ * and below the title's line box, and the content's own top inset - so
  * each surface is asserted against the shared
  * {@link SIDEBAR_SECTION_TITLE_GAP} rather than against the inset it
  * happens to render. Without this either half can drift on its own and the

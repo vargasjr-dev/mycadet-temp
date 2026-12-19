@@ -17,7 +17,7 @@
  * callers own any pre-permission UX: no *dismissible* pre-prompt may precede
  * this `getUserMedia` alert on Capacitor iOS. The live-voice composer's
  * first-run card complies by rendering locked (no ✕ / backdrop / Escape, a
- * single "Start talking" that leads straight here) on iOS — see
+ * single "Start talking" that leads straight here) on iOS - see
  * `chat-composer.tsx`'s `handleLiveVoiceStart` and `VoiceFirstRunCard`.
  */
 
@@ -29,7 +29,7 @@
 // A bare `new URL("./pcm-downsample-worklet.ts", import.meta.url)` does NOT
 // work for this: Vite treats it as a static asset and copies the file verbatim,
 // so production ships a raw `.ts` file that an `AudioWorklet` cannot parse (TS
-// syntax, wrong MIME type) — i.e. the feature would be dead in prod. The dev
+// syntax, wrong MIME type) - i.e. the feature would be dead in prod. The dev
 // server tolerates on-the-fly TS, which is why this only bites a real build.
 // https://vite.dev/guide/worker#import-with-query-suffixes
 import WORKLET_MODULE_URL from "./pcm-downsample-worklet.ts?worker&url";
@@ -61,7 +61,7 @@ const WORKLET_PROCESSOR_NAME = "pcm-downsample";
 // downstream (client → gateway → daemon → speech relay), so per-quantum
 // granularity floods per-message buffers with ~2.7 ms of audio a frame.
 // Batching lives on the main thread (not in the worklet) so flush() is
-// synchronous with the consumer's forwarding gate — a push-to-talk release
+// synchronous with the consumer's forwarding gate - a push-to-talk release
 // can drain the tail before the release frame is sent.
 const BATCH_SAMPLES = 800;
 
@@ -89,7 +89,7 @@ export interface LiveVoiceAudioCaptureOptions {
 /**
  * Whether streaming PCM capture can run in this environment.
  *
- * Pure feature detection per `docs/CAPACITOR.md` § Platform short-circuits —
+ * Pure feature detection per `docs/CAPACITOR.md` § Platform short-circuits -
  * Capacitor iOS is a WKWebView that ships these W3C media APIs, so there is no
  * platform branch here. Returns false only when an API is genuinely absent.
  */
@@ -164,7 +164,7 @@ export class LiveVoiceAudioCapture {
 
   /**
    * Requests mic access, builds the audio graph, and begins emitting chunks.
-   * Permission/device failures are returned as a typed result — they never
+   * Permission/device failures are returned as a typed result - they never
    * throw. Calling `start()` while already running is a no-op success.
    */
   async start(): Promise<LiveVoiceCaptureResult> {

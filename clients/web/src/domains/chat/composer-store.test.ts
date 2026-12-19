@@ -119,7 +119,7 @@ async function waitForUploadsSettled(expectedCount: number): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// handleConversationSwitch — save outgoing / restore incoming
+// handleConversationSwitch - save outgoing / restore incoming
 // ---------------------------------------------------------------------------
 
 describe("handleConversationSwitch", () => {
@@ -168,7 +168,7 @@ describe("handleConversationSwitch", () => {
       nextKey: "conv-B",
     });
 
-    // Switch back to conv-A — should be empty (deleted, not "old draft").
+    // Switch back to conv-A - should be empty (deleted, not "old draft").
     getStore().handleConversationSwitch({
       previousKey: "conv-B",
       nextKey: "conv-A",
@@ -203,7 +203,7 @@ describe("handleConversationSwitch", () => {
 });
 
 // ---------------------------------------------------------------------------
-// loadAssistantDrafts — assistant switch
+// loadAssistantDrafts - assistant switch
 // ---------------------------------------------------------------------------
 
 describe("loadAssistantDrafts", () => {
@@ -226,7 +226,7 @@ describe("loadAssistantDrafts", () => {
     // Input should be cleared (incoming assistant has no draft).
     expect(getStore().input).toBe("");
 
-    // Switch back to assistant-1 — draft should be restored.
+    // Switch back to assistant-1 - draft should be restored.
     getStore().loadAssistantDrafts("assistant-1", null);
     // The draft was persisted to localStorage for assistant-1.
     const stored = localSettingsStore.get("cadet:chatDrafts:assistant-1");
@@ -256,7 +256,7 @@ describe("loadAssistantDrafts", () => {
     getStore().loadAssistantDrafts("assistant-1");
     getStore().setInput("will be lost without key");
 
-    // Switch without providing a conversation key — can't save.
+    // Switch without providing a conversation key - can't save.
     getStore().loadAssistantDrafts("assistant-2");
 
     expect(getStore().input).toBe("");
@@ -305,7 +305,7 @@ describe("saveDraft and clearDraft", () => {
 });
 
 // ---------------------------------------------------------------------------
-// restoreDraftIfEmpty — cold-load restore (page reload)
+// restoreDraftIfEmpty - cold-load restore (page reload)
 // ---------------------------------------------------------------------------
 
 describe("restoreDraftIfEmpty", () => {
@@ -407,14 +407,14 @@ describe("resetAttachments vs fullReset", () => {
 
     getStore().fullReset();
 
-    // Input is NOT cleared — only loadAssistantDrafts resets input.
+    // Input is NOT cleared - only loadAssistantDrafts resets input.
     expect(getStore().input).toBe("hello");
     expect(getStore().attachments).toHaveLength(0);
   });
 });
 
 // ---------------------------------------------------------------------------
-// setInput — functional updater
+// setInput - functional updater
 // ---------------------------------------------------------------------------
 
 describe("setInput", () => {
@@ -431,7 +431,7 @@ describe("setInput", () => {
 });
 
 // ---------------------------------------------------------------------------
-// addFiles — server-canonical upload metadata
+// addFiles - server-canonical upload metadata
 // ---------------------------------------------------------------------------
 
 describe("addPathReferences", () => {

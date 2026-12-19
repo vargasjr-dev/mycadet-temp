@@ -301,7 +301,7 @@ describe("handleQuestionResponse: stale (404) interaction", () => {
  *
  * The submission slot and the session error are single slots on the store. The
  * daemon supersedes A with B, and the entry guard is about this prompt rather
- * than any prompt, so the user can answer B while A is still open — B's claim
+ * than any prompt, so the user can answer B while A is still open - B's claim
  * takes the slot. Every completion path of A then lands after ownership has
  * moved.
  */

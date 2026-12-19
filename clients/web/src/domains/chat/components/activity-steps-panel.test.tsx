@@ -1,5 +1,5 @@
 /**
- * Tests for `ActivityStepsPanel` — the two-level activity-steps side drawer.
+ * Tests for `ActivityStepsPanel` - the two-level activity-steps side drawer.
  *
  *  - Level 1 renders the phase-grouped timeline (phase headers + step pills)
  *    from the payload snapshot when no live group resolves.
@@ -150,7 +150,7 @@ function seedTranscript(messages: DisplayMessage[]): void {
   });
 }
 
-describe("ActivityStepsPanel — level 1 timeline", () => {
+describe("ActivityStepsPanel - level 1 timeline", () => {
   test("renders phase headers and step pills for the snapshot items", () => {
     const { getAllByTestId, getByLabelText } = renderPanel();
     // Two phases: "Thinking" and "Working" (bash).
@@ -260,7 +260,7 @@ describe("ActivityStepsPanel — level 1 timeline", () => {
   });
 });
 
-describe("ActivityStepsPanel — level 2 drill-in", () => {
+describe("ActivityStepsPanel - level 2 drill-in", () => {
   test("clicking a tool step shows its detail with a back button", () => {
     const {
       getAllByText,

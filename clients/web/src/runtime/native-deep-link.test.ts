@@ -29,7 +29,7 @@ describe("parseStartVoiceDeepLink", () => {
     });
   });
 
-  test("defaults a missing mode to new — a bare link still means 'start talking'", () => {
+  test("defaults a missing mode to new - a bare link still means 'start talking'", () => {
     expect(parseStartVoiceDeepLink("cadet://voice")).toEqual({
       mode: "new",
       prompt: null,
@@ -45,7 +45,7 @@ describe("parseStartVoiceDeepLink", () => {
     });
   });
 
-  test("rejects look-alike schemes — a prefix match would let a hostile app in", () => {
+  test("rejects look-alike schemes - a prefix match would let a hostile app in", () => {
     expect(parseStartVoiceDeepLink("cadet-evil://voice?mode=new")).toBeNull();
     expect(parseStartVoiceDeepLink("mycadet://voice?mode=new")).toBeNull();
     expect(parseStartVoiceDeepLink("https://voice?mode=new")).toBeNull();

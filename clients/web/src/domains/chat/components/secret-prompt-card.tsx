@@ -16,7 +16,7 @@ import { useTranslation } from "@/i18n";
 
 /**
  * Mechanically humanize a structured identifier like `slack_channel` or
- * `app_token` into "Slack channel" / "App token" — split on underscores and
+ * `app_token` into "Slack channel" / "App token" - split on underscores and
  * capitalize the first letter of the first word. Intentionally generic: no
  * per-service or per-field lookup table. Credential-specific naming is the
  * model/skill's job, not this shared component's.
