@@ -1,197 +1,119 @@
-/**
- * Tests for the identity middleware (authenticateRequest).
- *
- * The daemon verifies no tokens — the gateway forwards the verified
- * identity in `x-cadet-*` headers. Covers:
- * - Missing identity headers returns 401 (auth enabled)
- * - A mangled forwarded identity (bad subject, type mismatch) returns 401
- * - Forwarded identity returns an AuthContext
- * - Dev bypass returns the synthetic actor context
- */
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { describe, expect, mock, test } from "bun:test";
-
-// Track auth bypass state for tests
-let authDisabled = false;
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => authDisabled,
-  hasUngatedHttpAuthDisabled: () => false,
-  getGatewayInternalBaseUrl: () => "http://localhost:7822",
-}));
-
+import {
+  actorIdentityHeaders,
+  gatewayIdentityHeaders,
+  requireHttpAuth,
+} from "../__tests__/runtime-ws-test-utils.js";
 import { DAEMON_INTERNAL_ASSISTANT_ID } from "../assistant-scope.js";
 import { authenticateRequest } from "./middleware.js";
 
-function identityHeaders(overrides?: {
-  subject?: string;
-  principalType?: string;
-  scopeProfile?: string;
-}): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (overrides?.subject !== undefined) {
-    headers["x-cadet-subject"] = overrides.subject;
-  }
-  if (overrides?.principalType !== undefined) {
-    headers["x-cadet-principal-type"] = overrides.principalType;
-  }
-  if (overrides?.scopeProfile !== undefined) {
-    headers["x-cadet-scope-profile"] = overrides.scopeProfile;
-  }
-  return headers;
+function messageRequest(headers?: HeadersInit): Request {
+  return new Request("http://localhost/v1/messages", {
+    method: "POST",
+    headers,
+  });
 }
 
 describe("authenticateRequest", () => {
-  test("returns 401 when no identity headers are present", () => {
-    const req = new Request("http://localhost/v1/messages", {
-      method: "POST",
-    });
+  let restoreAuth: () => void;
 
-    const result = authenticateRequest(req);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.response.status).toBe(401);
-    }
+  beforeEach(() => {
+    restoreAuth = requireHttpAuth();
+  });
+  afterEach(() => restoreAuth());
+
+  test.each([
+    ["no identity headers are present", {}],
+    [
+      "only a bearer token is present",
+      { Authorization: "Bearer whatever.relic.token" },
+    ],
+    ["the subject does not parse", { "x-cadet-subject": "garbage" }],
+    [
+      "the principal type disagrees with the subject",
+      {
+        "x-cadet-subject": "actor:self:principal-test",
+        "x-cadet-principal-type": "svc_gateway",
+      },
+    ],
+  ] satisfies [string, HeadersInit][])("returns 401 when %s", (_, headers) => {
+    const result = authenticateRequest(messageRequest(headers));
+
+    expect(result).toMatchObject({ ok: false, response: { status: 401 } });
   });
 
-  test("ignores a bearer token — identity is header-forwarded only", () => {
-    const req = new Request("http://localhost/v1/messages", {
-      method: "POST",
-      headers: { Authorization: "Bearer whatever.relic.token" },
-    });
+  test("returns the actor and chat scopes for a forwarded actor identity", () => {
+    const result = authenticateRequest(messageRequest(actorIdentityHeaders));
 
-    const result = authenticateRequest(req);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.response.status).toBe(401);
-    }
+    assert(result.ok);
+    expect(result.context).toMatchObject({
+      subject: "actor:self:user-123",
+      principalType: "actor",
+      assistantId: DAEMON_INTERNAL_ASSISTANT_ID,
+      actorPrincipalId: "user-123",
+      scopeProfile: "actor_client_v1",
+    });
+    expect(result.context.scopes.has("chat.read")).toBe(true);
+    expect(result.context.scopes.has("chat.write")).toBe(true);
   });
 
-  test("returns 401 when the subject does not parse", () => {
-    const req = new Request("http://localhost/v1/messages", {
-      method: "POST",
-      headers: identityHeaders({ subject: "garbage" }),
-    });
-
-    const result = authenticateRequest(req);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.response.status).toBe(401);
-    }
-  });
-
-  test("returns 401 when the type header disagrees with the subject", () => {
-    const req = new Request("http://localhost/v1/messages", {
-      method: "POST",
-      headers: identityHeaders({
-        subject: "actor:self:principal-test",
-        principalType: "svc_gateway",
-      }),
-    });
-
-    const result = authenticateRequest(req);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.response.status).toBe(401);
-    }
-  });
-
-  test("returns AuthContext for a forwarded actor identity", () => {
-    const req = new Request("http://localhost/v1/messages", {
-      method: "POST",
-      headers: identityHeaders({
-        subject: "actor:self:principal-test",
-        principalType: "actor",
-        scopeProfile: "actor_client_v1",
-      }),
-    });
-
-    const result = authenticateRequest(req);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.context.subject).toBe("actor:self:principal-test");
-      expect(result.context.principalType).toBe("actor");
-      expect(result.context.assistantId).toBe(DAEMON_INTERNAL_ASSISTANT_ID);
-      expect(result.context.actorPrincipalId).toBe("principal-test");
-      expect(result.context.scopeProfile).toBe("actor_client_v1");
-      expect(result.context.scopes.has("chat.read")).toBe(true);
-      expect(result.context.scopes.has("chat.write")).toBe(true);
-    }
-  });
-
-  test("returns AuthContext for a forwarded gateway service identity", () => {
+  test("grants ingress access to a forwarded gateway service identity", () => {
     const req = new Request("http://localhost/v1/channels/inbound", {
       method: "POST",
-      headers: identityHeaders({
-        subject: "svc:gateway:self",
-        principalType: "svc_gateway",
-        scopeProfile: "gateway_ingress_v1",
-      }),
+      headers: gatewayIdentityHeaders,
     });
 
     const result = authenticateRequest(req);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.context.principalType).toBe("svc_gateway");
-      expect(result.context.scopes.has("ingress.write")).toBe(true);
-    }
+
+    assert(result.ok);
+    expect(result.context.principalType).toBe("svc_gateway");
+    expect(result.context.scopes.has("ingress.write")).toBe(true);
   });
 
-  test("an unrecognized scope profile resolves to no scopes", () => {
-    const req = new Request("http://localhost/v1/messages", {
-      method: "POST",
-      headers: identityHeaders({
-        subject: "actor:self:principal-test",
+  test("grants no scopes for an unrecognized scope profile", () => {
+    const req = messageRequest({
+      ...actorIdentityHeaders,
+      "x-cadet-scope-profile": "future_profile_v9",
+    });
+
+    const result = authenticateRequest(req);
+
+    assert(result.ok);
+    expect(result.context.scopes.size).toBe(0);
+  });
+
+  describe("with HTTP auth disabled", () => {
+    beforeEach(() => {
+      process.env.DISABLE_HTTP_AUTH = "true";
+    });
+
+    test("returns the synthetic actor when identity headers are absent", () => {
+      const result = authenticateRequest(messageRequest());
+
+      assert(result.ok);
+      expect(result.context).toMatchObject({
         principalType: "actor",
-        scopeProfile: "future_profile_v9",
-      }),
+        actorPrincipalId: "dev-bypass",
+        scopeProfile: "actor_client_v1",
+      });
+      expect(result.context.scopes.has("chat.read")).toBe(true);
     });
 
-    const result = authenticateRequest(req);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.context.scopes.size).toBe(0);
-    }
-  });
+    test("prefers a valid forwarded identity over the synthetic actor", () => {
+      const result = authenticateRequest(messageRequest(actorIdentityHeaders));
 
-  test("dev bypass returns the synthetic actor context without identity headers", () => {
-    authDisabled = true;
-    try {
-      const req = new Request("http://localhost/v1/messages", {
-        method: "POST",
-      });
+      assert(result.ok);
+      expect(result.context.actorPrincipalId).toBe("user-123");
+    });
+
+    test("rejects a malformed forwarded identity even when bypass is enabled", () => {
+      const req = messageRequest({ "x-cadet-subject": "garbage" });
 
       const result = authenticateRequest(req);
-      expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.context.principalType).toBe("actor");
-        expect(result.context.actorPrincipalId).toBe("dev-bypass");
-        expect(result.context.scopeProfile).toBe("actor_client_v1");
-        expect(result.context.scopes.has("chat.read")).toBe(true);
-      }
-    } finally {
-      authDisabled = false;
-    }
-  });
 
-  test("a forwarded identity resolves normally even when auth is bypassed", () => {
-    authDisabled = true;
-    try {
-      const req = new Request("http://localhost/v1/messages", {
-        method: "POST",
-        headers: identityHeaders({
-          subject: "actor:self:principal-test",
-          principalType: "actor",
-          scopeProfile: "actor_client_v1",
-        }),
-      });
-
-      const result = authenticateRequest(req);
-      expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.context.actorPrincipalId).toBe("principal-test");
-      }
-    } finally {
-      authDisabled = false;
-    }
+      expect(result).toMatchObject({ ok: false, response: { status: 401 } });
+    });
   });
 });
