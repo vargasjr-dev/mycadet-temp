@@ -1,4 +1,14 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
+
+import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 
 import {
   reseedMemorySecureKeys,
@@ -10,7 +20,9 @@ import {
   saveRawConfig,
   setNestedValue,
 } from "../../config/loader.js";
+import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../../security/credential-key.js";
+import { _resetCredentialMetadataCacheForTests } from "../../tools/credentials/metadata-store.js";
 
 const secureKeyStore = useMemorySecureKeys();
 let oauthConnectionStore: Record<
@@ -85,10 +97,12 @@ mock.module("../../telegram/bot-username.js", () => ({
   getTelegramBotUsername: () => "testbot",
 }));
 
-mock.module("../../tools/credentials/metadata-store.js", () => ({
-  deleteCredentialMetadata: () => true,
-  upsertCredentialMetadata: () => ({}),
-}));
+const cesSession = startTestCesRecordServer();
+
+afterAll(async () => {
+  await cesRecordBackend.close();
+  await cesSession.stop();
+});
 
 const originalFetch = globalThis.fetch;
 
@@ -120,6 +134,8 @@ function setIngressPublicBaseUrl(url: string): void {
 
 describe("Telegram config handler", () => {
   beforeEach(() => {
+    cesSession.records.clear();
+    _resetCredentialMetadataCacheForTests();
     reseedMemorySecureKeys(secureKeyStore);
     oauthConnectionStore = {};
     syncCalls.length = 0;

@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { _resetQdrantBreaker } from "../persistence/embeddings/qdrant-circuit-breaker.js";
 import { contentBlockArraySchema } from "../providers/content-block-schema.js";
 
 // ── Module mocks (must precede imports of the module under test) ─────
@@ -54,10 +55,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
 }));
 
-mock.module("../persistence/embeddings/qdrant-circuit-breaker.js", () => ({
-  withQdrantBreaker: async (fn: () => Promise<unknown>) => fn(),
-}));
-
 mock.module("../persistence/embeddings/qdrant-client.js", () => ({
   getQdrantClient: () => {
     throw new Error("Qdrant not initialized");
@@ -97,6 +94,8 @@ function makeDbMessage(
     metadata: null,
   };
 }
+
+beforeEach(_resetQdrantBreaker);
 
 // ── Test 1: consolidateAssistantMessages preserves web_search_tool_result ─
 

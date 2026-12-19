@@ -53,23 +53,6 @@ mock.module("./oauth-callback-registry.js", () => ({
   },
 }));
 
-let mockOAuthCallbackUrl = "";
-
-// The flow passes the real loaded config (seeded via setConfig below) into
-// getPublicBaseUrl.
-mock.module("../inbound/public-ingress-urls.js", () => ({
-  getOAuthCallbackUrl: () => mockOAuthCallbackUrl,
-  getMcpOAuthClientMetadataUrl: () =>
-    "http://localhost/oauth/client-metadata.json",
-  getPublicBaseUrl: (config?: { ingress?: { publicBaseUrl?: string } }) => {
-    const url = config?.ingress?.publicBaseUrl ?? "";
-    if (!url) {
-      throw new Error("No public base URL configured.");
-    }
-    return url;
-  },
-}));
-
 // Mock cloud-callback-registration to avoid cold-start latency from its
 // transitive dependencies (config/env.js) which can cause the 10ms timer in
 // the auto-detection test to fire before openUrl is called.
@@ -158,7 +141,6 @@ useTestEnv("IS_CLOUD");
 
 beforeEach(() => {
   setPublicBaseUrl("");
-  mockOAuthCallbackUrl = "https://gw.example.com/webhooks/oauth/callback";
   pendingCallbacks.clear();
   lastTokenRequestBody = null;
   lastTokenRequestHeaders = new Headers();

@@ -18,6 +18,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { initializeDb } from "../persistence/db-init.js";
 import { isConnectionCompatibleWithModel } from "./connection-model-compat.js";
 import { describeSubscriptionModelIncompatibility } from "./connection-model-compat.js";
 import type { Auth } from "./inference/auth.js";
@@ -77,10 +78,7 @@ describe("isConnectionCompatibleWithModel", () => {
 // be declared before the import-under-test.
 // ---------------------------------------------------------------------------
 
-const mockDbSentinel = { __mock: "db" };
-mock.module("../persistence/db-connection.js", () => ({
-  getDb: () => mockDbSentinel,
-}));
+await initializeDb();
 
 type Connection = {
   name: string;

@@ -1,19 +1,15 @@
+import { rmSync, writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { AssistantEvent } from "../../api/index.js";
 import type { BroadcastMessageOptions } from "../../runtime/assistant-event-hub.js";
+import { getWorkspacePromptPath } from "../../util/layout.js";
 import type { ChannelDeliveryPayload, ChannelDestination } from "../types.js";
 import { CadetAdapter } from "./macos.js";
 
 // ── Mocks: declared before imports that depend on them ──────────────
 
 let updateMessageContentShouldThrow = false;
-let assistantName: string | null = null;
-
-mock.module("../../daemon/identity-helpers.js", () => ({
-  getAssistantName: () => assistantName,
-}));
-
 const updateMessageContentMock = mock(
   (_messageId: string, _content: string) => {
     if (updateMessageContentShouldThrow) {
@@ -76,8 +72,13 @@ function requireNotificationIntent(event: AssistantEvent | undefined) {
   return event;
 }
 
+const identityPath = getWorkspacePromptPath("IDENTITY.md");
+function writeAssistantName(name: string) {
+  writeFileSync(identityPath, `**Name:** ${name}\n`);
+}
+
 beforeEach(() => {
-  assistantName = null;
+  rmSync(identityPath, { force: true });
 });
 
 describe("CadetAdapter silent flag", () => {
@@ -178,7 +179,7 @@ describe("CadetAdapter remotePushDispatched pass-through", () => {
 
 describe("CadetAdapter assistant name", () => {
   test("broadcasts the current verified assistant name after trimming it", async () => {
-    assistantName = "  Example Assistant  ";
+    writeAssistantName("  Example Assistant  ");
     const { adapter, sent } = captureBroadcast();
 
     await adapter.send(makePayload(), makeDestination());
@@ -198,7 +199,7 @@ describe("CadetAdapter assistant name", () => {
   });
 
   test("omits a blank assistant name", async () => {
-    assistantName = " \t\n ";
+    writeAssistantName(" \t\n ");
     const { adapter, sent } = captureBroadcast();
 
     await adapter.send(makePayload(), makeDestination());
@@ -209,11 +210,11 @@ describe("CadetAdapter assistant name", () => {
   });
 
   test("reflects a renamed assistant on the next intent", async () => {
-    assistantName = "Assistant A";
+    writeAssistantName("Assistant A");
     const { adapter, sent } = captureBroadcast();
     await adapter.send(makePayload(), makeDestination());
 
-    assistantName = "Assistant B";
+    writeAssistantName("Assistant B");
     await adapter.send(makePayload(), makeDestination());
 
     const intents = sent.map(requireNotificationIntent);
@@ -224,7 +225,7 @@ describe("CadetAdapter assistant name", () => {
   });
 
   test("keeps notification intents outside conversation replay scope", async () => {
-    assistantName = "Example Assistant";
+    writeAssistantName("Example Assistant");
     const { adapter, sent, conversationIds } = captureBroadcast();
 
     await adapter.send(makePayload(), makeDestination());

@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { isObjectRecord } from "../../util/object.js";
 import type { SparseEmbedding } from "../embeddings/embedding-types.js";
+import { _resetQdrantBreaker } from "../embeddings/qdrant-circuit-breaker.js";
 
 // Capture the batched upserts into the lexical index singleton.
 const upsertBatchCalls: Array<
@@ -48,12 +49,6 @@ mock.module("../embeddings/messages-lexical-index.js", () => ({
     singletonReady = true;
     return fakeIndex;
   },
-}));
-
-// `withQdrantBreaker` just invokes the operation in tests — replace it with a
-// pass-through so the breaker's timing/state machinery stays out of the way.
-mock.module("../embeddings/qdrant-circuit-breaker.js", () => ({
-  withQdrantBreaker: <T>(op: () => Promise<T>) => op(),
 }));
 
 // `generateSparseEmbedding` is a pure local TF-IDF encoder (no provider call),
@@ -208,6 +203,7 @@ describe("backfillLexicalIndexJob", () => {
   }, 30_000);
 
   beforeEach(async () => {
+    _resetQdrantBreaker();
     upsertBatchCalls.length = 0;
     resetLexicalSingleton(true);
     setMemoryEnabled(true);

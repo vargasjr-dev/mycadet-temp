@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { AssistantConfigSchema } from "../../config/schema.js";
 import type { SparseEmbedding } from "./embedding-types.js";
+import { _resetQdrantBreaker } from "./qdrant-circuit-breaker.js";
 
 // ---------------------------------------------------------------------------
 // Boundary mocks. This file runs in its own Bun process (see scripts/test.ts),
@@ -183,9 +184,6 @@ mock.module("../../config/loader.js", () => ({
 
 let liveConfig = baseConfig;
 const initCalls: InitCall[] = [];
-mock.module("./qdrant-circuit-breaker.js", () => ({
-  withQdrantBreaker: <T>(fn: () => Promise<T>) => fn(),
-}));
 mock.module("./embed.js", () => ({
   embedWithRetry: async () => ({
     provider: "gemini",
@@ -230,6 +228,7 @@ const {
 const CONFIG = AssistantConfigSchema.parse({});
 
 beforeEach(() => {
+  _resetQdrantBreaker();
   store.clear();
   instance = null;
   initCalls.length = 0;

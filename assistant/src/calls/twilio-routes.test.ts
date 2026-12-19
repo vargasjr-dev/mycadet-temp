@@ -22,6 +22,7 @@ import {
   test,
 } from "bun:test";
 
+import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
@@ -29,6 +30,8 @@ import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
 } from "../__tests__/helpers/secure-keys.js";
+import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
+import { _resetCredentialMetadataCacheForTests } from "../tools/credentials/metadata-store.js";
 import { generateStreamTwiML } from "./twilio-routes.js";
 
 let mockIngressPublicBaseUrl = "https://ingress.example.com";
@@ -262,11 +265,6 @@ mock.module("../inbound/public-ingress-urls.js", () => ({
     `${resolveIngressBaseUrlFromConfig(ingressConfig)}/webhooks/twilio/status`,
 }));
 
-mock.module("../tools/credentials/metadata-store.js", () => ({
-  deleteCredentialMetadata: () => {},
-  upsertCredentialMetadata: () => {},
-}));
-
 mock.module("../providers/registry.js", () => ({
   initializeProviders: async () => {},
 }));
@@ -306,6 +304,8 @@ import {
   handleStatusCallback,
   handleVoiceWebhook,
 } from "./twilio-routes.js";
+
+const cesSession = startTestCesRecordServer();
 
 await initializeDb();
 
@@ -395,6 +395,8 @@ function makeInboundVoiceRequest(params: Record<string, string>): Request {
 
 describe("twilio webhook routes", () => {
   beforeEach(() => {
+    cesSession.records.clear();
+    _resetCredentialMetadataCacheForTests();
     resetTables();
     clearActiveCallLeases();
     mockIngressPublicBaseUrl = "https://ingress.example.com";
@@ -450,7 +452,9 @@ describe("twilio webhook routes", () => {
     );
   });
 
-  afterAll(() => {
+  afterAll(async () => {
+    await cesRecordBackend.close();
+    await cesSession.stop();
     globalThis.fetch = originalFetch;
     resetDbForTesting();
   });

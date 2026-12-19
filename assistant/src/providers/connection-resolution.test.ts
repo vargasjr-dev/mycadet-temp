@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { initializeDb } from "../persistence/db-init.js";
+
 let connectionsByName: Record<string, unknown> = {};
 let secureKeys: Record<string, string | undefined> = {};
 let cesUnreachable = false;
 let platformLoggedIn = false;
 
-mock.module("../persistence/db-connection.js", () => ({
-  getDb: () => ({}),
-}));
+await initializeDb();
 
 mock.module("./inference/connections.js", () => ({
   getConnection: (_db: unknown, name: string) =>

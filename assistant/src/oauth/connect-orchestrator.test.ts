@@ -119,18 +119,6 @@ mock.module("./oauth-store.js", () => ({
   getProvider: (key: string) => mockProviderStore[key],
 }));
 
-// Ingress mock — for gateway transport validation. The orchestrator passes
-// the real loaded config (seeded via setConfig below) into getPublicBaseUrl.
-mock.module("../inbound/public-ingress-urls.js", () => ({
-  getPublicBaseUrl: (config?: { ingress?: { publicBaseUrl?: string } }) => {
-    const url = config?.ingress?.publicBaseUrl ?? "";
-    if (!url) {
-      throw new Error("No public base URL configured.");
-    }
-    return url;
-  },
-}));
-
 // ---------------------------------------------------------------------------
 // Import module under test AFTER mocks are in place
 // ---------------------------------------------------------------------------

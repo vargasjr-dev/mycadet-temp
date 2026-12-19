@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { _resetQdrantBreaker } from "../../../../../persistence/embeddings/qdrant-circuit-breaker.js";
+
 // Capture enqueued PKB re-index jobs.
 const enqueuedJobs: Array<{
   pkbRoot: string;
@@ -29,14 +31,6 @@ mock.module("../../../../../persistence/embeddings/qdrant-client.js", () => ({
   }),
   resolveQdrantUrl: () => "http://127.0.0.1:6333",
 }));
-
-// Circuit breaker — pass-through.
-mock.module(
-  "../../../../../persistence/embeddings/qdrant-circuit-breaker.js",
-  () => ({
-    withQdrantBreaker: async <T>(fn: () => Promise<T>) => fn(),
-  }),
-);
 
 import { reconcilePkbIndex } from "./pkb-reconcile.js";
 
@@ -81,6 +75,7 @@ async function seedPkbAndHash(
 
 describe("reconcilePkbIndex", () => {
   beforeEach(() => {
+    _resetQdrantBreaker();
     enqueuedJobs.length = 0;
     deleteCalls.length = 0;
     scrollPoints = [];

@@ -18,6 +18,8 @@ import {
   test,
 } from "bun:test";
 
+import { _resetQdrantBreaker } from "../../../../persistence/embeddings/qdrant-circuit-breaker.js";
+
 // ── Controllable mocks for semantic search ─────────────────────────────
 
 let mockBackendStatus: {
@@ -55,13 +57,6 @@ mock.module("../../../../persistence/embeddings/qdrant-client.js", () => ({
   initQdrantClient: () => {},
   resolveQdrantUrl: () => "http://127.0.0.1:6333",
 }));
-
-mock.module(
-  "../../../../persistence/embeddings/qdrant-circuit-breaker.js",
-  () => ({
-    withQdrantBreaker: async (fn: () => Promise<unknown>) => fn(),
-  }),
-);
 
 // Programmable synthetic skill list for the memory-stats page-index count.
 // `getPageIndex` dynamically imports skill-store, so mocking it here lets the
@@ -218,6 +213,7 @@ describe("Memory Item Routes", () => {
   }, 30_000);
 
   beforeEach(() => {
+    _resetQdrantBreaker();
     // Keep memory v2 disabled so the v1 paths under test stay active.
     setConfig("memory", { v2: { enabled: false } });
     const db = getMemorySqlite()!;

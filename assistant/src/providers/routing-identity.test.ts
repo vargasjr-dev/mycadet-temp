@@ -9,11 +9,9 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { AssistantConfigSchema } from "../config/schema.js";
+import { initializeDb } from "../persistence/db-init.js";
 
-const dbSentinel = { __mock: "db" };
-mock.module("../persistence/db-connection.js", () => ({
-  getDb: () => dbSentinel,
-}));
+await initializeDb();
 
 type Connection = {
   name: string;
