@@ -1,4 +1,13 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
 import { waitFor as waitForConversationMessageSyncTags } from "../../__tests__/helpers/wait-for.js";
@@ -21,6 +30,10 @@ import {
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { assistantEventHub, broadcastMessage } from "../assistant-event-hub.js";
+import {
+  _resetStreamStateForTesting,
+  disableStreamSeqStamping,
+} from "../assistant-stream-state.js";
 import { ROUTES as AVATAR_ROUTES } from "../routes/avatar-routes.js";
 import { ROUTES as CONVERSATION_LIST_ROUTES } from "../routes/conversation-list-routes.js";
 import {
@@ -29,10 +42,15 @@ import {
 } from "../routes/conversation-management-routes.js";
 import type { RouteDefinition } from "../routes/types.js";
 import {
+  DOCUMENTS_CHANGED_COALESCE_MS,
+  publishActivationProgressChanged,
+  publishConversationListAndMetadataChanged,
   publishConversationMessagesChanged,
   publishConversationTitleChanged,
+  publishDocumentsChanged,
   publishIdentityChanged,
 } from "./resource-sync-events.js";
+import * as daemonNotify from "./worker-daemon-notify.js";
 
 mock.module("../../avatar/sync-avatar.js", () => ({
   syncAvatarToCloud: () => {},
@@ -587,5 +605,153 @@ describe("conversation sync tags", () => {
     } finally {
       subscription.dispose();
     }
+  });
+});
+
+describe("daemon and sidecar publishing", () => {
+  beforeEach(async () => {
+    await settle();
+    _resetStreamStateForTesting();
+    spyOn(
+      daemonNotify,
+      "notifyDaemonActivationProgressChanged",
+    ).mockResolvedValue(undefined);
+    spyOn(
+      daemonNotify,
+      "notifyDaemonConversationListChanged",
+    ).mockResolvedValue(undefined);
+    spyOn(daemonNotify, "notifyDaemonDocumentsChanged").mockResolvedValue(
+      undefined,
+    );
+  });
+  afterEach(() => {
+    mock.restore();
+    _resetStreamStateForTesting();
+  });
+  async function settle(): Promise<void> {
+    await new Promise((resolve) =>
+      setTimeout(resolve, DOCUMENTS_CHANGED_COALESCE_MS + 50),
+    );
+  }
+
+  /** Run `publish`, then return the `sync_changed` events it put on the hub. */
+  async function captureLocalPublishes(
+    publish: () => void,
+  ): Promise<AssistantEventEnvelope[]> {
+    await settle();
+    const received: AssistantEventEnvelope[] = [];
+    const subscription = assistantEventHub.subscribe({
+      type: "process",
+      callback: (event) => {
+        if (event.message.type === "sync_changed") {
+          received.push(event);
+        }
+      },
+    });
+    try {
+      publish();
+      await settle();
+      return received;
+    } finally {
+      subscription.dispose();
+    }
+  }
+
+  describe("publishActivationProgressChanged", () => {
+    test("publishes on the local hub in the daemon, where subscribers live", async () => {
+      const events = await captureLocalPublishes(() => {
+        publishActivationProgressChanged("client-a");
+      });
+
+      expect(events).toHaveLength(1);
+      expect(events[0].message).toMatchObject({
+        type: "sync_changed",
+        tags: ["activation:progress"],
+      });
+    });
+
+    test("publishes nothing locally in a sidecar worker", async () => {
+      disableStreamSeqStamping();
+
+      const events = await captureLocalPublishes(() => {
+        publishActivationProgressChanged();
+      });
+
+      expect(events).toEqual([]);
+    });
+  });
+
+  describe("publishDocumentsChanged in a sidecar worker", () => {
+    test("hands the broadcast to the daemon instead of publishing into a void", async () => {
+      disableStreamSeqStamping();
+
+      const events = await captureLocalPublishes(() => {
+        publishDocumentsChanged();
+      });
+
+      expect(daemonNotify.notifyDaemonDocumentsChanged).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(events).toEqual([]);
+    });
+
+    test("coalesces a burst of worker writes into one hand-off", async () => {
+      disableStreamSeqStamping();
+
+      await captureLocalPublishes(() => {
+        for (let i = 0; i < 10; i++) {
+          publishDocumentsChanged();
+        }
+      });
+
+      expect(daemonNotify.notifyDaemonDocumentsChanged).toHaveBeenCalledTimes(
+        1,
+      );
+    });
+
+    test("publishes on the local hub in the daemon, where subscribers live", async () => {
+      const events = await captureLocalPublishes(() => {
+        publishDocumentsChanged();
+      });
+
+      expect(daemonNotify.notifyDaemonDocumentsChanged).toHaveBeenCalledTimes(
+        0,
+      );
+      expect(events).toHaveLength(1);
+      expect(events[0].message).toMatchObject({ type: "sync_changed" });
+    });
+  });
+
+  describe("publishConversationListAndMetadataChanged in a sidecar worker", () => {
+    test("hands the list invalidation to the daemon instead of publishing into a void", async () => {
+      disableStreamSeqStamping();
+
+      const events = await captureLocalPublishes(() => {
+        publishConversationListAndMetadataChanged("reordered", "conv-1");
+      });
+
+      expect(
+        daemonNotify.notifyDaemonConversationListChanged,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        daemonNotify.notifyDaemonConversationListChanged,
+      ).toHaveBeenCalledWith("reordered", ["conv-1"]);
+      expect(events).toEqual([]);
+    });
+
+    test("publishes on the local hub in the daemon, where subscribers live", async () => {
+      const events = await captureLocalPublishes(() => {
+        publishConversationListAndMetadataChanged("reordered", "conv-1");
+      });
+
+      expect(
+        daemonNotify.notifyDaemonConversationListChanged,
+      ).not.toHaveBeenCalled();
+      expect(events).toHaveLength(1);
+      expect(events[0].message).toMatchObject({
+        type: "sync_changed",
+        tags: ["conversations:list", "conversation:conv-1:metadata"],
+      });
+    });
   });
 });

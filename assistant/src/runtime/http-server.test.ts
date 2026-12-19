@@ -35,6 +35,11 @@ import {
   setDbReady,
 } from "../daemon/daemon-readiness.js";
 import {
+  beginShutdown,
+  resetReadinessForTest,
+} from "../daemon/daemon-readiness.js";
+import { emitError } from "../daemon/startup-error.js";
+import {
   linkAttachmentToMessage,
   uploadAttachment,
 } from "../persistence/attachments-store.js";
@@ -62,7 +67,11 @@ import {
   waitForClose,
 } from "./__tests__/runtime-ws-test-utils.js";
 import { AssistantEventHub } from "./assistant-event-hub.js";
-import { RuntimeHttpServer } from "./http-server.js";
+import {
+  RuntimeHttpServer,
+  startRuntimeHttpServer,
+  stopRuntimeHttpServer,
+} from "./http-server.js";
 import type { ApprovalConversationGenerator } from "./http-types.js";
 import * as pendingInteractions from "./pending-interactions.js";
 import { sendMessageResponseSchema } from "./routes/conversation-routes.js";
@@ -2680,5 +2689,191 @@ describe("GET /pages/:appId enforces its route policy", () => {
 
     expect(response.status).toBe(404);
     expect(await response.text()).not.toContain("..");
+  });
+});
+
+/**
+ * The daemon binds two client-facing transports. An occupied runtime HTTP port
+ * must abort startup the same way an occupied IPC socket does, so the daemon
+ * can never answer IPC (reading healthy to `cadet ps` and platform status)
+ * while the gateway proxies /v1/* to a foreign listener.
+ */
+describe("runtime HTTP port collision", () => {
+  const originalPort = process.env.RUNTIME_HTTP_PORT;
+
+  afterEach(async () => {
+    resetReadinessForTest();
+    await stopRuntimeHttpServer();
+    if (originalPort === undefined) {
+      delete process.env.RUNTIME_HTTP_PORT;
+    } else {
+      process.env.RUNTIME_HTTP_PORT = originalPort;
+    }
+  });
+
+  test("aborts startup when a foreign process holds the runtime HTTP port", async () => {
+    /**
+     * Tests that a runtime HTTP bind collision fails daemon startup instead of
+     * silently degrading to IPC-only operation.
+     */
+
+    // GIVEN a foreign process holding a port
+    const foreign = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("foreign"),
+    });
+
+    // AND the daemon configured to serve HTTP on that same port
+    process.env.RUNTIME_HTTP_PORT = String(foreign.port);
+
+    try {
+      // WHEN the daemon starts its runtime HTTP server
+      const err = await startRuntimeHttpServer().then(
+        () => null,
+        (e: unknown) => e,
+      );
+
+      // THEN startup fails rather than continuing without HTTP
+      expect(err).toBeInstanceOf(Error);
+
+      // AND the failure carries the address-collision code the daemon's
+      // startup-error categorization branches on
+      expect(err).toHaveProperty("code", "EADDRINUSE");
+
+      // AND the message names the occupied port and the env var that moves it
+      assert(err instanceof Error);
+      expect(err.message).toContain(String(foreign.port));
+      expect(err.message).toContain("RUNTIME_HTTP_PORT");
+    } finally {
+      foreign.stop(true);
+    }
+  });
+
+  test("reports a runtime HTTP port collision as PORT_IN_USE on stderr", async () => {
+    /**
+     * Tests that the bind failure reaches consumers that parse the daemon's
+     * structured startup-error line (e.g. the macOS app) as PORT_IN_USE.
+     */
+
+    // GIVEN a foreign process holding the daemon's runtime HTTP port
+    const foreign = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("foreign"),
+    });
+    process.env.RUNTIME_HTTP_PORT = String(foreign.port);
+
+    // AND stderr captured so the structured startup-error line is observable
+    const written: string[] = [];
+    const originalWrite = process.stderr.write.bind(process.stderr);
+    process.stderr.write = (chunk: string | Uint8Array) => {
+      written.push(chunk.toString());
+      return true;
+    };
+
+    try {
+      // WHEN the daemon's startup error handler reports the bind failure
+      const err = await startRuntimeHttpServer().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      emitError(err);
+
+      // THEN the structured line categorizes the failure as PORT_IN_USE
+      const line = written.find((entry) => entry.includes("DAEMON_ERROR:"));
+      expect(line).toBeDefined();
+      const structured = jsonObjectSchema.parse(
+        JSON.parse(z.string().parse(line).replace("DAEMON_ERROR:", "").trim()),
+      );
+      expect(structured.error).toBe("PORT_IN_USE");
+    } finally {
+      process.stderr.write = originalWrite;
+      foreign.stop(true);
+    }
+  });
+
+  test("binds and leaves the singleton serving when the port is free", async () => {
+    /**
+     * Tests that the collision guard does not turn ordinary startup into a
+     * failure: a free port still yields a listening HTTP server.
+     */
+
+    // GIVEN a free port for the runtime HTTP server
+    const probe = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("probe"),
+    });
+    const freePort = probe.port;
+    probe.stop(true);
+    process.env.RUNTIME_HTTP_PORT = String(freePort);
+
+    // WHEN the daemon starts its runtime HTTP server
+    const stop = await startRuntimeHttpServer();
+    expect(stop).toBe(stopRuntimeHttpServer);
+
+    // THEN the server answers its liveness probe
+    const response = await fetch(`http://127.0.0.1:${freePort}/healthz`);
+    expect(response.status).toBe(200);
+
+    beginShutdown();
+    const draining = await fetch(`http://127.0.0.1:${freePort}/x/example`);
+    expect(draining.status).toBe(503);
+  });
+});
+
+describe("Watch capture target through the shared runtime upgrade", () => {
+  let restoreAuth: () => void;
+  beforeEach(() => {
+    restoreAuth = requireHttpAuth();
+  });
+  afterEach(() => restoreAuth());
+
+  function upgrade(params: string) {
+    const runtime = new RuntimeHttpServer();
+    const server = {
+      requestIP: () => ({
+        address: "127.0.0.1",
+        family: "IPv4" as const,
+        port: 0,
+      }),
+      upgrade: mock(() => true),
+    };
+    const response = runtime["handleWatchStreamUpgrade"](
+      new Request(
+        `http://127.0.0.1/v1/watch/stream?mimeType=audio/pcm&sampleRate=16000&${params}`,
+        { headers: { ...upgradeHeaders, ...gatewayIdentityHeaders } },
+      ),
+      server,
+    );
+    return { response, server };
+  }
+
+  test.each([
+    ["captureWindowId=4242", { kind: "window", windowId: 4242 }],
+    ["captureDisplayId=7", { kind: "display", displayId: 7 }],
+    ["", undefined],
+  ])("preserves the selected target: %s", (params, captureTarget) => {
+    const { response, server } = upgrade(params);
+    expect(response).toBeUndefined();
+    expect(server.upgrade).toHaveBeenCalledWith(expect.any(Request), {
+      data: expect.objectContaining({
+        wsType: "watch-stream",
+        mimeType: "audio/pcm",
+        sampleRate: 16000,
+        captureTarget,
+      }),
+    });
+  });
+
+  test.each([
+    "captureWindowId=abc",
+    "captureDisplayId=-1",
+    "captureWindowId=1&captureDisplayId=2",
+  ])("refuses an invalid target before upgrading: %s", (params) => {
+    const { response, server } = upgrade(params);
+    expect(response?.status).toBe(400);
+    expect(server.upgrade).not.toHaveBeenCalled();
   });
 });

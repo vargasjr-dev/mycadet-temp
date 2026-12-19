@@ -13,7 +13,15 @@
  *   - a question registered without entries is not reportable,
  *   - the diagnostic (unfiltered) mode is unchanged.
  */
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
@@ -21,23 +29,14 @@ import {
   type QuestionEntry,
   QuestionEntrySchema,
 } from "../../api/events/question-request.js";
+import * as conversationKeys from "../../persistence/conversation-key-store.js";
 import * as pendingInteractions from "../pending-interactions.js";
+import { ROUTES as APPROVAL_ROUTES } from "./approval-routes.js";
 import type { RouteDefinition } from "./types.js";
 
-// The conversation-key lookup is the only path into the unresolvable-conversation
-// early return, and it reads SQLite. Stub it so this stays a unit test of the
-// response shape. Imported dynamically below so the stub is in place first.
-// The factory spreads the real module: the route module's import graph pulls
-// other named exports from this store, and a partial factory fails at import
-// time the moment any transitive module adds one.
-const actualConversationKeyStore =
-  await import("../../persistence/conversation-key-store.js");
-mock.module("../../persistence/conversation-key-store.js", () => ({
-  ...actualConversationKeyStore,
-  getConversationByKey: () => undefined,
-}));
-
-const { ROUTES: APPROVAL_ROUTES } = await import("./approval-routes.js");
+beforeEach(() => {
+  spyOn(conversationKeys, "getConversationByKey").mockReturnValue(null);
+});
 
 function findHandler(operationId: string): RouteDefinition["handler"] {
   const route = APPROVAL_ROUTES.find((r) => r.operationId === operationId);
@@ -97,6 +96,7 @@ function registerQuestionWithoutDetails(requestId: string): void {
 }
 
 afterEach(() => {
+  mock.restore();
   pendingInteractions.clear();
 });
 

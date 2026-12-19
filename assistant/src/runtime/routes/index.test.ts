@@ -445,3 +445,13 @@ describe("GET /v1/conversations includes source discriminator", () => {
     return `http://127.0.0.1:${server.actualPort}/v1${pathname}`;
   }
 });
+
+describe("shared route table tags", () => {
+  test("every route declares a non-empty tags array", () => {
+    const untagged = ROUTES.filter(
+      (r) => !Array.isArray(r.tags) || r.tags.length === 0,
+    ).map((r) => `${r.method} ${r.endpoint} (${r.operationId})`);
+
+    expect(untagged).toEqual([]);
+  });
+});

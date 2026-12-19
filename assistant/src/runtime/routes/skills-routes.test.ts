@@ -12,55 +12,37 @@
  * between them: the existence check has to gate the history read, not run
  * alongside it.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
-const skillExistsLocallyMock = mock((_id: string): boolean => true);
-const getSkillHistoryMock = mock(async (_id: string, _opts?: unknown) => ({
-  skillId: _id,
-  revisions: [{ id: "abc1234", changedAt: "", files: ["SKILL.md"], diff: "" }],
-  truncatedByCompaction: false,
-}));
-
-mock.module("../../daemon/handlers/skills.js", () => ({
-  skillExistsLocally: skillExistsLocallyMock,
-  // The route module imports the whole handler surface; the rest is unused
-  // here and only needs to exist.
-  checkSkillUpdates: mock(),
-  configureSkill: mock(),
-  createSkill: mock(),
-  disableSkill: mock(),
-  draftSkill: mock(),
-  enableSkill: mock(),
-  getSkill: mock(),
-  getSkillFileContent: mock(),
-  getSkillFiles: mock(),
-  getSkillLocalDetail: mock(),
-  inspectSkill: mock(),
-  installSkill: mock(),
-  listSkills: mock(),
-  listSkillsFiltered: mock(),
-  searchSkills: mock(),
-  uninstallSkill: mock(),
-  updateSkill: mock(),
-}));
-
-mock.module("../../skills/skill-history.js", () => ({
-  getSkillHistory: getSkillHistoryMock,
-}));
-
-const { ROUTES } = await import("./skills-routes.js");
+import * as skills from "../../daemon/handlers/skills.js";
+import * as history from "../../skills/skill-history.js";
+import { ROUTES } from "./skills-routes.js";
 
 const handler = ROUTES.find(
   (r) => r.operationId === "getSkillHistory",
 )!.handler;
 
 beforeEach(() => {
-  skillExistsLocallyMock.mockClear();
-  getSkillHistoryMock.mockClear();
-  skillExistsLocallyMock.mockImplementation(() => true);
+  spyOn(skills, "skillExistsLocally").mockReturnValue(true);
+  spyOn(history, "getSkillHistory").mockImplementation(async (skillId) => ({
+    skillId,
+    revisions: [
+      { id: "abc1234", changedAt: "", files: ["SKILL.md"], diff: "" },
+    ],
+    truncatedByCompaction: false,
+  }));
 });
+afterEach(() => mock.restore());
 
 describe("getSkillHistory route", () => {
   test("returns history for a skill that currently exists", async () => {
@@ -71,12 +53,12 @@ describe("getSkillHistory route", () => {
     );
 
     expect(result.revisions).toHaveLength(1);
-    expect(getSkillHistoryMock).toHaveBeenCalledTimes(1);
+    expect(history.getSkillHistory).toHaveBeenCalledTimes(1);
   });
 
   test("404s for a deleted skill whose commits are still in the repository", async () => {
     // The skill is gone from the resolver, but git would still answer.
-    skillExistsLocallyMock.mockImplementation(() => false);
+    spyOn(skills, "skillExistsLocally").mockReturnValue(false);
 
     await expect(
       handler({ pathParams: { id: "release-triage" } }),
@@ -84,7 +66,7 @@ describe("getSkillHistory route", () => {
   });
 
   test("does not read history at all when the skill is gone", async () => {
-    skillExistsLocallyMock.mockImplementation(() => false);
+    spyOn(skills, "skillExistsLocally").mockReturnValue(false);
 
     await Promise.resolve(
       handler({ pathParams: { id: "release-triage" } }),
@@ -92,11 +74,11 @@ describe("getSkillHistory route", () => {
 
     // Ordering is the point: a check that ran after the read would still
     // reject, but would have spent the git traversal to do it.
-    expect(getSkillHistoryMock).not.toHaveBeenCalled();
+    expect(history.getSkillHistory).not.toHaveBeenCalled();
   });
 
   test("rejects a malformed id as the caller's error, not a server fault", async () => {
-    getSkillHistoryMock.mockImplementation(() => {
+    spyOn(history, "getSkillHistory").mockImplementation(() => {
       throw new Error("Invalid skill id: contains a path separator");
     });
 
@@ -106,7 +88,7 @@ describe("getSkillHistory route", () => {
   });
 
   test("surfaces an unexpected service failure as a server error", async () => {
-    getSkillHistoryMock.mockImplementation(() => {
+    spyOn(history, "getSkillHistory").mockImplementation(() => {
       throw new Error("git exploded");
     });
 

@@ -1,7 +1,17 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
+import type { GuardianDelivery } from "@mycadet/gateway-client";
 import { z } from "zod";
 
+import * as guardianReader from "../../contacts/guardian-delivery-reader.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import type {
   StreamingTranscriber,
@@ -16,6 +26,7 @@ import {
   drainWatchRetros,
   parseWatchCaptureTarget,
   reopenWatchIngressForTest,
+  resolveWatchActorPrincipalId,
   type WatchStreamServerFrame,
   WatchStreamSession,
   type WatchStreamSocket,
@@ -691,5 +702,78 @@ describe("parseWatchCaptureTarget", () => {
     ]) {
       expect("error" in parse(query)).toBe(true);
     }
+  });
+});
+
+describe("watch principal lookup against a stale guardian cache", () => {
+  /** The shape `guardianForChannel` matches on for the cadet binding. */
+  function guardian(principalId: string): GuardianDelivery {
+    return {
+      principalId,
+      channelType: "cadet",
+      contactId: "guardian-contact",
+      address: "guardian",
+      status: "active",
+    };
+  }
+
+  afterEach(() => mock.restore());
+  beforeEach(() => {
+    spyOn(guardianReader, "getGuardianDelivery").mockResolvedValue([]);
+    spyOn(guardianReader, "getGuardianDeliveryFresh").mockResolvedValue([]);
+    spyOn(guardianReader, "peekCachedGuardianDelivery").mockReturnValue(
+      undefined,
+    );
+  });
+
+  test("reads past an empty cached answer to the binding that now exists", async () => {
+    spyOn(guardianReader, "getGuardianDeliveryFresh").mockResolvedValue([
+      guardian("guardian-just-bound"),
+    ]);
+
+    expect(await resolveWatchActorPrincipalId()).toBe("guardian-just-bound");
+    expect(guardianReader.getGuardianDeliveryFresh).toHaveBeenCalledTimes(1);
+    expect(guardianReader.getGuardianDelivery).not.toHaveBeenCalled();
+  });
+
+  test("a session started after the binding appears reaches ready", async () => {
+    // The cache still holds the empty answer from before the guardian was
+    // bound, which is the state a first run starts in.
+    spyOn(guardianReader, "getGuardianDeliveryFresh").mockResolvedValue([
+      guardian("guardian-just-bound"),
+    ]);
+
+    const manager = new WatchSessionManager({
+      observe: async () => ({ ok: true, axTree: "Window: Editor" }),
+    });
+    const ws = new FakeSocket();
+    const session = new WatchStreamSession(ws, {
+      mimeType: "audio/webm",
+      manager,
+      resolveTranscriber: async () => new FakeTranscriber(),
+    });
+
+    await session.start();
+
+    // The handshake rather than the exact sequence: the session reads the
+    // screen as it opens, so its capture acknowledgement lands in here too.
+    expect(ws.types()[0]).toBe("ready");
+    expect(ws.types()).not.toContain("error");
+    expect(manager.isActive()).toBe(true);
+
+    session.destroy();
+  });
+
+  test("no binding at all still fails closed", async () => {
+    const ws = new FakeSocket();
+    const session = new WatchStreamSession(ws, {
+      mimeType: "audio/webm",
+      manager: new WatchSessionManager(),
+      resolveTranscriber: async () => new FakeTranscriber(),
+    });
+
+    await session.start();
+
+    expect(ws.types()).toEqual(["error", "closed"]);
   });
 });

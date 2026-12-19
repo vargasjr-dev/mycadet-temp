@@ -46,6 +46,7 @@ import {
   getSchedule,
   getScheduleRuns,
   listSchedules,
+  setUserEnabled,
   upsertDeclaredSchedule,
 } from "../../schedule/schedule-store.js";
 import { runDueSchedulesOnce } from "../../schedule/scheduler.js";
@@ -3150,5 +3151,249 @@ describe("Deferred wake authorization", () => {
       );
       expect(trustOfLastWake()).toBeUndefined();
     });
+  });
+});
+
+describe("createSchedule route — script mode", () => {
+  beforeEach(clearTables);
+  const createHandler = findRoute("schedules", "POST").handler;
+  interface CreateResult {
+    schedule: {
+      name: string;
+      mode: string;
+      script: string | null;
+      timeoutMs: number | null;
+    };
+  }
+
+  async function create(body: Record<string, unknown>): Promise<CreateResult> {
+    return z
+      .looseObject({
+        schedule: z.looseObject({
+          name: z.string(),
+          mode: z.string(),
+          script: z.union([z.null(), z.string()]),
+          timeoutMs: z.union([z.null(), z.number()]),
+        }),
+      })
+      .parse(await createHandler({ body }));
+  }
+
+  test("returns the created script schedule with its command + timeout", async () => {
+    const { schedule } = await create({
+      name: "wt-script-create",
+      mode: "script",
+      script:
+        'cd "$CADET_WORKSPACE_DIR/schedules/$__SCHEDULE_ID" && bun poll.ts',
+      expression: "*/15 * * * *",
+      description: "polls github",
+      timeoutMs: 120000,
+    });
+    expect(schedule.name).toBe("wt-script-create");
+    expect(schedule.mode).toBe("script");
+    expect(schedule.script).toContain("bun poll.ts");
+    expect(schedule.timeoutMs).toBe(120000);
+  });
+
+  test("script mode does not require a message", async () => {
+    const { schedule } = await create({
+      name: "wt-script-nomsg",
+      mode: "script",
+      script: "echo hi",
+      expression: "0 * * * *",
+      description: "d",
+    });
+    expect(schedule.mode).toBe("script");
+  });
+
+  test("rejects script mode without a script", async () => {
+    await expect(
+      create({
+        name: "wt-script-missing",
+        mode: "script",
+        expression: "* * * * *",
+        description: "d",
+      }),
+    ).rejects.toThrow(/script is required/);
+  });
+});
+
+describe("schedule serialization: disarmReason", () => {
+  const pluginsDir = getWorkspacePluginsDir();
+  const listHandler = findRoute("schedules", "GET").handler;
+  const getHandler = findRoute("schedules/:id", "GET").handler;
+  interface SerializedSchedule {
+    id: string;
+    sourceKey: string | null;
+    enabled: boolean;
+    disarmReason: string | null;
+  }
+
+  async function listed(id: string): Promise<SerializedSchedule> {
+    const { schedules } = z
+      .looseObject({
+        schedules: z.array(
+          z.looseObject({
+            id: z.string(),
+            sourceKey: z.union([z.null(), z.string()]),
+            enabled: z.boolean(),
+            disarmReason: z.union([z.null(), z.string()]),
+          }),
+        ),
+      })
+      .parse(await listHandler({ queryParams: {} }));
+    const found = schedules.find((s) => s.id === id);
+    if (!found) {
+      throw new Error(`schedule ${id} missing from the list response`);
+    }
+    return found;
+  }
+
+  async function fetched(id: string): Promise<SerializedSchedule> {
+    const { schedule } = z
+      .looseObject({
+        schedule: z.looseObject({
+          id: z.string(),
+          sourceKey: z.union([z.null(), z.string()]),
+          enabled: z.boolean(),
+          disarmReason: z.union([z.null(), z.string()]),
+        }),
+      })
+      .parse(await getHandler({ pathParams: { id } }));
+    return schedule;
+  }
+
+  /** Write a plugin dir holding one `schedules/<name>/` declaration. */
+  function writePlugin(
+    pluginName: string,
+    options: { declaration?: string; disabled?: boolean } = {},
+  ): void {
+    const dir = join(pluginsDir, pluginName);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: pluginName, version: "1.0.0" }),
+    );
+    if (options.declaration) {
+      const declarationDir = join(dir, "schedules", options.declaration);
+      mkdirSync(declarationDir, { recursive: true });
+      writeFileSync(
+        join(declarationDir, "config.json"),
+        JSON.stringify({ expression: "* * * * *" }),
+      );
+      writeFileSync(join(declarationDir, "index.md"), "Summarize the day.\n");
+    }
+    if (options.disabled) {
+      writeFileSync(join(dir, ".disabled"), "");
+    }
+  }
+
+  /** A declared row for `plugin:<pluginName>/digest`, armed or not. */
+  async function declaredRow(
+    pluginName: string,
+    enabled: boolean,
+  ): Promise<string> {
+    const job = await upsertDeclaredSchedule(`plugin:${pluginName}/digest`, {
+      name: `${pluginName}-digest`,
+      description: "Daily digest",
+      syntax: "cron",
+      expression: "* * * * *",
+      message: "Summarize the day.",
+      mode: "execute",
+      enabled,
+      definitionHash: `hash-${pluginName}`,
+    });
+    return job.id;
+  }
+
+  /** Stamp the engine's exhaust latch onto a row: off, spent, and last run. */
+  function latchAsCompleted(id: string): void {
+    getDb().run(
+      `UPDATE cron_jobs SET enabled = 0, next_run_at = 0, last_run_at = ${Date.now()} WHERE id = '${id}'`,
+    );
+  }
+
+  beforeEach(() => {
+    clearTables();
+    rmSync(pluginsDir, { recursive: true, force: true });
+  });
+  test("a user's own override outranks whatever the plugin's files say", async () => {
+    writePlugin("news", { declaration: "digest" });
+    const id = await declaredRow("news", true);
+    await setUserEnabled(id, false);
+
+    expect((await listed(id)).disarmReason).toBe("user_disabled");
+    expect((await fetched(id)).disarmReason).toBe("user_disabled");
+  });
+
+  test("a plugin that is gone from disk reads as removed", async () => {
+    const id = await declaredRow("news", false);
+
+    expect((await listed(id)).disarmReason).toBe("plugin_removed");
+    expect((await fetched(id)).disarmReason).toBe("plugin_removed");
+  });
+
+  test("a plugin carrying the .disabled sentinel reads as disabled", async () => {
+    writePlugin("news", { declaration: "digest", disabled: true });
+    const id = await declaredRow("news", false);
+
+    expect((await listed(id)).disarmReason).toBe("plugin_disabled");
+    expect((await fetched(id)).disarmReason).toBe("plugin_disabled");
+  });
+
+  test("a declaration dropped from a plugin that is still installed", async () => {
+    writePlugin("news");
+    const id = await declaredRow("news", false);
+
+    expect((await listed(id)).disarmReason).toBe("declaration_removed");
+    expect((await fetched(id)).disarmReason).toBe("declaration_removed");
+  });
+
+  test("a declaration still on disk means the plugin's files turned it off", async () => {
+    writePlugin("news", { declaration: "digest" });
+    const id = await declaredRow("news", false);
+
+    expect((await listed(id)).disarmReason).toBe("declaration_disabled");
+    expect((await fetched(id)).disarmReason).toBe("declaration_disabled");
+  });
+
+  test("an armed plugin row has no reason to give", async () => {
+    writePlugin("news", { declaration: "digest" });
+    const id = await declaredRow("news", true);
+
+    const row = await listed(id);
+    expect(row.enabled).toBe(true);
+    expect(row.disarmReason).toBeNull();
+    expect((await fetched(id)).disarmReason).toBeNull();
+  });
+
+  test("a run-to-completion row reads as finished, not paused", async () => {
+    writePlugin("news", { declaration: "digest" });
+    const id = await declaredRow("news", true);
+    latchAsCompleted(id);
+
+    const row = await listed(id);
+    expect(row.enabled).toBe(false);
+    expect(row.disarmReason).toBeNull();
+    expect((await fetched(id)).disarmReason).toBeNull();
+  });
+
+  test("a user-created schedule never carries one, off or on", async () => {
+    const job = await createSchedule({
+      name: "wt-imperative",
+      description: "d",
+      message: "do the thing",
+      mode: "execute",
+      enabled: false,
+      timezone: null,
+      expression: "* * * * *",
+      syntax: "cron",
+    });
+
+    const row = await listed(job.id);
+    expect(row.sourceKey).toBeNull();
+    expect(row.enabled).toBe(false);
+    expect(row.disarmReason).toBeNull();
+    expect((await fetched(job.id)).disarmReason).toBeNull();
   });
 });

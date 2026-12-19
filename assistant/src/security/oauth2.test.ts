@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { parseJsonRecord } from "../util/json.js";
 import {
+  exchangeCodeForTokens,
   type OAuth2Config,
   refreshOAuth2Token,
   startOAuth2Flow,
@@ -1370,5 +1372,68 @@ describe("refreshOAuth2Token retry behavior", () => {
     ).rejects.toThrow("OAuth2 token refresh failed");
 
     expect(fetchCallCount).toBe(4);
+  });
+});
+
+const CLAUDE_LIKE_CONFIG: OAuth2Config = {
+  ...BASE_OAUTH_CONFIG,
+  tokenExchangeBodyFormat: "json",
+  sendStateInTokenExchange: true,
+};
+
+describe("exchangeCodeForTokens — Claude JSON + state", () => {
+  test("Claude-like config posts a JSON body that includes state", async () => {
+    const result = await exchangeCodeForTokens(
+      CLAUDE_LIKE_CONFIG,
+      "auth-code",
+      "http://localhost:1234/callback",
+      "verifier-123",
+      "state-xyz",
+    );
+
+    expect(result.tokens.accessToken).toBe("test-access-token");
+    expect(lastTokenRequestHeaders.get("content-type")).toBe(
+      "application/json",
+    );
+    const body = parseJsonRecord(lastTokenRequestRawBody!);
+    expect(body).toMatchObject({
+      grant_type: "authorization_code",
+      code: "auth-code",
+      redirect_uri: "http://localhost:1234/callback",
+      code_verifier: "verifier-123",
+      state: "state-xyz",
+      client_id: "test-client-id",
+    });
+  });
+
+  test("state is omitted from the body when the provider hasn't opted in", async () => {
+    await exchangeCodeForTokens(
+      BASE_OAUTH_CONFIG, // no sendStateInTokenExchange
+      "auth-code",
+      "http://localhost:1234/callback",
+      "verifier-123",
+      "state-xyz",
+    );
+
+    // Default form encoding, and no state leaks into a non-opted-in provider.
+    expect(lastTokenRequestHeaders.get("content-type")).toBe(
+      "application/x-www-form-urlencoded",
+    );
+    const params = new URLSearchParams(lastTokenRequestRawBody!);
+    expect(params.get("state")).toBeNull();
+    expect(params.get("code")).toBe("auth-code");
+  });
+
+  test("opted-in provider still omits state when none is supplied", async () => {
+    await exchangeCodeForTokens(
+      CLAUDE_LIKE_CONFIG,
+      "auth-code",
+      "http://localhost:1234/callback",
+      "verifier-123",
+      // no state argument
+    );
+
+    const body = parseJsonRecord(lastTokenRequestRawBody!);
+    expect(body.state).toBeUndefined();
   });
 });
