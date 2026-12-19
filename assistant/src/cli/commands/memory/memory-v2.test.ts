@@ -10,7 +10,6 @@
  *   - `reembed-skills` calls `memory_v2_reembed_skills` synchronously.
  *   - IPC error paths return a non-zero exit code without throwing.
  */
-
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
@@ -22,6 +21,7 @@ import { z } from "zod";
 import { invalidateConfigCache } from "../../../config/loader.js";
 import { getWorkspaceDir } from "../../../util/layout.js";
 import { applyCommandHelp } from "../../lib/cli-command-help.js";
+import { runCliCommand } from "../__tests__/cli-test-harness.js";
 import { memoryHelp } from "./index.help.js";
 
 // ---------------------------------------------------------------------------
@@ -42,9 +42,6 @@ let mockIpcResult: {
   error?: string;
 } = { ok: true, result: { jobId: "job-123" } };
 
-/** Captured log output for assertion. */
-let logOutput: string[] = [];
-
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
@@ -54,20 +51,6 @@ mock.module("../../../ipc/cli-client.js", () => ({
     lastIpcCall = { method, params };
     return mockIpcResult;
   },
-}));
-
-const capture = (...args: unknown[]) => {
-  logOutput.push(args.map(String).join(" "));
-};
-const fakeLogger = {
-  info: capture,
-  warn: capture,
-  error: capture,
-  debug: () => {},
-};
-mock.module("../../../util/logger.js", () => ({
-  getLogger: () => fakeLogger,
-  getCliLogger: () => fakeLogger,
 }));
 
 // ---------------------------------------------------------------------------
@@ -85,52 +68,19 @@ const { registerMemoryValidateCommand } = await import("./memory-validate.js");
  * Build a fresh program with a `memory` parent and register the v2 subgroup
  * under it — mirroring how `registerMemoryCommand` wires the namespace.
  */
-function buildProgram(): Command {
-  const program = new Command();
-  program.exitOverride();
-  program.configureOutput({
-    writeErr: () => {},
-    writeOut: () => {},
-  });
+function register(program: Command) {
   const memory = program.command("memory");
   applyCommandHelp(memory, memoryHelp);
   registerMemoryV2Command(memory);
   registerMemoryValidateCommand(memory);
+}
+function buildProgram() {
+  const program = new Command();
+  register(program);
   return program;
 }
-
-async function runCommand(
-  args: string[],
-): Promise<{ stdout: string; exitCode: number }> {
-  const originalStdoutWrite = process.stdout.write.bind(process.stdout);
-  const originalStderrWrite = process.stderr.write.bind(process.stderr);
-  const stdoutChunks: string[] = [];
-
-  process.stdout.write = (chunk: unknown) => {
-    stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
-    return true;
-  };
-
-  process.stderr.write = () => true;
-
-  process.exitCode = 0;
-
-  try {
-    const program = buildProgram();
-    await program.parseAsync(["node", "assistant", ...args]);
-  } catch {
-    if (process.exitCode === 0) {
-      process.exitCode = 1;
-    }
-  } finally {
-    process.stdout.write = originalStdoutWrite;
-    process.stderr.write = originalStderrWrite;
-  }
-
-  const exitCode = process.exitCode ?? 0;
-  process.exitCode = 0;
-
-  return { exitCode, stdout: stdoutChunks.join("") };
+function runCommand(args: string[]) {
+  return runCliCommand(register, args);
 }
 
 // ---------------------------------------------------------------------------
@@ -140,7 +90,6 @@ async function runCommand(
 beforeEach(() => {
   lastIpcCall = null;
   mockIpcResult = { ok: true, result: { jobId: "job-123" } };
-  logOutput = [];
   process.exitCode = 0;
 });
 
@@ -204,9 +153,9 @@ describe("memory v2 reembed", () => {
   test("logs the returned jobId", async () => {
     mockIpcResult = { ok: true, result: { jobId: "reembed-abc" } };
 
-    await runCommand(["memory", "v2", "reembed"]);
+    const { stdout } = await runCommand(["memory", "v2", "reembed"]);
 
-    expect(logOutput.some((line) => line.includes("reembed-abc"))).toBe(true);
+    expect(stdout).toContain("reembed-abc");
   });
 
   test("exits with code 1 on IPC failure", async () => {
@@ -236,9 +185,9 @@ describe("memory v2 reembed-skills", () => {
   test("logs completion message on success", async () => {
     mockIpcResult = { ok: true, result: { reembedded: 7 } };
 
-    await runCommand(["memory", "v2", "reembed-skills"]);
+    const { stdout } = await runCommand(["memory", "v2", "reembed-skills"]);
 
-    expect(logOutput.some((line) => line.includes("complete"))).toBe(true);
+    expect(stdout).toContain("complete");
   });
 
   test("exits with code 1 on IPC failure", async () => {
@@ -268,11 +217,9 @@ describe("memory v2 activation", () => {
   test("logs the returned jobId", async () => {
     mockIpcResult = { ok: true, result: { jobId: "activation-abc" } };
 
-    await runCommand(["memory", "v2", "activation"]);
+    const { stdout } = await runCommand(["memory", "v2", "activation"]);
 
-    expect(logOutput.some((line) => line.includes("activation-abc"))).toBe(
-      true,
-    );
+    expect(stdout).toContain("activation-abc");
   });
 
   test("exits with code 1 on IPC failure", async () => {
@@ -320,20 +267,14 @@ describe("memory v2 validate", () => {
       },
     };
 
-    const { exitCode } = await runCommand(["memory", "v2", "validate"]);
+    const { exitCode, stdout } = await runCommand(["memory", "v2", "validate"]);
 
     expect(exitCode).toBe(0);
-    expect(logOutput.some((line) => line.includes("Pages: 49"))).toBe(true);
-    expect(logOutput.some((line) => line.includes("Edges: 166"))).toBe(true);
-    expect(
-      logOutput.some((line) => line.includes("Dangling links: none")),
-    ).toBe(true);
-    expect(
-      logOutput.some((line) => line.includes("Oversized pages: none")),
-    ).toBe(true);
-    expect(
-      logOutput.some((line) => line.includes("Parse failures: none")),
-    ).toBe(true);
+    expect(stdout).toContain("Pages: 49");
+    expect(stdout).toContain("Edges: 166");
+    expect(stdout).toContain("Dangling links: none");
+    expect(stdout).toContain("Oversized pages: none");
+    expect(stdout).toContain("Parse failures: none");
   });
 
   test("exits non-zero and prints violation lists when present", async () => {
@@ -352,16 +293,12 @@ describe("memory v2 validate", () => {
       },
     };
 
-    const { exitCode } = await runCommand(["memory", "v2", "validate"]);
+    const { exitCode, stdout } = await runCommand(["memory", "v2", "validate"]);
 
     expect(exitCode).toBe(1);
-    expect(
-      logOutput.some((line) =>
-        line.includes("people/alice → people/missing (links)"),
-      ),
-    ).toBe(true);
-    expect(logOutput.some((line) => line.includes("arcs/big-day"))).toBe(true);
-    expect(logOutput.some((line) => line.includes("people/broken"))).toBe(true);
+    expect(stdout).toContain("people/alice → people/missing (links)");
+    expect(stdout).toContain("arcs/big-day");
+    expect(stdout).toContain("people/broken");
   });
 
   test("exits with code 1 on IPC failure", async () => {
@@ -386,14 +323,12 @@ describe("memory validate (top-level, same report)", () => {
       },
     };
 
-    const { exitCode } = await runCommand(["memory", "validate"]);
+    const { exitCode, stdout } = await runCommand(["memory", "validate"]);
 
     expect(exitCode).toBe(0);
     expect(lastIpcCall!.method).toBe("memory_v2_validate");
-    expect(logOutput.some((line) => line.includes("Pages: 49"))).toBe(true);
-    expect(
-      logOutput.some((line) => line.includes("Dangling links: none")),
-    ).toBe(true);
+    expect(stdout).toContain("Pages: 49");
+    expect(stdout).toContain("Dangling links: none");
   });
 
   test("exits non-zero on violations, like the v2 spelling", async () => {
@@ -408,12 +343,10 @@ describe("memory validate (top-level, same report)", () => {
       },
     };
 
-    const { exitCode } = await runCommand(["memory", "validate"]);
+    const { exitCode, stdout } = await runCommand(["memory", "validate"]);
 
     expect(exitCode).toBe(1);
-    expect(
-      logOutput.some((line) => line.includes("a → missing (wikilink)")),
-    ).toBe(true);
+    expect(stdout).toContain("a → missing (wikilink)");
   });
 });
 

@@ -71,33 +71,6 @@ mock.module("../lib/open-browser.js", () => ({
   openInHostBrowser: (url: string) => mockOpenInHostBrowserFn(url),
 }));
 
-let stdoutLines: string[] = [];
-let stderrLines: string[] = [];
-
-mock.module("../../util/logger.js", () => ({
-  getCliLogger: () => ({
-    info: (...args: unknown[]) => {
-      stdoutLines.push(args.map(String).join(" "));
-    },
-    error: (...args: unknown[]) => {
-      stderrLines.push(args.map(String).join(" "));
-    },
-    warn: (...args: unknown[]) => {
-      stderrLines.push(args.map(String).join(" "));
-    },
-    debug: () => {},
-    trace: () => {},
-    fatal: () => {},
-  }),
-  getLogger: () =>
-    new Proxy<Record<string, unknown>>(
-      {},
-      {
-        get: () => () => {},
-      },
-    ),
-}));
-
 const { registerMcpCommand } = await import("./mcp.js");
 
 // ── Helpers ───────────────────────────────────────────────────────────
@@ -108,11 +81,15 @@ async function runMcp(
   subcommand: string,
   args: string[] = [],
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  stdoutLines = [];
-  stderrLines = [];
   process.exitCode = 0;
 
   const stdoutWrites: string[] = [];
+  const stderrWrites: string[] = [];
+  const origStderr = process.stderr.write;
+  process.stderr.write = (chunk: unknown) => {
+    stderrWrites.push(String(chunk));
+    return true;
+  };
   const origWrite = process.stdout.write.bind(process.stdout);
   const origExit = process.exit;
 
@@ -150,11 +127,12 @@ async function runMcp(
     }
   } finally {
     process.stdout.write = origWrite;
+    process.stderr.write = origStderr;
     process.exit = origExit;
   }
 
-  const stdout = [...stdoutLines, ...stdoutWrites].join("\n");
-  const stderr = stderrLines.join("\n");
+  const stdout = stdoutWrites.join("");
+  const stderr = stderrWrites.join("");
   return { stdout, stderr, exitCode: process.exitCode ?? 0 };
 }
 
@@ -526,10 +504,11 @@ describe("assistant mcp reload", () => {
       }),
     );
 
-    const { exitCode, stderr } = await runMcp("reload");
+    const { exitCode, stdout, stderr } = await runMcp("reload");
 
     expect(exitCode).toBe(0); // best-effort, not fatal
-    expect(stderr).toContain("Could not signal reload");
+    expect(stdout).toContain("Could not signal reload");
+    expect(stderr).toBe("");
   });
 });
 
@@ -554,8 +533,6 @@ describe("assistant mcp auth — IPC path", () => {
       }),
     );
     mockOpenInHostBrowserFn = mock((_url: string) => {});
-    stdoutLines = [];
-    stderrLines = [];
     process.exitCode = 0;
   });
 

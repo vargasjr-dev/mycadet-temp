@@ -10,12 +10,12 @@
  *   - `delete` refuses to run non-interactively without --force.
  *   - IPC error paths return a non-zero exit code without throwing.
  */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { Command } from "commander";
 
 import { applyCommandHelp } from "../../lib/cli-command-help.js";
+import { runCliCommand } from "../__tests__/cli-test-harness.js";
 import { memoryHelp } from "./index.help.js";
 
 // ---------------------------------------------------------------------------
@@ -36,9 +36,6 @@ let mockIpcResult: {
   error?: string;
   statusCode?: number;
 } = { ok: true, result: {} };
-
-/** Captured log output for assertion. */
-let logOutput: string[] = [];
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -62,20 +59,6 @@ mock.module("../../../ipc/cli-client.js", () => ({
   },
 }));
 
-const capture = (...args: unknown[]) => {
-  logOutput.push(args.map(String).join(" "));
-};
-const fakeLogger = {
-  info: capture,
-  warn: capture,
-  error: capture,
-  debug: () => {},
-};
-mock.module("../../logger.js", () => ({
-  log: fakeLogger,
-  getCliLogger: () => fakeLogger,
-}));
-
 // ---------------------------------------------------------------------------
 // Import module under test (after mocks)
 // ---------------------------------------------------------------------------
@@ -86,51 +69,18 @@ const { registerMemoryItemsCommand } = await import("./items.js");
 // Test helpers
 // ---------------------------------------------------------------------------
 
-function buildProgram(): Command {
-  const program = new Command();
-  program.exitOverride();
-  program.configureOutput({
-    writeErr: () => {},
-    writeOut: () => {},
-  });
+function register(program: Command) {
   const memory = program.command("memory");
   applyCommandHelp(memory, memoryHelp);
   registerMemoryItemsCommand(memory);
+}
+function buildProgram() {
+  const program = new Command();
+  register(program);
   return program;
 }
-
-async function runCommand(
-  args: string[],
-): Promise<{ stdout: string; exitCode: number }> {
-  const originalStdoutWrite = process.stdout.write.bind(process.stdout);
-  const originalStderrWrite = process.stderr.write.bind(process.stderr);
-  const stdoutChunks: string[] = [];
-
-  process.stdout.write = (chunk: unknown) => {
-    stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
-    return true;
-  };
-
-  process.stderr.write = () => true;
-
-  process.exitCode = 0;
-
-  try {
-    const program = buildProgram();
-    await program.parseAsync(["node", "assistant", ...args]);
-  } catch {
-    if (process.exitCode === 0) {
-      process.exitCode = 1;
-    }
-  } finally {
-    process.stdout.write = originalStdoutWrite;
-    process.stderr.write = originalStderrWrite;
-  }
-
-  const exitCode = process.exitCode ?? 0;
-  process.exitCode = 0;
-
-  return { exitCode, stdout: stdoutChunks.join("") };
+function runCommand(args: string[]) {
+  return runCliCommand(register, args);
 }
 
 const ITEM = {
@@ -152,7 +102,6 @@ const ITEM = {
 beforeEach(() => {
   lastIpcCall = null;
   mockIpcResult = { ok: true, result: { item: ITEM } };
-  logOutput = [];
   process.exitCode = 0;
 });
 
@@ -259,7 +208,7 @@ describe("memory items get", () => {
 
 describe("memory items create", () => {
   test("calls createMemoryItem with the assembled body", async () => {
-    const { exitCode } = await runCommand([
+    const { exitCode, stdout } = await runCommand([
       "memory",
       "items",
       "create",
@@ -282,7 +231,7 @@ describe("memory items create", () => {
         importance: 0.9,
       },
     });
-    expect(logOutput.join("\n")).toContain(ITEM.id);
+    expect(stdout).toContain(ITEM.id);
   });
 
   test("rejects out-of-range --importance before IPC", async () => {
@@ -339,7 +288,7 @@ describe("memory items update", () => {
   });
 
   test("requires at least one update flag", async () => {
-    const { exitCode } = await runCommand([
+    const { exitCode, stderr } = await runCommand([
       "memory",
       "items",
       "update",
@@ -347,7 +296,7 @@ describe("memory items update", () => {
     ]);
     expect(exitCode).toBe(1);
     expect(lastIpcCall).toBeNull();
-    expect(logOutput.join("\n")).toContain("At least one update flag");
+    expect(stderr).toContain("At least one update flag");
   });
 
   test("--status active is forwarded (restore path)", async () => {
@@ -391,7 +340,7 @@ describe("memory items update", () => {
 describe("memory items delete", () => {
   test("--force calls deleteMemoryItem without prompting", async () => {
     mockIpcResult = { ok: true, result: null };
-    const { exitCode } = await runCommand([
+    const { exitCode, stdout } = await runCommand([
       "memory",
       "items",
       "delete",
@@ -401,7 +350,7 @@ describe("memory items delete", () => {
     expect(exitCode).toBe(0);
     expect(lastIpcCall?.method).toBe("deleteMemoryItem");
     expect(lastIpcCall?.params).toEqual({ pathParams: { id: ITEM.id } });
-    expect(logOutput.join("\n")).toContain(`Deleted memory item: ${ITEM.id}`);
+    expect(stdout).toContain(`Deleted memory item: ${ITEM.id}`);
   });
 
   test("refuses non-interactive delete without --force", async () => {

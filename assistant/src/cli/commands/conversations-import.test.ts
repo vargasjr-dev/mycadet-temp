@@ -17,11 +17,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { Command } from "commander";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { requireObjectRecord } from "../../__tests__/helpers/require-object-record.js";
+import { runCliCommand } from "./__tests__/cli-test-harness.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -53,10 +53,6 @@ let mockIpcResult: {
 /** Whether exitFromIpcResult was called. */
 let exitFromIpcResultCalled = false;
 
-/** Log calls captured by the mocked logger. */
-let mockLogInfo: string[] = [];
-let mockLogError: string[] = [];
-
 // ---------------------------------------------------------------------------
 // Mocks (must be registered before importing the module under test)
 // ---------------------------------------------------------------------------
@@ -69,15 +65,6 @@ mock.module("../../ipc/cli-client.js", () => ({
   exitFromIpcResult: (_r: unknown) => {
     exitFromIpcResultCalled = true;
     process.exitCode = 1;
-  },
-}));
-
-mock.module("../logger.js", () => ({
-  log: {
-    info: (msg: string) => mockLogInfo.push(msg),
-    warn: () => {},
-    error: (msg: string) => mockLogError.push(msg),
-    debug: () => {},
   },
 }));
 
@@ -103,27 +90,12 @@ function makeTmpFile(content: string, filename = "import.json"): string {
   return filePath;
 }
 
-async function runCommand(args: string[]): Promise<{ exitCode: number }> {
-  process.exitCode = 0;
-  try {
-    const program = new Command();
-    program.exitOverride();
-    program.configureOutput({
-      writeErr: () => {},
-      writeOut: () => {},
-    });
+function runCommand(args: string[]) {
+  return runCliCommand((program) => {
     const conversations = program.command("conversations");
     applyCommandHelp(conversations, conversationsHelp);
     registerConversationsImportCommand(conversations);
-    await program.parseAsync(["node", "assistant", ...args]);
-  } catch {
-    if (process.exitCode === 0) {
-      process.exitCode = 1;
-    }
-  }
-  const exitCode = process.exitCode ?? 0;
-  process.exitCode = 0;
-  return { exitCode };
+  }, args);
 }
 
 // ---------------------------------------------------------------------------
@@ -134,8 +106,6 @@ beforeEach(() => {
   tmpDir = mkdtempSync(join(tmpdir(), "conv-import-test-"));
   lastIpcCall = null;
   exitFromIpcResultCalled = false;
-  mockLogInfo = [];
-  mockLogError = [];
   mockIpcResult = {
     ok: true,
     result: {
@@ -231,7 +201,7 @@ describe("conversations import — empty array", () => {
     const payload = { conversations: [] };
     const filePath = makeTmpFile(JSON.stringify(payload));
 
-    const { exitCode } = await runCommand([
+    const { exitCode, stdout } = await runCommand([
       "conversations",
       "import",
       "--file",
@@ -240,21 +210,23 @@ describe("conversations import — empty array", () => {
 
     expect(exitCode).toBe(0);
     expect(lastIpcCall).toBeNull();
-    expect(
-      mockLogInfo.some((m) => m.includes("No conversations to import")),
-    ).toBe(true);
+    expect(stdout).toContain("No conversations to import");
   });
 
   test("--json outputs JSON for empty array without calling IPC", async () => {
     const payload = { conversations: [] };
     const filePath = makeTmpFile(JSON.stringify(payload));
 
-    await runCommand(["conversations", "import", "--file", filePath, "--json"]);
+    const { stdout } = await runCommand([
+      "conversations",
+      "import",
+      "--file",
+      filePath,
+      "--json",
+    ]);
 
     expect(lastIpcCall).toBeNull();
-    const jsonOut = mockLogInfo.find((m) => m.startsWith("{"));
-    expect(jsonOut).toBeDefined();
-    const parsed = JSON.parse(jsonOut!);
+    const parsed = JSON.parse(stdout);
     expect(parsed.ok).toBe(true);
     expect(parsed.imported).toBe(0);
   });
@@ -268,7 +240,7 @@ describe("conversations import — invalid JSON", () => {
   test("does not call cliIpcCall for invalid JSON, sets exitCode=1", async () => {
     const filePath = makeTmpFile("this is not json");
 
-    const { exitCode } = await runCommand([
+    const { exitCode, stderr } = await runCommand([
       "conversations",
       "import",
       "--file",
@@ -277,18 +249,22 @@ describe("conversations import — invalid JSON", () => {
 
     expect(exitCode).toBe(1);
     expect(lastIpcCall).toBeNull();
-    expect(mockLogError.some((m) => m.includes("Error:"))).toBe(true);
+    expect(stderr).toContain("Error:");
   });
 
   test("--json outputs error JSON for invalid JSON", async () => {
     const filePath = makeTmpFile("{bad json}");
 
-    await runCommand(["conversations", "import", "--file", filePath, "--json"]);
+    const { stdout } = await runCommand([
+      "conversations",
+      "import",
+      "--file",
+      filePath,
+      "--json",
+    ]);
 
     expect(lastIpcCall).toBeNull();
-    const jsonOut = mockLogInfo.find((m) => m.startsWith("{"));
-    expect(jsonOut).toBeDefined();
-    const parsed = JSON.parse(jsonOut!);
+    const parsed = JSON.parse(stdout);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toBeDefined();
   });
@@ -380,7 +356,7 @@ describe("conversations import — validation errors", () => {
 
 describe("conversations import — file errors", () => {
   test("missing --file path sets exitCode=1", async () => {
-    const { exitCode } = await runCommand([
+    const { exitCode, stderr } = await runCommand([
       "conversations",
       "import",
       "--file",
@@ -389,7 +365,7 @@ describe("conversations import — file errors", () => {
 
     expect(exitCode).toBe(1);
     expect(lastIpcCall).toBeNull();
-    expect(mockLogError.some((m) => m.includes("File not found"))).toBe(true);
+    expect(stderr).toContain("File not found");
   });
 });
 
@@ -449,12 +425,16 @@ describe("conversations import — output formats", () => {
     };
     const filePath = makeTmpFile(JSON.stringify(payload));
 
-    await runCommand(["conversations", "import", "--file", filePath]);
+    const { stdout } = await runCommand([
+      "conversations",
+      "import",
+      "--file",
+      filePath,
+    ]);
 
-    const out = mockLogInfo.join("\n");
-    expect(out).toContain("Imported 3 conversation(s)");
-    expect(out).toContain("10 message(s)");
-    expect(out).toContain("Skipped 1");
+    expect(stdout).toContain("Imported 3 conversation(s)");
+    expect(stdout).toContain("10 message(s)");
+    expect(stdout).toContain("Skipped 1");
   });
 
   test("success with --json outputs structured JSON result", async () => {
@@ -477,11 +457,15 @@ describe("conversations import — output formats", () => {
     };
     const filePath = makeTmpFile(JSON.stringify(payload));
 
-    await runCommand(["conversations", "import", "--file", filePath, "--json"]);
+    const { stdout } = await runCommand([
+      "conversations",
+      "import",
+      "--file",
+      filePath,
+      "--json",
+    ]);
 
-    const jsonOut = mockLogInfo.find((m) => m.startsWith("{"));
-    expect(jsonOut).toBeDefined();
-    const parsed = JSON.parse(jsonOut!);
+    const parsed = JSON.parse(stdout);
     expect(parsed.ok).toBe(true);
     expect(parsed.imported).toBe(2);
     expect(parsed.messages).toBe(5);
@@ -509,9 +493,13 @@ describe("conversations import — output formats", () => {
     };
     const filePath = makeTmpFile(JSON.stringify(payload));
 
-    await runCommand(["conversations", "import", "--file", filePath]);
+    const { stdout } = await runCommand([
+      "conversations",
+      "import",
+      "--file",
+      filePath,
+    ]);
 
-    const out = mockLogInfo.join("\n");
-    expect(out).toContain("Failed: 1 conversation(s)");
+    expect(stdout).toContain("Failed: 1 conversation(s)");
   });
 });
