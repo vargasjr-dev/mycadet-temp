@@ -47,6 +47,7 @@ A single plugin can contribute several different kinds of behavior. Each surface
 | [Lifecycle hooks](references/hooks.md)     | `hooks/<name>.ts`       | Run code at fixed points in the Assistant's lifecycle to read or transform what flows through, and broadcast progress to the UI.                 |
 | [Skills](references/skills.md)             | `skills/<name>/`        | Directories of instructions and associated assets, scripts, and resources that the Assistant loads dynamically when relevant.                    |
 | [Model-visible tools](references/tools.md) | `tools/<name>.ts`       | Add new tools the model can call. Plugin tools land in the same catalog as built-in tools.                                                       |
+| [Binaries](references/binaries.md)         | `bin/<name>`            | Ship executables for the Bash tool and `assistant bash`. |
 | [MCP servers](references/mcp.md)           | `mcp.json`              | Declare MCP servers the assistant connects on install. Their tools land as `mcp__<id>__<tool>` alongside workspace-configured MCP tools.         |
 | [HTTP routes](references/routes.md)        | `routes/<path>.ts`      | Serve HTTP endpoints in the plugin's own `/x/plugins/<name>/` namespace (apps, local callers, and the handler behind public ingress).            |
 | [Channels](references/channels.md)         | `channels/ingress.json` | Declare public webhook and WebSocket routes that make the plugin a channel. The gateway verifies them and forwards to matching routes.           |
@@ -123,6 +124,7 @@ Once merged, users install by name: `assistant plugins install my-plugin`. The n
 
 - `references/plugins.md`: Directory layout, manifest fields, and the full `@mycadet/plugin-api` export surface.
 - `references/hooks.md`: Every lifecycle hook with its context fields, the agent loop diagram, resolution order, and a hook anatomy example.
+- `references/binaries.md`: Executable layout, command lookup and testing.
 - `references/tools.md`: Tool definition fields, the execute context, result shape, resolution order, and a tool anatomy example.
 - `references/skills.md`: Frontmatter reference, resolution order, and a skill anatomy example.
 - `references/mcp.md`: Root `mcp.json` declarations, transports, server ids, credentials, and risk defaults.

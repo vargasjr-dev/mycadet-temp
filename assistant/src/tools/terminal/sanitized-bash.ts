@@ -2,6 +2,8 @@
  * Spawn a shell command with the same sanitized environment the bash tool
  * forwards to tool-call subprocesses.
  *
+ * This is the local CLI runner, not a second model tool. The Bash tool
+ * in shell.ts adds conversation context, streaming and background jobs.
  * Used by `assistant bash` so a CLI invocation sees the same allowlisted
  * env, workspace cwd, and platform shell as a bash tool call, without
  * round-tripping through the assistant HTTP or IPC API.

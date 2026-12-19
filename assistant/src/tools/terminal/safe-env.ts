@@ -279,7 +279,8 @@ function appendUniquePathEntries(
 /** Only sandbox Bash and `assistant bash` should search plugin executables. */
 export function buildBashEnv(): Record<string, string> {
   const env = buildSanitizedEnv();
-  // Never replace the OS fallback search path with plugin-only directories.
+  // A minimal launcher can omit PATH. A plugin-only PATH would let a
+  // plugin supply the shell executable itself when spawn resolves "bash".
   if (!env.PATH) {
     return env;
   }
@@ -297,6 +298,8 @@ export function buildBashEnv(): Record<string, string> {
       ) {
         continue;
       }
+      // Discovery checks only the filename. A malformed install must not
+      // expose executables when its manifest fails to parse.
       readPluginManifest(dir);
       bins.push(bin);
     } catch {

@@ -142,6 +142,23 @@ export function ExtensibilityOverviewContent() {
                 </tr>
                 <tr className="border-b border-zinc-100 dark:border-zinc-800">
                   <td className="py-2 pr-4">
+                    <Link
+                      href="/docs/extensibility/binaries"
+                      className={linkClass}
+                    >
+                      Binaries
+                    </Link>
+                  </td>
+                  <td className="py-2 pr-4">
+                    <code>bin/&lt;name&gt;</code>
+                  </td>
+                  <td className="py-2">
+                    Expose a command to the Bash tool and{" "}
+                    <code>assistant bash</code>.
+                  </td>
+                </tr>
+                <tr className="border-b border-zinc-100 dark:border-zinc-800">
+                  <td className="py-2 pr-4">
                     <Link href={MCP_PAGE_URL} className={linkClass}>
                       MCP servers
                     </Link>

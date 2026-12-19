@@ -16,6 +16,7 @@ my-plugin/
 ├── hooks/                     # Lifecycle hooks, one per file
 │   ├── init.ts
 │   └── pre-model-call.ts
+├── bin/                       # Executables available to Bash
 ├── tools/                     # Model-visible tools, one per file
 │   └── example.ts
 ├── routes/                    # HTTP routes, served under /x/plugins/<name>/
