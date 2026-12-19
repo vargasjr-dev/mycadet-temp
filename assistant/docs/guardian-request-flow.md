@@ -178,8 +178,11 @@ with buttons, and the bell, banner, and push, show the ask alone.
    the parked tool returns and the turn continues.
 6. Lifecycle: answered elsewhere / timed out → the orphan sweep in
    `conversation-routes.ts` expires the row (voice rows, which carry
-   `callSessionId`, are exempt); daemon restart → boot's
-   `expire_interaction_bound`.
+   `callSessionId`, are exempt). After an assistant restart, decisions on
+   earlier questions and tool approvals are rejected immediately. The
+   60-second expiry sweep withdraws their cards and confirms expiry even
+   when their deadlines are still in the future. A gateway restart alone
+   leaves live interactions intact.
 
 ## Adding a new interactive request kind
 

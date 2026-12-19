@@ -24,7 +24,7 @@ type Logger = ReturnType<typeof getLogger>;
 
 const defaultLog = getLogger("call-recovery");
 
-export async function recoverCalls(): Promise<void> {
+export async function startTwilioProvider(): Promise<void> {
   if (!isDbOpen()) {
     return;
   }

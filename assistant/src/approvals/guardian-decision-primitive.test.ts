@@ -582,6 +582,28 @@ describe("applyGuardianDecision", () => {
 
   // ── Expired request ────────────────────────────────────────────────
 
+  test.each(["tool_approval", "pending_question"])(
+    "rejects a previous process's %s before the decision write even with TTL remaining",
+    async (kind) => {
+      const req = sim.seedRequest({
+        kind,
+        sourceConversationId: "conv-1",
+        guardianExternalUserId: "guardian-1",
+        guardianPrincipalId: TEST_PRINCIPAL_ID,
+        createdAt: Math.floor(performance.timeOrigin) - 1,
+        expiresAt: Date.now() + 60_000,
+      });
+      const result = await applyGuardianDecision({
+        requestId: req.id,
+        action: "approve_once",
+        actorContext: guardianActor(),
+      });
+      expect(result).toMatchObject({ applied: false, reason: "expired" });
+      expect(sim.state.decideCalls).toHaveLength(0);
+      expect(sim.getRequest(req.id)?.status).toBe("pending");
+    },
+  );
+
   test("rejects decision on expired request", async () => {
     const req = sim.seedRequest({
       kind: "tool_approval",
@@ -2550,6 +2572,22 @@ describe("routing invariant: kind-specific action sets in prompt mapping", () =>
 
   // Integration tests: verify listGuardianDecisionPrompts returns correct
   // action sets for each guardian request kind.
+
+  test("a restart hides old questions and keeps persistent requests visible", async () => {
+    const conversationId = "conv-restart";
+    for (const kind of ["pending_question", "access_request"]) {
+      sim.seedRequest({
+        kind,
+        sourceConversationId: conversationId,
+        guardianPrincipalId: TEST_PRINCIPAL_ID,
+        createdAt: 1,
+        expiresAt: Date.now() + 60_000,
+      });
+    }
+    const prompts = await listGuardianDecisionPrompts({ conversationId });
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]?.kind).toBe("access_request");
+  });
 
   test("access_request prompt text carries the invite-flow sentence and no decision directive", async () => {
     const convId = "conv-kind-access-request";

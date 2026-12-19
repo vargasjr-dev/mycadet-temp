@@ -494,24 +494,19 @@ describe("mutations", () => {
 });
 
 describe("expiry lifecycle", () => {
-  test("expireInteractionBoundGuardianRequests returns the expired count", async () => {
-    ipcResponse = { expired: 3 };
-    expect(await client.expireInteractionBoundGuardianRequests()).toBe(3);
-    expect(ipcCalls).toEqual([
-      { method: "guardian_requests_expire_interaction_bound", params: {} },
-    ]);
-  });
-
   test("listExpiredPendingGuardianRequests passes the limit and returns pending rows", async () => {
     const staleRow = makeWireRequest({ status: "pending" });
     ipcResponse = [staleRow];
-    expect(await client.listExpiredPendingGuardianRequests(50)).toEqual([
+    expect(await client.listExpiredPendingGuardianRequests(50, 1234)).toEqual([
       staleRow,
     ]);
     expect(ipcCalls).toEqual([
       {
         method: "guardian_requests_list_expired_pending",
-        params: { limit: 50 },
+        params: {
+          limit: 50,
+          assistantStartedAt: 1234,
+        },
       },
     ]);
   });

@@ -23,6 +23,7 @@ import {
   type FeedItemGuardianRequest,
   isPendingGuardianFeedItem,
 } from "../api/responses/home.js";
+import { hasGuardianRequestExpired } from "../approvals/guardian-request-expiry.js";
 import {
   getGuardianRequest,
   listGuardianRequests,
@@ -429,7 +430,8 @@ export async function reconcileGuardianFeedProjections(): Promise<void> {
   const pendingIds = new Set(pending.map((request) => request.id));
 
   const missing = pending.filter(
-    (request) => !itemsByRequestId.has(request.id),
+    (request) =>
+      !itemsByRequestId.has(request.id) && !hasGuardianRequestExpired(request),
   );
   if (missing.length > RECONCILE_BACKFILL_LIMIT) {
     log.warn(

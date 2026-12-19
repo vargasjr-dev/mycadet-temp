@@ -29,7 +29,6 @@ import {
   type DecideGuardianRequestIpcParams,
   type DecideGuardianRequestIpcResponse,
   DecideGuardianRequestIpcResponseSchema,
-  ExpireInteractionBoundIpcResponseSchema,
   GUARDIAN_REQUESTS_IPC_METHODS,
   GuardianRequestDeliveryListIpcResponseSchema,
   type GuardianRequestDeliveryWire,
@@ -197,23 +196,7 @@ export async function expireGuardianRequest(id: string): Promise<void> {
 }
 
 /**
- * Daemon-boot expiry: interaction-bound kinds die with the daemon's
- * in-memory pendingInteractions map. Persistent kinds are never touched
- * here, whatever their deadline; their expiry belongs to the sweep, whose
- * per-request confirmation keeps the fan-out recoverable. Returns the
- * expired count. Throws on any failure (fail-closed).
- */
-export async function expireInteractionBoundGuardianRequests(): Promise<number> {
-  const response = await callGateway(
-    GUARDIAN_REQUESTS_IPC_METHODS.expireInteractionBound,
-    {},
-    ExpireInteractionBoundIpcResponseSchema,
-  );
-  return response.expired;
-}
-
-/**
- * Bounded, read-only list of pending requests past their `expiresAt`,
+ * Bounded list of pending requests past their deadline or orphaned by restart,
  * oldest deadline first. Rows stay pending (and so stay listed) until the
  * sweep has run their expiry side effects and confirmed each with
  * `expireGuardianRequest`, which is what makes the fan-out recoverable
@@ -222,10 +205,11 @@ export async function expireInteractionBoundGuardianRequests(): Promise<number> 
  */
 export async function listExpiredPendingGuardianRequests(
   limit?: number,
+  assistantStartedAt?: number,
 ): Promise<GuardianRequestWire[]> {
   return callGateway(
     GUARDIAN_REQUESTS_IPC_METHODS.listExpiredPending,
-    { limit },
+    { limit, assistantStartedAt },
     GuardianRequestListIpcResponseSchema,
   );
 }

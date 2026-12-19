@@ -423,39 +423,20 @@ describe("guardian_requests_expire", () => {
   });
 });
 
-describe("guardian_requests_expire_interaction_bound", () => {
-  test("expires interaction-bound kinds unconditionally, never persistent kinds", async () => {
-    const toolApproval = await createRequest({
-      kind: "tool_approval",
-      toolName: "bash",
-    });
-    const pendingQuestion = await createRequest({ kind: "pending_question" });
-    const freshAccess = await createRequest({ expiresAt: FUTURE() });
-    // Past-deadline persistent rows wait for the sweep, whose per-request
-    // confirmation keeps their fan-out recoverable.
-    const staleAccess = await createRequest({ expiresAt: PAST() });
-
-    expect(await call(METHODS.expireInteractionBound, {})).toEqual({
-      expired: 2,
-    });
-    expect(getRequestRow(toolApproval.id)?.status).toBe("expired");
-    expect(getRequestRow(pendingQuestion.id)?.status).toBe("expired");
-    expect(getRequestRow(staleAccess.id)?.status).toBe("pending");
-    expect(getRequestRow(freshAccess.id)?.status).toBe("pending");
-  });
-
-  test("accepts the omitted-params call shape", async () => {
-    const toolApproval = await createRequest({
-      kind: "tool_approval",
-      toolName: "bash",
-    });
-
-    expect(await call(METHODS.expireInteractionBound)).toEqual({ expired: 1 });
-    expect(getRequestRow(toolApproval.id)?.status).toBe("expired");
-  });
-});
-
 describe("guardian_requests_list_expired_pending", () => {
+  test("an assistant restart includes orphaned interactions without expiring them before withdrawal", async () => {
+    const question = await createRequest({
+      kind: "pending_question",
+      expiresAt: FUTURE(),
+    });
+    const listed = GuardianRequestListIpcResponseSchema.parse(
+      await call(METHODS.listExpiredPending, {
+        assistantStartedAt: question.createdAt + 1,
+      }),
+    );
+    expect(listed.map((r) => r.id)).toEqual([question.id]);
+    expect(getRequestRow(question.id)?.status).toBe("pending");
+  });
   test("lists past-deadline pending requests without mutating them", async () => {
     const stale = await createRequest({ expiresAt: PAST() });
     const fresh = await createRequest({ expiresAt: FUTURE() });

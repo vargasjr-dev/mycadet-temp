@@ -14,7 +14,6 @@ import {
   DecideGuardianRequestIpcResponseSchema,
   deriveGuardianRequestSourceType,
   ExpireGuardianRequestIpcParamsSchema,
-  ExpireInteractionBoundIpcResponseSchema,
   GetGuardianRequestByCallSessionIpcParamsSchema,
   GetGuardianRequestByPendingQuestionIpcParamsSchema,
   GUARDIAN_REQUESTS_IPC_METHODS,
@@ -36,10 +35,10 @@ import {
 } from "../guardian-request-contract.js";
 
 describe("IPC method names", () => {
-  test("exposes 18 unique methods under the guardian_requests_ prefix", () => {
+  test("exposes 17 unique methods under the guardian_requests_ prefix", () => {
     const methods = Object.values(GUARDIAN_REQUESTS_IPC_METHODS);
-    expect(methods).toHaveLength(18);
-    expect(new Set(methods).size).toBe(18);
+    expect(methods).toHaveLength(17);
+    expect(new Set(methods).size).toBe(17);
     for (const method of methods) {
       expect(method).toMatch(/^guardian_requests_[a-z_]+$/);
     }
@@ -445,19 +444,13 @@ describe("expiry IPC schemas", () => {
     expect(
       ListExpiredPendingGuardianRequestsIpcParamsSchema.parse({
         now: 1_700_000_000_000,
+        assistantStartedAt: 100,
         limit: 50,
       }),
-    ).toEqual({ now: 1_700_000_000_000, limit: 50 });
+    ).toEqual({ now: 1_700_000_000_000, assistantStartedAt: 100, limit: 50 });
     expect(ListExpiredPendingGuardianRequestsIpcParamsSchema.parse({})).toEqual(
       {},
     );
-
-    expect(
-      ExpireInteractionBoundIpcResponseSchema.parse({ expired: 3 }),
-    ).toEqual({ expired: 3 });
-    expect(() =>
-      ExpireInteractionBoundIpcResponseSchema.parse({ expired: 3.5 }),
-    ).toThrow();
   });
 });
 

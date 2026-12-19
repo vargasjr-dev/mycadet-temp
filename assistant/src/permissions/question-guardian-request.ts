@@ -36,7 +36,7 @@ const log = getLogger("question-guardian-request");
  * requestIds this process promoted to a guardian request. Lets the prompt's
  * settle path expire the row without a gateway round-trip for the (common)
  * app-only questions that never promoted; a daemon restart loses the set, and
- * boot's interaction-bound expiry covers those rows instead.
+ * the expiry sweep withdraws the previous process's cards.
  */
 const promotedQuestionRequestIds = new Set<string>();
 
@@ -51,8 +51,7 @@ const promotedQuestionRequestIds = new Set<string>();
  * When the pipeline itself resolved the question the row is already decided:
  * the expire's status CAS misses and the post-expire status check skips
  * withdrawal (the decision primitive already withdrew on decide). Failures are
- * logged and swallowed; the periodic orphan sweep and boot expiry remain the
- * backstops.
+ * logged and swallowed. The periodic expiry sweep retries stale requests.
  */
 export function settlePromotedQuestionRequest(requestId: string): void {
   if (!promotedQuestionRequestIds.delete(requestId)) {

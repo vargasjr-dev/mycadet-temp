@@ -14,7 +14,7 @@ import {
   logDeadLetterEvent,
   NO_SID_GRACE_PERIOD_MS,
   reconcileCallsOnStartup,
-  recoverCalls,
+  startTwilioProvider,
 } from "./call-recovery.js";
 import {
   createCallSession,
@@ -227,7 +227,7 @@ describe("reconcileCallsOnStartup", () => {
 
     expect(listActiveCallLeases()).toHaveLength(1);
 
-    await recoverCalls();
+    await startTwilioProvider();
 
     expect(listActiveCallLeases()).toHaveLength(0);
   });

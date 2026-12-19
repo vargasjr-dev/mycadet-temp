@@ -57,14 +57,18 @@ const actualGatewayGuardianRequests =
   await import("../channels/gateway-guardian-requests.js");
 mock.module("../channels/gateway-guardian-requests.js", () => ({
   ...actualGatewayGuardianRequests,
-  listExpiredPendingGuardianRequests: async () => {
+  listExpiredPendingGuardianRequests: async (
+    _limit: number,
+    startedAt: number,
+  ) => {
     const now = Date.now();
     const stale: GuardianRequestWire[] = [];
     for (const row of gatewayRequests.values()) {
       if (
         row.status === "pending" &&
-        row.expiresAt !== null &&
-        row.expiresAt <= now
+        ((row.expiresAt !== null && row.expiresAt < now) ||
+          (row.createdAt < startedAt &&
+            (row.kind === "tool_approval" || row.kind === "pending_question")))
       ) {
         stale.push(row);
       }
@@ -264,6 +268,31 @@ describe("notifyExpiredGuardianRequest", () => {
 describe("sweep integration", () => {
   beforeEach(() => {
     gatewayRequests.clear();
+  });
+
+  test("withdraws orphaned cards before their deadline, leaving live and persistent requests pending", async () => {
+    const start = Math.floor(performance.timeOrigin);
+    for (const [id, kind, createdAt] of [
+      ["old", "tool_approval", start - 1],
+      ["live", "pending_question", start],
+      ["persistent", "access_request", start - 1],
+    ] as const) {
+      gatewayRequests.set(
+        id,
+        makeRequest({
+          id,
+          kind,
+          createdAt,
+          expiresAt: Date.now() + 60_000,
+          status: "pending",
+        }),
+      );
+    }
+    expect(await runGuardianExpirySweep()).toBe(1);
+    expect(withdrawCalls).toBe(1);
+    expect(gatewayRequests.get("old")?.status).toBe("expired");
+    expect(gatewayRequests.get("live")?.status).toBe("pending");
+    expect(gatewayRequests.get("persistent")?.status).toBe("pending");
   });
 
   test("expired access_request is transitioned and the requester is notified", async () => {

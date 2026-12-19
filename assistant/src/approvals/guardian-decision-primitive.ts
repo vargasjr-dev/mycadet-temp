@@ -48,6 +48,7 @@ import {
 import { getLogger } from "../util/logger.js";
 import { mintGrantFromDecision } from "./approval-primitive.js";
 import { withdrawGuardianRequestCards } from "./guardian-card-withdrawal.js";
+import { hasGuardianRequestExpired } from "./guardian-request-expiry.js";
 import {
   type ActorContext,
   type ChannelDeliveryContext,
@@ -368,7 +369,7 @@ export async function applyGuardianDecision(
   }
 
   // 2d. Check expiry
-  if (request.expiresAt && request.expiresAt < Date.now()) {
+  if (hasGuardianRequestExpired(request)) {
     log.info(
       {
         event: "canonical_decision_expired",

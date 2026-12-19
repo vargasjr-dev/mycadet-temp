@@ -7,7 +7,6 @@ import { guardianRequestDeliveries, guardianRequests } from "./schema.js";
 import {
   createDelivery,
   createGuardianRequest,
-  expireAllPendingInteractionBound,
   expireGuardianRequest,
   generateRequestCode,
   getByPendingQuestionId,
@@ -445,64 +444,29 @@ describe("resolveGuardianRequest", () => {
 });
 
 // ---------------------------------------------------------------------------
-// expireAllPendingInteractionBound
-// ---------------------------------------------------------------------------
-
-describe("expireAllPendingInteractionBound", () => {
-  test("expires interaction-bound kinds unconditionally", () => {
-    const toolApproval = createRequest({
-      kind: "tool_approval",
-      expiresAt: FUTURE(),
-    });
-    const pendingQuestion = createRequest({
-      kind: "pending_question",
-      expiresAt: FUTURE(),
-    });
-
-    expect(expireAllPendingInteractionBound()).toBe(2);
-    expect(getGuardianRequest(toolApproval.id)?.status).toBe("expired");
-    expect(getGuardianRequest(pendingQuestion.id)?.status).toBe("expired");
-  });
-
-  test("leaves persistent kinds untouched, whatever their deadline", () => {
-    // A past-deadline persistent row's expiry belongs to the sweep, whose
-    // per-request confirmation keeps its card-withdrawal and notice fan-out
-    // recoverable; flipping it here would strand those side effects.
-    const staleAccess = createRequest({
-      kind: "access_request",
-      expiresAt: PAST(),
-    });
-    const staleGrant = createRequest({
-      kind: "tool_grant_request",
-      expiresAt: PAST(),
-    });
-    const freshAccess = createRequest({
-      kind: "access_request",
-      expiresAt: FUTURE(),
-    });
-    const deadlineless = createRequest({ kind: "tool_grant_request" });
-
-    expect(expireAllPendingInteractionBound()).toBe(0);
-    expect(getGuardianRequest(staleAccess.id)?.status).toBe("pending");
-    expect(getGuardianRequest(staleGrant.id)?.status).toBe("pending");
-    expect(getGuardianRequest(freshAccess.id)?.status).toBe("pending");
-    expect(getGuardianRequest(deadlineless.id)?.status).toBe("pending");
-  });
-
-  test("leaves already-resolved requests untouched", () => {
-    const approved = createRequest({ kind: "tool_approval" });
-    updateGuardianRequest(approved.id, { status: "approved" });
-
-    expect(expireAllPendingInteractionBound()).toBe(0);
-    expect(getGuardianRequest(approved.id)?.status).toBe("approved");
-  });
-});
-
-// ---------------------------------------------------------------------------
 // listExpiredPendingGuardianRequests
 // ---------------------------------------------------------------------------
 
 describe("listExpiredPendingGuardianRequests", () => {
+  test("includes only pending interactions from before the assistant started", () => {
+    const tool = createRequest({ kind: "tool_approval", expiresAt: FUTURE() });
+    const question = createRequest({ kind: "pending_question" });
+    const resolved = createRequest({ kind: "tool_approval" });
+    updateGuardianRequest(resolved.id, { status: "approved" });
+    createRequest({ kind: "access_request", expiresAt: FUTURE() });
+    createRequest({ kind: "tool_grant_request" });
+    const startedAt = Math.max(Date.now(), question.createdAt) + 1;
+    expect(
+      listExpiredPendingGuardianRequests(Date.now(), 50, tool.createdAt),
+    ).toEqual([]);
+    const rows = listExpiredPendingGuardianRequests(Date.now(), 50, startedAt);
+    expect(rows.map((r) => r.id).sort()).toEqual([tool.id, question.id].sort());
+    expect(getGuardianRequest(tool.id)?.status).toBe("pending");
+    expect(
+      listExpiredPendingGuardianRequests(Date.now(), 1, startedAt),
+    ).toHaveLength(1);
+  });
+
   test("lists past-deadline pending rows and mutates nothing", () => {
     const stale1 = createRequest({ expiresAt: PAST() });
     const stale2 = createRequest({

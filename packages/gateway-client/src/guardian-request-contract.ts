@@ -46,6 +46,12 @@ export const GuardianRequestKindSchema = z.enum(GUARDIAN_REQUEST_KIND_VALUES);
 
 export type GuardianRequestKind = z.infer<typeof GuardianRequestKindSchema>;
 
+/** These requests lose their waiting interaction when the assistant exits. */
+export const INTERACTION_BOUND_KINDS: GuardianRequestKind[] = [
+  "tool_approval",
+  "pending_question",
+];
+
 const GUARDIAN_REQUEST_SOURCE_TYPE_VALUES = [
   "voice",
   "desktop",
@@ -176,7 +182,6 @@ export const GUARDIAN_REQUESTS_IPC_METHODS = {
   update: "guardian_requests_update",
   decide: "guardian_requests_decide",
   expire: "guardian_requests_expire",
-  expireInteractionBound: "guardian_requests_expire_interaction_bound",
   listExpiredPending: "guardian_requests_list_expired_pending",
   createDelivery: "guardian_requests_create_delivery",
   updateDelivery: "guardian_requests_update_delivery",
@@ -507,27 +512,6 @@ export type ExpireGuardianRequestIpcParams = z.infer<
 >;
 
 /**
- * Request for `guardian_requests_expire_interaction_bound` — daemon boot:
- * interaction-bound kinds (`tool_approval`, `pending_question`) die with the
- * daemon's in-memory pendingInteractions map, plus persistent kinds already
- * past their `expiresAt`. Never run on gateway restart.
- */
-export const ExpireInteractionBoundIpcParamsSchema = z.object({});
-
-export type ExpireInteractionBoundIpcParams = z.infer<
-  typeof ExpireInteractionBoundIpcParamsSchema
->;
-
-/** Response for `guardian_requests_expire_interaction_bound`. */
-export const ExpireInteractionBoundIpcResponseSchema = z.object({
-  expired: z.number().int(),
-});
-
-export type ExpireInteractionBoundIpcResponse = z.infer<
-  typeof ExpireInteractionBoundIpcResponseSchema
->;
-
-/**
  * Request for `guardian_requests_list_expired_pending` (`now` defaults
  * gateway-side; `limit` bounds the batch and is capped gateway-side).
  * Read-only: the rows stay `pending` until the daemon has run each one's
@@ -539,6 +523,8 @@ export type ExpireInteractionBoundIpcResponse = z.infer<
 export const ListExpiredPendingGuardianRequestsIpcParamsSchema = z.object({
   now: z.number().optional(),
   limit: z.number().optional(),
+  /** Include interactions created before this assistant process began. */
+  assistantStartedAt: z.number().optional(),
 });
 
 export type ListExpiredPendingGuardianRequestsIpcParams = z.infer<
