@@ -513,11 +513,13 @@ describe("delivery + destination IPC schemas", () => {
     const inScope = {
       requestId: "req-1",
       conversationId: "conv-1",
-      channel: "telegram",
     };
-    expect(GuardianRequestInScopeIpcParamsSchema.parse(inScope)).toEqual(
-      inScope,
-    );
+    expect(
+      GuardianRequestInScopeIpcParamsSchema.parse({
+        ...inScope,
+        channel: "telegram",
+      }),
+    ).toEqual(inScope);
     expect(
       GuardianRequestInScopeIpcResponseSchema.parse({ inScope: true }),
     ).toEqual({ inScope: true });
