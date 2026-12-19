@@ -5,7 +5,6 @@ import type { StopTask } from "@mycadet/shared/lifecycle";
 import { getCloudAssistantId } from "../config/env.js";
 import { resolveCloudProxyContext } from "../providers/cloud-proxy/context.js";
 import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
-import { ensureCesRecordsLoaded } from "../tools/credentials/metadata-store.js";
 import { getLogger } from "../util/logger.js";
 import { type CesSessionClient, createCesClient } from "./client.js";
 
@@ -37,10 +36,6 @@ let clientGeneration = 0;
  */
 export function initializeCesClient(): StopTask {
   const generation = ++clientGeneration;
-
-  // Synchronous credential lookups read the cache immediately. Start its
-  // first load here so the first tool call need not trigger it.
-  void ensureCesRecordsLoaded();
 
   // Snapshot the API key inside this promise (not before it) to avoid a
   // second resolveCloudProxyContext() after the handshake, which would read

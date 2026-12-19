@@ -184,7 +184,7 @@ function resetCesLoad(): void {
   _cesLoadGeneration += 1;
 }
 
-export function ensureCesRecordsLoaded(): Promise<void> {
+export function _ensureCesRecordsLoaded(): Promise<void> {
   if (_cesRecordsLoaded) {
     return Promise.resolve();
   }
@@ -242,7 +242,7 @@ async function loadCesRecords(generation: number): Promise<void> {
 }
 
 function touchCesCache(): void {
-  void ensureCesRecordsLoaded();
+  void _ensureCesRecordsLoaded();
 }
 
 // ---------------------------------------------------------------------------
@@ -380,6 +380,7 @@ export async function deleteCredentialMetadata(
   return deleted;
 }
 
+/** @internal Test-only: wait for the in-flight CES list to populate the cache. */
 /** @internal Test-only: drop the in-process cache and CES load state. */
 export function _resetCredentialMetadataCacheForTests(): void {
   _store.useMemory([]);
