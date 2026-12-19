@@ -23,7 +23,6 @@ import {
 import { startDiskPressureGuardForLifecycle } from "./daemon/disk-pressure-guard-lifecycle.js";
 import { startEventLoopWatchdog } from "./daemon/event-loop-watchdog.js";
 import { initializePlugins } from "./daemon/external-plugins-bootstrap.js";
-import { backfillSlackInjectionTemplates } from "./daemon/handlers/config-slack-channel.js";
 import { startResumeConversations } from "./daemon/interrupted-turn-reconciler.js";
 import { startOrphanReaper } from "./daemon/orphan-reaper.js";
 import { runProfilerSweep } from "./daemon/profiler-run-store.js";
@@ -397,15 +396,6 @@ async function initializeWorkspace(): Promise<void> {
         ),
       );
     });
-
-    // Backfill injection templates on Slack bot token credentials so the
-    // credential proxy can inject Authorization headers. Safe on every startup.
-    void backfillSlackInjectionTemplates().catch((err) =>
-      log.warn(
-        { err },
-        "Slack injection template backfill failed — continuing startup",
-      ),
-    );
   } // end if (dbReady)
 }
 
