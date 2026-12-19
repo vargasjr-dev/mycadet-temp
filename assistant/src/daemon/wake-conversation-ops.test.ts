@@ -4,12 +4,6 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 
-// persistWakeTriggerMessage syncs each row to the disk view and publishes a
-// sync invalidation; stub both so this unit test stays a pure DB round-trip
-// without touching the filesystem or the event hub.
-mock.module("../persistence/conversation-disk-view.js", () => ({
-  syncMessageToDisk: () => {},
-}));
 mock.module("../runtime/sync/resource-sync-events.js", () => ({
   publishConversationMessagesChanged: () => {},
 }));

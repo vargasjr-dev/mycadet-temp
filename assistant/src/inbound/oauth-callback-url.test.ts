@@ -12,18 +12,16 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { setConfig } from "../__tests__/helpers/set-config.js";
+
+setConfig("ingress", { publicBaseUrl: "https://direct.example" });
+
 const resolveCallbackUrl = mock(
   async () => "https://ingress.example/webhooks/oauth/callback",
 );
 
 mock.module("./cloud-callback-registration.js", () => ({
   resolveCallbackUrl,
-}));
-
-mock.module("./public-ingress-urls.js", () => ({
-  getOAuthCallbackUrl: () => "https://direct.example/webhooks/oauth/callback",
-  getMcpOAuthClientMetadataUrl: () =>
-    "https://direct.example/oauth/client-metadata.json",
 }));
 
 const {

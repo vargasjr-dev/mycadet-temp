@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { jsonObjectSchema } from "../../../../../__tests__/helpers/json-object-schema.js";
+import { _resetQdrantBreaker } from "../../../../../persistence/embeddings/qdrant-circuit-breaker.js";
 
 // Capture calls to embedAndUpsert so we can assert on targetType + payload.
 const embedAndUpsertCalls: Array<{
@@ -80,20 +81,14 @@ mock.module("../../../../../persistence/embeddings/qdrant-client.js", () => ({
   resolveQdrantUrl: () => "http://127.0.0.1:6333",
 }));
 
-// The circuit breaker is a thin wrapper; just call the function through.
-mock.module(
-  "../../../../../persistence/embeddings/qdrant-circuit-breaker.js",
-  () => ({
-    withQdrantBreaker: async <T>(fn: () => Promise<T>) => fn(),
-  }),
-);
-
 import {
   chunkPkbFile,
   deletePkbFilePoints,
   indexPkbFile,
   scanPkbFiles,
 } from "./pkb-index.js";
+
+beforeEach(_resetQdrantBreaker);
 
 describe("chunkPkbFile", () => {
   test("returns whole-file for small inputs", () => {
