@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "bun:test";
-import { mock } from "bun:test";
-import { beforeEach } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -10,6 +8,7 @@ import {
   TRUNCATION_MARKER,
 } from "../../context/post-turn-tool-result-truncation.js";
 import { Conversation } from "../../daemon/conversation.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import { resolveMessageContentBlocks } from "../../persistence/message-content-file.js";
 import {
   ContextWindowManager,
@@ -23,6 +22,8 @@ import {
   isUserTerminalHistoryError,
   repairHistory,
 } from "./history-repair.js";
+
+await initializeDb();
 
 describe("repairHistory", () => {
   test("no-op for valid histories", () => {
@@ -1866,10 +1867,6 @@ mock.module("../../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,
   getMessages: () => [],
-}));
-mock.module("../../persistence/attachments-store.js", () => ({
-  getAttachmentMetadataForMessage: () => [],
-  getAttachmentContent: () => null,
 }));
 mock.module("../../persistence/llm-request-log-store.js", () => ({
   recordRequestLog: () => {},

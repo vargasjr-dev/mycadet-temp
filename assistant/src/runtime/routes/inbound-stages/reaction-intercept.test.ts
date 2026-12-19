@@ -173,9 +173,6 @@ mock.module("./background-dispatch.js", () => ({
 mock.module("../../../daemon/process-message.js", () => ({
   processMessage: async () => ({ messageId: "turn-user-row" }),
 }));
-mock.module("../../../daemon/approval-generators.js", () => ({
-  createApprovalCopyGenerator: () => ({}),
-}));
 mock.module("../../../daemon/disk-pressure-guard.js", () => ({
   getDiskPressureStatus: () => ({ level: "ok" }),
 }));

@@ -71,14 +71,6 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 async function runCredentialsCommand(...args: string[]) {
-  mock.module("../../ipc/cli-client.js", () => ({
-    cliIpcCall: mockIpcCallFn,
-    exitFromIpcResult: mock((r: { error?: string }) => {
-      process.stderr.write((r.error ?? "Unknown error") + "\n");
-      process.exitCode = 10;
-    }),
-  }));
-
   const { registerCredentialsCommand } = await import("./credentials.js");
 
   const stdoutChunks: string[] = [];
