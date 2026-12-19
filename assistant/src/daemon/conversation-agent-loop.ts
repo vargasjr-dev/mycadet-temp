@@ -18,6 +18,7 @@ import type {
   PreparedModelCall,
 } from "../agent/loop.js";
 import { createAssistantMessage } from "../agent/message-types.js";
+import { USER_PROMPT_INTERACTION_KINDS } from "../api/events/interaction-resolved.js";
 import type { AssistantEvent } from "../api/index.js";
 import type {
   TurnChannelContext,
@@ -269,19 +270,6 @@ const FALLBACK_TURN_TRUST: TrustContext = {
 export type AssistantSurface = CurrentTurnSurface;
 
 /**
- * Interaction kinds that are a prompt posed to the user. The `host_*` kinds
- * are in-flight tool executions proxied to a client, which are the loop
- * waiting on a machine rather than on a person.
- */
-const USER_PROMPT_INTERACTION_KINDS = new Set([
-  "plugin",
-  "confirmation",
-  "acp_confirmation",
-  "question",
-  "secret",
-]);
-
-/**
  * Whether this turn handed control back to the user instead of delivering.
  *
  * True when something the turn put on screen still needs an answer once the
@@ -293,9 +281,10 @@ function turnEndedAwaitingUser(ctx: Conversation): boolean {
   if (hasBlockingPendingSurface(ctx)) {
     return true;
   }
-  return getPendingInteractionsByConversation(ctx.conversationId).some(
-    (interaction) => USER_PROMPT_INTERACTION_KINDS.has(interaction.kind),
-  );
+  // A durable draft can outlive many turns. Only live prompts park this turn.
+  return getPendingInteractionsByConversation(ctx.conversationId, {
+    liveOnly: true,
+  }).some((interaction) => USER_PROMPT_INTERACTION_KINDS.has(interaction.kind));
 }
 
 // ── abort watchdog ───────────────────────────────────────────────────

@@ -27,3 +27,7 @@ export const SyncChangedEventSchema = z.object({
 });
 
 export type SyncChangedEvent = z.infer<typeof SyncChangedEventSchema>;
+
+export function pendingInteractionsSyncTag(conversationId: string) {
+  return `conversation:${conversationId}:pending-interactions` as const;
+}

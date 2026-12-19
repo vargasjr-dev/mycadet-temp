@@ -1,10 +1,10 @@
 /**
- * Workspace registry. SQLite holds the shared listing and plugin decisions.
+ * Workspace registry. SQLite holds the shared listing and durable plugin requests.
  * Only the originating process owns live callbacks and timers for
  * confirmation, secret, host_bash, host_file, host_cu, host_browser, and
  * host_transfer interactions.
  *
- * Plugin requests keep their payload and one-shot response in SQLite.
+ * Plugin requests survive process exit and subsequent turns.
  * Other request types self-register with their full RPC lifecycle state
  * (resolve/reject callbacks, timer, abort detach):
  *
@@ -20,19 +20,28 @@
  * resolve the interaction.
  */
 
-import type { InteractionResolutionState } from "../api/events/interaction-resolved.js";
+import {
+  type InteractionResolutionState,
+  USER_PROMPT_INTERACTION_KINDS,
+} from "../api/events/interaction-resolved.js";
 import type { QuestionEntry } from "../api/events/question-request.js";
+import { pendingInteractionsSyncTag } from "../api/events/sync-changed.js";
 import type { UserDecision } from "../permissions/types.js";
 import { getLogger } from "../util/logger.js";
 import { assistantEventHub, broadcastMessage } from "./assistant-event-hub.js";
 import {
+  claimPlugin,
   clearOwnedPending,
+  finishPlugin,
   forgetPending,
   insertPending,
   pluginRequests,
-  settlePlugin,
 } from "./pending-store.js";
-import type { InteractionRequest } from "./plugin-interaction.js";
+import {
+  dispatchInteractionResponse,
+  type StoredInteraction,
+} from "./plugin-interaction.js";
+import { ConflictError } from "./routes/errors.js";
 
 const log = getLogger("pending-interactions");
 
@@ -89,31 +98,37 @@ export interface SecretDetails {
   allowOneTimeSend?: boolean;
 }
 
-export interface PendingInteraction {
+export type HostInteractionKind =
+  | "host_bash"
+  | "host_file"
+  | "host_cu"
+  | "host_browser"
+  | "host_transfer"
+  | "host_ui_snapshot";
+
+// Legacy prompts and detached RPCs can lack display details. A plugin
+// request always has a conversation and a complete, replayable payload.
+export type PendingInteraction = InteractionLifecycle &
+  (
+    | {
+        kind: "plugin";
+        conversationId: string;
+        pluginDetails: StoredInteraction;
+      }
+    | { kind: "confirmation"; confirmationDetails?: ConfirmationDetails }
+    | { kind: "acp_confirmation"; confirmationDetails?: ConfirmationDetails }
+    | { kind: "secret"; secretDetails?: SecretDetails }
+    | { kind: "question"; questionDetails?: QuestionDetails }
+    | { kind: HostInteractionKind }
+  );
+
+interface InteractionLifecycle {
   /**
    * Owning conversation, when the interaction was raised inside one. Absent
    * for interactions raised outside any conversation (e.g. the CLI
    * `credentials prompt` command), which resolve via {@link rpcResolve}.
    */
   conversationId?: string;
-  kind:
-    | "plugin"
-    | "confirmation"
-    | "secret"
-    | "question"
-    | "host_bash"
-    | "host_file"
-    | "host_cu"
-    | "host_browser"
-    | "host_transfer"
-    | "host_ui_snapshot"
-    | "acp_confirmation";
-  pluginDetails?: { request: InteractionRequest; expiresAt: number };
-  confirmationDetails?: ConfirmationDetails;
-  /** For a pending `question`: the full batched entries, so a history-load render can rehydrate the question card. */
-  questionDetails?: QuestionDetails;
-  /** For a pending `secret`: the public prompt metadata, so a cold load can rehydrate the secret prompt. */
-  secretDetails?: SecretDetails;
   /** For ACP permissions: resolves directly without a Conversation object. */
   directResolve?: (decision: UserDecision) => void;
   /** When set, the host_bash request should be routed to this specific client. */
@@ -155,12 +170,22 @@ export function register(
   interaction: PendingInteraction,
 ): void {
   if (interaction.kind === "plugin") {
-    if (!interaction.pluginDetails || !interaction.conversationId) {
-      throw new Error("Invalid plugin interaction");
-    }
     insertPending(requestId, interaction);
-    return;
+  } else {
+    registerLive(requestId, interaction);
   }
+  if (
+    interaction.conversationId &&
+    USER_PROMPT_INTERACTION_KINDS.has(interaction.kind)
+  ) {
+    broadcastMessage({
+      type: "sync_changed",
+      tags: [pendingInteractionsSyncTag(interaction.conversationId)],
+    });
+  }
+}
+
+function registerLive(requestId: string, interaction: PendingInteraction) {
   const targetConnectionId =
     interaction.targetConnectionId ??
     (interaction.targetClientId
@@ -195,14 +220,7 @@ export function resolvePendingInteraction(
 ): PendingInteraction | undefined {
   const interaction = pending.get(requestId);
   if (!interaction) {
-    const request = pluginRequests(undefined, requestId)[0];
-    if (
-      !request ||
-      !resolvePluginInteraction(requestId, request.conversationId, null, state)
-    ) {
-      return undefined;
-    }
-    return request;
+    return undefined;
   }
   pending.delete(requestId);
   try {
@@ -218,22 +236,37 @@ export function resolvePendingInteraction(
   return interaction;
 }
 
-export function resolvePluginInteraction(
+export async function resolvePluginInteraction(
   requestId: string,
   conversationId: string,
   text: string | null,
-  state: InteractionResolutionState = text === null ? "rejected" : "approved",
 ) {
-  if (!settlePlugin(requestId, conversationId, text)) {
+  const request = pluginRequests(conversationId, requestId)[0];
+  if (!request) {
     return false;
   }
-  emitResolved(requestId, { kind: "plugin", conversationId }, state);
+  if (!claimPlugin(requestId, conversationId)) {
+    throw new ConflictError("Interaction is already being resolved");
+  }
+  try {
+    await dispatchInteractionResponse(
+      requestId,
+      conversationId,
+      request.pluginDetails,
+      text,
+    );
+  } catch (error) {
+    finishPlugin(requestId, false);
+    throw error;
+  }
+  finishPlugin(requestId, true);
+  emitResolved(requestId, request, text === null ? "rejected" : "approved");
   return true;
 }
 
 function emitResolved(
   requestId: string,
-  interaction: PendingInteraction,
+  interaction: Pick<PendingInteraction, "kind" | "conversationId">,
   state: InteractionResolutionState,
 ): void {
   log.info(
@@ -274,6 +307,7 @@ export function get(requestId: string): PendingInteraction | undefined {
  */
 export function getByConversation(
   conversationId: string,
+  options?: { liveOnly?: boolean },
 ): Array<{ requestId: string } & PendingInteraction> {
   const results: Array<{ requestId: string } & PendingInteraction> = [];
   for (const [requestId, interaction] of pending) {
@@ -281,7 +315,9 @@ export function getByConversation(
       results.push({ requestId, ...interaction });
     }
   }
-  return [...results, ...pluginRequests(conversationId)];
+  return options?.liveOnly
+    ? results
+    : [...results, ...pluginRequests(conversationId)];
 }
 
 /**
@@ -309,9 +345,7 @@ export function removeByConversation(
   conversationId: string,
   state: InteractionResolutionState = "superseded",
 ): void {
-  for (const { requestId } of pluginRequests(conversationId)) {
-    resolvePluginInteraction(requestId, conversationId, null, state);
-  }
+  // Durable drafts belong to the conversation, not a single turn.
   // Snapshot keys to avoid mutation-during-iteration.
   for (const [requestId, interaction] of [...pending]) {
     if (

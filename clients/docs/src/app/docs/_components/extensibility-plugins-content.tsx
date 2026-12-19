@@ -58,17 +58,22 @@ const API_GROUPS: ApiGroup[] = [
         {
           name: "requestInteraction",
           kind: "value",
-          desc: "Pass a title, one textarea field with a name and initial value, and distinct accept and dismiss labels. The call uses the current conversation or a conversationId supplied in the second argument. You can also pass an AbortSignal and timeoutMs. The default timeout is two minutes.",
+          desc: "Queue a draft from a plugin hook, tool or bin entry point. Supply one textarea, distinct button labels and an acceptance command. A dismissal command is optional. The conversation comes from the environment or the conversationId option.",
         },
         {
           name: "InteractionRequest",
           kind: "type",
-          desc: "Plain text for the title, editable field and actions. The host renders these controls.",
+          desc: "Each button has a plain-text label. Its command is an argument array such as [\"gym\", \"lessons\", \"accept\"]. The host runs the named executable from the plugin’s bin directory without a shell.",
         },
         {
           name: "InteractionResult",
           kind: "type",
-          desc: "Check accepted before reading values by field name. Dismissal, cancellation and expiry return accepted false. An interaction never grants tool permissions.",
+          desc: "The request ID returned after registration. The caller can exit immediately. The request survives subsequent turns and restarts.",
+        },
+        {
+          name: "InteractionResponseContext",
+          kind: "type",
+          desc: "The command receives requestId, conversationId and accepted as JSON on standard input. Only acceptance includes edited values. Exit zero to complete. Failures and 30-second timeouts allow retry, so deduplicate writes by requestId.",
         },
       ],
     },

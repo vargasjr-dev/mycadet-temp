@@ -503,6 +503,7 @@ export type { LiveVoiceSessionCloseReason } from "../live-voice/live-voice-sessi
 export type { LiveVoiceServerFrame } from "../live-voice/protocol.js";
 export {
   type InteractionRequest,
+  type InteractionResponseContext,
   type InteractionResult,
   requestInteraction,
 } from "../runtime/plugin-interaction.js";

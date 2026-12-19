@@ -1,24 +1,36 @@
 # Guardian interactions
 
-Use `requestInteraction` when a Guardian needs to review or edit a draft before the plugin acts. The pending-interactions engine associates the request with the current conversation. In a hook or tool, pass the conversation ID from the invocation context if the process has no ambient conversation.
+Call `requestInteraction` from a plugin hook, tool, route or a Bun entry point under `bin/`. The host identifies the owner from the active plugin or the entry point. The current conversation takes precedence over the optional second argument `{ conversationId }`.
 
 ```ts
 import { requestInteraction } from "@mycadet/plugin-api";
 
-const decision = await requestInteraction({
+const { requestId } = await requestInteraction({
   title: "Save this note?",
   fields: [{ type: "textarea", name: "note", value: "Pack lunch" }],
-  accept: { label: "Save note" },
+  accept: { label: "Save note", command: ["fieldnotes", "save"] },
   dismiss: { label: "Discard" },
 });
+```
 
-if (decision.accepted) {
-  console.log(decision.values.note);
+The caller can exit as soon as registration returns. An outstanding draft survives later turns and daemon restarts. The request ID acknowledges registration only. Inspect outstanding requests with `assistant pending list --kind plugin`. Listings omit draft contents.
+
+The host runs the stored argument list directly in the plugin directory. The first item names an executable in the same plugin’s `bin/` directory. Remaining items are literal arguments. For example, `["fieldnotes", "save"]` invokes `bin/fieldnotes save`. Omit the dismissal command to discard without running anything.
+
+Read one JSON decision from standard input. An executable `bin/fieldnotes` could handle the save command as follows.
+
+```ts
+#!/usr/bin/env bun
+import type { InteractionResponseContext } from "@mycadet/plugin-api";
+import { saveNote } from "../lib/notes";
+
+if (process.argv[2] === "save") {
+  const decision: InteractionResponseContext = await Bun.stdin.json();
+  if (!decision.accepted) throw new Error("Expected an accepted note");
+  await saveNote(decision.requestId, decision.values.note);
 }
 ```
 
-The optional second argument accepts `conversationId`, `signal` and `timeoutMs` (default 120,000, maximum 1,800,000). An existing conversation in the process environment takes precedence. The calling process must stay alive until the result arrives.
+The input includes `requestId`, `conversationId` and `accepted`. Only acceptance includes edited `values`. Keep user input out of command arguments. Use distinct plain-text labels and one textarea with a nonempty initial value of up to 4,096 characters. Keep secrets out of the form.
 
-Use distinct plain-text labels and one textarea with a nonempty initial value of up to 4,096 characters. Only explicit acceptance returns an edited value. Dismissal, cancellation and expiry return `{ accepted: false }`. Treat this as input, never as a permission grant. Keep secrets out of the form.
-
-Inspect outstanding requests with `assistant pending list --kind plugin`. Listings omit draft contents.
+Exit zero after saving. A nonzero exit or 30-second timeout leaves the request open for retry. Key writes by request ID so retrying after a crash cannot duplicate a save.

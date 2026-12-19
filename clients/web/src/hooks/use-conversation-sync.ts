@@ -1,3 +1,5 @@
+import { USER_PROMPT_INTERACTION_KINDS } from "@mycadet/assistant-api";
+import { invalidatePendingInteractions } from "@/domains/chat/hooks/use-pending-interactions";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -75,6 +77,15 @@ export function useConversationSync(assistantId: string | null): void {
         );
         return;
 
+      case "interaction_resolved":
+        if (USER_PROMPT_INTERACTION_KINDS.has(event.kind)) {
+          void invalidatePendingInteractions(
+            queryClient,
+            assistantId,
+            event.conversationId,
+          );
+        }
+        return;
       case "conversation_title_updated":
         patchConversation(queryClient, assistantId, event.conversationId, {
           title: event.title,
@@ -83,13 +94,14 @@ export function useConversationSync(assistantId: string | null): void {
     }
   });
 
-  useBusSubscription("sse.opened", ({ cause }) => {
-    if (!assistantId) {
+  useBusSubscription("sse.opened", ({ cause, assistantId: openedId }) => {
+    if (!assistantId || assistantId !== openedId) {
       return;
     }
     if (cause === "fresh") {
       return;
     }
+    void invalidatePendingInteractions(queryClient, assistantId);
     scheduleConversationListRefetch(queryClient, assistantId, debounceTimerRef);
   });
 }
@@ -218,7 +230,13 @@ function handleConversationSyncTags(
       );
     } else {
       const parsed = parseConversationSyncTag(tag);
-      if (parsed?.resource === "metadata") {
+      if (parsed?.resource === "pending-interactions") {
+        void invalidatePendingInteractions(
+          queryClient,
+          assistantId,
+          parsed.conversationId,
+        );
+      } else if (parsed?.resource === "metadata") {
         scheduleUnreadCountRefetch(
           queryClient,
           assistantId,

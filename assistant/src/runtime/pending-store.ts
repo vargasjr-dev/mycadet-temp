@@ -4,13 +4,14 @@ import { Database } from "bun:sqlite";
 
 import { getDataDir } from "../util/layout.js";
 import type { PendingInteraction } from "./pending-interactions.js";
-import { interactionSchema } from "./plugin-interaction.js";
+import { storedInteractionSchema } from "./plugin-interaction.js";
 
-// This short-lived state belongs to the workspace, not the lifetime of a
+// Pending state belongs to the workspace, not the lifetime of a
 // daemon connection. Keep prompts and answers out of the diagnostic SELECT.
+const PENDING_DATABASE = "pending-interactions.sqlite";
 let connection: { path: string; db: Database } | undefined;
 function database() {
-  const path = join(getDataDir(), "pending-interactions.sqlite");
+  const path = join(getDataDir(), PENDING_DATABASE);
   if (connection?.path === path) {
     return connection.db;
   }
@@ -32,6 +33,11 @@ function database() {
 export function insertPending(requestId: string, entry: PendingInteraction) {
   const db = database();
   db.query("DELETE FROM interactions WHERE expiresAt <= ?").run(Date.now());
+  const confirmation =
+    entry.kind === "confirmation" || entry.kind === "acp_confirmation"
+      ? entry.confirmationDetails
+      : undefined;
+  const plugin = entry.kind === "plugin" ? entry.pluginDetails : undefined;
   const inserted = db
     .query(
       `INSERT INTO interactions
@@ -45,11 +51,11 @@ export function insertPending(requestId: string, entry: PendingInteraction) {
       requestId,
       entry.conversationId ?? null,
       entry.kind,
-      process.pid,
-      entry.confirmationDetails?.toolName ?? null,
-      entry.confirmationDetails?.riskLevel ?? null,
-      entry.pluginDetails ? JSON.stringify(entry.pluginDetails.request) : null,
-      entry.pluginDetails?.expiresAt ?? null,
+      plugin ? 0 : process.pid,
+      confirmation?.toolName ?? null,
+      confirmation?.riskLevel ?? null,
+      plugin ? JSON.stringify(plugin) : null,
+      null,
     );
   if (!inserted.changes) {
     throw new Error("Duplicate pending interaction");
@@ -58,12 +64,16 @@ export function insertPending(requestId: string, entry: PendingInteraction) {
 
 export function forgetPending(requestId: string) {
   database()
-    .query("DELETE FROM interactions WHERE requestId=? AND owner=?")
+    .query(
+      "DELETE FROM interactions WHERE requestId=? AND owner=? AND kind!='plugin'",
+    )
     .run(requestId, process.pid);
 }
 
 export function clearOwnedPending() {
-  database().query("DELETE FROM interactions WHERE owner=?").run(process.pid);
+  database()
+    .query("DELETE FROM interactions WHERE owner=? AND kind!='plugin'")
+    .run(process.pid);
 }
 
 type Summary = {
@@ -74,7 +84,7 @@ type Summary = {
   toolName: string | null;
   riskLevel: string | null;
 };
-const pending = "answer IS NULL AND (expiresAt IS NULL OR expiresAt > ?)";
+const pending = "answer IS NULL AND expiresAt IS NULL";
 function alive(pid: number) {
   if (pid === process.pid) {
     return true;
@@ -91,16 +101,16 @@ export function listPending() {
   const rows = database()
     .query<
       Summary,
-      [number]
+      []
     >(`SELECT requestId, conversationId, kind, owner, toolName, riskLevel FROM interactions WHERE ${pending} ORDER BY rowid`)
-    .all(Date.now());
+    .all();
   const live = new Map<number, boolean>();
   return rows.flatMap(
     ({ owner, requestId, conversationId, kind, toolName, riskLevel }) => {
-      if (!live.has(owner)) {
+      if (kind !== "plugin" && !live.has(owner)) {
         live.set(owner, alive(owner));
       }
-      return live.get(owner)
+      return kind === "plugin" || live.get(owner)
         ? [
             {
               requestId,
@@ -121,57 +131,54 @@ export function pluginRequests(conversationId?: string, requestId?: string) {
       {
         requestId: string;
         conversationId: string;
-        owner: number;
         prompt: string;
-        expiresAt: number;
       },
-      [number, string | null, string | null, string | null, string | null]
+      [string | null, string | null, string | null, string | null]
     >(
-      `SELECT requestId,conversationId,owner,prompt,expiresAt FROM interactions
+      `SELECT requestId,conversationId,prompt FROM interactions
       WHERE kind='plugin' AND ${pending} AND (? IS NULL OR conversationId=?) AND (? IS NULL OR requestId=?) ORDER BY rowid`,
     )
     .all(
-      Date.now(),
       conversationId ?? null,
       conversationId ?? null,
       requestId ?? null,
       requestId ?? null,
     );
-  return rows
-    .filter((row) => alive(row.owner))
-    .map((row) => ({
-      requestId: row.requestId,
-      conversationId: row.conversationId,
-      kind: "plugin" as const,
-      pluginDetails: {
-        request: interactionSchema.parse(JSON.parse(row.prompt)),
-        expiresAt: row.expiresAt,
-      },
-    }));
+  return rows.map((row) => ({
+    requestId: row.requestId,
+    conversationId: row.conversationId,
+    kind: "plugin" as const,
+    pluginDetails: storedInteractionSchema.parse(JSON.parse(row.prompt)),
+  }));
 }
 
-// Only the first response for the correct conversation can settle a live row.
-export function settlePlugin(
-  requestId: string,
-  conversationId: string,
-  text: string | null,
-) {
+// Durable requests start unowned. Claim only while invoking the handler.
+// A dead resolver's claim can be recovered by the next Guardian submission.
+export function claimPlugin(requestId: string, conversationId: string) {
+  const db = database();
+  const row = db
+    .query<
+      { owner: number },
+      [string, string]
+    >("SELECT owner FROM interactions WHERE requestId=? AND conversationId=? AND kind='plugin' AND expiresAt IS NULL")
+    .get(requestId, conversationId);
+  if (!row || (row.owner !== 0 && alive(row.owner))) {
+    return false;
+  }
   return (
-    database()
+    db
       .query(
-        `UPDATE interactions SET answer=?, prompt=NULL
-    WHERE requestId=? AND conversationId=? AND kind='plugin' AND ${pending}`,
+        "UPDATE interactions SET owner=? WHERE requestId=? AND conversationId=? AND kind='plugin' AND owner=?",
       )
-      .run(JSON.stringify(text), requestId, conversationId, Date.now())
-      .changes === 1
+      .run(process.pid, requestId, conversationId, row.owner).changes === 1
   );
 }
 
-export function readPluginAnswer(requestId: string) {
-  return database()
-    .query<
-      { answer: string | null },
-      [string, number]
-    >("SELECT answer FROM interactions WHERE requestId=? AND owner=? AND kind='plugin'")
-    .get(requestId, process.pid);
+export function finishPlugin(requestId: string, success: boolean) {
+  const operation = success
+    ? "DELETE FROM interactions"
+    : "UPDATE interactions SET owner=0";
+  database()
+    .query(`${operation} WHERE requestId=? AND owner=? AND kind='plugin'`)
+    .run(requestId, process.pid);
 }

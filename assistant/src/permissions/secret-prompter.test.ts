@@ -35,7 +35,9 @@ mock.module("../util/logger.js", () => ({
 // Capture broadcastMessage calls
 const broadcastedMessages: AssistantEvent[] = [];
 setBroadcastOverrideForTesting((msg: AssistantEvent) => {
-  broadcastedMessages.push(msg);
+  if (msg.type !== "sync_changed") {
+    broadcastedMessages.push(msg);
+  }
 });
 
 afterAll(() => setBroadcastOverrideForTesting());
