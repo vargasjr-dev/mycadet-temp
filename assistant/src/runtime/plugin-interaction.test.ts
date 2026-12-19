@@ -83,7 +83,7 @@ test("a separate plugin process and CLI share a single Guardian decision", async
         "plugin",
         "--json",
       ],
-      { encoding: "utf8" },
+      { encoding: "utf8", env: { ...process.env } },
     );
     expect(JSON.parse(cli)).toEqual([
       { requestId, conversationId, kind: "plugin" },
@@ -116,6 +116,7 @@ test("a separate plugin process and CLI share a single Guardian decision", async
     });
   } finally {
     child.kill();
+    await child.exited;
   }
 }, 10000);
 
