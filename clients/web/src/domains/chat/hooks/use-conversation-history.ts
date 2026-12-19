@@ -35,10 +35,8 @@ import {
 } from "@/domains/chat/utils/send-message-utils";
 import type { ChatError } from "@/domains/chat/types";
 import type { DisplayMessage } from "@/domains/chat/types/types";
-import {
-  getPendingInteractions,
-  type ConversationPendingInteractions,
-} from "@/domains/chat/api/interactions";
+import { pendingInteractionsQuery } from "./use-pending-interactions";
+import type { ConversationPendingInteractions } from "@/domains/chat/api/interactions";
 import { fetchSurfaceContent } from "@/domains/chat/api/surfaces";
 import {
   conversationHistoryQueryKey,
@@ -186,6 +184,11 @@ export function useConversationHistory({
    * subsumes the other.
    */
   const reconcileGenerationRef = useRef(0);
+  const lastPendingSnapshot = useRef<{
+    assistantId: string;
+    conversationId: string;
+    revision: number;
+  } | null>(null);
 
   const setIsLoadingHistory = useChatSessionStore.use.setIsLoadingHistory();
   const setTranscriptPagination =
@@ -442,12 +445,30 @@ export function useConversationHistory({
       // transient 5xx swallow it would hide a prompt the turn is still blocked
       // on. Everything below the question is skipped on failure, which is what
       // keeps the attention key untouched.
-      let interactions: ConversationPendingInteractions | null = null;
+      let interactions: ConversationPendingInteractions | null;
       try {
-        interactions = await getPendingInteractions(
+        const options = pendingInteractionsQuery(
           assistantId,
           requestedConversationId,
         );
+        // Share the initial read with the composer. A later history snapshot
+        // supersedes a read still in flight from a previous snapshot.
+        const previous = lastPendingSnapshot.current;
+        const revision = pagination.dataUpdatedAt;
+        lastPendingSnapshot.current = {
+          assistantId,
+          conversationId: requestedConversationId,
+          revision,
+        };
+        if (
+          previous?.assistantId === assistantId &&
+          previous.conversationId === requestedConversationId &&
+          previous.revision !== revision &&
+          queryClient.isFetching({ queryKey: options.queryKey })
+        ) {
+          void queryClient.cancelQueries({ queryKey: options.queryKey });
+        }
+        interactions = await queryClient.fetchQuery(options);
       } catch {
         interactions = null;
       }
@@ -546,6 +567,7 @@ export function useConversationHistory({
         // cannot report questions) reads as "nothing outstanding" and clears as
         // it always has.
         if (
+          !interactions.pendingPlugin &&
           !interactions.pendingSecret &&
           !interactions.pendingConfirmation &&
           !interactions.pendingQuestion &&

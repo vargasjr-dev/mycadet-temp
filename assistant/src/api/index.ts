@@ -631,7 +631,7 @@ export {
   SubagentUsageStatsSchema,
 } from "./events/subagent-status-changed.js";
 export {
-  pluginInteractionsSyncTag,
+  pendingInteractionsSyncTag,
   type SyncChangedEvent,
   SyncChangedEventSchema,
 } from "./events/sync-changed.js";

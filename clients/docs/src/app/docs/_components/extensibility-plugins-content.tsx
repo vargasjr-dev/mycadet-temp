@@ -58,7 +58,7 @@ const API_GROUPS: ApiGroup[] = [
         {
           name: "requestInteraction",
           kind: "value",
-          desc: "Pass a title, one textarea field with a name and initial value, and distinct accept and dismiss labels. The call uses the current conversation or a conversationId supplied in the second argument. You can also pass an AbortSignal and timeoutMs. The default timeout is two minutes.",
+          desc: "Queue a draft from a plugin hook, tool or bin entry point. Supply one textarea, distinct button labels and an action name for acceptance. An optional dismissal action can clean up the draft. The conversation comes from the environment or the conversationId option.",
         },
         {
           name: "InteractionRequest",
@@ -68,7 +68,12 @@ const API_GROUPS: ApiGroup[] = [
         {
           name: "InteractionResult",
           kind: "type",
-          desc: "Check accepted before reading values by field name. Dismissal, cancellation and expiry return accepted false. An interaction never grants tool permissions.",
+          desc: "The request ID returned after registration. The caller can exit immediately. The request survives subsequent turns and restarts.",
+        },
+        {
+          name: "InteractionResponseContext",
+          kind: "type",
+          desc: "Your hooks/interaction-response.ts default export receives the persisted action, requestId, conversationId and accepted flag. Only acceptance includes edited values. Make writes idempotent by requestId so a failed delivery can be retried.",
         },
       ],
     },

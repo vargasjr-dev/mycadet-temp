@@ -25,7 +25,6 @@ import { startEventLoopWatchdog } from "./daemon/event-loop-watchdog.js";
 import { initializePlugins } from "./daemon/external-plugins-bootstrap.js";
 import { startResumeConversations } from "./daemon/interrupted-turn-reconciler.js";
 import { startOrphanReaper } from "./daemon/orphan-reaper.js";
-import { startPluginInteractionWatcher } from "./daemon/plugin-interaction-watcher.js";
 import { startResourcePressureGuardForLifecycle } from "./daemon/resource-pressure-guard-lifecycle.js";
 import {
   exitDuringStartup,
@@ -139,7 +138,6 @@ async function main(): Promise<void> {
     startCliIpcServer,
     startConfiguredMcpServers,
     startConfigWatcher,
-    startPluginInteractionWatcher,
     startDiskPressureGuardForLifecycle,
     startResourcePressureGuardForLifecycle,
     startOrphanReaper,
