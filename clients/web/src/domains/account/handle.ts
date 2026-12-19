@@ -151,7 +151,7 @@ export async function checkAssistantHandleAvailable(
     throw new ApiError(
       response.status,
       response.status === 429
-        ? "Too many checks — try again in a moment."
+        ? "Too many checks. Try again in a moment."
         : extractErrorMessage(
             error,
             response,

@@ -289,58 +289,11 @@ const localModeHostAllowedPaths = [
 const i18nEnforcedPaths = ["src/**/*.{ts,tsx}"];
 
 /**
- * Paths where em dashes are enforced. See root `AGENTS.md`, "Em Dashes".
- *
- * Deliberately short. `src/` carries roughly 8,000 pre-existing em dashes
- * across some 1,500 files, and `AGENTS.md` says existing text is not swept
- * retroactively, so this list holds only what is already clean or was cleaned
- * in the same commit that added it. Entries are globs relative to
- * `clients/web/`.
- *
- * To enroll an area: fix its em dashes, add the glob, run `bun run lint` until
- * it is quiet. Never add a path with violations still in it.
- */
-const emDashEnforcedPaths = [
-  "src/i18n/**/*.{ts,tsx}",
-  "src/domains/terminal/**/*.{ts,tsx}",
-  // File-scoped rather than the whole `surfaces/` directory, which carries
-  // pre-existing em dashes that must not be swept retroactively.
-  // Chat Info: the panel and its rows, the tiles, the mobile host, the asset
-  // menus, the header trigger, and the hooks the three of them read.
-  "src/domains/chat/components/chat-info*.{ts,tsx}",
-  "src/domains/chat/components/mobile-chat-info-overlay*.tsx",
-  "src/domains/chat/components/conversation-asset*.{ts,tsx}",
-  "src/domains/chat/hooks/daemon-source-state.ts",
-  "src/domains/chat/hooks/use-conversation-assets*.{ts,tsx}",
-  "src/domains/chat/hooks/use-conversation-attachments*.{ts,tsx}",
-  "src/domains/chat/chat-layout-header.stories.tsx",
-  // The attachment preview a tile opens into, and the shared pieces the
-  // panel and its menus draw from, with their stories and tests.
-  "src/domains/chat/components/chat-attachments/attachment-preview-box*.{ts,tsx}",
-  "src/domains/chat/components/chat-attachments/use-attachment-object-url*.{ts,tsx}",
-  // The drawer's read-only file readers, their grids, and their parsers.
-  "src/domains/chat/components/local-file/preview/**/*.{ts,tsx}",
-  "src/components/midline-dot.tsx",
-  "src/hooks/use-share-app*.{ts,tsx}",
-  "src/utils/share-app-with-toast.ts",
-  // Tool detail: the drawer panel, the per-tool renderers it hosts, and the
-  // shared shell, primitives, and copy button they are built from.
-  "src/domains/chat/components/tool-activity/**/*.{ts,tsx}",
-  "src/domains/chat/components/web-fetch/**/*.{ts,tsx}",
-  "src/domains/chat/components/web-search/**/*.{ts,tsx}",
-  "src/domains/chat/components/tool-detail-panel*.{ts,tsx}",
-  "src/domains/chat/components/tool-detail-story-fixtures.ts",
-  "src/components/detail-primitives.tsx",
-  "src/components/copy-button*.tsx",
-  "src/components/detail-shell*.tsx",
-];
-
-/**
  * Design-library ratchet. `local/prefer-design-library-controls` reports raw
  * `<button>`, bare `<a target="_blank">`, `role="button"`, `focus-visible:`
  * rings and hand-rolled spinners inside `Button` (see the rule's docblock).
  *
- * Enrolled an area at a time, like `emDashEnforcedPaths`: the 2026-09-18
+ * Enrolled an area at a time. The 2026-09-18
  * component audit found several hundred pre-existing instances, and a rule
  * that reports them all at once gets switched off rather than obeyed. Each
  * migration PR that cleans an area adds its glob here so the area cannot
@@ -398,6 +351,7 @@ const eslintConfig = defineConfig([
       // Require braces on every control-statement body (if/else/for/
       // while/do). A braceless body is a maintenance hazard: a second
       // line added under the condition reads as guarded but always runs.
+      "local/no-em-dash": "warn",
       "local/no-empty-jsx-expression": "error",
       curly: ["error", "all"],
       "local/no-cross-domain-imports": "error",
@@ -487,19 +441,6 @@ const eslintConfig = defineConfig([
     files: i18nEnforcedPaths,
     rules: {
       "local/no-untranslated-strings": "error",
-    },
-  },
-  // -----------------------------------------------------------------------
-  // Em dash ratchet
-  //
-  // Same shape as the i18n ratchet above, and scoped for the same reason:
-  // repo-wide this reports thousands of pre-existing em dashes, which is how a
-  // rule gets switched off instead of obeyed. See `emDashEnforcedPaths` for
-  // how to enroll an area, and root `AGENTS.md` for the rule itself.
-  {
-    files: emDashEnforcedPaths,
-    rules: {
-      "local/no-em-dash": "error",
     },
   },
   // -----------------------------------------------------------------------

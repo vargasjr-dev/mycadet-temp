@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// sanitizeDisplayMessages — single home for "this shouldn't be necessary,
+// sanitizeDisplayMessages - single home for "this shouldn't be necessary,
 // but is" frontend cleanup applied to DisplayMessage[] before the transcript
 // renders.
 //
