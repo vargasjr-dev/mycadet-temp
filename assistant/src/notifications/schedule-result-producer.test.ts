@@ -244,7 +244,7 @@ describe("emitScheduleResultNotification", () => {
     expect(emitCalls[0].sourceEventName).toBe("schedule.result");
     expect(emitCalls[0].sourceChannel).toBe("scheduler");
     // The run's conversation is the deep-link target and what earns the
-    // home-feed mirror.
+    // notification-inbox mirror.
     expect(emitCalls[0].sourceContextId).toBe(CONVERSATION_ID);
     expect(emitCalls[0].contextPayload.requestedTitle).toBe("Morning briefing");
     expect(emitCalls[0].contextPayload.requestedMessage).toBe(

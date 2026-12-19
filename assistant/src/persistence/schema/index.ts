@@ -76,6 +76,8 @@ import {
   notificationDecisions,
   notificationDeliveries,
   notificationEvents,
+  notificationInbox,
+  notificationInboxState,
   notificationPreferences,
 } from "./notifications.js";
 import { oauthApps, oauthConnections, oauthProviders } from "./oauth.js";
@@ -141,6 +143,8 @@ export const schema = {
   notificationDecisions,
   notificationDeliveries,
   notificationEvents,
+  notificationInbox,
+  notificationInboxState,
   notificationPreferences,
   oauthApps,
   oauthConnections,

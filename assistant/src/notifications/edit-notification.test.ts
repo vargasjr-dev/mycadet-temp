@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { FeedItem } from "../api/responses/home.js";
+import { FeedItem } from "../api/responses/notification-inbox.js";
+import { getDb, resetDb } from "../persistence/db-connection.js";
+import { migrateNotificationInbox } from "../persistence/migrations/392-notification-inbox.js";
 import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
@@ -12,7 +14,7 @@ import type { NotificationDeliveryRow } from "./deliveries-store.js";
 
 // ── Module mocks ───────────────────────────────────────────────────────
 //
-// The home-feed writer is deliberately NOT mocked: these tests exercise
+// The notification-inbox writer is deliberately NOT mocked: these tests exercise
 // the real on-disk patch semantics through a temp workspace so the
 // "an empty title never clears the field" guarantee is covered end to
 // end. Only the sqlite-backed stores, the broadcaster, and the SSE hub
@@ -67,7 +69,7 @@ mock.module("../persistence/conversation-crud.js", () => ({
   updateMessageContent: (messageId: string, content: string) => {
     messageRewrites.push({ messageId, content });
   },
-  // Pulled in by `home-feed-side-effect`, which this module imports for the
+  // Pulled in by `inbox-projection`, which this module imports for the
   // owned-message rewrite. The write paths never run under an edit.
   addMessage: async () => ({ id: "msg-unused" }),
   getConversation: () => null,
@@ -109,7 +111,8 @@ mock.module("./emit-signal.js", () => ({
   }),
 }));
 
-const { appendFeedItem, readHomeFeed } = await import("../home/feed-writer.js");
+const { appendFeedItem, readNotificationInbox } =
+  await import("./inbox-store.js");
 const { editNotification, normalizeFeedItemId, feedItemIdToSignalId } =
   await import("./edit-notification.js");
 
@@ -164,7 +167,7 @@ function makeDelivery(
 }
 
 function readItem(id = FEED_ITEM_ID): FeedItem | undefined {
-  return readHomeFeed().items.find((item) => item.id === id);
+  return readNotificationInbox().items.find((item) => item.id === id);
 }
 
 let workspaceDir: string;
@@ -174,6 +177,8 @@ beforeEach(() => {
   workspaceDir = mkdtempSync(join(tmpdir(), "cadet-edit-notif-"));
   origWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
   process.env.CADET_WORKSPACE_DIR = workspaceDir;
+  resetDb();
+  migrateNotificationInbox(getDb());
   decisionRow = null;
   deliveryRows = [];
   renderedCopyPatches.length = 0;
@@ -188,6 +193,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetDb();
   if (origWorkspaceDir === undefined) {
     delete process.env.CADET_WORKSPACE_DIR;
   } else {

@@ -98,7 +98,7 @@ export function skillUpdateReceiptDedupeKey(jobId: string): string {
 }
 
 /**
- * The `sourceContextId` a receipt is announced with. The home feed's "Go to
+ * The `sourceContextId` a receipt is announced with. The notification inbox's "Go to
  * Conversation" and the cadet delivery's body append both resolve it to a
  * conversation, so a receipt whose rewrites all came from one conversation
  * names it; one spanning several, or with a rewrite of unknown lineage,
@@ -280,7 +280,7 @@ export async function skillUpdateReceiptJob(
   const [onlySkillId] = skillIds;
   const result = await emitNotificationSignal({
     // A tool's work reported after the fact, not the scheduler's:
-    // `home-feed-side-effect` derives `fromAssistant` from the channel.
+    // `inbox-projection` derives `fromAssistant` from the channel.
     sourceChannel: "assistant_tool",
     sourceContextId: skillUpdateReceiptSourceContextId(job.id, entries),
     sourceEventName: "activity.complete",

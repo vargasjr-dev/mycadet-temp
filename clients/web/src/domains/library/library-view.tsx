@@ -4,7 +4,7 @@
  *
  * Thin orchestrator: composes the data-fetching hook, delegates rendering
  * to focused sub-components, and owns action callbacks inline (per the
- * domains/home/ pattern — callbacks stay inline when they are single-consumer
+ * domains/notifications/ pattern — callbacks stay inline when they are single-consumer
  * and don't involve data-fetching composition).
  */
 

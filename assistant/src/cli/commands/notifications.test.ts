@@ -525,7 +525,7 @@ describe("notifications list", () => {
     };
   }
 
-  test("list calls list_home_feed and returns empty payload", async () => {
+  test("list calls list_notification_inbox and returns empty payload", async () => {
     ipcResponse = { ok: true, result: emptyPayload };
 
     const { parsed, exitCode } = await runCommand(["list"]);
@@ -536,7 +536,7 @@ describe("notifications list", () => {
     expect(parsed.total).toBe(0);
 
     expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0].method).toBe("list_home_feed");
+    expect(ipcCalls[0].method).toBe("list_notification_inbox");
   });
 
   test("list help disambiguates Cadet notifications from email inboxes", async () => {
@@ -548,7 +548,7 @@ describe("notifications list", () => {
 
     expect(exitCode).toBe(0);
     const normalizedHelp = stdout.replace(/\s+/g, " ");
-    expect(normalizedHelp).toContain("Cadet Home feed");
+    expect(normalizedHelp).toContain("Cadet notification inbox");
     expect(normalizedHelp).toContain("does not read email inboxes");
     expect(normalizedHelp).toContain("Gmail");
     expect(normalizedHelp).toContain("Outlook");

@@ -121,7 +121,7 @@ export interface PairingOptions {
  * Passive cadet notifications (those without `requiresConversation`) never
  * reach that order. They create nothing, and instead append their body to the
  * producing conversation named by `sourceContextId` when it resolves, since
- * that is the row the home feed's "Go to Conversation" button already targets.
+ * that is the row the notification inbox's "Go to Conversation" button already targets.
  * The returned `conversationId` is that producing conversation, with
  * `createdNewConversation` false.
  *
@@ -158,7 +158,7 @@ export async function pairDeliveryWithConversation(
     // A channel-delivered guardian-request approval card (tool
     // approvals, questions, and access requests alike) is a delivery
     // projection of a canonical guardian request, not conversation
-    // content: its in-app homes are the home-feed "Needs attention"
+    // content: its in-app homes are the notification-inbox "Needs attention"
     // item and the source conversation's card (the cadet delivery,
     // which still pairs below). Pairing a channel card here would
     // either write it into the guardian's bound chat transcript or
@@ -208,7 +208,7 @@ export async function pairDeliveryWithConversation(
     // broadcaster falls back to `sourceContextId` for the cadet deep link.
     // The client suppresses the banner outright when that conversation is
     // already on screen, leaving the transcript as the only place the
-    // notification can appear. The home feed aims its "Go to Conversation"
+    // notification can appear. The notification inbox aims its "Go to Conversation"
     // button at the same row whenever it mirrors the signal.
     //
     // Reply and explicit background completions have their result persisted.
@@ -229,7 +229,7 @@ export async function pairDeliveryWithConversation(
       };
     }
 
-    // This is deliberately not gated on home-feed eligibility: a signal the
+    // This is deliberately not gated on notification-inbox eligibility: a signal the
     // feed declines to mirror still reaches the user through the banner, and
     // this row is what makes that landing honest.
     if (strategy === "start_new_conversation" && !signal.requiresConversation) {
@@ -696,8 +696,8 @@ async function resolveChannelDeliveryHome(params: {
  * Append a delivered notification body to the conversation that produced it.
  *
  * Passive notifications never materialize a conversation of their own, so the
- * home feed points "Go to Conversation" at the producing conversation
- * (`resolveHomeFeedMirror` prefers `sourceContextId`). Writing the body there
+ * notification inbox points "Go to Conversation" at the producing conversation
+ * (`resolveNotificationInboxMirror` prefers `sourceContextId`). Writing the body there
  * makes that button truthful: whenever it renders, the conversation it opens
  * contains the notification the user tapped.
  *
@@ -707,7 +707,7 @@ async function resolveChannelDeliveryHome(params: {
  *
  * This covers cadet deliveries only, since no other channel takes the
  * passive branch. A signal routed away from cadet still gets a card, so
- * `writeHomeFeedItemForSignal` writes the body itself when no cadet
+ * `writeNotificationInboxItemForSignal` writes the body itself when no cadet
  * conversation was paired. Between them the button holds whatever the
  * routing was, and only one of the two ever writes.
  *

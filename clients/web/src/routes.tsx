@@ -9,7 +9,7 @@ import { useEffect } from "react";
 import { RootLayout } from "@/root-layout";
 import { ChatLayout } from "@/domains/chat/chat-layout";
 import { ChatPage } from "@/domains/chat/chat-page";
-import { NotificationsBell } from "@/domains/home/components/notifications-bell";
+import { NotificationsBell } from "@/domains/notifications/components/notifications-bell";
 import { NotFound } from "@/components/not-found";
 import { RouteErrorBoundary } from "@/components/route-error-boundary";
 import { RootHydrateFallback } from "@/components/root-hydrate-fallback";
@@ -60,8 +60,8 @@ function AdvancedSettingsRedirect() {
 }
 
 /**
- * ChatLayout with its cross-domain header chrome injected. The bell is home
- * domain (it renders the home feed), the suggestions pill is activation
+ * ChatLayout with its cross-domain header chrome injected. The bell is in the notifications
+ * domain, the suggestions pill is activation
  * domain, and the layout is chat domain, so the composition happens here at
  * the route level and no domain imports another (see STYLE_GUIDE.md, Shared UI
  * components).
@@ -572,7 +572,7 @@ export const routeTree = [
                     path: "home",
                     lazy: {
                       Component: () =>
-                        import("@/domains/home/activity-redirect-page").then(
+                        import("@/domains/notifications/activity-redirect-page").then(
                           (m) => m.ActivityRedirectPage,
                         ),
                     },

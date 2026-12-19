@@ -116,8 +116,8 @@ export async function emitScheduleResultNotification(
       sourceEventName: "schedule.result",
       sourceChannel: "scheduler",
       // The run's conversation: the deep-link target, and what tells
-      // `resolveHomeFeedMirror` this is a background conversation worth
-      // mirroring into the home feed.
+      // `resolveNotificationInboxMirror` this is a background conversation worth
+      // mirroring into the notification inbox.
       sourceContextId: conversationId,
       attentionHints: {
         requiresAction: false,
@@ -127,7 +127,7 @@ export async function emitScheduleResultNotification(
         // client for what is a digest, not an alarm.
         urgency: "medium",
         // Marks the signal as background-originated, which is what earns the
-        // home-feed mirror independently of the conversation-type check.
+        // notification-inbox mirror independently of the conversation-type check.
         isAsyncBackground: true,
         // Nobody is watching a scheduled run's conversation; that is the
         // premise of this whole producer.

@@ -1,6 +1,6 @@
 import { hasTwilioCredentials } from "../calls/twilio-rest.js";
-import { isProviderConnected } from "../oauth/oauth-store.js";
 import { syncManualTokenConnection } from "../oauth/manual-token-connection.js";
+import { isProviderConnected } from "../oauth/oauth-store.js";
 
 interface IntegrationProbe {
   name: string;

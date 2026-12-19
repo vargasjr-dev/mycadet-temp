@@ -526,7 +526,7 @@ describe("activity.complete copy", () => {
   }
 
   test("a producer-authored title survives the fallback path", () => {
-    // The home feed reads the payload title first; the popup must say the
+    // The notification inbox reads the payload title first; the popup must say the
     // same thing when the classifier was unreachable.
     const copy = composeFallbackCopy(
       completeSignal({

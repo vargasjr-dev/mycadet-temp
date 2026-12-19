@@ -317,7 +317,7 @@ describe("syncManualTokenConnection", () => {
       unreachable: true,
     });
 
-    await syncManualTokenConnection("slack_channel");
+    expect(await syncManualTokenConnection("slack_channel")).toBe(false);
 
     expect(deletedConnectionIds).toEqual([]);
     expect(connectionStore["slack_channel"]).toBeDefined();

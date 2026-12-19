@@ -4,7 +4,7 @@
  * Turns daemon-pushed notification intents into local browser or
  * Capacitor notifications. Skips intents the daemon marks `silent`, which
  * resolves independently of urgency: silent signals reach their
- * conversation (and the home feed, for background work) without a banner.
+ * conversation (and the notification inbox, for background work) without a banner.
  * Skips guardian-scoped notifications from an assistant that broadcasts
  * them to every connection (see
  * `lib/backwards-compat/guardian-notification-targeting.ts`), and

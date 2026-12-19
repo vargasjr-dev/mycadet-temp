@@ -1,6 +1,6 @@
 /**
  * Canonical "Needs attention" projection of guardian requests onto the
- * home feed.
+ * notification inbox.
  *
  * One pending guardian request is exactly one feed item, keyed by
  * `guardianFeedItemId(requestId)` so the feed writer's replace-in-place
@@ -22,17 +22,12 @@ import {
   type FeedItemGuardianIntent,
   type FeedItemGuardianRequest,
   isPendingGuardianFeedItem,
-} from "../api/responses/home.js";
+} from "../api/responses/notification-inbox.js";
 import { hasGuardianRequestExpired } from "../approvals/guardian-request-expiry.js";
 import {
   getGuardianRequest,
   listGuardianRequests,
 } from "../channels/gateway-guardian-requests.js";
-import {
-  appendFeedItem,
-  patchFeedItemContent,
-  readHomeFeed,
-} from "../home/feed-writer.js";
 import {
   getMemoryCheckpoint,
   setMemoryCheckpoint,
@@ -46,6 +41,11 @@ import {
   resolveGuardianInstructionModeFromFields,
   resolveGuardianQuestionInstructionMode,
 } from "./guardian-question-mode.js";
+import {
+  appendFeedItem,
+  patchFeedItemContent,
+  readNotificationInbox,
+} from "./inbox-store.js";
 import { readPayloadString } from "./notification-utils.js";
 import type { ToolApprovalSourceView } from "./tool-approval-source-view.js";
 
@@ -196,7 +196,7 @@ export async function writeGuardianFeedReceipt(
     // for a failed file write, and only the second may gate a retry.
     // The pre-check splits them: an id present here that nulls below is
     // a lost write (or a concurrent removal, where a retry is harmless).
-    if (!readHomeFeed().items.some((item) => item.id === itemId)) {
+    if (!readNotificationInbox().items.some((item) => item.id === itemId)) {
       // No projection item: either the request predates the projection
       // or the pending write raced the resolution and has not landed
       // yet. The pending writer converges the race by re-checking
@@ -320,7 +320,7 @@ const LEGACY_UNREAD_HEAL_COMPLETE_KEY =
  * later `new` unambiguously the user's, so it is never touched.
  *
  * Same user-choice semantics as the edge, enforced the same way: the
- * transition is re-evaluated inside the writer's coalescing queue, moves
+ * transition is re-evaluated inside the writer's transaction, moves
  * only `new`, and leaves `seen`, `acted_on` and `dismissed` alone.
  * Bounded per round, and the sentinel is written only once a round drains
  * with nothing left and nothing failed, so an interrupted pass resumes.
@@ -337,7 +337,7 @@ export async function healLegacyGuardianReceiptUnread(): Promise<void> {
     return;
   }
 
-  const stale = readHomeFeed().items.filter(
+  const stale = readNotificationInbox().items.filter(
     (item) =>
       item.guardianRequest !== undefined &&
       !isPendingGuardianFeedItem(item) &&
@@ -418,7 +418,7 @@ export async function reconcileGuardianFeedProjections(): Promise<void> {
     return;
   }
 
-  const items = readHomeFeed().items;
+  const items = readNotificationInbox().items;
   const itemsByRequestId = new Map<string, FeedItem>();
   for (const item of items) {
     const requestId = requestIdFromGuardianFeedItemId(item.id);
@@ -441,7 +441,11 @@ export async function reconcileGuardianFeedProjections(): Promise<void> {
   }
   for (const request of missing.slice(0, RECONCILE_BACKFILL_LIMIT)) {
     log.info(
-      { requestId: request.id, kind: request.kind, surface: "home_feed" },
+      {
+        requestId: request.id,
+        kind: request.kind,
+        surface: "notification_inbox",
+      },
       "Backfilling feed projection for pending guardian request",
     );
     await appendFeedItem(buildBackfillGuardianFeedItem(request));
@@ -474,7 +478,7 @@ export async function reconcileGuardianFeedProjections(): Promise<void> {
     log.warn(
       {
         requestId,
-        surface: "home_feed",
+        surface: "notification_inbox",
         canonicalStatus: request?.status ?? "missing",
       },
       "Terminal guardian request still had an actionable feed projection",

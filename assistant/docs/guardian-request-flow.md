@@ -54,16 +54,16 @@ anti-pattern was retired in #35642 and again in the ask_question redesign).
 | Kind-specific follow-through            | resolver registry (`kind` → resolver)             | switch statements in the router     |
 | Reply understanding                     | guardian reply router (codes, buttons, modes)     | per-feature inbound intercepts      |
 
-## The canonical home-feed projection
+## The canonical inbox projection
 
-Every pending request is also exactly one home-feed item, the bell's
+Every pending request is also exactly one inbox item, the bell's
 "Needs attention" row. `notifications/guardian-feed-projection.ts` owns
 it end to end:
 
 - The pipeline's feed side effect writes it keyed
   `guardian:<requestId>`, so the feed's replace-in-place merge keeps one
   item per request. Its typed `guardianRequest` field
-  (`FeedItemGuardianRequestSchema` in `api/responses/home.ts`) is a read
+  (`FeedItemGuardianRequestSchema` in `api/responses/notification-inbox.ts`) is a read
   projection of the gateway row: intent, status, requester, tool, and
   source reference. It is never a delivery row of its own; clients
   derive every affordance from `status`.

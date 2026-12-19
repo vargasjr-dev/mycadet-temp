@@ -31,7 +31,7 @@ import {
   undoLastMessage,
 } from "../../daemon/handlers/conversations.js";
 import { normalizeConversationType } from "../../daemon/message-types/shared.js";
-import { stripConversationIds } from "../../home/feed-writer.js";
+import { stripConversationIds } from "../../notifications/inbox-store.js";
 import {
   archiveConversation,
   batchSetConversationPlacement,

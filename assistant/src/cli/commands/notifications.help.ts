@@ -49,7 +49,7 @@ whether and where to deliver the notification based on connected channels,
 urgency, and user preferences.
 
 Minimal usage: only --message is required. Add --urgent for a push +
-visual flag in the Cadet Home feed. Source channel/event name fall back
+visual flag in the Cadet notification inbox. Source channel/event name fall back
 to assistant_tool / assistant.share when omitted.
 
 Examples:
@@ -190,7 +190,7 @@ Examples:
     {
       name: "list",
       description:
-        "List Cadet Home feed notifications surfaced by the assistant. Excludes dismissed items by default.",
+        "List Cadet notifications surfaced by the assistant. Excludes dismissed items by default.",
       options: [
         {
           flags: "--all",
@@ -245,7 +245,7 @@ Examples:
         },
       ],
       helpText: `
-Reads Cadet's Home feed at $CADET_WORKSPACE_DIR/data/home-feed.json.
+Reads Cadet's notification inbox.
 Items are ordered by priority then recency. This command does not read
 email inboxes, Gmail, Outlook, or other external
 message providers. Use OAuth/provider-specific commands for external mail.
@@ -261,7 +261,7 @@ Examples:
     {
       name: "edit",
       description:
-        "Edit an already-sent notification. Patches the home-feed entry and updates the delivered channel message in place where supported (Slack today).",
+        "Edit an already-sent notification. Patches the inbox entry and updates the delivered channel message in place where supported (Slack today).",
       options: [
         {
           flags: "--id <id>",
@@ -272,7 +272,7 @@ Examples:
         {
           flags: "--message <message>",
           description:
-            "New notification body. Updates the home-feed summary and the delivered channel message text where supported.",
+            "New notification body. Updates the inbox summary and the delivered channel message text where supported.",
         },
         {
           flags: "--title <title>",
@@ -290,7 +290,7 @@ Examples:
       ],
       helpText: `
 At least one of --message, --title, --urgency, or --status must be
-supplied. --urgency and --status only update the home-feed entry —
+supplied. --urgency and --status only update the inbox entry —
 they never re-push channel messages.
 
 Channel updates are best-effort: Slack messages get updated via

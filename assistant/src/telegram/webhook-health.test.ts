@@ -465,7 +465,7 @@ describe("alerting", () => {
     expect(payload.pendingUpdateCount).toBe(3);
     expect(String(payload.body)).toContain("Telegram (@test_bot)");
     expect(String(payload.body)).toContain("404 Not Found");
-    // The pass-through reads requestedMessage/requestedTitle; the home-feed
+    // The pass-through reads requestedMessage/requestedTitle; the notification-inbox
     // writer reads body/title. Both must carry the composed copy or the alert
     // silently falls back to the LLM path (or renders empty).
     expect(payload.requestedMessage).toBe(payload.body);

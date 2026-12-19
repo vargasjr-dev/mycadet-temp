@@ -5,7 +5,7 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { FeedItemSchema } from "../../api/responses/home.js";
+import { FeedItemSchema } from "../../api/responses/notification-inbox.js";
 import { editNotification } from "../../notifications/edit-notification.js";
 import { emitNotificationSignal } from "../../notifications/emit-signal.js";
 import { listEvents } from "../../notifications/events-store.js";
@@ -244,7 +244,7 @@ export const ROUTES: RouteDefinition[] = [
     handler: handleEditNotification,
     summary: "Edit an already-sent notification",
     description:
-      "Patch the home-feed entry for a notification and, where supported (Slack today), update the delivered message in place.",
+      "Patch the notification-inbox entry for a notification and, where supported (Slack today), update the delivered message in place.",
     tags: ["notifications"],
     requestBody: EditNotificationParams,
     responseBody: EditNotificationResponse,

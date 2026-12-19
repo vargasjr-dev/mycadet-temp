@@ -2,6 +2,19 @@
 
 Signal-driven notification architecture where producers emit free-form events and an LLM-backed decision engine determines whether, where, and how to notify the user.
 
+## Notification inbox
+
+The event log records signals, including suppressed events. The bell and
+`assistant notifications list` read the user-facing cards in
+`notification_inbox` instead. A card owns its read and dismissal state.
+Guardian decisions remain authoritative in the gateway.
+
+On first use, `inbox-store.ts` imports valid cards from `data/home-feed.json`
+and records the inbox timestamp in the same transaction. The JSON file stays
+in place for rollback and receives no further writes. Older clients can use
+`/v1/home/feed` and its IPC operations as aliases of `/v1/notifications/inbox`.
+Both use the existing `home_feed_updated` event.
+
 ## From me chat alerts
 
 With `assistant-initiated-threads` enabled, an `assistant.share` from a background,
@@ -24,7 +37,7 @@ independently selected urgent or explicit delivery retains its existing policy.
 
 Both paths target the persisted new conversation and seed message. Replayed
 decisions reuse the original delivery audit and destination without creating
-another chat or seed. Shares retain their existing transcript, Home feed, and
+another chat or seed. Shares retain their existing transcript, notification inbox, and
 notification bell behavior; they are not classified as completion signals.
 
 Local delivery waits for the existing bounded platform outcome and preserves
@@ -81,7 +94,7 @@ and `platform` with a matching recipient; channel allowlists and model routing
 cannot widen that scope. Producers persist the
 user-facing result before emitting. Reply previews and these explicit background
 previews link to that result without appending another transcript row.
-Recipient-owned `activity.complete` signals do not mirror into the Home feed or
+Recipient-owned `activity.complete` signals do not mirror into the notification inbox or
 notification bell, regardless of whether scoped delivery succeeds. The feed is
 assistant-wide and has no per-recipient read policy, so confirming the active
 guardian alone does not make a shared preview private. A declared but malformed
@@ -554,7 +567,7 @@ Where classification does not run, any other code-less reply falls through to th
 2. Call it with the signal parameters:
 
 ```ts
-import { emitNotificationSignal } from "../notifications/emit-signal.js";
+import { emitNotificationSignal } from "./emit-signal.js";
 
 await emitNotificationSignal({
   sourceEventName: "your_event_name",
@@ -590,7 +603,7 @@ Step 1 suppresses on this hint before anything else runs, and nothing downstream
 - **Opt in only when the notification duplicates something that conversation has already rendered.** `resolveVisibleInSourceNow()` serves the background-activity failure producer; a new producer makes its own duplication case before calling the resolver rather than borrowing this one, so the hint never silently governs a notification its reader does not cover. Having a conversation id in scope is not sufficient; the producer must know that _this_ arrival put the announced thing on screen there. `runtime/background-job-runner.ts` is the worked example: one catch block is reached from several directions, and it passes `presenceConversationId` only when the failure carries a `turnFailure`, the one arrival whose conversation is guaranteed to have emitted a `conversation_error` the user can read. A runner timeout leaves the turn still rendering as in progress and a bootstrap throw never reaches the agent loop, so both keep notifying.
 - **Pass a literal `false` for global and infra signals.** Heartbeat, credential health, webhook health, and worker liveness have no source surface to watch, so there is nothing to duplicate.
 - **Never opt in a `guardian.question` producer.** The card _is_ the prompt, so a `true` suppresses the question's only rendering and the tool hangs until the prompt timeout. `runtime/question-request-guardian-bridge.ts` carries the rationale at its hint block, and three regression pins hold the line: `runtime/__tests__/question-request-guardian-bridge.test.ts`, `__tests__/confirmation-request-guardian-bridge.test.ts`, and `__tests__/notification-guardian-path.test.ts`.
-- **A producer running outside the main assistant process cannot read presence at all.** The schedule worker (`schedule/worker.ts`) and the memory jobs worker (`plugins/defaults/memory/worker.ts`) are standalone OS processes, while the resolver reads `assistantEventHub` through `isWebConversationFocused()` and that hub's SSE clients exist only in the assistant process. Every presence read from a worker resolves `false`, whatever the user is watching. The trap is in testing: a test that drives the producer and mocks presence in one process passes while the shipped worker suppresses nothing. Tracked as JARVIS-1711. The boundary runs the other way too: a hub publish from a worker is forwarded to the assistant process best-effort (`runtime/assistant-event-hub.ts`, logged rather than thrown on failure). A worker-side producer is therefore guaranteed its event row and nothing past it: the home-feed write is best-effort in every process (`writeHomeFeedItemForSignal` returns `null` for an ineligible signal, a missing summary, or a failed write, and `emit-signal.ts` only logs a rejection), and the live push to open clients depends on the forward as well.
+- **A producer running outside the main assistant process cannot read presence at all.** The schedule worker (`schedule/worker.ts`) and the memory jobs worker (`plugins/defaults/memory/worker.ts`) are standalone OS processes, while the resolver reads `assistantEventHub` through `isWebConversationFocused()` and that hub's SSE clients exist only in the assistant process. Every presence read from a worker resolves `false`, whatever the user is watching. The trap is in testing: a test that drives the producer and mocks presence in one process passes while the shipped worker suppresses nothing. Tracked as JARVIS-1711. The boundary runs the other way too: a hub publish from a worker is forwarded to the assistant process best-effort (`runtime/assistant-event-hub.ts`, logged rather than thrown on failure). A worker-side producer is therefore guaranteed its event row and nothing past it: the inbox write is best-effort in every process (`writeNotificationInboxItemForSignal` returns `null` for an ineligible signal, a missing summary, or a failed write, and `emit-signal.ts` only logs a rejection), and the live push to open clients depends on the forward as well.
 
 ### Choosing `dedupeKey`
 

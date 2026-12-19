@@ -350,7 +350,7 @@ export async function runWatchersOnce(
   // not just the ones we just polled. Each watcher gets a fresh
   // background conversation per tick via `runBackgroundJob`, which
   // applies a timeout and surfaces failures as `activity.failed`
-  // notifications on the home feed.
+  // notifications on the notification inbox.
   for (const watcher of claimed) {
     const pendingEvents = getPendingEvents(watcher.id);
     if (pendingEvents.length === 0) {

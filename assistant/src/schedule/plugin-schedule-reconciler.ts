@@ -343,7 +343,7 @@ function toDefinition(
   };
 }
 
-// Same shape as the background-job failure notification: passive home-feed
+// Same shape as the background-job failure notification: passive notification-inbox
 // surfacing, no action required.
 const DEFINITION_NOTIFICATION_HINTS: AttentionHints = {
   requiresAction: false,

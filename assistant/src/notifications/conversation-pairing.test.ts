@@ -829,7 +829,7 @@ describe("pairDeliveryWithConversation", () => {
 
   // ── Passive default: body appended to the producing conversation ───
   //
-  // The home feed points "Go to Conversation" at `sourceContextId`, so the
+  // The notification inbox points "Go to Conversation" at `sourceContextId`, so the
   // body has to land there for that button to open something that contains
   // the notification the user tapped.
 
@@ -947,8 +947,8 @@ describe("pairDeliveryWithConversation", () => {
     expect(messagesInvalidated).toContain("conv-producer");
   });
 
-  test("appends for a foreground producer the home feed will not mirror", async () => {
-    // `resolveHomeFeedMirror` declines a signal that is neither
+  test("appends for a foreground producer the notification inbox will not mirror", async () => {
+    // `resolveNotificationInboxMirror` declines a signal that is neither
     // `assistant_tool`, nor flagged async-background, nor produced by a
     // background-typed conversation, so no card is written for this one. The
     // append is deliberately not gated on that: the cadet banner still

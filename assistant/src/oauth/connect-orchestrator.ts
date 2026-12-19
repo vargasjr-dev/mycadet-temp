@@ -20,7 +20,7 @@ import { z } from "zod";
  * - Storing tokens on completion
  * - Running identity verifiers
  */
-import { emitPostConnectNudge } from "../home/post-connect-feed.js";
+import { emitPostConnectNudge } from "../notifications/post-connect-feed.js";
 import type { OAuth2Config } from "../security/oauth2.js";
 import {
   parseTokenEndpointAuthMethod,
