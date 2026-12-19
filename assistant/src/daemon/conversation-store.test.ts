@@ -11,6 +11,7 @@ import {
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { initializeDb } from "../persistence/db-init.js";
 import type { Message } from "../providers/types.js";
 import { getSubagentManager } from "../subagent/manager.js";
 import { Conversation } from "./conversation.js";
@@ -30,6 +31,8 @@ import {
   withoutTurnScopedTransport,
 } from "./conversation-store.js";
 import type { ConversationCreateOptions } from "./handlers/shared.js";
+await initializeDb();
+
 /**
  * When an acquire writes a `conversations` row, and when it refuses to.
  *
@@ -45,9 +48,8 @@ import type { ConversationCreateOptions } from "./handlers/shared.js";
  * matters is the provider, prompt, and tool setup the acquire awaits, which a
  * delete can land in the middle of.
  *
- * The DB layer is mocked so the assertions target exactly the row-creation
- * decision inside the acquire (`createConversation` /
- * `ensureConversationExists`) rather than the surrounding provider wiring.
+ * Capture calls to createConversation and ensureConversationExists to
+ * check the row-creation decision. Conversation queries use the test database.
  */
 
 const mockProviderStub = { name: "mock-provider" };
@@ -189,10 +191,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   },
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,
-}));
-
-mock.module("../persistence/conversation-queries.js", () => ({
-  listConversations: () => [],
 }));
 
 mock.module("../agent/loop.js", () => ({

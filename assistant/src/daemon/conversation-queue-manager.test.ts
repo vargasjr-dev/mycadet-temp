@@ -12,7 +12,10 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { initializeDb } from "../persistence/db-init.js";
 import { AssistantEventHub } from "../runtime/assistant-event-hub.js";
+
+await initializeDb();
 
 mock.module("../persistence/conversation-key-store.js", () => ({
   getOrCreateConversation: () => ({ conversationId: "conv-hidden-queue" }),
@@ -66,15 +69,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
 mock.module("../persistence/conversation-disk-view.js", () => ({
   syncMessageToDisk: () => {},
   updateMetaFile: () => {},
-}));
-
-mock.module("../persistence/attachments-store.js", () => ({
-  getAttachmentsByIds: () => [],
-  resolveAttachmentsForPersist: () => [],
-  attachmentExists: () => false,
-  linkAttachmentToMessage: () => {},
-  attachInlineAttachmentToMessage: () => {},
-  validateAttachmentUpload: () => ({ ok: true }),
 }));
 
 mock.module("./conversation-process.js", () => ({

@@ -1868,9 +1868,6 @@ mock.module("../../persistence/conversation-crud.js", () => ({
   isConversationProcessing: () => false,
   getMessages: () => [],
 }));
-mock.module("../../persistence/llm-request-log-store.js", () => ({
-  recordRequestLog: () => {},
-}));
 
 describe("pre-run history repair", () => {
   test("missing tool_result after tool_use gets synthesized", () => {
@@ -3462,7 +3459,4 @@ mock.module("../../persistence/conversation-crud.js", () => ({
   setConversationOriginChannelIfUnset: () => {},
   setConversationOriginInterfaceIfUnset: () => {},
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-mock.module("../../persistence/conversation-queries.js", () => ({
-  listConversations: () => [],
 }));

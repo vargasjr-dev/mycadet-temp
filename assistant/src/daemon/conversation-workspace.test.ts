@@ -15,6 +15,7 @@ import { requireTextBlock } from "../__tests__/helpers/require-text-block.js";
 import { CompactionCircuit } from "../agent/compaction-circuit.js";
 import type { AgentEvent, AgentLoopRunResult } from "../agent/loop.js";
 import { getConversationDirName } from "../persistence/conversation-directories.js";
+import { initializeDb } from "../persistence/db-init.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
 import type { Message, ProviderResponse } from "../providers/types.js";
 import { Conversation } from "./conversation.js";
@@ -29,6 +30,8 @@ import {
   refreshWorkspaceTopLevelContextIfNeeded,
   resolveWorkspaceTopLevelContext,
 } from "./conversation-workspace.js";
+
+await initializeDb();
 
 let runCalls: Message[][] = [];
 let agentLoopScript: (onEvent: (event: AgentEvent) => void) => void = () => {};
@@ -89,14 +92,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   updateMessageContent: mock(() => {}),
 }));
 
-mock.module("../persistence/conversation-queries.js", () => ({
-  isLastUserMessageToolResult: () => false,
-}));
-
-mock.module("../persistence/attachments-store.js", () => ({
-  uploadAttachment: () => ({ id: "att-1" }),
-  linkAttachmentToMessage: () => {},
-}));
 mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
   ContextWindowManager: class {
     estimateInputTokens() {
@@ -119,9 +114,6 @@ mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
     content: [{ type: "text", text: "summary" }],
   }),
   getSummaryFromContextMessage: () => null,
-}));
-mock.module("../persistence/llm-usage-store.js", () => ({
-  recordUsageEvent: () => ({ id: "usage-1", createdAt: Date.now() }),
 }));
 
 // Avoid real workspace-git initialization on /tmp — on CI runners,

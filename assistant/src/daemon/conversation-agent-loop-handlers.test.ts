@@ -1081,10 +1081,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
 mock.module("../persistence/conversation-disk-view.js", () => ({
   syncMessageToDisk: () => {},
 }));
-mock.module("../persistence/llm-request-log-store.js", () => ({
-  recordRequestLog: () => {},
-  backfillMessageIdOnLogs: () => {},
-}));
 
 const recordedOutboundPosts: Array<Record<string, string>> = [];
 mock.module("../persistence/delivery-crud.js", () => ({
