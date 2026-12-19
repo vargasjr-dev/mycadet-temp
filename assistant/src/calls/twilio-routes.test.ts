@@ -265,10 +265,6 @@ mock.module("../inbound/public-ingress-urls.js", () => ({
     `${resolveIngressBaseUrlFromConfig(ingressConfig)}/webhooks/twilio/status`,
 }));
 
-mock.module("../providers/registry.js", () => ({
-  initializeProviders: async () => {},
-}));
-
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { loadRawConfig } from "../config/loader.js";

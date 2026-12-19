@@ -3172,10 +3172,6 @@ describe("handleSendMessage", () => {
       reserveMessage: mock(async () => ({ id: "msg-reserve" })),
       recordConversationPersistedSeq: () => {},
     }));
-    mock.module("../../persistence/conversation-disk-view.js", () => ({
-      syncMessageToDisk: () => {},
-      updateMetaFile: () => {},
-    }));
     mock.module("../../persistence/attachments-store.js", () => ({
       getAttachmentsByIds: () => [],
       resolveAttachmentsForPersist: () => [],

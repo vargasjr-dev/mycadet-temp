@@ -54,15 +54,6 @@ mock.module("../../inbound/cloud-callback-registration.js", () => ({
   }),
 }));
 
-mock.module("./shared.js", () => ({
-  log: {
-    warn: () => {},
-    info: () => {},
-    error: () => {},
-    debug: () => {},
-  },
-}));
-
 mock.module("../../oauth/oauth-store.js", () => ({
   getConnectionByProvider: (provider: string) =>
     oauthConnectionStore[provider] ?? undefined,

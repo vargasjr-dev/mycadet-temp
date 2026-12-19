@@ -1078,9 +1078,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   getConversationPersistedSeq: (id: string) =>
     persistedSeqByConversation.get(id) ?? null,
 }));
-mock.module("../persistence/conversation-disk-view.js", () => ({
-  syncMessageToDisk: () => {},
-}));
 
 const recordedOutboundPosts: Array<Record<string, string>> = [];
 mock.module("../persistence/delivery-crud.js", () => ({

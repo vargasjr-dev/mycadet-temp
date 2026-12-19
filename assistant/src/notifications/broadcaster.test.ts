@@ -150,10 +150,6 @@ mock.module("./delivered-post-record.js", () => ({
   },
 }));
 
-mock.module("./adapters/macos.js", () => ({
-  isGuardianSensitiveEvent: () => false,
-}));
-
 // Mock conversation-crud so deep-link fallback tests can control which
 // conversation ids resolve to real rows.
 let knownConversations: Set<string> = new Set();
@@ -170,7 +166,10 @@ let threadPlacement: { isPinned: boolean; groupId: string | null } = {
   groupId: null,
 };
 let persistedSeed = true;
+const realConversationCrud =
+  await import("../persistence/conversation-crud.js");
 mock.module("../persistence/conversation-crud.js", () => ({
+  ...realConversationCrud,
   getConversation: (id: string) =>
     persistedThreads.get(id) ??
     (knownConversations.has(id) ? { id } : undefined),

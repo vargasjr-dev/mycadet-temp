@@ -66,11 +66,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   recordConversationPersistedSeq: () => {},
 }));
 
-mock.module("../persistence/conversation-disk-view.js", () => ({
-  syncMessageToDisk: () => {},
-  updateMetaFile: () => {},
-}));
-
 mock.module("./conversation-process.js", () => ({
   buildModelInfoEvent: () => ({
     type: "model_info",

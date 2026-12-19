@@ -740,10 +740,6 @@ describe("computeSummaryQualitySignals", () => {
   });
 });
 
-mock.module("../providers/registry.js", () => ({
-  getProvider: () => ({ name: "mock-provider" }),
-  initializeProviders: async () => {},
-}));
 mock.module("../prompts/system-prompt.js", () => ({
   buildSystemPrompt: () => "system prompt",
 }));
