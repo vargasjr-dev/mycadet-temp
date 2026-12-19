@@ -846,8 +846,7 @@
       "batch": "文件转录",
       "dictation": "听写",
       "liveVoice": "实时语音",
-      "telephony": "电话呼叫",
-      "watch": "监听"
+      "telephony": "电话呼叫"
     },
     "title": "按功能"
   },

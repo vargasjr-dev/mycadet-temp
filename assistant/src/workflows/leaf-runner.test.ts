@@ -842,9 +842,6 @@ describe("runLeaf — persona path", () => {
     // untrusted (non-guardian) actor: the persona leaf still gets the identity
     // system prompt, but NO private memory is retrieved — mirroring the main
     // turn's `resolveTrustClass(...) === "guardian"` gate before prepareMemory.
-    // Force the HTTP-auth dev bypass off so trustClass actually decides.
-    const savedAuth = process.env.DISABLE_HTTP_AUTH;
-    delete process.env.DISABLE_HTTP_AUTH;
     try {
       setConfig("llm", { activeProfile: "balanced" });
       const schema = z.object({ a: z.string() });
@@ -876,11 +873,6 @@ describe("runLeaf — persona path", () => {
         .parse(lastSendCall?.messages);
       expect(messages[0]?.content[0]?.text).not.toBe(MEMORY_BLOCK_TEXT);
     } finally {
-      if (savedAuth === undefined) {
-        delete process.env.DISABLE_HTTP_AUTH;
-      } else {
-        process.env.DISABLE_HTTP_AUTH = savedAuth;
-      }
     }
   });
 });

@@ -49,7 +49,7 @@ const buttonOf = (
   container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
 /** Every state the surface draws, which several cases here sweep in turn. */
-const PHASES = ["resting", "hover", "watching", "summary", "call"] as const;
+const PHASES = ["resting", "hover", "call"] as const;
 
 /** The wrapper the idle bob runs on, which sits inside the avatar's box. */
 const bobOf = (container: HTMLElement): HTMLElement | null =>
@@ -101,30 +101,8 @@ describe("the creature carrying the state", () => {
     expect(busyOf(container)).toBe(true);
   });
 
-  test("holds it for a session reading the screen", () => {
-    const { container } = render(
-      <CompanionSurface phase="watching" character={character} watching />,
-    );
-    expect(busyOf(container)).toBe(true);
-  });
-
-  test("holds it while a summary is being written", () => {
-    const { container } = render(
-      <CompanionSurface
-        phase="summary"
-        character={character}
-        watchRetro="pending"
-      />,
-    );
-    expect(busyOf(container)).toBe(true);
-  });
-
   test("draws no ring on the creature for any of them", () => {
-    for (const props of [
-      { working: true },
-      { watching: true },
-      { watchRetro: "pending" as const },
-    ]) {
+    for (const props of [{ working: true }]) {
       const { container } = render(
         <CompanionSurface phase="hover" character={character} {...props} />,
       );
@@ -285,7 +263,7 @@ describe("the companion surface's anchor in the canvas", () => {
    */
   test("draws the avatar in the pill's leading slot", () => {
     const { container } = render(
-      <CompanionSurface phase="watching" watching />,
+      <CompanionSurface phase="dictating" dictating="listening" />,
     );
     expect(surfaceOf(container).contains(avatarOf(container))).toBe(false);
     expect(surfaceOf(container).style.left).toBe("calc(50% - 22px)");
@@ -486,7 +464,6 @@ describe("the companion surface's control captions", () => {
   // The speaker mute is named after whoever is on the call, so this is the
   // row as `LISTENING_CALL` names it.
   const CALL_ROW_CONTROLS = [
-    "Teach",
     "Mute microphone",
     "Mute Ziggy",
     "End session",
@@ -608,10 +585,10 @@ describe("the companion surface's control captions", () => {
    */
   test("names the control under the pointer, from the button's own group", () => {
     const { container } = render(
-      <CompanionSurface phase="call" call={LISTENING_CALL} />,
+      <CompanionSurface phase="call" shareEnabled call={LISTENING_CALL} />,
     );
-    expect(buttonOf(container, "Teach").className).toContain("group");
-    expect(captionOf(container, "Teach")?.className).toContain(
+    expect(buttonOf(container, "Share").className).toContain("group");
+    expect(captionOf(container, "Share")?.className).toContain(
       "group-hover:opacity-100",
     );
   });
@@ -626,12 +603,12 @@ describe("the companion surface's control captions", () => {
    */
   test("stands outside the row's clipping, from the control's centre", () => {
     const { container } = render(
-      <CompanionSurface phase="call" call={LISTENING_CALL} />,
+      <CompanionSurface phase="call" shareEnabled call={LISTENING_CALL} />,
     );
-    const button = buttonOf(container, "Teach");
+    const button = buttonOf(container, "Share");
     expect(button.className).toContain("justify-center");
     expect(button.className).toContain("items-center");
-    const caption = captionOf(container, "Teach");
+    const caption = captionOf(container, "Share");
     expect(caption?.className).toContain("absolute");
     // Walk from the caption to the clipping row, holding that nothing on
     // the way (the row included) makes itself the caption's containing block.
@@ -664,332 +641,6 @@ describe("the companion surface's control captions", () => {
         .querySelector("[data-companion-name]")
         ?.getAttribute("data-companion-name"),
     ).toBe("shown");
-  });
-
-  /**
-   * A running session is drawn held down, and that is all: its name stays
-   * under the pointer like every other control's, so the pill is the same
-   * width with a session running as without one.
-   */
-  test("keeps the running session's name for the pointer", () => {
-    const { container } = render(
-      <CompanionSurface phase="call" call={LISTENING_CALL} watching />,
-    );
-    expect(buttonOf(container, "Teach").getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-    expect(captionOf(container, "Teach")?.getAttribute("data-label")).toBe(
-      "hover",
-    );
-    // No word in the row itself: the caption is the only span the button
-    // holds directly (the beak inside it is the caption's own).
-    expect(
-      [...buttonOf(container, "Teach").children].filter(
-        (child) =>
-          child.tagName === "SPAN" && !child.hasAttribute("data-label"),
-      ),
-    ).toHaveLength(0);
-  });
-
-  /**
-   * The summary is a question waiting on an answer rather than a set of ways
-   * in, so its two answers are spelled out in the row and not held for the
-   * pointer.
-   */
-  test("leaves the summary's answers spelled out", () => {
-    const { container } = render(
-      <CompanionSurface phase="summary" watchRetro="ready" />,
-    );
-    expect(captionOf(container, "Show summary")).toBeNull();
-    expect(buttonOf(container, "Show summary").textContent).toBe(
-      "Show summary",
-    );
-  });
-});
-
-/**
- * Teach, and the session it toggles.
- *
- * A thing done from inside the call, so it rides the call row and not the idle
- * pill, where Talk is the one way in. One control for both edges: the surface
- * draws a single button and the side holding the session decides which edge a
- * press is, so what a test can hold is that the press is reported and that a
- * running session is drawn as one.
- */
-describe("the companion surface's Watch action", () => {
-  const watchOf = (container: HTMLElement): HTMLButtonElement => {
-    const found = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Teach"]',
-    );
-    if (!found) {
-      throw new Error("Expected Watch to render");
-    }
-    return found;
-  };
-
-  test("is not on the idle surface, where the creature is the way in", () => {
-    const { container } = render(<CompanionSurface phase="hover" />);
-    expect(container.querySelectorAll("button")).toHaveLength(0);
-  });
-
-  test("sits on the call row beside what the session is doing", () => {
-    const { container } = render(
-      <CompanionSurface phase="call" call={LISTENING_CALL} />,
-    );
-    // Ahead of the mutes and well away from End: two stops next to each
-    // other is a misclick that ends the wrong thing.
-    expect(
-      [...container.querySelectorAll("button")].map((button) =>
-        button.getAttribute("aria-label"),
-      ),
-    ).toEqual(["Teach", "Mute Ziggy", "Mute microphone", "End session"]);
-  });
-
-  test("reports the press", () => {
-    let presses = 0;
-    const { container } = render(
-      <CompanionSurface
-        phase="call"
-        call={LISTENING_CALL}
-        onWatch={() => {
-          presses += 1;
-        }}
-      />,
-    );
-    fireEvent.click(watchOf(container));
-    expect(presses).toBe(1);
-  });
-
-  /**
-   * The way in may be a question first. A page that can ask what to read
-   * takes the press with no session running; the stop is the session's and
-   * never a question.
-   */
-  test("hands the way in to the page that asks first, and the stop to the session", () => {
-    const presses: string[] = [];
-    const surface = (watching: boolean) => (
-      <CompanionSurface
-        phase="call"
-        call={LISTENING_CALL}
-        watching={watching}
-        onWatch={() => {
-          presses.push("watch");
-        }}
-        onTeach={() => {
-          presses.push("teach");
-        }}
-      />
-    );
-    const { container, rerender } = render(surface(false));
-    fireEvent.click(watchOf(container));
-    rerender(surface(true));
-    fireEvent.click(watchOf(container));
-    expect(presses).toEqual(["teach", "watch"]);
-  });
-
-  test("is held down while the question is open", () => {
-    const { container } = render(
-      <CompanionSurface phase="call" call={LISTENING_CALL} picking />,
-    );
-    expect(watchOf(container).getAttribute("aria-pressed")).toBe("true");
-  });
-
-  test("draws the picker it is handed beside the surface", () => {
-    const { container } = render(
-      <CompanionSurface
-        phase="call"
-        call={LISTENING_CALL}
-        picking
-        picker={<div data-testid="picker" />}
-      />,
-    );
-    expect(container.querySelector('[data-testid="picker"]')).not.toBeNull();
-  });
-
-  /**
-   * A reader gets none of what this surface spends on the state: not the amber
-   * ring, not the held-down background. The pressed state is the whole of what
-   * reaches them, so it is what says a session is running and that the press
-   * they are on will end it.
-   */
-  test("reports its pressed state while the session runs", () => {
-    const { container } = render(
-      <CompanionSurface phase="call" call={LISTENING_CALL} watching />,
-    );
-    expect(watchOf(container).getAttribute("aria-pressed")).toBe("true");
-  });
-
-  test("reports the state it is actually in while nothing runs", () => {
-    const { container } = render(
-      <CompanionSurface phase="call" call={LISTENING_CALL} />,
-    );
-    expect(watchOf(container).getAttribute("aria-pressed")).toBe("false");
-  });
-
-  /**
-   * `classList` rather than a substring, because every control carries
-   * `hover:bg-white/15` and a substring match would pass on the hover rule
-   * alone.
-   */
-  test("reads as held down while the session runs", () => {
-    const { container } = render(
-      <CompanionSurface phase="call" call={LISTENING_CALL} watching />,
-    );
-    expect(watchOf(container).classList.contains("bg-white/15")).toBe(true);
-  });
-
-  test("reads as idle while no session runs", () => {
-    const { container } = render(
-      <CompanionSurface phase="call" call={LISTENING_CALL} />,
-    );
-    expect(watchOf(container).classList.contains("bg-white/15")).toBe(false);
-  });
-
-  /**
-   * A session running with no call to carry the toggle still has its stop:
-   * the idle row draws it for as long as the screen is being read.
-   */
-  test("leaves the stop on the idle pill for a session already running", () => {
-    const { container } = render(
-      <CompanionSurface phase="watching" watching />,
-    );
-    expect(
-      [...container.querySelectorAll("button")].map((button) =>
-        button.getAttribute("aria-label"),
-      ),
-    ).toEqual(["Stop teaching"]);
-  });
-});
-
-/**
- * The Teach control as the surface draws it.
- *
- * Teach is always offered: the control draws on the call row and, once a
- * session runs, the same held-down control ends it. What a case can hold is
- * that nothing else on the surface moved to make room, and that a session
- * already running is still drawn and still stoppable, because a capture the
- * user can neither see nor end is the failure this surface exists to prevent.
- */
-describe("the companion surface's Teach control", () => {
-  test("leaves the creature's press where it was", () => {
-    const { container } = render(<CompanionSurface phase="hover" />);
-    expect(
-      container.querySelector('[role="button"][aria-label="Talk"]'),
-    ).not.toBeNull();
-  });
-
-  /** A session that is reading the screen is one the user has to see and end. */
-  test("still holds the working pose for the running session", () => {
-    const { container } = render(
-      <CompanionSurface phase="watching" character={CREATURE} watching />,
-    );
-    expect(busyOf(container)).toBe(true);
-  });
-
-  /**
-   * The idle row carries the stop for as long as a session runs: a running
-   * session with nothing that ends it is the failure this surface exists to
-   * prevent.
-   */
-  test("keeps the stop on the idle row", () => {
-    const { container } = render(
-      <CompanionSurface phase="watching" watching />,
-    );
-    expect(
-      container.querySelector('button[aria-label="Stop teaching"]'),
-    ).not.toBeNull();
-  });
-
-  test("reports that press as the toggle it is", () => {
-    let presses = 0;
-    const { container } = render(
-      <CompanionSurface
-        phase="watching"
-        watching
-        onWatch={() => {
-          presses += 1;
-        }}
-      />,
-    );
-    const stop = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Stop teaching"]',
-    );
-    if (!stop) {
-      throw new Error("Expected the stop control to render");
-    }
-    fireEvent.click(stop);
-    expect(presses).toBe(1);
-  });
-
-  test("draws no stop while nothing is running", () => {
-    const { container } = render(<CompanionSurface phase="hover" />);
-    expect(
-      container.querySelector('button[aria-label="Stop teaching"]'),
-    ).toBeNull();
-  });
-});
-
-/**
- * The pill stays open for as long as the session does, hand or no hand.
- *
- * A capture that hid itself the moment the pointer left would be one the user
- * can neither see nor reach the control that ends it. The collapsed body is
- * `inert`, so its absence is the pill being genuinely open rather than merely
- * drawn.
- */
-describe("the pill a watch session holds open", () => {
-  test("stays open with the pointer nowhere near it", () => {
-    const { container } = render(
-      <CompanionSurface phase="watching" hovered={false} />,
-    );
-    expect(container.querySelector("[inert]")).toBeNull();
-  });
-
-  test("is shut at rest, which is what makes that a claim", () => {
-    const { container } = render(<CompanionSurface phase="resting" />);
-    expect(container.querySelector("[inert]")).not.toBeNull();
-  });
-});
-
-/**
- * The way out of a session, which has to reach as far as the indicator does.
- *
- * `watching` ranks below `call`, so the idle row that carries Watch is not
- * drawn during a call while the ring still is. An indicator the user can see
- * and cannot act on is a worse bargain than no indicator at all: it names
- * something happening to them and withholds the means to end it. So the call
- * row carries a stop control of its own, on the same `onWatch` the idle row
- * presses.
- */
-describe("the companion surface's stop control", () => {
-  const teachOf = (container: HTMLElement): HTMLButtonElement | null =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="Teach"]');
-
-  test("rides the call row", () => {
-    const { container } = render(
-      <CompanionSurface phase="call" watching call={LISTENING_CALL} />,
-    );
-    expect(teachOf(container)).not.toBeNull();
-  });
-
-  test("ends the session from the call row", () => {
-    let presses = 0;
-    const { container } = render(
-      <CompanionSurface
-        phase="call"
-        watching
-        call={LISTENING_CALL}
-        onWatch={() => {
-          presses += 1;
-        }}
-      />,
-    );
-    const stop = teachOf(container);
-    if (!stop) {
-      throw new Error("Expected the stop control to render");
-    }
-    fireEvent.click(stop);
-    expect(presses).toBe(1);
   });
 });
 
@@ -1094,7 +745,7 @@ describe("the companion surface's call bar", () => {
 
   test("is the plain pill again outside a call", () => {
     const { container } = render(
-      <CompanionSurface phase="watching" watching />,
+      <CompanionSurface phase="call" call={LISTENING_CALL} />,
     );
     expect(ringOf(container)).toBeNull();
   });
@@ -1242,7 +893,7 @@ describe("the companion surface's call bar docked to a side", () => {
   /** Only a call stands the bar up; every other pill hangs off the creature. */
   test("leaves every other pill a row whatever the dock", () => {
     const { container } = render(
-      <CompanionSurface phase="watching" watching dock="right" />,
+      <CompanionSurface phase="dictating" dictating="listening" dock="right" />,
     );
     expect(container.querySelector(".transition-\\[width\\]")).not.toBeNull();
   });
@@ -1534,13 +1185,6 @@ describe("the companion surface's dial", () => {
     expect(buttonOf(container, "Mute Ziggy")).toBeNull();
   });
 
-  test("keeps the stop of a session already reading the screen", () => {
-    const { container } = render(
-      <CompanionSurface phase="call" assistantName="Ziggy" watching />,
-    );
-    expect(buttonOf(container, "Teach")).not.toBeNull();
-  });
-
   test("gives way to the session once it arrives", () => {
     const { container, rerender } = render(
       <CompanionSurface phase="call" assistantName="Ziggy" />,
@@ -1631,93 +1275,6 @@ describe("the offer of Cadet's dictation", () => {
   });
 });
 
-describe("the summary a finished watch session leaves on the surface", () => {
-  test("says the summary is being written while the turn runs", () => {
-    const { container } = render(
-      <CompanionSurface phase="summary" watchRetro="pending" />,
-    );
-    expect(container.textContent).toContain("Summarizing");
-    // Nothing to press yet, so nothing that looks pressable.
-    expect(container.querySelectorAll("button")).toHaveLength(0);
-  });
-
-  test("holds the working pose while it waits", () => {
-    const { container } = render(
-      <CompanionSurface
-        phase="summary"
-        character={CREATURE}
-        watchRetro="pending"
-      />,
-    );
-    expect(busyOf(container)).toBe(true);
-  });
-
-  // The pose outlives the phase, the same way the capture indicator does: a
-  // call outranks the phase and the turn runs regardless.
-  test("keeps that pose under a phase that outranks it", () => {
-    const { container } = render(
-      <CompanionSurface
-        phase="call"
-        character={CREATURE}
-        call={LISTENING_CALL}
-        watchRetro="pending"
-      />,
-    );
-    expect(busyOf(container)).toBe(true);
-  });
-
-  test("asks once there is something to read", () => {
-    const { container } = render(
-      <CompanionSurface phase="summary" watchRetro="ready" />,
-    );
-    expect(buttonOf(container, "Show summary")).not.toBeNull();
-    expect(buttonOf(container, "Not now")).not.toBeNull();
-  });
-
-  test("a yes asks for the report", () => {
-    const answers: boolean[] = [];
-    const { container } = render(
-      <CompanionSurface
-        phase="summary"
-        watchRetro="ready"
-        onWatchRetro={(open) => answers.push(open)}
-      />,
-    );
-
-    fireEvent.click(buttonOf(container, "Show summary")!);
-
-    expect(answers).toEqual([true]);
-  });
-
-  /**
-   * The way out has to be as reachable as the way in. This surface floats over
-   * whatever the user does next, so a prompt whose only dismissal is going
-   * somewhere else is one that follows them around.
-   */
-  test("a no is an answer, not an absence of one", () => {
-    const answers: boolean[] = [];
-    const { container } = render(
-      <CompanionSurface
-        phase="summary"
-        watchRetro="ready"
-        onWatchRetro={(open) => answers.push(open)}
-      />,
-    );
-
-    fireEvent.click(buttonOf(container, "Not now")!);
-
-    expect(answers).toEqual([false]);
-  });
-
-  // The phase without the state behind it is the ordinary row, not an empty
-  // one: nothing on this surface should draw a question with no answer in it.
-  test("draws no question when there is no summary", () => {
-    const { container } = render(<CompanionSurface phase="summary" />);
-    expect(buttonOf(container, "Show summary")).toBeNull();
-    expect(buttonOf(container, "Not now")).toBeNull();
-  });
-});
-
 describe("the companion surface's width ceiling", () => {
   /**
    * The widest the pill may draw, which is what the canvas is sized for.
@@ -1748,44 +1305,9 @@ describe("the companion surface's width ceiling", () => {
    */
   test("sizes the call entry for the row that carries the stop control", () => {
     const { container } = render(
-      <CompanionSurface phase="call" watching call={LISTENING_CALL} />,
+      <CompanionSurface phase="call" call={LISTENING_CALL} />,
     );
-    expect(container.querySelectorAll("button")).toHaveLength(4);
-    expect(FALLBACK_WIDTHS.call).toBeGreaterThan(FALLBACK_WIDTHS.watching);
-  });
-});
-
-/**
- * The indicator outlives the phase.
- *
- * `watching` ranks below `call`, so a session that is still reading the
- * screen is drawn under a phase that is not its own for as long as the user is
- * on a call. That is the phase where an indicator derived from the phase would
- * go dark, and going dark over a live capture is the failure this surface
- * exists to prevent.
- */
-describe("the companion surface's capture indicator across phases", () => {
-  test("survives a call, which outranks the watching phase", () => {
-    const { container } = render(
-      <CompanionSurface
-        phase="call"
-        character={CREATURE}
-        watching
-        call={LISTENING_CALL}
-      />,
-    );
-    expect(busyOf(container)).toBe(true);
-  });
-
-  test("is absent on a call with no session running", () => {
-    const { container } = render(
-      <CompanionSurface
-        phase="call"
-        character={CREATURE}
-        call={LISTENING_CALL}
-      />,
-    );
-    expect(busyOf(container)).toBe(false);
+    expect(container.querySelectorAll("button")).toHaveLength(3);
   });
 });
 
@@ -1848,15 +1370,6 @@ describe("the companion surface growing leftward", () => {
   });
 });
 
-/**
- * What the surface claims to be a toggle, which is one control.
- *
- * `active` draws a control as though a pointer were on it, which the demo reel
- * stages on Talk and Type to show a hand reaching for one. That is a look, and
- * a look reported as a pressed state would tell a reader that Talk is switched
- * on because a clip wanted it lit. Watch is the only control here that is
- * genuinely on or off, so it is the only one that says so.
- */
 describe("the companion surface's pressed states", () => {
   test("leaves the spotlit creature unpressed, since a highlight is not a state", () => {
     const { container } = render(
@@ -1873,7 +1386,7 @@ describe("the companion surface's pressed states", () => {
 /**
  * The whole surface is a drag handle that happens to have words on it, so a
  * press and a sweep across it is a drag and never a text selection. Without
- * this, a drag that crosses the direction flip highlights "Talk" and "Teach"
+ * this, a drag that crosses the direction flip highlights "Talk" and "Share"
  * on the way past, and the selection it leaves behind arms the browser's own
  * text-drag against the next press (JARVIS-1582).
  */
@@ -2103,7 +1616,7 @@ describe("the pill the surface rests in", () => {
    */
   test("gives way to the pill that carries content", () => {
     const { container } = render(
-      <CompanionSurface phase="watching" watching />,
+      <CompanionSurface phase="call" call={LISTENING_CALL} />,
     );
 
     expect(restingPillOf(container).style.opacity).toBe("0");
@@ -2213,12 +1726,11 @@ describe("the companion surface's Share action", () => {
       button.getAttribute("aria-label"),
     );
 
-  test("sits on the call row beside Teach", () => {
+  test("sits on the call row beside the call controls", () => {
     const { container } = render(
       <CompanionSurface phase="call" shareEnabled call={LISTENING_CALL} />,
     );
     expect(labelsOf(container)).toEqual([
-      "Teach",
       "Share",
       "Mute Ziggy",
       "Mute microphone",
@@ -2237,7 +1749,7 @@ describe("the companion surface's Share action", () => {
     const { container } = render(
       <CompanionSurface phase="call" shareEnabled />,
     );
-    expect(labelsOf(container)).toEqual(["Teach", "End session"]);
+    expect(labelsOf(container)).toEqual(["End session"]);
   });
 
   test("keeps its stop for a share running after the answer turned negative", () => {
@@ -2324,7 +1836,6 @@ describe("the companion surface's Draw action", () => {
       <CompanionSurface phase="call" sharing call={LISTENING_CALL} />,
     );
     expect(labelsOf(container)).toEqual([
-      "Teach",
       "Share",
       "Draw",
       "Mute Ziggy",

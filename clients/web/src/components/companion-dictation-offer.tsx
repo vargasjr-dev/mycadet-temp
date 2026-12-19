@@ -4,7 +4,7 @@
  * front would take them, or the paste into what would did not go through.
  *
  * A card beside the pill rather than a body inside it, for the reason the
- * introduction and the Teach picker are: the pill is one line tall and the
+ * introduction and the screen share picker are: the pill is one line tall and the
  * words have to be read whole to be judged against what landed. The canvas
  * main reserves for a card is where they fit.
  *

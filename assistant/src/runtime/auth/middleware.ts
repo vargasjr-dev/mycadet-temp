@@ -13,19 +13,11 @@
  * the gateway or a process inside the host trust boundary. The gateway's
  * edge is the only remote ingress; a request without forwarded identity
  * is refused.
- *
- * When DISABLE_HTTP_AUTH is set (cloud-managed deployments), a request
- * with no identity headers gets the dev-bypass actor context so
- * downstream code always has a typed context to consume. A request that
- * carries identity headers resolves to them normally.
  */
 
-import { isHttpAuthDisabled } from "../../config/env.js";
 import { getLogger } from "../../util/logger.js";
-import { DAEMON_INTERNAL_ASSISTANT_ID } from "../assistant-scope.js";
 import { buildAuthContext } from "./context.js";
 import { CURRENT_POLICY_EPOCH } from "./policy.js";
-import { resolveScopeProfile } from "./scopes.js";
 import { parseSub } from "./subject.js";
 import type { AuthContext, TokenClaims } from "./types.js";
 
@@ -56,23 +48,6 @@ export type AuthenticateResult =
 // ---------------------------------------------------------------------------
 // Synthetic contexts
 // ---------------------------------------------------------------------------
-
-/**
- * Construct a synthetic AuthContext for dev mode when auth is bypassed.
- * Grants the broadest profile so all routes are accessible during
- * local development.
- */
-function buildDevBypassContext(): AuthContext {
-  return {
-    subject: `actor:${DAEMON_INTERNAL_ASSISTANT_ID}:dev-bypass`,
-    principalType: "actor",
-    assistantId: DAEMON_INTERNAL_ASSISTANT_ID,
-    actorPrincipalId: "dev-bypass",
-    scopeProfile: "actor_client_v1",
-    scopes: resolveScopeProfile("actor_client_v1"),
-    policyEpoch: Number.MAX_SAFE_INTEGER,
-  };
-}
 
 // ---------------------------------------------------------------------------
 // Forwarded-identity context
@@ -161,13 +136,6 @@ export function authenticateRequest(req: Request): AuthenticateResult {
         { status: 401 },
       ),
     };
-  }
-
-  // No forwarded identity: the daemon's port is host-only, so this is
-  // either a platform-managed deployment (auth disabled — dev-bypass
-  // context) or a request the gateway never touched (refused).
-  if (isHttpAuthDisabled()) {
-    return { ok: true, context: buildDevBypassContext() };
   }
 
   log.warn(

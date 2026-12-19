@@ -6,11 +6,7 @@ const preferences = new Map<
   string,
   ReturnType<typeof ComposerPreferencesSchema.parse>
 >();
-const resolvePrincipal = mock(async (id?: string) => id);
 const publish = mock(async (_tags: string[], _origin?: string) => {});
-mock.module("../local-actor-identity.js", () => ({
-  resolveActorPrincipalIdForLocalGuardian: resolvePrincipal,
-}));
 mock.module("../sync/sync-publisher.js", () => ({
   publishSyncInvalidation: publish,
 }));
@@ -31,7 +27,6 @@ const get = ROUTES.find((route) => route.method === "GET")!;
 const patch = ROUTES.find((route) => route.method === "PATCH")!;
 beforeEach(() => {
   preferences.clear();
-  resolvePrincipal.mockClear();
   publish.mockClear();
 });
 afterEach(() => {

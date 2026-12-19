@@ -8,10 +8,8 @@
  * `resolveLocalPrincipalTrustContext` maps trust from.
  */
 
-import { isHttpAuthDisabled } from "../config/env.js";
 import {
   getGuardianDelivery,
-  getGuardianDeliveryFresh,
   guardianForChannel,
 } from "../contacts/guardian-delivery-reader.js";
 import { getLogger } from "../util/logger.js";
@@ -52,19 +50,11 @@ export function buildLocalAuthContext(conversationId: string): AuthContext {
  * Returns `undefined` when no cadet guardian binding exists (e.g. fresh
  * install before bootstrap, or the gateway is unreachable). Callers should
  * treat that case as "not yet available" and proceed without a principalId.
- *
- * `forceRefresh` bypasses the reader's TTL cache. A successful read that finds
- * no binding is itself cached, and gateway-side binding writes do not
- * invalidate the daemon's cache, so a caller that polls for a binding it
- * expects to appear (the SSE actor-principal heal) must force the read or it
- * re-reads the same empty answer until the TTL lapses.
  */
-export async function findLocalGuardianPrincipalId(options?: {
-  forceRefresh?: boolean;
-}): Promise<string | undefined> {
-  const list = options?.forceRefresh
-    ? await getGuardianDeliveryFresh({ channelTypes: ["cadet"] })
-    : await getGuardianDelivery({ channelTypes: ["cadet"] });
+export async function findLocalGuardianPrincipalId(): Promise<
+  string | undefined
+> {
+  const list = await getGuardianDelivery({ channelTypes: ["cadet"] });
   if (!list) {
     return undefined;
   }
@@ -83,49 +73,6 @@ export async function resolveDecidableGuardianPrincipalId(
   bindingPrincipalId: string | null,
 ): Promise<string | undefined> {
   return bindingPrincipalId || (await findLocalGuardianPrincipalId());
-}
-
-/**
- * Translate a synthetic dev-bypass actor principal to the real local
- * guardian's principalId when running in `DISABLE_HTTP_AUTH=true` mode.
- *
- * The dev-bypass `AuthContext` (`runtime/auth/middleware.ts`) injects
- * `"dev-bypass"` as the actor principal id for every request, but trust
- * resolution (`resolveLocalPrincipalTrustContext`) and SSE registration both
- * carry the real local guardian principalId. Without this translation, every
- * targeted host_bash/host_file/host_cu/host_transfer result POST mismatches
- * the same-user check and is rejected with 403, and conversation/surface/
- * guardian-action routes resolve trust against the wrong principal.
- *
- * Returns the input unchanged when:
- *   - HTTP auth is enabled (production / non-dev-bypass deployments), OR
- *   - the input is not literally `"dev-bypass"` (e.g. service tokens).
- *
- * Returns the local guardian principalId when both gates are true. Returns
- * `undefined` when dev-bypass is set but no guardian binding has been created
- * yet (e.g. fresh install before bootstrap); callers must treat this the
- * same as a missing principal.
- *
- * `forceRefresh` bypasses the guardian-delivery cache, for callers that poll
- * for a binding they expect to appear. See {@link findLocalGuardianPrincipalId}.
- */
-export async function resolveActorPrincipalIdForLocalGuardian(
-  rawHeader: string | undefined,
-  options?: { forceRefresh?: boolean },
-): Promise<string | undefined> {
-  if (rawHeader !== "dev-bypass" || !isHttpAuthDisabled()) {
-    return rawHeader;
-  }
-
-  const guardianPrincipalId = await findLocalGuardianPrincipalId(options);
-  if (guardianPrincipalId) {
-    return guardianPrincipalId;
-  }
-
-  log.warn(
-    "dev-bypass actor principal received but no cadet guardian binding found; returning undefined",
-  );
-  return undefined;
 }
 
 /**

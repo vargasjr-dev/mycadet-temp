@@ -24,7 +24,6 @@ import {
 } from "@/domains/chat/components/surfaces/wake-card-presentation";
 import { openDetailSheetFromTrigger } from "@/domains/chat/utils/open-detail-sheet-from-trigger";
 import { useViewerStore } from "@/stores/viewer-store";
-import { WatchRetroSurface } from "@/domains/chat/components/surfaces/watch-retro-surface";
 import { cn } from "@/utils/misc";
 import { useTranslation } from "@/i18n";
 
@@ -394,15 +393,6 @@ export function CardSurface({
   // card below and shows the title, subtitle and body the retro also sets,
   // which is the whole point of shipping it as a template rather than as a
   // surface type of its own.
-  if (data.template === "watch_retro" && data.templateData) {
-    return (
-      <WatchRetroSurface
-        surface={surface}
-        templateData={data.templateData}
-        onAction={onAction}
-      />
-    );
-  }
 
   const isWeather = data.template === "weather_forecast" && data.templateData;
   const isTaskProgress =

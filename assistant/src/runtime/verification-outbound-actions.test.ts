@@ -51,8 +51,6 @@ import {
 // Test isolation: in-memory SQLite via temp directory
 // ---------------------------------------------------------------------------
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 // Telegram bot username mock — production code now reads from config via getTelegramBotUsername()
 let mockBotUsername: string | undefined = "test_bot";
 mock.module("../telegram/bot-username.js", () => ({

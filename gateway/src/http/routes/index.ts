@@ -3,7 +3,6 @@ import { ROUTES as speechRelayRoutes } from "./speech-relay-websocket.js";
 import { ROUTES as twilioMediaRoutes } from "./twilio-media-websocket.js";
 import { ROUTES as pluginWebhookWsRoutes } from "./plugin-webhook-websocket.js";
 import { ROUTES as sttStreamRoutes } from "./stt-stream-websocket.js";
-import { ROUTES as watchStreamRoutes } from "./watch-stream-websocket.js";
 import { ROUTES as desktopStreamRoutes } from "./desktop-stream-websocket.js";
 import { ROUTES as liveVoiceRoutes } from "./live-voice-websocket.js";
 import { ROUTES as webhookRoutes } from "./webhook-routes.js";
@@ -52,7 +51,6 @@ export const ROUTES: readonly RouteDefinition[] = [
   ...twilioMediaRoutes,
   ...pluginWebhookWsRoutes,
   ...sttStreamRoutes,
-  ...watchStreamRoutes,
   ...desktopStreamRoutes,
   ...liveVoiceRoutes,
   ...webhookRoutes,

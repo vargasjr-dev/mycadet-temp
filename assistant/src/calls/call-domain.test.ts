@@ -514,7 +514,6 @@ describe("startCall: a stopped turn never dials", () => {
  */
 
 useMemorySecureKeys();
-process.env.DISABLE_HTTP_AUTH = "true";
 
 let mockPreflightResult:
   | { ok: true; ingressConfig: unknown; publicBaseUrl: string }

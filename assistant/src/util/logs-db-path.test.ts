@@ -18,11 +18,8 @@
  */
 
 import { existsSync } from "node:fs";
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-
-process.env.DISABLE_HTTP_AUTH = "true";
-
 import type { Database } from "bun:sqlite";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { removeTestDbFiles } from "../__tests__/assert-not-live-db.js";
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";

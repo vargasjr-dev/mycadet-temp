@@ -60,9 +60,7 @@ export function canActOnPrivilegedDocuments(actor: {
  * Notably this takes no channel. A surface is not an actor: arriving on the
  * first-party console says nothing about who is asking, and an actor whose
  * class could not be resolved fails closed to `unknown` upstream. Answering
- * "who is this" is `resolveTrustClass`'s job -- including the local/native
- * turns that resolve to guardian under a disabled-auth posture -- and this
- * function only answers what that actor may see.
+ * "who is this" is the job of resolveTrustClass.
  */
 export function canSeePersonalMemory(actor: {
   trustClass: RawTrustClass;

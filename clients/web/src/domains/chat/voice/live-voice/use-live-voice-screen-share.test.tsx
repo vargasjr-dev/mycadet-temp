@@ -33,7 +33,7 @@ import {
 import type {
   ScreenCaptureFrame,
   ShareTargetSnapshot,
-  WatchCaptureTarget,
+  ScreenShareTarget,
 } from "@mycadet/ipc-contract";
 
 /**
@@ -82,7 +82,7 @@ let answerFrame: () => Promise<ScreenCaptureFrame | null> = async () =>
 function show(view: string): void {
   answerFrame = async () => frameOf(view);
 }
-const captureCompanionScreen = mock((_target: WatchCaptureTarget) =>
+const captureCompanionScreen = mock((_target: ScreenShareTarget) =>
   answerFrame(),
 );
 /**
@@ -91,13 +91,13 @@ const captureCompanionScreen = mock((_target: WatchCaptureTarget) =>
  * a surface, so which targets arrive here, and whether one arrives at all
  * when a frame fails, is the part worth pinning.
  */
-const sharedFrames: WatchCaptureTarget[] = [];
-const reportCompanionSharedFrame = mock((target: WatchCaptureTarget) => {
+const sharedFrames: ScreenShareTarget[] = [];
+const reportCompanionSharedFrame = mock((target: ScreenShareTarget) => {
   sharedFrames.push(target);
 });
 /** What the shell answers for the surface's controls, swapped per case. */
 let answerTargets: () => Promise<ShareTargetSnapshot | null> = async () => null;
-const readCompanionShareTargets = mock((_target: WatchCaptureTarget) =>
+const readCompanionShareTargets = mock((_target: ScreenShareTarget) =>
   answerTargets(),
 );
 mock.module("@/runtime/companion-surface", () => ({
@@ -161,7 +161,7 @@ const { useAssistantIdentityStore } =
 const ASSISTANT_ID = "asst_share";
 /** A dev build off `main` published after the `sight_frame` handler merged. */
 const SUPPORTING_VERSION = "0.11.7-dev.202609010300.b432fb7";
-const WINDOW: WatchCaptureTarget = { kind: "window", windowId: 7 };
+const WINDOW: ScreenShareTarget = { kind: "window", windowId: 7 };
 /** The colour the frame's window drew the marks in. */
 const INK = "#a78bfa";
 /** A mark around the middle of whatever is shared. */
@@ -187,7 +187,7 @@ async function flush(): Promise<void> {
   });
 }
 
-function share(target: WatchCaptureTarget | null): void {
+function share(target: ScreenShareTarget | null): void {
   act(() => {
     useLiveVoiceStore.getState().setScreenShareTarget(target);
   });

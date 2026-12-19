@@ -130,12 +130,7 @@ describe("sttRoleCapabilityGap", () => {
     expect(gap).not.toBeNull();
   });
 
-  test("watch accepts a streaming-only family, having no batch leg", () => {
-    // Watch shares dictation's transport but not its batch fallback, so a
-    // family dictation must reject is legal here.
-    expect(
-      sttRoleCapabilityGap("watch", { provider: "deepgram", model: "flux" }),
-    ).toBeNull();
+  test("dictation rejects a streaming-only family", () => {
     expect(
       sttRoleCapabilityGap("dictation", {
         provider: "deepgram",

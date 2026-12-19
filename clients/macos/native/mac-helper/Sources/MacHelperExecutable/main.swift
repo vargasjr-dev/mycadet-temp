@@ -148,8 +148,7 @@ final class MacHelper: @unchecked Sendable {
         router.register("ping") { _ in
             "pong"
         }
-        // The windows a watch session could be scoped to, for the companion's
-        // Teach picker and for the frame it draws around the picked one.
+        // Window choices for the companion screen share picker.
         router.register("captureSources.list") { params in
             let includeOffscreen = ((params as? [String: Any])?["includeOffscreen"] as? Bool) ?? false
             return CaptureSources.list(includeOffscreen: includeOffscreen)

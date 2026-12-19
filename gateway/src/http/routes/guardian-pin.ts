@@ -1,14 +1,7 @@
 /**
  * Pinning a WebSocket upgrade to this assistant's bound guardian.
  *
- * Some surfaces are the owner's own and nobody else's. Live voice runs in the
- * owner's client and the daemon stamps each turn with the guardian's trust
- * context; a watch session reads the owner's screen and the daemon resolves
- * whose screen from the guardian binding rather than from the request. Both
- * proxies replace the caller's identity with `mintServiceToken()` on the way
- * upstream, so the daemon cannot tell one actor from another: whatever the
- * gateway admits is what the daemon treats as the owner. The pin is therefore
- * the only place a non-guardian actor can be stopped.
+ * Live voice assigns guardian trust to each turn. Check the binding before upgrading.
  *
  * A valid actor edge JWT is not enough on its own. It proves the caller is an
  * actor on this assistant, not that they are the actor the surface belongs to.
@@ -90,8 +83,7 @@ export function extractTunnelAttestedContext(
 
 /**
  * Managed-mode guardian check: cross-check a tunnel-attested caller's platform
- * user id against the bound platform user id, the same guard the
- * edge-auth middleware applies to guardian routes under the cloud bypass.
+ * user id against the bound platform user id.
  *
  * Returns null when the caller is the guardian, else a 403/503 Response.
  */
@@ -192,11 +184,6 @@ export async function authorizeGuardianStream(
   const auth = authorizeRuntimeAudioStream(req, log);
   if (!auth.ok) {
     return auth.response;
-  }
-  // A null principal is the dev bypass: no token was validated, so there is
-  // nothing to compare, and the bypass is not to be reintroduced here.
-  if (auth.actorPrincipalId === null) {
-    return null;
   }
   return requireBoundGuardian(auth.actorPrincipalId, log);
 }

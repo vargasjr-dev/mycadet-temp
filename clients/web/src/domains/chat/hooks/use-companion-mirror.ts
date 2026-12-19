@@ -1,26 +1,3 @@
-/**
- * `useCompanionMirror()` mirrors what the macOS companion surface cannot know
- * onto it: the assistant's name, whether a turn is in flight, and the state of
- * the sessions this window runs (a watch session, its summary, a keyboard
- * dictation).
- *
- * The same shape as {@link useLiveActivityMirror}, and for the same reason: the
- * surface is its own renderer with no assistant and no conversation in it, so
- * the window that holds them publishes, main holds the snapshot, and the
- * surface draws it. Off Electron the sink no-ops, so this hook needs no
- * platform branch of its own.
- *
- * **Everything runs inside an effect**, reading the stores through
- * subscriptions rather than reactive selectors. A streaming turn writes to the
- * chat-session store on every delta, and a selector here would re-render the
- * layout this is mounted in on each one.
- *
- * **Pushed only when what the surface draws would change.** The store mints a
- * new snapshot object per stream event, most of which move nothing the surface
- * shows, and each push is an IPC message and a repaint of a window floating
- * over another app's work.
- */
-
 import { useEffect } from "react";
 
 import { assistantDisplayName } from "@/utils/assistant-display-name";
@@ -31,23 +8,17 @@ import {
   setCompanionContext,
   setCompanionDictation,
 } from "@/runtime/companion-surface";
-import { supportsWatchCaptureTarget } from "@/lib/backwards-compat/watch-capture-target";
 import { useAssistantIdentityStore } from "@/stores/assistant-identity-store";
-import { getActiveAssistantId } from "@/stores/resolved-assistant-store";
+
 import { useChatSessionStore } from "@/domains/chat/chat-session-store";
 import { useConversationStore } from "@/stores/conversation-store";
 import { isSending, useTurnStore } from "@/domains/chat/turn-store";
-import {
-  stopWatch,
-  useWatchStore,
-} from "@/domains/chat/watch/watch-controller";
 import { useLiveVoiceStore } from "@/domains/chat/voice/live-voice/live-voice-store";
 import { liveVoiceCanBeShownTheScreen } from "@/domains/chat/voice/live-voice/screen-share-availability";
 import { useIntroCallChordStore } from "@/domains/chat/voice/intro-call-chord-store";
 import { useVoiceKeyTapStore } from "@/domains/chat/voice/voice-key-tap-store";
 import { useVoiceRecordingStore } from "@/domains/chat/voice/voice-recording-store";
 import { useDictationOfferStore } from "@/domains/chat/voice/dictation-offer-store";
-import { useWatchRetroStore } from "@/domains/chat/watch/watch-retro";
 import {
   currentCompanionPopover,
   samePopover,
@@ -108,31 +79,6 @@ function currentContext(): CompanionContext {
       useAssistantIdentityStore.getState().name,
     ),
     working: isWorking(),
-    // The session lives in this window, and the surface is only where it was
-    // asked for, so this is the one side that can say whether it is running.
-    // What the surface turns into its capture indicator.
-    watching: useWatchStore.getState().watching,
-    // Where the last session's summary has got to. Published from here for the
-    // same reason `watching` is, and with one more step behind it: the runtime
-    // announces the retrospective on this window's event stream, which the
-    // surface's own renderer is not subscribed to.
-    watchRetro: useWatchRetroStore.getState().retro?.phase,
-    // The session's screen reads, counted. A step in this is the surface's
-    // only evidence that a capture happened, so it is published with the flag
-    // rather than beside it: the two are one fact about one session, and a
-    // count that arrived a push apart from the flag it belongs to would mark a
-    // capture against a session the surface has already stopped drawing.
-    captureCount: useWatchStore.getState().captureCount,
-    // What that session reads, when it was aimed. Published with the flag for
-    // the reason the count is: the frame main draws from it is a claim about
-    // this session and no other.
-    captureTarget: useWatchStore.getState().target,
-    // Whether a session started here can be aimed at all, which is the
-    // assistant's version and so this window's to know. The surface offers
-    // its picker on a yes and starts the whole-screen session on anything
-    // else. Re-read on every identity write, so it flips once the version
-    // resolves and again on an assistant switch.
-    watchTargets: supportsWatchCaptureTarget(getActiveAssistantId()),
     // What the call is being shown, and whether it can be shown anything.
     // Published from here for the reason `captureTarget` is: the session the
     // frames land in lives in this window, and the surface draws the share as
@@ -143,14 +89,8 @@ function currentContext(): CompanionContext {
     // came from anywhere else. Read through the same gate as the target: a
     // share that cannot flow has no conversation worth naming.
     callConversationId: callConversationId(),
-    // What a keyboard dictation has got to. Published from here for the reason
-    // `watching` is: the recording runs in this window, and while it runs the
-    // surface is the only thing on screen to say so.
     dictating: dictatingPhase(),
     dictationText: dictationTail(),
-    // Cadet's version of a dictation another app pasted, while offered.
-    // Published from here for the reason `watchRetro` is: the words and the
-    // way into the application they would go to are both this window's.
     dictationOffer: currentOffer(),
     // The approval the turn is blocked on, or the surface the assistant put
     // up, for the popover beside the companion. Both live in this window's
@@ -163,12 +103,6 @@ function currentContext(): CompanionContext {
     // surface that draws the key while teaching it is a different renderer
     // entirely.
     voiceKeyTaps: useVoiceKeyTapStore.getState().taps,
-    // Presses of a call's shortcut, published from here for the reason the
-    // taps are: the chord reaches only the window that armed it, and the card
-    // drawing that shortcut is a different renderer. The control travels with
-    // the count the way `captureTarget` travels with `captureCount`: the two
-    // are one fact about one press, and a count that arrived a push apart from
-    // the control it belongs to would light a chip on the wrong card.
     introChordPresses: useIntroCallChordStore.getState().presses,
     introChordControl: useIntroCallChordStore.getState().control ?? undefined,
   };
@@ -265,8 +199,8 @@ function screenShareKey(): string {
 
 /** Whether two targets name the same display or window, absence included. */
 function sameTarget(
-  a: CompanionContext["captureTarget"],
-  b: CompanionContext["captureTarget"],
+  a: CompanionContext["screenShare"],
+  b: CompanionContext["screenShare"],
 ): boolean {
   if (a === undefined || b === undefined) {
     return a === b;
@@ -292,11 +226,6 @@ function sameContext(a: CompanionContext, b: CompanionContext): boolean {
   return (
     a.assistantName === b.assistantName &&
     a.working === b.working &&
-    a.watching === b.watching &&
-    a.watchRetro === b.watchRetro &&
-    a.captureCount === b.captureCount &&
-    sameTarget(a.captureTarget, b.captureTarget) &&
-    a.watchTargets === b.watchTargets &&
     sameTarget(a.screenShare, b.screenShare) &&
     a.screenShareEnabled === b.screenShareEnabled &&
     a.callConversationId === b.callConversationId &&
@@ -377,19 +306,6 @@ export function useCompanionMirror(): void {
     // The name arrives on its own schedule, after the identity resolves and
     // again on every assistant switch, so it needs a subscription of its own.
     const unsubscribeIdentity = useAssistantIdentityStore.subscribe(sync);
-    // The watch session starts and ends from outside every store above it: the
-    // command arrives from the companion surface, and the session can also end
-    // on its own when the socket drops. Only its own store reports either.
-    //
-    // Straight to `sync` rather than through a flip gate like the one above,
-    // because this store is written on the session's two edges and once per
-    // screen read, all three of which the surface draws, where the
-    // conversation store moves for plenty the surface never draws.
-    const unsubscribeWatch = useWatchStore.subscribe(sync);
-    // The summary's own store, for the same reason and on the same terms: it
-    // moves on the stop edge, on the runtime's announcement, and on the user
-    // answering, and nothing else here reports any of those.
-    const unsubscribeWatchRetro = useWatchRetroStore.subscribe(sync);
     // The call the share belongs to. Gated on what the surface draws of it
     // rather than on the store being written, since the store moves on every
     // amplitude sample while a call runs.
@@ -458,21 +374,10 @@ export function useCompanionMirror(): void {
     // store is a press a card is waiting for.
     const unsubscribeChords = useIntroCallChordStore.subscribe(sync);
     return () => {
-      // **Before the unsubscribes**, so the flip this causes is still published
-      // and the surface does not keep a capture indicator over a machine
-      // nothing is reading any more.
-      //
-      // Ended rather than merely un-drawn, which is the difference between this
-      // and the working flag below. The microphone and the socket are in this
-      // window: a layout going away takes the only thing that could stop them
-      // with it, so the session goes with the layout.
-      stopWatch();
       unsubscribeSession();
       unsubscribeProcessing();
       unsubscribeTurn();
       unsubscribeIdentity();
-      unsubscribeWatch();
-      unsubscribeWatchRetro();
       unsubscribeShare();
       unsubscribeOffer();
       unsubscribeInteraction();

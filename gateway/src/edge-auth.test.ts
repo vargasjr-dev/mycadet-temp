@@ -1,20 +1,3 @@
-/**
- * Tests for `requireEdgeAuth` and `requireEdgeAuthWithScope` — the
- * client-facing edge guards.
- *
- * Two auth modes (mirrors `requireEdgeGuardianAuth`):
- *
- *  1. Platform-managed (DISABLE_HTTP_AUTH=true + IS_CLOUD=true): identity
- *     asserted via `X-Cadet-User-Id` header cross-referenced against the
- *     stored `cadet:platform_user_id` credential. Scope authorization is
- *     delegated to the upstream cloud proxy.
- *  2. Default: edge JWT validated; scoped guard additionally checks the
- *     scope_profile claim.
- *
- * Importantly, DISABLE_HTTP_AUTH alone (without IS_CLOUD) does NOT
- * bypass JWT validation — protects against accidental misconfig.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,29 +9,6 @@ import "./__tests__/test-preload.js";
 import { setTestSigningKey } from "./__tests__/helpers/signing-key.js";
 
 // --- Mocks (set BEFORE importing the module under test) -------------------
-
-let mockReadCredential = mock(
-  async (_key: string): Promise<string | undefined> => undefined,
-);
-let mockPlatformUserIdUnreachable = false;
-// Spread the actual module so untouched exports (getWorkspaceDir, …) stay
-// importable by transitive dependencies of the modules under test.
-const actualCredentialReader = await import("./credential-reader.js");
-mock.module("./credential-reader.js", () => ({
-  ...actualCredentialReader,
-  readCredential: (key: string) => mockReadCredential(key),
-}));
-const realCloudIdentity = { ...(await import("./cloud-identity.js")) };
-mock.module("./cloud-identity.js", () => ({
-  ...realCloudIdentity,
-  readStoredCloudUserId: async () => {
-    if (mockPlatformUserIdUnreachable) {
-      return { userId: undefined, unreachable: true };
-    }
-    const userId = await mockReadCredential("cadet:platform_user_id");
-    return { userId, unreachable: false };
-  },
-}));
 
 let mockValidateEdgeToken = mock(
   (
@@ -75,8 +35,6 @@ const { actorTokenRecords } = await import("./db/schema.js");
 const { actorTokenRecordHash, __resetLastUsedDebounceForTests } =
   await import("./auth/actor-token-revocation.js");
 
-const PLATFORM_USER_ID = "user-abc-123";
-
 function makeMiddleware() {
   __resetAuthRateLimiterForTests();
   return createAuthMiddleware();
@@ -96,134 +54,27 @@ function makeLoopbackServer(address = "127.0.0.1") {
 }
 
 beforeEach(() => {
-  mockReadCredential = mock(async () => undefined);
-  mockPlatformUserIdUnreachable = false;
   mockValidateEdgeToken = mock(() => ({ ok: false, reason: "noop" }));
 });
 
 afterEach(() => {
-  delete process.env.DISABLE_HTTP_AUTH;
   delete process.env.IS_CLOUD;
 });
 
-// =========================================================================
-// requireEdgeAuth — platform bypass active
-// =========================================================================
-
-describe("requireEdgeAuth — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
-  beforeEach(() => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    process.env.IS_CLOUD = "true";
-  });
-
-  test("401 when X-Cadet-User-Id header is missing", async () => {
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq(), makeLoopbackServer());
-    expect(res?.status).toBe(401);
-  });
-
-  test("403 when no platform_user_id is stored", async () => {
-    mockReadCredential = mock(async () => undefined);
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
-      makeLoopbackServer(),
-    );
-    expect(res?.status).toBe(403);
-  });
-
-  test("403 when X-Cadet-User-Id does not match stored credential", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({ "x-cadet-user-id": "different-user" }),
-      makeLoopbackServer(),
-    );
-    expect(res?.status).toBe(403);
-  });
-
-  test("503 when platform_user_id vault is unreachable", async () => {
-    mockPlatformUserIdUnreachable = true;
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
-      makeLoopbackServer(),
-    );
-    expect(res?.status).toBe(503);
-  });
-
-  test("503 when readCredential throws", async () => {
-    mockReadCredential = mock(async () => {
-      throw new Error("cred store unavailable");
-    });
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
-      makeLoopbackServer(),
-    );
-    expect(res?.status).toBe(503);
-  });
-
-  test("null (auth ok) when X-Cadet-User-Id matches stored credential", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
-      makeLoopbackServer(),
-    );
-    expect(res).toBeNull();
-  });
-
-  test("uses platform header check before tokenless loopback fallback", async () => {
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq(), makeLoopbackServer());
-    expect(res?.status).toBe(401);
-    expect(mockReadCredential).not.toHaveBeenCalled();
-    expect(mockValidateEdgeToken).not.toHaveBeenCalled();
-  });
-
-  test("uses platform header check when a cloud bearer is also forwarded", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(
-      makeReq({
-        "x-cadet-user-id": PLATFORM_USER_ID,
-        authorization: "Bearer vak_platform_key",
-      }),
-      makeLoopbackServer(),
-    );
-    expect(res).toBeNull();
-    expect(mockValidateEdgeToken).not.toHaveBeenCalled();
-  });
-});
-
-// =========================================================================
-// requireEdgeAuth — accidental misconfig (only one flag set)
-// =========================================================================
-
-describe("requireEdgeAuth — DISABLE_HTTP_AUTH alone is insufficient", () => {
-  test("DISABLE_HTTP_AUTH=true without IS_CLOUD still runs JWT validation", async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    // IS_CLOUD intentionally NOT set
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq(), makeLoopbackServer());
-    // No bearer token + no bypass → 401, NOT a free pass
-    expect(res?.status).toBe(401);
-  });
-
-  test("IS_CLOUD=true without DISABLE_HTTP_AUTH still runs JWT validation", async () => {
-    process.env.IS_CLOUD = "true";
-    // DISABLE_HTTP_AUTH intentionally NOT set
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq(), makeLoopbackServer());
-    expect(res?.status).toBe(401);
-  });
-
-  test("both flags unset → JWT validation runs", async () => {
-    const { requireEdgeAuth } = makeMiddleware();
-    const res = await requireEdgeAuth(makeReq(), makeLoopbackServer());
-    expect(res?.status).toBe(401);
-  });
+test("a platform user header alone cannot authenticate a cloud request", async () => {
+  process.env.IS_CLOUD = "true";
+  const { requireEdgeAuth, requireEdgeAuthWithScope } = makeMiddleware();
+  const req = makeReq({ "X-Cadet-User-Id": "user-abc" });
+  expect((await requireEdgeAuth(req, makeLoopbackServer()))?.status).toBe(401);
+  expect(
+    (
+      await requireEdgeAuthWithScope(
+        req,
+        "settings.write",
+        makeLoopbackServer(),
+      )
+    )?.status,
+  ).toBe(401);
 });
 
 // =========================================================================
@@ -273,69 +124,6 @@ describe("requireEdgeAuth — JWT mode", () => {
     const { requireEdgeAuth } = makeMiddleware();
     const res = await requireEdgeAuth(
       makeReq({ authorization: "Bearer bad.jwt.here" }),
-      makeLoopbackServer(),
-    );
-    expect(res?.status).toBe(401);
-  });
-});
-
-// =========================================================================
-// requireEdgeAuthWithScope — same bypass model + scope check on JWT path
-// =========================================================================
-
-describe("requireEdgeAuthWithScope — DISABLE_HTTP_AUTH + IS_CLOUD", () => {
-  beforeEach(() => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    process.env.IS_CLOUD = "true";
-  });
-
-  test("uses platform header check; no scope check on bypass path", async () => {
-    // Even with a scope profile that wouldn't grant the required scope under
-    // JWT mode, the bypass path only cross-checks the user header. Scope is
-    // enforced upstream by the cloud proxy.
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeAuthWithScope } = makeMiddleware();
-    const res = await requireEdgeAuthWithScope(
-      makeReq({ "x-cadet-user-id": PLATFORM_USER_ID }),
-      // any scope — bypass path does not look at it
-      "ingress.write",
-      makeLoopbackServer(),
-    );
-    expect(res).toBeNull();
-  });
-
-  test("uses platform header check when a cloud bearer is also forwarded", async () => {
-    mockReadCredential = mock(async () => PLATFORM_USER_ID);
-    const { requireEdgeAuthWithScope } = makeMiddleware();
-    const res = await requireEdgeAuthWithScope(
-      makeReq({
-        "x-cadet-user-id": PLATFORM_USER_ID,
-        authorization: "Bearer vak_platform_key",
-      }),
-      "ingress.write",
-      makeLoopbackServer(),
-    );
-    expect(res).toBeNull();
-    expect(mockValidateEdgeToken).not.toHaveBeenCalled();
-  });
-
-  test("uses platform header check before tokenless loopback fallback", async () => {
-    const { requireEdgeAuthWithScope } = makeMiddleware();
-    const res = await requireEdgeAuthWithScope(
-      makeReq(),
-      "ingress.write",
-      makeLoopbackServer(),
-    );
-    expect(res?.status).toBe(401);
-    expect(mockReadCredential).not.toHaveBeenCalled();
-    expect(mockValidateEdgeToken).not.toHaveBeenCalled();
-  });
-
-  test("401 when X-Cadet-User-Id missing under bypass", async () => {
-    const { requireEdgeAuthWithScope } = makeMiddleware();
-    const res = await requireEdgeAuthWithScope(
-      makeReq(),
-      "ingress.write",
       makeLoopbackServer(),
     );
     expect(res?.status).toBe(401);

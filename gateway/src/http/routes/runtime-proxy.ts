@@ -40,33 +40,7 @@ const log = getLogger("runtime-proxy");
 const WEBHOOK_PATH_RE = /^\/webhooks\//;
 
 /**
- * The identity a request the gateway did not have to authenticate carries
- * upstream.
- *
- * An OAuth passthrough grant stands for itself: the daemon's passthrough route
- * authorizes on the grant's own subject and `oauth.proxy` scope, and a service
- * identity names neither, so a minted proxy URL would answer 403 wherever the
- * gateway runs without client-facing auth. Every other caller, including one
- * presenting no bearer at all, gets the gateway's service identity.
- */
-function unauthenticatedForwardedIdentity(
-  authHeader: string | null,
-): ForwardedIdentity {
-  const grant = presentedProxyGrant(authHeader);
-  if (!grant) {
-    return GATEWAY_SERVICE_IDENTITY;
-  }
-  return forwardedIdentityFromClaims(grant, grant.scope_profile);
-}
-
-/**
  * Claims of an OAuth passthrough grant presented as a bearer, or null.
- *
- * The token faces the same validation as one on the authenticated branch:
- * signature, audience, expiry, and policy epoch through
- * {@link validateEdgeToken}, then revocation admission. Turning client-facing
- * auth off is what makes a bearer optional, never what makes an invalid one
- * trusted.
  *
  * The `oauth_proxy_v1` profile is the gate. It carries the single
  * `oauth.proxy` scope, so a grant that stands for its caller here opens one
@@ -136,14 +110,8 @@ export async function handleRuntimeProxy(
   const ipcResponse = await tryIpcProxy(req);
   if (ipcResponse) return ipcResponse;
 
-  // Validate the edge JWT (aud=cadet-gateway) when auth is required.
-  // On success, mint an exchange token (aud=cadet-daemon) for the runtime.
-  // When auth is not required (or OPTIONS), mint a service token instead —
-  // the gateway always authenticates itself to the daemon regardless of the
-  // client-facing auth setting.
-  //
+  // Only CORS preflight reaches the runtime without caller credentials.
   let forwardedIdentity: ForwardedIdentity;
-  const authHeader = req.headers.get("authorization");
 
   if (req.method !== "OPTIONS") {
     // Cookie custody: a served-gateway browser holds no token in JS — its
@@ -184,7 +152,7 @@ export async function handleRuntimeProxy(
       result.claims.scope_profile,
     );
   } else {
-    forwardedIdentity = unauthenticatedForwardedIdentity(authHeader);
+    forwardedIdentity = GATEWAY_SERVICE_IDENTITY;
   }
 
   // The daemon uses flat /v1/... paths. Rewrite any legacy

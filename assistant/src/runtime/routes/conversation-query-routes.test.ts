@@ -2684,7 +2684,6 @@ describe("queued message deletion", () => {
     for (const conversationId of registered.splice(0)) {
       deleteConversation(conversationId);
     }
-    delete process.env.DISABLE_HTTP_AUTH;
   });
 
   describe("queued message delete: terminal event", () => {
@@ -2892,44 +2891,6 @@ describe("queued message deletion", () => {
       });
 
       expect(queue.length).toBe(0);
-    });
-
-    test("the dev-bypass principal does not 403 against a resolved guardian id", async () => {
-      // Under DISABLE_HTTP_AUTH the send path stores the REAL local guardian
-      // principal (`resolveActorPrincipalIdForLocalGuardian` translates the
-      // synthetic `dev-bypass` before enqueue), so a delete that compared the
-      // raw header would never match and every local-dev cancel would 403.
-      process.env.DISABLE_HTTP_AUTH = "true";
-      const { queue } = seedConversation("conv-dev-bypass", [
-        { requestId: "r1", sourceActorPrincipalId: "guardian-principal-abc" },
-      ]);
-
-      await dispatchDelete({
-        conversationId: "conv-dev-bypass",
-        requestId: "r1",
-        actorPrincipalId: "dev-bypass",
-      });
-
-      expect(queue.length).toBe(0);
-    });
-
-    test("a real principal is untouched by the dev-bypass translation", async () => {
-      process.env.DISABLE_HTTP_AUTH = "true";
-      const { queue } = seedConversation("conv-dev-bypass-real", [
-        { requestId: "r1", sourceActorPrincipalId: "actor-owner" },
-      ]);
-
-      // Only the literal `dev-bypass` principal is translated, so auth-disabled
-      // mode is not itself an authorization bypass.
-      await expect(
-        dispatchDelete({
-          conversationId: "conv-dev-bypass-real",
-          requestId: "r1",
-          actorPrincipalId: "actor-bystander",
-        }),
-      ).rejects.toThrow("sent by a different user");
-
-      expect(queue.length).toBe(1);
     });
   });
 });

@@ -19,8 +19,6 @@ import {
 
 import { z } from "zod";
 
-import { useTestEnv } from "../__tests__/helpers/test-env.js";
-
 type Trust = { trustClass: string };
 const resolveSharedPrincipalFresh = mock(
   async (_principalId: string): Promise<Trust> => ({
@@ -141,8 +139,6 @@ afterAll(() => {
   server.stop(true);
 });
 
-useTestEnv("DISABLE_HTTP_AUTH");
-
 beforeEach(() => {
   reached = undefined;
   resolveSharedPrincipalFresh.mockReset();
@@ -221,13 +217,6 @@ describe("contact-role tokens", () => {
       "messages",
       context("actor:self:principal-alice", "bogus_v1"),
     );
-    expect(response.status).toBe(404);
-    expect(reached).toBeUndefined();
-  });
-
-  test("refusal holds under the dev auth bypass", async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    const response = await dispatch("POST", "messages", CONTACT);
     expect(response.status).toBe(404);
     expect(reached).toBeUndefined();
   });
@@ -321,12 +310,6 @@ describe("other tokens", () => {
     expect(body.error.code).toBe("NOT_FOUND");
     expect(reached).toBeUndefined();
     expect(resolveSharedPrincipalFresh).not.toHaveBeenCalled();
-  });
-
-  test("the dev-bypass guardian is refused on a contact-only route too", async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    const response = await dispatch("POST", "contact-only-probe", GUARDIAN);
-    expect(response.status).toBe(404);
   });
 
   test("a contact token reaches a contact-only route", async () => {

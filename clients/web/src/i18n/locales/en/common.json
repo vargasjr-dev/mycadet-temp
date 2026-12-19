@@ -226,7 +226,6 @@
     "callingNamed": "Calling {name}…",
     "captureKind": "Source kind",
     "captureNothing": "Nothing to show",
-    "capturePicker": "What to teach from",
     "captureScreen": "Screen {n}",
     "captureScreenRecordingOff": "Screen Recording is off",
     "captureScreens": "Screens",
@@ -258,11 +257,7 @@
     "openCadet": "Open Cadet",
     "share": "Share",
     "sharePicker": "What to share",
-    "showSummary": "Show summary",
-    "stopTeaching": "Stop teaching",
-    "summarizing": "Summarizing",
     "talk": "Talk",
-    "teach": "Teach",
     "unmuteAssistant": "Unmute assistant",
     "unmuteAssistantNamed": "Unmute {name}",
     "unmuteMicrophone": "Unmute microphone",
@@ -278,9 +273,7 @@
     "sharingScreen": "Sharing your screen",
     "sharingScreenNamed": "Sharing your screen with {name}",
     "sharingWindow": "Sharing a window",
-    "sharingWindowNamed": "Sharing a window with {name}",
-    "teaching": "Teaching",
-    "teachingNamed": "Teaching {name}"
+    "sharingWindowNamed": "Sharing a window with {name}"
   },
   "contentActionBar": {
     "copiedAria": "Copied",

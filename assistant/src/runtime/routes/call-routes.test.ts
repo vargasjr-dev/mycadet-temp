@@ -10,12 +10,11 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
 import {
   cancelCallResponseSchema,
   startCallResponseSchema,
 } from "./call-routes.js";
-
-process.env.DISABLE_HTTP_AUTH = "true";
 
 // Mock Twilio provider to avoid real API calls
 class MockTwilioVoiceProvider {
@@ -99,10 +98,10 @@ await initializeDb();
 // Helpers
 // ---------------------------------------------------------------------------
 
-// This suite mocks isHttpAuthDisabled() to true, so a request carrying no
-// bearer authenticates through the dev bypass. A bearer that is present is
-// verified against the signing key, which these tests do not set up.
-const AUTH_HEADERS: Record<string, string> = {};
+const AUTH_HEADERS: Record<string, string> = {
+  ...actorIdentityHeaders,
+  "x-cadet-subject": "actor:self:test-principal-id",
+};
 
 let ensuredConvIds = new Set<string>();
 

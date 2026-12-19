@@ -189,7 +189,6 @@ export const COMPANION_SET_INTERACTIVE = "cadet:companion:setInteractive";
 export const COMPANION_MOVE_BY = "cadet:companion:moveBy";
 export const COMPANION_RELEASE = "cadet:companion:release";
 export const COMPANION_START_VOICE = "cadet:companion:startVoice";
-export const COMPANION_TOGGLE_WATCH = "cadet:companion:toggleWatch";
 export const COMPANION_LIST_CAPTURE_SOURCES =
   "cadet:companion:listCaptureSources";
 export const COMPANION_SET_SCREEN_SHARE = "cadet:companion:setScreenShare";
@@ -205,7 +204,6 @@ export const COMPANION_FRAME_DRAWN = "cadet:companion:frameDrawn";
 export const COMPANION_CAPTURE_SCREEN = "cadet:companion:captureScreen";
 export const COMPANION_SHARED_FRAME = "cadet:companion:sharedFrame";
 export const COMPANION_SHARE_TARGETS = "cadet:companion:shareTargets";
-export const COMPANION_ANSWER_WATCH_RETRO = "cadet:companion:answerWatchRetro";
 export const COMPANION_ANSWER_DICTATION_OFFER =
   "cadet:companion:answerDictationOffer";
 export const COMPANION_SET_UNPLACED_DICTATION_OFFER =

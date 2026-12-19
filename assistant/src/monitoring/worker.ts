@@ -15,6 +15,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 
 import { getConfig } from "../config/loader.js";
+import { runProfilerSweep } from "../daemon/profiler-run-store.js";
 import { resetDb } from "../persistence/db-connection.js";
 import { disableStreamSeqStamping } from "../runtime/assistant-stream-state.js";
 import { getMonitoringDataDir, getMonitoringPidPath } from "../util/layout.js";
@@ -148,6 +149,26 @@ async function main(): Promise<void> {
   // Log retention rides the worker so the sweep never touches the daemon's
   // boot path (field feedback item 8).
   logRetentionSweeper = startLogRetentionSweeper(config.logFile);
+
+  // Profiler retention sweep — prune completed profiler runs to stay
+  // within configured byte-count, run-count, and free-space budgets.
+  // Runs on every startup and is safe to call from explicit cleanup routes.
+  try {
+    const sweepResult = runProfilerSweep();
+    if (sweepResult.prunedCount > 0 || sweepResult.activeRunOverBudget) {
+      log.info(
+        {
+          prunedCount: sweepResult.prunedCount,
+          freedBytes: sweepResult.freedBytes,
+          activeRunOverBudget: sweepResult.activeRunOverBudget,
+          remainingRuns: sweepResult.remainingRuns,
+        },
+        "Profiler retention sweep completed on startup",
+      );
+    }
+  } catch (err) {
+    log.warn({ err }, "Profiler retention sweep failed — continuing startup");
+  }
 
   process.on("SIGUSR1", () => {
     log.info("Received SIGUSR1 — refreshing database connections");

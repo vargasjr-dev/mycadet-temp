@@ -13,10 +13,6 @@ import type { RouteParams } from "../router.js";
  * - "edge-guardian" — caller must be the bound cadet guardian. In the default
  *                      path, edge JWT is validated and the caller's actor
  *                      principal must match the guardian's principal id.
- *                      When DISABLE_HTTP_AUTH=true (cloud-managed), the
- *                      caller is asserted via X-Cadet-User-Id forwarded by
- *                      vembda, cross-referenced with the bound platform
- *                      user id.
  * - "track-failures" — no gateway-level auth, but downstream 401s are
  *                      recorded against the rate limiter
  * - "custom"       — the handler manages auth internally

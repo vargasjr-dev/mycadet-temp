@@ -29,9 +29,6 @@ const log = getLogger("live-voice-ws");
 // Cap buffered messages to prevent unbounded memory growth if upstream stalls
 const MAX_PENDING_MESSAGES = 100;
 
-// The tunnel attestation helpers and both guardian checks live in
-// `guardian-pin.js`, shared with the watch stream so the two guardian-only
-// surfaces cannot drift into two ideas of who owns them.
 
 export const liveVoiceSocketDataSchema = runtimeAudioStreamSocketState.extend({
   wsType: z.literal("live-voice"),
@@ -111,10 +108,7 @@ async function checkLiveVoiceAuth(
         // turn with the guardian's trust context. The tunnel attestation proves
         // the caller is *a* platform user who traversed tunnel, not that they
         // are THIS assistant's guardian, so cross-check the tunnel user id
-        // against the bound platform user id (the same guardian check the
-        // edge-auth middleware applies to guardian routes under the cloud
-        // bypass). Without it, any tunnel-authorized org user reaching this
-        // assistant would be stamped guardian downstream.
+        // against the bound platform user id before assigning guardian trust.
         const guardianError = await requireManagedGuardian(
           tunnelContext.userId,
           log,

@@ -305,8 +305,6 @@ const emDashEnforcedPaths = [
   "src/domains/terminal/**/*.{ts,tsx}",
   // File-scoped rather than the whole `surfaces/` directory, which carries
   // pre-existing em dashes that must not be swept retroactively.
-  "src/domains/chat/components/surfaces/watch-retro-surface.tsx",
-  "src/domains/chat/components/surfaces/watch-retro-surface.test.tsx",
   // Chat Info: the panel and its rows, the tiles, the mobile host, the asset
   // menus, the header trigger, and the hooks the three of them read.
   "src/domains/chat/components/chat-info*.{ts,tsx}",

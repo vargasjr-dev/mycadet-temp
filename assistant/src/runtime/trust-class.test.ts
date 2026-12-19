@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { TRUST_CLASS_VALUES } from "@mycadet/gateway-client";
 import { z } from "zod";
@@ -96,28 +96,6 @@ describe("derivePersonaTrustFlags", () => {
       expect(trueCount).toBe(1);
       expect(flags.trustClass).toBe(trustClass);
     }
-  });
-
-  describe("independence from the deployment auth posture", () => {
-    const prior = process.env.DISABLE_HTTP_AUTH;
-
-    afterEach(() => {
-      if (prior === undefined) {
-        delete process.env.DISABLE_HTTP_AUTH;
-      } else {
-        process.env.DISABLE_HTTP_AUTH = prior;
-      }
-    });
-
-    test("an unresolved actor stays stranger under DISABLE_HTTP_AUTH", () => {
-      // Deliberate divergence from resolveTrustClass, which fail-safes an
-      // unresolved turn to guardian under the local auth-bypass for
-      // control-plane gates. The disclosure guardrail must instead fail closed
-      // — this test exists so the helper is never "unified" onto that bypass.
-      process.env.DISABLE_HTTP_AUTH = "true";
-      expect(derivePersonaTrustFlags(undefined).isStranger).toBe(true);
-      expect(derivePersonaTrustFlags("trusted_contact").isGuardian).toBe(false);
-    });
   });
 
   test("persona partition matches the capability matrix's prompt guidance", () => {

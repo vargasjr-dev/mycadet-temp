@@ -8,7 +8,6 @@ import {
 } from "../../config/composer-preferences.js";
 import { SYNC_TAGS } from "../../daemon/message-types/sync.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import { publishSyncInvalidation } from "../sync/sync-publisher.js";
 import { BadRequestError, UnauthorizedError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -18,9 +17,7 @@ const ResponseSchema = z.object({
 });
 
 async function principalFor(args: RouteHandlerArgs): Promise<string> {
-  const id = await resolveActorPrincipalIdForLocalGuardian(
-    args.headers?.["x-cadet-actor-principal-id"]?.trim() || undefined,
-  );
+  const id = args.headers?.["x-cadet-actor-principal-id"]?.trim() || undefined;
   if (!id) {
     throw new UnauthorizedError(
       "A signed-in user is required for composer preferences",

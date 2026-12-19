@@ -17,7 +17,6 @@
  *   resolve-> the write reports back, the parked call returns, the card is
  *             retired everywhere it is showing
  *
- * See `docs/guardian-forms.md` for how to add one.
  */
 
 import { v4 as uuid } from "uuid";

@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-
-process.env.DISABLE_HTTP_AUTH = "true";
-
 import { eq } from "drizzle-orm";
 
 import {
@@ -13,6 +9,7 @@ import {
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
 import { bridgeState } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 // ---------------------------------------------------------------------------
 // Test isolation: in-memory SQLite via temp directory

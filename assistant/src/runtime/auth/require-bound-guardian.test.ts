@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
-import { useTestEnv } from "../../__tests__/helpers/test-env.js";
-
 let mockGuardians: GuardianDelivery[] | null = null;
 
 mock.module("../../contacts/guardian-delivery-reader.js", () => ({
@@ -37,8 +35,6 @@ function guardian(principalId: string): GuardianDelivery {
     status: "active",
   };
 }
-
-useTestEnv("DISABLE_HTTP_AUTH");
 
 describe("requireBoundGuardian", () => {
   beforeEach(() => {
@@ -84,12 +80,5 @@ describe("requireBoundGuardian", () => {
     const result = await requireBoundGuardian(ctx("cadet-principal-abc"));
     expect(result).not.toBeNull();
     expect(result!.status).toBe(403);
-  });
-
-  test("dev bypass admits when auth is disabled", async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    mockGuardians = null;
-    const result = await requireBoundGuardian(ctx(undefined));
-    expect(result).toBeNull();
   });
 });

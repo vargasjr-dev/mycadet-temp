@@ -6,13 +6,10 @@ import {
   ChevronUp,
   Circle,
   Eraser,
-  Eye,
-  EyeOff,
   Mic,
   MicOff,
   Pencil,
   ScreenShare,
-  ScrollText,
   Slash,
   Square,
   Volume2,
@@ -50,7 +47,6 @@ import type {
   CompanionAnnotationTool,
   CompanionCharacter,
   CompanionPicker,
-  CompanionWatchRetro,
   VoiceActivityControlAction,
   VoiceActivityState,
   VoiceActivityWork,
@@ -137,63 +133,7 @@ export type CompanionSurfacePhase =
    * a thing to press.
    */
   | "hover"
-  /**
-   * Watching: the pill held open by a session reading the screen.
-   *
-   * Open regardless of the pointer, the way `call` is, and for a sharper
-   * reason. A screen reader that hides itself when the pointer leaves is one
-   * the user cannot see, and a capture nobody can see is one nobody can stop.
-   *
-   * It ranks below `call` and above `hover`: a live call is something the user
-   * is in the middle of. Being outranked costs the session nothing, because
-   * this phase is only what
-   * the pill is showing. Whether the screen is being read is
-   * {@link CompanionSurfaceProps.watching}, and that is what the indicator
-   * reads.
-   */
-  | "watching"
-  /**
-   * Summary: the pill held open by what a finished watch session left behind.
-   *
-   * A session ends twice, and this is the second ending. The socket closes when
-   * the user presses stop, and the account of what they narrated is written
-   * afterwards by a turn that runs for the better part of a minute. Collapsing
-   * to rest across that gap reads as the recording having been discarded, and
-   * the report would then land in a thread nobody was shown.
-   *
-   * So the pill stays open, first saying the summary is being written and then
-   * asking whether to open it. It ranks below `watching` because a session
-   * still recording outranks the leftovers of one that is not, and above
-   * `hover` because it is a question waiting on an answer rather than a hint.
-   */
-  | "summary"
-  /**
-   * Dictating: the pill held open by a microphone the user is holding a key
-   * for, somewhere else entirely.
-   *
-   * Open regardless of the pointer, for the reason `watching` is: this surface
-   * is the only thing on screen while the words are going into another app, so
-   * it is the only thing that can say the microphone is open, and one that hid
-   * itself would be a live microphone nobody can see.
-   *
-   * It outranks `watching` because the user is in the middle of it and it lasts
-   * seconds rather than minutes, and it is outranked by `call` for the reason
-   * everything is: that is something they are already inside.
-   */
   | "dictating"
-  /**
-   * Offer: the pill held open by Cadet's version of a dictation another app
-   * has already pasted.
-   *
-   * Nothing on macOS owns a key, so a hold of the voice key with another
-   * dictation app running dictates twice. Rather than paste beside that app's
-   * words, Cadet shows its own and asks: use them instead, get that app off
-   * the key, or leave it. Open regardless of the pointer, for the reason
-   * `summary` is: a question waiting on an answer rather than a hint.
-   *
-   * It ranks below `dictating`, since a new hold is a new question, and above
-   * `watching`, since it lasts seconds rather than minutes.
-   */
   | "offer"
   /**
    * Call: the pill held open by a live-voice session, or by the press that
@@ -470,13 +410,6 @@ export const FALLBACK_WIDTHS: Record<
   Exclude<CompanionSurfacePhase, "resting" | "hover">,
   number
 > = {
-  // The stop of a session reading the screen, which is the one control the
-  // idle row ever carries: the way in is the creature itself.
-  watching: 40,
-  // Two labelled controls, both drawn: this row is a question waiting on an
-  // answer rather than a set of ways in, so its words are not the pointer's to
-  // reveal. That is what makes it wider than the idle row it stands in for.
-  summary: 220,
   // The transcript box beside the icon and the row's own clearance. The box
   // has a stated width whatever is in it, so this is the state's actual width
   // rather than a guess at one.
@@ -484,13 +417,6 @@ export const FALLBACK_WIDTHS: Record<
   // The offer's line beside the icon and the row's own clearance, with a
   // stated width for the reason the transcript's has one.
   offer: OFFER_WIDTH + 32,
-  // The line and the five controls of the handlebar, which is the widest a
-  // call draws: Teach and Share are absent on a page that offers neither, and
-  // the dial stands fewer controls in the same row. The
-  // line has a stated width, so this is the state's actual width rather than a
-  // guess at one.
-  // The `4` is the line's own lead-in, which is a margin rather than one of
-  // the row's gaps.
   call: 4 + CALL_LINE_WIDTH + CALL_CONTROLS_WIDTH,
 };
 
@@ -571,14 +497,6 @@ export interface CompanionSurfaceProps {
    * falls back to {@link avatarSrc} and does not animate.
    */
   character?: CompanionCharacter;
-  /**
-   * Whether the pointer is on the surface, which the creature answers by
-   * widening its eyes.
-   *
-   * Passed rather than derived from `phase`, because a call and a watch session
-   * both hold the pill open regardless of the pointer and the mascot should
-   * still notice a hand arriving over it either way.
-   */
   hovered?: boolean;
   /** Which way the pill grows. See {@link CompanionSurfaceGrowth}. */
   growth?: CompanionSurfaceGrowth;
@@ -688,37 +606,6 @@ export interface CompanionSurfaceProps {
    * creature out for real while the card says so.
    */
   avatarTucked?: boolean;
-  /**
-   * Start or stop the session that reads the screen, which is what Watch does.
-   *
-   * One press for both edges, the way the contract's `toggleWatch` is: the
-   * surface draws a single control, and the side holding the session is the
-   * only one that knows which edge a press is.
-   */
-  onWatch?: () => void;
-  /**
-   * The press of Teach with no session running, when the surface has something
-   * to do with it other than start one: open the picker.
-   *
-   * Its own callback rather than a flag on {@link CompanionSurfaceProps.onWatch}
-   * because the two presses go different places. A stop is the session's and
-   * leaves for the window that owns it; the way in, when there is a choice to
-   * make first, stays on the page that draws the choice. Absent, Teach starts
-   * the session the way it always did.
-   */
-  onTeach?: () => void;
-  /**
-   * Whether the picker Teach opens is on screen, which draws Teach held down
-   * for as long as it is. The card itself arrives on
-   * {@link CompanionSurfaceProps.picker}.
-   */
-  picking?: boolean;
-  /**
-   * Whether the call is being shown the screen, which draws Share held down
-   * for as long as it is. Its own prop for the reason `watching` is: it is
-   * the session's, and the control that ends it belongs to the share rather
-   * than to whatever the pill is drawing.
-   */
   sharing?: boolean;
   /**
    * Whether Share is offered on the call row at all, which is whether the
@@ -726,31 +613,10 @@ export interface CompanionSurfaceProps {
    * unless positively on: the control starts capturing the user's screen.
    */
   shareEnabled?: boolean;
-  /**
-   * Whether the picker Share opens is on screen, which draws Share held down
-   * for as long as it is. The card itself arrives on
-   * {@link CompanionSurfaceProps.picker}, the same slot Teach's does.
-   */
   sharePicking?: boolean;
   /** The press of Share with nothing shared: open the picker. */
   onShare?: () => void;
-  /**
-   * The press of Share while something is shared: the stop. Its own
-   * callback rather than a toggle, the split {@link CompanionSurfaceProps.onTeach}
-   * makes: the way in stays on the page that draws the choice, and the stop
-   * leaves for the window that owns the session.
-   */
   onStopShare?: () => void;
-  /**
-   * Whether the frame around the shared surface is taking the mouse, which
-   * draws Draw held down for as long as it is.
-   *
-   * The one state on this row that is the shell's rather than the session's:
-   * it is a fact about a window the shell opened. Off unless positively on,
-   * the way {@link CompanionSurfaceProps.watching} is read, and for a version
-   * of the same reason: a control drawn held down over a frame that is not
-   * taking presses is a promise about where the user's next click goes.
-   */
   annotating?: boolean;
   /**
    * What a press on that frame draws, which the strip Draw opens shows held
@@ -836,50 +702,6 @@ export interface CompanionSurfaceProps {
    * before turning back to their own work.
    */
   working?: boolean;
-  /**
-   * Whether a session reading the screen is running.
-   *
-   * Its own input rather than `phase === "watching"`, and this is the one place
-   * on the surface where that separation is not a matter of taste. The phase
-   * says what the pill is showing; this says whether the screen is being read,
-   * and they are different questions. A phase is outranked by a live call, so
-   * an indicator drawn from one would go dark the moment the user took a call,
-   * which is the same capture the user cannot see with a different trigger.
-   * The ring belongs to the session,
-   * not to whatever the surface happens to be drawing over it.
-   *
-   * Absence is not a session, the way `CompanionSurfaceState.watching` has it:
-   * every state that is not a positive answer has to read as nothing running,
-   * because the alternative is a consent signal over a machine nobody is
-   * capturing.
-   */
-  watching?: boolean;
-  /**
-   * Where the summary of the last finished session has got to, or absent when
-   * there is none to draw.
-   *
-   * `pending` while the turn that writes it runs, `ready` once there is a
-   * report to open. Its own input rather than something derived from `phase`
-   * for the reason {@link CompanionSurfaceProps.watching} is: the phase is
-   * outranked by a call, and a question the user has been asked must not
-   * silently lose its answer because they picked up the phone.
-   */
-  watchRetro?: CompanionWatchRetro;
-  /**
-   * Answer that question: open the summary now, or not.
-   *
-   * One handler for both, because they are one decision. The surface holds
-   * neither the conversation nor the router, so both answers leave it; what
-   * comes back is {@link CompanionSurfaceProps.watchRetro} going absent.
-   */
-  onWatchRetro?: (open: boolean) => void;
-  /**
-   * A dictation's words while the offer of them stands, and why they were
-   * not simply typed where the user was. Its own prop for the reason
-   * {@link CompanionSurfaceProps.watchRetro} is: a call outranks the phase,
-   * and an offer must not lose its answer because the user picked up the
-   * phone.
-   */
   dictationOffer?: CompanionDictationOffer;
   /**
    * The card offering those words and the answers to them, drawn beside the
@@ -918,11 +740,6 @@ export interface CompanionSurfaceProps {
    * than a child of it, which is what keeps it out of the width that animates.
    */
   intro?: ReactNode;
-  /**
-   * The picker Teach opens, drawn beside the surface while a choice is being
-   * made. Composed by the caller for the reason the introduction is: the card
-   * is a sibling of the pill, and the page that owns the choice owns it.
-   */
   picker?: ReactNode;
   /**
    * The short form of what the assistant needs from the user, carried by a
@@ -977,9 +794,6 @@ export function CompanionSurface({
   spotlight,
   avatarStaged = false,
   avatarTucked = false,
-  onWatch,
-  onTeach,
-  picking = false,
   sharing = false,
   shareEnabled = false,
   sharePicking = false,
@@ -997,9 +811,6 @@ export function CompanionSurface({
   shortcuts,
   onAvatarClick,
   working = false,
-  watching = false,
-  watchRetro,
-  onWatchRetro,
   dictationOffer,
   offer,
   dictating,
@@ -1072,11 +883,7 @@ export function CompanionSurface({
    */
   const creatureOut = phase !== "resting";
   const expanded =
-    phase === "call" ||
-    phase === "dictating" ||
-    phase === "offer" ||
-    phase === "summary" ||
-    phase === "watching";
+    phase === "call" || phase === "dictating" || phase === "offer";
   /**
    * Where the creature stands while a beat of the introduction is about one
    * control: over that control, rather than on its own spot.
@@ -1161,16 +968,6 @@ export function CompanionSurface({
     intro === null || intro === undefined
       ? spotlight === "talk" || (phase === "hover" && dwelt)
       : false;
-  /**
-   * Whether the summary of a finished session is still being written.
-   *
-   * Drawn as the session's own ring rather than the assistant's, because it is
-   * the same session finishing rather than an unrelated turn: the user pressed
-   * stop and the light is still on for what they narrated. Reads off the input
-   * rather than the phase, since a call outranks the phase and the work goes on
-   * regardless.
-   */
-  const summarizing = watchRetro === "pending";
 
   /**
    * Whether the assistant is working, from whichever side is in a position to
@@ -1595,8 +1392,6 @@ export function CompanionSurface({
                   call={call}
                   assistantName={assistantName}
                   spotlight={spotlight}
-                  watching={watching}
-                  picking={picking}
                   sharing={sharing}
                   shareEnabled={shareEnabled}
                   sharePicking={sharePicking}
@@ -1616,8 +1411,6 @@ export function CompanionSurface({
                   drawToolsRef={drawToolsRef}
                   onAnnotationTool={onAnnotationTool}
                   onControl={onControl}
-                  onWatch={onWatch}
-                  onTeach={onTeach}
                   onShare={onShare}
                   onStopShare={onStopShare}
                   onAnnotate={onAnnotate}
@@ -1649,13 +1442,9 @@ export function CompanionSurface({
                 dictating={dictating}
                 dictationText={dictationText}
               />
-            ) : phase === "summary" && watchRetro !== undefined ? (
-              <SummaryBody retro={watchRetro} onWatchRetro={onWatchRetro} />
             ) : phase === "offer" && dictationOffer !== undefined ? (
               <OfferBody offer={dictationOffer} />
-            ) : (
-              <IdleBody watching={watching} onWatch={onWatch} />
-            )}
+            ) : null}
           </div>
         </div>
       </div>
@@ -1794,7 +1583,7 @@ export function CompanionSurface({
         // focused, morphing pose, which is the same treatment the chat avatar
         // uses while a reply is streaming: one vocabulary for "it is working"
         // wherever the user meets it.
-        busy={assistantWorking || watching || summarizing}
+        busy={assistantWorking}
         // At rest the creature is tucked behind the marker and peeks out of
         // it. The same answer the resting pill's own box reads, so the pill
         // grows as the creature stands up and the two are one gesture.
@@ -2301,130 +2090,6 @@ function OfferBody({ offer }: { offer: CompanionDictationOffer }) {
 }
 
 /**
- * Expanded with no call and no words: the row of a session reading the screen.
- *
- * **The way in is the creature, not a control.** Talk is a press on the
- * creature itself, and Teach is done from inside the call on the call row, so
- * the idle row has nothing to offer a hand that is only looking. What it
- * carries is the way out: a session already reading the screen, started in
- * the app or under a call that has since ended, has to stay stoppable from
- * wherever the user looks, so the stop rides here for as long as it runs.
- */
-function IdleBody({
-  watching = false,
-  onWatch,
-}: {
-  /** Whether a session is reading the screen. */
-  watching?: boolean;
-  onWatch?: () => void;
-}) {
-  return <>{watching && <StopWatchingButton onWatch={onWatch} />}</>;
-}
-
-/**
- * The way into a watch session and the way out of it, on the call row.
- *
- * One control for both edges, held down for as long as the session runs, so
- * the row says which press ends it. `pressed` because this one is a state and
- * not a look: a reader is told a session is running, where everything else
- * this surface does about it is a colour they never receive.
- *
- * **The way in may be a question first.** Where the page can ask what to
- * read, the press with no session running opens its picker rather than a
- * session, and Teach is drawn held down for the asking; the pick is what
- * starts the session. The stop is never a question.
- */
-function TeachButton({
-  watching,
-  picking,
-  dimmed,
-  onWatch,
-  onTeach,
-}: {
-  watching: boolean;
-  picking: boolean;
-  dimmed?: boolean;
-  onWatch?: () => void;
-  onTeach?: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <PillButton
-      icon={<Eye className="size-4" />}
-      label={t("companionSurface.teach")}
-      dimmed={dimmed}
-      // Held down for the session and for the choice before it alike: both
-      // are states this press is in the middle of, and the second press ends
-      // either one.
-      pressed={watching || picking}
-      // The stop is the session's whatever the page wants of a start. A page
-      // with no picker leaves `onTeach` unset and both edges take `onWatch`,
-      // which is the toggle it always was.
-      onClick={watching ? onWatch : (onTeach ?? onWatch)}
-    />
-  );
-}
-
-/**
- * Expanded, after a session: what became of what the user narrated.
- *
- * **Two states and no third.** While the turn runs there is nothing to press,
- * so the row is a word and the ring beside it; once there is a report the row
- * is the question and its two answers. There is no state for a session that
- * produced nothing, because the surface stops drawing this at all when the
- * runtime says so, and an empty result reported as one would be a notice about
- * an absence.
- *
- * **The wait is stated, not implied.** The ring alone would be the same light
- * the assistant burns for every other turn, and the one thing this has to say
- * is which turn it is: the session the user just ended. One word, because the
- * pill is read from the corner of an eye over another app's work.
- *
- * **Both answers are drawn.** The question is asked on a surface that floats
- * over whatever the user does next, so the way out of it has to be as reachable
- * as the way in; a prompt whose only dismissal is going elsewhere is one that
- * follows them around. The summary stays in the assistant's own conversation
- * list either way, which is what makes "not now" a deferral rather than a
- * discard.
- */
-function SummaryBody({
-  retro,
-  onWatchRetro,
-}: {
-  retro: CompanionWatchRetro;
-  onWatchRetro?: (open: boolean) => void;
-}) {
-  const { t } = useTranslation();
-  if (retro === "pending") {
-    return (
-      <span className="ml-1 shrink-0 text-[12px] text-white/85">
-        {t("companionSurface.summarizing")}
-      </span>
-    );
-  }
-  return (
-    <>
-      <PillButton
-        icon={<ScrollText className="size-4" />}
-        label={t("companionSurface.showSummary")}
-        showLabel
-        onClick={() => {
-          onWatchRetro?.(true);
-        }}
-      />
-      <PillButton
-        icon={<X className="size-4" />}
-        label={t("companionSurface.notNow")}
-        showLabel
-        onClick={() => {
-          onWatchRetro?.(false);
-        }}
-      />
-    </>
-  );
-}
-
-/**
  * Expanded, mid-call: what the session is doing, and the controls that act on
  * it.
  *
@@ -2555,8 +2220,6 @@ function CallBody({
   call,
   assistantName,
   spotlight,
-  watching,
-  picking,
   sharing,
   shareEnabled,
   sharePicking,
@@ -2568,8 +2231,6 @@ function CallBody({
   drawToolsRef,
   onAnnotationTool,
   onControl,
-  onWatch,
-  onTeach,
   onShare,
   onStopShare,
   onAnnotate,
@@ -2587,8 +2248,6 @@ function CallBody({
 }: {
   call?: VoiceActivityState;
   assistantName: string;
-  watching: boolean;
-  picking: boolean;
   sharing: boolean;
   shareEnabled: boolean;
   sharePicking: boolean;
@@ -2605,8 +2264,6 @@ function CallBody({
   drawToolsRef?: Ref<HTMLDivElement>;
   onAnnotationTool?: (tool: CompanionAnnotationTool) => void;
   onControl?: (action: VoiceActivityControlAction, requestId?: string) => void;
-  onWatch?: () => void;
-  onTeach?: () => void;
   onShare?: () => void;
   onStopShare?: () => void;
   onAnnotate?: (annotating: boolean) => void;
@@ -2627,11 +2284,6 @@ function CallBody({
   onToggleWorkShelf?: () => void;
 }) {
   const { t } = useTranslation();
-  // The dial: Talk has been pressed and no session has answered. The mutes
-  // have nothing to act on yet and a press on them would be dropped, so the
-  // row is who is being called and the one control that means something, the
-  // end, which is the user changing their mind. Teach stays where it is, so a
-  // session already reading the screen does not lose its stop for the beat.
   if (call === undefined) {
     return (
       <>
@@ -2643,12 +2295,6 @@ function CallBody({
               ? t("companionSurface.calling")
               : t("companionSurface.callingNamed", { name: assistantName })
           }
-        />
-        <TeachButton
-          watching={watching}
-          picking={picking}
-          onWatch={onWatch}
-          onTeach={onTeach}
         />
         <EndCallButton onControl={onControl} />
       </>
@@ -2715,21 +2361,6 @@ function CallBody({
           {promptsDeferred}
         </button>
       ) : null}
-      {/* Beside what the session is doing rather than beside the end control:
-          two stops next to each other is a misclick that ends the wrong thing,
-          and only one of the two is irreversible. Teach rides the call rather
-          than being refused by it: a screen read while talking is a question
-          the assistant can answer as it is asked. */}
-      <TeachButton
-        watching={watching}
-        picking={picking}
-        dimmed={spotlight !== undefined}
-        onWatch={onWatch}
-        onTeach={onTeach}
-      />
-      {/* Beside Teach, since the two are the same gesture aimed at different
-          ends: Teach has the screen read for a lesson, Share has it shown to
-          the call. Not on the dial, where there is no session to show. */}
       <ShareButton
         sharing={sharing}
         shareEnabled={shareEnabled}
@@ -2878,20 +2509,6 @@ function CallLine({
   );
 }
 
-/**
- * Show the call the screen, or stop, on the call row beside Teach.
- *
- * The same shape as {@link TeachButton}, edge for edge: absent entirely where
- * the call cannot be shown anything rather than disabled, held down for the
- * share and for the choice before it, and the stop is the press on the held
- * control and never a question. A share already running when the answer
- * turns negative keeps its stop, for the reason Teach's exit outlives its
- * door.
- *
- * One name for both edges, the way Teach has one: the held-down state and
- * `aria-pressed` say which press this is, and a control that renamed itself
- * to "Stop" would be a caption where the row wants an affordance.
- */
 function ShareButton({
   sharing,
   shareEnabled,
@@ -3161,31 +2778,6 @@ function EndCallButton({
       onClick={() => {
         onControl?.("endSession");
       }}
-    />
-  );
-}
-
-/**
- * End the watch session, on whichever row the user is looking at.
- *
- * One component for the rows that draw it, because the label is the whole of
- * what this control says. It carries no words, so an accessible name that
- * drifted between the idle row and the call row would be two different controls
- * to anyone reading the surface rather than looking at it, and this is the
- * control a user reaches for precisely when they want the reading to stop.
- *
- * An action rather than a toggle, and so no pressed state: it goes one way, and
- * it is drawn only while there is a session for it to end. Its name is what
- * tells a reader both of those things at once, since a control offering to stop
- * the watching is only there when something is being watched.
- */
-function StopWatchingButton({ onWatch }: { onWatch?: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <PillButton
-      icon={<EyeOff className="size-4" />}
-      label={t("companionSurface.stopTeaching")}
-      onClick={onWatch}
     />
   );
 }

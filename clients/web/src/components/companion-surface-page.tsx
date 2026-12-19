@@ -39,7 +39,6 @@ import {
   activateCompanionApp,
   answerCompanionDictationOffer,
   answerCompanionPopover,
-  answerCompanionWatchRetro,
   openCompanionLink,
   setCompanionAttachedPopoverHeight,
   advanceCompanionIntro,
@@ -59,7 +58,6 @@ import {
   showCompanionContextMenu,
   startCompanionVoice,
   subscribeCompanionState,
-  toggleCompanionWatch,
 } from "@/runtime/companion-surface";
 import { sendVoiceActivityControl } from "@/runtime/desktop-voice-activity";
 import {
@@ -87,11 +85,10 @@ import type {
   CompanionPopover as CompanionPopoverContent,
   CompanionPopoverView,
   CompanionSurfaceState,
-  CompanionWatchRetro,
   CompanionDictating,
   VoiceActivityState,
   CompanionDictationOffer as CompanionDictationOfferWords,
-  WatchCaptureTarget,
+  ScreenShareTarget,
 } from "@mycadet/ipc-contract";
 
 /**
@@ -165,17 +162,6 @@ export function CompanionSurfacePage() {
   const [assistantName, setAssistantName] = useState("");
   // Whether a turn is in flight, from the window that owns the conversation.
   const [working, setWorking] = useState(false);
-  // Whether a session is reading the screen. Its own flag rather than a phase,
-  // because the phase is outranked by a call and the capture indicator must
-  // not be: the screen is being read whatever the pill is drawing.
-  const [watching, setWatching] = useState(false);
-  // Where the last finished session's summary has got to, or undefined when
-  // there is nothing to say. Its own state for the reason `watching` is.
-  const [watchRetro, setWatchRetro] = useState<CompanionWatchRetro | undefined>(
-    undefined,
-  );
-  // Cadet's version of a dictation another app pasted, while the offer to
-  // use it stands. Its own state for the reason `watchRetro` is.
   const [dictationOffer, setDictationOffer] = useState<
     CompanionDictationOfferWords | undefined
   >(undefined);
@@ -188,16 +174,12 @@ export function CompanionSurfacePage() {
   const [popoverView, setPopoverView] = useState<
     CompanionPopoverView | undefined
   >(undefined);
-  // Whether a session started from the app's window can be told what to
-  // read, which is that window's answer about its assistant's version. It
-  // decides whether Teach asks first or starts at once.
-  const [watchTargets, setWatchTargets] = useState(false);
   // What the call is being shown, or undefined when nothing is. Main's, like
   // the call: the press left this window as a pick, and this is what the
   // window holding the session did with it.
-  const [screenShare, setScreenShare] = useState<
-    WatchCaptureTarget | undefined
-  >(undefined);
+  const [screenShare, setScreenShare] = useState<ScreenShareTarget | undefined>(
+    undefined,
+  );
   // Whether the call can be shown the screen at all, which is that window's
   // answer about its session and its assistant's version.
   const [shareEnabled, setShareEnabled] = useState(false);
@@ -222,14 +204,7 @@ export function CompanionSurfacePage() {
   const [annotationTool, setAnnotationTool] = useState<
     CompanionAnnotationTool | undefined
   >(undefined);
-  // The picker Teach opened, or null while none is open. This window's own,
-  // unlike everything above it: the choice is made here and leaves here as a
-  // pick, so a reload mid-choice costs only the card.
   const [picking, setPicking] = useState(false);
-  // Which control the open picker answers: Teach starts a session on the
-  // pick, Share shows the call it. Meaningless while `picking` is false.
-  const [pickingFor, setPickingFor] = useState<"teach" | "share">("teach");
-  // What the host listed for it, or null while the host is still being asked.
   const [captureSources, setCaptureSources] =
     useState<CompanionCaptureSources | null>(null);
   // Which ask for the list is the current one. The answer arrives after a
@@ -324,27 +299,15 @@ export function CompanionSurfacePage() {
       setCharacter(state.character);
       setPublishedAccentHex(state.accentHex);
       setCall(state.call);
-      // Off unless positively on, the way `watching` is read: a shell that
-      // predates the field is not dialing.
       setDialing(state.dialing === true);
       setAssistantName(state.assistantName);
       setWorking(state.working);
-      // Absence is not a session: every state that is not a positive answer
-      // reads as nothing running, because the alternative is a capture
-      // indicator over a machine nobody is reading.
-      setWatching(state.watching === true);
       setDictating(state.dictating);
       setDictationText(state.dictationText ?? "");
-      setWatchRetro(state.watchRetro);
       setDictationOffer(state.dictationOffer);
       setPopover(state.popover);
       setPopoverView(state.popoverView);
-      // Off unless positively on, for the reason the flag is: a pick taken
-      // from the user is a promise about what will be read, and a window that
-      // has not said its assistant can keep it is one that cannot.
-      setWatchTargets(state.watchTargets === true);
       setScreenShare(state.screenShare);
-      // Off unless positively on, for the reason `watchTargets` is.
       setShareEnabled(state.screenShareEnabled === true);
       // Off unless positively on, for a sharper version of that reason: this
       // one says a window out on the desktop is swallowing clicks, and a
@@ -387,13 +350,6 @@ export function CompanionSurfacePage() {
     };
   }, []);
 
-  /**
-   * The picker closes on its own when the choice stops being askable.
-   *
-   * A session starting is the pick answered, whichever window answered it. A
-   * call ending takes the row Teach sits on with it, and a card left over a
-   * bar that is gone would be asking a question nobody can act on.
-   */
   const inCall = call !== null || dialing;
   const sharing = screenShare !== undefined;
   // What the captions say beside Share, Draw and the mutes. Named only where
@@ -410,41 +366,15 @@ export function CompanionSurfacePage() {
       setPicking(false);
     }
   }, [inCall]);
-  // Each control's picker closes on its own answer: Teach's on a session
-  // starting, Share's on a share starting. Not the other's, since a share
-  // beginning while the user is choosing what to teach from is not an answer
-  // to that question.
   useEffect(() => {
-    if (watching && pickingFor === "teach") {
+    if (sharing) {
       sourcesRequestRef.current += 1;
       setPicking(false);
     }
-  }, [watching, pickingFor]);
-  useEffect(() => {
-    if (sharing && pickingFor === "share") {
-      sourcesRequestRef.current += 1;
-      setPicking(false);
-    }
-  }, [sharing, pickingFor]);
+  }, [sharing]);
 
-  /**
-   * Teach, with no session running.
-   *
-   * Where the app's window can aim a session, the press opens the picker and
-   * the pick starts the session; a second press closes it unanswered. Where it
-   * cannot, or where the shell has no list to offer, the press starts the
-   * whole-screen session it always started, so Teach never does nothing.
-   */
-  /**
-   * Open the picker for `control`, asking the host what there is to pick,
-   * or hand the control its no-picker answer when the host has no list.
-   */
-  const openPicker = (
-    control: "teach" | "share",
-    withoutPicker: () => void,
-  ) => {
+  const openPicker = () => {
     setCaptureSources(null);
-    setPickingFor(control);
     setPicking(true);
     const request = ++sourcesRequestRef.current;
     void listCompanionCaptureSources().then((listed) => {
@@ -460,7 +390,6 @@ export function CompanionSurfacePage() {
       // A shell that predates the picker. The question cannot be asked, so
       // it is not left on screen.
       setPicking(false);
-      withoutPicker();
     });
   };
 
@@ -487,35 +416,13 @@ export function CompanionSurfacePage() {
     });
   }, [needsScreenRecording]);
 
-  const onTeach = () => {
-    if (!watchTargets) {
-      toggleCompanionWatch();
-      return;
-    }
-    // A second press closes it unanswered. A press while Share's picker is
-    // open replaces its question with this one.
-    if (picking && pickingFor === "teach") {
-      sourcesRequestRef.current += 1;
-      setPicking(false);
-      return;
-    }
-    // The session starts the old way instead, reading the whole screen.
-    openPicker("teach", toggleCompanionWatch);
-  };
-
-  /**
-   * Share, with nothing being shared: open the picker. A second press closes
-   * it unanswered. Unlike Teach there is no whole-screen fallback, since a
-   * share is of something in particular; a shell with no list has nothing to
-   * offer and the press does nothing.
-   */
   const onShare = () => {
-    if (picking && pickingFor === "share") {
+    if (picking) {
       sourcesRequestRef.current += 1;
       setPicking(false);
       return;
     }
-    openPicker("share", () => undefined);
+    openPicker();
   };
 
   // A row pressed under a still pointer removes the card and nothing moves,
@@ -591,11 +498,7 @@ export function CompanionSurfacePage() {
   const onPick = (pick: CompanionCapturePick) => {
     sourcesRequestRef.current += 1;
     setPicking(false);
-    if (pickingFor === "share") {
-      setCompanionScreenShare(pick);
-      return;
-    }
-    toggleCompanionWatch(pick);
+    setCompanionScreenShare(pick);
   };
 
   const setInteractive = (next: boolean) => {
@@ -645,16 +548,6 @@ export function CompanionSurfacePage() {
   // hand while the session it asked for was still on its way would read as
   // a press that did nothing.
   //
-  // A watch session holds the pill open for the same reason the call does, and
-  // ranks below it: the call is something the user is in the middle of, where
-  // this one runs beside whatever they are doing. Being outranked costs the
-  // session nothing, since the phase is only what the pill is drawing and the
-  // indicator reads `watching` instead.
-  //
-  // The summary of a finished session sits between the two: it outranks hover
-  // because it is a wait the user is owed an answer to and then a question
-  // waiting on one, and it is outranked by a session still recording, which is
-  // the one thing on this surface a user must always be able to see and stop.
   // The introduction sits above the pointer and below everything the user is in
   // the middle of. A beat that names a control has to have that control on
   // screen to name, so it holds the pill open the way a call does; but a run
@@ -725,11 +618,7 @@ export function CompanionSurfacePage() {
         ? "dictating"
         : dictationOffer !== undefined
           ? "offer"
-          : watching
-            ? "watching"
-            : watchRetro !== undefined
-              ? "summary"
-              : (introHeld ?? (hovered ? "hover" : "resting"));
+          : (introHeld ?? (hovered ? "hover" : "resting"));
 
   /**
    * Hit-test the pointer against the surface on every move.
@@ -980,18 +869,6 @@ export function CompanionSurfacePage() {
         // phase. The phase above is outranked by `call`, and the indicator and
         // the control that ends the session are not: they belong to the
         // session, not to whatever the pill is drawing over it.
-        watching={watching}
-        // Its own prop rather than something derived from the phase, for the
-        // reason `watching` is: a call outranks the phase, and a question the
-        // user has been asked must not lose its answer because they picked up
-        // the phone.
-        watchRetro={watchRetro}
-        // Out through main and into the window that ran the retrospective. A
-        // yes raises the app on the report; a no leaves the window where it
-        // is. Neither is handled here: this page has no conversation and no
-        // router, and the answer has to reach the side holding the question
-        // or the prompt comes back on the next push.
-        onWatchRetro={answerCompanionWatchRetro}
         // Out through main to the window that made the offer, for the reason
         // the retro's answer goes: this page holds neither the words nor the
         // application they went into. The answer names the offer it was drawn
@@ -1162,20 +1039,6 @@ export function CompanionSurfacePage() {
           }
           startCompanionVoice();
         }}
-        // One press for both edges, and it leaves this window the way Talk
-        // does: the session lives in the renderer holding the chat layout,
-        // and this page only asks for it. What comes back is `watching`.
-        // Wrapped so the click's event never rides along as a pick.
-        onWatch={() => {
-          if (demoing) {
-            return;
-          }
-          toggleCompanionWatch();
-        }}
-        // The way in, when there is a choice to make first. The stop stays on
-        // `onWatch`; this is only ever the press with no session running.
-        onTeach={demoing ? undefined : onTeach}
-        picking={picking && pickingFor === "teach"}
         // The share, from main, and the two presses that move it. The stop
         // leaves this window the way a pick does, carrying nothing.
         // The demonstration is showing a screen from the Draw beat on, since
@@ -1185,7 +1048,7 @@ export function CompanionSurfacePage() {
         // the beat is about what a call offers, and a Share that is not drawn
         // is a sentence about a control the user cannot see.
         shareEnabled={demoing || shareEnabled}
-        sharePicking={picking && pickingFor === "share"}
+        sharePicking={picking}
         onShare={demoing ? undefined : onShare}
         onStopShare={
           demoing
@@ -1272,11 +1135,7 @@ export function CompanionSurfacePage() {
               avatarBox={avatarBox}
               optionsBox={optionsBox}
               cardRef={pickerRef}
-              label={
-                pickingFor === "share"
-                  ? t("companionSurface.sharePicker")
-                  : undefined
-              }
+              label={t("companionSurface.sharePicker")}
               onPick={onPick}
               onAllowScreenRecording={() => {
                 void (

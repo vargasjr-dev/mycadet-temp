@@ -13,31 +13,10 @@ import { validateEdgeToken } from "../../auth/token-exchange.js";
 import { getRemoteWebAccessCookie } from "../browser-auth-cookies.js";
 import type { Scope, TokenClaims } from "../../auth/types.js";
 import { getAuthRateLimiter } from "../../auth-rate-limiter.js";
-import { getIsCloud } from "../../cloud-url.js";
 import { getLogger } from "../../logger.js";
 import { getClientIp } from "../../util/get-client-ip.js";
-import { readStoredCloudUserId } from "../../cloud-identity.js";
 
 const log = getLogger("auth");
-
-// ---------------------------------------------------------------------------
-// Clout auth bypass — DISABLE_HTTP_AUTH + IS_CLOUD
-// ---------------------------------------------------------------------------
-//
-// Both flags must be set together to disable JWT validation.
-
-/** True when DISABLE_HTTP_AUTH=true. */
-export function isHttpAuthDisabled(): boolean {
-  return process.env.DISABLE_HTTP_AUTH?.trim().toLowerCase() === "true";
-}
-
-/**
- * True when the cloud-managed auth bypass is in effect — both flags set.
- * Either alone leaves JWT validation in place.
- */
-export function isCloudAuthBypassActive(): boolean {
-  return isHttpAuthDisabled() && getIsCloud();
-}
 
 /**
  * The actor-token row the auth layer already loaded by the request bearer's
@@ -63,11 +42,8 @@ export function admittedActorTokenRecord(
  * the server.
  *
  *   - `requireEdgeAuth` — validates a JWT bearer token (aud=cadet-gateway)
- *     OR (when bypass is active) cross-checks X-Cadet-User-Id against the
- *     bound platform user id.
  *   - `requireEdgeAuthWithScope` — same, plus a scope-profile check on the
- *     decoded JWT. Under the cloud bypass, scope is enforced upstream by
- *     vembda; the gateway only verifies the cross-checked user id.
+ *     decoded JWT.
  *   - `requireEdgeGuardianAuth` — same pattern, additionally requires the
  *     authenticated principal to match the bound guardian.
  *
@@ -78,70 +54,12 @@ export function admittedActorTokenRecord(
 export function createAuthMiddleware() {
   const authRateLimiter = getAuthRateLimiter();
   /**
-   * Cross-check `X-Cadet-User-Id` against the bound platform user id.
-   * Used by all three guards under the cloud-managed bypass. Returns
-   * null on success, or a 4xx/5xx Response.
-   */
-  async function requireCloudUserHeader(
-    req: Request,
-  ): Promise<Response | null> {
-    const headerUserId = req.headers.get("x-cadet-user-id");
-    if (!headerUserId) {
-      log.warn(
-        { path: new URL(req.url).pathname },
-        "Edge auth rejected: missing X-Cadet-User-Id (platform bypass active)",
-      );
-      return Response.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    let storedUserId: string | undefined;
-    let unreachable = false;
-    try {
-      const result = await readStoredCloudUserId();
-      storedUserId = result.userId;
-      unreachable = result.unreachable;
-    } catch (err) {
-      log.error(
-        { path: new URL(req.url).pathname, err },
-        "Edge auth: platform user id lookup failed",
-      );
-      return Response.json({ error: "Service Unavailable" }, { status: 503 });
-    }
-    if (unreachable) {
-      log.warn(
-        { path: new URL(req.url).pathname },
-        "Edge auth: platform identity prerequisites unreachable",
-      );
-      return Response.json({ error: "Service Unavailable" }, { status: 503 });
-    }
-    if (!storedUserId) {
-      log.warn(
-        { path: new URL(req.url).pathname },
-        "Edge auth rejected: no platform user id bound on this assistant",
-      );
-      return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
-    if (storedUserId !== headerUserId) {
-      log.warn(
-        { path: new URL(req.url).pathname },
-        "Edge auth rejected: X-Cadet-User-Id does not match bound platform user id",
-      );
-      return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
-    return null;
-  }
-
-  /**
    * Validate a JWT bearer token (aud=cadet-gateway) for client-facing routes.
-   * Loopback peers (127.0.0.0/8, ::1) fall back when auth is missing,
-   * malformed, or invalid.
    */
   async function requireEdgeAuth(
     req: Request,
     server: Server<unknown>,
   ): Promise<Response | null> {
-    if (isCloudAuthBypassActive()) {
-      return requireCloudUserHeader(req);
-    }
     const hasAuthHeader = hasAuthorizationHeader(req);
     const token = extractBearerToken(req);
     if (token) {
@@ -155,18 +73,13 @@ export function createAuthMiddleware() {
 
   /**
    * Validate a JWT bearer token and check that its scope profile includes the
-   * required scope. Loopback peers fall back when auth is missing, malformed,
-   * invalid, or under-scoped. Under the cloud bypass, scope is enforced
-   * upstream by vembda — the gateway only confirms the user id.
+   * required scope.
    */
   async function requireEdgeAuthWithScope(
     req: Request,
     scope: Scope,
     server: Server<unknown>,
   ): Promise<Response | null> {
-    if (isCloudAuthBypassActive()) {
-      return requireCloudUserHeader(req);
-    }
     const hasAuthHeader = hasAuthorizationHeader(req);
     const token = extractBearerToken(req);
     if (token) {
@@ -180,30 +93,6 @@ export function createAuthMiddleware() {
     return rejectMissingAuthorization(req, server, "Scoped edge auth", {
       scope,
     });
-  }
-
-  /**
-   * Assert that the caller is the assistant's bound cadet guardian.
-   *
-   * Two auth modes:
-   *
-   *   1. Platform-managed (DISABLE_HTTP_AUTH + IS_CLOUD): caller's identity
-   *      is asserted via X-Cadet-User-Id cross-checked against the bound
-   *      platform user id.
-   *   2. Default: validate the edge JWT, require an actor principal, assert it
-   *      matches the bound guardian's principal id.
-   *
-   * Loopback peers fall back when guardian auth is missing, malformed, invalid,
-   * or not authorized.
-   */
-  async function requireEdgeGuardianAuth(
-    req: Request,
-    server: Server<unknown>,
-  ): Promise<Response | null> {
-    if (isCloudAuthBypassActive()) {
-      return requireCloudUserHeader(req);
-    }
-    return requireEdgeGuardianAuthByActorPrincipal(req, server);
   }
 
   function validateEdgeBearer(
@@ -358,7 +247,7 @@ export function createAuthMiddleware() {
    * Default path — validate JWT, require actor principal, assert it matches
    * the bound cadet guardian.
    */
-  async function requireEdgeGuardianAuthByActorPrincipal(
+  async function requireEdgeGuardianAuth(
     req: Request,
     server: Server<unknown>,
   ): Promise<Response | null> {

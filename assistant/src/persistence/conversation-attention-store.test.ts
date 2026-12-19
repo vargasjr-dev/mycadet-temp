@@ -3,6 +3,7 @@ import { afterAll, beforeAll } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
+import { actorIdentityHeaders } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { ROUTES } from "../runtime/routes/index.js";
 import {
@@ -917,13 +918,9 @@ describe("POST /v1/conversations/unread", () => {
 
   beforeAll(async () => {
     await initializeDb();
-    // The HTTP adapter only serves unauthenticated local requests when HTTP
-    // auth is disabled (the gateway-fronted deployment posture).
-    process.env.DISABLE_HTTP_AUTH = "true";
   });
 
   afterAll(async () => {
-    delete process.env.DISABLE_HTTP_AUTH;
     await server?.stop();
   });
 
@@ -953,7 +950,7 @@ describe("POST /v1/conversations/unread", () => {
 
     const res = await fetch(unreadUrl(), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...actorIdentityHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
 
@@ -976,7 +973,7 @@ describe("POST /v1/conversations/unread", () => {
 
     const res = await fetch(unreadUrl(), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...actorIdentityHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({ conversationId: "conv-123" }),
     });
 
@@ -1003,7 +1000,7 @@ describe("POST /v1/conversations/unread", () => {
 
     const res = await fetch(unreadUrl(), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...actorIdentityHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({ conversationId: "conv-no-assistant" }),
     });
 

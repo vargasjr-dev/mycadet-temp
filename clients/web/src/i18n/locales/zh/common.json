@@ -226,7 +226,6 @@
     "callingNamed": "正在呼叫 {name}…",
     "captureKind": "来源类型",
     "captureNothing": "没有可显示的内容",
-    "capturePicker": "教学来源",
     "captureScreen": "屏幕 {n}",
     "captureScreens": "屏幕",
     "captureTabs": "Chrome 标签页",
@@ -254,11 +253,7 @@
     "openCadet": "打开 Cadet",
     "share": "共享",
     "sharePicker": "共享来源",
-    "showSummary": "显示摘要",
-    "stopTeaching": "停止教学",
-    "summarizing": "正在摘要",
     "talk": "交谈",
-    "teach": "教学",
     "unmuteAssistant": "取消助手静音",
     "unmuteAssistantNamed": "取消 {name} 静音",
     "unmuteMicrophone": "取消麦克风静音",
@@ -278,9 +273,7 @@
     "sharingScreen": "正在分享你的屏幕",
     "sharingScreenNamed": "正在与 {name} 分享你的屏幕",
     "sharingWindow": "正在分享一个窗口",
-    "sharingWindowNamed": "正在与 {name} 分享一个窗口",
-    "teaching": "正在教学",
-    "teachingNamed": "正在教 {name}"
+    "sharingWindowNamed": "正在与 {name} 分享一个窗口"
   },
   "contentActionBar": {
     "copiedAria": "已复制",

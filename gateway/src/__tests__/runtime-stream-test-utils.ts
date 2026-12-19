@@ -1,6 +1,6 @@
 /**
  * Shared harness for the gateway's WebSocket proxy routes (`/v1/stt/stream`,
- * `/v1/watch/stream`, `/v1/desktop/stream`, `/v1/live-voice`, the speech
+ * `/v1/desktop/stream`, `/v1/live-voice`, the speech
  * relay): edge tokens, a gateway config, a fake `Bun.Server` whose `upgrade`
  * result is scripted, and a fake downstream socket that records traffic.
  */

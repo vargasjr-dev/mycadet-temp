@@ -510,9 +510,7 @@ avatar.
 ### Device QA checklist
 
 Native rendering needs a physical device with Play services and a data-only
-push from a lower environment. This local checklist supplements the canonical
-[notification avatar and local delivery QA ledger](../../docs/notification-avatar-local-qa.md),
-which owns statuses, compatibility cases, and rollout gates. Verify:
+push from a lower environment. Verify the following on device.
 
 - Killed, background, and foreground delivery each post exactly one banner,
   never two.

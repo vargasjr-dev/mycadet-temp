@@ -634,7 +634,6 @@ export class Conversation {
     this.currentTurnActorStampGeneration += 1;
   }
   /** @internal */ loadedHistoryTrustClass?: TrustClass;
-  /** @internal */ loadedHistoryPersonalMemoryAllowed?: boolean;
   /** @internal */ loadedHistoryStale = false;
   /**
    * @internal Reactions the current turn delivered, awaiting their durable
@@ -1354,9 +1353,7 @@ export class Conversation {
     }
 
     // The injection-time personal-memory gate, so rehydration of the persisted
-    // blocks admits exactly the actors injection would. The shared helper folds
-    // in the HTTP-auth-disabled dev bypass, so a turn with no bound actor
-    // resolves the same way on both paths.
+    // blocks admits exactly the actors injection would.
     const personalMemoryAllowed = isPersonalMemoryAllowed(this.trustContext);
     // Pruned v3 sections, read lazily on the first row that carries a v3
     // block (most conversations carry none, so most loads never query). The
@@ -1881,7 +1878,6 @@ export class Conversation {
     }
 
     this.loadedHistoryTrustClass = trustClass;
-    this.loadedHistoryPersonalMemoryAllowed = personalMemoryAllowed;
 
     const loadElapsedMs = performance.now() - loadStartedAt;
     log.info(
@@ -1964,19 +1960,11 @@ export class Conversation {
    * Whether the resident history is the one an actor carrying `trustContext`
    * would be given.
    *
-   * Personal memory is asked alongside the trust class because `loadFromDb`
-   * gates personal-memory rehydration on `isPersonalMemoryAllowed`, which folds
-   * in the disabled-auth elevation of an unbound actor: two contexts can share
-   * a trust class and still differ here. A reuse that changes the answer has to
-   * reload, or stale personal-memory blocks persist into a turn that must not
-   * see them, or stay stripped from one that should.
    */
   private historyMatchesScope(trustContext: TrustContext | undefined): boolean {
     return (
       !this.loadedHistoryStale &&
-      this.loadedHistoryTrustClass === trustContext?.trustClass &&
-      this.loadedHistoryPersonalMemoryAllowed ===
-        isPersonalMemoryAllowed(trustContext)
+      this.loadedHistoryTrustClass === trustContext?.trustClass
     );
   }
 

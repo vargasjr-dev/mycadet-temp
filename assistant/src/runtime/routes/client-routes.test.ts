@@ -4,7 +4,6 @@
  * GET /v1/clients (list_clients) applies a same-user filter to listings:
  * - Caller sees only clients owned by their `actorPrincipalId`.
  * - Clients with no stored `actorPrincipalId` are filtered out (fail-closed).
- * - Ownership filtering also applies when HTTP authentication is disabled.
  *
  * POST /v1/clients/presence (report_client_presence) records presence keyed
  * off the `x-cadet-client-id` header, and applies the same ownership posture:
@@ -29,7 +28,6 @@ import {
   clearHubClients,
   registerHubClient,
 } from "../../__tests__/helpers/hub-clients.js";
-import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import * as historyStore from "../../persistence/client-connection-events-store.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
 import { ROUTES } from "./client-routes.js";
@@ -67,8 +65,6 @@ function registerClient(args: {
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────
-
-useTestEnv("DISABLE_HTTP_AUTH");
 
 describe("list_clients route — same-user filter", () => {
   beforeEach(() => {
@@ -131,26 +127,6 @@ describe("list_clients route — same-user filter", () => {
     const result = listClientsResponseSchema.parse(await handler({}));
 
     expect(result.clients).toEqual([]);
-  });
-
-  test("auth-disabled mode still filters by caller", async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
-    registerClient({ clientId: "client-B1", actorPrincipalId: "user-B" });
-    registerClient({
-      clientId: "client-noprincipal",
-      actorPrincipalId: undefined,
-    });
-
-    const handler = findHandler("list_clients");
-    const result = listClientsResponseSchema.parse(
-      await handler({
-        headers: { "x-cadet-actor-principal-id": "user-A" },
-      }),
-    );
-
-    const ids = result.clients.map((c) => c.clientId).sort();
-    expect(ids).toEqual(["client-A1"]);
   });
 
   test("includes a degraded flag (false for a freshly connected client)", async () => {
@@ -279,44 +255,6 @@ describe("report_client_presence route", () => {
     expect(
       assistantEventHub.getClientById("client-noprincipal")?.presence,
     ).toBeUndefined();
-  });
-
-  test("dev-bypass mode records presence without an ownership check", () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
-
-    const handler = findHandler("report_client_presence");
-    const result = presenceResponseSchema.parse(
-      handler({
-        headers: {
-          "x-cadet-client-id": "client-A1",
-          "x-cadet-actor-principal-id": "user-B",
-        },
-        body: { state: "idle" },
-      }),
-    );
-
-    expect(result).toEqual({ recorded: true });
-    expect(assistantEventHub.getClientById("client-A1")?.presence?.state).toBe(
-      "idle",
-    );
-  });
-
-  test("dev-bypass mode returns recorded false for an unconnected client", () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-
-    const handler = findHandler("report_client_presence");
-    const result = presenceResponseSchema.parse(
-      handler({
-        headers: {
-          "x-cadet-client-id": "client-gone",
-          "x-cadet-actor-principal-id": "user-A",
-        },
-        body: { state: "idle" },
-      }),
-    );
-
-    expect(result).toEqual({ recorded: false });
   });
 
   test("throws BadRequestError when the client-id header is missing", () => {
@@ -466,24 +404,6 @@ describe("report_web_presence route", () => {
     expect(
       assistantEventHub.getClientById("client-noprincipal")?.webPresence,
     ).toBeUndefined();
-  });
-
-  test("dev-bypass mode records presence without an ownership check", () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    registerWebClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
-
-    const handler = findHandler("report_web_presence");
-    const result = presenceResponseSchema.parse(
-      handler({
-        headers: {
-          "x-cadet-client-id": "client-A1",
-          "x-cadet-actor-principal-id": "user-B",
-        },
-        body: { visible: true, focusedConversationId: "conv-1" },
-      }),
-    );
-
-    expect(result).toEqual({ recorded: true });
   });
 
   test("throws BadRequestError when the client-id header is missing", () => {

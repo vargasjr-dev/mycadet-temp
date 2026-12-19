@@ -81,7 +81,6 @@ import {
   notificationPreferences,
 } from "./notifications.js";
 import { oauthApps, oauthConnections, oauthProviders } from "./oauth.js";
-import { watchTimelineEntries } from "./watch.js";
 import { workflowJournal, workflowRuns } from "./workflows.js";
 
 /**
@@ -156,7 +155,6 @@ export const schema = {
   sharedAppLinks,
   telemetryEvents,
   toolInvocations,
-  watchTimelineEntries,
   watcherEvents,
   watchers,
   workflowJournal,

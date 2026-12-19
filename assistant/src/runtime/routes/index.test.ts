@@ -6,7 +6,6 @@
  * over both HTTP and IPC. This test pins every inference operationId to the
  * aggregated array and to the IPC method mapping the CLI depends on.
  */
-
 import { describe, expect, test } from "bun:test";
 import { afterAll, beforeEach } from "bun:test";
 
@@ -20,6 +19,7 @@ import {
 } from "../../persistence/conversation-crud.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
+import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../http-server.js";
 import { ROUTES } from "./index.js";
 
@@ -324,24 +324,16 @@ await initializeDb();
 
 describe("GET /v1/conversations includes source discriminator", () => {
   let server: RuntimeHttpServer | null = null;
-  let priorAuthDisabled: string | undefined;
 
   beforeEach(async () => {
     await server?.stop();
     server = null;
     clearTables();
-    priorAuthDisabled = process.env.DISABLE_HTTP_AUTH;
-    process.env.DISABLE_HTTP_AUTH = "true";
   });
 
   afterAll(async () => {
     await server?.stop();
     resetDbForTesting();
-    if (priorAuthDisabled === undefined) {
-      delete process.env.DISABLE_HTTP_AUTH;
-    } else {
-      process.env.DISABLE_HTTP_AUTH = priorAuthDisabled;
-    }
   });
 
   test("returns source for every listed conversation", async () => {
@@ -349,7 +341,9 @@ describe("GET /v1/conversations includes source discriminator", () => {
     createConversation("Second conversation");
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: actorIdentityHeaders,
+    });
     expect(response.status).toBe(200);
 
     const body = z
@@ -375,7 +369,9 @@ describe("GET /v1/conversations includes source discriminator", () => {
     const created = createConversation("Default-source conversation");
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: actorIdentityHeaders,
+    });
     expect(response.status).toBe(200);
 
     const body = z
@@ -402,7 +398,9 @@ describe("GET /v1/conversations includes source discriminator", () => {
     });
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: actorIdentityHeaders,
+    });
     expect(response.status).toBe(200);
 
     const body = z

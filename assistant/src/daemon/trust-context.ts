@@ -7,7 +7,6 @@
 
 import { TrustClass } from "@mycadet/gateway-client";
 
-import { isHttpAuthDisabled } from "../config/env.js";
 import { canSeePersonalMemory } from "../runtime/effective-capabilities.js";
 import type { TrustContext } from "./trust-context-types.js";
 
@@ -40,26 +39,10 @@ export const FALLBACK_TURN_TRUST: TrustContext = {
 
 /**
  * Resolve the effective trust class for an actor.
- *
- * Trust is a property of the actor, never of the deployment's auth posture.
- * The dev/local bypass therefore fills in `'guardian'` only when NO actor was
- * resolved: local/native turns reach the daemon without a channel-resolved
- * trustContext, and in an auth-disabled (local) deployment that unresolved
- * actor is the guardian. A *present* trustContext always reflects the real
- * actor — even under `DISABLE_HTTP_AUTH`, which is the standing config in
- * cloud-managed deployments — so a resolved non-guardian channel actor is
- * never elevated to guardian.
- *
- * When no trust context is available and auth is enabled (e.g. a desktop-only
- * conversation that hasn't gone through channel trust resolution), defaults to
- * `'unknown'` to fail-closed.
  */
 export function resolveTrustClass(
   trustContext: TrustContext | undefined,
 ): TrustClass {
-  if (trustContext === undefined && isHttpAuthDisabled()) {
-    return "guardian";
-  }
   return trustContext?.trustClass ?? "unknown";
 }
 
@@ -77,9 +60,7 @@ export function resolveTrustClass(
  *
  * The trust-context binding lives here; the policy itself is
  * {@link canSeePersonalMemory}, alongside the other capability-plus-context
- * compositions. This adapter folds in {@link resolveTrustClass} so the
- * dev-bypass (HTTP auth disabled → guardian) applies uniformly at every call
- * site.
+ * compositions.
  */
 export function isPersonalMemoryAllowed(
   trustContext: TrustContext | undefined,

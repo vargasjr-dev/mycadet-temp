@@ -51,8 +51,6 @@ import {
  * and runtime/routes/conversation-routes.test.ts.
  */
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 // Sim-backed gateway client: `gatewaySim.state.decideCalls` records any
 // guardian-request status writes the handler under test performs.
 const gatewaySim = createGuardianGatewaySim();

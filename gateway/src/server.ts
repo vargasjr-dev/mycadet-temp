@@ -16,12 +16,6 @@ import {
   openSttStreamWebsocket,
 } from "./http/routes/stt-stream-websocket.js";
 import {
-  closeWatchStreamWebsocket,
-  isWatchStreamSocketData,
-  messageWatchStreamWebsocket,
-  openWatchStreamWebsocket,
-} from "./http/routes/watch-stream-websocket.js";
-import {
   closeDesktopStreamWebsocket,
   isDesktopStreamSocketData,
   messageDesktopStreamWebsocket,
@@ -47,10 +41,7 @@ import {
 } from "./http/routes/plugin-webhook-websocket.js";
 import { getLogger } from "./logger.js";
 import { buildSchema } from "./schema.js";
-import {
-  extractBearerToken,
-  isHttpAuthDisabled,
-} from "./http/middleware/auth.js";
+import { extractBearerToken } from "./http/middleware/auth.js";
 import {
   resolveExtensionOrigin,
   handleExtensionPreflight,
@@ -135,10 +126,6 @@ export async function startServer(): Promise<() => void> {
           openSttStreamWebsocket(ws);
           return;
         }
-        if (isWatchStreamSocketData(ws)) {
-          openWatchStreamWebsocket(ws);
-          return;
-        }
         if (isDesktopStreamSocketData(ws)) {
           openDesktopStreamWebsocket(ws);
           return;
@@ -166,10 +153,6 @@ export async function startServer(): Promise<() => void> {
           messageSttStreamWebsocket(ws, message);
           return;
         }
-        if (isWatchStreamSocketData(ws)) {
-          messageWatchStreamWebsocket(ws, message);
-          return;
-        }
         if (isDesktopStreamSocketData(ws)) {
           messageDesktopStreamWebsocket(ws, message);
           return;
@@ -195,10 +178,6 @@ export async function startServer(): Promise<() => void> {
         }
         if (isSttStreamSocketData(ws)) {
           closeSttStreamWebsocket(ws, code, reason);
-          return;
-        }
-        if (isWatchStreamSocketData(ws)) {
-          closeWatchStreamWebsocket(ws, code, reason);
           return;
         }
         if (isDesktopStreamSocketData(ws)) {
@@ -268,9 +247,7 @@ export async function startServer(): Promise<() => void> {
         // Probes without credentials (k8s liveness) read authenticated:false —
         // they only look at the status code.
         const token = extractBearerToken(req);
-        const authenticated = isHttpAuthDisabled()
-          ? true
-          : token !== null && validateEdgeToken(token).ok;
+        const authenticated = token !== null && validateEdgeToken(token).ok;
         return Response.json({
           status: "ok",
           version: APP_VERSION,

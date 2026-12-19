@@ -14,7 +14,6 @@ import {
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
-import * as env from "../config/env.js";
 import { __resetGuardianDeliveryCacheForTest } from "../contacts/guardian-delivery-reader.js";
 import * as gateway from "../ipc/gateway-client.js";
 import { DAEMON_INTERNAL_ASSISTANT_ID } from "./assistant-scope.js";
@@ -23,7 +22,6 @@ import { resolveScopeProfile } from "./auth/scopes.js";
 import {
   buildLocalAuthContext,
   findLocalGuardianPrincipalId,
-  resolveActorPrincipalIdForLocalGuardian,
   resolveDecidableGuardianPrincipalId,
 } from "./local-actor-identity.js";
 
@@ -148,9 +146,8 @@ describe("buildLocalAuthContext", () => {
   });
 });
 
-describe("local guardian principal lookup — cache bypass", () => {
+describe("local guardian principal lookup", () => {
   beforeEach(() => {
-    spyOn(env, "isHttpAuthDisabled").mockReturnValue(true);
     guardians = [];
   });
   test("reads the cache by default", async () => {
@@ -163,34 +160,5 @@ describe("local guardian principal lookup — cache bypass", () => {
       cadetGuardian.principalId,
     );
     expect(reads).toBe(1);
-  });
-  test("forceRefresh sees a binding added after an empty read", async () => {
-    expect(await findLocalGuardianPrincipalId()).toBeUndefined();
-    guardians = [cadetGuardian];
-    expect(await findLocalGuardianPrincipalId()).toBeUndefined();
-    expect(await findLocalGuardianPrincipalId({ forceRefresh: true })).toBe(
-      cadetGuardian.principalId,
-    );
-    expect(reads).toBe(2);
-  });
-  test("resolveActorPrincipalIdForLocalGuardian threads forceRefresh through", async () => {
-    expect(
-      await resolveActorPrincipalIdForLocalGuardian("dev-bypass"),
-    ).toBeUndefined();
-    guardians = [cadetGuardian];
-    expect(
-      await resolveActorPrincipalIdForLocalGuardian("dev-bypass", {
-        forceRefresh: true,
-      }),
-    ).toBe(cadetGuardian.principalId);
-    expect(reads).toBe(2);
-  });
-  test("a non-dev-bypass principal passes through without any lookup", async () => {
-    expect(
-      await resolveActorPrincipalIdForLocalGuardian("actor-123", {
-        forceRefresh: true,
-      }),
-    ).toBe("actor-123");
-    expect(reads).toBe(0);
   });
 });

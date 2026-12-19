@@ -6,10 +6,10 @@ import os
 
 private let log = Logger(subsystem: "ai.mycadet.mac-helper", category: "CaptureSources")
 
-/// The windows a watch session could be scoped to, as the window server sees
+/// The windows available for capture, as the window server sees
 /// them right now.
 ///
-/// The Electron shell lists these for the companion's Teach picker, and polls
+/// The Electron shell lists these for the companion's screen share picker, and polls
 /// the same list while a session is framing one window so the frame follows
 /// the window as it moves. Everything here is the window server's own account
 /// (`CGWindowListCopyWindowInfo`), front to back, so the first window of an
@@ -33,14 +33,14 @@ enum CaptureSources {
         var windows: [[String: Any]] = []
         for entry in entries {
             // Layer 0 is the ordinary application-window layer; the menu bar,
-            // the Dock and overlays sit above it and are nothing to teach from.
+            // the Dock and overlays sit above it and are not shareable.
             guard let layer = entry[kCGWindowLayer as String] as? Int, layer == 0,
                   let ownerPID = entry[kCGWindowOwnerPID as String] as? Int,
                   let windowNumber = entry[kCGWindowNumber as String] as? Int
             else { continue }
             let pid = pid_t(ownerPID)
             // Never the helper or the app it belongs to: a session cannot
-            // teach the assistant about its own window, and the companion's
+            // share its own window, and the companion's
             // surfaces would otherwise list themselves.
             if pid == myPID || pid == hostPID { continue }
             if let alpha = entry[kCGWindowAlpha as String] as? Double, alpha <= 0 { continue }
@@ -82,7 +82,7 @@ enum CaptureSources {
     /// Bring `windowId` to the front: restore it if it is in the Dock, make its
     /// app the active one, and raise that window above the app's others.
     ///
-    /// What a pick in the Teach picker does to the window it names, so the
+    /// What a pick in the screen share picker does to the window it names, so the
     /// session reads what the user is looking at rather than something framed
     /// behind their work. Best effort at every step: an app that refuses the
     /// AX request still gets activated, and the pick goes ahead either way,
@@ -178,7 +178,7 @@ enum CaptureSources {
     /// app's own window counts, because the display's screenshot shows it
     /// (`DisplayCaptureExclusion`); the helper's windows never do.
     ///
-    /// What a watch session scoped to a display reads its accessibility tree
+    /// What a display capture reads its accessibility tree
     /// from: the focused window may be on another display entirely, and a
     /// tree from there would describe something the frame never showed.
     /// Wholly on the display rather than mostly, because a tree has no crop:

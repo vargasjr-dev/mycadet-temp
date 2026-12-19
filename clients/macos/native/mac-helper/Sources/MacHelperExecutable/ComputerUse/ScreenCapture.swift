@@ -30,9 +30,7 @@ enum CaptureError: LocalizedError {
 
 /// What a capture reads when the caller picked something narrower than the
 /// main display: one display or one window, by the window server's own ids.
-/// The daemon carries the user's pick from the companion's Teach picker here
-/// unchanged, so a session scoped to one window keeps reading that window
-/// while the user works in another.
+/// The selected window remains the target even when another window has focus.
 enum CaptureTarget: Sendable {
     case display(CGDirectDisplayID)
     case window(CGWindowID)

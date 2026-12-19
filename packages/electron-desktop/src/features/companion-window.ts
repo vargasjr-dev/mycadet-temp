@@ -22,7 +22,7 @@ import {
   companionPopoverAnswerSchema,
   companionPopoverHasRow,
   COMPANION_VOICE_START_CONFIRMATION,
-  watchCaptureTargetSchema,
+  screenShareTargetSchema,
   voiceActivityContentSchema,
   voiceActivityControlSchema,
   voiceActivityStartSchema,
@@ -65,7 +65,7 @@ import {
   type CompanionSurfaceState,
   type CadetCommand,
   type VoiceActivityState,
-  type WatchCaptureTarget,
+  type ScreenShareTarget,
 } from "@mycadet/ipc-contract";
 import { companionSizeSubmenus } from "../companion-menu";
 
@@ -803,18 +803,6 @@ export const callSurfaceFor = (
   dial: boolean,
 ): boolean => current !== null || dial;
 
-/**
- * The frame drawn around what a watch session reads: a display, or the one
- * window the user picked.
- *
- * The session's, not the call's: a call is a microphone, and the creature's
- * ring already says one is running, where a surface being read is a fact
- * about that surface and is framed like one. Its own window rather than a
- * bigger canvas: the canvas is sized once for the pill's reach and the frame
- * wants the whole of whatever is read, and a click-through sheet the size of
- * a display with the pill's hit-testing inside it would put the forwarded
- * mouse-move on every pixel of the screen.
- */
 const WATCH_FRAME_KIND = "companion-watch-frame";
 const WATCH_FRAME_ROUTE = "/floating/companion-watch-frame";
 
@@ -932,8 +920,6 @@ const prefersReducedMotion = (): boolean =>
 let context: CompanionContext = {
   assistantName: "",
   working: false,
-  watching: false,
-  captureCount: 0,
   voiceKeyTaps: 0,
   introChordPresses: 0,
 };
@@ -965,51 +951,18 @@ const currentState = (): CompanionSurfaceState => {
     intro,
     assistantName: context.assistantName,
     working: context.working,
-    // `CompanionContext.watching` is optional, so a publisher that omits it is
-    // reporting no session of its own. Settled to a boolean here rather than
-    // passed through, so the surface reads one shape whatever arrived.
-    watching: context.watching === true,
-    // Passed through as it arrived, absence included: unlike `watching` this
-    // has no resting value to settle to, since every value it can hold is a
-    // claim that something is happening.
-    watchRetro: context.watchRetro,
-    // Passed through as it arrived, for the reason `watchRetro` is: an offer
-    // is a claim that something was said, and absence is the only way to say
-    // nothing was.
     dictationOffer: context.dictationOffer,
     // Passed through as it arrived, for the reason `dictationOffer` is.
     popover: currentPopover(),
-    // Settled the way `watching` is: a chevron offered on an unknown answer
-    // opens nothing.
     voicesPickable: context.voicesPickable === true,
     // Main's own: the call's bar and the popover's window both draw it.
     popoverView: currentPopoverView(),
-    // Settled the same way, and to zero rather than to anything carried over:
-    // a publisher that reports no count has taken no reads this surface can
-    // vouch for.
-    captureCount: context.captureCount ?? 0,
-    // Settled to zero the same way, and for the same reason: the introduction
-    // reads a step in this as the real key having been pressed, and a publisher
-    // that reports no taps has reported none.
     voiceKeyTaps: context.voiceKeyTaps ?? 0,
     // Settled to zero for the reason the taps are: the card lights a chip on a
     // step in this, and a publisher reporting no presses has made none.
     introChordPresses: context.introChordPresses ?? 0,
-    // Passed through as it arrived, absence included, the way `captureTarget`
-    // is: it names the press the count belongs to, and no press has no name.
     introChordControl: context.introChordControl,
-    // Passed through as it arrived, for the reason `watchRetro` is: every
-    // shape it can hold names something being read, and absence is the whole
-    // screen.
-    captureTarget: context.captureTarget,
-    // Settled to a boolean the way `watching` is, since a picker offered on
-    // an unknown answer is a promise nothing downstream can keep.
-    watchTargets: context.watchTargets === true,
-    // Passed through as it arrived, for the reason `captureTarget` is: every
-    // shape it can hold names something being shared, and absence is nothing.
     screenShare: context.screenShare,
-    // Settled to a boolean the way `watchTargets` is: the control this decides
-    // starts capturing the user's screen, so not knowing reads as not offering.
     screenShareEnabled: context.screenShareEnabled === true,
     // Main's own, along with the marks below. Every line above passes on what
     // the app's window said; these are what main did with its frame.
@@ -1023,8 +976,6 @@ const currentState = (): CompanionSurfaceState => {
     // Main's as well: where the frame window sits is main's, and this is the
     // part of that window the menu bar is drawn over.
     frameInsetTop: publishFrameInsetTop(),
-    // Passed through as it arrived, for the reason `watchRetro` is: every value
-    // it can hold claims a microphone is doing something.
     dictating: context.dictating,
     // Passed through as it arrived. Bounded by the publisher and again by the
     // schema, so nothing here has to decide how much of it is too much.
@@ -1471,11 +1422,6 @@ const setDialing = (next: boolean): void => {
     return;
   }
   dialing = next;
-  // A dial ending, however it ends (answered, declined, cancelled from the
-  // pill, or timed out), takes the row a pick was made from with it unless
-  // a session answered. A pick still resolving must not start a session
-  // over a bar that closed; a session that did answer will have its own
-  // Teach press.
   if (!next && call === null) {
     pickGeneration += 1;
   }
@@ -1525,7 +1471,7 @@ const refreshGrowth = (): void => {
   let frameInsetMoved = false;
   if (
     getFloatingWindow(WATCH_FRAME_KIND) !== null &&
-    context.captureTarget?.kind !== "window"
+    context.screenShare?.kind !== "window"
   ) {
     syncWatchFrame();
     frameInsetMoved = frameInsetTop() !== publishedFrameInsetTop;
@@ -1701,22 +1647,7 @@ let annotating = false;
  */
 let annotationTool: CompanionAnnotationTool = "freehand";
 
-/**
- * Whether the frame is drawn around the shared surface: something is shared,
- * and the frame is around *that*.
- *
- * What every mark on the frame depends on, drawn by either end. Coordinates
- * on it are fractions of the surface the frame encloses, so they describe
- * what they claim to only while this holds.
- *
- * The second half matters because {@link framedTarget} prefers a watch
- * session's target when both are running. The frame would then be around the
- * surface being read while the frames sent are of the surface being shared,
- * and a circle drawn on one would arrive on the other, around whatever
- * happened to lie at those coordinates.
- */
-const framesTheShare = (): boolean =>
-  context.watching !== true && context.screenShare !== undefined;
+const framesTheShare = (): boolean => context.screenShare !== undefined;
 
 /**
  * Whether the frame has handed the mouse back to the desktop for a scroll,
@@ -1884,7 +1815,7 @@ let coachmarks: readonly CompanionCoachmark[] = NO_COACHMARKS;
  * new surface instead, putting a ring around whatever lies at those
  * coordinates there.
  */
-let coachmarkTarget: WatchCaptureTarget | undefined;
+let coachmarkTarget: ScreenShareTarget | undefined;
 
 /**
  * How many requests to change what is pointed at have been taken.
@@ -1926,12 +1857,12 @@ let marksCleared = 0;
  * Recorded only for a frame that came back, since a capture that failed is
  * one the model was never shown.
  */
-let capturedTarget: WatchCaptureTarget | undefined;
+let capturedTarget: ScreenShareTarget | undefined;
 
 /** Whether two picks name the one surface. */
 const sameCaptureTarget = (
-  a: WatchCaptureTarget | undefined,
-  b: WatchCaptureTarget | undefined,
+  a: ScreenShareTarget | undefined,
+  b: ScreenShareTarget | undefined,
 ): boolean => {
   if (a === undefined || b === undefined) {
     return a === b;
@@ -2053,14 +1984,6 @@ const setCoachmarks = (
   pushState();
 };
 
-/**
- * Take the marks down when what they describe is gone: the share ended, a
- * watch session took the frame, or the share moved to another surface.
- *
- * Run after every change to the context, for the reason {@link setAnnotating}
- * is run there: a mark that outlives the surface it was measured against is a
- * ring around whatever has since moved under it.
- */
 const syncCoachmarks = (): void => {
   if (
     framesTheShare() &&
@@ -2244,7 +2167,7 @@ export const showCompanionCoachmarks = async (
  */
 const whyNotToDraw = (
   conversationId: string | undefined,
-  measuredAgainst: WatchCaptureTarget | undefined,
+  measuredAgainst: ScreenShareTarget | undefined,
 ): CoachmarkRefusal | null => {
   if (!framesTheShare()) {
     return "unshared";
@@ -2285,7 +2208,7 @@ type LocatedCoachmark = PlacedCoachmark & {
  * fraction is the difference between them. Nothing here estimates anything.
  */
 const placeOnNamedTarget = async (
-  share: WatchCaptureTarget,
+  share: ScreenShareTarget,
   request: { target: string; caption?: string },
 ): Promise<LocatedCoachmark | CoachmarkUnresolved> => {
   const located = await locateOnTarget(share, request.target);
@@ -2333,7 +2256,7 @@ const placeOnNamedTarget = async (
  * the surface only means anything against the rectangle the frame draws.
  */
 const surfaceBounds = async (
-  share: WatchCaptureTarget,
+  share: ScreenShareTarget,
 ): Promise<Rectangle | null> => {
   // The frame's own rectangle, because that is the one the marks are drawn
   // on. It is placed on the share's bounds, and `placeWatchFrame` asks for
@@ -2361,7 +2284,7 @@ const surfaceBounds = async (
  * to read or no surface to measure against.
  */
 const readShareTargets = async (
-  share: WatchCaptureTarget,
+  share: ScreenShareTarget,
 ): Promise<ShareTargetSnapshot | null> => {
   const [read, bounds] = await Promise.all([
     readTargetElements(share),
@@ -2549,7 +2472,6 @@ const followWindow = (windowId: number): void => {
         const framed = framedTarget();
         if (
           framed === null ||
-          framed === "screen" ||
           framed.kind !== "window" ||
           framed.windowId !== windowId
         ) {
@@ -2590,21 +2512,7 @@ const followWindow = (windowId: number): void => {
  * off every screen, so framing where the user is looking says the session is
  * still open, which is the one thing the frame must always say.
  */
-/**
- * What the frame is drawn around: a watch session's target, the whole screen
- * when it has none, else what the call is being shared, else nothing.
- *
- * The watch session first, because its frame is the one thing on the desktop
- * that says a machine is being read, and the two rarely disagree: a session
- * and a share started from the same picker are almost always the same
- * target.
- */
-const framedTarget = (): WatchCaptureTarget | "screen" | null => {
-  if (context.watching === true) {
-    return context.captureTarget ?? "screen";
-  }
-  return context.screenShare ?? null;
-};
+const framedTarget = () => context.screenShare ?? null;
 
 /**
  * The display a whole-screen frame goes on: the picked one by its id, else
@@ -2616,7 +2524,7 @@ const framedTarget = (): WatchCaptureTarget | "screen" | null => {
  * is about.
  */
 const framedDisplay = (
-  target: Extract<WatchCaptureTarget, { kind: "display" }> | undefined,
+  target: Extract<ScreenShareTarget, { kind: "display" }> | undefined,
 ): Display => {
   if (target !== undefined) {
     const display = screen
@@ -2645,7 +2553,7 @@ const frameInsetTop = (): number | undefined => {
   if (framed === null) {
     return undefined;
   }
-  const target = framed === "screen" ? undefined : framed;
+  const target = framed;
   if (target?.kind === "window") {
     return undefined;
   }
@@ -2682,7 +2590,7 @@ const syncWatchFrame = (): void => {
     closeWatchFrame();
     return;
   }
-  const target = framed === "screen" ? undefined : framed;
+  const target = framed;
   if (target?.kind === "window") {
     followWindow(target.windowId);
     return;
@@ -3282,57 +3190,6 @@ export const installCompanionWindow = (): void => {
     void dispatchWithoutRaising({ kind: "startVoice" });
   });
 
-  /**
-   * Watch, delivered to the same renderer Talk's press goes to.
-   *
-   * One command for both edges rather than a start and a stop. The surface
-   * draws a single toggle and holds no session, so the window that owns the
-   * session is the only side that can tell which edge a press is; main forwards
-   * the press and lets it answer.
-   *
-   * This does not raise the app, for a sharper version of Talk's reason. The
-   * user reached for a floating surface because they are working somewhere
-   * else, and here that work is the subject of the session: bringing Cadet
-   * forward would cover the very thing the session exists to watch.
-   */
-  on(
-    "cadet:companion:toggleWatch",
-    // An empty tuple is a press with no pick: the stop edge, or a start from
-    // a surface with no picker. Two shapes rather than an optional element,
-    // so a press sent with no argument at all parses as exactly that.
-    z.union([z.tuple([]), z.tuple([companionCapturePickSchema])]),
-    ([pick]) => {
-      if (pick === undefined) {
-        pickGeneration += 1;
-        void dispatchWithoutRaising({ kind: "toggleWatch" });
-        return;
-      }
-      // A tab is resolved here, before the command leaves: it takes a round
-      // trip through Chrome that the window owning the session has no way
-      // to make. A pick that cannot be resolved starts nothing, and says so
-      // in the log; a whole-screen session in place of the tab the user
-      // chose would read more than they agreed to.
-      //
-      // Only the latest pick may start anything. The round trip can be slow
-      // (the first one waits on the Automation prompt), the picker closes on
-      // the press, and a second pick made meanwhile would otherwise resolve
-      // beside the first: two toggles, one of which ends the session the
-      // other started. A press with no pick supersedes a pending one too.
-      const generation = ++pickGeneration;
-      void resolveCapturePick(pick).then((target) => {
-        if (target === null || generation !== pickGeneration) {
-          return;
-        }
-        void dispatchWithoutRaising({ kind: "toggleWatch", target });
-      });
-    },
-  );
-
-  /**
-   * What a session could read right now, for the picker Teach opens. Listed
-   * on demand: the desktop changes under every push, and the list is only
-   * worth anything at the moment it is drawn.
-   */
   handle("cadet:companion:listCaptureSources", z.tuple([]), async () => {
     // A picker opening again is the user starting over: whatever pick was
     // still resolving belonged to the choice they just left.
@@ -3346,17 +3203,6 @@ export const installCompanionWindow = (): void => {
     return { ...sources, screenRecordingGranted: granted };
   });
 
-  /**
-   * Share, delivered to the renderer holding the session the way Watch is.
-   *
-   * The same two shapes as `toggleWatch`, and the same resolution of a tab
-   * before the command leaves; the difference is what the shapes mean. A pick
-   * is the start, or a move to a new target, and a press with none is the
-   * stop, since the surface can see a share is on and says so. The pick
-   * generation is shared with Watch's: both come from the one picker, and a
-   * pick still resolving when the other control is pressed belonged to a
-   * choice the user has left.
-   */
   on(
     "cadet:companion:setScreenShare",
     z.union([z.tuple([]), z.tuple([companionCapturePickSchema])]),
@@ -3532,7 +3378,7 @@ export const installCompanionWindow = (): void => {
    */
   handle(
     "cadet:companion:captureScreen",
-    z.tuple([watchCaptureTargetSchema]),
+    z.tuple([screenShareTargetSchema]),
     ([target]) =>
       // A refusal for want of the grant is the one miss the user must hear
       // about: every frame after it would be refused too. The renderer still
@@ -3552,7 +3398,7 @@ export const installCompanionWindow = (): void => {
    */
   handle(
     "cadet:companion:shareTargets",
-    z.tuple([watchCaptureTargetSchema]),
+    z.tuple([screenShareTargetSchema]),
     ([target]) => readShareTargets(target),
   );
 
@@ -3574,7 +3420,7 @@ export const installCompanionWindow = (): void => {
    */
   on(
     "cadet:companion:sharedFrame",
-    z.tuple([watchCaptureTargetSchema]),
+    z.tuple([screenShareTargetSchema]),
     ([target]) => {
       capturedTarget = target;
     },
@@ -3588,33 +3434,9 @@ export const installCompanionWindow = (): void => {
    */
   handle(
     "cadet:companion:captureSourceThumbnail",
-    z.tuple([watchCaptureTargetSchema]),
+    z.tuple([screenShareTargetSchema]),
     ([target]) => captureSourceThumbnail(target),
   );
-
-  /**
-   * The answer to the summary question, delivered to the window that asked it.
-   *
-   * The one companion press that may raise the app, and only on a yes. Watch's
-   * press is kept behind the user's work because that work is the session's
-   * subject; by the time this is pressed the session is over, and the report is
-   * a thing to read rather than a thing to avoid covering. A dismissal still
-   * travels and still leaves the window where it is: the question lives in the
-   * renderer that ran the retrospective, and the answer has to reach it either
-   * way or it will ask again on its next push.
-   */
-  on("cadet:companion:answerWatchRetro", z.tuple([z.boolean()]), ([open]) => {
-    if (!open) {
-      void dispatchWithoutRaising({ kind: "answerWatchRetro", open: false });
-      return;
-    }
-    // The same shape `activate` takes, because it is the same request: bring
-    // the app forward first, then tell it where to go. Dispatching before the
-    // window is visible would navigate a page the user is not looking at.
-    void ensureMainWindowVisible().then(() => {
-      dispatchToMain({ kind: "answerWatchRetro", open: true });
-    });
-  });
 
   on(
     COMPANION_SET_UNPLACED_DICTATION_OFFER,
@@ -3812,18 +3634,6 @@ export const installCompanionWindow = (): void => {
     return popoverAnchor() !== null;
   });
 
-  /**
-   * The assistant's name and what the window holding it knows about the turn
-   * and the sessions it is running.
-   *
-   * Published rather than fetched, because main has no conversation of its own
-   * and no transport to fetch one with: see `companionContextSchema`.
-   *
-   * One channel for the whole snapshot rather than one per fact. They describe
-   * the same assistant at the same moment, and a surface drawing a stale
-   * `watching` beside a fresh name is exactly the skew independently-pushed
-   * facts would produce.
-   */
   on(
     "cadet:companion:setContext",
     z.tuple([companionContextSchema]),
@@ -4078,28 +3888,6 @@ export const installCompanionWindow = (): void => {
     },
   );
 
-  /**
-   * The window that owns the live sessions is gone, so give up every claim tied
-   * to it.
-   *
-   * The session lives in the app's window: the socket and the microphone go
-   * down with the renderer when it is destroyed, which is exactly why nothing
-   * is left to report it. The renderer's own teardown cannot cover this, since
-   * a destroyed document does not reliably run React cleanup, and this surface
-   * outlives that window by design. Left alone the last context stands and the
-   * pill goes on drawing a capture indicator over a machine nothing is
-   * capturing, until some later window happens to publish over it.
-   *
-   * Fired on show, hide, and destroy alike, so the destroyed case is the one
-   * where `currentMainWindow()` has already been cleared. Hiding the window
-   * leaves the renderer alive and its session running, and must not clear
-   * anything.
-   *
-   * The call, watch flag, share, dictation and pending controls each claim a
-   * microphone, socket or handler is alive in that window. The name and the
-   * tail are a record of what was said and this surface is still where it is
-   * read, the same bargain `working` is given by `clearCompanionWorking`.
-   */
   onMainWindowVisibilityChange(() => {
     if (currentMainWindow() !== null) {
       return;
@@ -4108,7 +3896,6 @@ export const installCompanionWindow = (): void => {
     // with the renderer that parked it.
     const claiming =
       call !== null ||
-      context.watching === true ||
       context.screenShare !== undefined ||
       context.dictating !== undefined ||
       context.dictationOffer !== undefined ||
@@ -4124,8 +3911,6 @@ export const installCompanionWindow = (): void => {
     restoreIdleCompanionSurface();
     context = {
       ...context,
-      watching: false,
-      captureTarget: undefined,
       screenShare: undefined,
       screenShareEnabled: false,
       dictating: undefined,
