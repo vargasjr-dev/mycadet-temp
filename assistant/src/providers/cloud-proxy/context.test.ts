@@ -16,14 +16,8 @@ const ASSISTANT_API_KEY = credentialKey("cadet", "assistant_api_key");
 
 const TEST_CLOUD_BASE_URL = "https://platform.example.com";
 
-/**
- * The real `resolveCloudBaseUrl()` never returns an empty string — unset config
- * falls through `CADET_CLOUD_URL` to the `CADET_ENVIRONMENT` default — so
- * the "no platform URL" cases below assert the real fallback shape (a
- * nonempty default URL) instead of the empty string the old
- * `mock.module("../../../config/env.js")` stub produced. Disabling the proxy for
- * real means the assistant API key is missing.
- */
+// An unset URL falls back to the environment default. The assistant API
+// key determines whether the proxy is enabled.
 function setCloudBaseUrl(url: string | undefined): void {
   setConfig("cloud", { baseUrl: url ?? "" });
 }

@@ -5,6 +5,7 @@ import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
 } from "../__tests__/helpers/secure-keys.js";
+import { setCloudAssistantId } from "../config/env.js";
 
 // ---------------------------------------------------------------------------
 // Mutable mock state
@@ -15,7 +16,6 @@ let mockCloudProxyCtx = {
   cloudBaseUrl: "",
   assistantApiKey: "",
 };
-let mockAssistantId = "";
 const mockSecureKeys = useMemorySecureKeys();
 // Re-pointable so the probe-deadline tests can hang context resolution.
 let mockResolveCloudProxyContext: () => Promise<
@@ -28,12 +28,6 @@ let mockResolveCloudProxyContext: () => Promise<
 
 mock.module("../providers/cloud-proxy/context.js", () => ({
   resolveCloudProxyContext: () => mockResolveCloudProxyContext(),
-}));
-
-const actualEnv = await import("../config/env.js");
-mock.module("../config/env.js", () => ({
-  ...actualEnv,
-  getCloudAssistantId: () => mockAssistantId,
 }));
 
 mock.module("../security/credential-key.js", () => ({
@@ -64,13 +58,14 @@ describe("CadetCloudClient", () => {
       cloudBaseUrl: "https://platform.example.com",
       assistantApiKey: "sk-test-key",
     };
-    mockAssistantId = "asst-123";
+    setCloudAssistantId("asst-123");
     reseedMemorySecureKeys(mockSecureKeys);
     mockResolveCloudProxyContext = async () => mockCloudProxyCtx;
     _resetConfiguredProbeCacheForTests();
   });
 
   afterEach(() => {
+    setCloudAssistantId(undefined);
     globalThis.fetch = originalFetch;
   });
 
@@ -95,7 +90,7 @@ describe("CadetCloudClient", () => {
     });
 
     test("returns client with empty assistantId when assistant ID is missing", async () => {
-      mockAssistantId = "";
+      setCloudAssistantId(undefined);
 
       const client = await CadetCloudClient.create();
       expect(client).not.toBeNull();
@@ -115,7 +110,7 @@ describe("CadetCloudClient", () => {
         cloudBaseUrl: "",
         assistantApiKey: "",
       };
-      mockAssistantId = "stored-assistant-id";
+      setCloudAssistantId("stored-assistant-id");
       reseedMemorySecureKeys(mockSecureKeys, {
         "cadet:assistant_api_key": "stored-api-key",
         "cadet:platform_assistant_id": " vault-assistant-id ",
@@ -136,7 +131,7 @@ describe("CadetCloudClient", () => {
     });
 
     test("false when the cloud assistant id is missing", async () => {
-      mockAssistantId = "";
+      setCloudAssistantId(undefined);
 
       expect(await isCloudClientConfigured()).toBe(false);
     });

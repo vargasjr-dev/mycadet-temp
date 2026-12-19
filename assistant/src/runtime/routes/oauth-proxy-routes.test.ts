@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import type {
   OAuthConnection,
   OAuthConnectionRequest,
@@ -103,19 +104,6 @@ mock.module("../../oauth/connection-resolver.js", () => ({
     }
     return resolution;
   },
-}));
-
-// Spread the real module so the rest of the import graph keeps its env
-// readers; only the two auth-bypass readings are pinned. They move
-// independently: DISABLE_HTTP_AUTH is set on any host, the cloud-managed
-// bypass only on a vembda pod.
-let httpAuthDisabled = false;
-let cloudAuthBypass = false;
-const env = await import("../../config/env.js");
-mock.module("../../config/env.js", () => ({
-  ...env,
-  isHttpAuthDisabled: () => httpAuthDisabled,
-  isCloudAuthBypassActive: () => cloudAuthBypass,
 }));
 
 const { handleOAuthProxy, ROUTES } = await import("./oauth-proxy-routes.js");
@@ -235,9 +223,9 @@ function requireCaptured(): OAuthConnectionRequest {
   return captured;
 }
 
+useTestEnv("DISABLE_HTTP_AUTH", "IS_CLOUD");
+
 beforeEach(() => {
-  httpAuthDisabled = false;
-  cloudAuthBypass = false;
   captured = undefined;
   upstreamBytes = undefined;
   requestError = undefined;
@@ -772,8 +760,8 @@ describe("grant binding", () => {
   test("a cloud-managed pod skips the comparison it has no subject for", async () => {
     // The pod's daemon discards the token and synthesizes a context, so the
     // grant's subject never reaches the handler.
-    httpAuthDisabled = true;
-    cloudAuthBypass = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
+    process.env.IS_CLOUD = "true";
 
     const response = await callProxy({ subject: "actor:self:dev-bypass" });
 
@@ -781,7 +769,7 @@ describe("grant binding", () => {
   });
 
   test("DISABLE_HTTP_AUTH off a cloud pod still binds the grant", async () => {
-    httpAuthDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
 
     const response = await callProxy({ subject: "actor:self:dev-bypass" });
 

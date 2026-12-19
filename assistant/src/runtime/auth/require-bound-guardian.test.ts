@@ -2,18 +2,15 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+
 let mockGuardians: GuardianDelivery[] | null = null;
-let authDisabled = false;
 
 mock.module("../../contacts/guardian-delivery-reader.js", () => ({
   getGuardianDelivery: async () => mockGuardians,
   // Real active-status selector so the auth gate enforces status==="active".
   guardianForChannel: (list: GuardianDelivery[], channelType: string) =>
     list.find((g) => g.channelType === channelType && g.status === "active"),
-}));
-
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => authDisabled,
 }));
 
 import { requireBoundGuardian } from "./require-bound-guardian.js";
@@ -41,10 +38,11 @@ function guardian(principalId: string): GuardianDelivery {
   };
 }
 
+useTestEnv("DISABLE_HTTP_AUTH");
+
 describe("requireBoundGuardian", () => {
   beforeEach(() => {
     mockGuardians = null;
-    authDisabled = false;
   });
 
   test("admits the bound guardian", async () => {
@@ -89,7 +87,7 @@ describe("requireBoundGuardian", () => {
   });
 
   test("dev bypass admits when auth is disabled", async () => {
-    authDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
     mockGuardians = null;
     const result = await requireBoundGuardian(ctx(undefined));
     expect(result).toBeNull();
