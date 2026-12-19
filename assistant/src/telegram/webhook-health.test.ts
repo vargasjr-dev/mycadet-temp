@@ -5,6 +5,9 @@ import { z } from "zod";
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
+import { getIsCloud } from "../config/env-registry.js";
+import { credentialKey } from "../security/credential-key.js";
 
 // ── Mutable mock state ────────────────────────────────────────────────
 
@@ -16,7 +19,6 @@ const secureKeyValues = useMemorySecureKeyMap();
 // LUM-2882 stayed invisible: the predicate stopped matching what
 // `webhooks register` actually does for platform-connected local assistants.
 let ingressConfig: Record<string, unknown> = {};
-let isPlatform = false;
 let cloudContextEnabled = false;
 
 type FetchOutcome =
@@ -34,11 +36,6 @@ const emittedSignals: Array<Record<string, unknown>> = [];
 let emitFails = false;
 
 // ── Module mocks ──────────────────────────────────────────────────────
-
-mock.module("../security/credential-key.js", () => ({
-  credentialKey: (service: string, field: string) =>
-    `credential/${service}/${field}`,
-}));
 
 mock.module("./bot-username.js", () => ({
   getTelegramBotUsername: () => "test_bot",
@@ -66,18 +63,12 @@ mock.module("../config/loader.js", () => ({
   loadRawConfig: () => ({ ingress: ingressConfig }),
 }));
 
-const actualEnvRegistry = await import("../config/env-registry.js");
-mock.module("../config/env-registry.js", () => ({
-  ...actualEnvRegistry,
-  getIsCloud: () => isPlatform,
-}));
-
 const actualRegistration =
   await import("../inbound/cloud-callback-registration.js");
 mock.module("../inbound/cloud-callback-registration.js", () => ({
   ...actualRegistration,
   resolveCloudCallbackRegistrationContext: async () => ({
-    isPlatform,
+    isCloud: getIsCloud(),
     cloudBaseUrl: "https://cloud.mycadet.ai",
     assistantId: cloudContextEnabled ? "assistant-123" : "",
     hasAssistantApiKey: cloudContextEnabled,
@@ -136,8 +127,8 @@ const {
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
-const BOT_TOKEN_KEY = "credential/telegram/bot_token";
-const WEBHOOK_SECRET_KEY = "credential/telegram/webhook_secret";
+const BOT_TOKEN_KEY = credentialKey("telegram", "bot_token");
+const WEBHOOK_SECRET_KEY = credentialKey("telegram", "webhook_secret");
 const WEBHOOK_URL = "https://example.test/webhooks/telegram";
 
 /** Unix seconds, `secondsAgo` in the past — Telegram reports seconds, not ms. */
@@ -149,12 +140,13 @@ function setWebhookInfo(result: Record<string, unknown>): void {
   fetchOutcome = { kind: "json", body: { ok: true, result } };
 }
 
+useTestEnv("IS_CLOUD");
+
 beforeEach(() => {
   secureKeyValues.clear();
   secureKeyValues.set(BOT_TOKEN_KEY, "12345:test-token");
   secureKeyValues.set(WEBHOOK_SECRET_KEY, "s3cret");
   ingressConfig = { publicBaseUrl: "https://example.test" };
-  isPlatform = false;
   cloudContextEnabled = false;
   setWebhookInfo({ url: WEBHOOK_URL, pending_update_count: 0 });
   fetchCallCount = 0;
@@ -239,7 +231,7 @@ describe("gating", () => {
   });
 
   test("runs when cloud-managed callbacks stand in for public ingress", async () => {
-    isPlatform = true;
+    process.env.IS_CLOUD = "true";
     ingressConfig = {};
     setWebhookInfo({
       url: WEBHOOK_URL,

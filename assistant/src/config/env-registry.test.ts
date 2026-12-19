@@ -11,30 +11,18 @@ import {
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 
-// Mock secure-keys so McpOAuthProvider doesn't try to access the credential store
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
 
 // The REAL secure-keys module pinned to an empty memory backend: no
 // credentials configured, no keychain access.
 useMemorySecureKeyMap();
 
-mock.module("./env-registry.js", () => ({
-  getDebugStdoutLogs: () => false,
-  getIsContainerized: () => false,
-  getIsCloud: () => false,
-  getCpuLimit: () => undefined,
-  getMinikubeStorageSize: () => undefined,
-  getProfilerRunId: () => undefined,
-  getProfilerMode: () => undefined,
-  getProfilerMaxBytes: () => undefined,
-  getProfilerMaxRuns: () => undefined,
-  getProfilerMinFreeMb: () => undefined,
-  checkUnrecognizedEnvVars: () => [],
-}));
-
 const { McpClient } = await import("../mcp/client.js");
 const { McpServerManager } = await import("../mcp/manager.js");
 const { createMcpTool } = await import("../tools/mcp/mcp-tool-factory.js");
+
+useTestEnv("IS_CLOUD", "IS_CONTAINERIZED");
 
 describe("MCP AbortSignal threading", () => {
   describe("McpClient.callTool", () => {

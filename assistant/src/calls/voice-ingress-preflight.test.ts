@@ -1,18 +1,9 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
-import * as realEnvRegistry from "../config/env-registry.js";
-
-let mockGetIsPlatform: () => boolean;
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
 let mockCredentialReadiness: Record<string, unknown>;
 let credentialReadinessCalls = 0;
-
-// Spread the real env-registry so the config loader's transitive
-// `util/layout` imports still resolve; only getIsCloud is driven per test.
-mock.module("../config/env-registry.js", () => ({
-  ...realEnvRegistry,
-  getIsCloud: () => mockGetIsPlatform(),
-}));
 
 mock.module("./telephony-credential-preflight.js", () => ({
   resolveTelephonyCredentialReadiness: async () => {
@@ -36,19 +27,20 @@ const NOT_READY = {
     'Phone calls are unavailable because they require an API key for the speech-to-text provider "deepgram".',
 };
 
+useTestEnv("IS_CLOUD");
+
 describe("voice ingress preflight", () => {
   beforeEach(() => {
     setConfig("ingress", {
       enabled: true,
       publicBaseUrl: "https://example.com",
     });
-    mockGetIsPlatform = () => false;
     mockCredentialReadiness = { status: "ready" };
     credentialReadinessCalls = 0;
   });
 
   test("returns success immediately for platform-callback deployments", async () => {
-    mockGetIsPlatform = () => true;
+    process.env.IS_CLOUD = "true";
     setConfig("ingress", { enabled: false });
 
     const result = await preflightVoiceIngress();
@@ -92,7 +84,7 @@ describe("voice ingress preflight", () => {
   test("credential readiness gates platform-callback deployments too", async () => {
     // The cloud short-circuit covers only the ingress-URL half — the
     // daemon still performs STT/TTS on platform deployments.
-    mockGetIsPlatform = () => true;
+    process.env.IS_CLOUD = "true";
     setConfig("ingress", { enabled: false });
     mockCredentialReadiness = NOT_READY;
 
@@ -105,7 +97,7 @@ describe("voice ingress preflight", () => {
   });
 
   test("runs the credential readiness check on the cloud success path", async () => {
-    mockGetIsPlatform = () => true;
+    process.env.IS_CLOUD = "true";
     setConfig("ingress", { enabled: false });
 
     const result = await preflightVoiceIngress();

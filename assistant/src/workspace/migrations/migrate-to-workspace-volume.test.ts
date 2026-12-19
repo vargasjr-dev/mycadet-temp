@@ -15,28 +15,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
-
-// ---------------------------------------------------------------------------
-// Mocks — must precede all migration imports
-// ---------------------------------------------------------------------------
-
-useMemorySecureKeys();
-mock.module("../../security/credential-key.js", () => ({
-  credentialKey: (...args: string[]) => args.join(":"),
-}));
-
-// Mutable root dir used by 016-extract-feature-flags-to-protected tests
-let mockRootDir: string = "/tmp/mock-root";
-// ---------------------------------------------------------------------------
-// Imports — after mocking
-// ---------------------------------------------------------------------------
-
 import { avatarRenameMigration } from "./001-avatar-rename.js";
 import { extractCollectUsageDataMigration } from "./004-extract-collect-usage-data.js";
 import { servicesConfigMigration } from "./006-services-config.js";
@@ -46,6 +30,11 @@ import { renameConversationDiskViewDirsMigration } from "./012-rename-conversati
 import { extractFeatureFlagsToProtectedMigration } from "./016-extract-feature-flags-to-protected.js";
 import { seedPersonaDirsMigration } from "./017-seed-persona-dirs.js";
 import { migrateToWorkspaceVolumeMigration } from "./migrate-to-workspace-volume.js";
+
+useMemorySecureKeys();
+
+// Mutable root dir used by 016-extract-feature-flags-to-protected tests
+let mockRootDir: string = "/tmp/mock-root";
 
 // ---------------------------------------------------------------------------
 // Helpers

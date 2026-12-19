@@ -10,6 +10,8 @@ import {
   useMemorySecureKeys,
 } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
+import { getIsCloud } from "../config/env-registry.js";
 import { credentialKey } from "../security/credential-key.js";
 import type { TelegramWebhookHealthResult } from "../telegram/webhook-health.js";
 import {
@@ -24,7 +26,6 @@ import type {
 
 const mockSecureKeys = useMemorySecureKeys();
 let mockHasTwilioCredentials: boolean;
-let mockGetIsPlatform: boolean;
 /** Platform credentials present: base URL + assistant ID + assistant API key. */
 let mockPlatformConnected: boolean;
 
@@ -37,10 +38,6 @@ mock.module("../calls/twilio-rest.js", () => ({
   hasTwilioCredentials: () => mockHasTwilioCredentials,
 }));
 
-mock.module("../config/env-registry.js", () => ({
-  getIsCloud: () => mockGetIsPlatform,
-}));
-
 // Spread the real module: replacing it wholesale drops the exports peer test
 // files import from it, which breaks their named-import validation whenever
 // this mock wins evaluation in a combined run.
@@ -49,7 +46,7 @@ const actualRegistration =
 mock.module("../inbound/cloud-callback-registration.js", () => ({
   ...actualRegistration,
   resolveCloudCallbackRegistrationContext: async () => ({
-    isPlatform: mockGetIsPlatform,
+    isCloud: getIsCloud(),
     cloudBaseUrl: "https://cloud.mycadet.ai",
     assistantId: mockPlatformConnected ? "assistant-123" : "",
     hasAssistantApiKey: mockPlatformConnected,
@@ -91,6 +88,8 @@ function makeProbe(
 
 // ── Tests ───────────────────────────────────────────────────────────────────
 
+useTestEnv("IS_CLOUD");
+
 describe("ChannelReadinessService", () => {
   let service: ChannelReadinessService;
 
@@ -101,7 +100,6 @@ describe("ChannelReadinessService", () => {
     setConfig("ingress", {});
     reseedMemorySecureKeys(mockSecureKeys);
     mockHasTwilioCredentials = false;
-    mockGetIsPlatform = false;
     mockPlatformConnected = false;
   });
 
@@ -258,7 +256,7 @@ describe("ChannelReadinessService", () => {
   });
 
   test("telegram readiness accepts managed callback routing when ingress is absent", async () => {
-    mockGetIsPlatform = true;
+    process.env.IS_CLOUD = "true";
     mockSecureKeys[credentialKey("telegram", "bot_token")] = "123:abc";
     mockSecureKeys[credentialKey("telegram", "webhook_secret")] = "secret";
 
@@ -274,7 +272,7 @@ describe("ChannelReadinessService", () => {
   });
 
   test("phone readiness accepts managed callback routing when ingress is absent", async () => {
-    mockGetIsPlatform = true;
+    process.env.IS_CLOUD = "true";
     mockHasTwilioCredentials = true;
     setConfig("twilio", { phoneNumber: "+15550123" });
 

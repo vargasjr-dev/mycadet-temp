@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
 import { parseJsonRecord } from "../util/json.js";
 import {
   exchangeCodeForTokens,
@@ -67,10 +68,6 @@ mock.module("../inbound/public-ingress-urls.js", () => ({
     }
     return url;
   },
-}));
-
-mock.module("../config/env-registry.js", () => ({
-  getIsCloud: () => false,
 }));
 
 // Mock cloud-callback-registration to avoid cold-start latency from its
@@ -156,6 +153,8 @@ const BASE_OAUTH_CONFIG: OAuth2Config = {
   clientId: "test-client-id",
   scopeSeparator: " ",
 };
+
+useTestEnv("IS_CLOUD");
 
 beforeEach(() => {
   setPublicBaseUrl("");
