@@ -388,12 +388,6 @@ export function CardSurface({
   const parsed = CardSurfaceDataSchema.safeParse(surface.data);
   const data = parsed.success ? parsed.data : {};
 
-  // Routed before every other template so a retro always reaches its own
-  // renderer. A client that predates the template falls through to the plain
-  // card below and shows the title, subtitle and body the retro also sets,
-  // which is the whole point of shipping it as a template rather than as a
-  // surface type of its own.
-
   const isWeather = data.template === "weather_forecast" && data.templateData;
   const isTaskProgress =
     data.template === "task_progress" &&
