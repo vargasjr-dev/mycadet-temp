@@ -140,12 +140,6 @@ describe("the frame around what is read", () => {
     expect(frameOf(container)).toBeNull();
   });
 
-  test("draws for a session reading the screen", () => {
-    const { container } = render(<CompanionWatchFramePage />);
-    pushState({ ...STATE, watching: true });
-    expect(frameOf(container)).not.toBeNull();
-  });
-
   /**
    * A call is a microphone, not a screen. The creature's ring already says a
    * call is running; the frame is reserved for the capture.
@@ -163,7 +157,11 @@ describe("the frame around what is read", () => {
    */
   test("draws in the running call's accent", () => {
     const { container } = render(<CompanionWatchFramePage />);
-    pushState({ ...STATE, call: LISTENING_CALL, watching: true });
+    pushState({
+      ...STATE,
+      call: LISTENING_CALL,
+      screenShare: { kind: "display", displayId: 7 },
+    });
     expect(
       frameOf(container)?.style.getPropertyValue("--companion-ring-accent"),
     ).toBe("#5eead4");
@@ -188,7 +186,11 @@ describe("the frame around what is read", () => {
    */
   test("leaves the colour to the class when no accent resolves", () => {
     const { container } = render(<CompanionWatchFramePage />);
-    pushState({ ...STATE, accentHex: "not a colour", watching: true });
+    pushState({
+      ...STATE,
+      accentHex: "not a colour",
+      screenShare: { kind: "display", displayId: 7 },
+    });
     expect(
       frameOf(container)?.style.getPropertyValue("--companion-ring-accent"),
     ).toBe("");
@@ -196,8 +198,8 @@ describe("the frame around what is read", () => {
 
   test("goes once the session is over", () => {
     const { container } = render(<CompanionWatchFramePage />);
-    pushState({ ...STATE, watching: true });
-    pushState({ ...STATE, watching: false });
+    pushState({ ...STATE, screenShare: { kind: "display", displayId: 7 } });
+    pushState({ ...STATE, screenShare: undefined });
     expect(frameOf(container)).toBeNull();
   });
 
@@ -225,21 +227,6 @@ describe("the frame around what is read", () => {
     expect(frameOf(container)).not.toBeNull();
   });
 
-  test("stays while a share outlives the watch beside it", () => {
-    const { container } = render(<CompanionWatchFramePage />);
-    pushState({
-      ...STATE,
-      watching: true,
-      screenShare: { kind: "display", displayId: 7 },
-    });
-    pushState({
-      ...STATE,
-      watching: false,
-      screenShare: { kind: "display", displayId: 7 },
-    });
-    expect(frameOf(container)).not.toBeNull();
-  });
-
   test("goes once the share is stopped", () => {
     const { container } = render(<CompanionWatchFramePage />);
     pushState({
@@ -251,70 +238,15 @@ describe("the frame around what is read", () => {
     expect(frameOf(container)).toBeNull();
   });
 
-  /**
-   * `captureCount` is the watch session's total and a share does not advance
-   * it. A share still holding the frame after the watch ended would otherwise
-   * sit on that session's last count and flash for a read nobody took.
-   */
-  test("does not flash for a share left holding the frame", () => {
-    const { container } = render(<CompanionWatchFramePage />);
-    pushState({
-      ...STATE,
-      watching: true,
-      captureCount: 3,
-      screenShare: { kind: "display", displayId: 7 },
-    });
-    pushState({
-      ...STATE,
-      watching: false,
-      captureCount: 4,
-      screenShare: { kind: "display", displayId: 7 },
-    });
-    expect(container.querySelector(".companion-watch-frame-flash")).toBeNull();
-  });
-
   test("reads a state that says nothing about it as empty", () => {
     const { container } = render(<CompanionWatchFramePage />);
     pushState({ ...STATE });
     expect(frameOf(container)).toBeNull();
   });
 
-  /**
-   * The session's screen reads reach this window the same way the flag does,
-   * and they are the half nothing else can stand in for: the flag says a
-   * session is open and only the count says the screen has actually been read.
-   */
-  test("flashes for a capture the session reported", () => {
-    const { container } = render(<CompanionWatchFramePage />);
-    pushState({ ...STATE, watching: true, captureCount: 3 });
-    pushState({ ...STATE, watching: true, captureCount: 4 });
-    expect(
-      container.querySelector(".companion-watch-frame-flash"),
-    ).not.toBeNull();
-  });
-
-  /**
-   * This window is opened with the session and main answers it with the total
-   * it has been keeping. That number stands for reads taken before this
-   * window existed, so drawing it would present the last of them as one
-   * happening now.
-   */
-  test("does not flash for a capture it only inherited from main", () => {
-    const { container } = render(<CompanionWatchFramePage />);
-    pushState({ ...STATE, watching: true, captureCount: 3 });
-    expect(container.querySelector(".companion-watch-frame-flash")).toBeNull();
-  });
-
-  test("reads a state that says nothing about captures as none", () => {
-    const { container } = render(<CompanionWatchFramePage />);
-    pushState({ ...STATE, watching: true });
-    pushState({ ...STATE, watching: true });
-    expect(container.querySelector(".companion-watch-frame-flash")).toBeNull();
-  });
-
   test("is never something to point at", () => {
     const { container } = render(<CompanionWatchFramePage />);
-    pushState({ ...STATE, watching: true });
+    pushState({ ...STATE, screenShare: { kind: "display", displayId: 7 } });
     expect(container.firstElementChild?.className).toContain(
       "pointer-events-none",
     );
@@ -359,27 +291,6 @@ describe("the frame around what is read", () => {
       expect(labelOf(container)?.textContent).toBe(
         "Sharing a window with Ziggy",
       );
-    });
-
-    test("says a session is being taught from the surface", () => {
-      const { container } = render(<CompanionWatchFramePage />);
-      pushState({ ...STATE, watching: true });
-      expect(labelOf(container)?.textContent).toBe("Teaching Ziggy");
-    });
-
-    /**
-     * The shell frames the watched surface while both run (`framedTarget`),
-     * so a label naming the share would be about a surface this window is
-     * not on.
-     */
-    test("describes the watch while it outranks the share", () => {
-      const { container } = render(<CompanionWatchFramePage />);
-      pushState({
-        ...STATE,
-        watching: true,
-        screenShare: { kind: "display", displayId: 7 },
-      });
-      expect(labelOf(container)?.textContent).toBe("Teaching Ziggy");
     });
 
     test("reads plainly before the app has said who the assistant is", () => {
@@ -527,22 +438,6 @@ describe("the frame around what is read", () => {
     test("draws nothing with no share to measure against", () => {
       const { container } = render(<CompanionWatchFramePage />);
       pushState({ ...STATE, coachmarks: [MARK] });
-      expect(marksOf(container)).toHaveLength(0);
-    });
-
-    /**
-     * The frame is around the watched surface while both run
-     * (`framedTarget`), so the fractions describe a surface this window is no
-     * longer on.
-     */
-    test("draws nothing while a watch session outranks the share", () => {
-      const { container } = render(<CompanionWatchFramePage />);
-      pushState({
-        ...STATE,
-        watching: true,
-        screenShare: { kind: "display", displayId: 1 },
-        coachmarks: [MARK],
-      });
       expect(marksOf(container)).toHaveLength(0);
     });
 

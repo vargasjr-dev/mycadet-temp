@@ -542,32 +542,7 @@ html[data-page-transition="pop"]::view-transition-new(root) {
   }
 }
 
-/* One capture on the frame: a single brightening of the edge that is already
- * drawn. Opacity and nothing else, with no travel, no scale, and nothing on
- * screen displaced, so there is no reduced-motion fallback: holding it still
- * would delete the only signal that the surface was read at that moment. */
-@keyframes companion-watch-frame-flash {
-  0% {
-    opacity: 0;
-  }
-  15% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-.companion-watch-frame-flash {
-  box-shadow: inset 0 0 0 4px
-    color-mix(in srgb, white 70%, var(--companion-ring-accent, #5eead4));
-  opacity: 0;
-  animation: companion-watch-frame-flash 700ms ease-out 1;
-}
-
-/* The edge of what a watch session reads or a call is shown, drawn the way a
- * shared screen is framed. A border and only a border: nothing bleeds inward,
- * so the boundary of the read is a line and the work inside it is left
+/* Border for the live voice screen share. The shared content stays
  * exactly as bright as it was. `--companion-ring-accent` is set per instance
  * by the companion's windows, and the frame is handed the assistant's own
  * accent so the edge and the call pill are one light. The call bar's own

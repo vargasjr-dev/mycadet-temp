@@ -35,10 +35,6 @@ mock.module("../auth/route-policy.js", () => ({
   ACTOR_PRINCIPALS: [],
 }));
 
-mock.module("../../config/loader.js", () => ({
-  getConfig: () => ({}),
-}));
-
 // The REAL secure-keys module pinned to a faultable memory backend; the
 // unreachable toggle simulates a dead vault. Real credentialKey format
 // ("credential/<service>/<field>") applies to every seed.
@@ -108,10 +104,6 @@ mock.module("../../oauth/oauth-store.js", () => ({
     disconnectedProviders.push(provider);
     return "not-found";
   }),
-}));
-
-mock.module("../../credential-execution/cloud-catalog.js", () => ({
-  fetchCloudCatalog: mock(async () => ({ ok: true, descriptors: [] })),
 }));
 
 mock.module("../../daemon/credential-transcript-scrub.js", () => ({

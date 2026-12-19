@@ -219,9 +219,6 @@ plainly. Denied or unknown permission posts no confirmation. A confirmation
 failure does not change a granted permission result. Windows does not receive
 a sender through this permission-confirmation path.
 
-Packaged sender, fallback, and permission evidence is tracked in the canonical
-[notification avatar and local delivery QA ledger](../../docs/notification-avatar-local-qa.md).
-
 Notification categories carry the action buttons, and
 `setNotificationCategories:` applies asynchronously, so a category first
 registered in the runloop turn its notification is posted can miss it and the

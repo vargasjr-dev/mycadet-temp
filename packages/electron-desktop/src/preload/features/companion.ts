@@ -20,7 +20,7 @@ import type {
   DictationOfferAnswer,
   ScreenCaptureFrame,
   ShareTargetSnapshot,
-  WatchCaptureTarget,
+  ScreenShareTarget,
 } from "@mycadet/ipc-contract";
 
 /**
@@ -122,20 +122,9 @@ export const companionBridge: CadetBridge["companion"] = {
   startVoice: (): void => {
     ipcRenderer.send("cadet:companion:startVoice");
   },
-  toggleWatch: (pick?: CompanionCapturePick): void => {
-    // Sent with no argument at all when there is no pick, so a main that
-    // predates the picker still sees the empty tuple its schema expects.
-    if (pick === undefined) {
-      ipcRenderer.send("cadet:companion:toggleWatch");
-      return;
-    }
-    ipcRenderer.send("cadet:companion:toggleWatch", pick);
-  },
   listCaptureSources: (): Promise<CompanionCaptureSources> =>
     invoke<CompanionCaptureSources>("cadet:companion:listCaptureSources"),
   setScreenShare: (pick?: CompanionCapturePick): void => {
-    // Two shapes rather than an optional element, the way `toggleWatch` is
-    // sent: a stop carries nothing at all.
     if (pick === undefined) {
       ipcRenderer.send("cadet:companion:setScreenShare");
       return;
@@ -167,24 +156,19 @@ export const companionBridge: CadetBridge["companion"] = {
   frameDrawn: (): void => {
     ipcRenderer.send("cadet:companion:frameDrawn");
   },
-  sharedFrame: (target: WatchCaptureTarget): void => {
+  sharedFrame: (target: ScreenShareTarget): void => {
     ipcRenderer.send("cadet:companion:sharedFrame", target);
   },
   captureScreen: (
-    target: WatchCaptureTarget,
+    target: ScreenShareTarget,
   ): Promise<ScreenCaptureFrame | null> =>
     invoke<ScreenCaptureFrame | null>("cadet:companion:captureScreen", target),
   shareTargets: (
-    target: WatchCaptureTarget,
+    target: ScreenShareTarget,
   ): Promise<ShareTargetSnapshot | null> =>
     invoke<ShareTargetSnapshot | null>("cadet:companion:shareTargets", target),
-  captureSourceThumbnail: (
-    target: WatchCaptureTarget,
-  ): Promise<string | null> =>
+  captureSourceThumbnail: (target: ScreenShareTarget): Promise<string | null> =>
     invoke<string | null>("cadet:companion:captureSourceThumbnail", target),
-  answerWatchRetro: (open: boolean): void => {
-    ipcRenderer.send("cadet:companion:answerWatchRetro", open);
-  },
   ...dictationOfferBridge,
   answerDictationOffer: (
     answer: DictationOfferAnswer,

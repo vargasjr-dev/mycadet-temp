@@ -32,7 +32,6 @@ import {
   uiShowTool,
   uiUpdateTool,
 } from "./ui-surface/definitions.js";
-import { watchRetroReportTool } from "./watch/watch-retro-report.js";
 
 export const explicitTools: ToolDefinition[] = [
   shellTool,
@@ -60,5 +59,4 @@ export const explicitTools: ToolDefinition[] = [
   uiShowTool,
   uiUpdateTool,
   uiDismissTool,
-  watchRetroReportTool,
 ];

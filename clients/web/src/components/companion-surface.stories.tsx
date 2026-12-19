@@ -35,7 +35,7 @@ import {
   type CompanionIntroBeat,
   type CompanionSizeAxis,
   type VoiceActivityState,
-  type WatchCaptureTarget,
+  type ScreenShareTarget,
 } from "@mycadet/ipc-contract";
 
 /**
@@ -161,7 +161,7 @@ const meta: Meta<StoryArgs> = {
   argTypes: {
     phase: {
       control: "inline-radio",
-      options: ["resting", "hover", "dictating", "watching", "call"],
+      options: ["resting", "hover", "dictating", "call"],
     },
     backdrop: {
       control: "inline-radio",
@@ -186,7 +186,6 @@ const meta: Meta<StoryArgs> = {
       options: sizeOptionsFor("options"),
     },
     accentHex: { control: "color" },
-    watching: { control: "boolean" },
     introBeat: {
       control: "inline-radio",
       options: COMPANION_INTRO_BEATS,
@@ -445,81 +444,6 @@ export const TalkName: Story = {
   args: { phase: "hover", spotlight: "talk" },
 };
 
-/**
- * A session reading the screen, with the pointer nowhere near the surface.
- *
- * `hovered` is off on purpose: this is the state the phase exists for. The pill
- * stays open with no hand on it, Watch is held down, and the ring burns amber
- * rather than the assistant's own colour, so the running session is legible
- * from across the desk.
- *
- * The phase and the flag are both set because they answer different questions.
- * Turn `watching` off and the pill stays open on a row nothing is running
- * behind, which is what the phase alone means.
- *
- * Watch is the one control on this surface that is genuinely on or off, so it
- * is the one that reports a pressed state. Everything else the surface says
- * about a running session is a colour, and a colour reaches nobody who is
- * reading the page rather than looking at it.
- */
-export const Watching: Story = {
-  args: { phase: "watching", watching: true, hovered: false },
-};
-
-/**
- * The session is over and its summary is being written.
- *
- * A session ends twice. The socket closes on the stop press, and the account of
- * what was narrated is written afterwards by a turn that runs for the better
- * part of a minute. Collapsing to rest across that gap reads as the recording
- * having been thrown away, so the pill stays open and says what is happening.
- *
- * The ring is the session's amber rather than the assistant's accent, because
- * this is the same session finishing rather than an unrelated turn.
- */
-export const SummaryPending: Story = {
-  args: { phase: "summary", watchRetro: "pending", hovered: false },
-};
-
-/**
- * The summary is written, and the surface asks whether to open it.
- *
- * Two answers, both drawn. This surface floats over whatever the user does
- * next, so the way out of a question has to be as reachable as the way in: a
- * prompt whose only dismissal is going somewhere else is one that follows them
- * around. Not now is a deferral rather than a discard, since the report is
- * already in the assistant's conversation list under the session's own title.
- *
- * **Clear `watchRetro` to see what the phase alone means.** The row falls back
- * to the ordinary controls, which is right: nothing here should draw a question
- * with no answer behind it.
- */
-export const SummaryReady: Story = {
-  args: { phase: "summary", watchRetro: "ready", hovered: false },
-};
-
-/**
- * The same session again, with a call running over it.
- *
- * Two things are live and the surface has one edge to say so with, so the
- * capture takes it: the creature already carries the turn in its own pose,
- * and a call is a thing the user started and can hear.
- *
- * The widest row the surface draws outside the card: the activity line and the
- * handlebar with Teach held down and so spelling its name out, beside what the
- * session is doing rather than beside End, since two stops in a row is a
- * misclick that ends the wrong one.
- */
-export const InCallWhileWatching: Story = {
-  args: { phase: "call", watching: true, call: DEMO_CALL },
-};
-
-/**
- * Mid-call with the screen shared: Share held down beside Teach, since the
- * two are the same gesture aimed at different ends, and the call is being
- * shown what a Teach session would be reading. The captions carry the keys
- * the desktop app's helper answers for these four controls.
- */
 export const InCallSharing: Story = {
   args: {
     phase: "call",
@@ -564,20 +488,6 @@ export const InCallDrawingCardDown: Story = {
 };
 
 /**
- * Both held down at once, which is the widest row a call draws and what
- * `FALLBACK_WIDTHS.call` stands in for before the row has been measured.
- */
-export const InCallWatchingAndSharing: Story = {
-  args: {
-    phase: "call",
-    watching: true,
-    shareEnabled: true,
-    sharing: true,
-    call: DEMO_CALL,
-  },
-};
-
-/**
  * A stand-in for the pictures the host takes of the desktop: a flat drawing
  * of a window, in a colour taken from whatever the tile is for, so a grid in
  * a story reads as a grid of different things without a real window server
@@ -597,7 +507,7 @@ const demoThumbnail = (seed: number, ratio: number): string => {
  * drawn wide and a window in whatever shape its id lands on, since fitting
  * both into one tile height is what the grid is shaped around.
  */
-const demoCaptureThumbnail = (target: WatchCaptureTarget) =>
+const demoCaptureThumbnail = (target: ScreenShareTarget) =>
   new Promise<string | null>((resolve) => {
     const id = target.kind === "display" ? target.displayId : target.windowId;
     setTimeout(
@@ -612,20 +522,11 @@ const demoCaptureThumbnail = (target: WatchCaptureTarget) =>
     );
   });
 
-/**
- * Teach pressed, and the question it asks first: what to read.
- *
- * The picker is a card over the bar rather than a row on it, on the height
- * the host reserves for a card, since a desktop has a dozen windows and the
- * bar is one thin row by design. One kind at a time, each thing drawn as a
- * picture of itself; the pick is what starts the session, and the picked
- * surface is what gets the frame.
- */
 export const InCallPicking: Story = {
   args: {
     phase: "call",
     call: DEMO_CALL,
-    picking: true,
+    sharePicking: true,
     picker: (
       <CompanionCapturePicker
         captureThumbnail={demoCaptureThumbnail}
@@ -672,7 +573,7 @@ export const InCallPickingLoading: Story = {
   args: {
     phase: "call",
     call: DEMO_CALL,
-    picking: true,
+    sharePicking: true,
     picker: <CompanionCapturePicker sources={null} />,
   },
 };
@@ -688,7 +589,7 @@ export const InCallPickingWithoutPictures: Story = {
   args: {
     phase: "call",
     call: DEMO_CALL,
-    picking: true,
+    sharePicking: true,
     picker: (
       <CompanionCapturePicker
         captureThumbnail={() => Promise.resolve(null)}
@@ -723,7 +624,7 @@ export const InCallPickingLongList: Story = {
   args: {
     phase: "call",
     call: DEMO_CALL,
-    picking: true,
+    sharePicking: true,
     picker: (
       <CompanionCapturePicker
         captureThumbnail={demoCaptureThumbnail}

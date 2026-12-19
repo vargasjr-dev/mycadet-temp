@@ -52,16 +52,3 @@ export function waitForClose(
     ws.addEventListener("error", onError);
   });
 }
-
-/** Turn real HTTP auth on for a test; the returned function restores the env. */
-export function requireHttpAuth(): () => void {
-  const saved = process.env.DISABLE_HTTP_AUTH;
-  delete process.env.DISABLE_HTTP_AUTH;
-  return () => {
-    if (saved === undefined) {
-      delete process.env.DISABLE_HTTP_AUTH;
-    } else {
-      process.env.DISABLE_HTTP_AUTH = saved;
-    }
-  };
-}

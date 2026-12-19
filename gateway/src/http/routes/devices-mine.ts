@@ -4,10 +4,7 @@ import { actorTokenRecordHash } from "../../auth/actor-token-revocation.js";
 import { getGatewayDb } from "../../db/connection.js";
 import { actorTokenRecords } from "../../db/schema.js";
 import { errorResponse } from "../loopback-guard.js";
-import {
-  admittedActorTokenRecord,
-  isCloudAuthBypassActive,
-} from "../middleware/auth.js";
+import { admittedActorTokenRecord } from "../middleware/auth.js";
 import type { RouteDefinition } from "./types.js";
 
 /**
@@ -30,16 +27,6 @@ export async function handleGetMyDevice(req: Request): Promise<Response> {
       status: 405,
       headers: { Allow: "GET" },
     });
-  }
-
-  // Cloud-hosted assistants have no paired-device rows to name — the route
-  // only answers for self-hosted gateways.
-  if (isCloudAuthBypassActive()) {
-    return errorResponse(
-      "NOT_AVAILABLE_ON_CLOUD",
-      "this assistant is cloud-hosted — it has no paired-device rows",
-      404,
-    );
   }
 
   const authorization = req.headers.get("authorization") ?? "";

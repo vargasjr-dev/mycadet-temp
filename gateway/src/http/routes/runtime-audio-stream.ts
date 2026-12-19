@@ -54,23 +54,14 @@ export type RuntimeAudioStreamState = z.infer<
  *
  * A response rather than a thrown error so the caller stays a plain upgrade
  * handler, which is the shape `Bun.serve` wants.
- *
- * `actorPrincipalId` is null only on the dev bypass, where no token was
- * validated and there is no principal to report. A route that pins the upgrade
- * to an identity has to decide what to do about that for itself; this module
- * takes no position, because the bypass exists precisely to run without one.
  */
 export type RuntimeAudioStreamAuth =
-  | { ok: true; actorPrincipalId: string | null }
+  | { ok: true; actorPrincipalId: string }
   | { ok: false; response: Response };
 
 /**
  * Whether a client may open one of these sockets.
  *
- * Establishes that the caller is *an* actor on this assistant and nothing
- * more. Whether they are the actor a particular surface belongs to is a
- * separate question, deliberately left to the route: see `guardian-pin.ts`,
- * which `/v1/watch/stream` opts into and `/v1/stt/stream` does not.
  */
 export function authorizeRuntimeAudioStream(
   req: Request,

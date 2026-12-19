@@ -10,9 +10,6 @@ import assert from "node:assert/strict";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 // ── Module mocks ─────────────────────────────────────────────────────
-
-process.env.DISABLE_HTTP_AUTH = "true";
-
 import type { PendingInteraction } from "../pending-interactions.js";
 
 // Stored pending interactions keyed by requestId.
@@ -312,44 +309,17 @@ describe("handleHostBashResult", () => {
     });
   });
 
-  // ── Fill-if-missing: persisted target healed after registration ────
-  //
-  // A request registered while the target's SSE record had no principal
-  // persists `targetActorPrincipalId: undefined`. Once the SSE self-heal
-  // fills the hub record, the result route re-reads the live record,
-  // but ONLY when the persisted value is missing.
-
-  describe("targeted request - missing persisted target principal fills from the live hub record", () => {
-    test("accepts a matching submitter when the hub record was healed after registration", async () => {
-      const requestId = "req-healed-target";
-      // Registered pre-heal: hub had no principal, so nothing was persisted.
+  describe("persisted target identity", () => {
+    test("a later hub identity cannot authorize a request registered without a principal", () => {
+      const requestId = "req-missing-target";
       registerPending(requestId, { targetClientId: "client-abc" });
-      // SSE self-heal fills the hub record afterwards.
       clientActorPrincipals.set("client-abc", "principal-shared");
-
-      const result = await handleHostBashResult({
-        body: bashBody(requestId),
-        headers: {
-          "x-cadet-client-id": "client-abc",
-          "x-cadet-actor-principal-id": "principal-shared",
-        },
-      });
-
-      expect(result).toEqual({ accepted: true });
-      expect(resolvedIds).toContain(requestId);
-    });
-
-    test("still throws ForbiddenError (403) for a submitter with a different principal than the healed target", () => {
-      const requestId = "req-healed-target-mismatch";
-      registerPending(requestId, { targetClientId: "client-abc" });
-      clientActorPrincipals.set("client-abc", "principal-victim");
-
       expect(() =>
         handleHostBashResult({
           body: bashBody(requestId),
           headers: {
             "x-cadet-client-id": "client-abc",
-            "x-cadet-actor-principal-id": "principal-attacker",
+            "x-cadet-actor-principal-id": "principal-shared",
           },
         }),
       ).toThrow(ForbiddenError);
@@ -357,9 +327,6 @@ describe("handleHostBashResult", () => {
     });
 
     test("a present persisted principal always wins over the live hub record", () => {
-      // The fill is missing-only: a persisted value captured at registration
-      // is never overridden, so a submitter matching only the (different)
-      // live record is still rejected.
       const requestId = "req-persisted-wins";
       registerPending(requestId, {
         targetClientId: "client-abc",

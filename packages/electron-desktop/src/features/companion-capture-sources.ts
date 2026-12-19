@@ -1,31 +1,3 @@
-/**
- * What a watch session could read, and how a pick becomes a target.
- *
- * The companion's Teach opens a picker (`companion-capture-picker.tsx`) and
- * this is the main-process half of it: the list the picker draws, and the
- * resolution of a pressed row into the display or window the session is
- * told to read (`WatchCaptureTarget`).
- *
- * **The windows come from the native helper, not from `desktopCapturer`.**
- * The frame the shell draws around a picked window has to follow it, which
- * takes the window's bounds, and `desktopCapturer` names windows without
- * saying where they are. The helper reads the window server's own list
- * (`CaptureSources.swift`), which carries bounds, owner and title in one
- * call, and the shell polls the same call to keep the frame on a window the
- * user is moving.
- *
- * **A Chrome tab is a window with a step in front.** Chrome's scripting
- * interface lists tabs by Chrome's own window id and a tab index, neither of
- * which the window server knows. Picking one has Chrome show that tab and
- * bring its window forward, after which the tab is the frontmost Chrome
- * window with that title, and that window is the target. The step is here so
- * the surface never has to know a tab is not a window.
- *
- * Everything the desktop is asked comes through {@link CaptureSourceDeps}, so
- * the resolution and the parsing can be exercised without a window server, a
- * helper process, or Chrome.
- */
-
 import { app, screen } from "electron";
 import { z } from "zod";
 
@@ -33,7 +5,7 @@ import type {
   CompanionCapturePick,
   CompanionCaptureSources,
   ScreenCaptureFrame,
-  WatchCaptureTarget,
+  ScreenShareTarget,
 } from "@mycadet/ipc-contract";
 
 import { runAppleScript } from "../apple-script-executor";
@@ -544,7 +516,7 @@ export const bringForward = async (
 export async function resolveCapturePick(
   pick: CompanionCapturePick,
   deps: CaptureSourceDeps = defaultCaptureSourceDeps,
-): Promise<WatchCaptureTarget | null> {
+): Promise<ScreenShareTarget | null> {
   if (pick.kind === "display") {
     return { kind: "display", displayId: pick.displayId };
   }
@@ -633,7 +605,7 @@ const SHARED_FRAME_MAX_HEIGHT = 1000;
 
 /** How the helper is told which surface a request is about. */
 const helperTargetParams = (
-  target: WatchCaptureTarget,
+  target: ScreenShareTarget,
 ): { displayId: number } | { windowId: number } =>
   target.kind === "display"
     ? { displayId: target.displayId }
@@ -647,7 +619,7 @@ const helperTargetParams = (
  * the reason.
  */
 async function frameOf(
-  target: WatchCaptureTarget,
+  target: ScreenShareTarget,
   maxWidth: number,
   maxHeight: number,
   what: string,
@@ -677,7 +649,7 @@ async function frameOf(
  * grant is one the user does need to hear about.
  */
 export async function captureTargetFrame(
-  target: WatchCaptureTarget,
+  target: ScreenShareTarget,
   onError?: (err: unknown) => void,
 ): Promise<ScreenCaptureFrame | null> {
   return frameOf(
@@ -754,7 +726,7 @@ const releaseThumbnailSlot = (): void => {
  * renderer would have to reach back across the bridge to ask for.
  */
 export async function captureSourceThumbnail(
-  target: WatchCaptureTarget,
+  target: ScreenShareTarget,
 ): Promise<string | null> {
   await takeThumbnailSlot();
   try {
@@ -819,7 +791,7 @@ type LocatedElement = z.infer<typeof locatedElementSchema>;
  * with both: say so rather than draw.
  */
 export async function locateOnTarget(
-  target: WatchCaptureTarget,
+  target: ScreenShareTarget,
   query: string,
 ): Promise<LocatedElement> {
   try {
@@ -870,7 +842,7 @@ interface TargetElements {
  * as a surface with no tree: the caller goes on without offering names.
  */
 export async function readTargetElements(
-  target: WatchCaptureTarget,
+  target: ScreenShareTarget,
 ): Promise<TargetElements | null> {
   try {
     const read = targetElementsSchema.parse(

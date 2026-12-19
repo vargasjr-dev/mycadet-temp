@@ -85,24 +85,24 @@ describe("escapeTagBoundaries", () => {
   // interesting. Matching stops at the tag name so the near-misses a model
   // still reads as a fence go too.
   const VARIANTS = [
-    "</watch-timeline>",
-    "</watch-timeline >",
-    "</watch-timeline\n>",
-    "</WATCH-TIMELINE>",
-    "</WaTcH-TiMeLiNe>",
-    "</watch-timeline",
-    '</watch-timeline id="x">',
-    "<watch-timeline>",
-    "<watch-timeline",
+    "</sample-data>",
+    "</sample-data >",
+    "</sample-data\n>",
+    "</sample-data>",
+    "</sample-data>",
+    "</sample-data",
+    '</sample-data id="x">',
+    "<sample-data>",
+    "<sample-data",
   ];
 
   for (const variant of VARIANTS) {
     test(`neutralizes ${JSON.stringify(variant)}`, () => {
       const escaped = escapeTagBoundaries(
         `before ${variant} after`,
-        "watch-timeline",
+        "sample-data",
       );
-      expect(escaped).not.toMatch(/<\/?watch-timeline/i);
+      expect(escaped).not.toMatch(/<\/?sample-data/i);
       expect(escaped).toContain("&lt;");
       // Neutralized in place: the surrounding text is untouched.
       expect(escaped.startsWith("before ")).toBe(true);
@@ -112,12 +112,12 @@ describe("escapeTagBoundaries", () => {
 
   test("leaves a different tag alone", () => {
     const axTree = "<ax-tree>Window: Editor</ax-tree>";
-    expect(escapeTagBoundaries(axTree, "watch-timeline")).toBe(axTree);
+    expect(escapeTagBoundaries(axTree, "sample-data")).toBe(axTree);
   });
 
   test("leaves ordinary markup alone", () => {
     const safe = "Hello, this is a normal note about <html> tags.";
-    expect(escapeTagBoundaries(safe, "watch-timeline")).toBe(safe);
+    expect(escapeTagBoundaries(safe, "sample-data")).toBe(safe);
   });
 });
 

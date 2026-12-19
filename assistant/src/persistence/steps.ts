@@ -474,8 +474,6 @@ import { migrateBackfillScheduleInferenceProfile } from "./migrations/363-backfi
 import { migrateAddScheduleSourceKey } from "./migrations/364-add-schedule-source-key.js";
 import { migrateAddConversationForkStrategy } from "./migrations/365-add-conversation-fork-strategy.js";
 import { migrateChatgptSubscriptionRowIdentity } from "./migrations/366-chatgpt-subscription-row-identity.js";
-import { migrateCreateWatchTimelineEntries } from "./migrations/367-create-watch-timeline-entries.js";
-import { migrateWatchTimelineScreenshotBlob } from "./migrations/368-watch-timeline-screenshot-blob.js";
 import { migrateCreateAppPins } from "./migrations/369-create-app-pins.js";
 import { migrateAcpSessionHistoryAuthErrorCode } from "./migrations/370-acp-session-history-auth-error-code.js";
 import { migrateAcpSessionHistoryAuthErrorCredential } from "./migrations/371-acp-session-history-auth-error-credential.js";
@@ -503,7 +501,7 @@ import { migrateScheduleMaxRunCost } from "./migrations/389-schedule-max-run-cos
 import { migrateLlmUsageRunIdIndex } from "./migrations/390-llm-usage-run-id-index.js";
 import { migrateWorkflowRunMaxCost } from "./migrations/391-workflow-run-max-cost.js";
 import { migrateNotificationInbox } from "./migrations/392-notification-inbox.js";
-import { migrateWatchTimelineLifetime } from "./migrations/393-watch-timeline-lifetime.js";
+import { migrateDropWatchTimeline } from "./migrations/394-drop-watch-timeline.js";
 import type { MigrationStep } from "./migrations/run-migrations.js";
 
 export const migrationSteps: MigrationStep[] = [
@@ -1612,8 +1610,6 @@ export const migrationSteps: MigrationStep[] = [
     // permanently checkpoint the no-op.
     dependsOn: ["migrateCreateProviderConnections"],
   },
-  migrateCreateWatchTimelineEntries,
-  migrateWatchTimelineScreenshotBlob,
   migrateCreateAppPins,
   migrateAcpSessionHistoryAuthErrorCode,
   migrateAcpSessionHistoryAuthErrorCredential,
@@ -1680,12 +1676,5 @@ export const migrationSteps: MigrationStep[] = [
   migrateLlmUsageRunIdIndex,
   migrateWorkflowRunMaxCost,
   migrateNotificationInbox,
-  {
-    name: "migrateWatchTimelineLifetime",
-    run: migrateWatchTimelineLifetime,
-    dependsOn: [
-      "migrateCreateWatchTimelineEntries",
-      "migrateWatchTimelineScreenshotBlob",
-    ],
-  },
+  migrateDropWatchTimeline,
 ];

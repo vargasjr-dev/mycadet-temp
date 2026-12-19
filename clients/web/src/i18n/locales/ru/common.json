@@ -104,9 +104,7 @@
     "sharingScreen": "Показываем ваш экран",
     "sharingScreenNamed": "Показываем ваш экран {name}",
     "sharingWindow": "Показываем окно",
-    "sharingWindowNamed": "Показываем окно {name}",
-    "teaching": "Обучаем",
-    "teachingNamed": "Обучаем {name}"
+    "sharingWindowNamed": "Показываем окно {name}"
   },
   "conversationTitle": {
     "untitled": "Без названия"

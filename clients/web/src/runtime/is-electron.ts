@@ -65,7 +65,7 @@ import type {
   VoiceActivityContent,
   VoiceActivityControl,
   VoiceActivityStart,
-  WatchCaptureTarget,
+  ScreenShareTarget,
   WindowAttentionPayload,
 } from "@mycadet/ipc-contract";
 
@@ -303,7 +303,6 @@ declare global {
         moveBy?(dx: number, dy: number): void;
         release?(): void;
         startVoice?(): void;
-        toggleWatch?(pick?: CompanionCapturePick): void;
         listCaptureSources?(): Promise<CompanionCaptureSources>;
         setScreenShare?(pick?: CompanionCapturePick): void;
         setAnnotating?(annotating: boolean): void;
@@ -317,17 +316,16 @@ declare global {
         ): void;
         setFrameScrolling?(scrolling: boolean): void;
         frameDrawn?(): void;
-        sharedFrame?(target: WatchCaptureTarget): void;
+        sharedFrame?(target: ScreenShareTarget): void;
         captureScreen?(
-          target: WatchCaptureTarget,
+          target: ScreenShareTarget,
         ): Promise<ScreenCaptureFrame | null>;
         shareTargets?(
-          target: WatchCaptureTarget,
+          target: ScreenShareTarget,
         ): Promise<ShareTargetSnapshot | null>;
         captureSourceThumbnail?(
-          target: WatchCaptureTarget,
+          target: ScreenShareTarget,
         ): Promise<string | null>;
-        answerWatchRetro?(open: boolean): void;
         setUnplacedDictationOffer?(offer: UnplacedDictationOffer | null): void;
         answerDictationOffer?(
           answer: DictationOfferAnswer,

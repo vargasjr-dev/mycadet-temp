@@ -120,7 +120,6 @@ describe("TunnelWebSocketBridge", () => {
         "/v1/desktop/stream",
         "/v1/live-voice",
         "/v1/stt/stream",
-        "/v1/watch/stream",
         "/webhooks/twilio/media-stream",
         "/webhooks/twilio/speech-relay",
       ];
@@ -567,7 +566,6 @@ describe("negotiated desktop binary messages", () => {
     { path: "/v1/desktop/stream" },
     { path: "/v1/live-voice", binary_messages: true },
     { path: "/v1/stt/stream", binary_messages: true },
-    { path: "/v1/watch/stream", binary_messages: true },
     { path: "/webhooks/twilio/media-stream", binary_messages: true },
     { path: "/webhooks/twilio/speech-relay", binary_messages: true },
   ]) {

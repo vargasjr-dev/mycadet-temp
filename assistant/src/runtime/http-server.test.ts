@@ -62,7 +62,6 @@ import { openBunWebSocket } from "../util/bun-websocket.js";
 import {
   actorIdentityHeaders,
   gatewayIdentityHeaders,
-  requireHttpAuth,
   upgradeHeaders,
   waitForClose,
 } from "./__tests__/runtime-ws-test-utils.js";
@@ -87,8 +86,6 @@ const acceptedResponseSchema = z.looseObject({ accepted: z.boolean() });
 const optionalErrorResponseSchema = z.looseObject({
   error: z.looseObject({ message: z.string().optional() }).optional(),
 });
-
-process.env.DISABLE_HTTP_AUTH = "true";
 
 // Mock the trust store so addRule doesn't touch disk or require full config.
 // Track calls to addRule so tests can verify canonicalization.
@@ -298,10 +295,36 @@ function makeConfirmationEmittingSession(opts?: {
 // Tests
 // ---------------------------------------------------------------------------
 
-// This suite mocks isHttpAuthDisabled() to true, so a request carrying no
-// bearer authenticates through the dev bypass. A bearer that is present is
-// verified against the signing key, which these tests do not set up.
-const AUTH_HEADERS: Record<string, string> = {};
+const AUTH_HEADERS: Record<string, string> = {
+  ...actorIdentityHeaders,
+  "x-cadet-subject": "actor:self:test-principal-id",
+};
+beforeAll(() => {
+  // Mock the IPC transport rather than local-principal-trust.js so the sibling
+  // resolver unit test (which mocks guardian-delivery-reader, not ipcCall) isn't
+  // shadowed when both files run in one Bun process. resolve_guardian_delivery
+  // returns a single active cadet guardian whose principal matches the
+  // forwarded id; any other method throws so unexpected IPC surfaces.
+  mock.module("../ipc/gateway-client.js", () => ({
+    ipcCall: async (method: string) => {
+      if (method === "resolve_guardian_delivery") {
+        return {
+          guardians: [
+            {
+              channelType: "cadet",
+              contactId: "test-contact-id",
+              principalId: "test-principal-id",
+              address: "test-principal-id",
+              externalChatId: "test-principal-id",
+              status: "active",
+            },
+          ],
+        };
+      }
+      throw new Error(`Unexpected ipcCall in test: ${method}`);
+    },
+  }));
+});
 
 describe("standalone approval endpoints — HTTP layer", () => {
   let server: RuntimeHttpServer;
@@ -984,7 +1007,9 @@ describe("conversation lineage in HTTP reads", () => {
     const { child, parent } = seedForkedConversation();
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = z
@@ -1011,7 +1036,9 @@ describe("conversation lineage in HTTP reads", () => {
     const { child, parent } = seedForkedConversation();
     await startServer();
 
-    const response = await fetch(url(`/conversations/${child.id}`));
+    const response = await fetch(url(`/conversations/${child.id}`), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = z
@@ -1036,7 +1063,9 @@ describe("conversation lineage in HTTP reads", () => {
     batchSetConversationPlacement([{ id: conversation.id, isPinned: true }]);
     await startServer();
 
-    const response = await fetch(url(`/conversations/${conversation.id}`));
+    const response = await fetch(url(`/conversations/${conversation.id}`), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = z
@@ -1059,7 +1088,9 @@ describe("conversation lineage in HTTP reads", () => {
     updateConversationTitle(parent.id, "Renamed parent title", 0);
     await startServer();
 
-    const response = await fetch(url(`/conversations/${child.id}`));
+    const response = await fetch(url(`/conversations/${child.id}`), {
+      headers: AUTH_HEADERS,
+    });
     expect(response.status).toBe(200);
 
     const body = z
@@ -1084,7 +1115,9 @@ describe("conversation lineage in HTTP reads", () => {
     );
     await startServer();
 
-    const listResponse = await fetch(url("/conversations"));
+    const listResponse = await fetch(url("/conversations"), {
+      headers: AUTH_HEADERS,
+    });
     expect(listResponse.status).toBe(200);
     const listBody = z
       .looseObject({
@@ -1097,7 +1130,9 @@ describe("conversation lineage in HTTP reads", () => {
     expect(listedChild).toBeDefined();
     expect(listedChild?.forkParent).toBeUndefined();
 
-    const detailResponse = await fetch(url(`/conversations/${child.id}`));
+    const detailResponse = await fetch(url(`/conversations/${child.id}`), {
+      headers: AUTH_HEADERS,
+    });
     expect(detailResponse.status).toBe(200);
     const detailBody = z
       .looseObject({
@@ -1437,7 +1472,10 @@ describe("WhatsApp channel ingress attachment resolution", () => {
       `http://127.0.0.1:${ingressPort}/v1/channels/inbound`,
       {
         method: "POST",
-        headers: { ...AUTH_HEADERS, "Content-Type": "application/json" },
+        headers: {
+          ...gatewayIdentityHeaders,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify(
           makeInboundBody({ attachmentIds: [img.id, doc.id] }),
         ),
@@ -1458,7 +1496,10 @@ describe("WhatsApp channel ingress attachment resolution", () => {
       `http://127.0.0.1:${ingressPort}/v1/channels/inbound`,
       {
         method: "POST",
-        headers: { ...AUTH_HEADERS, "Content-Type": "application/json" },
+        headers: {
+          ...gatewayIdentityHeaders,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify(
           makeInboundBody({
             attachmentIds: [valid.id, "nonexistent-whatsapp-att"],
@@ -1494,7 +1535,10 @@ describe("WhatsApp channel ingress attachment resolution", () => {
       `http://127.0.0.1:${ingressPort}/v1/channels/inbound`,
       {
         method: "POST",
-        headers: { ...AUTH_HEADERS, "Content-Type": "application/json" },
+        headers: {
+          ...gatewayIdentityHeaders,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify(
           makeInboundBody({ content: "", attachmentIds: [img.id] }),
         ),
@@ -1706,37 +1750,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     setConfig("secretDetection", { enabled: false });
     setConfig("memory", { enabled: false });
 
-    // Dev-bypass resolves the real guardian principal, then runs the real
-    // local-principal trust mapper against the gateway delivery read.
-    mock.module("./local-actor-identity.js", () => ({
-      findLocalGuardianPrincipalId: async () => "test-principal-id",
-    }));
-
-    // Mock the IPC transport rather than local-principal-trust.js so the sibling
-    // resolver unit test (which mocks guardian-delivery-reader, not ipcCall) isn't
-    // shadowed when both files run in one Bun process. resolve_guardian_delivery
-    // returns a single active cadet guardian whose principal matches the
-    // dev-bypass-resolved id; any other method throws so unexpected IPC surfaces.
-    mock.module("../ipc/gateway-client.js", () => ({
-      ipcCall: async (method: string) => {
-        if (method === "resolve_guardian_delivery") {
-          return {
-            guardians: [
-              {
-                channelType: "cadet",
-                contactId: "test-contact-id",
-                principalId: "test-principal-id",
-                address: "test-principal-id",
-                externalChatId: "test-principal-id",
-                status: "active",
-              },
-            ],
-          };
-        }
-        throw new Error(`Unexpected ipcCall in test: ${method}`);
-      },
-    }));
-
     mock.module(
       "../channels/gateway-guardian-requests.js",
       () => gatewayGuardianRequestsStoreBridge,
@@ -1758,7 +1771,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
 
     createGuardianBinding({
       channel: "cadet",
-      guardianExternalUserId: "dev-bypass",
+      guardianExternalUserId: "test-principal-id",
       guardianDeliveryChatId: "cadet",
       guardianPrincipalId: "test-principal-id",
       verifiedVia: "test",
@@ -2429,12 +2442,10 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
 describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
   let server: RuntimeHttpServer;
   let baseUrl: string;
-  let restoreAuthEnv: () => void;
   const originalContainerized = process.env.IS_CONTAINERIZED;
   const originalPlatform = process.env.IS_CLOUD;
 
   beforeEach(async () => {
-    restoreAuthEnv = requireHttpAuth();
     const port = 0;
     server = new RuntimeHttpServer({ port, hostname: "127.0.0.1" });
     await server.start();
@@ -2444,7 +2455,6 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
 
   afterEach(async () => {
     await server.stop();
-    restoreAuthEnv();
     if (originalContainerized === undefined) {
       delete process.env.IS_CONTAINERIZED;
     } else {
@@ -2503,7 +2513,6 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
 test("self-hosted containers cannot stream", async () => {
   const originalPlatform = process.env.IS_CLOUD;
   const originalContainerized = process.env.IS_CONTAINERIZED;
-  const restoreAuth = requireHttpAuth();
   const server = new RuntimeHttpServer({ port: 0, hostname: "127.0.0.1" });
   try {
     await server.start();
@@ -2516,7 +2525,6 @@ test("self-hosted containers cannot stream", async () => {
     expect((await waitForClose(ws)).code).toBe(4008);
   } finally {
     await server.stop();
-    restoreAuth();
     if (originalPlatform === undefined) {
       delete process.env.IS_CLOUD;
     } else {
@@ -2531,12 +2539,6 @@ test("self-hosted containers cannot stream", async () => {
 });
 
 describe("Live voice through the shared runtime upgrade", () => {
-  let restoreAuth: () => void;
-  beforeEach(() => {
-    restoreAuth = requireHttpAuth();
-  });
-  afterEach(() => restoreAuth());
-
   function upgrade(
     identity: Record<string, string>,
     guardianPrincipalId?: string,
@@ -2610,11 +2612,9 @@ const PROXY_GRANT_IDENTITY = {
 describe("GET /pages/:appId enforces its route policy", () => {
   let server: InstanceType<typeof RuntimeHttpServer>;
   let port = 0;
-  let restoreAuth: () => void;
   let wasReady: boolean;
 
   beforeAll(async () => {
-    restoreAuth = requireHttpAuth();
     wasReady = getDbMigrationReadiness().ready;
     // Real store row + real dist/index.html in the per-process workspace.
     seedApp({ id: APP_ID, name: "Test App" });
@@ -2632,7 +2632,6 @@ describe("GET /pages/:appId enforces its route policy", () => {
 
   afterAll(async () => {
     await server?.stop();
-    restoreAuth();
     setDbReady(wasReady);
   });
 
@@ -2819,60 +2818,5 @@ describe("runtime HTTP port collision", () => {
     beginShutdown();
     const draining = await fetch(`http://127.0.0.1:${freePort}/x/example`);
     expect(draining.status).toBe(503);
-  });
-});
-
-describe("Watch capture target through the shared runtime upgrade", () => {
-  let restoreAuth: () => void;
-  beforeEach(() => {
-    restoreAuth = requireHttpAuth();
-  });
-  afterEach(() => restoreAuth());
-
-  function upgrade(params: string) {
-    const runtime = new RuntimeHttpServer();
-    const server = {
-      requestIP: () => ({
-        address: "127.0.0.1",
-        family: "IPv4" as const,
-        port: 0,
-      }),
-      upgrade: mock(() => true),
-    };
-    const response = runtime["handleWatchStreamUpgrade"](
-      new Request(
-        `http://127.0.0.1/v1/watch/stream?mimeType=audio/pcm&sampleRate=16000&${params}`,
-        { headers: { ...upgradeHeaders, ...gatewayIdentityHeaders } },
-      ),
-      server,
-    );
-    return { response, server };
-  }
-
-  test.each([
-    ["captureWindowId=4242", { kind: "window", windowId: 4242 }],
-    ["captureDisplayId=7", { kind: "display", displayId: 7 }],
-    ["", undefined],
-  ])("preserves the selected target: %s", (params, captureTarget) => {
-    const { response, server } = upgrade(params);
-    expect(response).toBeUndefined();
-    expect(server.upgrade).toHaveBeenCalledWith(expect.any(Request), {
-      data: expect.objectContaining({
-        wsType: "watch-stream",
-        mimeType: "audio/pcm",
-        sampleRate: 16000,
-        captureTarget,
-      }),
-    });
-  });
-
-  test.each([
-    "captureWindowId=abc",
-    "captureDisplayId=-1",
-    "captureWindowId=1&captureDisplayId=2",
-  ])("refuses an invalid target before upgrading: %s", (params) => {
-    const { response, server } = upgrade(params);
-    expect(response?.status).toBe(400);
-    expect(server.upgrade).not.toHaveBeenCalled();
   });
 });

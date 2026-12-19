@@ -85,25 +85,9 @@ async function handleHostCuResult({ body, headers }: RouteHandlerArgs) {
       "x-cadet-client-id header is missing for a targeted host CU request.",
   });
 
-  // Conversation-agnostic observation (see `runtime/host-observe.ts`): the
-  // request was raised outside any turn, so there is no conversation and no CU
-  // proxy to format the observation. Hand the raw fields to the waiting caller.
-  if (peeked.conversationId === undefined) {
-    const interaction = resolvePendingInteraction(requestId, "answered");
-    interaction?.rpcResolve?.({
-      axTree,
-      axDiff,
-      screenshot,
-      screenshotWidthPx,
-      screenshotHeightPx,
-      screenWidthPt,
-      screenHeightPt,
-      executionError,
-    });
-    return { accepted: true };
-  }
-
-  const conversation = findConversation(peeked.conversationId);
+  const conversation = peeked.conversationId
+    ? findConversation(peeked.conversationId)
+    : undefined;
   if (!conversation) {
     resolvePendingInteraction(requestId, "cancelled");
     throw new NotFoundError("Conversation not found for host CU result");

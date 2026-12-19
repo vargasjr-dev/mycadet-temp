@@ -26,7 +26,6 @@ const releaseMock = mock(() => undefined);
 const setInteractiveMock = mock((_interactive: boolean) => undefined);
 const activateMock = mock(() => undefined);
 const startVoiceMock = mock(() => undefined);
-const toggleWatchMock = mock((_pick?: unknown) => undefined);
 const setScreenShareMock = mock((_pick?: unknown) => undefined);
 const setAnnotatingMock = mock((_annotating: boolean) => undefined);
 const clearMarksMock = mock(() => undefined);
@@ -54,7 +53,6 @@ let captureSources: {
   windows: { kind: "window"; windowId: number; title: string; app: string }[];
 } | null = null;
 const listSourcesMock = mock(async () => captureSources);
-const answerRetroMock = mock((_open: boolean) => undefined);
 const answerOfferMock = mock((_answer: string, _offerId: string) => undefined);
 const advanceIntroMock = mock((_action: string) => undefined);
 const contextMenuMock = mock(() => undefined);
@@ -99,10 +97,6 @@ const resetState = () => {
   STATE.working = false;
   STATE.call = null;
   delete STATE.dialing;
-  delete STATE.watching;
-  delete STATE.captureCount;
-  delete STATE.watchTargets;
-  delete STATE.captureTarget;
   delete STATE.screenShare;
   delete STATE.screenShareEnabled;
   delete STATE.voicesPickable;
@@ -153,7 +147,6 @@ mock.module("@/runtime/companion-surface", () => ({
   releaseCompanionSurface: releaseMock,
   activateCompanionApp: activateMock,
   startCompanionVoice: startVoiceMock,
-  toggleCompanionWatch: toggleWatchMock,
   setCompanionScreenShare: setScreenShareMock,
   setCompanionAnnotating: setAnnotatingMock,
   clearCompanionMarks: clearMarksMock,
@@ -166,7 +159,6 @@ mock.module("@/runtime/companion-surface", () => ({
   captureCompanionSourceThumbnail: () => Promise.resolve(null),
   // Stubbed rather than omitted: the page statically imports it, and a
   // missing export is a load-time failure for the whole file.
-  answerCompanionWatchRetro: answerRetroMock,
   answerCompanionDictationOffer: answerOfferMock,
   answerCompanionPopover: answerPopoverMock,
   setCompanionPopoverView: setPopoverViewMock,
@@ -192,7 +184,6 @@ afterEach(() => {
   setInteractiveMock.mockClear();
   activateMock.mockClear();
   startVoiceMock.mockClear();
-  toggleWatchMock.mockClear();
   setScreenShareMock.mockClear();
   setAnnotatingMock.mockClear();
   clearMarksMock.mockClear();
@@ -227,16 +218,9 @@ const canvasOf = (container: HTMLElement): HTMLElement => {
 const closed = (container: HTMLElement): boolean =>
   container.querySelector("[inert]") !== null;
 
-/**
- * Open the pill and put the pointer on the creature.
- *
- * Hover alone opens nothing now that the creature is the call button, so the
- * pill is opened the way every open pill is: by a state the user is in. A
- * session reading the screen is the smallest of those, one control wide.
- */
 const open = async (container: HTMLElement): Promise<HTMLElement> => {
   const canvas = canvasOf(container);
-  pushState({ ...STATE, watching: true });
+  pushState({ ...STATE, dictating: "listening" });
   fireEvent.mouseMove(canvas, { clientX: 120, clientY: 120 });
   await waitFor(() => {
     if (closed(container)) {
@@ -1010,305 +994,6 @@ describe("the working pose on the page", () => {
 });
 
 /**
- * The session is not this window's: main holds it and pushes it down with the
- * rest of the state, and the press goes back out the same way. What this page
- * owns is passing both halves through, which are two props rather than one
- * because the phase a running session opens is outranked by a half-typed
- * sentence and by a call, and the indicator is not.
- */
-describe("the watch session on the companion surface", () => {
-  /** The way in, which is on the call row. */
-  const watchOf = (container: HTMLElement): HTMLButtonElement => {
-    const found = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Teach"]',
-    );
-    if (!found) {
-      throw new Error("Expected Watch to render");
-    }
-    return found;
-  };
-  /**
-   * The way out, which is what the idle pill draws for a running session and
-   * so the one thing on it that says the screen is being read.
-   */
-  const stopOf = (container: HTMLElement): HTMLButtonElement | null =>
-    container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Stop teaching"]',
-    );
-
-  test("hands the press back to the window holding the session", async () => {
-    // From the call row, which is where Teach lives: the idle pill's one way
-    // in is Talk.
-    STATE.call = LISTENING_CALL;
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-
-    fireEvent.click(watchOf(container));
-
-    expect(toggleWatchMock).toHaveBeenCalledTimes(1);
-  });
-
-  test("holds the pill open while a session runs, hand or no hand", async () => {
-    STATE.watching = true;
-    const { container } = render(<CompanionSurfacePage />);
-
-    await waitFor(() => {
-      expect(container.querySelector("[inert]")).toBeNull();
-    });
-  });
-
-  test("draws the session as running", async () => {
-    STATE.watching = true;
-    const { container } = render(<CompanionSurfacePage />);
-
-    await waitFor(() => {
-      expect(stopOf(container)).not.toBeNull();
-    });
-  });
-
-  /**
-   * Absence is not a session, so a state pushed by a main process that tracks
-   * none at all reads as nothing running. The alternative is a capture
-   * indicator over a machine nobody is reading.
-   */
-  test("reads a state that says nothing about it as no session", async () => {
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-    fireEvent.mouseMove(canvasOf(container), { clientX: 120, clientY: 120 });
-
-    await waitFor(() => {
-      expect(stopOf(container)).toBeNull();
-    });
-  });
-});
-
-/**
- * The picker Teach opens, when the window holding the session says it can be
- * told what to read. The choice is this page's; the pick leaves it the way
- * every press does.
- */
-describe("the picker behind Teach", () => {
-  const teachOf = (container: HTMLElement): HTMLButtonElement => {
-    const found = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Teach"]',
-    );
-    if (!found) {
-      throw new Error("Expected Teach to render");
-    }
-    return found;
-  };
-  const pickerOf = (container: HTMLElement): HTMLElement | null =>
-    container.querySelector<HTMLElement>("[data-companion-capture-picker]");
-
-  const SOURCES = {
-    displays: [
-      { kind: "display" as const, displayId: 1, index: 0, primary: true },
-    ],
-    tabs: [
-      { kind: "tab" as const, chromeWindowId: 5, tabIndex: 2, title: "Docs" },
-    ],
-    windows: [
-      {
-        kind: "window" as const,
-        windowId: 9,
-        title: "Groceries",
-        app: "Notes",
-      },
-    ],
-  };
-
-  beforeEach(() => {
-    STATE.call = LISTENING_CALL;
-    STATE.watchTargets = true;
-    captureSources = SOURCES;
-  });
-
-  test("opens on Teach with what the shell lists, and holds Teach down", async () => {
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-
-    fireEvent.click(teachOf(container));
-
-    await waitFor(() => {
-      expect(pickerOf(container)).not.toBeNull();
-      expect(
-        container.querySelector('button[aria-label="Screen 1"]'),
-      ).not.toBeNull();
-    });
-    expect(teachOf(container).getAttribute("aria-pressed")).toBe("true");
-    expect(toggleWatchMock).not.toHaveBeenCalled();
-  });
-
-  test("a pick leaves as the toggle, and closes the picker", async () => {
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-    fireEvent.click(teachOf(container));
-    const row = await windowTileOf(container);
-
-    fireEvent.click(row);
-
-    expect(toggleWatchMock).toHaveBeenCalledWith({
-      kind: "window",
-      windowId: 9,
-    });
-    expect(pickerOf(container)).toBeNull();
-  });
-
-  test("gives the desktop back when a pick removes the card under the pointer", async () => {
-    const { container } = render(<CompanionSurfacePage />);
-    const canvas = canvasOf(container);
-    await pinSurface(container);
-    fireEvent.click(teachOf(container));
-    const card = await waitFor(() => {
-      const found = pickerOf(container);
-      if (!found) {
-        throw new Error("Expected the picker");
-      }
-      return found;
-    });
-    pin(card, { left: 100, right: 360, top: 400, bottom: 600 });
-    fireEvent.mouseMove(canvas, { clientX: 200, clientY: 500 });
-    expect(setInteractiveMock).toHaveBeenLastCalledWith(true);
-
-    fireEvent.click(container.querySelector('button[aria-label="Screen 1"]')!);
-
-    expect(setInteractiveMock).toHaveBeenLastCalledWith(false);
-  });
-
-  test("a second press of Teach closes it unanswered", async () => {
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-    fireEvent.click(teachOf(container));
-    await waitFor(() => {
-      expect(pickerOf(container)).not.toBeNull();
-    });
-
-    fireEvent.click(teachOf(container));
-
-    expect(pickerOf(container)).toBeNull();
-    expect(toggleWatchMock).not.toHaveBeenCalled();
-  });
-
-  test("closes once a session starts, whoever started it", async () => {
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-    fireEvent.click(teachOf(container));
-    await waitFor(() => {
-      expect(pickerOf(container)).not.toBeNull();
-    });
-
-    pushState({ ...STATE, watching: true });
-
-    expect(pickerOf(container)).toBeNull();
-  });
-
-  test("closes with the call it sits over", async () => {
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-    fireEvent.click(teachOf(container));
-    await waitFor(() => {
-      expect(pickerOf(container)).not.toBeNull();
-    });
-
-    pushState({ ...STATE, call: null });
-
-    expect(pickerOf(container)).toBeNull();
-  });
-
-  /**
-   * The window holding the session has not said its assistant can be told
-   * what to read, so the press is what it always was: the whole screen.
-   */
-  test("is not offered where a session cannot be aimed", async () => {
-    STATE.watchTargets = false;
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-
-    fireEvent.click(teachOf(container));
-
-    expect(toggleWatchMock).toHaveBeenCalledTimes(1);
-    expect(toggleWatchMock).toHaveBeenCalledWith();
-    expect(pickerOf(container)).toBeNull();
-    expect(listSourcesMock).not.toHaveBeenCalled();
-  });
-
-  /**
-   * The list arrives after a round trip. A picker the user closed in the
-   * meantime is not answered by it, least of all with the whole-screen
-   * session a shell with nothing to list would otherwise start.
-   */
-  test("ignores a list that arrives after the picker was closed", async () => {
-    let answer: ((listed: typeof captureSources) => void) | null = null;
-    listSourcesMock.mockImplementationOnce(
-      () =>
-        new Promise<typeof captureSources>((resolve) => {
-          answer = resolve;
-        }),
-    );
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-    fireEvent.click(teachOf(container));
-    await waitFor(() => {
-      expect(pickerOf(container)).not.toBeNull();
-    });
-    fireEvent.click(teachOf(container));
-    expect(pickerOf(container)).toBeNull();
-
-    await act(async () => {
-      answer?.(null);
-      await Promise.resolve();
-    });
-
-    expect(toggleWatchMock).not.toHaveBeenCalled();
-    expect(pickerOf(container)).toBeNull();
-  });
-
-  test("starts the whole-screen session on a shell with nothing to list", async () => {
-    captureSources = null;
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-
-    fireEvent.click(teachOf(container));
-
-    await waitFor(() => {
-      expect(toggleWatchMock).toHaveBeenCalledWith();
-    });
-    expect(pickerOf(container)).toBeNull();
-  });
-
-  test("makes the window clickable while the pointer is on the card", async () => {
-    const { container } = render(<CompanionSurfacePage />);
-    const canvas = canvasOf(container);
-    await pinSurface(container);
-    fireEvent.click(teachOf(container));
-    const card = await waitFor(() => {
-      const found = pickerOf(container);
-      if (!found) {
-        throw new Error("Expected the picker");
-      }
-      return found;
-    });
-    pin(card, { left: 100, right: 360, top: 400, bottom: 600 });
-    setInteractiveMock.mockClear();
-
-    fireEvent.mouseMove(canvas, { clientX: 200, clientY: 500 });
-
-    expect(setInteractiveMock).toHaveBeenLastCalledWith(true);
-  });
-
-  test("the stop is never a question", async () => {
-    STATE.watching = true;
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-
-    fireEvent.click(teachOf(container));
-
-    expect(toggleWatchMock).toHaveBeenCalledWith();
-    expect(pickerOf(container)).toBeNull();
-  });
-});
-
-/**
  * The card holding out a dictation's words. This page owns neither the words
  * nor the pasteboard, so all it does with a press is name what was pressed
  * and which offer it was drawn against.
@@ -1646,59 +1331,6 @@ describe("the dial on the companion surface", () => {
 });
 
 /**
- * The Teach control the companion surface draws.
- *
- * Teach is always offered: the way into a session draws with the call row, and
- * the same control carries the way out while a session runs.
- */
-describe("the Teach control on the companion surface", () => {
-  const watchButton = (container: HTMLElement): HTMLButtonElement | null =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="Teach"]');
-
-  /**
-   * Open the call row, which is where the way into a session would be drawn:
-   * a call holds the pill open on its own.
-   */
-  const openPill = async (container: HTMLElement): Promise<void> => {
-    await pinSurface(container);
-    await open(container);
-  };
-
-  beforeEach(() => {
-    STATE.call = LISTENING_CALL;
-  });
-
-  test("draws the way in", async () => {
-    const { container } = render(<CompanionSurfacePage />);
-    await openPill(container);
-
-    expect(watchButton(container)).not.toBeNull();
-  });
-
-  /**
-   * A running session keeps its control: the pill is held down for as long as
-   * the session reads, and the press on it is the one that ends it.
-   */
-  test("keeps a way out of a running session", async () => {
-    STATE.watching = true;
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-    fireEvent.mouseMove(canvasOf(container), { clientX: 120, clientY: 120 });
-
-    const stop = await waitFor(() => {
-      const found = watchButton(container);
-      if (!found) {
-        throw new Error("Expected the stop control to render");
-      }
-      return found;
-    });
-    fireEvent.click(stop);
-
-    expect(toggleWatchMock).toHaveBeenCalledTimes(1);
-  });
-});
-
-/**
  * The surface's own menu. The tray is the only other way to resize or hide the
  * companion, and it names a menu-bar icon rather than the thing on screen, so a
  * press on the object itself is where a user reaches first.
@@ -1858,11 +1490,6 @@ describe("the companion's accent colour", () => {
   });
 });
 
-/**
- * Share opens the same picker Teach does, and its pick leaves as the share
- * rather than as the toggle. The two pickers are one card with two questions,
- * and each closes on its own answer.
- */
 describe("the picker behind Share", () => {
   const shareOf = (container: HTMLElement): HTMLButtonElement => {
     const found = container.querySelector<HTMLButtonElement>(
@@ -1870,15 +1497,6 @@ describe("the picker behind Share", () => {
     );
     if (!found) {
       throw new Error("Expected Share to render");
-    }
-    return found;
-  };
-  const teachOf = (container: HTMLElement): HTMLButtonElement => {
-    const found = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Teach"]',
-    );
-    if (!found) {
-      throw new Error("Expected Teach to render");
     }
     return found;
   };
@@ -1902,7 +1520,6 @@ describe("the picker behind Share", () => {
 
   beforeEach(() => {
     STATE.call = LISTENING_CALL;
-    STATE.watchTargets = true;
     STATE.screenShareEnabled = true;
     captureSources = SOURCES;
   });
@@ -1919,7 +1536,6 @@ describe("the picker behind Share", () => {
       );
     });
     expect(shareOf(container).getAttribute("aria-pressed")).toBe("true");
-    expect(teachOf(container).getAttribute("aria-pressed")).toBe("false");
     expect(setScreenShareMock).not.toHaveBeenCalled();
   });
 
@@ -1935,7 +1551,6 @@ describe("the picker behind Share", () => {
       kind: "window",
       windowId: 9,
     });
-    expect(toggleWatchMock).not.toHaveBeenCalled();
     expect(pickerOf(container)).toBeNull();
   });
 
@@ -1951,7 +1566,7 @@ describe("the picker behind Share", () => {
     expect(pickerOf(container)).toBeNull();
   });
 
-  test("closes when the share starts, and leaves Teach's picker alone", async () => {
+  test("closes when the share starts", async () => {
     const { container } = render(<CompanionSurfacePage />);
     await pinSurface(container);
     fireEvent.click(shareOf(container));
@@ -1959,31 +1574,6 @@ describe("the picker behind Share", () => {
 
     pushState({ ...STATE, screenShare: { kind: "window", windowId: 9 } });
     expect(pickerOf(container)).toBeNull();
-
-    fireEvent.click(teachOf(container));
-    await windowTileOf(container);
-    pushState({ ...STATE, screenShare: undefined });
-    expect(pickerOf(container)).not.toBeNull();
-    expect(pickerOf(container)?.getAttribute("aria-label")).toBe(
-      "What to teach from",
-    );
-  });
-
-  test("a Teach press replaces Share's question with its own", async () => {
-    const { container } = render(<CompanionSurfacePage />);
-    await pinSurface(container);
-    fireEvent.click(shareOf(container));
-    await windowTileOf(container);
-
-    fireEvent.click(teachOf(container));
-
-    await waitFor(() => {
-      expect(pickerOf(container)?.getAttribute("aria-label")).toBe(
-        "What to teach from",
-      );
-    });
-    expect(shareOf(container).getAttribute("aria-pressed")).toBe("false");
-    expect(teachOf(container).getAttribute("aria-pressed")).toBe("true");
   });
 
   test("is absent when the call cannot be shown anything", async () => {

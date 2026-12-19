@@ -138,7 +138,6 @@ import { UISurfaceUpdateEventSchema } from "./events/ui-surface-update.js";
 import { UsageProgressEventSchema } from "./events/usage-progress.js";
 import { UsageUpdateEventSchema } from "./events/usage-update.js";
 import { UserMessageEchoEventSchema } from "./events/user-message-echo.js";
-import { WatchRetroCompletedEventSchema } from "./events/watch-retro-completed.js";
 import { WorkflowCompletedEventSchema } from "./events/workflow-completed.js";
 import { WorkflowLeafFinishedEventSchema } from "./events/workflow-leaf-finished.js";
 import { WorkflowLeafStartedEventSchema } from "./events/workflow-leaf-started.js";
@@ -721,10 +720,6 @@ export {
   UserMessageEchoEventSchema,
 } from "./events/user-message-echo.js";
 export {
-  type WatchRetroCompletedEvent,
-  WatchRetroCompletedEventSchema,
-} from "./events/watch-retro-completed.js";
-export {
   type WorkflowCompletedEvent,
   WorkflowCompletedEventSchema,
   type WorkflowRunStatus,
@@ -932,15 +927,6 @@ export {
   TableSurfaceDataSchema,
   type VisualSurfaceData,
   VisualSurfaceDataSchema,
-  WATCH_RETRO_MAX_QUESTIONS,
-  type WatchRetroOption,
-  WatchRetroOptionSchema,
-  type WatchRetroQuestion,
-  type WatchRetroQuestionKind,
-  WatchRetroQuestionKindSchema,
-  WatchRetroQuestionSchema,
-  type WatchRetroSurfaceData,
-  WatchRetroSurfaceDataSchema,
   type WorkResultDiff,
   WorkResultDiffSchema,
   type WorkResultItem,
@@ -1088,7 +1074,6 @@ export const AssistantEventSchema = z.discriminatedUnion("type", [
   UsageProgressEventSchema,
   UsageUpdateEventSchema,
   UserMessageEchoEventSchema,
-  WatchRetroCompletedEventSchema,
   WorkflowCompletedEventSchema,
   WorkflowLeafFinishedEventSchema,
   WorkflowLeafStartedEventSchema,

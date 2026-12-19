@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type {
   CompanionCapturePick,
   CompanionCaptureSources,
-  WatchCaptureTarget,
+  ScreenShareTarget,
 } from "@mycadet/ipc-contract";
 
 import { CompanionCapturePicker } from "./companion-capture-picker";
@@ -63,7 +63,7 @@ const pictures = (container: HTMLElement): (string | null)[] =>
   );
 
 /** A host that answers every tile with a picture named after its target. */
-const answering = (target: WatchCaptureTarget): Promise<string | null> =>
+const answering = (target: ScreenShareTarget): Promise<string | null> =>
   Promise.resolve(
     target.kind === "display"
       ? `data:image/jpeg;base64,display-${target.displayId}`
@@ -78,10 +78,6 @@ const settle = async (): Promise<void> => {
   });
 };
 
-/**
- * The picker Teach and Share open: what a session could read, as a grid of
- * what those things currently look like, one kind at a time.
- */
 describe("the capture picker", () => {
   test("opens on the screens, drawn as tiles", () => {
     const { container } = render(<CompanionCapturePicker sources={SOURCES} />);
@@ -135,9 +131,6 @@ describe("the capture picker", () => {
   });
 
   test("opens on the screens again when the card is asked a new question", () => {
-    // Teach pressed over Share's open picker: the host lists afresh and the
-    // card is the same element, so the kind the last question was narrowed to
-    // would otherwise still be showing.
     const { container, rerender } = render(
       <CompanionCapturePicker sources={SOURCES} />,
     );
@@ -175,7 +168,7 @@ describe("the capture picker", () => {
   });
 
   test("asks for a picture once, however often the kind is switched", async () => {
-    const asked: WatchCaptureTarget[] = [];
+    const asked: ScreenShareTarget[] = [];
     const { container } = render(
       <CompanionCapturePicker
         sources={SOURCES}
@@ -245,7 +238,7 @@ describe("the capture picker", () => {
   });
 
   test("never asks for a picture of a tab", async () => {
-    const asked: WatchCaptureTarget[] = [];
+    const asked: ScreenShareTarget[] = [];
     const { container } = render(
       <CompanionCapturePicker
         sources={{ ...SOURCES, displays: [] }}
@@ -417,7 +410,7 @@ describe("the capture picker without Screen Recording", () => {
   };
 
   test("asks for the grant in place of the tiles", () => {
-    const asked: WatchCaptureTarget[] = [];
+    const asked: ScreenShareTarget[] = [];
     const { container } = render(
       <CompanionCapturePicker
         sources={WITHOUT_GRANT}

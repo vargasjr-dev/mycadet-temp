@@ -13,11 +13,9 @@
  * depending on the route shape. Provider-side signature validation is
  * performed by the per-route handlers in the gateway runtime, not by Tunnel.
  *
- *   - `^/v1/watch/stream`: exact match for the browser watch-session
- *     WebSocket, which carries a session's narration audio.
  *   - `^/v1/desktop/stream`: exact match for the browser assistant-desktop
  *     WebSocket, a raw RFB byte pipe to the pod's VNC server. Guardian-only
- *     at the gateway handler, the same shape as the watch stream.
+ *     at the gateway handler.
  *
  * If you add a new public route to `gateway/src/index.ts` that must be
  * reachable through the Tunnel (i.e. anything an external provider
@@ -49,7 +47,6 @@ const TUNNEL_NON_WEBHOOK_ALLOWED_PATHS: readonly string[] = Object.freeze([
   "^/v1/audio/",
   "^/v1/live-voice$",
   "^/v1/stt/stream$",
-  "^/v1/watch/stream$",
   "^/v1/desktop/stream$",
   "^/assistant/credentials/enter$",
   "^/v1/credential-requests/(peek|submit)$",

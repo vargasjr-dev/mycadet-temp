@@ -861,8 +861,7 @@
       "batch": "Transcripción de archivos",
       "dictation": "Dictado",
       "liveVoice": "Voz en vivo",
-      "telephony": "Llamadas",
-      "watch": "Observación"
+      "telephony": "Llamadas"
     },
     "title": "Por función"
   },

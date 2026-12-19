@@ -5,7 +5,6 @@ import type { Surface } from "@/domains/chat/types/types";
 import { OnboardingChoiceCard } from "@/domains/chat/components/onboarding-choice-card";
 import { TranscriptColumn } from "@/domains/chat/transcript/transcript-column";
 
-import { CardSurface } from "./card-surface";
 import { SurfaceRouter } from "./surface-router";
 
 /**
@@ -37,43 +36,6 @@ const taskPreferencesSurface: Surface = {
   data: {},
 };
 
-const watchRetroSurface = {
-  surfaceId: "watch-retro-surface",
-  surfaceType: "card",
-  data: {
-    title: "Filing a Linear bug from a production alert",
-    subtitle: "So an overnight crash has a ticket by morning.",
-    body: "1. Open the production issue\n2. New Linear issue in JARVIS",
-    template: "watch_retro",
-    templateData: {
-      task: "Filing a Linear bug from a production alert",
-      purpose: "So an overnight crash has a ticket by morning.",
-      eyebrow: "Watched 4 min · 11 screens",
-      steps: ["Open the production issue", "New Linear issue in JARVIS"],
-      questions: [
-        {
-          id: "priority",
-          kind: "pick",
-          prompt: "You set this one to High. What decides that?",
-          options: [
-            { id: "events", label: "Over 100 events", note: "my reading" },
-            { id: "customer", label: "It hit a customer" },
-          ],
-        },
-        {
-          id: "resolve",
-          kind: "gate",
-          prompt: "Resolving the production issue, on my own?",
-          options: [
-            { id: "ask", label: "Ask me first" },
-            { id: "go", label: "Go ahead" },
-          ],
-        },
-      ],
-    },
-  },
-} as Surface;
-
 /**
  * Multi-select tiles. Select a few, then "Other": its free-text field opens
  * under the grid.
@@ -95,13 +57,4 @@ export const OnboardingChoice: Story = {
       onSubmitTasks={() => {}}
     />
   ),
-};
-
-/**
- * Tap-to-commit answers, on the question pages after the recap ("Looks
- * right"). Arrow keys move focus without selecting, because a selection here
- * advances the page.
- */
-export const WatchRetro: Story = {
-  render: () => <CardSurface surface={watchRetroSurface} onAction={() => {}} />,
 };

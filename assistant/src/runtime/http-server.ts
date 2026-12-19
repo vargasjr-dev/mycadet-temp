@@ -15,12 +15,7 @@ import {
   handleStatusCallback,
   handleVoiceWebhook,
 } from "../calls/twilio-routes.js";
-import {
-  getRuntimeHttpHost,
-  getRuntimeHttpPort,
-  isHttpAuthDisabled,
-} from "../config/env.js";
-import { getIsCloud } from "../config/env-registry.js";
+import { getRuntimeHttpHost, getRuntimeHttpPort } from "../config/env.js";
 import { getConfig } from "../config/loader.js";
 // Re-export for consumers
 import { trackDaemonActivity } from "../daemon/activity-trail.js";
@@ -63,7 +58,6 @@ import {
   buildAuthContextFromForwardedIdentity,
 } from "./auth/middleware.js";
 import { sweepFailedEvents } from "./channel-retry-sweep.js";
-import type { HostCaptureTarget } from "./host-observe.js";
 import { httpError } from "./http-errors.js";
 import { HttpRouter } from "./http-router.js";
 import type { RuntimeHttpServerOptions } from "./http-types.js";
@@ -99,13 +93,6 @@ import {
   startInferenceProfileSessionReaper,
   stopInferenceProfileSessionReaper,
 } from "./routes/inference-profile-session-reaper.js";
-import {
-  activeWatchStreamSessions,
-  closeWatchIngress,
-  drainWatchRetros,
-  parseWatchCaptureTarget,
-  WatchStreamSession,
-} from "./routes/watch-routes.js";
 
 const log = getLogger("runtime-http");
 
@@ -206,27 +193,6 @@ interface LiveVoiceWebSocketData {
 }
 
 /**
- * WebSocket data attached to `/v1/watch/stream` connections. The `wsType`
- * discriminator routes frames to the watch session orchestrator instead of
- * the other WebSocket handlers.
- */
-interface WatchStreamWebSocketData {
-  wsType: "watch-stream";
-  mimeType: string;
-  sampleRate?: number;
-  /** Conversation the session's timeline is keyed on, when the client names one. */
-  conversationId?: string;
-  /** Desktop client to observe, when the actor has more than one connected. */
-  clientId?: string;
-  /** What the session reads, when the client picked one display or window. */
-  captureTarget?: HostCaptureTarget;
-  /** The session ID for tracking in the active sessions registry. */
-  sessionId: string;
-  /** Bound at open time so the close handler tears down the exact session. */
-  session?: WatchStreamSession;
-}
-
-/**
  * WebSocket data for `/v1/desktop/stream`: raw RFB bytes to the assistant
  * desktop.
  */
@@ -245,7 +211,6 @@ type AllWebSocketData =
   | MediaStreamWebSocketData
   | SttStreamWebSocketData
   | LiveVoiceWebSocketData
-  | WatchStreamWebSocketData
   | DesktopStreamWebSocketData;
 
 function virtualDesktopEnabled(): boolean {
@@ -419,31 +384,6 @@ export class RuntimeHttpServer {
             log.info("Live voice WebSocket opened");
             return;
           }
-          if (data.wsType === "watch-stream") {
-            const watchData = data;
-            log.info(
-              {
-                sessionId: watchData.sessionId,
-                mimeType: watchData.mimeType,
-              },
-              "Watch stream WebSocket opened",
-            );
-            const session = new WatchStreamSession(ws, {
-              mimeType: watchData.mimeType,
-              sampleRate: watchData.sampleRate,
-              ...(watchData.conversationId
-                ? { conversationId: watchData.conversationId }
-                : {}),
-              ...(watchData.clientId ? { clientId: watchData.clientId } : {}),
-              ...(watchData.captureTarget
-                ? { captureTarget: watchData.captureTarget }
-                : {}),
-            });
-            watchData.session = session;
-            activeWatchStreamSessions.set(watchData.sessionId, session);
-            void session.start();
-            return;
-          }
           if (data.wsType === "desktop-stream") {
             log.info("Desktop stream WebSocket opened");
             if (!virtualDesktopEnabled()) {
@@ -494,18 +434,6 @@ export class RuntimeHttpServer {
           if (data.wsType === "live-voice") {
             const connection = this.liveVoiceConnections.get(ws);
             void connection?.handleMessage(message);
-            return;
-          }
-          if (data.wsType === "watch-stream") {
-            const session = data.session;
-            if (!session) {
-              return;
-            }
-            if (typeof message === "string") {
-              session.handleMessage(message);
-            } else {
-              session.handleBinaryAudio(message);
-            }
             return;
           }
           if (data.wsType === "desktop-stream") {
@@ -581,29 +509,6 @@ export class RuntimeHttpServer {
             connection?.release();
             return;
           }
-          if (data.wsType === "watch-stream") {
-            const watchData = data;
-            log.info(
-              {
-                sessionId: watchData.sessionId,
-                code,
-                reason: reason?.toString(),
-              },
-              "Watch stream WebSocket closed",
-            );
-            const session = watchData.session;
-            if (session) {
-              session.handleClose(code, reason?.toString());
-              // Only drop our own session from the registry, since a
-              // reconnect may have already replaced it under a new id.
-              if (
-                activeWatchStreamSessions.get(watchData.sessionId) === session
-              ) {
-                activeWatchStreamSessions.delete(watchData.sessionId);
-              }
-            }
-            return;
-          }
           if (data.wsType === "desktop-stream") {
             log.info(
               { code, reason: reason?.toString() },
@@ -635,18 +540,6 @@ export class RuntimeHttpServer {
       log.warn(
         "RUNTIME_HTTP_HOST is not bound to loopback. This may expose the runtime to direct public access.",
       );
-    }
-
-    if (isHttpAuthDisabled()) {
-      if (getIsCloud()) {
-        log.info(
-          "DISABLE_HTTP_AUTH is set — HTTP auth disabled (expected: platform handles auth)",
-        );
-      } else {
-        log.warn(
-          "DISABLE_HTTP_AUTH is set — HTTP API authentication is DISABLED. All API endpoints are accessible without a bearer token.",
-        );
-      }
     }
 
     log.info(
@@ -732,20 +625,6 @@ export class RuntimeHttpServer {
       session.destroy();
       activeSttStreamSessions.delete(sessionId);
     }
-
-    // Watch shuts down in order: refuse new sessions, tear down the open ones,
-    // then wait on the retrospectives they left running. Refusing first is what
-    // makes the wait meaningful, because the Bun server below keeps accepting
-    // connections until the very end and a session opened during the wait would
-    // register a retrospective after it had already taken its snapshot.
-    closeWatchIngress();
-    for (const [sessionId, session] of activeWatchStreamSessions) {
-      session.destroy();
-      activeWatchStreamSessions.delete(sessionId);
-    }
-    // Destroying a session starts no retrospective, so this waits only on one
-    // that a socket closing just before shutdown had already under way.
-    await drainWatchRetros();
 
     // Bounded by the manager's kill grace, so shutdown never hangs on X.
     await destroyDesktopSessionManager();
@@ -846,16 +725,6 @@ export class RuntimeHttpServer {
       return this.handleLiveVoiceUpgrade(req, server);
     }
 
-    // WebSocket upgrade for watch narration capture, under the same
-    // private-network restrictions and gateway-service token verification as
-    // STT streaming.
-    if (
-      path === "/v1/watch/stream" &&
-      req.headers.get("upgrade")?.toLowerCase() === "websocket"
-    ) {
-      return this.handleWatchStreamUpgrade(req, server);
-    }
-
     // WebSocket upgrade for the assistant desktop RFB stream, under the same
     // private-network restrictions and gateway-service token verification.
     if (
@@ -907,7 +776,6 @@ export class RuntimeHttpServer {
     }
 
     // JWT bearer authentication — replaces the old shared-secret comparison.
-    // authenticateRequest handles dev bypass (DISABLE_HTTP_AUTH) internally.
     const authResult = authenticateRequest(req);
     if (!authResult.ok) {
       return authResult.response;
@@ -940,10 +808,6 @@ export class RuntimeHttpServer {
    * requirement are what keep the dial gateway-only.
    */
   private requireForwardedIdentity(req: Request): Response | null {
-    if (isHttpAuthDisabled()) {
-      return null;
-    }
-
     const forwarded = buildAuthContextFromForwardedIdentity(req.headers);
     if (!forwarded.ok || forwarded.context.principalType !== "svc_gateway") {
       return httpError("UNAUTHORIZED", "Unauthorized", 401);
@@ -1041,35 +905,6 @@ export class RuntimeHttpServer {
         wsType: "live-voice",
         ...(guardianPrincipalId ? { guardianPrincipalId } : {}),
       } satisfies LiveVoiceWebSocketData;
-    });
-  }
-
-  /** Handle WebSocket upgrade for `/v1/watch/stream`. */
-  private handleWatchStreamUpgrade(
-    req: Request,
-    server: RuntimeUpgradeServer,
-  ): Response {
-    return this.upgradeRuntimeStream(req, server, "watch stream", (query) => {
-      const mimeType = query.get("mimeType");
-      if (!mimeType) {
-        return new Response("Missing required query parameter: mimeType", {
-          status: 400,
-        });
-      }
-      const sampleRateRaw = query.get("sampleRate");
-      const parsedTarget = parseWatchCaptureTarget(query);
-      if ("error" in parsedTarget) {
-        return new Response(parsedTarget.error, { status: 400 });
-      }
-      return {
-        wsType: "watch-stream",
-        mimeType,
-        sampleRate: sampleRateRaw ? parseInt(sampleRateRaw, 10) : undefined,
-        conversationId: query.get("conversationId")?.trim() || undefined,
-        clientId: query.get("clientId")?.trim() || undefined,
-        captureTarget: parsedTarget.captureTarget,
-        sessionId: crypto.randomUUID(),
-      } satisfies WatchStreamWebSocketData;
     });
   }
 

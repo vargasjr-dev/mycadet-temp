@@ -519,8 +519,6 @@ mock.module("../../daemon/conversation-registry.js", () => ({
  * must address the message id the wire carried.
  */
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 await initializeDb();
 
 const CHAT_ID = "chat-123";

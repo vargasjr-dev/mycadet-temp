@@ -55,8 +55,6 @@ import {
  * or the secret on a non-DM route does not.
  */
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 const emitSignalCalls: Array<Record<string, unknown>> = [];
 mock.module("../notifications/emit-signal.js", () => ({
   emitNotificationSignal: async (params: Record<string, unknown>) => {

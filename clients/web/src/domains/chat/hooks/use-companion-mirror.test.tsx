@@ -1,12 +1,7 @@
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
-import type {
-  CompanionContext,
-  WatchCaptureTarget,
-} from "@mycadet/ipc-contract";
-import type * as WatchController from "@/domains/chat/watch/watch-controller";
-import { useSetupLocalAssistant } from "@/testing/use-setup-local-assistant";
+import type { CompanionContext } from "@mycadet/ipc-contract";
 
 const published: CompanionContext[] = [];
 // Counted rather than reimplemented: what this hook owns is calling the clear
@@ -42,71 +37,18 @@ mock.module("@/runtime/popout-window", () => ({
   isPopoutWindowLifetime: () => isPopout,
 }));
 
-// The session itself is the watch controller's, and its own test drives the
-// real socket and the real capture. What this hook owns is publishing the flag
-// and ending the session at teardown, so the module is stood in for by the
-// flag and a counted stop.
-let watching = false;
-let captureCount = 0;
-let target: WatchCaptureTarget | undefined;
-const watchListeners = new Set<() => void>();
-const stopWatchMock = mock(() => {
-  setWatching(false);
-});
-mock.module(
-  "@/domains/chat/watch/watch-controller",
-  (): Partial<typeof WatchController> => ({
-    stopWatch: stopWatchMock,
-    useWatchStore: {
-      getState: () => ({ watching, captureCount, target }),
-      subscribe: (listener: () => void) => {
-        watchListeners.add(listener);
-        return () => {
-          watchListeners.delete(listener);
-        };
-      },
-    } as unknown as typeof WatchController.useWatchStore,
-  }),
-);
-
-/** Wake the hook the way any write to the controller's store does. */
-const notifyWatchListeners = () => {
-  for (const listener of [...watchListeners]) {
-    listener();
-  }
-};
-
-/** Flip the session the way the controller does, listeners and all. */
-const setWatching = (next: boolean) => {
-  watching = next;
-  captureCount = 0;
-  notifyWatchListeners();
-};
-
-/** One screen read landing, which is the other thing the session publishes. */
-const captureLanded = () => {
-  captureCount += 1;
-  notifyWatchListeners();
-};
-
 const { useTurnStore } = await import("@/domains/chat/turn-store");
 const { clearDictationOffer, setDictationOffer, setUnplacedDictationOffer } =
   await import("@/domains/chat/voice/dictation-offer-store");
 const { useConversationStore } = await import("@/stores/conversation-store");
 const { useChatSessionStore } =
   await import("@/domains/chat/chat-session-store");
-// The summary store is the real one: it holds nothing but a value and a timer,
-// and what this hook owns is publishing the phase it reports.
-const { beginWatchRetro, clearWatchRetro, settleWatchRetro } =
-  await import("@/domains/chat/watch/watch-retro");
 const { useVoiceRecordingStore } =
   await import("@/domains/chat/voice/voice-recording-store");
 const { useAssistantIdentityStore } =
   await import("@/stores/assistant-identity-store");
 const { useResolvedAssistantStore } =
   await import("@/stores/resolved-assistant-store");
-const { MIN_VERSION: TARGET_MIN_VERSION } =
-  await import("@/lib/backwards-compat/watch-capture-target");
 const { useInteractionStore } =
   await import("@/domains/chat/interaction-store");
 const { offerSurfaceToCompanion, useCompanionPopoverStore } =
@@ -126,12 +68,6 @@ afterEach(() => {
   cleanup();
   published.length = 0;
   clearWorkingMock.mockClear();
-  stopWatchMock.mockClear();
-  watching = false;
-  captureCount = 0;
-  target = undefined;
-  watchListeners.clear();
-  clearWatchRetro();
   isPopout = false;
   useAssistantIdentityStore.getState().clearIdentity();
   useResolvedAssistantStore.getState().resetAssistant();
@@ -369,264 +305,6 @@ describe("the dictation offer the companion mirror publishes", () => {
   });
 });
 
-describe("the watch summary the companion mirror publishes", () => {
-  const SESSION = {
-    sessionId: "sess-1",
-    conversationId: "conv-1",
-    assistantId: "asst-owner",
-  };
-
-  test("says nothing when no session has finished", () => {
-    render(<Mirror />);
-    expect(latest().watchRetro).toBeUndefined();
-  });
-
-  test("is pending from the stop press", async () => {
-    render(<Mirror />);
-    beginWatchRetro(SESSION);
-    await waitFor(() => {
-      expect(latest().watchRetro).toBe("pending");
-    });
-  });
-
-  test("becomes the question once the runtime answers", async () => {
-    render(<Mirror />);
-    beginWatchRetro(SESSION);
-    await waitFor(() => {
-      expect(latest().watchRetro).toBe("pending");
-    });
-
-    settleWatchRetro({
-      type: "watch_retro_completed",
-      sessionId: SESSION.sessionId,
-      conversationId: SESSION.conversationId,
-      reportReady: true,
-    });
-
-    await waitFor(() => {
-      expect(latest().watchRetro).toBe("ready");
-    });
-  });
-
-  test("goes back to silence once the question is answered", async () => {
-    render(<Mirror />);
-    beginWatchRetro(SESSION);
-    await waitFor(() => {
-      expect(latest().watchRetro).toBe("pending");
-    });
-
-    clearWatchRetro();
-
-    await waitFor(() => {
-      expect(latest().watchRetro).toBeUndefined();
-    });
-  });
-});
-
-/**
- * The watch session runs in this window and is drawn on another, so the flag
- * has to cross the same bridge the tail does. It moves on its own schedule:
- * the session is started by a command from the surface and can end on its own
- * when the socket drops, neither of which writes any store the tail reads.
- */
-/**
- * What the session reads, and whether one started here could be aimed at
- * all. The first rides the flag's store; the second is the assistant's
- * version, which only this window knows.
- */
-describe("the capture target the companion mirror publishes", () => {
-  test("is absent with no session, and the session's while one runs", async () => {
-    render(<Mirror />);
-    expect(latest().captureTarget).toBeUndefined();
-    target = { kind: "window", windowId: 4242 };
-    setWatching(true);
-    await waitFor(() => {
-      expect(latest().captureTarget).toEqual({
-        kind: "window",
-        windowId: 4242,
-      });
-    });
-    target = undefined;
-    setWatching(false);
-    await waitFor(() => {
-      expect(latest().captureTarget).toBeUndefined();
-    });
-  });
-
-  test("says a session cannot be aimed until the assistant's version says so", async () => {
-    useSetupLocalAssistant("asst-1");
-    render(<Mirror />);
-    expect(latest().watchTargets).toBe(false);
-    act(() => {
-      useAssistantIdentityStore
-        .getState()
-        .setIdentity("test-asst", TARGET_MIN_VERSION, "asst-1");
-    });
-    await waitFor(() => {
-      expect(latest().watchTargets).toBe(true);
-    });
-  });
-
-  test("does not let one assistant's version aim another's sessions", async () => {
-    useSetupLocalAssistant("asst-2");
-    render(<Mirror />);
-    act(() => {
-      useAssistantIdentityStore
-        .getState()
-        .setIdentity("test-asst", TARGET_MIN_VERSION, "asst-1");
-    });
-    await Promise.resolve();
-    expect(latest().watchTargets).toBe(false);
-  });
-});
-
-describe("the watch flag the companion mirror publishes", () => {
-  test("is false with no session running", () => {
-    render(<Mirror />);
-    expect(latest().watching).toBe(false);
-  });
-
-  test("goes true when a session starts", async () => {
-    render(<Mirror />);
-    setWatching(true);
-    await waitFor(() => {
-      expect(latest().watching).toBe(true);
-    });
-  });
-
-  test("goes false again when the session ends", async () => {
-    render(<Mirror />);
-    setWatching(true);
-    await waitFor(() => {
-      expect(latest().watching).toBe(true);
-    });
-
-    setWatching(false);
-
-    await waitFor(() => {
-      expect(latest().watching).toBe(false);
-    });
-  });
-
-  /**
-   * Every push is an IPC message and a repaint of a window floating over
-   * another app's work, and the stores under this hook are written far more
-   * often than the card changes.
-   */
-  test("says nothing when the session has not moved", async () => {
-    render(<Mirror />);
-    setWatching(true);
-    await waitFor(() => {
-      expect(latest().watching).toBe(true);
-    });
-    const count = published.length;
-
-    setWatching(true);
-    setWatching(true);
-
-    expect(published.length).toBe(count);
-  });
-});
-
-/**
- * The session's screen reads cross the same bridge the flag does, and they are
- * the half the surface draws a capture from: the flag says a session is open,
- * and only this says the screen has been read.
- */
-describe("the capture count the companion mirror publishes", () => {
-  test("is none for a session that has captured nothing", async () => {
-    render(<Mirror />);
-    setWatching(true);
-    await waitFor(() => {
-      expect(latest().watching).toBe(true);
-    });
-
-    expect(latest().captureCount).toBe(0);
-  });
-
-  test("publishes each capture the session reports", async () => {
-    render(<Mirror />);
-    setWatching(true);
-    await waitFor(() => {
-      expect(latest().watching).toBe(true);
-    });
-
-    captureLanded();
-    await waitFor(() => {
-      expect(latest().captureCount).toBe(1);
-    });
-
-    captureLanded();
-    await waitFor(() => {
-      expect(latest().captureCount).toBe(2);
-    });
-  });
-
-  /**
-   * A capture that moved nothing else about the card still has to go out. It
-   * is the one fact on this bridge with no other carrier: the tail, the name,
-   * and the working flag are all unchanged by a screen being read.
-   */
-  test("pushes for a capture that changed nothing else", async () => {
-    render(<Mirror />);
-    setWatching(true);
-    await waitFor(() => {
-      expect(latest().watching).toBe(true);
-    });
-    const count = published.length;
-
-    captureLanded();
-
-    await waitFor(() => {
-      expect(published.length).toBe(count + 1);
-    });
-  });
-});
-
-/**
- * The microphone and the socket are in this window. A layout going away takes
- * the only thing that could stop them with it, so the session goes with the
- * layout rather than being left running with nothing able to reach it.
- */
-describe("the watch session at teardown", () => {
-  test("ends the session on unmount", () => {
-    const view = render(<Mirror />);
-    setWatching(true);
-
-    view.unmount();
-
-    expect(stopWatchMock).toHaveBeenCalledTimes(1);
-  });
-
-  /**
-   * Ended before the subscriptions go, so the flip is still published. A stop
-   * the surface never hears about leaves a capture indicator standing over a
-   * machine nothing is reading.
-   */
-  test("publishes the session ending before it stops listening", () => {
-    const view = render(<Mirror />);
-    setWatching(true);
-
-    view.unmount();
-
-    expect(latest().watching).toBe(false);
-  });
-
-  test("says nothing when no session was running", () => {
-    const view = render(<Mirror />);
-    const count = published.length;
-
-    view.unmount();
-
-    expect(published.length).toBe(count);
-  });
-});
-
-/**
- * The dictation, which is the surface's business only when a held key started
- * it. The recording store is the real one and is shared with the composer's
- * microphone; it carries which of the two opened it.
- */
 describe("dictating", () => {
   const recording = useVoiceRecordingStore.getState;
 

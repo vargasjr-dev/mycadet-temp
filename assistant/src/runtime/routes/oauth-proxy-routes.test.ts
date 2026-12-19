@@ -13,7 +13,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import type {
   OAuthConnection,
   OAuthConnectionRequest,
@@ -222,8 +221,6 @@ function requireCaptured(): OAuthConnectionRequest {
   }
   return captured;
 }
-
-useTestEnv("DISABLE_HTTP_AUTH", "IS_CLOUD");
 
 beforeEach(() => {
   captured = undefined;
@@ -755,25 +752,6 @@ describe("grant binding", () => {
     expect(error.code).toBe("BAD_REQUEST");
     expect(error.message).toContain("Invalid OAuth proxy provider key");
     expect(resolverCalls).toHaveLength(0);
-  });
-
-  test("a cloud-managed pod skips the comparison it has no subject for", async () => {
-    // The pod's daemon discards the token and synthesizes a context, so the
-    // grant's subject never reaches the handler.
-    process.env.DISABLE_HTTP_AUTH = "true";
-    process.env.IS_CLOUD = "true";
-
-    const response = await callProxy({ subject: "actor:self:dev-bypass" });
-
-    expect(response.status).toBe(200);
-  });
-
-  test("DISABLE_HTTP_AUTH off a cloud pod still binds the grant", async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-
-    const response = await callProxy({ subject: "actor:self:dev-bypass" });
-
-    await expectRefusedBeforeResolution(response);
   });
 });
 

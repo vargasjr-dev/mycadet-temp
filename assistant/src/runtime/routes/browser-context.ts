@@ -2,7 +2,6 @@ import type { Conversation } from "../../daemon/conversation.js";
 import { resolveTurnClientOs } from "../../daemon/conversation-client-surface.js";
 import { findConversation } from "../../daemon/conversation-registry.js";
 import type { ToolContext } from "../../tools/types.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 
 export function browserCliConversationKey(sessionId: string): string {
   return `browser-cli:${sessionId}`;
@@ -33,10 +32,9 @@ export async function resolveBrowserExecutionContext(
   const conversation = conversationId
     ? findConversation(conversationId)
     : undefined;
-  const actor = await resolveActorPrincipalIdForLocalGuardian(
+  const actor =
     conversation?.getTurnActorPrincipalId() ??
-      headers["x-cadet-actor-principal-id"]?.trim(),
-  );
+    headers["x-cadet-actor-principal-id"]?.trim();
   const signals = [abortSignal, conversation?.abortController?.signal].filter(
     (signal): signal is AbortSignal => signal !== undefined,
   );

@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import {
   actorIdentityHeaders,
   gatewayIdentityHeaders,
-  requireHttpAuth,
 } from "../__tests__/runtime-ws-test-utils.js";
 import { DAEMON_INTERNAL_ASSISTANT_ID } from "../assistant-scope.js";
 import { authenticateRequest } from "./middleware.js";
@@ -17,13 +16,6 @@ function messageRequest(headers?: HeadersInit): Request {
 }
 
 describe("authenticateRequest", () => {
-  let restoreAuth: () => void;
-
-  beforeEach(() => {
-    restoreAuth = requireHttpAuth();
-  });
-  afterEach(() => restoreAuth());
-
   test.each([
     ["no identity headers are present", {}],
     [
@@ -82,38 +74,5 @@ describe("authenticateRequest", () => {
 
     assert(result.ok);
     expect(result.context.scopes.size).toBe(0);
-  });
-
-  describe("with HTTP auth disabled", () => {
-    beforeEach(() => {
-      process.env.DISABLE_HTTP_AUTH = "true";
-    });
-
-    test("returns the synthetic actor when identity headers are absent", () => {
-      const result = authenticateRequest(messageRequest());
-
-      assert(result.ok);
-      expect(result.context).toMatchObject({
-        principalType: "actor",
-        actorPrincipalId: "dev-bypass",
-        scopeProfile: "actor_client_v1",
-      });
-      expect(result.context.scopes.has("chat.read")).toBe(true);
-    });
-
-    test("prefers a valid forwarded identity over the synthetic actor", () => {
-      const result = authenticateRequest(messageRequest(actorIdentityHeaders));
-
-      assert(result.ok);
-      expect(result.context.actorPrincipalId).toBe("user-123");
-    });
-
-    test("rejects a malformed forwarded identity even when bypass is enabled", () => {
-      const req = messageRequest({ "x-cadet-subject": "garbage" });
-
-      const result = authenticateRequest(req);
-
-      expect(result).toMatchObject({ ok: false, response: { status: 401 } });
-    });
   });
 });

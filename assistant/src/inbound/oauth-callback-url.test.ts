@@ -26,10 +26,6 @@ mock.module("./public-ingress-urls.js", () => ({
     "https://direct.example/oauth/client-metadata.json",
 }));
 
-mock.module("../config/loader.js", () => ({
-  getConfig: () => ({}),
-}));
-
 const {
   OAUTH_CALLBACK_PATH,
   resolveMcpOAuthClientMetadataUrl,

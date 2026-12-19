@@ -35,7 +35,7 @@ import { createSelectors } from "@/utils/create-selectors";
 import type {
   CompanionAnnotationPhase,
   CompanionAnnotationStroke,
-  WatchCaptureTarget,
+  ScreenShareTarget,
 } from "@mycadet/ipc-contract";
 
 // ---------------------------------------------------------------------------
@@ -542,7 +542,7 @@ export interface LiveVoiceState {
    * Session-scoped, and kept across a reconnect: the user is still sharing
    * while the transport comes back.
    */
-  screenShareTarget: WatchCaptureTarget | null;
+  screenShareTarget: ScreenShareTarget | null;
   /**
    * The user asked out loud for the call to start (`start`) or stop (`stop`)
    * looking through the camera, and the voice room has not taken the ask yet.
@@ -781,7 +781,7 @@ export interface LiveVoiceActions {
   /** Record whether the server VAD is holding an utterance open. */
   setUtteranceOpen: (utteranceOpen: boolean) => void;
   /** Set or clear what the session is being shown. See `screenShareTarget`. */
-  setScreenShareTarget: (screenShareTarget: WatchCaptureTarget | null) => void;
+  setScreenShareTarget: (screenShareTarget: ScreenShareTarget | null) => void;
   /** Raise or take the spoken camera ask. See `cameraLookRequest`. */
   setCameraLookRequest: (cameraLookRequest: CameraLookRequest | null) => void;
   /** Raise or take a look's frame ask. See `lookFrameRequested`. */
@@ -1672,7 +1672,7 @@ export function attachLiveVoiceImage(
  * and started capture off a gesture the user made before the refusal.
  */
 export function setLiveVoiceScreenShare(
-  target: WatchCaptureTarget | null,
+  target: ScreenShareTarget | null,
 ): void {
   const state = useLiveVoiceStore.getState();
   if (

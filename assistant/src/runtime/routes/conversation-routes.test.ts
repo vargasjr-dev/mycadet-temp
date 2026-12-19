@@ -3083,15 +3083,6 @@ describe("handleSendMessage", () => {
    * - omitting the field leaves the stored value untouched (no persist call).
    */
 
-  const originalAuth = process.env.DISABLE_HTTP_AUTH;
-  afterAll(() => {
-    if (originalAuth === undefined) {
-      delete process.env.DISABLE_HTTP_AUTH;
-    } else {
-      process.env.DISABLE_HTTP_AUTH = originalAuth;
-    }
-  });
-
   const routeGuardianReplyMock = mock(async () => ({
     consumed: false,
     decisionApplied: false,
@@ -3116,7 +3107,7 @@ describe("handleSendMessage", () => {
 
   // Capture the sourceActorPrincipalId that handleSendMessage threads into
   // shouldAttachHostProxyForCapability / preactivateHostProxySkills, so tests
-  // can assert the dev-bypass translation landed before the CU proxy gate.
+  // can assert the forwarded principal arrived before the CU proxy gate.
   // The macOS "native_support" path short-circuits before reading the
   // principal, so only web/ios turns exercise the same-actor branch.
   const hostProxyAttachCalls: Array<{
@@ -3145,7 +3136,6 @@ describe("handleSendMessage", () => {
 
   // Install send-only doubles after the list tests have exercised real storage.
   beforeAll(async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
     const realLocalActorIdentity = await import("../local-actor-identity.js");
     mock.module("../../persistence/conversation-key-store.js", () => ({
       getOrCreateConversation: () => ({ conversationId: "conv-plugins-test" }),
@@ -4217,74 +4207,13 @@ describe("handleSendMessage", () => {
       expect(await trustClassFor("cadet-principal-healed")).toBe("unknown");
     });
 
-    test("dev-bypass maps the gateway guardian principal to guardian", async () => {
-      expect(await trustClassFor("dev-bypass")).toBe("guardian");
-    });
-
-    test("dev-bypass fails closed to unknown on an empty gateway", async () => {
-      // No active gateway binding: dev-bypass cannot translate to a real guardian.
-      mockGuardians = [];
-      expect(await trustClassFor("dev-bypass")).toBe("unknown");
-    });
-
     test("preserves the request body channel on the guardian-match happy path", async () => {
       const ctx = await trustContextFor("test-user", "telegram");
       expect(ctx.trustClass).toBe("guardian");
       expect(ctx.sourceChannel).toBe("telegram");
     });
 
-    // A web turn's "dev-bypass" principal must translate to the real guardian
-    // principal before the CU same-actor proxy-attachment gate,
-    // so it matches the macOS client's SSE-registered principal.
-    test("dev-bypass is translated to the guardian principal before the CU proxy attach gate (web turn)", async () => {
-      hostProxyAttachCalls.length = 0;
-      preactivateCalls.length = 0;
-      const conversation = makeParityConversation();
-      const res = await callHandler(
-        (args) =>
-          handleSendMessage(args, {
-            sendMessageDeps: {
-              getOrCreateConversation: async () => conversation,
-              assistantEventHub: Object.assign(new AssistantEventHub(), {
-                publish: async () => {},
-              }),
-              resolveAttachments: () => [],
-            },
-          }),
-        new Request("http://localhost/v1/messages", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-cadet-actor-principal-id": "dev-bypass",
-            "x-cadet-principal-type": "actor",
-          },
-          body: JSON.stringify({
-            conversationKey: "cu-attach-key",
-            content: "hi",
-            sourceChannel: "cadet",
-            interface: "web",
-          }),
-        }),
-        undefined,
-        202,
-      );
-      expect(res.status).toBe(202);
-
-      // The CU attach gate receives the translated guardian principal, not
-      // the raw "dev-bypass" string.
-      const cuCall = hostProxyAttachCalls.find(
-        (c) => c.capability === "host_cu",
-      );
-      expect(cuCall).toBeDefined();
-      expect(cuCall?.sourceActorPrincipalId).toBe("test-user");
-      expect(cuCall?.sourceActorPrincipalId).not.toBe("dev-bypass");
-
-      // Preactivation receives the same translated principal.
-      const preactivateCall = preactivateCalls[0];
-      expect(preactivateCall?.sourceActorPrincipalId).toBe("test-user");
-    });
-
-    test("real (non-dev-bypass) principal passes through the CU proxy attach gate unchanged", async () => {
+    test("forwarded principal passes through the CU proxy attach gate unchanged", async () => {
       hostProxyAttachCalls.length = 0;
       const conversation = makeParityConversation();
       await callHandler(

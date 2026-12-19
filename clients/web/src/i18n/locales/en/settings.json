@@ -937,8 +937,7 @@
       "batch": "File transcription",
       "dictation": "Dictation",
       "liveVoice": "Live voice",
-      "telephony": "Phone calls",
-      "watch": "Watch"
+      "telephony": "Phone calls"
     },
     "title": "Per feature"
   },

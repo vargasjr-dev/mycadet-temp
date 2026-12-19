@@ -13,8 +13,6 @@ import assert from "node:assert/strict";
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { useTestEnv } from "../../__tests__/helpers/test-env.js";
-
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
@@ -50,8 +48,6 @@ const findBySurfaceCalls: string[] = [];
 const getOrCreateCalls: string[] = [];
 const rawGetCalls: Array<{ sql: string; params: unknown[] }> = [];
 
-// Gateway guardian-delivery list (shared by the route's dev-bypass lookup and
-// the local-principal-trust mapper): null = unreachable, [] = no guardian.
 let mockGuardianList: Array<Record<string, unknown>> | null = [];
 
 mock.module("../../contacts/guardian-delivery-reader.js", () => ({
@@ -175,8 +171,6 @@ function makeStub(id: string): StubConversation {
 // ---------------------------------------------------------------------------
 // Setup
 // ---------------------------------------------------------------------------
-
-useTestEnv("DISABLE_HTTP_AUTH");
 
 beforeEach(() => {
   memoryById = null;
@@ -386,30 +380,6 @@ describe("triggerSurfaceAction handler", () => {
     ]);
   });
 
-  test("resolves dev-bypass to the guardian principal before threading the turn", async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
-    const live = makeStub("conv-dev-thread");
-    memoryBySurface = live;
-
-    const handler = findHandler("triggerSurfaceAction");
-    await handler({
-      body: { surfaceId: "surf-dt", actionId: "act-dt" },
-      headers: { "x-cadet-actor-principal-id": "dev-bypass" },
-    });
-
-    // dev-bypass is translated so the surface turn matches the SSE host-proxy
-    // client's registered guardian principal (CU same-actor check).
-    expect(live.surfaceActionCalls).toEqual([
-      {
-        surfaceId: "surf-dt",
-        actionId: "act-dt",
-        data: undefined,
-        sourceActorPrincipalId: GUARDIAN_PRINCIPAL,
-      },
-    ]);
-  });
-
   test("propagates accepted=false rejection as BadRequestError", async () => {
     const live = makeStub("conv-reject");
     live.handleSurfaceActionResult = {
@@ -482,39 +452,6 @@ describe("triggerSurfaceAction trust context", () => {
     await handler({
       body: { surfaceId: "surf-u", actionId: "act-u" },
       headers: { "x-cadet-actor-principal-id": CADET_PRINCIPAL_OLD },
-    });
-
-    expect(live.lastRequesterTrustContext?.trustClass).toBe("unknown");
-  });
-
-  test("dev-bypass resolves the real guardian principal from the gateway", async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
-    const live = makeStub("conv-dev");
-    memoryBySurface = live;
-
-    const handler = findHandler("triggerSurfaceAction");
-    await handler({
-      body: { surfaceId: "surf-dev", actionId: "act-dev" },
-      headers: { "x-cadet-actor-principal-id": "dev-bypass" },
-    });
-
-    // The synthetic dev-bypass principal is translated to the real guardian,
-    // yielding a guardian trust context.
-    expect(live.lastRequesterTrustContext?.trustClass).toBe("guardian");
-  });
-
-  test("dev-bypass with an empty gateway: unknown (fail closed)", async () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    // The gateway has no active binding, so dev-bypass cannot translate to a
-    mockGuardianList = [];
-    const live = makeStub("conv-dev-fallback");
-    memoryBySurface = live;
-
-    const handler = findHandler("triggerSurfaceAction");
-    await handler({
-      body: { surfaceId: "surf-devf", actionId: "act-devf" },
-      headers: { "x-cadet-actor-principal-id": "dev-bypass" },
     });
 
     expect(live.lastRequesterTrustContext?.trustClass).toBe("unknown");

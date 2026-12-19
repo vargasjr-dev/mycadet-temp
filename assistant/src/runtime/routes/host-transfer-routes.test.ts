@@ -12,9 +12,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 // ── Module mocks ────────────────────────────────────────────────────────────
-
-process.env.DISABLE_HTTP_AUTH = "true";
-
 import type { PendingInteraction } from "../pending-interactions.js";
 
 const pendingStore = new Map<string, PendingInteraction>();

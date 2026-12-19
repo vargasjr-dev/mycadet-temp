@@ -12,10 +12,7 @@
  * IPC, and converts the result back into an HTTP Response.
  */
 
-import {
-  routeAdmitsTrustClass,
-  tokenMayReachRoute,
-} from "@mycadet/gateway-client";
+import { tokenMayReachRoute } from "@mycadet/gateway-client";
 
 import { admitActorToken } from "../../auth/actor-token-revocation.js";
 import {
@@ -72,37 +69,34 @@ export async function tryIpcProxy(req: Request): Promise<Response | null> {
   }
 
   // --- Auth: replicate the gateway's JWT validation -----------------------
-  let claims: TokenClaims | undefined;
-
-  if (req.method !== "OPTIONS") {
-    // Cookie custody: same extraction the edge middleware and the HTTP
-    // runtime proxy run — the served web's cadet_web_access cookie stands
-    // in when no bearer header is present.
-    const edgeJwt = extractBearerToken(req);
-    if (!edgeJwt) {
-      return Response.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const result = validateEdgeToken(edgeJwt);
-    if (!result.ok) {
-      log.warn(
-        {
-          method: req.method,
-          path: new URL(req.url).pathname,
-          reason: result.reason,
-        },
-        "IPC proxy auth rejected",
-      );
-      return Response.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (!admitActorToken(edgeJwt, result.claims).admitted) {
-      log.warn(
-        { method: req.method, path: new URL(req.url).pathname },
-        "IPC proxy auth rejected: actor token revoked",
-      );
-      return Response.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    claims = result.claims;
+  if (req.method === "OPTIONS") return null;
+  // Cookie custody: same extraction the edge middleware and the HTTP
+  // runtime proxy run — the served web's cadet_web_access cookie stands
+  // in when no bearer header is present.
+  const edgeJwt = extractBearerToken(req);
+  if (!edgeJwt) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const result = validateEdgeToken(edgeJwt);
+  if (!result.ok) {
+    log.warn(
+      {
+        method: req.method,
+        path: new URL(req.url).pathname,
+        reason: result.reason,
+      },
+      "IPC proxy auth rejected",
+    );
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!admitActorToken(edgeJwt, result.claims).admitted) {
+    log.warn(
+      { method: req.method, path: new URL(req.url).pathname },
+      "IPC proxy auth rejected: actor token revoked",
+    );
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const claims = result.claims;
 
   // --- Route matching -----------------------------------------------------
   const url = new URL(req.url);
@@ -184,13 +178,11 @@ export async function tryIpcProxy(req: Request): Promise<Response | null> {
   delete headers["x-cadet-actor-principal-id"];
   delete headers["x-cadet-principal-type"];
   delete headers["x-cadet-subject"];
-  if (claims) {
-    const sub = parseSub(claims.sub);
-    if (sub.ok) {
-      headers["x-cadet-principal-type"] = sub.principalType;
-      if (sub.actorPrincipalId) {
-        headers["x-cadet-actor-principal-id"] = sub.actorPrincipalId;
-      }
+  const sub = parseSub(claims.sub);
+  if (sub.ok) {
+    headers["x-cadet-principal-type"] = sub.principalType;
+    if (sub.actorPrincipalId) {
+      headers["x-cadet-actor-principal-id"] = sub.actorPrincipalId;
     }
   }
 
@@ -340,27 +332,23 @@ async function resolveContactTrustClass(
  * exist. Runs before path decoding and the scope checks for that reason.
  *
  * A trust-exempt profile (see `isTrustCheckedScopeProfile`) counts as the
- * guardian with no lookup, and so does a request carrying no claims because
- * client auth is off, matching the HTTP path's service token. Only a
- * trust-checked token is resolved.
+ * guardian with no lookup. Only a trust-checked token is resolved.
  */
 async function enforceRouteTrust(
   policy: RouteSchemaPolicy | null,
-  claims: TokenClaims | undefined,
+  claims: TokenClaims,
   path: string,
 ): Promise<Response | null> {
-  const admitted = claims
-    ? await tokenMayReachRoute(
-        claims.scope_profile,
-        policy?.allowedTrustClasses,
-        () => resolveContactTrustClass(claims),
-      )
-    : routeAdmitsTrustClass(policy?.allowedTrustClasses, "guardian");
+  const admitted = await tokenMayReachRoute(
+    claims.scope_profile,
+    policy?.allowedTrustClasses,
+    () => resolveContactTrustClass(claims),
+  );
   if (admitted) {
     return null;
   }
   log.warn(
-    { path, sub: claims?.sub, scopeProfile: claims?.scope_profile },
+    { path, sub: claims.sub, scopeProfile: claims.scope_profile },
     "IPC proxy policy denied: trust class not admitted",
   );
   return notFound();
@@ -378,12 +366,9 @@ async function enforceRouteTrust(
  */
 function enforceRoutePolicy(
   policy: RouteSchemaPolicy | null,
-  claims: TokenClaims | undefined,
+  claims: TokenClaims,
   path: string,
 ): Response | null {
-  // When auth is disabled (dev mode), no claims → skip enforcement.
-  if (!claims) return null;
-
   // A single-route grant reaches only a route that names its scope, so an
   // unprotected one refuses it rather than admitting any valid token.
   if (

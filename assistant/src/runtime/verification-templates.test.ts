@@ -17,8 +17,6 @@ import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 // Test isolation: in-memory SQLite via temp directory
 // ---------------------------------------------------------------------------
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 // Track whether processMessage is called (guards against agent loop invocation).
 // The real processMessage is now a direct import inside inbound-message-handler,
 // so we mock the module to intercept it.

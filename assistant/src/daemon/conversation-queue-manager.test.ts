@@ -14,8 +14,6 @@ import { z } from "zod";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { AssistantEventHub } from "../runtime/assistant-event-hub.js";
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 mock.module("../persistence/conversation-key-store.js", () => ({
   getOrCreateConversation: () => ({ conversationId: "conv-hidden-queue" }),
   getConversationByKey: () => null,
@@ -630,7 +628,6 @@ afterEach(() => {
   for (const conversationId of registered.splice(0)) {
     deleteConversation(conversationId);
   }
-  delete process.env.DISABLE_HTTP_AUTH;
 });
 
 describe("queued message steer: actor scoping", () => {

@@ -12,7 +12,6 @@
  * - Principal type check denies disallowed types
  * - Scope check denies missing scopes
  * - Allowed requests return null
- * - Dev bypass allows all requests through
  * - Sample assertions against canonical ROUTES entries to make sure
  *   the policy field is wired through to representative endpoints
  *   (channels/inbound, internal/twilio/voice-webhook, etc.) — these
@@ -23,7 +22,6 @@ import { describe, expect, test } from "bun:test";
 
 import { TRUST_CLASS_VALUES } from "@mycadet/gateway-client";
 
-import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import { isContactTrustClass } from "../trust-class.js";
 import {
   CONTACT_ALLOWED,
@@ -77,8 +75,6 @@ const OAUTH_PROXY_POLICY: RoutePolicy = {
   allowedPrincipalTypes: ["local"],
 };
 
-useTestEnv("DISABLE_HTTP_AUTH");
-
 describe("enforcePolicy", () => {
   test("policy: null is unprotected for a broad scope profile", () => {
     const ctx = buildTestContext({ scopes: [] });
@@ -120,18 +116,6 @@ describe("enforcePolicy", () => {
       principalType: "svc_gateway",
       scopes: ["ingress.write"],
     });
-    const result = enforcePolicy(
-      "channels/inbound",
-      GATEWAY_INGRESS_POLICY,
-      ctx,
-    );
-    expect(result).toBeNull();
-  });
-
-  test("dev bypass allows all requests through regardless of policy", () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    // Actor trying to call channels/inbound (which requires svc_gateway)
-    const ctx = buildTestContext({ principalType: "actor", scopes: [] });
     const result = enforcePolicy(
       "channels/inbound",
       GATEWAY_INGRESS_POLICY,
@@ -272,17 +256,6 @@ describe("enforcePolicy with an oauth_proxy_v1 grant", () => {
     );
     expect(result).not.toBeNull();
     expect(result!.status).toBe(403);
-  });
-
-  test("the dev bypass still admits it", () => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-    expect(
-      enforcePolicy(
-        "integrations/a2a/invite/accept",
-        null,
-        buildProxyGrantContext(),
-      ),
-    ).toBeNull();
   });
 
   test("a local CLI token still reaches an unprotected route", () => {

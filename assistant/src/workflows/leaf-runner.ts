@@ -126,9 +126,7 @@ async function resolveLeafContext(
  * disposed in `finally` to avoid leaking the handle). Best-effort: a retrieval
  * failure leaves the messages unchanged rather than failing the leaf.
  *
- * Gated by the personal-memory trust check — THE canonical gate
- * ({@link isPersonalMemoryAllowed}, which folds in `resolveTrustClass` and the
- * HTTP-auth-disabled dev bypass). A persona leaf retrieves the same private
+ * A persona leaf uses the same personal-memory gate and retrieves the same private
  * user content (`<memory>` graph) a main-agent turn does, so it honors the same
  * gate the normal turn applies before `prepareMemory`
  * (`userPromptSubmitMemoryRetrieval`): an untrusted (non-guardian) requester's

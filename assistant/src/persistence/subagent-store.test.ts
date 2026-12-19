@@ -25,8 +25,6 @@ import {
  * describe survives too, intact for a retried delete.
  */
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 mock.module("../daemon/handlers/conversations.js", () => ({
   cancelGeneration: () => true,
   clearAllConversations: async () => 0,

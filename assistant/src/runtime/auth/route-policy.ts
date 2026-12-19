@@ -6,9 +6,6 @@
  * passes that policy to `enforcePolicy()` per request; the IPC route
  * adapter reads the same field when serializing the schema for the
  * gateway's IPC proxy.
- *
- * When auth is bypassed in dev mode, policies are still evaluated for
- * type safety but always allow the request through.
  */
 
 import type { TrustClass } from "@mycadet/gateway-client";
@@ -18,7 +15,6 @@ import {
   TRUST_CLASS_VALUES,
 } from "@mycadet/gateway-client";
 
-import { isHttpAuthDisabled } from "../../config/env.js";
 import { getLogger } from "../../util/logger.js";
 import { isContactTrustClass } from "../trust-class.js";
 import { isNarrowScopeProfile } from "./scopes.js";
@@ -122,21 +118,12 @@ export function trustClassAllowed(
  * unprotected (e.g. health, debug) for a broad profile, and closed to a
  * narrow one. {@link isNarrowScopeProfile} classifies every profile, so a new
  * one has to be classified there rather than compiling into either answer.
- *
- * When auth is bypassed (dev mode), the policy is still checked
- * against the synthetic context for type safety but always returns
- * null (allowed).
  */
 export function enforcePolicy(
   endpoint: string,
   policy: RoutePolicy | null,
   authCtx: AuthContext,
 ): Response | null {
-  // Dev bypass: log but allow everything through
-  if (isHttpAuthDisabled()) {
-    return null;
-  }
-
   // A single-route grant reaches only a route that names its scope, so an
   // unprotected one refuses it rather than admitting any valid token.
   if (

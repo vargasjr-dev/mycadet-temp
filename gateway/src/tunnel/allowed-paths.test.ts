@@ -64,13 +64,6 @@ describe("the tunnel registration allowlist header", () => {
       "/v1/audio/some-uuid.mp3": true,
       "/v1/live-voice": true,
       "/v1/stt/stream": true,
-      // Watch sessions on a cloud assistant ride the tunnel, the same shape
-      // as live voice: tunnel validates the browser's minted token on this path
-      // and injects the attested caller, and the gateway's handler admits only
-      // the guardian on it. Self-hosted assistants bypass tunnel entirely.
-      "/v1/watch/stream": true,
-      // The assistant desktop rides the tunnel the same way: a guardian-only RFB
-      // byte pipe the web client dials with a tunnel-minted token.
       "/v1/desktop/stream": true,
       "/assistant/credentials/enter": true,
       "/v1/credential-requests/peek": true,
@@ -122,8 +115,6 @@ describe("the tunnel registration allowlist header", () => {
  * loopback listener. A route needs both, and their comments have always said
  * to keep them in sync, but nothing checked it.
  *
- * That gap is not theoretical: `/v1/watch/stream` was added to the
- * registration list alone, and every managed watch session died at the bridge.
  * The bridge answers a path it does not recognize with a `websocket_open_error`
  * frame and no log, tunnel reports it as an opaque `tunnel_error`, and the
  * gateway records nothing at all — so the one place the omission could have
@@ -147,7 +138,6 @@ describe("the registration allowlist and the bridge's WebSocket allowlist", () =
   const WEBSOCKET_ROUTES = [
     "/v1/live-voice",
     "/v1/stt/stream",
-    "/v1/watch/stream",
     "/v1/desktop/stream",
   ];
 
@@ -177,7 +167,6 @@ describe("the registration allowlist and the bridge's WebSocket allowlist", () =
   it("admits no near miss of a tunnelled route at either layer", () => {
     for (const path of [
       "/v1/watch",
-      "/v1/watch/stream/extra",
       "/v1/desktop",
       "/v1/desktop/stream/extra",
       "/v1/speech",

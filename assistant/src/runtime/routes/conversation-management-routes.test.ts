@@ -7,7 +7,6 @@
  *  - GET  /v1/conversations/inference-profile-sessions (inference_profile_list)
  *  - POST /v1/conversations/inference-profile-session/close (inference_profile_close)
  */
-
 import {
   afterAll,
   afterEach,
@@ -19,7 +18,7 @@ import {
   test,
 } from "bun:test";
 
-import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
 import * as syncEvents from "../sync/resource-sync-events.js";
 
 // Stub the event hub to avoid spinning up real SSE infrastructure.
@@ -182,8 +181,6 @@ function seedConversation(id: string, scheduleJobId?: string): void {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
-
-useTestEnv("DISABLE_HTTP_AUTH");
 
 describe("POST /v1/conversations (createConversation)", () => {
   beforeEach(() => {
@@ -563,6 +560,8 @@ describe("DELETE /v1/conversations/:id (deleteConversation)", () => {
  * - Wrong header value returns BadRequestError
  * - Correct header clears data
  */
+
+// Auth is NOT disabled — we need enforcePolicy to actually check scopes.
 
 /** Look up a route's policy by endpoint+method on the route module's ROUTES. */
 function routePolicy(endpoint: string, method?: string) {
@@ -1039,7 +1038,6 @@ describe("conversation HTTP responses include inferenceProfile", () => {
     await server?.stop();
     server = null;
     clearTables();
-    process.env.DISABLE_HTTP_AUTH = "true";
   });
 
   afterAll(async () => {
@@ -1054,7 +1052,9 @@ describe("conversation HTTP responses include inferenceProfile", () => {
 
     await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await fetch(url("/conversations"), {
+      headers: actorIdentityHeaders,
+    });
     expect(response.status).toBe(200);
 
     const body = z
@@ -1082,7 +1082,9 @@ describe("conversation HTTP responses include inferenceProfile", () => {
 
     await startServer();
 
-    const response = await fetch(url(`/conversations/${conv.id}`));
+    const response = await fetch(url(`/conversations/${conv.id}`), {
+      headers: actorIdentityHeaders,
+    });
     expect(response.status).toBe(200);
 
     const body = z

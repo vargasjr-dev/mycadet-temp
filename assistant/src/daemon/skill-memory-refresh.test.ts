@@ -15,10 +15,6 @@ process.env.CADET_WORKSPACE_DIR = WORKSPACE_DIR;
 const seedGraphCalls: number[] = [];
 const seedV2Calls: number[] = [];
 
-mock.module("../config/loader.js", () => ({
-  getConfig: () => ({}),
-}));
-
 mock.module("../plugins/defaults/memory/graph/capability-seed.js", () => ({
   seedSkillGraphNodes: () => {
     seedGraphCalls.push(Date.now());

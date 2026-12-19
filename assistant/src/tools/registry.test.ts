@@ -50,7 +50,7 @@ afterAll(() => {
 });
 
 describe("always-loaded tool count", () => {
-  test("should be exactly 19 with recall occupying the existing slot", async () => {
+  test("should be exactly 18 with recall occupying the existing slot", async () => {
     await initializeTools();
     const allDefs = getAllToolDefinitions();
 
@@ -68,9 +68,7 @@ describe("always-loaded tool count", () => {
     );
     const activeNames = activeTools.map((t) => t.name).sort();
 
-    // `watch_retro_report` survives this baseline because a watch
-    // retrospective runs clientless and can only report through a tool that
-    // stays on this baseline. The ui_* tools stay here because background
+    // The ui_* tools stay here because background
     // surfaces persist and return instead of awaiting action, so a connected
     // client is not required for the definitions to be present.
     // Host tool definitions stay on the wire for background turns: schemas
@@ -93,14 +91,13 @@ describe("always-loaded tool count", () => {
       "ui_dismiss",
       "ui_show",
       "ui_update",
-      "watch_retro_report",
       "web_fetch",
       "web_search",
     ].sort();
 
     expect(activeNames).toEqual(expectedNames);
     expect(activeNames.filter((name) => name === "recall")).toHaveLength(1);
-    expect(activeTools.length).toBe(19);
+    expect(activeTools.length).toBe(18);
   });
 });
 

@@ -17,10 +17,6 @@ mock.module("../calls/twilio-config.js", () => ({
   resolveTwilioPhoneNumber: () => undefined,
 }));
 
-mock.module("../__tests__/channel-invite-transports/whatsapp.js", () => ({
-  resolveWhatsAppDisplayNumber: () => undefined,
-}));
-
 type SocketHealth = {
   channel: string;
   status: "connected" | "disconnected" | "not_configured" | "unsupported";

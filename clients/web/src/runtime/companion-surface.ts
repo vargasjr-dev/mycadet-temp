@@ -26,7 +26,7 @@ import type {
   UnplacedDictationOffer,
   ScreenCaptureFrame,
   ShareTargetSnapshot,
-  WatchCaptureTarget,
+  ScreenShareTarget,
 } from "@mycadet/ipc-contract";
 
 type CompanionBridge = NonNullable<NonNullable<Window["cadet"]>["companion"]>;
@@ -103,32 +103,6 @@ export function startCompanionVoice(): void {
   bridge()?.startVoice?.();
 }
 
-/**
- * Turn the session that reads the screen on or off, which is what Watch does.
- *
- * One call for both edges, over the `COMPANION_TOGGLE_WATCH` channel, because
- * the surface draws one control and the window holding the session is the only
- * side that knows which edge a press is. Like {@link startCompanionVoice} the
- * press leaves this renderer immediately and nothing is awaited: what comes
- * back is `watching` on the pushed state, once the window that owns the session
- * has one to report.
- *
- * `pick` is the row of the picker a start came from, when it came from one.
- * Main turns it into the session's target, so what comes back beside
- * `watching` is `captureTarget`, and the frame main draws around it.
- */
-export function toggleCompanionWatch(pick?: CompanionCapturePick): void {
-  bridge()?.toggleWatch?.(pick);
-}
-
-/**
- * What a session could read right now, for the picker Teach opens.
- *
- * Resolves to nothing at all off Electron and on a shell that predates the
- * picker, rather than to an empty list: an empty list is a desktop with no
- * windows on it, which is a different fact, and the surface reads nothing as
- * having no picker to draw.
- */
 export function listCompanionCaptureSources(): Promise<CompanionCaptureSources | null> {
   const companion = bridge();
   if (!companion?.listCaptureSources) {
@@ -270,12 +244,12 @@ export function reportCompanionFrameDrawn(): void {
  *
  * A no-op off the desktop shell, the bargain every call in this module makes.
  */
-export function reportCompanionSharedFrame(target: WatchCaptureTarget): void {
+export function reportCompanionSharedFrame(target: ScreenShareTarget): void {
   bridge()?.sharedFrame?.(target);
 }
 
 export function captureCompanionScreen(
-  target: WatchCaptureTarget,
+  target: ScreenShareTarget,
 ): Promise<ScreenCaptureFrame | null> {
   const companion = bridge();
   if (!companion?.captureScreen) {
@@ -294,7 +268,7 @@ export function captureCompanionScreen(
  * surface with no names to offer.
  */
 export function readCompanionShareTargets(
-  target: WatchCaptureTarget,
+  target: ScreenShareTarget,
 ): Promise<ShareTargetSnapshot | null> {
   const companion = bridge();
   if (!companion?.shareTargets) {
@@ -313,26 +287,13 @@ export function readCompanionShareTargets(
  * pictures are still landing.
  */
 export function captureCompanionSourceThumbnail(
-  target: WatchCaptureTarget,
+  target: ScreenShareTarget,
 ): Promise<string | null> {
   const companion = bridge();
   if (!companion?.captureSourceThumbnail) {
     return Promise.resolve(null);
   }
   return companion.captureSourceThumbnail(target).catch(() => null);
-}
-
-/**
- * Answer the question a finished watch session leaves on the surface: open its
- * summary now, or not.
- *
- * Both answers leave this renderer, including the dismissal. The window that
- * ran the retrospective is the one holding the question, so an answer kept here
- * would be a question that goes on being asked: the next state main pushes
- * would carry `watchRetro` still set and draw the prompt again.
- */
-export function answerCompanionWatchRetro(open: boolean): void {
-  bridge()?.answerWatchRetro?.(open);
 }
 
 /** Forward recovery offers to the main renderer that publishes companion state. */

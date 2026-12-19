@@ -165,7 +165,6 @@ import type {
   RuntimeMessagePayload,
   SendMessageDeps,
 } from "../http-types.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import {
   get,
   getByConversation,
@@ -1972,13 +1971,7 @@ export async function handleSendMessage(
   const turnTrustContext = resolvedTrustCtx;
 
   const isInteractive = isInteractiveInterface(sourceInterface);
-  // Translate the dev-bypass actor principal to the real guardian principal
-  // before the same-actor host-proxy gate so web/iOS turns match the macOS
-  // client's SSE-registered principal. No-op for real JWT principals in
-  // non-dev-bypass deployments.
-  const sourceActorPrincipalId = await resolveActorPrincipalIdForLocalGuardian(
-    actorPrincipalId ?? undefined,
-  );
+  const sourceActorPrincipalId = actorPrincipalId;
   // Delivery needs no wiring: the conversation's sink is the SSE hub for its
   // whole life. Presence travels with the turn (`isInteractive` below), which
   // is what keeps host_bash/host_file/host_cu gated for non-desktop
