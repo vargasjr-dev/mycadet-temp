@@ -1567,7 +1567,6 @@ export class RetryProvider implements Provider {
               retryAttempt = probeSends;
               break;
             }
-            fallbackAttempted = true;
             const served = await this.sendOnFallbackRoute(
               messages,
               options,
@@ -1678,7 +1677,6 @@ export class RetryProvider implements Provider {
             credentialSource: this.options.credentialSource,
           })
         ) {
-          fallbackAttempted = true;
           // What the failure indicts: the whole upstream for an outage, only
           // this model for a retirement or rename. A malformed output that
           // takes a corrective hint indicts neither: it is conditioned on this

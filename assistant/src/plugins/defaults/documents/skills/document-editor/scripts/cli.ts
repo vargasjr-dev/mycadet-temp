@@ -122,11 +122,12 @@ export function requireConversationId(): string {
   return conversationId;
 }
 
-/** Type predicate for the daemon's JSON responses. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export function asRecord(value: unknown): Record<string, unknown> | null {
-  return value != null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return isRecord(value) ? value : null;
 }
 
 /** Read a list field from a parsed response, or an empty array. */
@@ -135,11 +136,7 @@ export function listField(
   field: string,
 ): Record<string, unknown>[] {
   const items = response[field];
-  return Array.isArray(items)
-    ? items.filter(
-        (item): item is Record<string, unknown> => asRecord(item) != null,
-      )
-    : [];
+  return Array.isArray(items) ? items.filter(isRecord) : [];
 }
 
 /** Print a group's usage text and exit (0 with --help, else 1). */

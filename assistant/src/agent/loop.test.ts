@@ -8885,7 +8885,7 @@ mock.module("../persistence/conversation-crud.js", () => ({
           id: fixtureConversationId,
           conversationType: "background",
           source: "memory",
-        } as never)
+        } satisfies Partial<conversationCrud.ConversationRow>)
       : crudLive.getConversation(...args),
   getLastUserTimestampBefore: (
     ...args: Parameters<typeof crudLive.getLastUserTimestampBefore>
@@ -8909,12 +8909,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
     ...args: Parameters<typeof crudLive.resolveOverrideProfile>
   ) =>
     diskPressureMocksActive ? null : crudLive.resolveOverrideProfile(...args),
-  provenanceFromTrustContext: (
-    ...args: Parameters<typeof crudLive.provenanceFromTrustContext>
-  ) =>
-    diskPressureMocksActive
-      ? ({} as never)
-      : crudLive.provenanceFromTrustContext(...args),
   setConversationHistoryStrippedAt: (
     ...args: Parameters<typeof crudLive.setConversationHistoryStrippedAt>
   ) => {
@@ -8939,9 +8933,18 @@ mock.module("../persistence/conversation-crud.js", () => ({
     }
     return crudLive.updateConversationSlackContextWatermark(...args);
   },
-  reserveMessage: (...args: Parameters<typeof crudLive.reserveMessage>) =>
+  reserveMessage: async (
+    ...args: Parameters<typeof crudLive.reserveMessage>
+  ): ReturnType<typeof crudLive.reserveMessage> =>
     diskPressureMocksActive
-      ? ({ id: "msg-reserve" } as never)
+      ? {
+          id: "msg-reserve",
+          conversationId: args[0],
+          role: args[1],
+          content: "[]",
+          createdAt: Date.now(),
+          deduplicated: false,
+        }
       : crudLive.reserveMessage(...args),
 }));
 
