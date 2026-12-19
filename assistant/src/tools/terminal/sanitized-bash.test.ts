@@ -88,6 +88,19 @@ describe("plugin executables in Bash", () => {
     expect(buildSanitizedEnv().PATH).toBe(original);
   });
 
+  test("does not make plugin bins the only search path when PATH is unset", () => {
+    const bin = join(install("minimal"), "bin");
+    const original = process.env.PATH;
+    try {
+      delete process.env.PATH;
+      expect(buildBashEnv().PATH).not.toBe(bin);
+    } finally {
+      if (original !== undefined) {
+        process.env.PATH = original;
+      }
+    }
+  });
+
   test("skips invalid manifests and bin links into another plugin", () => {
     const invalid = install("broken");
     writeFileSync(join(invalid, "package.json"), "{");

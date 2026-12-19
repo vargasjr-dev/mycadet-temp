@@ -36,6 +36,7 @@ import {
   Smartphone,
   Sparkles,
   Store,
+  Terminal,
   Webhook,
   Wrench,
 } from "lucide-react";
@@ -286,6 +287,11 @@ const NAV_ITEMS: DocsNavItem[] = [
         label: "Tools",
         href: "/docs/extensibility/tools",
         icon: icon(Wrench),
+      },
+      {
+        label: "Binaries",
+        href: "/docs/extensibility/binaries",
+        icon: icon(Terminal),
       },
       {
         label: "MCP",
