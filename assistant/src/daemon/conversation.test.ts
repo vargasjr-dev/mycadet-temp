@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { initializeDb } from "../persistence/db-init.js";
+
+await initializeDb();
+
 const mockProviderStub = { name: "mock-provider" };
 mock.module("../providers/registry.js", () => ({
   getProvider: () => mockProviderStub,
@@ -92,10 +96,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   recordConversationPersistedSeq: (id: string, seq: number) => {
     capturedPersistedSeqs.push({ id, seq });
   },
-}));
-
-mock.module("../persistence/conversation-queries.js", () => ({
-  listConversations: () => [],
 }));
 
 import { rmSync, writeFileSync } from "node:fs";

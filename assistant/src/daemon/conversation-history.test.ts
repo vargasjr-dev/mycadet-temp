@@ -54,18 +54,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
 }));
 
-mock.module("../persistence/conversation-queries.js", () => ({
-  isLastUserMessageToolResult: () => false,
-}));
-
-mock.module("../persistence/jobs-store.js", () => ({
-  enqueueMemoryJob: () => {},
-}));
-
-mock.module("../persistence/llm-request-log-store.js", () => ({
-  relinkLlmRequestLogs: () => {},
-}));
-
 mock.module("../persistence/embeddings/qdrant-circuit-breaker.js", () => ({
   withQdrantBreaker: async (fn: () => Promise<unknown>) => fn(),
 }));

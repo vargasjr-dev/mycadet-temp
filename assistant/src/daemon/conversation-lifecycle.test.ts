@@ -7,6 +7,7 @@ import {
   extractAttachmentStoredPaths,
   extractImageSourcePaths,
 } from "../persistence/conversation-crud.js";
+import { initializeDb } from "../persistence/db-init.js";
 import { mergeMessageMetadata } from "../persistence/message-metadata.js";
 import { injectionMetadataUpdates } from "../plugins/defaults/memory/hooks/injection-metadata.js";
 import type { ContentBlock } from "../providers/types.js";
@@ -15,6 +16,8 @@ import {
   type ConversationConstructorOptions,
 } from "./conversation.js";
 import { reinjectAttachmentPathAnnotations } from "./conversation-lifecycle.js";
+
+await initializeDb();
 
 mock.module("../providers/registry.js", () => ({
   getProvider: () => ({ name: "mock-provider" }),
@@ -72,15 +75,9 @@ mock.module("../persistence/conversation-crud.js", () => ({
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
 }));
 
-mock.module("../persistence/conversation-queries.js", () => ({
-  listConversations: () => [],
-}));
-
 // `loadFromDb` reads the conversation's pruned v3 sections (prune valve)
-// when a row carries a `memoryV3InjectedBlock`. Stub the store read so these
-// tests never touch a real DB; the stub DELEGATES to the real implementation
-// unless this file is actively running (`mock.module` is process-global and
-// would otherwise leak into sibling files that use the real store).
+// when a row carries a `memoryV3InjectedBlock`. Supply the per-test sections
+// while this suite runs and delegate to the real store for other suites.
 const realEverInjectedStore = {
   ...(await import("../plugins/defaults/memory/v3/ever-injected-store.js")),
 };

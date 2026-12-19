@@ -18,6 +18,7 @@ import {
   textResponse,
 } from "../__tests__/helpers/mock-provider.js";
 import { AgentLoop } from "../agent/loop.js";
+import { initializeDb } from "../persistence/db-init.js";
 import { mergeMessageMetadata } from "../persistence/message-metadata.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
 import {
@@ -38,6 +39,8 @@ import {
   clearConversations,
   setConversation,
 } from "./conversation-registry.js";
+
+await initializeDb();
 
 /**
  * Cross-turn prompt-cache stability, end to end.
@@ -272,14 +275,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   finalizeMessageContent: writeStoredContent,
 }));
 
-mock.module("../persistence/conversation-queries.js", () => ({
-  isLastUserMessageToolResult: () => false,
-}));
-
-mock.module("../persistence/attachments-store.js", () => ({
-  uploadAttachment: () => ({ id: "att-1" }),
-  linkAttachmentToMessage: () => {},
-}));
 mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
   ContextWindowManager: class {
     estimateInputTokens() {
@@ -302,9 +297,6 @@ mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
     content: [{ type: "text", text: "summary" }],
   }),
   getSummaryFromContextMessage: () => null,
-}));
-mock.module("../persistence/llm-usage-store.js", () => ({
-  recordUsageEvent: () => ({ id: "usage-1", createdAt: Date.now() }),
 }));
 
 mock.module("../workspace/top-level-scanner.js", () => ({
