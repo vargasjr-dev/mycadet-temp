@@ -13,7 +13,6 @@
  * are distinct paths that both answer `{ recorded: false }`.
  */
 import {
-  afterAll,
   afterEach,
   beforeEach,
   describe,
@@ -25,26 +24,15 @@ import {
 
 import { z } from "zod";
 
-import * as historyStore from "../../persistence/client-connection-events-store.js";
-
-// ── Module mocks (must be set up before importing the route) ──────────────
-
-mock.module("../../config/env.js", () => ({}));
-
-// ── Real imports (after mocks) ────────────────────────────────────────────
-
 import {
   clearHubClients,
   registerHubClient,
 } from "../../__tests__/helpers/hub-clients.js";
+import * as historyStore from "../../persistence/client-connection-events-store.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
 import { ROUTES } from "./client-routes.js";
 import { BadRequestError } from "./errors.js";
 import type { RouteDefinition } from "./types.js";
-
-afterAll(() => {
-  mock.restore();
-});
 
 // ── Test helpers ──────────────────────────────────────────────────────────
 

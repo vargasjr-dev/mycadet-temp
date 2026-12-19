@@ -68,8 +68,6 @@ mock.module("../../contacts/contact-store.js", () => ({
   findContactByAddress: () => null,
 }));
 
-mock.module("../../config/env.js", () => ({}));
-
 mock.module("../../daemon/conversation-registry.js", () => ({
   findConversation: (id: string) => {
     findConvCalls.push(id);

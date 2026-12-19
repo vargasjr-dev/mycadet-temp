@@ -22,27 +22,6 @@ import sharp from "sharp";
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
 // Must be registered before the host-cu-routes module is loaded.
-
-mock.module("../../config/env.js", () => ({
-  resolveCloudBaseUrl: () => "https://test-cloud.mycadet.ai",
-  getGatewayInternalBaseUrl: () => "http://localhost:8080",
-  getRuntimeHttpPort: () => 3000,
-  getRuntimeHttpHost: () => "0.0.0.0",
-  getQdrantUrlEnv: () => undefined,
-  getQdrantHttpPortEnv: () => undefined,
-  getQdrantReadyzTimeoutMs: () => undefined,
-  getOllamaBaseUrlEnv: () => undefined,
-  setCloudBaseUrl: () => {},
-  getAssistantDomain: () => "example.com",
-  setCloudAssistantId: () => {},
-  getCloudAssistantId: () => "test-assistant-id",
-  setCloudOrganizationId: () => {},
-  getCloudOrganizationId: () => "test-org-id",
-  setCloudUserId: () => {},
-  getCloudUserId: () => "test-user-id",
-  validateEnv: () => {},
-}));
-
 import type { PendingInteraction } from "../pending-interactions.js";
 
 const pendingStore = new Map<string, PendingInteraction>();

@@ -28,6 +28,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import type { CatalogSkill } from "./catalog-install.js";
 
 // ---------------------------------------------------------------------------
@@ -44,14 +45,6 @@ mock.module("./catalog-cache.js", () => ({
 
 mock.module("./catalog-install.js", () => ({
   getRepoSkillsDir: () => mockRepoSkillsDir,
-}));
-
-let mockCloudBaseUrl = "https://test-cloud.mycadet.ai";
-mock.module("../config/env.ts", () => ({
-  resolveCloudBaseUrl: () => mockCloudBaseUrl,
-}));
-mock.module("../config/env.js", () => ({
-  resolveCloudBaseUrl: () => mockCloudBaseUrl,
 }));
 
 // ---------------------------------------------------------------------------
@@ -158,7 +151,7 @@ beforeEach(() => {
   fetchCalls = [];
   mockCatalog = [];
   mockRepoSkillsDir = undefined;
-  mockCloudBaseUrl = "https://test-cloud.mycadet.ai";
+  setConfig("cloud", { baseUrl: "https://test-cloud.mycadet.ai" });
 });
 
 afterEach(() => {
