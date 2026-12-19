@@ -13,6 +13,7 @@ import { getSqliteFrom } from "../../persistence/db-connection.js";
 import { migrateCreateProviderConnections } from "../../persistence/migrations/243-provider-connections.js";
 import { migrateProviderConnectionStatusLabel } from "../../persistence/migrations/244-provider-connection-status-label.js";
 import { migrateProviderConnectionBaseUrlAndModels } from "../../persistence/migrations/250-provider-connection-base-url-and-models.js";
+import { migrateDropProviderConnectionStatus } from "../../persistence/migrations/265-drop-provider-connection-status.js";
 import { schema } from "../../persistence/schema/index.js";
 import { AuthSchema } from "./auth.js";
 import {
@@ -37,6 +38,7 @@ function setupDb(): { db: DrizzleDb; raw: Database } {
   migrateCreateProviderConnections(db);
   migrateProviderConnectionStatusLabel(db);
   migrateProviderConnectionBaseUrlAndModels(db);
+  migrateDropProviderConnectionStatus(db);
   return { db, raw };
 }
 
@@ -368,5 +370,325 @@ describe("Mix-and-match: two profiles, same provider, different connections", ()
     );
     expect(platform?.auth.type).toBe("platform");
     expect(personal?.auth.type).toBe("api_key");
+  });
+});
+
+describe("connection CRUD label defaults", () => {
+  test("new connection without label gets label=null", () => {
+    const { db } = setupDb();
+    const result = createConnection(db, {
+      name: "my-conn",
+      provider: "anthropic",
+      auth: { type: "platform" },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.connection.label).toBeNull();
+    }
+  });
+
+  test("createConnection passes explicit label", () => {
+    const { db } = setupDb();
+    const result = createConnection(db, {
+      name: "labeled-conn",
+      provider: "openai",
+      auth: { type: "platform" },
+      label: "My OpenAI",
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.connection.label).toBe("My OpenAI");
+    }
+  });
+
+  test("getConnection returns label from DB", () => {
+    const { db } = setupDb();
+    createConnection(db, {
+      name: "get-me",
+      provider: "gemini",
+      auth: { type: "platform" },
+      label: "Gemini Pro",
+    });
+
+    const conn = getConnection(db, "get-me");
+    expect(conn).not.toBeNull();
+    expect(conn!.label).toBe("Gemini Pro");
+  });
+
+  test("updateConnection clears label when set to null", () => {
+    const { db } = setupDb();
+    createConnection(db, {
+      name: "clear-label",
+      provider: "openai",
+      auth: { type: "platform" },
+      label: "Old Label",
+    });
+
+    const result = updateConnection(db, "clear-label", {
+      auth: { type: "platform" },
+      label: null,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.connection.label).toBeNull();
+    }
+  });
+});
+
+describe("seedCanonicalConnections labels", () => {
+  test("first boot seeds the default label on the cadet connection", () => {
+    const { db } = setupDb();
+    seedCanonicalConnections(db);
+
+    const conns = listConnections(db);
+    const byName = Object.fromEntries(conns.map((c) => [c.name, c]));
+
+    expect(byName["cadet"]?.label).toBe("Cadet");
+  });
+
+  test("second boot preserves user-customized label", () => {
+    const { db } = setupDb();
+    seedCanonicalConnections(db);
+
+    // User customizes the label.
+    updateConnection(db, "cadet", {
+      auth: { type: "platform" },
+      label: "Work Cadet",
+    });
+
+    // Reboot.
+    seedCanonicalConnections(db);
+
+    const conn = getConnection(db, "cadet");
+    expect(conn?.label).toBe("Work Cadet");
+  });
+
+  test("backfill fills null label on subsequent boot", () => {
+    const { db } = setupDb();
+    seedCanonicalConnections(db);
+
+    // User clears the label (PATCH label: null).
+    updateConnection(db, "cadet", {
+      auth: { type: "platform" },
+      label: null,
+    });
+
+    // Subsequent boots refill it — there's no distinction between "user
+    // explicitly cleared" and "pre-seed row that never had one". Treating
+    // both as "fill with default" is intentional; users who want a blank
+    // label aren't a real cohort and we'd rather guarantee the default is
+    // present for everyone.
+    seedCanonicalConnections(db);
+
+    const conn = getConnection(db, "cadet");
+    expect(conn?.label).toBe("Cadet");
+  });
+});
+
+describe("ollama connection CRUD", () => {
+  test("create without baseUrl leaves it null and does not require models", () => {
+    const { db } = setupDb();
+    const result = createConnection(db, {
+      name: "ollama-local",
+      provider: "ollama",
+      auth: { type: "none" },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.connection.baseUrl).toBeNull();
+      expect(result.connection.models).toBeNull();
+    }
+  });
+
+  test("create persists an optional baseUrl", () => {
+    const { db } = setupDb();
+    const result = createConnection(db, {
+      name: "ollama-remote",
+      provider: "ollama",
+      auth: { type: "none" },
+      baseUrl: "http://192.168.1.50:11434/v1",
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.connection.baseUrl).toBe("http://192.168.1.50:11434/v1");
+      expect(result.connection.models).toBeNull();
+    }
+
+    const fetched = getConnection(db, "ollama-remote");
+    expect(fetched).not.toBeNull();
+    expect(fetched!.baseUrl).toBe("http://192.168.1.50:11434/v1");
+  });
+
+  test("update can change and then clear baseUrl", () => {
+    const { db } = setupDb();
+    createConnection(db, {
+      name: "ollama-local",
+      provider: "ollama",
+      auth: { type: "none" },
+    });
+
+    const updated = updateConnection(db, "ollama-local", {
+      auth: { type: "none" },
+      baseUrl: "http://127.0.0.1:11434/v1",
+    });
+    expect(updated.ok).toBe(true);
+    if (updated.ok) {
+      expect(updated.connection.baseUrl).toBe("http://127.0.0.1:11434/v1");
+    }
+
+    const cleared = updateConnection(db, "ollama-local", {
+      auth: { type: "none" },
+      baseUrl: null,
+    });
+    expect(cleared.ok).toBe(true);
+    if (cleared.ok) {
+      expect(cleared.connection.baseUrl).toBeNull();
+    }
+  });
+});
+
+describe("openai-compatible connection CRUD", () => {
+  test("create requires base_url", () => {
+    const { db } = setupDb();
+    const result = createConnection(db, {
+      name: "my-vllm",
+      provider: "openai-compatible",
+      auth: { type: "api_key", credential: "cred-vllm" },
+      models: [{ id: "my-model" }],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("base_url_required");
+    }
+  });
+
+  test("create requires at least one model", () => {
+    const { db } = setupDb();
+    const result = createConnection(db, {
+      name: "my-vllm",
+      provider: "openai-compatible",
+      auth: { type: "api_key", credential: "cred-vllm" },
+      baseUrl: "http://localhost:8080/v1",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("models_required");
+    }
+  });
+
+  test("create rejects empty models array", () => {
+    const { db } = setupDb();
+    const result = createConnection(db, {
+      name: "my-vllm",
+      provider: "openai-compatible",
+      auth: { type: "api_key", credential: "cred-vllm" },
+      baseUrl: "http://localhost:8080/v1",
+      models: [],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("models_required");
+    }
+  });
+
+  test("create persists baseUrl and models; round-trips via getConnection", () => {
+    const { db } = setupDb();
+    const models = [
+      { id: "llama-3-70b" },
+      { id: "mistral-7b", displayName: "Mistral 7B" },
+    ];
+    const result = createConnection(db, {
+      name: "my-vllm",
+      provider: "openai-compatible",
+      auth: { type: "api_key", credential: "cred-vllm" },
+      baseUrl: "http://localhost:8080/v1",
+      models,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.connection.baseUrl).toBe("http://localhost:8080/v1");
+      expect(result.connection.models).toEqual(models);
+    }
+
+    const fetched = getConnection(db, "my-vllm");
+    expect(fetched).not.toBeNull();
+    expect(fetched!.baseUrl).toBe("http://localhost:8080/v1");
+    expect(fetched!.models).toEqual(models);
+  });
+
+  test("non-openai-compatible providers leave baseUrl/models null", () => {
+    const { db } = setupDb();
+    const result = createConnection(db, {
+      name: "my-anthropic",
+      provider: "anthropic",
+      auth: { type: "api_key", credential: "cred-anthropic" },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.connection.baseUrl).toBeNull();
+      expect(result.connection.models).toBeNull();
+    }
+  });
+
+  test("updateConnection can change models without re-supplying baseUrl", () => {
+    const { db } = setupDb();
+    createConnection(db, {
+      name: "my-vllm",
+      provider: "openai-compatible",
+      auth: { type: "api_key", credential: "cred-vllm" },
+      baseUrl: "http://localhost:8080/v1",
+      models: [{ id: "llama-3-70b" }],
+    });
+
+    const result = updateConnection(db, "my-vllm", {
+      auth: { type: "api_key", credential: "cred-vllm" },
+      models: [{ id: "llama-3-70b" }, { id: "mistral-7b" }],
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.connection.baseUrl).toBe("http://localhost:8080/v1");
+      expect(result.connection.models).toEqual([
+        { id: "llama-3-70b" },
+        { id: "mistral-7b" },
+      ]);
+    }
+  });
+
+  test("updateConnection rejects clearing models on openai-compatible", () => {
+    const { db } = setupDb();
+    createConnection(db, {
+      name: "my-vllm",
+      provider: "openai-compatible",
+      auth: { type: "api_key", credential: "cred-vllm" },
+      baseUrl: "http://localhost:8080/v1",
+      models: [{ id: "llama-3-70b" }],
+    });
+
+    const result = updateConnection(db, "my-vllm", {
+      auth: { type: "api_key", credential: "cred-vllm" },
+      models: [],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("models_required");
+    }
+  });
+
+  test("listConnections includes baseUrl and models", () => {
+    const { db } = setupDb();
+    createConnection(db, {
+      name: "my-vllm",
+      provider: "openai-compatible",
+      auth: { type: "api_key", credential: "cred-vllm" },
+      baseUrl: "http://localhost:8080/v1",
+      models: [{ id: "llama-3-70b" }],
+    });
+
+    const connections = listConnections(db, {
+      provider: "openai-compatible",
+    });
+    expect(connections.length).toBe(1);
+    expect(connections[0]!.baseUrl).toBe("http://localhost:8080/v1");
+    expect(connections[0]!.models).toEqual([{ id: "llama-3-70b" }]);
   });
 });

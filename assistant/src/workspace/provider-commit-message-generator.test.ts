@@ -69,7 +69,7 @@ let resolvedProvider: {
 // `mock.module` patches persist for the rest of the `bun test` process, so
 // the stub is armed only while this file's tests run and delegates to the
 // real implementation afterwards — later test files that exercise the real
-// dispatch path (e.g. dispatch-connection-routing.test.ts) must not see this
+// dispatch path (e.g. provider-send-message.test.ts) must not see this
 // file's canned provider. The real function is snapshotted before
 // `mock.module` rebinds the import.
 const realResolveConfiguredProvider = resolveConfiguredProviderImport;
