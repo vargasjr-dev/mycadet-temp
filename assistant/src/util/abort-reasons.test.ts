@@ -15,37 +15,19 @@
  * controller, `abortConversation` force-clears the flag itself; when a
  * controller IS live, it signals it and leaves the flag to the turn.
  */
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import { PermissionPrompter } from "../permissions/prompter.js";
-import { SecretPrompter } from "../permissions/secret-prompter.js";
-
-// `conversation-lifecycle` transitively imports the messaging markdown
-// renderers, which pull in `hast`/`mdast`/`remark`/`unified`. Those packages
-// are declared in `assistant/package.json` but absent from this sandbox's
-// partial node_modules install (CI has the full set). `abortConversation`
-// never touches message rendering, so stub these leaf modules — the only ones
-// importing the missing packages — with no-op named exports so the import
-// graph resolves. Bun validates named imports statically, hence the explicit
-// keys rather than a Proxy.
-mock.module("../messaging/content/parse.js", () => ({
-  parseMarkdown: () => ({}),
-}));
-mock.module("../messaging/providers/slack/render.js", () => ({
-  renderSlackBlocks: () => undefined,
-  renderSlack: () => [],
-}));
-mock.module("../messaging/providers/telegram-bot/render.js", () => ({
-  renderTelegramHtml: () => undefined,
-}));
-
-const { abortConversation, abortScheduledRun } =
-  await import("../daemon/conversation-lifecycle.js");
-import type { AbortContext } from "../daemon/conversation-lifecycle.js";
+import {
+  type AbortContext,
+  abortConversation,
+  abortScheduledRun,
+} from "../daemon/conversation-lifecycle.js";
 import {
   MessageQueue,
   type QueuedDispatch,
 } from "../daemon/conversation-queue-manager.js";
+import { PermissionPrompter } from "../permissions/prompter.js";
+import { SecretPrompter } from "../permissions/secret-prompter.js";
 import { createAbortReason } from "./abort-reasons.js";
 
 interface QueuedEvent {

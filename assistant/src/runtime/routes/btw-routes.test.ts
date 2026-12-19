@@ -54,10 +54,6 @@ mock.module("../../prompts/system-prompt.js", () => ({
   buildSystemPrompt: mockBuildSystemPrompt,
 }));
 
-mock.module("./workspace-greetings.js", () => ({
-  readWorkspaceGreetings: () => null,
-}));
-
 // Mock getOrCreateConversation from conversation-store so the handler
 // never touches DaemonServer.
 const mockGetOrCreateConversation = mock(async (_id: string) =>

@@ -103,12 +103,6 @@ mock.module("node:fs", () => {
   };
 });
 
-// Mock dependencies that ConfigWatcher imports. The real config loader is
-// used — nothing here depends on non-default config values.
-mock.module("../persistence/embeddings/embedding-backend.js", () => ({
-  clearEmbeddingBackendCache: () => {},
-}));
-
 mock.module("../providers/registry.js", () => ({
   getProvider: () => undefined,
   listProviders: () => [],

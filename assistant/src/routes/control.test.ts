@@ -2,28 +2,21 @@
  * Tests for the route host daemon-lifecycle entry points.
  *
  * `startRouteHost` is gated on `userRoutes.host.enabled` (opt-in pre-warm);
- * `stopRouteHost` signals the host if running and never throws. The config,
- * spawn, and stop dependencies are mocked so the tests assert the wrappers'
- * gating and error-swallowing, not the underlying PID-file mechanics.
+ * `stopRouteHost` signals the host if running and never throws. The tests use
+ * workspace config and stub worker operations to avoid starting a host.
  */
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import * as realLoader from "../config/loader.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import * as realWorkerProcess from "../util/worker-process.js";
 
-let enabled = false;
 let spawnArgs: Array<{ options?: { terminateOnTimeout?: boolean } }> = [];
 let stopStatus: { status: "running" | "not_running"; pid?: number } = {
   status: "not_running",
 };
 let stopCalls = 0;
 let stopThrows: Error | null = null;
-
-mock.module("../config/loader.js", () => ({
-  ...realLoader,
-  getConfigReadOnly: () => ({ userRoutes: { host: { enabled } } }),
-}));
 
 mock.module("../util/worker-process.js", () => ({
   ...realWorkerProcess,
@@ -46,7 +39,6 @@ mock.module("../util/worker-process.js", () => ({
 const { startRouteHost, stopRouteHost } = await import("./control.js");
 
 beforeEach(() => {
-  enabled = false;
   spawnArgs = [];
   stopStatus = { status: "not_running" };
   stopCalls = 0;
@@ -55,7 +47,7 @@ beforeEach(() => {
 
 describe("startRouteHost", () => {
   test("skips pre-warming when disabled but stops a host started later", async () => {
-    enabled = false;
+    setConfig("userRoutes", { host: { enabled: false } });
     const stop = await startRouteHost();
     expect(spawnArgs).toHaveLength(0);
     stopStatus = { status: "running", pid: 555 };
@@ -66,7 +58,7 @@ describe("startRouteHost", () => {
   });
 
   test("spawns the host as a daemon child when enabled", async () => {
-    enabled = true;
+    setConfig("userRoutes", { host: { enabled: true } });
     startRouteHost();
     await Promise.resolve();
     expect(spawnArgs).toHaveLength(1);

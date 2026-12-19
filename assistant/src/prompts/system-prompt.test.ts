@@ -11,14 +11,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const realUserReference = require("./user-reference.js");
-mock.module("./user-reference.js", () => ({
-  ...realUserReference,
-  resolveUserReference: () => "John",
-  resolveUserPronouns: () => null,
-}));
-
 // Stub persona-resolver so tests can dictate the slug `buildSystemPrompt`
 // sees without needing to write contact rows to the test DB. The user
 // and channel persona files themselves now flow through bundled sections
