@@ -48,19 +48,26 @@ chmod +x bin/fieldnotes`}</code>
             Test the command
           </SectionHeading>
           <p className="mb-4 text-zinc-600 dark:text-zinc-400">
-            Install and enable the plugin. The assistant’s Bash tool runs
-            commands during a conversation. The local{" "}
-            <code>assistant bash</code> CLI lets you test the same command
-            lookup without starting a conversation or running the daemon.
+            Install and enable the plugin. In a Cadet conversation, ask the
+            assistant to run these commands with the Bash tool. Approve the
+            request if prompted.
           </p>
           <pre className="mb-4 overflow-x-auto rounded-lg bg-zinc-900 p-4 text-sm text-zinc-100">
-            <code>{`assistant bash 'command -v fieldnotes'
-assistant bash 'fieldnotes "Pack lunch"'`}</code>
+            <code>{`command -v fieldnotes
+fieldnotes "Pack lunch"`}</code>
           </pre>
           <p className="mb-4 text-zinc-600 dark:text-zinc-400">
             The first command should print the path to your plugin’s executable.
             The second should print <code>Note: Pack lunch</code>.
           </p>
+          <p className="mb-4 text-zinc-600 dark:text-zinc-400">
+            From a terminal, <code>assistant tools run bash</code> runs the same
+            tool noninteractively. If the command requires Guardian approval,
+            the CLI denies it. Use the conversation to approve it.
+          </p>
+          <pre className="mb-4 overflow-x-auto rounded-lg bg-zinc-900 p-4 text-sm text-zinc-100">
+            <code>{`assistant tools run bash --input '{"command":"command -v fieldnotes"}'`}</code>
+          </pre>
         </section>
         <section id="command-lookup">
           <SectionHeading id="command-lookup" level={2}>

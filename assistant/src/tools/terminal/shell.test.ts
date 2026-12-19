@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import * as realChildProcess from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { PassThrough } from "node:stream";
 import {
   afterEach,
@@ -23,6 +31,7 @@ import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { WakeOptions } from "../../runtime/agent-wake.js";
 import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
+import { getWorkspacePluginsDir } from "../../util/layout.js";
 import type { BackgroundTool } from "../background-tool-registry.js";
 import {
   _resetCredentialMetadataCacheForTests,
@@ -34,6 +43,7 @@ import {
   SHELL_DID_NOT_START_MESSAGE,
 } from "../shared/shell-output.js";
 import type { ToolContext } from "../types.js";
+import { buildBashEnv, buildSanitizedEnv } from "./safe-env.js";
 
 // Narrow Node's overloaded spawn to the invocation used by shellTool.
 const shellProcess: {
@@ -1463,4 +1473,74 @@ describe("bash launch failures are not success", () => {
       expect(wakes[0]!.backgroundToolCompletion?.status).toBe("failed");
     });
   }
+});
+
+describe("plugin executables in Bash", () => {
+  const roots: string[] = [];
+
+  function install(prefix: string): string {
+    mkdirSync(getWorkspacePluginsDir(), { recursive: true });
+    const dir = mkdtempSync(join(getWorkspacePluginsDir(), prefix));
+    roots.push(dir);
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: prefix }));
+    mkdirSync(join(dir, "bin"));
+    return dir;
+  }
+
+  afterEach(() => {
+    for (const dir of roots.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "tracks install, disable, re-enable and uninstall",
+    async () => {
+      const dir = install("gym");
+      const executable = join(dir, "bin", "gym");
+      writeFileSync(executable, '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+      const run = () =>
+        shellTool.execute({ command: "gym lessons propose" }, makeContext());
+      expect((await run()).content).toContain("lessons propose");
+      const disabled = join(dir, ".disabled");
+      writeFileSync(disabled, "");
+      expect((await run()).isError).toBe(true);
+      rmSync(disabled);
+      expect((await run()).content).toContain("lessons propose");
+      rmSync(dir, { recursive: true });
+      expect((await run()).isError).toBe(true);
+    },
+  );
+
+  test("keeps existing commands first and orders plugins by install path", () => {
+    const last = join(install("zulu"), "bin");
+    const first = join(install("alpha"), "bin");
+    const original = buildSanitizedEnv().PATH;
+    expect(buildBashEnv().PATH).toBe([original, first, last].join(delimiter));
+    expect(buildSanitizedEnv().PATH).toBe(original);
+  });
+
+  test("does not make plugin bins the only search path when PATH is unset", () => {
+    const bin = join(install("minimal"), "bin");
+    const original = process.env.PATH;
+    try {
+      delete process.env.PATH;
+      expect(buildBashEnv().PATH).not.toBe(bin);
+    } finally {
+      if (original !== undefined) {
+        process.env.PATH = original;
+      }
+    }
+  });
+
+  test("skips invalid manifests and bin links into another plugin", () => {
+    const invalid = install("broken");
+    writeFileSync(join(invalid, "package.json"), "{");
+    const link = join(install("linked"), "bin");
+    rmSync(link, { recursive: true });
+    symlinkSync(join(invalid, "bin"), link, "junction");
+    const paths = buildBashEnv().PATH.split(delimiter);
+    expect(paths).not.toContain(link);
+    expect(paths).not.toContain(join(invalid, "bin"));
+  });
 });

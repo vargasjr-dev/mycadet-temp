@@ -276,7 +276,7 @@ function appendUniquePathEntries(
   return parts.join(separator);
 }
 
-/** Only sandbox Bash and `assistant bash` should search plugin executables. */
+/** Only the sandbox Bash tool should search plugin executables. */
 export function buildBashEnv(): Record<string, string> {
   const env = buildSanitizedEnv();
   // A minimal launcher can omit PATH. A plugin-only PATH would let a

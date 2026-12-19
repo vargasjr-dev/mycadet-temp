@@ -153,8 +153,7 @@ export function ExtensibilityOverviewContent() {
                     <code>bin/&lt;name&gt;</code>
                   </td>
                   <td className="py-2">
-                    Expose a command to the Bash tool and{" "}
-                    <code>assistant bash</code>.
+                    Expose a command to the Bash tool.
                   </td>
                 </tr>
                 <tr className="border-b border-zinc-100 dark:border-zinc-800">

@@ -33,7 +33,6 @@ const ASSISTANT_SUPPORTED_COMMAND_PATHS = [
   "avatar character update",
   "avatar character components",
   "avatar character ascii",
-  "bash",
   "browser",
   "browser navigate",
   "browser snapshot",
@@ -1013,16 +1012,6 @@ oauthRequestNode.argRules = oauthRequestArgRules;
 oauthRequestNode.argSchema = {
   valueFlags: ["--provider", "--account", "--client-id"],
 };
-
-const assistantBashArgRules: ArgRule[] = [
-  {
-    id: "assistant-bash:command",
-    valuePattern: String.raw`^(?!bash$|--help$|-h$).+`,
-    risk: "high",
-    reason: "Executes arbitrary shell command",
-  },
-];
-getExistingPath(spec, "bash").argRules = assistantBashArgRules;
 
 // `schedules update` is medium-risk as a state mutation, but updates that
 // install or switch to a script payload persist host shell execution for a

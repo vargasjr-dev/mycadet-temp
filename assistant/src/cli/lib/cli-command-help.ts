@@ -133,7 +133,7 @@ function applySubcommands(parent: Command, subs?: CliSubcommandHelp[]): void {
 
 /**
  * Commander registration spec for a command: the bare name plus its
- * positional-argument spec, if any (`"bash <command>"`, `"add <path>"`).
+ * positional-argument spec, if any (`"run <name>"`, `"add <path>"`).
  */
 export function commandSpec(
   help: Pick<CliCommandHelp, "name" | "args">,
