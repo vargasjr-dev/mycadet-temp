@@ -1,14 +1,17 @@
-import { relative, sep } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 
 import { z } from "zod";
 
 import { tryResolveConversationId } from "../cli/utils/conversation-id.js";
-import { HOOKS } from "../plugin-api/constants.js";
+import { isPluginDisabled } from "../plugins/disabled-state.js";
 import {
-  getCurrentPluginName,
-  runInPluginContext,
-} from "../plugins/plugin-execution-context.js";
+  isInsidePluginRoot,
+  listInstalledPluginDirs,
+} from "../plugins/installed-plugin-dirs.js";
+import { getCurrentPluginName } from "../plugins/plugin-execution-context.js";
 import { getWorkspacePluginsDir } from "../util/layout.js";
+import { readPluginManifest } from "../util/plugin-manifest.js";
 
 const action = z.strictObject({ label: z.string().trim().min(1).max(64) });
 export const interactionSchema = z
@@ -29,22 +32,46 @@ export const interactionSchema = z
     "Use distinct action labels",
   );
 
-const actionName = z.string().trim().min(1).max(128);
+// argv only. The executable is a basename in the issuing plugin's bin/.
+const command = z
+  .tuple([
+    z
+      .string()
+      .max(128)
+      .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/),
+  ])
+  .rest(
+    z
+      .string()
+      .max(4096)
+      .refine((arg) => !arg.includes("\0")),
+  );
 const requestSchema = interactionSchema.safeExtend({
-  accept: action.extend({ action: actionName }),
-  dismiss: action.extend({ action: actionName.optional() }),
+  accept: action.extend({ command }),
+  dismiss: action.extend({ command: command.optional() }),
 });
 
+// Earlier development builds persisted hook names. Allow those drafts to
+// be dismissed without ever interpreting an old action name as a command.
+const legacyAction = action
+  .extend({ action: z.string().optional() })
+  .transform(({ label }) => ({ label, command: undefined }));
 export const storedInteractionSchema = z.object({
   plugin: z.string().min(1),
-  request: requestSchema,
+  request: z.union([
+    requestSchema,
+    interactionSchema.safeExtend({
+      accept: legacyAction,
+      dismiss: legacyAction,
+    }),
+  ]),
 });
+export type StoredInteraction = z.infer<typeof storedInteractionSchema>;
 export type InteractionRequest = z.input<typeof requestSchema>;
 export type InteractionResult = { requestId: string };
 export type InteractionResponseContext = {
   requestId: string;
   conversationId: string;
-  action: string;
 } & ({ accepted: true; values: Record<string, string> } | { accepted: false });
 
 // Hooks, tools and routes have an execution context. For standalone binaries
@@ -89,33 +116,60 @@ export async function requestInteraction(
 export async function dispatchInteractionResponse(
   requestId: string,
   conversationId: string,
-  { plugin, request }: z.infer<typeof storedInteractionSchema>,
+  { plugin, request }: StoredInteraction,
   text: string | null,
 ) {
-  const action = text === null ? request.dismiss.action : request.accept.action;
-  if (!action) {
+  const argv = text === null ? request.dismiss.command : request.accept.command;
+  if (!argv) {
+    if (text !== null) {
+      throw new Error(
+        "This draft predates CLI callbacks. Dismiss and propose it again.",
+      );
+    }
     return;
   }
-  const { getHookEntriesFor } = await import("../hooks/registry.js");
-  const entries = await getHookEntriesFor<InteractionResponseContext>(
-    HOOKS.INTERACTION_RESPONSE,
-    { conversationId },
-  );
-  const handler = entries.find(
-    ({ owner }) => owner.kind === "plugin" && owner.id === plugin,
-  );
-  if (!handler) {
-    throw new Error("Interaction response handler unavailable");
+  const { resolveConversationPluginScope } =
+    await import("../daemon/conversation-plugin-scope.js");
+  const scope = resolveConversationPluginScope(conversationId);
+  const owner = listInstalledPluginDirs().find(({ name }) => name === plugin);
+  if (!owner || isPluginDisabled(plugin) || (scope && !scope.has(plugin))) {
+    throw new Error("Interaction plugin unavailable");
   }
-  const context: InteractionResponseContext =
+  readPluginManifest(owner.dir);
+  const bin = join(owner.dir, "bin");
+  const [name, ...args] = argv;
+  const executable = realpathSync(join(bin, name));
+  if (
+    !isInsidePluginRoot(bin, owner.dir) ||
+    !isInsidePluginRoot(executable, bin) ||
+    !statSync(executable).isFile()
+  ) {
+    throw new Error("Invalid interaction command");
+  }
+
+  const input: InteractionResponseContext =
     text === null
-      ? { requestId, conversationId, action, accepted: false }
+      ? { requestId, conversationId, accepted: false }
       : {
           requestId,
           conversationId,
-          action,
           accepted: true,
           values: { [request.fields[0].name]: text },
         };
-  await runInPluginContext(plugin, () => handler.fn(context));
+  const { buildSanitizedEnv } = await import("../tools/terminal/safe-env.js");
+  const child = Bun.spawn([executable, ...args], {
+    cwd: owner.dir,
+    env: { ...buildSanitizedEnv(), __CONVERSATION_ID: conversationId },
+    stdin: Buffer.from(JSON.stringify(input) + "\n"),
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const timer = setTimeout(() => child.kill("SIGKILL"), 30_000);
+  try {
+    if ((await child.exited) !== 0) {
+      throw new Error("Interaction command failed");
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 }

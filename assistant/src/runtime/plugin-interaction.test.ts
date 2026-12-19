@@ -1,10 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeAll, expect, test } from "bun:test";
 
 import { ensurePluginApiShim } from "../plugins/ensure-plugin-api-shim.js";
-import { populateCacheAtBoot } from "../plugins/mtime-cache.js";
 import { runInPluginContext } from "../plugins/plugin-execution-context.js";
 import { getWorkspaceDir } from "../util/layout.js";
 import { setBroadcastOverrideForTesting } from "./assistant-event-hub.js";
@@ -15,8 +20,10 @@ import {
 } from "./pending-interactions.js";
 import { listPending } from "./pending-store.js";
 import {
+  dispatchInteractionResponse,
   type InteractionRequest,
   requestInteraction,
+  storedInteractionSchema,
 } from "./plugin-interaction.js";
 import { ROUTES } from "./routes/approval-routes.js";
 
@@ -24,8 +31,8 @@ const conversationId = "plugin-test";
 const input: InteractionRequest = {
   title: "Save this?",
   fields: [{ type: "textarea", name: "feedback", value: "Original" }],
-  accept: { label: "Save", action: "lessons.accept" },
-  dismiss: { label: "Dismiss", action: "lessons.dismiss" },
+  accept: { label: "Save", command: ["demo", "lessons", "accept"] },
+  dismiss: { label: "Dismiss", command: ["demo", "lessons", "dismiss"] },
 };
 const dir = join(getWorkspaceDir(), "plugins", "demo");
 const decisions = join(dir, "decisions");
@@ -36,7 +43,6 @@ const route = ROUTES.find(
 beforeAll(async () => {
   await ensurePluginApiShim();
   mkdirSync(join(dir, "bin"), { recursive: true });
-  mkdirSync(join(dir, "hooks"), { recursive: true });
   writeFileSync(
     join(dir, "package.json"),
     JSON.stringify({
@@ -46,13 +52,14 @@ beforeAll(async () => {
     }),
   );
   writeFileSync(
-    join(dir, "hooks", "interaction-response.ts"),
-    `
+    join(dir, "bin", "demo"),
+    `#!${process.execPath}
     import { appendFileSync } from "node:fs";
-    export default async function respond(ctx) {
-      if (ctx.values?.feedback === "retry") throw new Error("Try again");
-      appendFileSync(${JSON.stringify(decisions)}, JSON.stringify(ctx)+"\\n");
-    }`,
+    const input = JSON.parse(await Bun.stdin.text());
+    if (input.values?.feedback === "retry") process.exit(1);
+    appendFileSync("decisions", JSON.stringify({argv:process.argv.slice(2), ...input})+"\\n");
+    `,
+    { mode: 0o755 },
   );
   writeFileSync(
     join(dir, "bin", "demo.ts"),
@@ -90,14 +97,13 @@ test("a plugin exits before a later Guardian response and only the stored action
   expect(JSON.parse(cli)).toEqual([
     { requestId, conversationId, kind: "plugin" },
   ]);
-  await populateCacheAtBoot();
   const list = ROUTES.find((r) => r.operationId === "pending_interactions")!;
   const snapshot = await list.handler({ queryParams: { conversationId } });
   expect(snapshot).toMatchObject({
     pendingPlugin: { requestId, title: input.title },
     pendingQuestion: null,
   });
-  expect(JSON.stringify(snapshot)).not.toContain("lessons.accept");
+  expect(JSON.stringify(snapshot)).not.toContain("lessons");
   expect(route.requireGuardian).toBe(true);
   const confirm = ROUTES.find((r) => r.operationId === "confirm")!;
   expect(() =>
@@ -110,23 +116,21 @@ test("a plugin exits before a later Guardian response and only the stored action
         body: {
           requestId,
           conversationId,
-          decision: { accepted: true, text, action: "forged" },
+          decision: { accepted: true, text, command: ["forged"] },
         },
       }),
     );
   await expect(submit("  ")).rejects.toThrow("Invalid plugin response");
-  await expect(submit("retry")).rejects.toThrow("Try again");
-  const attempts = await Promise.allSettled([
-    submit("Edited"),
-    submit("Edited"),
-  ]);
+  await expect(submit("retry")).rejects.toThrow("Interaction command failed");
+  const edited = 'Use "quotes" and $(echo literal)\nsecond line';
+  const attempts = await Promise.allSettled([submit(edited), submit(edited)]);
   expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   expect(JSON.parse(readFileSync(decisions, "utf8"))).toEqual({
     requestId,
     conversationId,
     accepted: true,
-    action: "lessons.accept",
-    values: { feedback: "Edited" },
+    argv: ["lessons", "accept"],
+    values: { feedback: edited },
   });
   expect(await resolvePluginInteraction(requestId, conversationId, null)).toBe(
     false,
@@ -135,7 +139,6 @@ test("a plugin exits before a later Guardian response and only the stored action
 }, 15000);
 
 test("registration invalidates the conversation and dismissal never delivers the draft", async () => {
-  await populateCacheAtBoot();
   const messages: unknown[] = [];
   setBroadcastOverrideForTesting((message) => messages.push(message));
   const { requestId } = await runInPluginContext("demo", () =>
@@ -155,7 +158,7 @@ test("registration invalidates the conversation and dismissal never delivers the
   ).toEqual({
     requestId,
     conversationId,
-    action: "lessons.dismiss",
+    argv: ["lessons", "dismiss"],
     accepted: false,
   });
   expect(messages.at(-1)).toMatchObject({
@@ -169,8 +172,76 @@ test("registration invalidates the conversation and dismissal never delivers the
 test("rejects indistinguishable actions", async () => {
   await expect(
     requestInteraction(
-      { ...input, accept: { label: input.dismiss.label, action: "save" } },
+      { ...input, accept: { label: input.dismiss.label, command: ["demo"] } },
       { conversationId },
     ),
   ).rejects.toThrow("distinct");
+});
+
+test("a command must stay inside the enabled owner's bin directory", async () => {
+  await expect(
+    runInPluginContext("demo", () =>
+      requestInteraction(
+        {
+          ...input,
+          accept: { label: "Save", command: ["../demo"] },
+        },
+        { conversationId },
+      ),
+    ),
+  ).rejects.toThrow();
+  const link = join(dir, "bin", "escape");
+  symlinkSync(process.execPath, link);
+  const { requestId } = await runInPluginContext("demo", () =>
+    requestInteraction(
+      {
+        ...input,
+        accept: { label: "Save", command: ["escape"] },
+        dismiss: { label: "Skip" },
+      },
+      { conversationId },
+    ),
+  );
+  await expect(
+    resolvePluginInteraction(requestId, conversationId, "edit"),
+  ).rejects.toThrow("Invalid interaction command");
+  unlinkSync(link);
+  expect(await resolvePluginInteraction(requestId, conversationId, null)).toBe(
+    true,
+  );
+});
+
+test("disabling a plugin after registration prevents execution and permits retry", async () => {
+  const { requestId } = await runInPluginContext("demo", () =>
+    requestInteraction(input, { conversationId }),
+  );
+  const disabled = join(dir, ".disabled");
+  writeFileSync(disabled, "");
+  try {
+    await expect(
+      resolvePluginInteraction(requestId, conversationId, "edit"),
+    ).rejects.toThrow("unavailable");
+  } finally {
+    unlinkSync(disabled);
+  }
+  expect(await resolvePluginInteraction(requestId, conversationId, null)).toBe(
+    true,
+  );
+});
+
+test("old action names never become executable commands", async () => {
+  const legacy = storedInteractionSchema.parse({
+    plugin: "demo",
+    request: {
+      ...input,
+      accept: { label: "Save", action: "demo" },
+      dismiss: { label: "Discard", action: "demo" },
+    },
+  });
+  await expect(
+    dispatchInteractionResponse("old", conversationId, legacy, "save"),
+  ).rejects.toThrow("predates CLI callbacks");
+  await expect(
+    dispatchInteractionResponse("old", conversationId, legacy, null),
+  ).resolves.toBeUndefined();
 });
