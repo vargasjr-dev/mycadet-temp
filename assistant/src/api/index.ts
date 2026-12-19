@@ -110,7 +110,6 @@ import {
   RecordingStartEventSchema,
   RecordingStopEventSchema,
 } from "./events/recording.js";
-import { RelationshipStateUpdatedEventSchema } from "./events/relationship-state-updated.js";
 import { ResourcePressureStatusChangedEventSchema } from "./events/resource-pressure-status-changed.js";
 import { ScheduleConversationCreatedEventSchema } from "./events/schedule-conversation-created.js";
 import { SecretRequestEventSchema } from "./events/secret-request.js";
@@ -569,10 +568,6 @@ export {
   RecordingStopEventSchema,
 } from "./events/recording.js";
 export {
-  type RelationshipStateUpdatedEvent,
-  RelationshipStateUpdatedEventSchema,
-} from "./events/relationship-state-updated.js";
-export {
   type ResourcePressureState,
   ResourcePressureStateSchema,
   type ResourcePressureStatus,
@@ -792,16 +787,6 @@ export {
   DiskPressureStatusResponseSchema,
 } from "./responses/disk-pressure-status.js";
 export {
-  type Capability,
-  CapabilitySchema,
-  type CapabilityTier,
-  type ContextBanner,
-  ContextBannerSchema,
-  type Fact,
-  type FactCategory,
-  type FactConfidence,
-  FactSchema,
-  type FactSource,
   type FeedAction,
   FeedActionSchema,
   type FeedItem,
@@ -832,13 +817,6 @@ export {
   type HomeFeedResponse,
   HomeFeedResponseSchema,
   isPendingGuardianFeedItem,
-  type RelationshipState,
-  RelationshipStateSchema,
-  type RelationshipTier,
-  type SuggestedPrompt,
-  SuggestedPromptSchema,
-  type SuggestedPromptSource,
-  SuggestedPromptSourceSchema,
 } from "./responses/home.js";
 export {
   type LlmContextResponse,
@@ -1079,7 +1057,6 @@ export const AssistantEventSchema = z.discriminatedUnion("type", [
   RecordingResumeEventSchema,
   RecordingStartEventSchema,
   RecordingStopEventSchema,
-  RelationshipStateUpdatedEventSchema,
   ResourcePressureStatusChangedEventSchema,
   ScheduleConversationCreatedEventSchema,
   SecretRequestEventSchema,

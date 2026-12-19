@@ -41,7 +41,6 @@ import {
 import { getEffectiveEnabledPluginSet } from "../../daemon/conversation-tool-setup.js";
 import type { ConversationCreateOptions } from "../../daemon/handlers/shared.js";
 import * as identity from "../../daemon/identity-helpers.js";
-import * as relationshipState from "../../home/relationship-state-writer.js";
 import { MESSAGE_KEYS } from "../../i18n/index.js";
 import { writeSlackMetadata } from "../../messaging/providers/slack/message-metadata.js";
 import {
@@ -4328,23 +4327,13 @@ describe("handleSendMessage", () => {
 describe("persistOnboardingArtifacts", () => {
   const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 
-  function interceptWrites() {
-    const sidecar = spyOn(
-      relationshipState,
-      "writeOnboardingSidecar",
-    ).mockImplementation(() => {});
-    const relationship = spyOn(
-      relationshipState,
-      "writeRelationshipState",
-    ).mockResolvedValue(undefined);
-    const section = spyOn(
-      personaResolver,
-      "writeOnboardingSection",
-    ).mockImplementation(() => {});
-    return { sidecar, relationship, section };
+  function interceptSectionWrite() {
+    return spyOn(personaResolver, "writeOnboardingSection").mockImplementation(
+      () => {},
+    );
   }
 
-  let writes: ReturnType<typeof interceptWrites>;
+  let writes: ReturnType<typeof interceptSectionWrite>;
 
   function workspacePath(file: string): string {
     return join(TEST_DIR, file);
@@ -4352,13 +4341,11 @@ describe("persistOnboardingArtifacts", () => {
 
   beforeEach(() => {
     mkdirSync(TEST_DIR, { recursive: true });
-    writes = interceptWrites();
+    writes = interceptSectionWrite();
   });
 
   afterEach(() => {
-    writes.sidecar.mockRestore();
-    writes.relationship.mockRestore();
-    writes.section.mockRestore();
+    writes.mockRestore();
     const p = workspacePath("IDENTITY.md");
     if (existsSync(p)) {
       rmSync(p, { force: true });
@@ -4479,30 +4466,6 @@ describe("persistOnboardingArtifacts", () => {
     );
   });
 
-  test("passes onboarding payload to writeOnboardingSidecar", () => {
-    const payload = {
-      tools: ["slack", "linear"],
-      tasks: ["code-building", "writing"],
-      tone: "professional",
-      userName: "Alex",
-      assistantName: "Nova",
-    };
-
-    persistOnboardingArtifacts(payload);
-
-    expect(writes.sidecar).toHaveBeenCalledWith(payload);
-  });
-
-  test("triggers writeRelationshipState fire-and-forget", () => {
-    persistOnboardingArtifacts({
-      tools: [],
-      tasks: [],
-      tone: "balanced",
-    });
-
-    expect(writes.relationship).toHaveBeenCalledTimes(1);
-  });
-
   test("calls writeOnboardingSection with normalized data", () => {
     const payload = {
       tools: ["slack", "linear"],
@@ -4514,8 +4477,6 @@ describe("persistOnboardingArtifacts", () => {
 
     persistOnboardingArtifacts(payload);
 
-    expect(writes.section).toHaveBeenCalledWith(
-      normalizeOnboardingContext(payload),
-    );
+    expect(writes).toHaveBeenCalledWith(normalizeOnboardingContext(payload));
   });
 });

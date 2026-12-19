@@ -18,7 +18,6 @@ import {
   composerSettingsGetQueryKey,
   documentsGetQueryKey,
   homeFeedGetQueryKey,
-  homeStateGetQueryKey,
   configLlmCallsitesGetQueryKey,
   inferenceProfilesGetQueryKey,
   pluginsGetQueryKey,
@@ -252,8 +251,12 @@ describe("useAssistantResourceSync", () => {
     emit(syncEvent([SYNC_TAGS.mcpList]));
 
     await waitFor(() => {
-      expect(invalidationsFor(calls, mcpQueryKeys.list("asst-1"))).toHaveLength(1);
-      expect(invalidationsFor(calls, mcpQueryKeys.details("asst-1"))).toHaveLength(1);
+      expect(invalidationsFor(calls, mcpQueryKeys.list("asst-1"))).toHaveLength(
+        1,
+      );
+      expect(
+        invalidationsFor(calls, mcpQueryKeys.details("asst-1")),
+      ).toHaveLength(1);
     });
   });
 
@@ -515,66 +518,6 @@ describe("useAssistantResourceSync", () => {
       }),
     ).toBe(true);
     expect(predicate!({ queryKey: avatarQueryKey("asst-1") })).toBe(false);
-  });
-
-  test("invalidates the home feed on relationship_state_updated", async () => {
-    const queryClient = freshQueryClient();
-    const predicates: Array<
-      (query: { queryKey: readonly unknown[] }) => boolean
-    > = [];
-    queryClient.invalidateQueries = ((arg: unknown) => {
-      const pred = (
-        arg as {
-          predicate?: (query: { queryKey: readonly unknown[] }) => boolean;
-        }
-      ).predicate;
-      if (pred) {
-        predicates.push(pred);
-      }
-      return Promise.resolve();
-    }) as never;
-    renderHook(() => useAssistantResourceSync(), {
-      wrapper: createWrapper(queryClient),
-    });
-    emit({
-      type: "relationship_state_updated",
-      updatedAt: "2026-05-21T00:00:00Z",
-    } as unknown as AssistantEvent);
-    await waitFor(() => {
-      expect(predicates.length).toBe(1);
-    });
-    const feedKey = homeFeedGetQueryKey({
-      path: { assistant_id: "asst-1" },
-      query: { timeAwaySeconds: 0 },
-    });
-    expect(predicates.some((p) => p({ queryKey: feedKey }))).toBe(true);
-    expect(
-      predicates.every((p) => !p({ queryKey: avatarQueryKey("asst-1") })),
-    ).toBe(true);
-  });
-
-  test("invalidates the home state on relationship_state_updated", async () => {
-    const queryClient = freshQueryClient();
-    const calls: InvalidateCall[] = [];
-    queryClient.invalidateQueries = ((arg: InvalidateCall) => {
-      calls.push(arg);
-      return Promise.resolve();
-    }) as never;
-    renderHook(() => useAssistantResourceSync(), {
-      wrapper: createWrapper(queryClient),
-    });
-    emit({
-      type: "relationship_state_updated",
-      updatedAt: "2026-05-21T00:00:00Z",
-    } as unknown as AssistantEvent);
-    const homeStateKey = keyId(
-      homeStateGetQueryKey({ path: { assistant_id: "asst-1" } }),
-    );
-    await waitFor(() => {
-      expect(calls.some((call) => keyId(call.queryKey) === homeStateKey)).toBe(
-        true,
-      );
-    });
   });
 
   test("invalidates identity query on identity_changed event", async () => {

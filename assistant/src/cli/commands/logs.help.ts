@@ -10,8 +10,8 @@ Inspect the logging setup and adjust per-module log levels. Writes go
 directly to the workspace config.json — the running daemon hot-applies the
 new level from the file change, no restart. Levels: trace, debug, info,
 warn, error, silent. Kinds are the logger module tags (http-request,
-workspace-migrations, tool-registry, graph-capability-seed, db-init,
-home-greeting, suggested-prompts); "http" is a shorthand for "http-request".
+workspace-migrations, tool-registry, graph-capability-seed, db-init).
+"http" is a shorthand for "http-request".
 
 Examples:
   $ assistant logs info

@@ -8,7 +8,7 @@
  * Producer flows like the scheduler, watchers, and background activity
  * jobs already emit through `emitNotificationSignal()` — this helper
  * mirrors the high-signal subset of that traffic into the home feed so
- * the macOS Home page surfaces them alongside other activity.
+ * the notification bell surfaces them alongside other activity.
  */
 import type { FeedItem } from "../api/responses/home.js";
 import type { FeedItemCategory } from "../api/responses/home.js";

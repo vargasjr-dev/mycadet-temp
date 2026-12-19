@@ -1503,16 +1503,7 @@ describe("resolveCallSiteConfig sampling-param provenance (temperature / top_p)"
     expect(resolved.topP).toBeNull();
   });
 
-  test("homeGreeting / commitMessage keep call-site temperature with the inherited winner's top_p", () => {
-    const greeting = resolveCallSiteConfig("homeGreeting", balancedActive);
-    expect(greeting.model).toBe("MiniMaxAI/MiniMax-M3");
-    // Per-call-site temperature from CALL_SITE_DEFAULTS survives the
-    // inheritance.
-    expect(greeting.temperature).toBe(0.7);
-    // The inherited winner's top_p applies — profile and sampling come from
-    // one winner, so they are coherent by construction.
-    expect(greeting.topP).toBe(0.95);
-
+  test("commitMessage keeps call-site temperature with the inherited winner's top_p", () => {
     const commit = resolveCallSiteConfig("commitMessage", balancedActive);
     expect(commit.temperature).toBe(0.2);
     expect(commit.topP).toBe(0.95);

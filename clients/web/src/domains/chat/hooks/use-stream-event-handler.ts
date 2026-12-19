@@ -492,7 +492,6 @@ export function useStreamEventHandler(
         case "sync_changed":
         case "desktop_activity_changed":
         case "home_feed_updated":
-        case "relationship_state_updated":
         case "identity_changed":
         case "avatar_updated":
         case "disk_pressure_status_changed":

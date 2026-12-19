@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -20,16 +20,11 @@ import { useBusSubscription } from "@/hooks/use-bus-subscription";
 
 type FeedItemStatus = HomeFeedMarkallPostData["body"]["to"];
 
-/**
- * The feed's request options, fixed per assistant so the feed has one cache
- * entry. `timeAwaySeconds` is a fetch-time side-channel (`useHomeFeedQuery`
- * passes the live value via a ref), not a cache dimension, so the key uses a
- * fixed placeholder.
- */
 function useHomeFeedOptions(assistantId: string | null) {
   return useMemo(
     () => ({
       path: { assistant_id: assistantId ?? "" },
+      // Older daemons require this parameter even when fetching notifications.
       query: { timeAwaySeconds: 0 },
     }),
     [assistantId],
@@ -54,40 +49,13 @@ export function useInvalidateHomeFeed(assistantId: string | null) {
   }, [assistantId, queryClient, feedQueryKey]);
 }
 
-/**
- * React Query hook for the home feed.
- *
- * Tracks time-away via the layout-scoped event bus (`"app.hidden"` +
- * `"app.resume"`) so the daemon can personalise the greeting and decide
- * which items to surface. The `"online"` resume signal is ignored for
- * elapsed-time tracking — only visibility / app-state transitions
- * record a `hiddenAt` mark, so a network blip while the tab is in the
- * foreground does not synthesise fake time-away.
- */
 export function useHomeFeedQuery(assistantId: string | null) {
   const queryClient = useQueryClient();
-
-  const hiddenAtRef = useRef<number | null>(null);
-  const timeAwaySecondsRef = useRef(0);
 
   const feedOpts = useHomeFeedOptions(assistantId);
   const feedQueryKey = useMemo(() => homeFeedGetQueryKey(feedOpts), [feedOpts]);
 
-  useBusSubscription("app.hidden", () => {
-    hiddenAtRef.current = Date.now();
-  });
-
-  useBusSubscription("app.resume", ({ signal }) => {
-    if (signal === "online") {
-      return;
-    }
-    if (hiddenAtRef.current === null) {
-      return;
-    }
-    const elapsed = Math.round((Date.now() - hiddenAtRef.current) / 1000);
-    timeAwaySecondsRef.current = elapsed;
-    hiddenAtRef.current = null;
-
+  useBusSubscription("app.resume", () => {
     if (assistantId) {
       void queryClient.invalidateQueries({ queryKey: feedQueryKey });
     }
@@ -97,8 +65,7 @@ export function useHomeFeedQuery(assistantId: string | null) {
     queryKey: feedQueryKey,
     queryFn: async ({ signal }) => {
       const { data } = await homeFeedGet({
-        path: { assistant_id: assistantId! },
-        query: { timeAwaySeconds: timeAwaySecondsRef.current },
+        ...feedOpts,
         signal,
         throwOnError: true,
       });
@@ -246,11 +213,9 @@ export function useHomeFeedQuery(assistantId: string | null) {
             ? { ...item, status: to }
             : item,
         );
-        const newCount = items.filter((i) => i.status === "new").length;
         return {
           ...old,
           items,
-          contextBanner: { ...old.contextBanner, newCount },
         };
       });
 

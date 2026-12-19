@@ -14,11 +14,7 @@
 import { FeedItem } from "../api/responses/home.js";
 import { appendFeedItem } from "./feed-writer.js";
 
-/**
- * Services that should trigger an email management nudge on connection.
- * Only providers with real email integration are listed — see
- * `relationship-state-writer.ts` for the same "only Gmail is real" note.
- */
+/** Services that should trigger an email management nudge on connection. */
 const EMAIL_SERVICES = new Set(["google"]);
 
 /**

@@ -212,8 +212,6 @@ export const LLMCallSiteEnum = z.enum([
   "voiceContinuationJudge",
   "voiceContinuationLabel",
   "trustRuleSuggestion",
-  "homeGreeting",
-  "homeSuggestedPrompts",
   "workflowLeaf",
 ]);
 export type LLMCallSite = z.infer<typeof LLMCallSiteEnum>;

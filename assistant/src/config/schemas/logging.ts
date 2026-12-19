@@ -33,13 +33,12 @@ export const LOG_MODULES = [
   "graph-capability-seed",
   "workspace-migrations",
   "db-init",
-  "home-greeting",
-  "suggested-prompts",
 ] as const;
 
 /** Partial map of module tag → level (unset modules run at the root level). */
 const LogLevelsConfigSchema = z.partialRecord(
-  z.enum(LOG_MODULES),
+  // Keep existing workspaces with retired log overrides readable.
+  z.enum([...LOG_MODULES, "home-greeting", "suggested-prompts"]),
   z.enum(LOG_LEVELS),
 );
 

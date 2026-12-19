@@ -56,7 +56,6 @@ const GLOBAL_STREAM_EVENT_TYPE_NAMES = [
   // `conversationId`; clients re-read the app on receipt.
   "app_files_changed",
   "home_feed_updated",
-  "relationship_state_updated",
   // Workspace-scoped prompt — the `contacts/prompt` IPC route fires it
   // from settings or skill flows that have no conversation binding, so
   // the wire payload has no `conversationId` and the conversation gate

@@ -51,18 +51,5 @@ export const CALL_SITE_DEFAULTS: Partial<
   },
   inviteInstructionGenerator: { effort: "low", thinking: { enabled: false } },
   skillCategoryInference: { effort: "low", thinking: { enabled: false } },
-  homeGreeting: {
-    maxTokens: 60,
-    effort: "low",
-    thinking: { enabled: false },
-    temperature: 0.7,
-    disableCache: true,
-  },
-  homeSuggestedPrompts: {
-    maxTokens: 512,
-    effort: "low",
-    thinking: { enabled: false },
-    disableCache: true,
-  },
   workflowLeaf: { effort: "low", thinking: { enabled: false } },
 };
