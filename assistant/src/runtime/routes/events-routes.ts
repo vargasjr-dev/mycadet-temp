@@ -47,14 +47,12 @@ import type { SubscriberIdentity } from "../assistant-event-targeting.js";
 import { getReplayWindow } from "../assistant-stream-state.js";
 import { ACTOR_PRINCIPALS, GATEWAY_PRINCIPALS } from "../auth/route-policy.js";
 import { DEFAULT_HEARTBEAT_INTERVAL_MS } from "../client-health.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import {
   BadRequestError,
   NotFoundError,
   ServiceUnavailableError,
 } from "./errors.js";
 import { parseBody } from "./parse-body.js";
-import { startActorPrincipalHeal } from "./sse-actor-principal-heal.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
 const log = getLogger("events-routes");
@@ -296,9 +294,8 @@ export async function handleSubscribeAssistantEvents(
 
   // ── Client identity from headers ──────────────────────────────────────
   const rawMachineName = headers?.["x-cadet-machine-name"];
-  const rawActorPrincipalId = headers?.["x-cadet-actor-principal-id"];
   const { clientId, interfaceId, actorPrincipalId } =
-    await readClientIdentity(headers);
+    readClientIdentity(headers);
   const clientVersion = sanitizeClientMetadataValue(
     headers?.["x-cadet-client-version"],
   );
@@ -446,30 +443,6 @@ export async function handleSubscribeAssistantEvents(
     throw err;
   }
 
-  // Self-heal for dev-bypass connections: the sync resolution above reads only
-  // the guardian-delivery cache, which can be cold at connect time, and a
-  // subscription that carries no principal for its lifetime 403s every
-  // host-proxy result it submits. The heal retries on a bounded backoff
-  // (`sse-actor-principal-heal.ts`), fire-and-forget so the stream is not
-  // delayed, keyed by connectionId so a reconnect race cannot patch the
-  // subscription that replaced this one. The lookup forces a fresh gateway read
-  // because a cached empty result outlives the retry schedule.
-  if (
-    clientId &&
-    interfaceId &&
-    actorPrincipalId == null &&
-    rawActorPrincipalId?.trim() === "dev-bypass"
-  ) {
-    startActorPrincipalHeal({
-      hub,
-      connectionId: sub.connectionId,
-      resolve: () =>
-        resolveActorPrincipalIdForLocalGuardian("dev-bypass", {
-          forceRefresh: true,
-        }),
-    });
-  }
-
   return new ReadableStream<Uint8Array>(
     {
       start(controller) {
@@ -555,26 +528,19 @@ export async function handleSubscribeAssistantEvents(
 
 /**
  * The caller's client identity, read the same way by the SSE subscribe route
- * and the tail route. The principal is verified by RuntimeHttpServer and
- * forwarded by the http-adapter from the bearer token's AuthContext; it is
- * absent for legacy and service-token connections, and a dev-bypass header
- * resolves to the local guardian (see `resolveActorPrincipalIdForLocalGuardian`,
- * cache-backed after the first read).
+ * and the tail route. The gateway supplies the verified actor principal.
  */
-async function readClientIdentity(
-  headers: Record<string, string> | undefined,
-): Promise<{
+function readClientIdentity(headers: Record<string, string> | undefined): {
   clientId: string | null;
   interfaceId: InterfaceId | null;
   actorPrincipalId: string | undefined;
-}> {
+} {
   const clientId = headers?.["x-cadet-client-id"]?.trim() || null;
   const interfaceId = clientId
     ? parseInterfaceId(headers?.["x-cadet-interface-id"]?.trim())
     : null;
-  const actorPrincipalId = await resolveActorPrincipalIdForLocalGuardian(
-    headers?.["x-cadet-actor-principal-id"]?.trim() || undefined,
-  );
+  const actorPrincipalId =
+    headers?.["x-cadet-actor-principal-id"]?.trim() || undefined;
   return { clientId, interfaceId, actorPrincipalId };
 }
 
@@ -668,7 +634,7 @@ async function handleEventsTail({ queryParams, headers }: RouteHandlerArgs) {
   }
 
   const { clientId, interfaceId, actorPrincipalId } =
-    await readClientIdentity(headers);
+    readClientIdentity(headers);
   const window = getReplayWindow(
     fromSeq,
     replaySubscriberFor(clientId, interfaceId, actorPrincipalId),

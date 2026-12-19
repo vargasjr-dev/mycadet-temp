@@ -624,8 +624,6 @@ import {
   validateAndConsumeVerification,
 } from "./gateway-verification-sessions.js";
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 // Telegram bot username mock — production code now reads from config via getTelegramBotUsername()
 let mockBotUsername: string | undefined = "test_bot";
 const actualBotUsername = await import("../telegram/bot-username.js");

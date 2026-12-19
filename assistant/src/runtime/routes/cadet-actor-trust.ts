@@ -11,7 +11,6 @@
  * to scope the persisted-surface fallback) so the two routes cannot drift.
  */
 import type { TrustContext } from "../../daemon/trust-context-types.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import { resolveLocalPrincipalTrustContext } from "../local-principal-trust.js";
 
 export async function resolveCadetActorTrustContext(
@@ -22,13 +21,9 @@ export async function resolveCadetActorTrustContext(
     return { trustClass: "guardian", sourceChannel };
   }
 
-  const principalId =
-    await resolveActorPrincipalIdForLocalGuardian(actorPrincipalId);
-  return principalId
-    ? resolveLocalPrincipalTrustContext({
-        actorPrincipalId: principalId,
-        sourceChannel,
-        conversationExternalId: "local",
-      })
-    : { trustClass: "unknown", sourceChannel };
+  return resolveLocalPrincipalTrustContext({
+    actorPrincipalId,
+    sourceChannel,
+    conversationExternalId: "local",
+  });
 }

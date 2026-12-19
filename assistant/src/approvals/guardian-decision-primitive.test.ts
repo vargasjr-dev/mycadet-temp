@@ -50,19 +50,12 @@ import {
   getResolver,
 } from "./guardian-request-resolvers.js";
 
-const originalAuth = process.env.DISABLE_HTTP_AUTH;
-process.env.DISABLE_HTTP_AUTH = "true";
 // Exercise the real decision and verification logic without sending channel replies.
 const delivery = spyOn(gatewayClient, "deliverChannelReply").mockResolvedValue({
   ok: true,
 });
 afterAll(() => {
   delivery.mockRestore();
-  if (originalAuth === undefined) {
-    delete process.env.DISABLE_HTTP_AUTH;
-  } else {
-    process.env.DISABLE_HTTP_AUTH = originalAuth;
-  }
 });
 
 // Gateway IPC mock — session lifecycle goes through the gateway session

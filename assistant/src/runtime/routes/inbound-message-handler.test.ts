@@ -92,16 +92,6 @@ import { isReactionEvent } from "./inbound-stages/reaction-intercept.js";
 
 const capturedStringSchema = z.string();
 
-const previousAuth = process.env.DISABLE_HTTP_AUTH;
-process.env.DISABLE_HTTP_AUTH = "true";
-afterAll(() => {
-  if (previousAuth === undefined) {
-    delete process.env.DISABLE_HTTP_AUTH;
-  } else {
-    process.env.DISABLE_HTTP_AUTH = previousAuth;
-  }
-});
-
 // A client showing the conversation learns of the deletion through the
 // messages-changed invalidation; capture it rather than opening the SSE hub.
 const publishedConversationIds: string[] = [];
@@ -6404,7 +6394,6 @@ describe("Trusted contacts across channels", () => {
       ) => findActiveSession(channel, filter),
     }));
   });
-  process.env.DISABLE_HTTP_AUTH = "true";
 
   const emitSignalCalls: Array<Record<string, unknown>> = [];
 

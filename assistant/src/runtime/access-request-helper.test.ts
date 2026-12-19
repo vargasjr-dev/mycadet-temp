@@ -16,8 +16,6 @@ import { getObjectProperty } from "../util/object.js";
 // Test isolation: in-memory SQLite via temp directory
 // ---------------------------------------------------------------------------
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 // Track emitNotificationSignal calls
 const emitSignalCalls: Array<Record<string, unknown>> = [];
 let mockEmitResult: {

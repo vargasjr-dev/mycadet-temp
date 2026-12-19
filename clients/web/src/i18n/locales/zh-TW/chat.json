@@ -1245,7 +1245,6 @@
     "ranOnItsOwn": "自動執行",
     "resumed": "中斷後已恢復",
     "scheduledRun": "排程執行",
-    "watchReview": "觀察工作階段回顧",
     "workflowFinished": "工作流程已完成"
   },
   "wakeDetailPanel": {
@@ -1333,28 +1332,6 @@
     "reactionAdded": "{name} 用 {emoji} 回應",
     "reactionRemoved": "{name} 移除了 {emoji} 回應",
     "reactionSomeone": "有人"
-  },
-  "watchRetroSurface": {
-    "doneDiscarded": "未儲存",
-    "doneNotRight": "已標記為有誤",
-    "doneSaved": "技能已儲存",
-    "recommended": "推薦",
-    "back": "上一步",
-    "dontSave": "不儲存",
-    "looksRight": "確認無誤",
-    "next": "下一步",
-    "save": "儲存技能",
-    "skip": "略過",
-    "somethingOff": "有地方不對",
-    "stepCount": "{count, plural, one {# 個步驟} other {# 個步驟}}",
-    "stepQuestion": "問題 {number}",
-    "stepRecap": "回顧",
-    "stepSummary": "儲存",
-    "summarySay": "提示詞",
-    "summarySteps": "步驟",
-    "summaryTitle": "已準備好儲存",
-    "summaryUnanswered": "未設定",
-    "untitledTask": "觀察到的操作"
   },
   "chatsSection": {
     "emptyBody": "開始新的聊天後，它會顯示在這裡。",

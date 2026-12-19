@@ -1,15 +1,8 @@
 import { createServer } from "node:net";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { actorIdentityHeaders } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { APP_VERSION } from "../version.js";
 import {
@@ -95,17 +88,6 @@ describe("daemon-readiness", () => {
 });
 
 describe("DB migration readiness HTTP gate", () => {
-  const previousAuth = process.env.DISABLE_HTTP_AUTH;
-  beforeAll(() => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-  });
-  afterAll(() => {
-    if (previousAuth === undefined) {
-      delete process.env.DISABLE_HTTP_AUTH;
-    } else {
-      process.env.DISABLE_HTTP_AUTH = previousAuth;
-    }
-  });
   let server: RuntimeHttpServer | null = null;
   let port = 0;
 
@@ -135,7 +117,9 @@ describe("DB migration readiness HTTP gate", () => {
     setDbMigrating();
     await startServer();
 
-    const response = await fetch(url("/health"));
+    const response = await fetch(url("/health"), {
+      headers: actorIdentityHeaders,
+    });
     expect(response.status).toBe(200);
 
     const body = jsonObjectSchema.parse(await response.json());
@@ -201,7 +185,9 @@ describe("DB migration readiness HTTP gate", () => {
     setDbMigrating();
     await startServer();
 
-    const response = await fetch(url("/debug/database"));
+    const response = await fetch(url("/debug/database"), {
+      headers: actorIdentityHeaders,
+    });
     expect(response.status).toBe(200);
 
     const body = jsonObjectSchema.parse(await response.json());
@@ -220,7 +206,9 @@ describe("DB migration readiness HTTP gate", () => {
     });
     await startServer();
 
-    const response = await fetch(url("/debug/database"));
+    const response = await fetch(url("/debug/database"), {
+      headers: actorIdentityHeaders,
+    });
     expect(response.status).toBe(200);
 
     const body = jsonObjectSchema.parse(await response.json());

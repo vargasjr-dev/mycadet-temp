@@ -34,7 +34,7 @@ mock.module("../../cloud-identity.js", () => ({
 const { authorizeGuardianStream } = await import("./guardian-pin.js");
 
 const log = getLogger("guardian-pin-test");
-const STREAM_URL = "http://localhost:7830/v1/watch/stream";
+const STREAM_URL = "http://localhost:7830/v1/live-voice";
 
 beforeEach(() => {
   mockFindCadetGuardian = mock(async () => ({

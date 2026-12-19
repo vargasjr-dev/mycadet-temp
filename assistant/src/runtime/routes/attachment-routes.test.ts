@@ -201,13 +201,8 @@ describe("attachment upload — trustedSource flag", () => {
   beforeAll(async () => {
     // Real env gate: the route only honors trustedSource when HTTP auth is
     // disabled (the gateway-fronted deployment posture).
-    process.env.DISABLE_HTTP_AUTH = "true";
     await initializeDb();
   }, 30_000);
-
-  afterAll(() => {
-    delete process.env.DISABLE_HTTP_AUTH;
-  });
 
   beforeEach(() => {
     // Each test uploads a fresh attachment with unique filename; no per-test
@@ -499,7 +494,6 @@ describe("HEIC upload normalization wiring", () => {
 });
 
 mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
   getAssistantDomain: () => "mycadet.bot",
 }));
 mock.module("../../util/image-conversion.js", () => ({

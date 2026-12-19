@@ -211,7 +211,21 @@ export const SttServiceSchema = z
         "BCP-47 language code (e.g. 'en-US', 'hi') or 'multi' for code-switching across languages. Defaults to 'multi'; providers that detect natively ignore it",
       ),
     providers: SttProvidersSchema.default({}),
-    roles: SttRolesSchema.default({}),
+    // Older workspaces may still have a narration override for the retired recorder.
+    roles: z
+      .preprocess((value) => {
+        if (
+          !value ||
+          typeof value !== "object" ||
+          Array.isArray(value) ||
+          !("watch" in value)
+        ) {
+          return value;
+        }
+        const { watch: _retired, ...roles } = value;
+        return roles;
+      }, SttRolesSchema)
+      .default({}),
   })
   .describe(
     "Speech-to-text service configuration -- provider selection, spoken language, and per-provider settings",

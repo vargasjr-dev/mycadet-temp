@@ -61,7 +61,6 @@ const TITLE_KEYS: Record<string, ParseKeys<"chat">> = {
   "background-tool": "wakeCard.commandFinished",
   "memory-retrospective": "wakeCard.memoryReview",
   "memory-retrospective-fork": "wakeCard.memoryReview",
-  "watch-retro": "wakeCard.watchReview",
   "interrupted-turn-resume": "wakeCard.resumed",
   webhook: "wakeCard.incomingEvent",
 };

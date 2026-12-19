@@ -271,18 +271,6 @@ describe("a dropped downstream frame does not end a dictation session", () => {
   });
 });
 
-/**
- * The regression guard for the watch stream's guardian pin.
- *
- * `/v1/watch/stream` opts into `guardian-pin` because it reads the owner's
- * screen. Dictation is the user's own words going to a transcriber and back,
- * so it takes any valid actor, and the shared authorization the two routes
- * share must not quietly acquire the pin on this one's behalf.
- *
- * The mock at the top of this file binds the guardian to a principal none of
- * these tokens carry, so a pin appearing here would turn every upgrade into a
- * 403 and this describe into a wall of failures.
- */
 describe("dictation is not a guardian-only surface", () => {
   test("admits an actor who is not the bound guardian", async () => {
     const req = new Request(
@@ -328,7 +316,7 @@ describe("dictation is not a guardian-only surface", () => {
  * one rejected every managed caller: the socket opened at tunnel and closed at
  * the loopback with an open failure, which the browser saw as a 1014.
  *
- * No guardian cross-check, unlike live voice and watch. Dictation admits any
+ * No guardian cross-check, unlike live voice. Dictation admits any
  * valid actor, and tunnel only mints a token for a user with access to this
  * assistant, which is the same standing an actor token proves.
  */

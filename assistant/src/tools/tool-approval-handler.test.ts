@@ -1646,7 +1646,6 @@ describe("Guardian approval integration", () => {
     riskLevel: string;
   }> = [];
 
-  process.env.DISABLE_HTTP_AUTH = "true";
   process.env.GATEWAY_INTERNAL_URL = "http://localhost:3000";
 
   const sim = createGuardianGatewaySim();

@@ -43,7 +43,7 @@ import { resolveIpcSocketPath } from "./socket-path.js";
  * `injectLocalActorHeader` resolves the IPC caller's identity. Routes that
  * elevate trust gate on `"local"`, so a gateway-proxied remote request must
  * never resolve to `local`, even when it arrives with no verified principal
- * header (e.g. `runtimeProxyRequireAuth` disabled). The
+ * header. The
  * `x-cadet-proxy-server: ipc` marker (forwarded by the gateway, never sent by
  * a direct CLI) distinguishes the two.
  *
@@ -408,7 +408,6 @@ for (const cancelOnDisconnect of [true, false]) {
 }
 
 describe("client listing through IPC", () => {
-  const savedAuth = process.env.DISABLE_HTTP_AUTH;
   const clientListSchema = z.looseObject({
     clients: z.array(z.looseObject({ clientId: z.string() })),
   });
@@ -462,7 +461,6 @@ describe("client listing through IPC", () => {
     spyOn(identity, "findLocalGuardianPrincipalId").mockImplementation(
       async () => fakeLocalPrincipalId,
     );
-    delete process.env.DISABLE_HTTP_AUTH;
     fakeLocalPrincipalId = "guardian-local";
     clearHub();
   });
@@ -470,33 +468,9 @@ describe("client listing through IPC", () => {
   afterEach(() => {
     mock.restore();
     clearHub();
-    if (savedAuth === undefined) {
-      delete process.env.DISABLE_HTTP_AUTH;
-    } else {
-      process.env.DISABLE_HTTP_AUTH = savedAuth;
-    }
   });
 
   describe("assistant clients list over IPC — same-user filter", () => {
-    test("returns same-user clients in non-dev-bypass mode", async () => {
-      registerClient({
-        clientId: "client-self-1",
-        actorPrincipalId: "guardian-local",
-      });
-      registerClient({
-        clientId: "client-self-2",
-        actorPrincipalId: "guardian-local",
-      });
-      registerClient({
-        clientId: "client-other",
-        actorPrincipalId: "other-user",
-      });
-
-      const parsed = clientListSchema.parse(await listClients());
-      const ids = parsed.clients.map((c) => c.clientId).sort();
-      expect(ids).toEqual(["client-self-1", "client-self-2"]);
-    });
-
     test("returns empty when no local guardian principal is bound (fail-closed)", async () => {
       fakeLocalPrincipalId = undefined;
       registerClient({
@@ -506,22 +480,6 @@ describe("client listing through IPC", () => {
 
       const parsed = clientListSchema.parse(await listClients());
       expect(parsed.clients).toEqual([]);
-    });
-
-    test("auth-disabled mode still scopes direct IPC to the local guardian", async () => {
-      process.env.DISABLE_HTTP_AUTH = "true";
-      registerClient({
-        clientId: "client-self",
-        actorPrincipalId: "guardian-local",
-      });
-      registerClient({
-        clientId: "client-other",
-        actorPrincipalId: "other-user",
-      });
-
-      const parsed = clientListSchema.parse(await listClients());
-      const ids = parsed.clients.map((c) => c.clientId).sort();
-      expect(ids).toEqual(["client-self"]);
     });
 
     test("gateway-proxied requests use their actor and fail closed without one", async () => {

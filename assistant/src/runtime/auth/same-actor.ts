@@ -22,7 +22,6 @@
  * result names the failing comparison, while the HTTP 403 stays generic
  * because it can reach a caller who does not own the target client.
  */
-import { isHttpAuthDisabled } from "../../config/env.js";
 import { HostProxyCapability } from "../../types/host-capabilities.js";
 import { getLogger } from "../../util/logger.js";
 import type { AssistantEventHub } from "../assistant-event-hub.js";
@@ -104,17 +103,6 @@ export interface SameActorPersistedArgs {
   targetActorPrincipalId: string | undefined;
   targetClientId?: string;
   op: SameActorOp;
-  /**
-   * Fill-if-missing fallback for dev-bypass deployments: when the PERSISTED
-   * target principal is absent (the request was registered before the SSE
-   * self-heal filled the target client's hub record), re-read the live hub
-   * record. Only consulted when `targetActorPrincipalId` is nullish AND HTTP
-   * auth is disabled. A present persisted value always wins, so a
-   * present-but-mismatched principal still rejects, and JWT-auth deployments
-   * are unaffected. The hub value is set server-side at SSE registration (or
-   * by the self-heal), never from client input.
-   */
-  hubForMissingTarget?: Pick<AssistantEventHub, "getActorPrincipalIdForClient">;
 }
 
 type RejectionReason = "missing_source" | "missing_target" | "mismatch";
@@ -137,10 +125,7 @@ function detectRejection(
   const targetClientId = args.targetClientId;
   const targetActorPrincipalId = isLive(args)
     ? args.hub.getActorPrincipalIdForClient(args.targetClientId)
-    : (args.targetActorPrincipalId ??
-      (isHttpAuthDisabled() && targetClientId
-        ? args.hubForMissingTarget?.getActorPrincipalIdForClient(targetClientId)
-        : undefined));
+    : args.targetActorPrincipalId;
 
   let reason: RejectionReason | undefined;
   if (sourceActorPrincipalId == null) {

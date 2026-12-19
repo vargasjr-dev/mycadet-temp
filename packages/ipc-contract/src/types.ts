@@ -98,41 +98,7 @@ export type CadetCommand =
    * whatever route the app is on. See {@link VOICE_START_REQUEST_TTL_MS}.
    */
   | { kind: "cancelVoiceStart" }
-  /**
-   * Turn a watch session on or off, the way the companion surface's Watch
-   * option asks.
-   *
-   * One command for both edges rather than a start and a stop: the surface
-   * draws a single toggle, and the window that owns the session is the only
-   * side that knows which edge a press is. A press that lands while a session
-   * is running ends that session.
-   *
-   * Like `startVoice`, this does not raise the app. The user reached for a
-   * floating surface precisely because they are working somewhere else, and
-   * here that work is the subject: raising the app would cover the very thing
-   * the session exists to observe.
-   *
-   * `target` is what the session should read, when the press chose one: a
-   * display or a window, as the companion's picker resolved it. Only the start
-   * edge reads it. Absent is the whole screen, which is what a press from a
-   * surface with no picker asks for and what a session always read before
-   * there was one.
-   */
-  | { kind: "toggleWatch"; target?: WatchCaptureTarget }
-  /**
-   * Show the running call what the user is looking at, or stop.
-   *
-   * `target` is what to share, as the companion's picker resolved it: a
-   * display or a window. A command carrying one starts the share, or moves a
-   * running one to the new target; a command carrying none is the stop. The
-   * window holding the session takes frames of the target and hands each to
-   * the session as a `sight_frame`, so the transcript is the record of what
-   * the call was shown.
-   *
-   * Like `toggleWatch`, this does not raise the app: what is shared is the
-   * user's own work, and raising Cadet would cover it.
-   */
-  | { kind: "setScreenShare"; target?: WatchCaptureTarget }
+  | { kind: "setScreenShare"; target?: ScreenShareTarget }
   /**
    * A mark the user has drawn over the surface a call is being shown.
    *
@@ -167,22 +133,6 @@ export type CadetCommand =
        */
       ink: string;
     }
-  /**
-   * Answer the question the surface asks once a watch session's summary is
-   * written: open it now, or not.
-   *
-   * `open: true` is the one press on this surface that deliberately raises the
-   * app, and it is the exception `toggleWatch` above explains: the session is
-   * over, so there is no longer any work of the user's for Cadet to cover, and
-   * a "show me" that left the report where it was would be a promise the
-   * surface cannot keep.
-   *
-   * `open: false` still travels rather than being handled where it was pressed.
-   * The window that holds the session holds the question too, and a dismissal
-   * the surface kept to itself would leave that window waiting on an answer
-   * that already happened, ready to redraw the prompt on the next push.
-   */
-  | { kind: "answerWatchRetro"; open: boolean }
   /** Deliver a pop-out's recovery offer to the main renderer, or clear it. */
   | {
       kind: "setUnplacedDictationOffer";
@@ -1329,15 +1279,6 @@ export const COMPANION_PERCH_HOP = 22;
  */
 export const COMPANION_BASE_MAX_PILL_WIDTH = 400;
 
-/**
- * The width of the card Teach and Share open to pick what to read or show, at
- * the base size.
- *
- * Held here because main sizes the canvas from it. On a row the card sits
- * over the bar and the pill's reach already holds it. On a side dock it
- * stands beside the column, facing the middle of the screen, and the canvas
- * has to reach that far past the column to hold it.
- */
 export const COMPANION_BASE_CAPTURE_PICKER_WIDTH = 460;
 
 /**
@@ -1549,25 +1490,6 @@ export interface CompanionCharacter {
   eyeStyle: string;
   color: string;
 }
-
-/**
- * Where a finished watch session's summary has got to.
- *
- * A session ends the moment the user presses stop, and the account of it does
- * not: the runtime spends a full turn reading the timeline back before there is
- * anything to show. Those are the two states worth a surface, and neither is
- * `watching`, which is over by the time either is true.
- *
- * - `pending`: the turn is running. The surface says so, because a session that
- *   ends into silence reads as one that was thrown away.
- * - `ready`: there is a report to read, and the surface asks whether to open
- *   it.
- *
- * Absent is the resting answer, and covers both ends of the life: no session
- * has finished, or the last one that did was answered, dismissed, or produced
- * nothing to read.
- */
-export type CompanionWatchRetro = "pending" | "ready";
 
 /**
  * Words a dictation produced that the surface is holding out to the user,
@@ -1844,23 +1766,7 @@ export type CompanionPopoverAnswer =
  */
 export type CompanionPopoverView = "row" | "expanded" | "deferred";
 
-/**
- * What a watch session reads, once the user has picked: one display or one
- * window.
- *
- * The two shapes the host can actually capture. A display is named by its
- * `CGDirectDisplayID`, which is what Electron's `Display.id` is on macOS, and a
- * window by its `CGWindowID`, which is what the window server names a window
- * and what a screenshot of one window is taken by. Both travel from the
- * companion's pick to the session's stream and on to the native helper, so the
- * frame drawn around the picked surface and the pixels the session reads are
- * one and the same thing.
- *
- * A browser tab is not one of these. The picker offers tabs, but a tab is
- * captured as the window it is in once the browser has been told to show it,
- * so by the time a target exists the tab has become a window.
- */
-export type WatchCaptureTarget =
+export type ScreenShareTarget =
   | { kind: "display"; displayId: number }
   | { kind: "window"; windowId: number };
 
@@ -2144,7 +2050,7 @@ export interface ShareTargetSnapshot {
 }
 
 /**
- * One frame of a {@link WatchCaptureTarget}, as the helper took it: a JPEG,
+ * One frame of a {@link ScreenShareTarget}, as the helper took it: a JPEG,
  * with the size it was encoded at. Base64 rather than bytes because it
  * crosses the bridge as JSON.
  */
@@ -2154,24 +2060,6 @@ export interface ScreenCaptureFrame {
   height: number;
 }
 
-/**
- * What the companion's picker offers a press of Teach: a display, a window,
- * or a Chrome tab, with what a person needs to tell them apart.
- *
- * Decoration on the {@link WatchCaptureTarget} shapes rather than the target
- * itself, because a list is read and a target is captured: a title and an
- * icon are how the user finds the window, and neither is anything the session
- * needs once it has been found.
- *
- * `index` on a display is its position in the host's list, which is how a
- * display is named to a person ("Screen 2"), since a display id is not. The
- * renderer owns that wording.
- *
- * A tab is named by Chrome's own window id and the tab's index in it, which are
- * the two handles Chrome's scripting interface takes; neither is a window the
- * window server knows. Picking one has the host activate the tab and resolve
- * it to the Chrome window showing it, so the surface never has to know how.
- */
 export type CompanionCaptureSource =
   | {
       kind: "display";
@@ -2252,65 +2140,6 @@ export interface CompanionContext {
    */
   working: boolean;
   /**
-   * Whether a watch session is running, when the publisher knows.
-   *
-   * Optional here, and defaulted in `companionContextSchema`, because a
-   * publisher that runs no watch session has nothing to report, and an omitted
-   * value reads as no session of its running. Publishers that do run sessions
-   * always send it.
-   */
-  watching?: boolean;
-  /**
-   * Where the last session's summary has got to, when the publisher knows.
-   *
-   * Optional for the same reason `watching` is, and answered by the same
-   * window: the runtime reports the retrospective on the assistant's event
-   * stream, which the app's window is subscribed to and the surface's is not.
-   *
-   * See {@link CompanionWatchRetro}. Omitted means there is nothing to say.
-   */
-  watchRetro?: CompanionWatchRetro;
-
-  /**
-   * How many times the running session has read the screen, counted from the
-   * moment it started.
-   *
-   * A count rather than a timestamp: it crosses a process boundary, and two
-   * sides comparing "when" would be two clocks, where comparing "how many"
-   * only ever asks whether the number moved. Reset to zero by the session that
-   * owns it, so a fresh session never inherits the last one's total and its
-   * first read is unambiguously its first.
-   *
-   * Optional and defaulted for the same reason {@link CompanionContext.watching}
-   * is: a publisher with no session to report says nothing, and zero reads is
-   * the truthful reading of silence.
-   */
-  captureCount?: number;
-  /**
-   * What the running session is reading, when it was started on a pick.
-   *
-   * Published by the window that owns the session rather than remembered by
-   * main from the press, for the reason `watching` is: the press is a request
-   * and this is what the session actually did with it. A session started with
-   * no pick, or on an assistant too old to honour one, reads the whole screen
-   * and reports nothing here, so the frame main draws follows the read and not
-   * the wish.
-   */
-  captureTarget?: WatchCaptureTarget;
-  /**
-   * Whether a session started from this window can be told what to read.
-   *
-   * The assistant the session would run on has to understand a target on its
-   * stream, and only this window knows that assistant's version. The surface
-   * offers the picker on a positive answer and starts the whole-screen session
-   * it always started on anything else, so a pick is never taken from a user
-   * that nothing downstream could honour.
-   *
-   * Optional and defaulted to false, the bargain `watching` makes: a publisher
-   * that does not say is one whose sessions cannot be aimed.
-   */
-  watchTargets?: boolean;
-  /**
    * What the running call is being shown, while the user shares a display or
    * a window with it. Absent when nothing is shared.
    *
@@ -2319,7 +2148,7 @@ export interface CompanionContext {
    * request, and this is what the session did with it, so the surface draws
    * the share as on only once frames can flow to a session that takes them.
    */
-  screenShare?: WatchCaptureTarget;
+  screenShare?: ScreenShareTarget;
   /**
    * Which conversation the running call belongs to, while one is sharing.
    *
@@ -2333,12 +2162,6 @@ export interface CompanionContext {
    * conversation with nothing to own.
    */
   callConversationId?: string;
-  /**
-   * Whether the call in this window can be shown the screen at all: a session
-   * is running and its assistant understands the frame. The surface offers
-   * the share on a positive answer and nothing on anything else, the bargain
-   * `watchTargets` makes.
-   */
   screenShareEnabled?: boolean;
   /**
    * What a dictation started from the keyboard has got to, when one is running.
@@ -2381,67 +2204,8 @@ export interface CompanionContext {
    * bar draws its voice chevron. Absent is a publisher that predates it.
    */
   voicesPickable?: boolean;
-  /**
-   * How many taps of the voice key landed while an introduction was running,
-   * since the publishing window loaded.
-   *
-   * Raw key edges reach only the window that claimed the binding, which is
-   * never the surface's, so a tap is invisible to the one surface that has
-   * anything to say about it: the introduction, which draws the key and asks
-   * for it to be pressed.
-   *
-   * That introduction is the only reader, so the publisher counts only while
-   * one is staged and this number stands still the rest of the time. A key that
-   * is also the globe key would otherwise spend the life of the install
-   * rebuilding this payload for a surface with nothing to do with it.
-   *
-   * A running count rather than an event, the way `captureCount` is, and for
-   * the same reason: a number that goes up is the only shape that survives the
-   * crossing and still says "that was another one" to a renderer that repaints
-   * on its own schedule. Never reset, so a reader measuring taps since some
-   * moment of its own subtracts the value it saw then, which is also what lets
-   * a second run open on the total the first one left standing.
-   *
-   * Optional and defaulted, the bargain `captureCount` makes: a publisher that
-   * reports no taps has reported none.
-   */
   voiceKeyTaps?: number;
-  /**
-   * Presses of a call shortcut made while the introduction was asking for one,
-   * counted by the window that armed it, since the publishing window loaded.
-   *
-   * The same errand `voiceKeyTaps` runs, for the other half of the run. Three
-   * of its beats draw a call control beside the chord that reaches it, and a
-   * chord reaches only the window that armed the binding, which is never the
-   * surface's. So the press is counted here and the card is told.
-   *
-   * Counted only while one of those beats is up, which is also the only time
-   * anything is armed to hear a press: the binding takes Option+S off the
-   * desktop while it is up, so it is held for exactly as long as a card is
-   * asking for it. Nothing acts on the press. The beat draws a demonstration
-   * rather than a call, so the chord lights the card and does nothing else,
-   * exactly as a tap of the voice key does.
-   *
-   * A running count rather than an event, for the reason `voiceKeyTaps` is: a
-   * number that goes up is the only shape that survives the crossing and still
-   * says "that was another one" to a renderer repainting on its own schedule.
-   *
-   * Optional and defaulted, the bargain `captureCount` makes.
-   */
   introChordPresses?: number;
-  /**
-   * Which control the last of those presses was for, while there has been one.
-   *
-   * Published with the count rather than beside it, the way `captureTarget`
-   * travels with `captureCount`: the two are one fact about one press, and a
-   * count that arrived a push apart from the control it belongs to would light
-   * a chip for a chord the user pressed on some other card. The card reads it
-   * as the press's address and ignores a step in the count that is not for the
-   * beat it is drawing.
-   *
-   * Absent until a press has been made, which is a publisher that has counted
-   * none.
-   */
   introChordControl?: CompanionIntroCallControl;
 }
 
@@ -2799,38 +2563,6 @@ export interface CompanionSurfaceState {
    * {@link CompanionContext.working}.
    */
   working: boolean;
-  /**
-   * Whether a watch session is running, from the toggle until it ends.
-   *
-   * Pushed by the window that owns the session for the same reason
-   * {@link CompanionSurfaceState.working} is: the session lives in the app's
-   * window and the surface is only where it was asked for. Held here rather
-   * than kept in the surface's own renderer for the same reason the turns are,
-   * and with more riding on it: the surface can reload mid-session, and a
-   * screen being read with nothing on screen saying so is a capture the user
-   * has no way to stop.
-   *
-   * Optional, and absence means not watching. Read it as `watching === true`
-   * rather than for truthiness: every state that is not a positive answer is
-   * the answer "no session", including a state pushed by a main process that
-   * tracks no watch sessions. The same bargain `companion-window.ts` makes for
-   * the surface flag, and for the same reason: not knowing has to read as not
-   * running, because the alternative is drawing a capture indicator over a
-   * machine that is not being captured.
-   */
-  watching?: boolean;
-  /**
-   * Where the last session's summary has got to, as the window that ran it
-   * last reported. See {@link CompanionWatchRetro}.
-   *
-   * Held here rather than in the surface's own renderer for the reason the
-   * turns are: the retrospective runs long enough that the surface can reload
-   * inside it, and a prompt that came back empty would be a question the user
-   * was asked and then never got to answer.
-   *
-   * Optional, and absence means there is nothing to draw.
-   */
-  watchRetro?: CompanionWatchRetro;
   /** Cadet's version of a dictation another app pasted, while offered. */
   dictationOffer?: CompanionDictationOffer;
   /**
@@ -2844,61 +2576,11 @@ export interface CompanionSurfaceState {
   popoverView?: CompanionPopoverView;
 
   /**
-   * How many screen reads the running session has taken, from the window that
-   * owns it. See {@link CompanionContext.captureCount}.
-   *
-   * {@link CompanionSurfaceState.watching} says a session is open, which is a
-   * state that holds for minutes; this is what lets the surface mark the
-   * discrete moments inside it. Each increment is one read that reached the
-   * runtime's timeline, so a surface may treat a step in this number as proof
-   * the screen was read and the flat stretches between as proof it was not.
-   *
-   * Optional, and absence reads as no reads yet, the same bargain
-   * {@link CompanionSurfaceState.watching} makes with absence.
-   */
-  captureCount?: number;
-  /**
-   * What the running session is reading, as the window that owns it reported.
-   * See {@link CompanionContext.captureTarget}. Absent is the whole screen.
-   */
-  captureTarget?: WatchCaptureTarget;
-  /**
-   * Whether a press of Teach may offer a choice of what to read. See
-   * {@link CompanionContext.watchTargets}. Read it as `watchTargets === true`,
-   * the way `watching` is read: a shell or a window that never said is one
-   * whose sessions read the whole screen.
-   */
-  watchTargets?: boolean;
-  /**
    * See {@link CompanionContext.screenShare}. Absent is nothing shared, on
    * every shell including one that predates the field.
    */
-  screenShare?: WatchCaptureTarget;
-  /**
-   * See {@link CompanionContext.screenShareEnabled}. Read it as
-   * `screenShareEnabled === true`, for the reason `watchTargets` is read that
-   * way: the control this decides starts capturing the user's screen.
-   */
+  screenShare?: ScreenShareTarget;
   screenShareEnabled?: boolean;
-  /**
-   * Whether the frame around the shared surface is taking the mouse, so the
-   * user can draw on what they are showing.
-   *
-   * The one thing on this state main owns outright rather than passes on. It
-   * is a fact about a window main opened and main makes click-through, and
-   * the two windows that read it read it for opposite reasons: the frame
-   * because it is the one drawing, and the pill because it draws the control
-   * that turned it on. A mode either of them kept for itself would be a mode
-   * the other could disagree with.
-   *
-   * Never on without a share, and lowered by main when one ends: a screen
-   * that has stopped being shown is a screen the user's clicks belong to.
-   *
-   * Read it as `annotating === true`, for the reason `watching` is read that
-   * way: a shell that predates the field is one whose frame takes no mouse,
-   * and a control drawn held down over a frame that is not would be a lie
-   * about where the next click goes.
-   */
   annotating?: boolean;
   /**
    * What a press on the frame draws while `annotating`: the pointer's path or
@@ -2912,21 +2594,6 @@ export interface CompanionSurfaceState {
    */
   annotationTool?: CompanionAnnotationTool;
 
-  /**
-   * How many times the user has cleared the shared surface from the pill.
-   *
-   * A running count rather than an event, the way `captureCount` is. The
-   * frame's drawing layer holds the user's own ink and main never sees it,
-   * so a press on the pill reaches that ink only on the state everything
-   * else reaches it on. A step in the number is one clear. The value a
-   * window mounts with is history, since main replays its state into a
-   * window it has just opened, and a layer that dropped its ink on the
-   * replay would be clearing for a press made before it existed.
-   *
-   * The assistant's marks need no such signal: main holds those and takes
-   * them down itself. Absent on a shell that predates the control, which
-   * reads as no clears yet.
-   */
   marksCleared?: number;
 
   /**
@@ -2983,20 +2650,6 @@ export interface CompanionSurfaceState {
    * that only shows itself on hover is a live microphone the user cannot see.
    */
   call: VoiceActivityState | null;
-  /**
-   * Whether Talk has been pressed and no session has answered it yet.
-   *
-   * The press leaves the surface at once and the session it asks for opens in
-   * the app's window, behind whatever the user is working in, after a network
-   * round trip. Without this the pill draws nothing across that wait, and a
-   * press that changes nothing on screen reads as a press that did nothing.
-   * Main sets it on the press and clears it when the session's `start`
-   * arrives, when the window asked declines by sending `end` with no session
-   * running, when the user ends the dial from the pill, or after a bound.
-   *
-   * Optional, and absence means not dialing, the bargain
-   * {@link CompanionSurfaceState.watching} makes with absence.
-   */
   dialing?: boolean;
   /**
    * The assistant's avatar as a base64 PNG, or `undefined` when there is none.
@@ -3016,32 +2669,7 @@ export interface CompanionSurfaceState {
    * renderer never has to decide whether a run is due.
    */
   intro: CompanionIntroBeat | null;
-  /**
-   * Taps of the voice key, counted by the window that holds the binding while
-   * an introduction is running. See {@link CompanionContext.voiceKeyTaps}.
-   *
-   * What the introduction's drawn keycap answers with: the beat asks for the
-   * real key, and a step in this number is the only evidence this window has
-   * that the user pressed it. Outside a run nothing steps it, since the card is
-   * the only thing that ever asked.
-   *
-   * Optional, and absence reads as no taps, the same bargain
-   * {@link CompanionSurfaceState.captureCount} makes with absence.
-   */
   voiceKeyTaps?: number;
-  /**
-   * Presses of a call shortcut, counted by the window that armed the binding
-   * while the introduction was asking for one. See
-   * {@link CompanionContext.introChordPresses}.
-   *
-   * What the three call beats' shortcut chips answer with: the card draws the
-   * chord beside the button it belongs to, and a step in this number is the
-   * only evidence this window has that the user pressed it. Outside those
-   * beats nothing is armed, so nothing steps it.
-   *
-   * Optional, and absence reads as no presses, the bargain
-   * {@link CompanionSurfaceState.captureCount} makes.
-   */
   introChordPresses?: number;
   /**
    * Which control that last press was for. See

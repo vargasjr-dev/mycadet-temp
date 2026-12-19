@@ -2,19 +2,10 @@
  * `/v1/stt/stream`: the client's dictation audio, proxied to the runtime's
  * streaming transcriber.
  *
- * The token gate and the frame pump are `runtime-audio-stream.ts`'s, shared
- * with the watch stream next door, so the two client-facing audio proxies
- * cannot drift on what a valid caller looks like. Where they deliberately do
- * differ is who may open one: watch is guardian-only and pins the upgrade to
- * the binding, and dictation takes any valid actor, which is why that pin is a
- * route opt-in rather than part of the shared gate.
- *
  * A cloud assistant is reached through tunnel, which validates the browser's
  * own token and attests the caller to the bridge; there is no edge JWT on that
  * path to validate. So a tunnel-attested caller with the bridge proof is
- * admitted here the way live voice and watch admit one, minus their guardian
- * check: tunnel only mints a token for a user with access to this assistant,
- * which is the same standing an actor token proves.
+ * admitted with proof of access to this assistant.
  *
  * The rest of what is this route's own is the query it accepts and carries
  * upstream.
@@ -70,12 +61,7 @@ export function handleSttStreamWs(
   req: Request,
   server: Server<unknown>,
 ): Response | undefined {
-  // Any valid actor, deliberately. Dictation is the user's own words going
-  // to a transcriber and back; it is not a guardian-only surface, and the
-  // watch stream's `guardian-pin` check is exactly what this route does not
-  // want.
-  //
-  // The tunnel path first, as live voice and watch take it. A direct
+  // Dictation accepts any admitted actor.
   // request to a reachable gateway can spoof the X-Tunnel-* names but cannot
   // know the bridge proof, and an attestation without the proof falls
   // through to the token gate rather than being trusted.

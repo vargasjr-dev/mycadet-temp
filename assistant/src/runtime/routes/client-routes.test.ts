@@ -4,7 +4,6 @@
  * GET /v1/clients (list_clients) applies a same-user filter to listings:
  * - Caller sees only clients owned by their `actorPrincipalId`.
  * - Clients with no stored `actorPrincipalId` are filtered out (fail-closed).
- * - Ownership filtering also applies when HTTP authentication is disabled.
  *
  * POST /v1/clients/presence (report_client_presence) records presence keyed
  * off the `x-cadet-client-id` header, and applies the same ownership posture:
@@ -30,12 +29,7 @@ import * as historyStore from "../../persistence/client-connection-events-store.
 
 // ── Module mocks (must be set up before importing the route) ──────────────
 
-let fakeHttpAuthDisabled = false;
-
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => fakeHttpAuthDisabled,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
+mock.module("../../config/env.js", () => ({}));
 
 // ── Real imports (after mocks) ────────────────────────────────────────────
 
@@ -86,7 +80,6 @@ function registerClient(args: {
 
 describe("list_clients route — same-user filter", () => {
   beforeEach(() => {
-    fakeHttpAuthDisabled = false;
     clearHubClients(assistantEventHub);
   });
 
@@ -148,26 +141,6 @@ describe("list_clients route — same-user filter", () => {
     expect(result.clients).toEqual([]);
   });
 
-  test("auth-disabled mode still filters by caller", async () => {
-    fakeHttpAuthDisabled = true;
-    registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
-    registerClient({ clientId: "client-B1", actorPrincipalId: "user-B" });
-    registerClient({
-      clientId: "client-noprincipal",
-      actorPrincipalId: undefined,
-    });
-
-    const handler = findHandler("list_clients");
-    const result = listClientsResponseSchema.parse(
-      await handler({
-        headers: { "x-cadet-actor-principal-id": "user-A" },
-      }),
-    );
-
-    const ids = result.clients.map((c) => c.clientId).sort();
-    expect(ids).toEqual(["client-A1"]);
-  });
-
   test("includes a degraded flag (false for a freshly connected client)", async () => {
     registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
 
@@ -185,7 +158,6 @@ describe("list_clients route — same-user filter", () => {
 
 describe("report_client_presence route", () => {
   beforeEach(() => {
-    fakeHttpAuthDisabled = false;
     clearHubClients(assistantEventHub);
   });
 
@@ -297,44 +269,6 @@ describe("report_client_presence route", () => {
     ).toBeUndefined();
   });
 
-  test("dev-bypass mode records presence without an ownership check", () => {
-    fakeHttpAuthDisabled = true;
-    registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
-
-    const handler = findHandler("report_client_presence");
-    const result = presenceResponseSchema.parse(
-      handler({
-        headers: {
-          "x-cadet-client-id": "client-A1",
-          "x-cadet-actor-principal-id": "user-B",
-        },
-        body: { state: "idle" },
-      }),
-    );
-
-    expect(result).toEqual({ recorded: true });
-    expect(assistantEventHub.getClientById("client-A1")?.presence?.state).toBe(
-      "idle",
-    );
-  });
-
-  test("dev-bypass mode returns recorded false for an unconnected client", () => {
-    fakeHttpAuthDisabled = true;
-
-    const handler = findHandler("report_client_presence");
-    const result = presenceResponseSchema.parse(
-      handler({
-        headers: {
-          "x-cadet-client-id": "client-gone",
-          "x-cadet-actor-principal-id": "user-A",
-        },
-        body: { state: "idle" },
-      }),
-    );
-
-    expect(result).toEqual({ recorded: false });
-  });
-
   test("throws BadRequestError when the client-id header is missing", () => {
     const handler = findHandler("report_client_presence");
 
@@ -368,7 +302,6 @@ describe("report_client_presence route", () => {
 
 describe("report_web_presence route", () => {
   beforeEach(() => {
-    fakeHttpAuthDisabled = false;
     clearHubClients(assistantEventHub);
   });
 
@@ -483,24 +416,6 @@ describe("report_web_presence route", () => {
     expect(
       assistantEventHub.getClientById("client-noprincipal")?.webPresence,
     ).toBeUndefined();
-  });
-
-  test("dev-bypass mode records presence without an ownership check", () => {
-    fakeHttpAuthDisabled = true;
-    registerWebClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
-
-    const handler = findHandler("report_web_presence");
-    const result = presenceResponseSchema.parse(
-      handler({
-        headers: {
-          "x-cadet-client-id": "client-A1",
-          "x-cadet-actor-principal-id": "user-B",
-        },
-        body: { visible: true, focusedConversationId: "conv-1" },
-      }),
-    );
-
-    expect(result).toEqual({ recorded: true });
   });
 
   test("throws BadRequestError when the client-id header is missing", () => {

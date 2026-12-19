@@ -51,7 +51,7 @@ export interface SttConfigShape {
  *
  * The catalog guard (`i18n/catalogs.test.ts`) decides a key is dead copy by
  * searching source text for it quoted, so a key assembled from a template
- * literal reads as unreferenced and the five role labels would be deleted as
+ * literal reads as unreferenced and the role labels would be deleted as
  * orphans. Writing them out also means a role the daemon adds later renders
  * its raw id instead of a missing-key placeholder.
  */
@@ -60,7 +60,6 @@ const ROLE_LABEL_KEYS = {
   dictation: "sttRoleOverrides.role.dictation",
   liveVoice: "sttRoleOverrides.role.liveVoice",
   telephony: "sttRoleOverrides.role.telephony",
-  watch: "sttRoleOverrides.role.watch",
 } as const;
 
 /** A consumer whose provider differs from the global one. */

@@ -44,7 +44,7 @@ import type {
   ConnectivityState,
   ScreenCaptureFrame,
   ShareTargetSnapshot,
-  WatchCaptureTarget,
+  ScreenShareTarget,
   DeepLink,
   DictationOverlayHitRegion,
   DictationOverlayMessage,
@@ -623,41 +623,7 @@ export interface CadetBridge {
      * the session itself, on `onState`.
      */
     startVoice(): void;
-    /**
-     * Turn the session that reads the screen on or off, which is what Watch
-     * does.
-     *
-     * One call for both edges, the way the `toggleWatch` command is: the
-     * surface draws a single control and the window holding the session is the
-     * only side that knows which edge a press is. What comes back is `watching`
-     * on `onState`.
-     *
-     * `pick` is the row of the picker the start edge came from, when it came
-     * from one. Main resolves a tab to the window showing it and hands the
-     * result to the session as its target; what comes back is `captureTarget`
-     * on `onState`, and the frame main draws around it.
-     */
-    toggleWatch(pick?: CompanionCapturePick): void;
-    /**
-     * What a session could read right now: the displays, the Chrome tabs, and
-     * the windows on screen, for the picker Teach opens.
-     *
-     * Listed on demand rather than pushed, because the desktop changes under
-     * every push and the list is only worth anything at the moment it is drawn.
-     * Absent on a shell that predates the picker, which the surface reads as
-     * having nothing to offer and starts the whole-screen session instead.
-     */
     listCaptureSources?(): Promise<CompanionCaptureSources>;
-    /**
-     * Show the running call a display, a window or a Chrome tab, or stop.
-     *
-     * `pick` is the row of the picker the press came from; a press with none
-     * is the stop. Main resolves a tab the way `toggleWatch` does and hands
-     * the target to the window holding the session as the `setScreenShare`
-     * command; what comes back is `screenShare` on `onState`. Absent on a
-     * shell that predates the share, which the surface reads as having
-     * nothing to offer.
-     */
     setScreenShare?(pick?: CompanionCapturePick): void;
     /**
      * Turn the frame around the shared surface into something the user can
@@ -745,7 +711,7 @@ export interface CadetBridge {
      * Screen Recording is not granted.
      */
     captureScreen?(
-      target: WatchCaptureTarget,
+      target: ScreenShareTarget,
     ): Promise<ScreenCaptureFrame | null>;
     /**
      * The controls `target` offers to be pointed at, from its accessibility
@@ -754,7 +720,7 @@ export interface CadetBridge {
      * predates it.
      */
     shareTargets?(
-      target: WatchCaptureTarget,
+      target: ScreenShareTarget,
     ): Promise<ShareTargetSnapshot | null>;
     /**
      * A frame of `target` has reached the call, so the assistant has now been
@@ -770,7 +736,7 @@ export interface CadetBridge {
      * Only the window holding the session knows the frame arrived, which is
      * why this comes from the renderer rather than being settled in main.
      */
-    sharedFrame?(target: WatchCaptureTarget): void;
+    sharedFrame?(target: ScreenShareTarget): void;
     /**
      * A preview of one row of the picker, as a JPEG data URL, for the tile
      * that row is drawn as.
@@ -787,16 +753,7 @@ export interface CadetBridge {
      * has been shown, and showing it to draw a picker would move the user's
      * browser under them.
      */
-    captureSourceThumbnail?(target: WatchCaptureTarget): Promise<string | null>;
-    /**
-     * Answer the summary question a finished watch session leaves on the
-     * surface: open the report now, or not.
-     *
-     * See the `answerWatchRetro` command. Both answers travel, because the
-     * window that ran the retrospective is the one holding the question; what
-     * comes back either way is `watchRetro` going absent on `onState`.
-     */
-    answerWatchRetro(open: boolean): void;
+    captureSourceThumbnail?(target: ScreenShareTarget): Promise<string | null>;
     /**
      * Answer the offer a dictation's words are standing on, naming the offer
      * the card was drawn against. See the `answerDictationOffer` command;

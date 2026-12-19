@@ -8,16 +8,6 @@ import assert from "node:assert/strict";
  */
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-// ── Module mocks ─────────────────────────────────────────────────────
-
-process.env.DISABLE_HTTP_AUTH = "true";
-
-// local-actor-identity reads the contacts table; stub it to a passthrough so
-// the resolver returns whatever header value the test provides.
-mock.module("../local-actor-identity.js", () => ({
-  resolveActorPrincipalIdForLocalGuardian: (raw: string | undefined) => raw,
-}));
-
 // Use the real pending-interactions module for the guard check.
 const pendingInteractions = await import("../pending-interactions.js");
 

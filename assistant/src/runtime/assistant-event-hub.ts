@@ -498,65 +498,6 @@ export class AssistantEventHub {
   }
 
   /**
-   * Whether the connection identified by `connectionId` is still an active
-   * client subscription that carries no `actorPrincipalId`.
-   *
-   * Drives the retrying SSE self-heal (`sse-actor-principal-heal.ts`): the loop
-   * re-checks before each attempt so it stops as soon as the connection closes,
-   * is replaced by a reconnect, or gets a principal from any path. Returns
-   * `false` for an unknown, inactive, or process-type connection.
-   */
-  needsActorPrincipalHeal(connectionId: string): boolean {
-    for (const entry of this.subscribers) {
-      if (entry.connectionId !== connectionId) {
-        continue;
-      }
-      return (
-        entry.active &&
-        entry.type === "client" &&
-        entry.actorPrincipalId == null
-      );
-    }
-    return false;
-  }
-
-  /**
-   * Fill a missing `actorPrincipalId` on a live client subscription.
-   *
-   * Used by the SSE dev-bypass self-heal: when the guardian-delivery cache is
-   * cold at subscribe time, the registration lands without a principal; the
-   * route resolves it async and patches the record here. Keyed by
-   * `connectionId` (not clientId) so a reconnect race cannot patch the
-   * subscription that replaced the one being healed. No-op when the
-   * connection is gone or already carries a principal: this only fills a
-   * missing value, never overwrites one. The value must come from the
-   * daemon's own server-side guardian lookup, never from client input.
-   */
-  fillClientActorPrincipalId(
-    connectionId: string,
-    actorPrincipalId: string,
-  ): void {
-    for (const entry of this.subscribers) {
-      if (entry.connectionId !== connectionId) {
-        continue;
-      }
-      if (
-        !entry.active ||
-        entry.type !== "client" ||
-        entry.actorPrincipalId != null
-      ) {
-        return;
-      }
-      entry.actorPrincipalId = actorPrincipalId;
-      log.info(
-        { clientId: entry.clientId, connectionId },
-        "filled missing actorPrincipalId for client subscription",
-      );
-      return;
-    }
-  }
-
-  /**
    * Returns true when at least one active subscriber would receive the given
    * event based on the same conversation matching rules as publish().
    */

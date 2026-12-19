@@ -3,17 +3,12 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
 let mockGuardians: GuardianDelivery[] | null = null;
-let authDisabled = false;
 
 mock.module("../../contacts/guardian-delivery-reader.js", () => ({
   getGuardianDelivery: async () => mockGuardians,
   // Real active-status selector so the auth gate enforces status==="active".
   guardianForChannel: (list: GuardianDelivery[], channelType: string) =>
     list.find((g) => g.channelType === channelType && g.status === "active"),
-}));
-
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => authDisabled,
 }));
 
 import { requireBoundGuardian } from "./require-bound-guardian.js";
@@ -44,7 +39,6 @@ function guardian(principalId: string): GuardianDelivery {
 describe("requireBoundGuardian", () => {
   beforeEach(() => {
     mockGuardians = null;
-    authDisabled = false;
   });
 
   test("admits the bound guardian", async () => {
@@ -86,12 +80,5 @@ describe("requireBoundGuardian", () => {
     const result = await requireBoundGuardian(ctx("cadet-principal-abc"));
     expect(result).not.toBeNull();
     expect(result!.status).toBe(403);
-  });
-
-  test("dev bypass admits when auth is disabled", async () => {
-    authDisabled = true;
-    mockGuardians = null;
-    const result = await requireBoundGuardian(ctx(undefined));
-    expect(result).toBeNull();
   });
 });

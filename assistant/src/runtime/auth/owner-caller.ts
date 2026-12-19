@@ -10,7 +10,6 @@
  * headers.
  */
 
-import { isHttpAuthDisabled } from "../../config/env.js";
 import {
   getGuardianDelivery,
   getGuardianDeliveryFresh,
@@ -72,17 +71,10 @@ export async function matchesBoundGuardian(
  *
  * Both transports derive the identity headers from verified auth and strip any
  * inbound copy, so neither can be spoofed by the caller.
- *
- * The auth-disabled bypass mirrors `requireBoundGuardian` and `enforcePolicy`:
- * when the daemon is not enforcing its own auth, it is sitting behind something
- * that is, and every gate in the process defers to that uniformly.
  */
 export async function isOwnerCaller(
   headers?: Record<string, string>,
 ): Promise<boolean> {
-  if (isHttpAuthDisabled()) {
-    return true;
-  }
   if (headers?.["x-cadet-principal-type"] === "local") {
     return true;
   }

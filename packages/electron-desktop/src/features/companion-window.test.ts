@@ -369,9 +369,9 @@ const picksResolved: unknown[] = [];
 // server, none of which exist here. What this file holds is what main does
 // with the answers: where it puts the frame, and what it dispatches.
 /** The resolution itself, swappable so a case can hold one open. */
-let resolvedPickAsync: (pick: unknown) => Promise<typeof resolvedPick> = async (
-  pick,
-) => {
+const resolvedPickAsync: (
+  pick: unknown,
+) => Promise<typeof resolvedPick> = async (pick) => {
   picksResolved.push(pick);
   return resolvedPick;
 };
@@ -427,7 +427,7 @@ let targetElements: {
 
 mock.module("./companion-capture-sources", () => ({
   listCaptureSources: async () => listedSources,
-  resolveCapturePick: (pick: unknown) => resolvedPickAsync(pick),
+  resolveCapturePick: resolvedPickAsync,
   captureTargetFrame: async (
     target: unknown,
     onError?: (err: unknown) => void,
@@ -559,11 +559,6 @@ mock.module("../main-window", () => ({
   },
 }));
 
-/**
- * The display's edge glow, which main opens for a watch session and closes
- * after it. Kept apart from the surface so a push to both is two sends on two
- * windows, and so a case can see the light come on and go out.
- */
 type GlowWindow = {
   bounds: { x: number; y: number; width: number; height: number };
   closed: boolean;
@@ -735,12 +730,6 @@ mock.module("../avatar", () => ({
   onAvatarChange: () => () => {},
 }));
 
-/**
- * The evaluated flags the app's window writes into settings, which is where
- * main reads both the surface's own flag and Watch's. Mutable, because the
- * whole point of reading them from settings is that they land after launch and
- * can move again while the app runs.
- */
 const flags: Record<string, boolean> = { "companion-surface": true };
 
 /** Main's `featureFlags` listeners, so a case can fire a targeting change. */
@@ -1178,10 +1167,6 @@ describe("the surface a call takes", () => {
     expect(centre()).toEqual(bottomCentre);
   });
 
-  /**
-   * A call is a microphone, not a screen: the frame around the display is
-   * the watch session's, and a call alone leaves it dark.
-   */
   test("does not light the display's edge", () => {
     send("cadet:companion:startVoice");
     send("cadet:voiceActivity:start", START);
@@ -1729,402 +1714,6 @@ describe("glideProgress", () => {
       expect(now).toBeGreaterThan(last);
       last = now;
     }
-  });
-});
-
-/**
- * The display's edge, lit while a watch session reads it: the whole screen
- * says it is being read, the way a shared screen is framed.
- */
-describe("the light a watch session puts on the display", () => {
-  const SCREEN = { x: 0, y: 0, width: 1440, height: 900 };
-
-  beforeEach(() => {
-    mainWindowOpen = true;
-    send("cadet:companion:setContext", context({ watching: false }));
-  });
-
-  test("comes on with the session", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    expect(glow).not.toBeNull();
-    expect(glow?.bounds).toEqual(SCREEN);
-  });
-
-  test("sits under the surface", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    expect(glow?.level).toEqual(["floating", -1]);
-  });
-
-  test("is told what the surface is told", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    glowPushes.length = 0;
-    send(
-      "cadet:companion:setContext",
-      context({ watching: true, captureCount: 2 }),
-    );
-    expect(glowPushes.at(-1)?.captureCount).toBe(2);
-  });
-
-  test("goes out with the session", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    send("cadet:companion:setContext", context({ watching: false }));
-    expect(glow).toBeNull();
-  });
-
-  test("stays dark for a context that says nothing about a session", () => {
-    send("cadet:companion:setContext", context({}));
-    expect(glow).toBeNull();
-  });
-
-  /**
-   * The window that owns the session is gone, so nothing is reading the
-   * screen, whatever the last push said.
-   */
-  test("goes out when the window holding the session is destroyed", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    mainWindowOpen = false;
-    fireVisibilityChange();
-    expect(glow).toBeNull();
-  });
-
-  test("stays lit through a call", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    send("cadet:companion:startVoice");
-    send("cadet:voiceActivity:start", START);
-    expect(glow).not.toBeNull();
-    send("cadet:voiceActivity:end");
-    expect(glow).not.toBeNull();
-    send("cadet:companion:setContext", context({ watching: false }));
-  });
-
-  /**
-   * A session started on a pick frames exactly what it reads. The display
-   * by its id, wherever the surface happens to be; the window by its bounds,
-   * asked of the helper and asked again as it moves.
-   */
-  test("frames the picked display rather than the surface's", () => {
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        captureTarget: { kind: "display", displayId: 2 },
-      }),
-    );
-    expect(glow?.bounds).toEqual({ x: 1440, y: 0, width: 1920, height: 1080 });
-  });
-
-  test("is allowed to cover the menu bar, so it is the whole display", () => {
-    // macOS holds a window to the work area unless told otherwise, and a
-    // frame a menu bar short of the display draws every fraction measured
-    // against the display's picture low by that much.
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        captureTarget: { kind: "display", displayId: 2 },
-      }),
-    );
-    expect(glowOptions?.enableLargerThanScreen).toBe(true);
-  });
-
-  test("is placed again when the picked display changes shape", () => {
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        captureTarget: { kind: "display", displayId: 2 },
-      }),
-    );
-    displays[1] = {
-      ...displays[1],
-      bounds: { x: 1440, y: 0, width: 1080, height: 1920 },
-    };
-    fireDisplayEvent("display-metrics-changed");
-    expect(glow?.bounds).toEqual({ x: 1440, y: 0, width: 1080, height: 1920 });
-  });
-
-  test("is placed again with the surface hidden", () => {
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        captureTarget: { kind: "display", displayId: 2 },
-      }),
-    );
-    companionOpen = false;
-    displays[1] = {
-      ...displays[1],
-      bounds: { x: 1440, y: 0, width: 1080, height: 1920 },
-    };
-    fireDisplayEvent("display-metrics-changed");
-    expect(glow?.bounds).toEqual({ x: 1440, y: 0, width: 1080, height: 1920 });
-  });
-
-  test("falls back to the surface's display for one that is gone", () => {
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        captureTarget: { kind: "display", displayId: 99 },
-      }),
-    );
-    expect(glow?.bounds).toEqual(SCREEN);
-  });
-
-  test("frames the picked window where the helper says it is", async () => {
-    windowBounds = { x: 200, y: 120, width: 800, height: 600 };
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        captureTarget: { kind: "window", windowId: 4242 },
-      }),
-    );
-    await Bun.sleep(0);
-    expect(boundsAsked).toEqual([4242]);
-    expect(glow?.bounds).toEqual({ x: 200, y: 120, width: 800, height: 600 });
-    send("cadet:companion:setContext", context({ watching: false }));
-  });
-
-  test("hides the frame while the picked window is off screen", async () => {
-    windowBounds = { x: 200, y: 120, width: 800, height: 600 };
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        captureTarget: { kind: "window", windowId: 4242 },
-      }),
-    );
-    await Bun.sleep(0);
-    drawFrame();
-    expect(glow?.visible).toBe(true);
-    // Minimized: the helper no longer lists it.
-    windowBounds = null;
-    await Bun.sleep(300);
-    expect(glow).not.toBeNull();
-    expect(glow?.visible).toBe(false);
-    // And back.
-    windowBounds = { x: 10, y: 20, width: 800, height: 600 };
-    await Bun.sleep(300);
-    expect(glow?.visible).toBe(true);
-    expect(glow?.bounds).toEqual({ x: 10, y: 20, width: 800, height: 600 });
-    send("cadet:companion:setContext", context({ watching: false }));
-  });
-
-  test("stops asking after the picked window once the session ends", async () => {
-    windowBounds = { x: 200, y: 120, width: 800, height: 600 };
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        captureTarget: { kind: "window", windowId: 4242 },
-      }),
-    );
-    await Bun.sleep(0);
-    send("cadet:companion:setContext", context({ watching: false }));
-    const asked = boundsAsked.length;
-    await Bun.sleep(300);
-    expect(boundsAsked.length).toBe(asked);
-    expect(glow).toBeNull();
-  });
-
-  test("carries the target and whether one may be picked to the surface", () => {
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        watchTargets: true,
-        captureTarget: { kind: "window", windowId: 7 },
-      }),
-    );
-    expect(state().captureTarget).toEqual({ kind: "window", windowId: 7 });
-    expect(state().watchTargets).toBe(true);
-    send("cadet:companion:setContext", context({}));
-    expect(state().captureTarget).toBeUndefined();
-    expect(state().watchTargets).toBe(false);
-  });
-});
-
-/**
- * Teach's picker, from main's side: the list it draws, and the pick that
- * comes back on the toggle channel as the session's target.
- */
-describe("the picker behind Teach", () => {
-  beforeEach(() => {
-    mainWindowOpen = true;
-    dispatched.length = 0;
-  });
-
-  test("lists what a session could read on demand", async () => {
-    const list = invocable.get("cadet:companion:listCaptureSources");
-    expect(list).toBeDefined();
-    expect(await list?.([])).toEqual({
-      ...listedSources,
-      screenRecordingGranted: true,
-    });
-  });
-
-  test("says when nothing listed could be captured for want of the grant", async () => {
-    screenGranted = false;
-    try {
-      const list = invocable.get("cadet:companion:listCaptureSources");
-      expect(await list?.([])).toEqual({
-        ...listedSources,
-        screenRecordingGranted: false,
-      });
-    } finally {
-      screenGranted = true;
-    }
-  });
-
-  test("a press with no pick is the toggle it always was", () => {
-    send("cadet:companion:toggleWatch");
-    expect(dispatched.at(-1)).toEqual({ kind: "toggleWatch" });
-    expect(picksResolved).toHaveLength(0);
-  });
-
-  test("a pick rides the toggle to the window holding the session", async () => {
-    resolvedPick = { kind: "window", windowId: 4242 };
-    send("cadet:companion:toggleWatch", {
-      kind: "tab",
-      chromeWindowId: 3,
-      tabIndex: 2,
-    });
-    await Bun.sleep(0);
-    expect(picksResolved).toEqual([
-      { kind: "tab", chromeWindowId: 3, tabIndex: 2 },
-    ]);
-    expect(dispatched.at(-1)).toEqual({
-      kind: "toggleWatch",
-      target: { kind: "window", windowId: 4242 },
-    });
-  });
-
-  /**
-   * Only the latest pick may start anything. A slow resolution (the first
-   * one waits on the Automation prompt) outlived by a second pick would
-   * otherwise dispatch beside it: two toggles, one ending what the other
-   * started.
-   */
-  test("a pick superseded by a later one dispatches nothing", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    resolvedPick = { kind: "window", windowId: 1 };
-    const slow = resolvedPickAsync;
-    resolvedPickAsync = async () => {
-      await gate;
-      return { kind: "window", windowId: 1 };
-    };
-    send("cadet:companion:toggleWatch", {
-      kind: "tab",
-      chromeWindowId: 3,
-      tabIndex: 1,
-    });
-    resolvedPickAsync = slow;
-    resolvedPick = { kind: "window", windowId: 2 };
-    send("cadet:companion:toggleWatch", { kind: "window", windowId: 2 });
-    await Bun.sleep(0);
-    release();
-    await Bun.sleep(0);
-    expect(dispatched).toEqual([
-      { kind: "toggleWatch", target: { kind: "window", windowId: 2 } },
-    ]);
-  });
-
-  test("reopening the picker or ending the call supersedes a pending pick", async () => {
-    for (const supersede of ["list", "end"] as const) {
-      dispatched.length = 0;
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const slow = resolvedPickAsync;
-      resolvedPickAsync = async () => {
-        await gate;
-        return { kind: "window", windowId: 1 };
-      };
-      send("cadet:companion:toggleWatch", {
-        kind: "tab",
-        chromeWindowId: 3,
-        tabIndex: 1,
-      });
-      resolvedPickAsync = slow;
-      if (supersede === "list") {
-        await invocable.get("cadet:companion:listCaptureSources")?.([]);
-      } else {
-        send("cadet:companion:startVoice");
-        send("cadet:voiceActivity:start", START);
-        send("cadet:voiceActivity:end");
-      }
-      release();
-      await Bun.sleep(0);
-      expect(dispatched.filter((c) => c.kind === "toggleWatch")).toEqual([]);
-    }
-  });
-
-  test("a dial ending unanswered supersedes a pending pick", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const slow = resolvedPickAsync;
-    resolvedPickAsync = async () => {
-      await gate;
-      return { kind: "window", windowId: 1 };
-    };
-    send("cadet:companion:startVoice");
-    send("cadet:companion:toggleWatch", {
-      kind: "tab",
-      chromeWindowId: 3,
-      tabIndex: 1,
-    });
-    resolvedPickAsync = slow;
-    // The window asked for a session says no: the dial ends with no call.
-    send("cadet:voiceActivity:end");
-    release();
-    await Bun.sleep(0);
-    expect(dispatched.filter((c) => c.kind === "toggleWatch")).toEqual([]);
-  });
-
-  test("a press with no pick supersedes a pending one", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const slow = resolvedPickAsync;
-    resolvedPickAsync = async () => {
-      await gate;
-      return { kind: "window", windowId: 1 };
-    };
-    send("cadet:companion:toggleWatch", {
-      kind: "tab",
-      chromeWindowId: 3,
-      tabIndex: 1,
-    });
-    resolvedPickAsync = slow;
-    send("cadet:companion:toggleWatch");
-    release();
-    await Bun.sleep(0);
-    expect(dispatched).toEqual([{ kind: "toggleWatch" }]);
-  });
-
-  test("a pick that resolves to nothing starts nothing", async () => {
-    resolvedPick = null;
-    send("cadet:companion:toggleWatch", {
-      kind: "tab",
-      chromeWindowId: 3,
-      tabIndex: 2,
-    });
-    await Bun.sleep(0);
-    expect(dispatched).toHaveLength(0);
-  });
-
-  test("refuses a pick that names nothing the contract knows", () => {
-    expect(() => {
-      send("cadet:companion:toggleWatch", { kind: "camera" });
-    }).toThrow();
   });
 });
 
@@ -2792,192 +2381,6 @@ describe("setCompanionSurfaceSize", () => {
   });
 });
 
-/**
- * The watch session, as far as main is concerned: a press it forwards and a
- * fact it holds. Main runs no session of its own, so what is worth stating is
- * that the press does not drag the app over the screen being watched, and that
- * the surface keeps being told whether a session is running across its own
- * renderer reloading.
- */
-describe("the watch session main relays", () => {
-  beforeEach(() => {
-    dispatched.length = 0;
-    windowsRaised = 0;
-    mainWindowOpen = true;
-    send("cadet:companion:setContext", context({ watching: false }));
-    pushes.length = 0;
-  });
-
-  test("hands the toggle to the app's renderer without raising it", () => {
-    send("cadet:companion:toggleWatch");
-    expect(dispatched).toEqual([{ kind: "toggleWatch" }]);
-    // The whole point of the surface: the user is working somewhere else, and
-    // here that work is what the session is for.
-    expect(windowsRaised).toBe(0);
-  });
-
-  test("builds a window when there is none, rather than lose the press", () => {
-    mainWindowOpen = false;
-    send("cadet:companion:toggleWatch");
-    expect(windowsRaised).toBe(1);
-  });
-
-  test("carries watching from the published context into pushed state", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    expect(state().watching).toBe(true);
-    send("cadet:companion:setContext", context({ watching: false }));
-    expect(state().watching).toBe(false);
-  });
-
-  /**
-   * The surface reloads, and a session whose indicator came back missing is a
-   * screen being read with nothing on screen saying so.
-   */
-  test("still reports the session to a renderer that pulls state fresh", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    expect(state()).toMatchObject({ assistantName: "Ziggy", watching: true });
-  });
-
-  /**
-   * A publisher that omits the field, which the schema defaults. Absence is
-   * the answer "no session", never a drawn indicator over a machine nobody is
-   * watching.
-   */
-  test("reads a context with no watching at all as no session", () => {
-    send("cadet:companion:setContext", context());
-    expect(state().watching).toBe(false);
-  });
-
-  /**
-   * The session's screen reads, which the surface draws one flare per. Main
-   * holds them for the same reason it holds the flag: the surface's renderer
-   * reloads, and it has no other way of knowing what a session has taken.
-   */
-  test("carries the capture count into pushed state", () => {
-    send(
-      "cadet:companion:setContext",
-      context({ watching: true, captureCount: 3 }),
-    );
-    expect(state().captureCount).toBe(3);
-  });
-
-  /**
-   * A publisher that reports no count has taken no reads this surface can
-   * vouch for, the same bargain absence is given everywhere else here.
-   */
-  test("reads a context with no capture count as no captures", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    expect(state().captureCount).toBe(0);
-  });
-
-  /**
-   * Taps of the voice key, which the introduction's drawn keycap answers. The
-   * key's edges reach only the window that claimed the binding, so this count
-   * is the surface's only evidence that the real key was pressed.
-   */
-  test("carries the voice key's taps into pushed state", () => {
-    send("cadet:companion:setContext", context({ voiceKeyTaps: 2 }));
-    expect(state().voiceKeyTaps).toBe(2);
-  });
-
-  /** A publisher that reports no taps has reported none. */
-  test("reads a context with no taps as no taps", () => {
-    send("cadet:companion:setContext", context());
-    expect(state().voiceKeyTaps).toBe(0);
-  });
-
-  /**
-   * Presses of a call's shortcut, which the three call beats' chips answer.
-   * The chord reaches only the window that armed it, so this count and the
-   * control it names are the surface's only evidence of one.
-   */
-  test("carries the shortcut presses and their control into pushed state", () => {
-    send(
-      "cadet:companion:setContext",
-      context({ introChordPresses: 2, introChordControl: "draw" }),
-    );
-    expect(state().introChordPresses).toBe(2);
-    expect(state().introChordControl).toBe("draw");
-  });
-
-  /** A publisher that reports no presses has heard none, and names nothing. */
-  test("reads a context with no shortcut presses as none", () => {
-    send("cadet:companion:setContext", context());
-    expect(state().introChordPresses).toBe(0);
-    expect(state().introChordControl).toBeUndefined();
-  });
-
-  /**
-   * One channel carries the whole snapshot, so a context that flips watching is
-   * a single push. Pushing the fact separately from the context it arrived with
-   * would send the surface two states for one publish, the first of them stale.
-   */
-  test("pushes once per change rather than once per fact", () => {
-    send(
-      "cadet:companion:setContext",
-      context({ working: true, watching: true }),
-    );
-    expect(pushes.length).toBe(1);
-    expect(pushes[0]).toMatchObject({ working: true, watching: true });
-  });
-});
-
-/**
- * The summary a finished session leaves behind: a fact main holds and an answer
- * it forwards.
- *
- * The one press on this surface that may raise the app, and only on a yes.
- * Watch is kept behind the user's work because that work is the session's
- * subject; by the time this is pressed the session is over and the report is a
- * thing to read.
- */
-describe("the watch summary main relays", () => {
-  beforeEach(() => {
-    dispatched.length = 0;
-    windowsRaised = 0;
-    mainWindowOpen = true;
-    send("cadet:companion:setContext", context());
-    pushes.length = 0;
-  });
-
-  test("carries the summary phase from the published context into pushed state", () => {
-    send("cadet:companion:setContext", context({ watchRetro: "pending" }));
-    expect(state().watchRetro).toBe("pending");
-    send("cadet:companion:setContext", context({ watchRetro: "ready" }));
-    expect(state().watchRetro).toBe("ready");
-  });
-
-  // Every value it can hold is a claim that something is happening, so absence
-  // is the only way to say nothing is and has to survive the trip.
-  test("a context with no summary reports none", () => {
-    send("cadet:companion:setContext", context());
-    expect(state().watchRetro).toBeUndefined();
-  });
-
-  // The window comes forward first and the navigation follows it, so the press
-  // lands a microtask later: dispatching ahead of the show would navigate a
-  // page the user is not looking at yet.
-  test("raises the app on a yes, since the report is the thing to read", async () => {
-    send("cadet:companion:answerWatchRetro", true);
-    expect(windowsRaised).toBe(1);
-
-    await Promise.resolve();
-
-    expect(dispatched).toEqual([{ kind: "answerWatchRetro", open: true }]);
-  });
-
-  /**
-   * A dismissal still travels: the window that ran the retrospective is the one
-   * holding the question, and an answer kept on this surface would be a
-   * question that gets asked again on the next push.
-   */
-  test("forwards a no without dragging the app over the user's work", () => {
-    send("cadet:companion:answerWatchRetro", false);
-    expect(dispatched).toEqual([{ kind: "answerWatchRetro", open: false }]);
-    expect(windowsRaised).toBe(0);
-  });
-});
-
 describe("the offer of Cadet's dictation on the surface", () => {
   beforeEach(() => {
     dispatched.length = 0;
@@ -3230,7 +2633,6 @@ describe("the popover beside the surface", () => {
     send(
       "cadet:companion:setContext",
       context({
-        watching: true,
         popover: {
           ...ONE,
           items: [{ ...ONE.items[0], title: "x".repeat(10_000) }],
@@ -3239,7 +2641,6 @@ describe("the popover beside the surface", () => {
     );
 
     expect(state().popover).toBeUndefined();
-    expect(state().watching).toBe(true);
   });
 
   /** Otherwise it would open at the size of whatever it showed last. */
@@ -3792,93 +3193,6 @@ describe("the call's renderer ownership", () => {
   });
 });
 
-/**
- * The app's window is destroyed while this surface stays open.
- *
- * The socket and the microphone go down with the renderer, and nothing is left
- * to publish `watching: false`. A destroyed document does not reliably run
- * React cleanup, so main has to give the claim up itself or the pill keeps
- * drawing a capture indicator over a machine nothing is capturing.
- */
-describe("the watch flag when the app's window goes away", () => {
-  test("is given up when the window is destroyed", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    expect(state().watching).toBe(true);
-
-    mainWindowOpen = false;
-    fireVisibilityChange();
-
-    expect(state().watching).toBe(false);
-  });
-
-  test("publishes the change, so the open surface redraws", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-    const before = pushes.length;
-
-    mainWindowOpen = false;
-    fireVisibilityChange();
-
-    expect(pushes.length).toBeGreaterThan(before);
-    expect(pushes.at(-1)?.watching).toBe(false);
-  });
-
-  /**
-   * Hiding leaves the renderer alive and its session running. Clearing on any
-   * visibility change would put the indicator out under a session that is
-   * still reading the screen, which is the same failure inverted.
-   */
-  test("survives the window merely being hidden", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-
-    mainWindowOpen = true;
-    fireVisibilityChange();
-
-    expect(state().watching).toBe(true);
-  });
-
-  /**
-   * The name is a record of whose surface this is and the surface is still
-   * where it is read, the same bargain `clearCompanionWorking` makes.
-   */
-  test("leaves the name standing", () => {
-    send("cadet:companion:setContext", context({ watching: true }));
-
-    mainWindowOpen = false;
-    fireVisibilityChange();
-
-    expect(state().assistantName).toBe("Ziggy");
-  });
-
-  test("says nothing when no session was running", () => {
-    send("cadet:companion:setContext", context({ watching: false }));
-    const before = pushes.length;
-
-    mainWindowOpen = false;
-    fireVisibilityChange();
-
-    expect(pushes.length).toBe(before);
-  });
-
-  /**
-   * A held key's recording lives in the same window, and goes down with it
-   * the same way. Left standing, the pill would go on listening to a
-   * microphone that is no longer open, with the last words it heard in it.
-   */
-  test("gives up a dictation the same way", () => {
-    send(
-      "cadet:companion:setContext",
-      context({ dictating: "listening", dictationText: "the quick brown" }),
-    );
-    expect(state().dictating).toBe("listening");
-
-    mainWindowOpen = false;
-    fireVisibilityChange();
-
-    expect(state().dictating).toBeUndefined();
-    expect(state().dictationText).toBeUndefined();
-  });
-});
-
 // The identity main holds, which is what opens the surface after a sign-in.
 // Imported after the mocks for the same reason the module under test is.
 const { setName } = await import("../identity");
@@ -3984,12 +3298,6 @@ describe("the surface while the app is in front", () => {
   });
 });
 
-/**
- * Share, which takes the picker's pick the way Teach does and means the
- * opposite thing by a press with none: the stop, since the surface can see
- * a share is on. The frames themselves are the helper's; what this file
- * holds is that main reaches it with the target it was given.
- */
 describe("Share on the companion surface", () => {
   beforeEach(() => {
     mainWindowOpen = true;
@@ -4021,33 +3329,6 @@ describe("Share on the companion surface", () => {
       kind: "setScreenShare",
       target: { kind: "window", windowId: 4242 },
     });
-  });
-
-  /**
-   * The two controls share one picker and one generation: a pick still
-   * resolving for Share when Teach is pressed belonged to a choice the user
-   * has left, and must not start a share beside the session.
-   */
-  test("a share pick superseded by a Teach press dispatches nothing", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const slow = resolvedPickAsync;
-    resolvedPickAsync = async () => {
-      await gate;
-      return { kind: "window", windowId: 1 };
-    };
-    send("cadet:companion:setScreenShare", {
-      kind: "tab",
-      chromeWindowId: 3,
-      tabIndex: 1,
-    });
-    resolvedPickAsync = slow;
-    send("cadet:companion:toggleWatch");
-    release();
-    await Bun.sleep(0);
-    expect(dispatched).toEqual([{ kind: "toggleWatch" }]);
   });
 
   test("a pick without the grant sends the user to it and starts nothing", async () => {
@@ -4632,42 +3913,10 @@ describe("companion window: drawing on what is shared", () => {
     expect(state().annotating).toBe(false);
   });
 
-  /**
-   * The frame prefers a watch session's target when both are running, so the
-   * frame would be around the surface being read while the frames sent are of
-   * the surface being shared. A mark on one would arrive on the other.
-   */
-  test("refuses the mode while a watch session owns the frame", () => {
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        screenShareEnabled: true,
-        screenShare: { kind: "display", displayId: 2 },
-      }),
-    );
-    send("cadet:companion:setAnnotating", true);
-    expect(state().annotating).toBe(false);
-  });
-
   test("a share that ends takes the mode with it", () => {
     shareDisplay();
     send("cadet:companion:setAnnotating", true);
     send("cadet:companion:setContext", context());
-    expect(state().annotating).toBe(false);
-  });
-
-  test("a watch session starting mid-drawing takes the mode with it", () => {
-    shareDisplay();
-    send("cadet:companion:setAnnotating", true);
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        screenShareEnabled: true,
-        screenShare: { kind: "display", displayId: 2 },
-      }),
-    );
     expect(state().annotating).toBe(false);
   });
 
@@ -5325,29 +4574,6 @@ describe("companion window: pointing at what is shared", () => {
   });
 
   /**
-   * The frame prefers a watch session's target when both run, so the marks
-   * would be drawn around the surface being read while they describe the one
-   * being shared.
-   */
-  test("refuses marks while a watch session owns the frame", async () => {
-    await capture();
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        screenShareEnabled: true,
-        screenShare: DISPLAY,
-        callConversationId: CALL,
-      }),
-    );
-    expect(await showCompanionCoachmarks([MARK], CALL)).toEqual({
-      kind: "refused",
-      refusal: "unshared",
-    });
-    expect(state().coachmarks).toBeUndefined();
-  });
-
-  /**
    * A mark names a rectangle and nothing else, so a turn from any other
    * conversation the user has running would otherwise draw on this call's
    * surface and be told it worked.
@@ -5506,21 +4732,6 @@ describe("companion window: pointing at what is shared", () => {
     await shareAndSee();
     await showCompanionCoachmarks([MARK], CALL);
     send("cadet:companion:setContext", context());
-    expect(state().coachmarks).toBeUndefined();
-  });
-
-  test("a watch session starting takes the marks with it", async () => {
-    await shareAndSee();
-    await showCompanionCoachmarks([MARK], CALL);
-    send(
-      "cadet:companion:setContext",
-      context({
-        watching: true,
-        screenShareEnabled: true,
-        screenShare: DISPLAY,
-        callConversationId: CALL,
-      }),
-    );
     expect(state().coachmarks).toBeUndefined();
   });
 

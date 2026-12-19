@@ -167,8 +167,6 @@ describe("host_transfer pending interactions", () => {
   });
 });
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 const _conversationMocks = new Map<string, unknown>();
 
 // ---------------------------------------------------------------------------

@@ -17,7 +17,6 @@ import {
   enforceSameActorOrThrow,
   SAME_ACTOR_FORBIDDEN_DESCRIPTION,
 } from "../auth/same-actor.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import { get, resolvePendingInteraction } from "../pending-interactions.js";
 import {
   BadRequestError,
@@ -144,16 +143,13 @@ async function resolveHostBrowserResultByRequestId(
     // both the requestId and target clientId from submitting a result on
     // behalf of the targeted client.
     const submittingActorPrincipalId =
-      await resolveActorPrincipalIdForLocalGuardian(
-        headerMap["x-cadet-actor-principal-id"]?.trim() || undefined,
-      );
+      headerMap["x-cadet-actor-principal-id"]?.trim() || undefined;
     try {
       enforceSameActorOrThrow({
         sourceActorPrincipalId: submittingActorPrincipalId,
         targetActorPrincipalId: peeked.targetActorPrincipalId,
         targetClientId: peeked.targetClientId,
         op: "host_browser",
-        hubForMissingTarget: assistantEventHub,
       });
     } catch (err) {
       // enforceSameActorOrThrow throws ForbiddenError on rejection.
@@ -169,16 +165,13 @@ async function resolveHostBrowserResultByRequestId(
     const submittingClientId =
       headerMap["x-cadet-client-id"]?.trim() || undefined;
     const submittingActorPrincipalId =
-      await resolveActorPrincipalIdForLocalGuardian(
-        headerMap["x-cadet-actor-principal-id"]?.trim() || undefined,
-      );
+      headerMap["x-cadet-actor-principal-id"]?.trim() || undefined;
     try {
       enforceSameActorOrThrow({
         sourceActorPrincipalId: submittingActorPrincipalId,
         targetActorPrincipalId: peeked.targetActorPrincipalId,
         targetClientId: submittingClientId ?? "",
         op: "host_browser",
-        hubForMissingTarget: assistantEventHub,
       });
     } catch (err) {
       return {

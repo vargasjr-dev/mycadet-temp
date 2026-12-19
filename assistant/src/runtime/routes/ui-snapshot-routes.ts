@@ -27,7 +27,6 @@ import {
   enforceSameActorOrThrow,
   SAME_ACTOR_FORBIDDEN_DESCRIPTION,
 } from "../auth/same-actor.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import {
   get,
   register,
@@ -207,15 +206,12 @@ async function handleHostUiSnapshotResult({ body, headers }: RouteHandlerArgs) {
       );
     }
     const submittingActorPrincipalId =
-      await resolveActorPrincipalIdForLocalGuardian(
-        headerMap["x-cadet-actor-principal-id"]?.trim() || undefined,
-      );
+      headerMap["x-cadet-actor-principal-id"]?.trim() || undefined;
     enforceSameActorOrThrow({
       sourceActorPrincipalId: submittingActorPrincipalId,
       targetActorPrincipalId: peeked.targetActorPrincipalId,
       targetClientId: peeked.targetClientId,
       op: "host_ui_snapshot",
-      hubForMissingTarget: assistantEventHub,
     });
   }
 

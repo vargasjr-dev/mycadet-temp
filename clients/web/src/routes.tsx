@@ -209,7 +209,7 @@ export const routeTree = [
     },
   },
 
-  // The frame around what a watch session reads: a display, or the window
+  // The frame around a screen share: a display, or the window
   // the user picked. Its own click-through window the size of that surface,
   // opened, moved and closed by the shell with the session; standalone for
   // the reason the companion surface is.

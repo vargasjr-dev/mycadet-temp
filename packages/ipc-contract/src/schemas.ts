@@ -284,7 +284,7 @@ export const voiceActivityControlSchema = z.object({
  * numbers, since both ids are unsigned integers on the host and anything else
  * names nothing.
  */
-export const watchCaptureTargetSchema = z.discriminatedUnion("kind", [
+export const screenShareTargetSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("display"),
     displayId: z.number().int().nonnegative(),
@@ -503,51 +503,18 @@ export const companionContextSchema = z.object({
   // publishes a valid context: the honest answer for a publisher that cannot
   // report a turn is that it is not reporting one.
   working: z.boolean().default(false),
-  // Defaulted for the same reason `working` is: a publisher that runs no watch
-  // session has nothing to report, and staying silent is its truthful answer.
-  watching: z.boolean().default(false),
-  // Left optional rather than defaulted, because this one has no resting value
-  // to stand in for: `pending` and `ready` are both claims that something is
-  // happening, and absence is the only way to say nothing is. See
-  // `CompanionWatchRetro`.
-  watchRetro: z.enum(["pending", "ready"]).optional(),
-  // The running session's screen reads, counted. Bounded to a non-negative
-  // integer at the boundary because the surface reads a step in it as a
-  // capture having happened, and the only shape that can say that is a whole
-  // number that goes up.
-  captureCount: z.number().int().nonnegative().default(0),
-  // Optional rather than defaulted, for the reason `watchRetro` is: every shape
-  // it can hold names something the session is reading, and absence is the
-  // only way to say it reads the whole screen.
-  captureTarget: watchCaptureTargetSchema.optional(),
-  // Defaulted for the reason `watching` is: a publisher that does not say
-  // whether its sessions can be aimed is one whose sessions cannot.
-  watchTargets: z.boolean().default(false),
-  // Optional rather than defaulted, for the reason `captureTarget` is: every
-  // shape it can hold names something being shared, and absence is the only
-  // way to say nothing is.
-  screenShare: watchCaptureTargetSchema.optional(),
+  screenShare: screenShareTargetSchema.optional(),
   // Optional for the reason `screenShare` is, and it travels with it: an id
   // with no share names a conversation that owns nothing, and a share with no
   // id is a surface no conversation can claim.
   callConversationId: z.string().optional(),
-  // Defaulted for the reason `watchTargets` is: a publisher that does not say
-  // whether its call can be shown the screen is one whose call cannot.
   screenShareEnabled: z.boolean().default(false),
-  // Optional rather than defaulted, for the reason `watchRetro` is: both values
-  // claim a microphone is doing something, and absence is the only way to say
-  // none is.
   dictating: z.enum(["listening", "transcribing"]).optional(),
   // Defaulted rather than optional: a publisher with nothing recognised yet is
   // reporting no words, and empty is the truthful reading of that. Bounded at
   // the boundary as well as at the publisher, since the surface draws one line
   // and the length is the only part of this a sender controls.
   dictationText: z.string().max(COMPANION_DICTATION_TAIL).catch("").default(""),
-  // Optional rather than defaulted, for the reason `watchRetro` is: an offer
-  // is a claim that something was said, and absence is the only way to say
-  // nothing was. Bounded at the boundary as `dictationText` is, and narrowed
-  // on the reason so a card cannot be handed an app name for a case that has
-  // no app, or left without one for the case that needs it.
   dictationOffer: z
     .discriminatedUnion("reason", [
       z.object({
@@ -573,10 +540,6 @@ export const companionContextSchema = z.object({
   // must not cost the rest of the context.
   popover: companionPopoverSchema.optional().catch(undefined),
   voicesPickable: z.boolean().optional(),
-  // Taps of the voice key, counted. Bounded to a non-negative integer at the
-  // boundary for the reason `captureCount` is: the surface reads a step in it
-  // as a press having happened, and the only shape that can say that is a whole
-  // number that goes up.
   voiceKeyTaps: z.number().int().nonnegative().default(0),
   // Presses of a call shortcut made on the beats that ask for one, counted.
   // Bounded for the reason the taps are: the card reads a step in it as a

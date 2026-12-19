@@ -11,7 +11,6 @@
  * `oauth-proxy-passthrough.ts`; this module is the wiring around them.
  */
 
-import { isCloudAuthBypassActive } from "../../config/env.js";
 import {
   isIdempotentHttpMethod,
   type OAuthConnectionResponse,
@@ -70,12 +69,8 @@ export async function handleOAuthProxy(
 
   // A grant names one provider and, when it pinned one, one account. The
   // subject is re-derived from this request's own segment, so rewriting or
-  // dropping `@account` cannot match the grant's subject. Only a
-  // cloud-managed pod skips the comparison: there the daemon discards the
-  // token and builds a synthetic context that carries no grant subject to
-  // compare against.
+  // dropping the account cannot match the grant subject.
   if (
-    !isCloudAuthBypassActive() &&
     args.headers?.["x-cadet-subject"] !== proxyGrantSubject(provider, account)
   ) {
     throw new ForbiddenError(

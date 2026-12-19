@@ -24,38 +24,8 @@ import type {
   CompanionCaptureSources,
   CompanionCardGrowth,
   CompanionGrowth,
-  WatchCaptureTarget,
+  ScreenShareTarget,
 } from "@mycadet/ipc-contract";
-
-/**
- * The picker Teach and Share open: what a session could read, or be shown, as
- * a grid of what those things currently look like.
- *
- * A card beside the call bar rather than a row on it. The bar is one thin row
- * by design and a desktop has a dozen windows on it, so the choice is drawn
- * where the introduction's card is drawn, on the height the host reserves for
- * a card, and scrolls inside that when the desktop has more than fits.
- *
- * **One kind at a time, and each thing shown as itself.** A person picking a
- * window is looking for the one they were just in, and a title is a poor
- * likeness of it: half the windows on a desktop are called after the app that
- * owns them, and the rest after a file. So each row is a tile with a picture
- * of the thing in it, taken when the card opened, and the kinds are separated
- * onto a segmented control rather than run together down one list, since
- * "which screen" and "which window" are different questions and a person has
- * only one of them at a time.
- *
- * A Chrome tab is a row rather than a tile. A tab has no window of its own
- * until Chrome has been told to show it, so the only way to draw a picture of
- * one is to switch the user's browser to it while they are still deciding.
- * The host resolves a picked tab to the window showing it, so the surface
- * never has to know a tab is not a window.
- *
- * **It offers and holds nothing** but the pictures. The list is the host's
- * answer at the moment the card opened, and a press leaves this renderer as a
- * pick. What comes back, once the window that owns the session has one to
- * report, is `watching` and the target the session actually reads.
- */
 
 /**
  * The card's width, fixed rather than measured, for the reason the
@@ -112,7 +82,7 @@ const openingKind = (sources: CompanionCaptureSources): CaptureKind =>
   KIND_ORDER.find((kind) => countOf(sources, kind) > 0) ?? "screens";
 
 /** A target as the key its picture is held under. */
-const keyOf = (target: WatchCaptureTarget): string =>
+const keyOf = (target: ScreenShareTarget): string =>
   target.kind === "display"
     ? `display-${target.displayId}`
     : `window-${target.windowId}`;
@@ -130,7 +100,7 @@ export interface CompanionCapturePickerProps {
    * alone; the card never waits on it, so the grid is pressable from the
    * moment it is drawn.
    */
-  captureThumbnail?: (target: WatchCaptureTarget) => Promise<string | null>;
+  captureThumbnail?: (target: ScreenShareTarget) => Promise<string | null>;
   cardGrowth?: CompanionCardGrowth;
   /**
    * The side of the call bar the card opens on while the bar stands up as a
@@ -146,11 +116,6 @@ export interface CompanionCapturePickerProps {
    * every tile here is a press.
    */
   cardRef?: Ref<HTMLDivElement>;
-  /**
-   * What the card is choosing for, as a reader hears it: what to teach from,
-   * or what to share. The tiles are the same either way; only the question
-   * differs.
-   */
   label?: string;
   onPick?: (pick: CompanionCapturePick) => void;
   /**
@@ -182,16 +147,6 @@ export function CompanionCapturePicker({
   // no taller than the pill the step was sized for.
   const stepOff = inUnits(introStepOff(cardGrowth));
 
-  // Centred on the creature's point, which on a call is the bar's centre. The
-  // introduction hangs its card off the creature's edge because the pill is
-  // beside the creature then; here the bar closes around it, and a card hung
-  // off one edge of a centred bar would sit lopsided over it. Teach is only
-  // on the call row, so on a row this card is only ever over the bar.
-  //
-  // On a side dock the bar is a column against the display's edge, and a card
-  // centred over it would hang half off the screen. So it stands beside the
-  // column instead, clear of its cross reach and the gap, centred on the
-  // column's middle, which is the canvas's.
   const anchor: CSSProperties =
     side !== undefined
       ? {
@@ -234,13 +189,13 @@ export function CompanionCapturePicker({
         ? chosen
         : openingKind(listed);
 
-  const targets = useMemo((): { key: string; target: WatchCaptureTarget }[] => {
+  const targets = useMemo((): { key: string; target: ScreenShareTarget }[] => {
     if (listed === null) {
       return [];
     }
     if (kind === "screens") {
       return listed.displays.map((display) => {
-        const target: WatchCaptureTarget = {
+        const target: ScreenShareTarget = {
           kind: "display",
           displayId: display.displayId,
         };
@@ -249,7 +204,7 @@ export function CompanionCapturePicker({
     }
     if (kind === "windows") {
       return listed.windows.map((window) => {
-        const target: WatchCaptureTarget = {
+        const target: ScreenShareTarget = {
           kind: "window",
           windowId: window.windowId,
         };
@@ -288,11 +243,6 @@ export function CompanionCapturePicker({
     };
   }, []);
 
-  // A new list is a new desktop: whatever was asked for, and whatever kind the
-  // user had narrowed to, belonged to the card they have already left. Teach
-  // pressed over Share's open picker is a new question in the same card, and
-  // it opens the way the first one did. Declared above the asking effect so it
-  // runs first when both fire on the same list.
   useEffect(() => {
     asked.current = new Set();
     listing.current += 1;
@@ -361,7 +311,7 @@ export function CompanionCapturePicker({
       // none, since the window it is in is unfocusable and every press here is
       // the pointer's.
       role="group"
-      aria-label={label ?? t("companionSurface.capturePicker")}
+      aria-label={label ?? t("companionSurface.sharePicker")}
       data-companion-capture-picker
       // The card is dark whatever the app's theme is, and it is drawn in a
       // window with no theme on its root, so the scope is declared here: the

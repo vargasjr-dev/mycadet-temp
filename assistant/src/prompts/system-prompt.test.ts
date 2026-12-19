@@ -1564,26 +1564,14 @@ describe("buildSystemPrompt — default persona trust-class guardrail", () => {
   const STRANGER_GREETING = "You're talking with someone you don't recognize";
 
   const templatesDir = join(import.meta.dirname!, "templates");
-  let priorAuthEnv: string | undefined;
 
   beforeEach(() => {
-    // Captured so the DISABLE_HTTP_AUTH regression test below can restore it.
-    priorAuthEnv = process.env.DISABLE_HTTP_AUTH;
-
     mkdirSync(join(TEST_DIR, "users"), { recursive: true });
     // Render the real shipped template, not a sentinel.
     copyFileSync(
       join(templatesDir, "users", "default.md"),
       join(TEST_DIR, "users", "default.md"),
     );
-  });
-
-  afterEach(() => {
-    if (priorAuthEnv === undefined) {
-      delete process.env.DISABLE_HTTP_AUTH;
-    } else {
-      process.env.DISABLE_HTTP_AUTH = priorAuthEnv;
-    }
   });
 
   test("stranger (unknown) sees the guardrail and the stranger greeting", () => {
@@ -1631,13 +1619,7 @@ describe("buildSystemPrompt — default persona trust-class guardrail", () => {
     expect(result).not.toContain(STRANGER_GREETING);
   });
 
-  test("renders for a non-guardian even when HTTP auth is disabled", () => {
-    // Platform-managed deployments run with DISABLE_HTTP_AUTH=true. A *present*
-    // trustContext must keep the actor's real class under that posture
-    // (resolveTrustClass only fail-safes *unresolved* actors), or the guardrail
-    // would silently switch off for the non-guardian channel actors it exists
-    // to protect.
-    process.env.DISABLE_HTTP_AUTH = "true";
+  test("renders for a non-guardian", () => {
     const result = buildSystemPrompt({
       trustContext: { sourceChannel: "slack", trustClass: "unknown" },
     });
@@ -1646,24 +1628,9 @@ describe("buildSystemPrompt — default persona trust-class guardrail", () => {
     expect(result).toContain(STRANGER_GREETING);
   });
 
-  test("gates off for an unresolved local build when HTTP auth is disabled", () => {
-    // Initial-prompt warming, home generation, and btw sidechains build
-    // prompts with NO trustContext on behalf of the owner. In an auth-disabled
-    // (local / cloud-managed) deployment that unresolved actor is the
-    // guardian, so the guardrail must not render into those guardian-facing
-    // prompts (fail-stranger would stonewall the owner about their own data).
-    process.env.DISABLE_HTTP_AUTH = "true";
-    const result = buildSystemPrompt({});
-
-    expect(result).not.toContain(GUARDRAIL);
-    expect(result).not.toContain(TRUSTED_GREETING);
-    expect(result).not.toContain(STRANGER_GREETING);
-  });
-
   test("fails closed to the guardrail for an unresolved build when auth is enabled", () => {
     // With auth enabled there is no basis to assume the unresolved actor is
     // the guardian, so an unclassifiable build keeps the boundary.
-    delete process.env.DISABLE_HTTP_AUTH;
     const result = buildSystemPrompt({});
 
     expect(result).toContain(GUARDRAIL);

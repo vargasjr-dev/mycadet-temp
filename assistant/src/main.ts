@@ -25,7 +25,6 @@ import { startEventLoopWatchdog } from "./daemon/event-loop-watchdog.js";
 import { initializePlugins } from "./daemon/external-plugins-bootstrap.js";
 import { startResumeConversations } from "./daemon/interrupted-turn-reconciler.js";
 import { startOrphanReaper } from "./daemon/orphan-reaper.js";
-import { runProfilerSweep } from "./daemon/profiler-run-store.js";
 import { startResourcePressureGuardForLifecycle } from "./daemon/resource-pressure-guard-lifecycle.js";
 import {
   exitDuringStartup,
@@ -311,26 +310,6 @@ async function initializeWorkspace(): Promise<void> {
     void repairSharedCredentialSlots(getDb()).catch((err) => {
       log.warn({ err }, "credential slot repair failed — continuing startup");
     });
-
-    // Profiler retention sweep — prune completed profiler runs to stay
-    // within configured byte-count, run-count, and free-space budgets.
-    // Runs on every startup and is safe to call from explicit cleanup routes.
-    try {
-      const sweepResult = runProfilerSweep();
-      if (sweepResult.prunedCount > 0 || sweepResult.activeRunOverBudget) {
-        log.info(
-          {
-            prunedCount: sweepResult.prunedCount,
-            freedBytes: sweepResult.freedBytes,
-            activeRunOverBudget: sweepResult.activeRunOverBudget,
-            remainingRuns: sweepResult.remainingRuns,
-          },
-          "Profiler retention sweep completed on startup",
-        );
-      }
-    } catch (err) {
-      log.warn({ err }, "Profiler retention sweep failed — continuing startup");
-    }
   } // end if (dbReady)
 }
 

@@ -226,7 +226,6 @@
     "callingNamed": "Llamando a {name}…",
     "captureKind": "Tipo de fuente",
     "captureNothing": "Nada que mostrar",
-    "capturePicker": "Qué enseñar",
     "captureScreen": "Pantalla {n}",
     "captureScreenRecordingOff": "La grabación de pantalla está desactivada",
     "captureScreens": "Pantallas",
@@ -256,11 +255,7 @@
     "openCadet": "Abrir Cadet",
     "share": "Compartir",
     "sharePicker": "Qué compartir",
-    "showSummary": "Mostrar resumen",
-    "stopTeaching": "Dejar de enseñar",
-    "summarizing": "Resumiendo",
     "talk": "Hablar",
-    "teach": "Enseñar",
     "unmuteAssistant": "Activar sonido del asistente",
     "unmuteAssistantNamed": "Activar sonido de {name}",
     "unmuteMicrophone": "Activar micrófono",
@@ -276,9 +271,7 @@
     "sharingScreen": "Compartiendo tu pantalla",
     "sharingScreenNamed": "Compartiendo tu pantalla con {name}",
     "sharingWindow": "Compartiendo una ventana",
-    "sharingWindowNamed": "Compartiendo una ventana con {name}",
-    "teaching": "Enseñando",
-    "teachingNamed": "Enseñando a {name}"
+    "sharingWindowNamed": "Compartiendo una ventana con {name}"
   },
   "contentActionBar": {
     "copiedAria": "Copiado",

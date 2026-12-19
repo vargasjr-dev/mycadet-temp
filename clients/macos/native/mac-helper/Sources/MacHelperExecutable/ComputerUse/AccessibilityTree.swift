@@ -335,7 +335,7 @@ final class AccessibilityTreeEnumerator: AccessibilityTreeProviding, @unchecked 
 
     /// Enumerate one window by its window server id, focused or not.
     ///
-    /// The watch session's capture target: the user picked a window and the
+    /// The capture target: the user picked a window and the
     /// screenshot is scoped to it, so the tree has to describe that window
     /// rather than whichever one has focus. AX has no lookup by `CGWindowID`,
     /// so the window is described through the window server first and then

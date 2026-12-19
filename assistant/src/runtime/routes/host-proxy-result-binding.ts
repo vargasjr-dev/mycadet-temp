@@ -15,7 +15,6 @@ import {
   enforceSameActorOrThrow,
   type SameActorOp,
 } from "../auth/same-actor.js";
-import { resolveActorPrincipalIdForLocalGuardian } from "../local-actor-identity.js";
 import { BadRequestError, ForbiddenError } from "./errors.js";
 
 function assertHostProxyConnectionBinding(args: {
@@ -48,9 +47,7 @@ export async function assertHostProxyResultBinding(args: {
   const submittingClientId =
     args.headers?.["x-cadet-client-id"]?.trim() || undefined;
   const submittingActorPrincipalId =
-    await resolveActorPrincipalIdForLocalGuardian(
-      args.headers?.["x-cadet-actor-principal-id"]?.trim() || undefined,
-    );
+    args.headers?.["x-cadet-actor-principal-id"]?.trim() || undefined;
 
   if (args.targetClientId) {
     if (!submittingClientId) {
@@ -77,6 +74,5 @@ export async function assertHostProxyResultBinding(args: {
     targetActorPrincipalId: args.targetActorPrincipalId,
     targetClientId: args.targetClientId ?? submittingClientId ?? "",
     op: args.op,
-    hubForMissingTarget: assistantEventHub,
   });
 }

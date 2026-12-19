@@ -1263,7 +1263,6 @@
     "ranOnItsOwn": "Se ejecutó por su cuenta",
     "resumed": "Reanudado tras una interrupción",
     "scheduledRun": "Ejecución programada",
-    "watchReview": "Revisión de la sesión de observación",
     "workflowFinished": "Flujo de trabajo finalizado"
   },
   "wakeDetailPanel": {
@@ -1351,12 +1350,6 @@
     "reactionAdded": "{name} reaccionó con {emoji}",
     "reactionRemoved": "{name} quitó su reacción {emoji}",
     "reactionSomeone": "Alguien"
-  },
-  "watchRetroSurface": {
-    "doneDiscarded": "No se guardó",
-    "doneNotRight": "Marcado como incorrecto",
-    "doneSaved": "Habilidad guardada",
-    "recommended": "Recomendado"
   },
   "cameraFrameGrid": {
     "count": "{count, plural, one {# fotograma de cámara} other {# fotogramas de cámara}}",

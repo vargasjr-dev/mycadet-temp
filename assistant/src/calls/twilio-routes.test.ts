@@ -157,7 +157,6 @@ mock.module("./telephony-credential-preflight.js", () => ({
 }));
 
 mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
   getGatewayInternalBaseUrl: () => "http://gateway.internal:7830",
 }));
 

@@ -6,7 +6,7 @@
  * from the daemon's internal ID), fails to find the conversation, and
  * silently ignores the cancel — leaving the stream running.
  */
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import { mockAuthContext } from "../__tests__/helpers/mock-actor-context.js";
 
@@ -52,20 +52,6 @@ import { conversationKeys, conversations } from "./schema/conversations.js";
 await initializeDb();
 
 describe("POST /v1/conversations/:id/cancel", () => {
-  const priorDisableHttpAuth = process.env.DISABLE_HTTP_AUTH;
-
-  beforeAll(() => {
-    process.env.DISABLE_HTTP_AUTH = "true";
-  });
-
-  afterAll(() => {
-    if (priorDisableHttpAuth === undefined) {
-      delete process.env.DISABLE_HTTP_AUTH;
-    } else {
-      process.env.DISABLE_HTTP_AUTH = priorDisableHttpAuth;
-    }
-  });
-
   const cancelRoute = ROUTES.find(
     (r) => r.operationId === "cancelConversationGeneration",
   )!;

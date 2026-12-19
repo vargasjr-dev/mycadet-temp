@@ -1270,7 +1270,6 @@
     "ranOnItsOwn": "Ran on its own",
     "resumed": "Resumed after an interruption",
     "scheduledRun": "Scheduled run",
-    "watchReview": "Watch session review",
     "workflowFinished": "Workflow finished"
   },
   "wakeDetailPanel": {
@@ -1358,28 +1357,6 @@
     "reactionAdded": "{name} reacted with {emoji}",
     "reactionRemoved": "{name} removed their {emoji} reaction",
     "reactionSomeone": "Someone"
-  },
-  "watchRetroSurface": {
-    "back": "Back",
-    "doneDiscarded": "Not saved",
-    "doneNotRight": "Flagged as not right",
-    "doneSaved": "Skill saved",
-    "dontSave": "Don't save",
-    "looksRight": "Looks right",
-    "next": "Next",
-    "recommended": "Recommended",
-    "save": "Save skill",
-    "skip": "Skip",
-    "somethingOff": "Something's off",
-    "stepCount": "{count, plural, one {# step} other {# steps}}",
-    "stepQuestion": "Question {number}",
-    "stepRecap": "Recap",
-    "stepSummary": "Save",
-    "summarySay": "Say",
-    "summarySteps": "Steps",
-    "summaryTitle": "Ready to save",
-    "summaryUnanswered": "Not set",
-    "untitledTask": "What I saw"
   },
   "cameraFrameGrid": {
     "count": "{count, plural, one {# camera frame} other {# camera frames}}",

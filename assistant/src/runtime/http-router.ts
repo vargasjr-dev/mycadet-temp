@@ -166,8 +166,7 @@ export class HttpRouter {
  * Refuses a caller on a route that does not admit its trust class, with the
  * same 404 an unmatched path gets so it cannot probe which routes exist. It
  * runs ahead of path decoding and the scope check so neither can answer 400 or
- * 403 first, and under the dev auth bypass too, because a trust-checked
- * context exists only when its bearer was verified.
+ * 403 first.
  *
  * A trust-exempt profile (see {@link isTrustCheckedScopeProfile}) counts as
  * the guardian with no lookup, so guardian, service and local callers never

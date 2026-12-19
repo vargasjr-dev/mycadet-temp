@@ -37,8 +37,7 @@
  * The dial is a deliberate same-origin swap of the generated cloud dial —
  * the serving host routes the path (the tts voice catalog is the precedent).
  *
- * This module is the route-agnostic gateway WS transport shared by live voice,
- * watch (`domains/chat/watch`), and the assistant desktop (`domains/chat/desktop`).
+ * Shared by live voice, dictation and the assistant desktop.
  */
 
 import { tunnelHostForCloudHost } from "@mycadet/service-contracts/ingress";
@@ -105,10 +104,7 @@ function isTunnelWsToken(value: unknown): value is TunnelWsTokenResponse {
  * string against a scope of `{user_id, organization_id, assistant_id}` and
  * nothing else. There is no route in
  * the scope, so the same token authorizes any tunnel WebSocket route that
- * requires per-user validation, and a second one now does
- * (`/v1/watch/stream`). Only the endpoint's URL still carries the original
- * name, which is a wire compatibility detail rather than a claim about what
- * the token is good for.
+ * requires per-user validation.
  */
 export async function mintTunnelWsToken(
   assistantId: string,
@@ -179,7 +175,7 @@ export function getTunnelWsScheme(host: string): "ws" | "wss" {
 
 export interface BuildTunnelWsUrlArgs {
   assistantId: string;
-  /** Gateway route to open, e.g. `/v1/live-voice` or `/v1/watch/stream`. */
+  /** Gateway route to open, e.g. `/v1/live-voice`. */
   routePath: string;
   /** Short-lived token from {@link mintTunnelWsToken}. */
   token: string;
@@ -207,7 +203,7 @@ export interface BuildTunnelWsUrlArgs {
  *   authenticated user/org downstream; the gateway reads that attestation
  *   rather than the query param.
  * - **Extra params are forwarded upstream** by tunnel, which is how the gateway
- *   sees `conversationId` on live voice and `mimeType`/`sampleRate` on watch.
+ *   sees `conversationId` on live voice and `mimeType`/`sampleRate` on dictation.
  *
  * Values are URL-encoded by `URLSearchParams`.
  */
@@ -251,7 +247,7 @@ export interface BuildGatewayWsUrlArgs {
 
 /**
  * Build a gateway WebSocket URL for the scoped plane, shared by every gateway
- * WS the browser opens (`/v1/live-voice`, `/v1/stt/stream`, `/v1/watch/stream`,
+ * WS the browser opens (`/v1/live-voice`, `/v1/stt/stream`,
  * `/v1/desktop/stream`) so the transport rules stay in one place:
  *
  * - **One path shape** — `ws(s)://<ingress>/v1/assistants/<id><route>`, the
@@ -295,7 +291,7 @@ export function buildGatewayWsUrl({
 
 export interface ResolveGatewayWsUrlArgs {
   assistantId: string;
-  /** Gateway route to open, e.g. `/v1/live-voice` or `/v1/watch/stream`. */
+  /** Gateway route to open, e.g. `/v1/live-voice`. */
   routePath: string;
   /** Extra query params to append after `token`. */
   params?: Record<string, string>;
@@ -303,7 +299,7 @@ export interface ResolveGatewayWsUrlArgs {
 
 /**
  * Resolve a gateway WebSocket URL for `assistantId`, choosing the transport by
- * deployment kind (see the module doc comment). Live voice, watch, the pod
+ * deployment kind (see the module doc comment). Live voice, the pod
  * desktop, and dictation all route through here.
  *
  * - **Self-hosted**: when {@link getSelfHostedIngressUrl} is primed, dial the

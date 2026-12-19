@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 // Map conversationId → mock session so findConversation returns the right mock.
 const conversationMocks = new Map<string, Conversation>();
 mock.module("../daemon/conversation-registry.js", () => ({
