@@ -3479,15 +3479,107 @@ describe("Share on the companion surface", () => {
     expect(state().screenShareEnabled).toBe(false);
   });
 
-  /**
-   * The frame says what is being shown, the way it says what is being read:
-   * a share with no session reading the screen frames the shared display.
-   */
-  test("frames what is shared when nothing is reading the screen", () => {
+  test("is placed again when the picked display changes shape", () => {
+    send(
+      "cadet:companion:setContext",
+      context({
+        screenShare: { kind: "display", displayId: 2 },
+      }),
+    );
+    displays[1] = {
+      ...displays[1],
+      bounds: { x: 1440, y: 0, width: 1080, height: 1920 },
+    };
+    fireDisplayEvent("display-metrics-changed");
+    expect(glow?.bounds).toEqual({ x: 1440, y: 0, width: 1080, height: 1920 });
+  });
+
+  test("is placed again with the surface hidden", () => {
+    send(
+      "cadet:companion:setContext",
+      context({
+        screenShare: { kind: "display", displayId: 2 },
+      }),
+    );
+    companionOpen = false;
+    displays[1] = {
+      ...displays[1],
+      bounds: { x: 1440, y: 0, width: 1080, height: 1920 },
+    };
+    fireDisplayEvent("display-metrics-changed");
+    expect(glow?.bounds).toEqual({ x: 1440, y: 0, width: 1080, height: 1920 });
+  });
+
+  test("falls back to the surface's display for one that is gone", () => {
+    send(
+      "cadet:companion:setContext",
+      context({
+        screenShare: { kind: "display", displayId: 99 },
+      }),
+    );
+    expect(glow?.bounds).toEqual(displays[0].bounds);
+  });
+
+  test("frames the picked window where the helper says it is", async () => {
+    windowBounds = { x: 200, y: 120, width: 800, height: 600 };
+    send(
+      "cadet:companion:setContext",
+      context({
+        screenShare: { kind: "window", windowId: 4242 },
+      }),
+    );
+    await Bun.sleep(0);
+    expect(boundsAsked).toEqual([4242]);
+    expect(glow?.bounds).toEqual({ x: 200, y: 120, width: 800, height: 600 });
+    send("cadet:companion:setContext", context());
+  });
+
+  test("hides the frame while the picked window is off screen", async () => {
+    windowBounds = { x: 200, y: 120, width: 800, height: 600 };
+    send(
+      "cadet:companion:setContext",
+      context({
+        screenShare: { kind: "window", windowId: 4242 },
+      }),
+    );
+    await Bun.sleep(0);
+    drawFrame();
+    expect(glow?.visible).toBe(true);
+    // Minimized: the helper no longer lists it.
+    windowBounds = null;
+    await Bun.sleep(300);
+    expect(glow).not.toBeNull();
+    expect(glow?.visible).toBe(false);
+    // And back.
+    windowBounds = { x: 10, y: 20, width: 800, height: 600 };
+    await Bun.sleep(300);
+    expect(glow?.visible).toBe(true);
+    expect(glow?.bounds).toEqual({ x: 10, y: 20, width: 800, height: 600 });
+    send("cadet:companion:setContext", context());
+  });
+
+  test("stops asking after the picked window once sharing ends", async () => {
+    windowBounds = { x: 200, y: 120, width: 800, height: 600 };
+    send(
+      "cadet:companion:setContext",
+      context({
+        screenShare: { kind: "window", windowId: 4242 },
+      }),
+    );
+    await Bun.sleep(0);
+    send("cadet:companion:setContext", context());
+    const asked = boundsAsked.length;
+    await Bun.sleep(300);
+    expect(boundsAsked.length).toBe(asked);
+    expect(glow).toBeNull();
+  });
+
+  test("frames the entire shared display, including the menu bar", () => {
     send(
       "cadet:companion:setContext",
       context({ screenShare: { kind: "display", displayId: 2 } }),
     );
+    expect(glowOptions?.enableLargerThanScreen).toBe(true);
     expect(glow?.bounds).toEqual({ x: 1440, y: 0, width: 1920, height: 1080 });
     send("cadet:companion:setContext", context());
     expect(glow).toBeNull();

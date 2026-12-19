@@ -124,7 +124,7 @@ describe("provider parsing", () => {
 
 describe("services.stt.roles", () => {
   test("ignores a retired watch override while preserving dictation", () => {
-    const dictation = { provider: "deepgram" };
+    const dictation = { provider: "deepgram" as const };
     expect(
       SttServiceSchema.parse({
         provider: "deepgram",
